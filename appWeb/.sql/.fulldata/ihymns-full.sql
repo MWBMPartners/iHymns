@@ -1,6 +1,6 @@
 -- ============================================================================
 -- iHymns — Full Database Export (Schema + Song Data)
--- Generated: 2026-04-13T13:51:19+00:00
+-- Generated: 2026-04-13T20:07:34+00:00
 -- Songs: 3612
 -- ============================================================================
 
@@ -829,7 +829,15 @@ INSERT IGNORE INTO tblAppSettings (SettingKey, SettingValue, Description) VALUES
     ('song_requests_enabled', '1',  'Allow users to submit song requests (0=off, 1=on)'),
     ('max_song_requests_per_day', '5', 'Maximum song requests per IP per day'),
     ('registration_mode', 'open', 'User registration mode: open, invite, admin_only'),
-    ('motd', '', 'Message of the day shown on home page (empty = disabled)');
+    ('motd', '', 'Message of the day shown on home page (empty = disabled)'),
+    ('email_service', 'none', 'Email service: none, sendmail, ms365, google_workspace, signula'),
+    ('email_from', '', 'Sender email address for system emails'),
+    ('captcha_provider', 'none', 'Bot protection: none, recaptcha_v2, recaptcha_v3, turnstile, hcaptcha, friendly, altcha, mtcaptcha'),
+    ('captcha_site_key', '', 'CAPTCHA provider public site key'),
+    ('captcha_secret_key', '', 'CAPTCHA provider server-side secret key'),
+    ('ads_enabled', '0', 'Enable advertisement display (0=off, 1=on)'),
+    ('ads_provider', 'none', 'Ad provider: none, adsense, ezoic, mediavine, custom'),
+    ('ads_publisher_id', '', 'Ad provider publisher/client ID');
 
 
 -- ============================================================================
@@ -24805,7 +24813,7 @@ INSERT INTO tblSongComposers (SongId, Name) VALUES ('MP-0486', 'Johann Crüger')
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('MP-0486', 'verse', 1, 0, '[\"Now thank we all our God,\",\"with hearts, and hands, and voices;\",\"who wondrous things hath done,\",\"in whom His world rejoices;\",\"Who, from our mothers’ arms,\",\"hath blest us on our way\",\"with countless gifts of love,\",\"and still is ours today.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('MP-0486', 'verse', 2, 1, '[\"O may this bounteous God\",\"through all our life be near us,\",\"with ever-joyful hearts\",\"and blessèd peace to cheer us;\",\"and keep us in His grace,\",\"and guide us when perplexed,\",\"and free us from all ills\",\"in this world and the next.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('MP-0486', 'verse', 3, 2, '[\"All praise and thanks to God\",\"the Father now be given,\",\"the Son, and Him who reigns\",\"with Them in highest heaven;\",\"the one eternal God,\",\"whom heaven and earth adore;\",\"for thus it was, is now,\",\"and shall be evermore.\"]');
-INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('MP-0487', 487, 'Not what these hands have done', 'MP', 'Mission Praise', 'en', '', '', 0, 0, 0, 1, 0, 'Not what these hands have done
+INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('MP-0487', 487, 'Not what these hands have done', 'MP', 'Mission Praise', 'en', 'Copyright Novello & Co Ltd. All Rights Reserved. International Copyright Secured. Used by permission of Novello & Company Limited.', '', 0, 0, 0, 1, 0, 'Not what these hands have done
 can save this guilty soul,
 not what this toiling flesh has borne
 can make my spirit whole.
@@ -24830,8 +24838,8 @@ I rest on love divine,
 and with unfaltering lip and heart,
 I call this Saviour mine.');
 INSERT INTO tblSongWriters (SongId, Name) VALUES ('MP-0487', 'Horatius Bonar');
-INSERT INTO tblSongWriters (SongId, Name) VALUES ('MP-0487', 'Horatius Bonar. Music by Joseph C. Bridges. © Copyright Novello & Co Ltd. All Rights Reserved. International Copyright Secured. Used by permission of Novello & Company Limited.');
 INSERT INTO tblSongComposers (SongId, Name) VALUES ('MP-0487', 'Joseph C Bridge');
+INSERT INTO tblSongComposers (SongId, Name) VALUES ('MP-0487', 'Joseph C. Bridges');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('MP-0487', 'verse', 1, 0, '[\"Not what these hands have done\",\"can save this guilty soul,\",\"not what this toiling flesh has borne\",\"can make my spirit whole.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('MP-0487', 'verse', 2, 1, '[\"Not what I feel or do\",\"can give me peace with God;\",\"not all my prayers, and sighs, and tears\",\"can bear my awful load.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('MP-0487', 'verse', 3, 2, '[\"Thy work alone, O Christ,\",\"can ease this weight of sin;\",\"Thy blood alone, O Lamb of God,\",\"can give me peace within.\"]');
@@ -42071,7 +42079,7 @@ INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUE
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('MP-1220', 'verse', 2, 1, '[\"O the cross of Jesus,\",\"O the cross of Jesus,\",\"O the cross of Jesus,\",\"His death brings life to me.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('MP-1220', 'verse', 3, 2, '[\"O the love of Jesus,\",\"O the love of Jesus,\",\"O the love of Jesus,\",\"He freely gives to me.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('MP-1220', 'verse', 4, 3, '[\"O the blood of Jesus,\",\"O the blood of Jesus,\",\"O the blood of Jesus,\",\"it washes white as snow.\",\"vv. 2 and 3 Ken Barker: Word Music LLC\\/Song Solutions CopyCare www.songsolutions.org\"]');
-INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('MP-1221', 1221, 'Hosanna', 'MP', 'Mission Praise', 'en', '', '', 0, 0, 0, 1, 1, 'Praise is rising,
+INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('MP-1221', 1221, 'Hosanna', 'MP', 'Mission Praise', 'en', '2006 Sony/ATV Music Publishing Australia (Aust. & NZ Only), Hillsong Music Publishing (APRA) (Rest of World)', '', 0, 0, 0, 1, 1, 'Praise is rising,
 eyes are turning to You,
 we turn to You.
 Hope is rising,
@@ -42101,8 +42109,8 @@ all our fears are washed away, washed away.
 Hosanna, hosanna...
 Hosanna, hosanna.
 Hosanna, hosanna.');
-INSERT INTO tblSongWriters (SongId, Name) VALUES ('MP-1221', 'Brooke Ligertwood © 2006 Sony/ATV Music Publishing Australia (Aust. & NZ Only), Hillsong Music Publishing (APRA) (Rest of World) CCLI: 4785835');
-INSERT INTO tblSongComposers (SongId, Name) VALUES ('MP-1221', 'Brooke Ligertwood © 2006 Sony/ATV Music Publishing Australia (Aust. & NZ Only), Hillsong Music Publishing (APRA) (Rest of World) CCLI: 4785835');
+INSERT INTO tblSongWriters (SongId, Name) VALUES ('MP-1221', 'Brooke Ligertwood');
+INSERT INTO tblSongComposers (SongId, Name) VALUES ('MP-1221', 'Brooke Ligertwood');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('MP-1221', 'verse', 1, 0, '[\"Praise is rising,\",\"eyes are turning to You,\",\"we turn to You.\",\"Hope is rising,\",\"hearts are yearning for You,\",\"we long for You.\",\"’Cause when we see You,\",\"we find strength to face the day;\",\"in Your presence\",\"all our fears are washed away, washed away.\",\"Hosanna, hosanna,\",\"You are the God who saves us,\",\"worthy of all our praises.\",\"Hosanna, hosanna,\",\"come have Your way among us,\",\"we welcome You here Lord Jesus.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('MP-1221', 'verse', 2, 1, '[\"Hear the sound of hearts\",\"returning to You,\",\"we turn to You.\",\"In Your kingdom\",\"broken lives\",\"are made new,\",\"You make us new.\",\"’Cause when we see You,\",\"we find strength to face the day;\",\"in Your presence\",\"all our fears are washed away, washed away.\",\"Hosanna, hosanna...\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('MP-1221', 'chorus', 0, 2, '[\"Hosanna, hosanna.\",\"Hosanna, hosanna.\"]');
@@ -43127,7 +43135,7 @@ We will stand on every promise of Your word.
 Stuart Townend
 Keith Getty');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('MP-1272', 'verse', 1, 0, '[\"1 From the breaking of the dawn\",\"to the setting of the sun,\",\"I will stand on every promise of Your word.\",\"Words of power, strong to save,\",\"that will never pass away;\",\"I will stand on every promise of Your word.\",\"For Your covenant is sure,\",\"and on this I am secure:\",\"I can stand on every promise of Your word.\",\"2 When I stumble and I sin,\",\"condemnation pressing in,\",\"I will stand on every promise of Your word.\",\"You are faithful to forgive,\",\"that in freedom I might live,\",\"so I stand on every promise of Your word.\",\"Guilt to innocence restored;\",\"You remember sins no more.\",\"So I’ll stand on every promise of Your word.\",\"3 When I’m faced with anguished choice\",\"I will listen for Your voice,\",\"and I’ll stand on every promise of Your word.\",\"Through this dark and troubled land,\",\"You will guide me with Your hand\",\"as I stand on every promise of Your word.\",\"And You’ve promised to complete\",\"every work begun in me,\",\"so I’ll stand on every promise of Your word.\",\"4 Hope that lifts me from despair;\",\"love that casts out every fear\",\"as I stand on every promise of Your word.\",\"Not forsaken, not alone\",\"for the Comforter has come,\",\"and I stand on every promise of Your word.\",\"Grace sufficient, grace for me,\",\"grace for all who will believe.\",\"We will stand on every promise of Your word.\",\"Stuart Townend\",\"Keith Getty\"]');
-INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('MP-1273', 1273, 'God is able', 'MP', 'Mission Praise', 'en', '', '', 0, 0, 0, 0, 1, '1 God is able and He will never fail.
+INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('MP-1273', 1273, 'God is able', 'MP', 'Mission Praise', 'en', '2010 Hillsong Music Publishing (APRA)', '', 0, 0, 0, 0, 1, '1 God is able and He will never fail.
 He is almighty God:
 greater than all we see,
 greater than all we ask;
@@ -43154,8 +43162,8 @@ Lifted up...
 for the Lord our God is able.
 Reuben Morgan
 Ben Fielding');
-INSERT INTO tblSongWriters (SongId, Name) VALUES ('MP-1273', 'Ben Fielding & Reuben Morgan. Musical arrangement by Michael Guy Chislett © 2010 Hillsong Music Publishing (APRA) CCLI: 5894275');
-INSERT INTO tblSongComposers (SongId, Name) VALUES ('MP-1273', 'Ben Fielding & Reuben Morgan. Musical arrangement by Michael Guy Chislett © 2010 Hillsong Music Publishing (APRA) CCLI: 5894275');
+INSERT INTO tblSongWriters (SongId, Name) VALUES ('MP-1273', 'Ben Fielding & Reuben Morgan. Musical arrangement by Michael Guy Chislett');
+INSERT INTO tblSongComposers (SongId, Name) VALUES ('MP-1273', 'Ben Fielding & Reuben Morgan. Musical arrangement by Michael Guy Chislett');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('MP-1273', 'verse', 1, 0, '[\"1 God is able and He will never fail.\",\"He is almighty God:\",\"greater than all we see,\",\"greater than all we ask;\",\"He has done great things.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('MP-1273', 'chorus', 0, 1, '[\"Lifted up,He defeated the grave;\",\"raised to life, our God is able.\",\"In His name we overcome,\",\"for the Lord our God is able.\",\"2 God is with us, God is on our side.\",\"He will make a way.\",\"Far above all we know,\",\"far above all we hope,\",\"He has done great things.\",\"Lifted up...\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('MP-1273', 'chorus', 0, 2, '[\"God is with us, He will go before;\",\"He will never leave us,\",\"He will never leave us.\",\"God is for us, He has open arms;\",\"He will never fail us,\",\"He will never fail us.\",\"Lifted up...\"]');
@@ -43416,7 +43424,7 @@ I serve the One who is the same for ever.
 Malcokm Baxter
 David Hind');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('MP-1284', 'verse', 1, 0, '[\"1 Hold fast,my soul, to Him who never changes.\",\"Eternal Love, who is the Rock of Ages.\",\"In altering times, I need not fret or waver.\",\"I trust the One who is the same for ever.\",\"2 Fear not,my soul, when steered to stormy waters.\",\"Eternal Hope, through many trials You’ve brought us.\",\"My confidence: Your Spirit without measure.\",\"I praise the One who is the same for ever.\",\"3 Have faith,my soul, to speak unto the mountain.\",\"Eternal God, deliver me from doubting.\",\"You’re by my side in all that I endeavour,\",\"the Faithful One who is the same for ever.\",\"4 Awake, my soul, and give Him all the glory.\",\"Eternal King, I worship You; You’re worthy.\",\"I live for You and for no earthly treasure.\",\"I serve the One who is the same for ever.\",\"Malcokm Baxter\",\"David Hind\"]');
-INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('MP-1285', 1285, 'Holy, holy, I Will bow before', 'MP', 'Mission Praise', 'en', '', '', 0, 0, 0, 0, 1, '1 Holy, holy,
+INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('MP-1285', 1285, 'Holy, holy, I Will bow before', 'MP', 'Mission Praise', 'en', '2005 Hillsong Music Publishing (APRA)', '', 0, 0, 0, 0, 1, '1 Holy, holy,
 I will bow before
 my Lord and King.
 Hallelujah,
@@ -43447,8 +43455,8 @@ Emmanuel, Emmanuel,
 Emmanuel, Emmanuel,
 Emmanuel.
 Reuben Morgan');
-INSERT INTO tblSongWriters (SongId, Name) VALUES ('MP-1285', 'Reuben Morgan © 2005 Hillsong Music Publishing (APRA) CCLI: 4433417');
-INSERT INTO tblSongComposers (SongId, Name) VALUES ('MP-1285', 'Reuben Morgan © 2005 Hillsong Music Publishing (APRA) CCLI: 4433417');
+INSERT INTO tblSongWriters (SongId, Name) VALUES ('MP-1285', 'Reuben Morgan');
+INSERT INTO tblSongComposers (SongId, Name) VALUES ('MP-1285', 'Reuben Morgan');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('MP-1285', 'verse', 1, 0, '[\"1 Holy, holy,\",\"I will bow before\",\"my Lord and King.\",\"Hallelujah,\",\"You have come to us,\",\"You make all things new.\",\"Emmanuel, Jesus Christ,\",\"You’ll never let me go.\",\"My shepherd King,\",\"You’re watching over me,\",\"Emmanuel.\",\"2 So amazing,\",\"You have named the stars\",\"of the deepest night.\",\"Still You love me,\",\"You have called my name;\",\"I will follow You.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('MP-1285', 'chorus', 0, 1, '[\"Emmanuel...\",\"Emmanuel...\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('MP-1285', 'chorus', 0, 2, '[\"Holy, holy, God almighty,\",\"there is none like You.\",\"Holy, holy, God almighty,\",\"there is none like You.\",\"Emmanuel...\"]');
@@ -44062,7 +44070,7 @@ This is my worship...
 Nathan Fellingham');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('MP-1307', 'verse', 1, 0, '[\"1 In all I do and all I say,\",\"let Your love abound through me.\",\"On every path that my life takes,\",\"let Your light shine out of me.\",\"In things that are seen\",\"and things that are hidden,\",\"I’ll seek to delight Your heart, O God.\",\"For nothing is mine\",\"that You have not given;\",\"I’ll honour You, Lord with my whole life.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('MP-1307', 'chorus', 0, 1, '[\"This is my worship, this is my worship,\",\"living for Your glory,O God.\",\"In all of my dealings, let me be pleasing;\",\"it is Jesus Christ who I serve.\",\"2 With every gift Your mercy brings,\",\"I will work towards Your cause.\",\"To share good news with every heart\",\"is Your charge to those You’ve called.\",\"Your love is so vast,\",\"Your grace so compelling,\",\"and all that is good is sourced in You.\",\"Now as I draw near,\",\"You call me to share in\",\"the wonder of all the Godhead’s love.\",\"This is my worship...\",\"This is my worship...\",\"Nathan Fellingham\"]');
-INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('MP-1309', 1309, 'In the quiet, in the stillness', 'MP', 'Mission Praise', 'en', '', '', 0, 0, 0, 0, 1, '1 In the quiet, in the stillness,
+INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('MP-1309', 1309, 'In the quiet, in the stillness', 'MP', 'Mission Praise', 'en', 'Sony/ATV Music Publishing Australia (Aust. & NA only), Hillsong Music Publishing (Rest of the World).', '', 0, 0, 0, 0, 1, '1 In the quiet, in the stillness,
 I know that You are God.
 In the secret of Your presence
 I know there I am restored.
@@ -44087,8 +44095,8 @@ for evermore.
 There is no one else for me...
 There is no one else for me...
 Brooke Fraser');
-INSERT INTO tblSongWriters (SongId, Name) VALUES ('MP-1309', 'Brooke Ligertwood © Sony/ATV Music Publishing Australia (Aust. & NA only), Hillsong Music Publishing (Rest of the World). CCLI: 4726186');
-INSERT INTO tblSongComposers (SongId, Name) VALUES ('MP-1309', 'Brooke Ligertwood © Sony/ATV Music Publishing Australia (Aust. & NA only), Hillsong Music Publishing (Rest of the World). CCLI: 4726186');
+INSERT INTO tblSongWriters (SongId, Name) VALUES ('MP-1309', 'Brooke Ligertwood');
+INSERT INTO tblSongComposers (SongId, Name) VALUES ('MP-1309', 'Brooke Ligertwood');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('MP-1309', 'verse', 1, 0, '[\"1 In the quiet, in the stillness,\",\"I know that You are God.\",\"In the secret of Your presence\",\"I know there I am restored.\",\"When You call, I won’t refuse.\",\"Each new day, again I’ll choose.\",\"There is no one else for me,\",\"none but Jesus.\",\"Crucified to set me free,\",\"now I live to bring Him praise.\",\"2 In the chaos, in confusion,\",\"I know You’re sovereign still.\",\"In the moment of my weakness\",\"You give me grace to do Your will.\",\"When You call, I won’t delay.\",\"This, my song, through all my days.\",\"There is no one else for me...\",\"There is no one else for me...\",\"All my delight is in You, Lord,\",\"all of my hope, all of my strength.\",\"All my delight is in You, Lord,\",\"for evermore.\",\"There is no one else for me...\",\"There is no one else for me...\",\"Brooke Fraser\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('MP-1310', 1310, 'Into Your hands', 'MP', 'Mission Praise', 'en', '', '', 0, 0, 0, 0, 1, '1 Into your hands I commit again
 all I am for You, Lord.
@@ -44394,7 +44402,7 @@ You go before me...
 Ben Cantelon, Nick Herbert, Stu Garrad');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('MP-1322', 'verse', 1, 0, '[\"1 King of love and grace, my guardian,\",\"all my hopes and fears are in Your hands,\",\"I’m in Your hands.\",\"Where You go I’ll go; show me the way.\",\"Every step I take, be now my guide,\",\"God on my side.\",\"You go before me,\",\"You’re there beside me,\",\"and if I wander, Love will find me.\",\"Goodness and mercy will always follow.\",\"You go before me, my guardian.\",\"2 When I hear You say, ‘Trust and obey’,\",\"I will walk by faith and not by sight,\",\"God of my life.\",\"So let Your kingdom come, Your will be done.\",\"All Your promises will stand for ever.\",\"You’re my defender.\",\"You go before me...\",\"You’re there beside me,\",\"and if I wander, Love will find me.\",\"Goodness and mercy will always follow.\",\"You go before me, my guardian.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('MP-1322', 'chorus', 0, 1, '[\"You are God, our great defender,\",\"strong in love, for ever faithful.\",\"We are Yours and we will trust in You.\",\"You are God...\",\"You go before me...\",\"…My Guardian, my guardian.\",\"Ben Cantelon, Nick Herbert, Stu Garrad\"]');
-INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('MP-1323', 1323, 'Let now the weak', 'MP', 'Mission Praise', 'en', '', '', 0, 0, 0, 0, 1, '1 Let now the weak say: I have strength,
+INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('MP-1323', 1323, 'Let now the weak', 'MP', 'Mission Praise', 'en', '2006 Hillsong Music Publishing (APRA).', '', 0, 0, 0, 0, 1, '1 Let now the weak say: I have strength,
 by the Spirit of power
 that raised Christ from the dead.
 Let now the poor stand and confess
@@ -44425,8 +44433,8 @@ Let now our hearts...
 We love You, Lord...
 ... the Saviour King.
 Marty Sampson, Mia Fieldes');
-INSERT INTO tblSongWriters (SongId, Name) VALUES ('MP-1323', 'Mia Fieldes & Marty Sampson ©2006 Hillsong Music Publishing (APRA). CCLI: 4785866');
-INSERT INTO tblSongComposers (SongId, Name) VALUES ('MP-1323', 'Mia Fieldes & Marty Sampson ©2006 Hillsong Music Publishing (APRA). CCLI: 4785866');
+INSERT INTO tblSongWriters (SongId, Name) VALUES ('MP-1323', 'Mia Fieldes & Marty Sampson');
+INSERT INTO tblSongComposers (SongId, Name) VALUES ('MP-1323', 'Mia Fieldes & Marty Sampson');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('MP-1323', 'verse', 1, 0, '[\"1 Let now the weak say: I have strength,\",\"by the Spirit of power\",\"that raised Christ from the dead.\",\"Let now the poor stand and confess\",\"that my portion is Him,\",\"and I’m more than blessed.\",\"Let now our hearts burn with a flame,\",\"a fire, consuming all for Your Son’s holy name.\",\"And with the heavens we declare:\",\"You are our king.\",\"We love You, Lord, we worship You;\",\"You are our God, You alone are good.\",\"2 Let now Your church shine as Your bride,\",\"that You saw in Your heart\",\"as You offered up Your life.\",\"Now let the lost be welcomed home\",\"by the saved and redeemed,\",\"those adopted as Your own.\",\"Let now our hearts...\",\"We love You, Lord, we worship You;\",\"You are our God, You alone are good.\",\"You asked Your Son to carry this,\",\"the heavy cross, our weight of sin.\",\"I love You, Lord, I worship You;\",\"hope which was lost now stands renewed.\",\"I give my life to honour this:\",\"the love of Christ, the Saviour King.\",\"Let now our hearts...\",\"We love You, Lord...\",\"... the Saviour King.\",\"Marty Sampson, Mia Fieldes\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('MP-1324', 1324, 'Let the words of my mouth', 'MP', 'Mission Praise', 'en', '©  Integrity Worship Music / LeadWorship Songs (adm worldwide by Capitol CMG Publishing excl UK admin by Integritymusic.com, a division of David C Cook songs@integritymusic.com) / Make Way Music. Used by Permission', '', 0, 0, 0, 0, 1, 'Let the words of my mouth
 and the works of my hands
@@ -44629,7 +44637,7 @@ Magnificent...
 Your thoughts to bless...
 Chris Bowater');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('MP-1331', 'verse', 1, 0, '[\"Magnificent, all-glorious Lord.\",\"Omnipotent, victorious,\",\"sovereign Master, King for ever.\",\"Most marvellous, all-radiant God.\",\"In excellence pre-eminent,\",\"sovereign Master, King for ever.\",\"Your thoughts to bless unlimited.\",\"Surpassing grace, transcending love,\",\"You are in all Your ways most wonderful;\",\"and all Your ways are ever sure and true\",\"in all You do.\",\"Magnificent...\",\"Your thoughts to bless...\",\"Chris Bowater\"]');
-INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('MP-1332', 1332, 'Man of sorrows', 'MP', 'Mission Praise', 'en', '', '', 0, 0, 0, 0, 1, '1 Man of sorrows, Lamb of God,
+INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('MP-1332', 1332, 'Man of sorrows', 'MP', 'Mission Praise', 'en', '2006 Hillsong Music Publishing (APRA).', '', 0, 0, 0, 0, 1, '1 Man of sorrows, Lamb of God,
 by His own betrayed.
 The sin of man and wrath of God
 has been on Jesus laid.
@@ -44659,8 +44667,8 @@ He’s risen from the grave.
 Oh, that rugged cross...
 ... praise and honour unto Thee.
 Matt Crocker, Brooke Ligertwood');
-INSERT INTO tblSongWriters (SongId, Name) VALUES ('MP-1332', 'Matt Crocker & Brooke Ligertwood ©2006 Hillsong Music Publishing (APRA). CCLI:6476063');
-INSERT INTO tblSongComposers (SongId, Name) VALUES ('MP-1332', 'Matt Crocker & Brooke Ligertwood ©2006 Hillsong Music Publishing (APRA). CCLI:6476063');
+INSERT INTO tblSongWriters (SongId, Name) VALUES ('MP-1332', 'Matt Crocker & Brooke Ligertwood');
+INSERT INTO tblSongComposers (SongId, Name) VALUES ('MP-1332', 'Matt Crocker & Brooke Ligertwood');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('MP-1332', 'verse', 1, 0, '[\"1 Man of sorrows, Lamb of God,\",\"by His own betrayed.\",\"The sin of man and wrath of God\",\"has been on Jesus laid.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('MP-1332', 'verse', 2, 1, '[\"Silent as He stood accused,\",\"beaten, mocked and scorned.\",\"Bowing to the Father’s will,\",\"He took a crown of thorns.\",\"Oh, that rugged cross, my salvation,\",\"where Your love poured out over me.\",\"Now my soul cries out, hallelujah,\",\"praise and honour unto Thee.\",\"3 Sent of heaven, God’s own Son\",\"to purchase and redeem,\",\"and reconcile the very ones\",\"who nailed Him to that tree.\",\"Oh, that rugged cross…\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('MP-1332', 'chorus', 0, 2, '[\"Now my debt is paid, it is paid in full\",\"by the precious blood that my Jesus spilled.\",\"Now the curse of sin has no hold on me.\",\"Whom the Son sets free, oh, is free indeed.\",\"Now my debt is paid...\",\"Oh, that rugged cross...\",\"4 See, the stone is rolled away,\",\"behold the empty tomb.\",\"Hallelujah, God be praised,\",\"He’s risen from the grave.\",\"Oh, that rugged cross...\",\"... praise and honour unto Thee.\",\"Matt Crocker, Brooke Ligertwood\"]');
@@ -44685,9 +44693,10 @@ My God, my glory, here from day to day.
 Please accept the praise that I bring,
 fulfil my deepest prayer,
 fulfil my deepest prayer.');
-INSERT INTO tblSongWriters (SongId, Name) VALUES ('MP-1333', 'Frederick Brook & adapted by Chris Bowater. Music by Chris Bowater');
+INSERT INTO tblSongWriters (SongId, Name) VALUES ('MP-1333', 'Frederick Brook & adapted by Chris Bowater');
+INSERT INTO tblSongComposers (SongId, Name) VALUES ('MP-1333', 'Chris Bowater');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('MP-1333', 'verse', 1, 0, '[\"1 My goal is God Himself, not joy, not peace.\",\"Not even blessing, but Himself, my God.\",\"My goal is God with every breath I breathe.\",\"Please accept the praise I bring,\",\"fulfil my deepest prayer.\",\"2 So faith bounds forward to its goal in God.\",\"And love can trust in Christ to lead me there.\",\"Upheld by Him, my soul is following hard.\",\"Please accept the praise that I bring,\",\"fulfil my deepest prayer.\",\"No matter if the way is sometimes dark.\",\"No matter though the cost is often great.\",\"He knows the best way I shall reach the mark.\",\"Please accept the praise that I bring,\",\"fulfil my deepest prayer.\",\"3 One thing I know, I cannot turn away.\",\"One thing I do, I press towards my Lord.\",\"My God, my glory, here from day to day.\",\"Please accept the praise that I bring,\",\"fulfil my deepest prayer,\",\"fulfil my deepest prayer.\"]');
-INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('MP-1334', 1334, 'My hope is built', 'MP', 'Mission Praise', 'en', '', '', 0, 0, 0, 0, 1, '1 My hope is built on nothing less
+INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('MP-1334', 1334, 'My hope is built', 'MP', 'Mission Praise', 'en', '2011 Hillsong Music Publishing (APRA).', '', 0, 0, 0, 0, 1, '1 My hope is built on nothing less
 than Jesus’ blood and righteousness.
 I dare not trust the sweetest frame,
 but wholly trust in Jesus’ name.
@@ -44715,8 +44724,8 @@ faultless stand before the throne.
 Christ alone...
 (x4)
 Edward Mote, Eric Liljero, Jonas Myrin, Reuben Morgan, William Batchelder Bradbury');
-INSERT INTO tblSongWriters (SongId, Name) VALUES ('MP-1334', 'Jonas Myrin, Reuben Morgan & Eric Liliero © 2011 Hillsong Music Publishing (APRA). CCLI: 6158927');
-INSERT INTO tblSongComposers (SongId, Name) VALUES ('MP-1334', 'Jonas Myrin, Reuben Morgan & Eric Liliero © 2011 Hillsong Music Publishing (APRA). CCLI: 6158927');
+INSERT INTO tblSongWriters (SongId, Name) VALUES ('MP-1334', 'Jonas Myrin, Reuben Morgan & Eric Liliero');
+INSERT INTO tblSongComposers (SongId, Name) VALUES ('MP-1334', 'Jonas Myrin, Reuben Morgan & Eric Liliero');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('MP-1334', 'verse', 1, 0, '[\"1 My hope is built on nothing less\",\"than Jesus’ blood and righteousness.\",\"I dare not trust the sweetest frame,\",\"but wholly trust in Jesus’ name.\",\"My hope is built...\",\"Christ alone, cornerstone,\",\"weak made strong in the Saviour’s love.\",\"Through the storm He is Lord,\",\"Lord of all.\",\"2 When darkness seems to hide His face,\",\"I rest on His unchanging grace.\",\"In every high and stormy gale,\",\"my anchor holds within the veil,\",\"my anchor holds within the veil.\",\"Christ alone, cornerstone,\",\"weak made strong in the Saviour’s love.\",\"Through the storm He is Lord,\",\"Lord of all.\",\"He is Lord, Lord of all.\",\"Christ alone...\",\"Christ alone...\",\"3 When He shall come with trumpet sound,\",\"oh, may I then in Him be found.\",\"Dressed in His righteousness alone,\",\"faultless stand before the throne.\",\"Christ alone...\",\"(x4)\",\"Edward Mote, Eric Liljero, Jonas Myrin, Reuben Morgan, William Batchelder Bradbury\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('MP-1335', 1335, 'My Saviour, Redeemer', 'MP', 'Mission Praise', 'en', '', '', 0, 0, 0, 0, 1, 'My Saviour, Redeemer,
 lifted me from the miry clay.
@@ -46085,7 +46094,7 @@ Oh, praise Him! Alleluia!
 Oh, praise the Father, praise the Son,
 And praise the Spirit, three in One!');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0002', 'verse', 1, 0, '[\"All creatures of our God and King,\",\"Lift up your voice with us and sing:\",\"Alleluia! Alleluia!\",\"O burning sun with golden beam\",\"And silver moon with softer gleam:\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0002', 'refrain', 0, 1, '[\"Oh, praise Him! Oh, praise Him!\",\"Alleluia, alleluia, alleluia!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0002', 'chorus', 0, 1, '[\"Oh, praise Him! Oh, praise Him!\",\"Alleluia, alleluia, alleluia!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0002', 'verse', 2, 2, '[\"O rushing wind and breezes soft,\",\"O clouds that ride the winds aloft:\",\"Oh, praise Him! Alleluia!\",\"O rising morn, in praise rejoice,\",\"O lights of evening, find a voice.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0002', 'verse', 3, 3, '[\"O flowing waters, pure and clear,\",\"Make music for your Lord to hear.\",\"Oh, praise Him! Alleluia!\",\"O fire so masterful and bright,\",\"Providing us with warmth and light,\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0002', 'verse', 4, 4, '[\"Let all things their Creator bless,\",\"And worship Him in humbleness,\",\"Oh, praise Him! Alleluia!\",\"Oh, praise the Father, praise the Son,\",\"And praise the Spirit, three in One!\"]');
@@ -46613,7 +46622,7 @@ Every creature, high or low,
 Come and praise the King of heaven
 By whatever name you know.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0024', 'verse', 1, 0, '[\"Every star shall sing a carol;\",\"Every creature, high or low,\",\"Come and praise the King of heaven\",\"By whatever name you know.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0024', 'refrain', 0, 1, '[\"God above, Man below,\",\"Holy is the name I know.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0024', 'chorus', 0, 1, '[\"God above, Man below,\",\"Holy is the name I know.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0024', 'verse', 2, 2, '[\"When the King of all creation\",\"Had a cradle on the earth,\",\"Holy was the human body,\",\"Holy was the human birth.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0024', 'verse', 3, 3, '[\"Every star and every planet,\",\"Every creature, high or low,\",\"Come and praise the King of heaven\",\"By whatever name you know.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0025', 25, 'Praise the Lord, His Glories Show', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Praise the Lord, His glories show,
@@ -46688,7 +46697,7 @@ True rapture, noblest mirth.
 Yes, on through life\'s long path,
 Still chanting as ye go;');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0027', 'verse', 1, 0, '[\"Rejoice, ye pure in heart!\",\"Rejoice, give thanks, and sing;\",\"Your festal banner wave on high,\",\"The cross of Christ your King.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0027', 'refrain', 0, 1, '[\"Rejoice!\",\"Rejoice!\",\"Rejoice, give thanks, and sing!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0027', 'chorus', 0, 1, '[\"Rejoice!\",\"Rejoice!\",\"Rejoice, give thanks, and sing!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0027', 'verse', 2, 2, '[\"With voice as full and strong\",\"As ocean\'s surging praise,\",\"Send forth the sturdy hymns of old,\",\"The psalms of ancient days.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0027', 'verse', 3, 3, '[\"With all the angel choirs,\",\"With all the saints on earth\",\"Pour out the strains of joy and bliss,\",\"True rapture, noblest mirth.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0027', 'verse', 4, 4, '[\"Yes, on through life\'s long path,\",\"Still chanting as ye go;\"]');
@@ -46856,7 +46865,7 @@ For redemption through Thy blood.
 Breathe upon us, Holy Spirit,
 Sweetly draw us near to God.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0034', 'verse', 1, 0, '[\"Wake the song of joy and gladness;\",\"Hither bring your noblest lays;\",\"Banish every thought of sadness,\",\"Pouring forth your highest praise.\",\"Sing to Him whose care has brought us\",\"Once again with friends to meet,\",\"And whose loving voice has taught us\",\"Of the way to Jesus\' feet.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0034', 'refrain', 0, 1, '[\"Wake the song, wake the song,\",\"The song of joy and gladness,\",\"Wake the song, wake the song,\",\"The song of Jubilee.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0034', 'chorus', 0, 1, '[\"Wake the song, wake the song,\",\"The song of joy and gladness,\",\"Wake the song, wake the song,\",\"The song of Jubilee.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0034', 'verse', 2, 2, '[\"Joyfully with songs and banners,\",\"We will greet the festal day;\",\"Shout aloud our glad hosannas,\",\"And our grateful homage pay.\",\"We will chant our Savior\'s glory\",\"While our thoughts we raise above,\",\"Telling still \\\"the old, old story,\\\"\",\"Precious theme redeeming love!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0034', 'verse', 3, 3, '[\"Thanks to Thee, O holy Father,\",\"For the mercies of the year;\",\"May each heart, as here we gather,\",\"Swell with gratitude sincere.\",\"Thanks to Thee, O loving Savior,\",\"For redemption through Thy blood.\",\"Breathe upon us, Holy Spirit,\",\"Sweetly draw us near to God.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0035', 35, 'With Songs and Honors', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'With songs and honors sounding loud,
@@ -47104,7 +47113,7 @@ Nor find in Thee my light.
 The darkness of the world, I fear,
 Would in my home abide;');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0046', 'verse', 1, 0, '[\"Abide with me, \'tis eventide!\",\"The day is past and gone;\",\"The shadows of the evening fall;\",\"The night is coming on!\",\"Within my heart a welcome guest,\",\"Within my home abide;\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0046', 'refrain', 0, 1, '[\"O Savior, stay this night with me;\",\"Behold, \'tis eventide!\",\"O Savior, stay this night with me;\",\"Behold, \'tis eventide.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0046', 'chorus', 0, 1, '[\"O Savior, stay this night with me;\",\"Behold, \'tis eventide!\",\"O Savior, stay this night with me;\",\"Behold, \'tis eventide.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0046', 'verse', 2, 2, '[\"Abide with me, \'tis eventide!\",\"Thy walk today with me\",\"Has made my heart within me burn,\",\"As I communed with Thee.\",\"Thy earnest words have filled my soul\",\"And kept me near Thy side;\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0046', 'verse', 3, 3, '[\"Abide with me, \'tis eventide!\",\"And lone will be the night,\",\"If I cannot commune with Thee,\",\"Nor find in Thee my light.\",\"The darkness of the world, I fear,\",\"Would in my home abide;\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0047', 47, 'God, Who Made the Earth and Heaven', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'God, who made the earth and heaven,
@@ -47202,7 +47211,7 @@ Lord of angels, on our eyes
 Let eternal morning rise
 And shadows end.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0051', 'verse', 1, 0, '[\"Day is dying in the west;\",\"Heaven is touching earth with rest;\",\"Wait and worship while the night\",\"Sets the evening lamps alight\",\"Through all the sky.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0051', 'refrain', 0, 1, '[\"Holy, holy, holy,\",\"Lord God of Hosts!\",\"Heaven and earth are full of Thee;\",\"Heaven and earth are praising Thee,\",\"O Lord most high!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0051', 'chorus', 0, 1, '[\"Holy, holy, holy,\",\"Lord God of Hosts!\",\"Heaven and earth are full of Thee;\",\"Heaven and earth are praising Thee,\",\"O Lord most high!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0051', 'verse', 2, 2, '[\"Lord of life, beneath the dome\",\"Of the universe, Thy home,\",\"Gather us who seek Thy face\",\"To the fold of Thy embrace,\",\"For Thou art nigh.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0051', 'verse', 3, 3, '[\"While the deepening shadows fall,\",\"Heart of love enfolding all,\",\"Thro\' the glory and the grace\",\"Of the stars that veil Thy face,\",\"Our hearts ascend.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0051', 'verse', 4, 4, '[\"When forever from our sight\",\"Pass the stars, the day, the night,\",\"Lord of angels, on our eyes\",\"Let eternal morning rise\",\"And shadows end.\"]');
@@ -47486,7 +47495,7 @@ Keep love\'s banner floating o\'er you,
 Smite death\'s threatening wave before you;
 God be with you till we meet again.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0065', 'verse', 1, 0, '[\"God be with you till we meet again;\",\"By His counsels guide, uphold you,\",\"With His sheep securely fold you;\",\"God be with you till we meet again.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0065', 'refrain', 0, 1, '[\"Till we meet, till we meet,\",\"Till we meet at Jesus\' feet,\",\"Till we meet, till we meet,\",\"God be with you till we meet again.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0065', 'chorus', 0, 1, '[\"Till we meet, till we meet,\",\"Till we meet at Jesus\' feet,\",\"Till we meet, till we meet,\",\"God be with you till we meet again.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0065', 'verse', 2, 2, '[\"God be with you till we meet again;\",\"\'Neath His wings protecting hide you,\",\"Daily manna still provide you;\",\"God be with you till we meet again.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0065', 'verse', 3, 3, '[\"God be with you till we meet again;\",\"When life\'s perils thick confound you,\",\"Put His arms unfailing round you;\",\"God be with you till we meet again.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0065', 'verse', 4, 4, '[\"God be with you till we meet again;\",\"Keep love\'s banner floating o\'er you,\",\"Smite death\'s threatening wave before you;\",\"God be with you till we meet again.\"]');
@@ -47549,7 +47558,7 @@ Bow we and adore,
 On our way rejoicing
 Now and evermore.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0068', 'verse', 1, 0, '[\"On our way rejoicing\",\"Gladly let us go;\",\"Conquer\'d hath our Leader,\",\"Vanquish\'d is the foe.\",\"Christ without, our safety;\",\"Christ with in, our joy;\",\"Who, if we be faithful,\",\"Can our hope destroy?\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0068', 'refrain', 0, 1, '[\"On our way rejoicing\",\"As we forward move,\",\"Hearken to our praises,\",\"O blest God of love!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0068', 'chorus', 0, 1, '[\"On our way rejoicing\",\"As we forward move,\",\"Hearken to our praises,\",\"O blest God of love!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0068', 'verse', 2, 2, '[\"Unto God the Father\",\"Joyful songs we sing,\",\"Unto God the Savior\",\"Thankful hearts we bring,\",\"Unto God the Spirit\",\"Bow we and adore,\",\"On our way rejoicing\",\"Now and evermore.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0069', 69, 'Lord Make Us More Holy', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Lord, make us more holy;
 Lord, make us more holy;
@@ -47688,7 +47697,7 @@ All for us to do;
 They who trust Him wholly
 Find Him wholly true.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0074', 'verse', 1, 0, '[\"Like a river glorious\",\"Is God\'s perfect peace,\",\"Over all victorious\",\"In its bright increase;\",\"Perfect, yet it floweth\",\"Fuller every day,\",\"Perfect, yet it groweth\",\"Deeper all the way.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0074', 'refrain', 0, 1, '[\"Trusting in Jehovah,\",\"Hearts are fully blest;\",\"Finding, as He promised,\",\"Perfect peace and rest.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0074', 'chorus', 0, 1, '[\"Trusting in Jehovah,\",\"Hearts are fully blest;\",\"Finding, as He promised,\",\"Perfect peace and rest.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0074', 'verse', 2, 2, '[\"Hidden in the hollow\",\"Of His blessed hand,\",\"Never foe can follow,\",\"Never traitor stand;\",\"Not a surge of worry,\",\"Not a shade of care,\",\"Not a blast of hurry\",\"Touch the spirit there.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0074', 'verse', 3, 3, '[\"Every joy or testing\",\"Comes from God above,\",\"Given to His children\",\"As an act of love;\",\"We may trust Him fully\",\"All for us to do;\",\"They who trust Him wholly\",\"Find Him wholly true.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0075', 75, 'The Wonder of It All', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'There\'s the wonder of sunset at evening,
@@ -47706,7 +47715,7 @@ The sky, the stars, the sun;
 But the wonder of wonders that thrills my soul
 Is a wonder that\'s only begun.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0075', 'verse', 1, 0, '[\"There\'s the wonder of sunset at evening,\",\"The wonder as sunrise I see;\",\"But the wonder of wonders that thrills my soul\",\"Is the wonder that God loves me.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0075', 'refrain', 0, 1, '[\"O, the wonder of it all!\",\"The wonder of it all!\",\"Just to think that God loves me.\",\"O, the wonder of it all!\",\"The wonder of it all!\",\"Just to think that God loves me.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0075', 'chorus', 0, 1, '[\"O, the wonder of it all!\",\"The wonder of it all!\",\"Just to think that God loves me.\",\"O, the wonder of it all!\",\"The wonder of it all!\",\"Just to think that God loves me.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0075', 'verse', 2, 2, '[\"There\'s the wonder of springtime and harvest,\",\"The sky, the stars, the sun;\",\"But the wonder of wonders that thrills my soul\",\"Is a wonder that\'s only begun.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0076', 76, 'O Love That Wilt Not Let Me Go', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'O Love that wilt not let me go,
 I rest my weary soul in Thee;
@@ -47764,7 +47773,7 @@ He bade me welcome, O voice divine.
 Glory and honor, O Love eternal,
 To Him be given while life shall last.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0078', 'verse', 1, 0, '[\"For God so loved us, He sent the Savior:\",\"For God so loved us, and loves me too.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0078', 'refrain', 0, 1, '[\"Love so unending!\",\"I\'ll sing His praises,\",\"God loves His children, loves even me.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0078', 'chorus', 0, 1, '[\"Love so unending!\",\"I\'ll sing His praises,\",\"God loves His children, loves even me.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0078', 'verse', 2, 2, '[\"He sent the Savior, the blest Redeemer;\",\"He sent the Savior to set me free.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0078', 'verse', 3, 3, '[\"He bade me welcome, O word of mercy;\",\"He bade me welcome, O voice divine.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0078', 'verse', 4, 4, '[\"Glory and honor, O Love eternal,\",\"To Him be given while life shall last.\"]');
@@ -47952,7 +47961,7 @@ And take me home, what joy shall fill my heart!
 Then I shall bow in humble adoration
 And there proclaim, my God, how great Thou art!');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0086', 'verse', 1, 0, '[\"O Lord my God! when I in awesome wonder\",\"Consider all the works Thy hands have made,\",\"I see the stars, I hear the mighty thunder,\",\"Thy pow\'r thro\'out the universe displayed,\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0086', 'refrain', 0, 1, '[\"Then sings my soul, my Savior God to Thee;\",\"How great Thou art, how great Thou art!\",\"Then sings my soul, my Savior God to Thee;\",\"How great Thou art, how great Thou art!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0086', 'chorus', 0, 1, '[\"Then sings my soul, my Savior God to Thee;\",\"How great Thou art, how great Thou art!\",\"Then sings my soul, my Savior God to Thee;\",\"How great Thou art, how great Thou art!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0086', 'verse', 2, 2, '[\"When thro\'the woods and forest glades I wander\",\"And hear the birds sing sweetly in the trees;\",\"When I look down from lofty mountain grandeur\",\"And hear the brook and feel the gentle breeze;\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0086', 'verse', 3, 3, '[\"And when I think that God, His Son not sparing,\",\"Sent Him to die, I scarce can take it in;\",\"That on the cross, my burden gladly bearing,\",\"He bled and died to take away my sin;\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0086', 'verse', 4, 4, '[\"When Christ shall come with shout of acclamation\",\"And take me home, what joy shall fill my heart!\",\"Then I shall bow in humble adoration\",\"And there proclaim, my God, how great Thou art!\"]');
@@ -48079,7 +48088,7 @@ Alleluia, Alleluia!
 To God the Father, God the Son,
 And God the Spirit, Three in One.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0091', 'verse', 1, 0, '[\"Ye watchers and ye holy ones,\",\"Bright seraphs, cherubim and thrones,\",\"Raise the glad strain, Alleluia!\",\"Cry out, dominions, princedoms, powers,\",\"Virtues, archangels, angels\'choirs,\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0091', 'refrain', 0, 1, '[\"Alleluia, Alleluia,\",\"Alleluia, Alleluia, Alleluia!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0091', 'chorus', 0, 1, '[\"Alleluia, Alleluia,\",\"Alleluia, Alleluia, Alleluia!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0091', 'verse', 2, 2, '[\"O higher than the cherubim,\",\"More glorious than the seraphim,\",\"Lead their praises, Alleluia!\",\"Thou bearer of the eternal Word,\",\"Most gracious, magnify the Lord.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0091', 'verse', 3, 3, '[\"O friends, in gladness let us sing,\",\"Supernal anthems echoing,\",\"Alleluia, Alleluia!\",\"To God the Father, God the Son,\",\"And God the Spirit, Three in One.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0092', 92, 'This Is My Father\'s World', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'This is my Father\'s world,
@@ -48131,7 +48140,7 @@ How great is God Almighty,
 Who has made all things well.
 Note:
 * Stanza to be sung as refrain after stanza 2 to 5.');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0093', 'refrain', 0, 0, '[\"* All things bright and beautiful,\",\"All creatures great and small,\",\"All things wise and wonderful,\",\"The Lord God made them all.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0093', 'chorus', 0, 0, '[\"* All things bright and beautiful,\",\"All creatures great and small,\",\"All things wise and wonderful,\",\"The Lord God made them all.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0093', 'verse', 2, 1, '[\"Each little flower that opens,\",\"Each little bird that sings;\",\"He made their glowing colors,\",\"He made their tiny wings.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0093', 'verse', 3, 2, '[\"The purple-headed mountain,\",\"The river running by,\",\"The sunset, and the morning\",\"That brightens up the sky,\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0093', 'verse', 4, 3, '[\"The cold wind in the winter,\",\"The pleasant summer sun,\",\"The ripe fruits in the garden,\",\"He made them every one.\"]');
@@ -48278,7 +48287,7 @@ God will take care of you;
 Lean, weary one, upon His breast,
 God will take care of you.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0099', 'verse', 1, 0, '[\"Be not dismayed whate\'er betide,\",\"God will take care of you;\",\"Beneath His wings of love abide,\",\"God will take care of you.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0099', 'refrain', 0, 1, '[\"God will take care of you,\",\"Through every day, o\'er all the way;\",\"He will take care of you,\",\"God will take care of you.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0099', 'chorus', 0, 1, '[\"God will take care of you,\",\"Through every day, o\'er all the way;\",\"He will take care of you,\",\"God will take care of you.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0099', 'verse', 2, 2, '[\"Through days of toil when your heart doth fail,\",\"God will take care of you;\",\"When dangers fierce your path assail,\",\"God will take care of you.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0099', 'verse', 3, 3, '[\"All you may need He will provide,\",\"God will take care of you;\",\"Nothing you ask will be denied,\",\"God will take care of you.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0099', 'verse', 4, 4, '[\"No matter what may be the test,\",\"God will take care of you;\",\"Lean, weary one, upon His breast,\",\"God will take care of you.\"]');
@@ -48300,7 +48309,7 @@ Thy own dear presence to cheer and to guide;
 Strength for today and bright hope for tomorrow,
 Blessings all mine, with ten thousand beside.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0100', 'verse', 1, 0, '[\"Great is Thy faithfulness, O God my Father,\",\"There is no shadow of turning with Thee;\",\"Thou changest not, Thy compassions, they fail not;\",\"As Thou hast been Thou forever will be.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0100', 'refrain', 0, 1, '[\"Great is Thy faithfulness!\",\"Great is Thy faithfulness!\",\"Morning by morning new mercies I see;\",\"All I have needed Thy hand hath provided,\",\"Great is Thy faithfulness! Lord unto me!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0100', 'chorus', 0, 1, '[\"Great is Thy faithfulness!\",\"Great is Thy faithfulness!\",\"Morning by morning new mercies I see;\",\"All I have needed Thy hand hath provided,\",\"Great is Thy faithfulness! Lord unto me!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0100', 'verse', 2, 2, '[\"Summer and winter, and springtime and harvest,\",\"Sun, moon, and stars in their courses above,\",\"Join with all nature in manifold witness\",\"To Thy great faithfulness, mercy, and love.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0100', 'verse', 3, 3, '[\"Pardon for sin and a peace that endureth,\",\"Thy own dear presence to cheer and to guide;\",\"Strength for today and bright hope for tomorrow,\",\"Blessings all mine, with ten thousand beside.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0101', 101, 'Children of the Heavenly Father', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Children of the heavenly Father
@@ -48451,7 +48460,7 @@ Freely bestowed on all who believe!
 You that are longing to see His face,
 Will you this moment His grace receive?');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0109', 'verse', 1, 0, '[\"Marvelous grace of our loving Lord,\",\"Grace that exceeds our sin and our guilt!\",\"Yonder on Calvary\'s mount outpoured\",\"There where the blood of the Lamb was spilt.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0109', 'refrain', 0, 1, '[\"Grace, grace, God\'s grace,\",\"Grace that will pardon and cleanse within;\",\"Grace, grace, God\'s grace,\",\"Grace that is greater than all our sin!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0109', 'chorus', 0, 1, '[\"Grace, grace, God\'s grace,\",\"Grace that will pardon and cleanse within;\",\"Grace, grace, God\'s grace,\",\"Grace that is greater than all our sin!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0109', 'verse', 2, 2, '[\"Sin and despair, like the sea-waves cold,\",\"Threaten the soul with infinite loss;\",\"Grace that is greater; yes, grace untold;\",\"Points to the Refuge, the mighty Cross.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0109', 'verse', 3, 3, '[\"Marvelous, infinite, matchless grace,\",\"Freely bestowed on all who believe!\",\"You that are longing to see His face,\",\"Will you this moment His grace receive?\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0110', 110, 'God\'s Free Mercy Streameth', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'God\'s free mercy streameth
@@ -48508,7 +48517,7 @@ And wisdom all way through,
 And every little bird and flower
 Are testimonies too.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0111', 'verse', 1, 0, '[\"My Father is omnipotent,\",\"And that you can\'t deny;\",\"A God of might and miracles-\",\"\'Tis written in the sky.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0111', 'refrain', 0, 1, '[\"It took a miracle to put the stars in place,\",\"It took a miracle to hang the world in space;\",\"But when He saved my soul,\",\"Cleansed and made me whole,\",\"It took a miracle of love and grace!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0111', 'chorus', 0, 1, '[\"It took a miracle to put the stars in place,\",\"It took a miracle to hang the world in space;\",\"But when He saved my soul,\",\"Cleansed and made me whole,\",\"It took a miracle of love and grace!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0111', 'verse', 2, 2, '[\"Though here His glory has been shown,\",\"We still can\'t fully see\",\"The wonders of His might,\",\"His throne- \'Twill take eternity.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0111', 'verse', 3, 3, '[\"The Bible tells us of His power\",\"And wisdom all way through,\",\"And every little bird and flower\",\"Are testimonies too.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0112', 112, 'Let Us With a Gladsome Mind', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Let us with a gladsome mind
@@ -48522,7 +48531,7 @@ His full hand supplies their need:
 Let us then with gladsome mind
 Praise the Lord, for He is kind:');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0112', 'verse', 1, 0, '[\"Let us with a gladsome mind\",\"Praise the Lord, for He is kind:\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0112', 'refrain', 0, 1, '[\"For His mercies shall endure,\",\"Ever faithful, ever sure.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0112', 'chorus', 0, 1, '[\"For His mercies shall endure,\",\"Ever faithful, ever sure.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0112', 'verse', 2, 2, '[\"He, with all-commanding might,\",\"Filled the newmade world with light:\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0112', 'verse', 3, 3, '[\"All things living He does feed;\",\"His full hand supplies their need:\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0112', 'verse', 4, 4, '[\"Let us then with gladsome mind\",\"Praise the Lord, for He is kind:\"]');
@@ -48581,7 +48590,7 @@ All peoples in one heart and mind;
 Bid envy, strife, and quarrels cease;
 Fill the whole world with heaven\'s peace.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0115', 'verse', 1, 0, '[\"O come, O come, Immanuel,\",\"And ransom captive Israel\",\"That mourns in lonely exile here\",\"Until the Son of God appear.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0115', 'refrain', 0, 1, '[\"Rejoice! Rejoice! Immanuel\",\"Shall come to thee, O Israel!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0115', 'chorus', 0, 1, '[\"Rejoice! Rejoice! Immanuel\",\"Shall come to thee, O Israel!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0115', 'verse', 2, 2, '[\"O come, Thou Wisdom from on high,\",\"And order all things far and nigh;\",\"To us the path of knowledge show,\",\"And cause us in her ways to go.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0115', 'verse', 3, 3, '[\"O come, Desire of nations, bind\",\"All peoples in one heart and mind;\",\"Bid envy, strife, and quarrels cease;\",\"Fill the whole world with heaven\'s peace.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0116', 116, 'Of the Father\'s Love Begotten', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Of the Father\'s love begotten,
@@ -48651,7 +48660,7 @@ Full reverently upon the knee,
 And offered there, in His presence,
 Their gold, and myrrh, and frankincense.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0118', 'verse', 1, 0, '[\"The first noel the angel did say\",\"Was to certain poor shepherds in fields as they lay;\",\"In fields where they lay keeping their sheep,\",\"On a cold winter\'s night that was so deep.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0118', 'refrain', 0, 1, '[\"Noel, Noel, Noel, Noel,\",\"Born is the King of Israel.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0118', 'chorus', 0, 1, '[\"Noel, Noel, Noel, Noel,\",\"Born is the King of Israel.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0118', 'verse', 2, 2, '[\"They looked up and saw a star\",\"Shining in the east, beyond them far,\",\"And to the earth it gave great light,\",\"And so it continued both day and night.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0118', 'verse', 3, 3, '[\"And by the light of that same star,\",\"Three wise men came from country far;\",\"To seek for a king was their intent,\",\"And to follow the star wherever it went.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0118', 'verse', 4, 4, '[\"This star drew nigh to the northwest,\",\"O\'er Bethlehem it took its rest,\",\"And there it did both stop and stay,\",\"Right over the place where Jesus lay.\"]');
@@ -48729,7 +48738,7 @@ Down in a lowly manger
 The humble Christ was born,
 And brought us God\'s salvation
 That blessed Christmas morn.');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0121', 'refrain', 0, 0, '[\"Go, tell it on the mountain,\",\"Over the hills and everywhere:\",\"Go, tell it on the mountain\",\"That Jesus Christ is born!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0121', 'chorus', 0, 0, '[\"Go, tell it on the mountain,\",\"Over the hills and everywhere:\",\"Go, tell it on the mountain\",\"That Jesus Christ is born!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0121', 'verse', 1, 1, '[\"While shepherds kept their watching\",\"O\'er silent flocks by night,\",\"Behold throughout the heavens\",\"There shone a holy light.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0121', 'verse', 2, 2, '[\"The shepherds feared and trembled\",\"When lo! Above the earth\",\"Rang out the angel chorus\",\"That hailed our Savior\'s birth.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0121', 'verse', 3, 3, '[\"Down in a lowly manger\",\"The humble Christ was born,\",\"And brought us God\'s salvation\",\"That blessed Christmas morn.\"]');
@@ -48930,7 +48939,7 @@ Yea, Lord, we greet Thee, born this happy morning,
 Jesus, to Thee be all glory given;
 Word of the Father, now in flesh appearing!');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0132', 'verse', 1, 0, '[\"O come, all ye faithful, joyful and triumphant,\",\"O come ye, O come ye to Bethlehem!\",\"Come and behold Him, born the King of angels!\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0132', 'refrain', 0, 1, '[\"O come, let us adore Him,\",\"O come, let us adore Him,\",\"O come, let us adore Him,\",\"Christ the Lord!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0132', 'chorus', 0, 1, '[\"O come, let us adore Him,\",\"O come, let us adore Him,\",\"O come, let us adore Him,\",\"Christ the Lord!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0132', 'verse', 2, 2, '[\"Sing, choirs of angels, sing in exultation,\",\"O sing, all ye citizens of heaven above!\",\"Glory to God, all glory in the highest!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0132', 'verse', 3, 3, '[\"Yea, Lord, we greet Thee, born this happy morning,\",\"Jesus, to Thee be all glory given;\",\"Word of the Father, now in flesh appearing!\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0133', 133, 'Now Is Born the Divine Christ Child', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Now is born the divine Christ child,
@@ -48947,7 +48956,7 @@ When the wise men foretold
 His coming,
 Ages long since are past and gone,
 When the wise men foretold His birth.');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0133', 'refrain', 0, 0, '[\"Now is born the divine Christ child,\",\"Play the musette, play the tuneful oboe,\",\"Now is born the divine Christ child,\",\"Sing we all and rejoice this day.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0133', 'chorus', 0, 0, '[\"Now is born the divine Christ child,\",\"Play the musette, play the tuneful oboe,\",\"Now is born the divine Christ child,\",\"Sing we all and rejoice this day.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0133', 'verse', 1, 1, '[\"He was born in a stable bare,\",\"On bed of straw how\",\"He sleeps so soundly,\",\"He was born in a stable bare,\",\"Let us worship and to Him bow.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0133', 'verse', 2, 2, '[\"Ages long since are past and gone,\",\"When the wise men foretold\",\"His coming,\",\"Ages long since are past and gone,\",\"When the wise men foretold His birth.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0134', 134, 'O Jesus Sweet', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'O Jesus sweet, O Jesus mild,
@@ -49062,7 +49071,7 @@ King and God and Sacrifice;
 Alleluia, alleluia!
 Sounds through the earth and skies.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0137', 'verse', 1, 0, '[\"We three kings of Orient are;\",\"Bearing gifts we traverse afar\",\"Field and fountain, moor and mountain,\",\"Following yonder star.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0137', 'refrain', 0, 1, '[\"Oh, star of wonder, star of night,\",\"Star with royal beauty bright,\",\"Westward leading, still proceeding,\",\"Guide us to Thy perfect light.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0137', 'chorus', 0, 1, '[\"Oh, star of wonder, star of night,\",\"Star with royal beauty bright,\",\"Westward leading, still proceeding,\",\"Guide us to Thy perfect light.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0137', 'verse', 2, 2, '[\"Born a king on Bethlehem\'s plain;\",\"Gold I bring to crown Him again,\",\"King forever, ceasing never\",\"Over us all to reign.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0137', 'verse', 3, 3, '[\"Frankincense to offer have I;\",\"Incense owns a Deity nigh;\",\"Prayer and praising all men raising,\",\"Worship Him, God on high.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0137', 'verse', 4, 4, '[\"Myrrh is mine: its bitter perfume\",\"Breathes a life of gathering gloom:\",\"Sorrowing, sighing, bleeding, dying,\",\"Sealed in the stone-cold tomb.\"]');
@@ -49084,7 +49093,7 @@ Rise up, shepherd, and follow.
 You\'ll forget your flocks, you\'ll forget your herds
 Rise up, shepherd, and follow.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0138', 'verse', 1, 0, '[\"There\'s a star in the east on Christmas morn.\",\"Rise up, shepherd, and follow.\",\"It will lead to the place where the Savior\'s born,\",\"Rise up, shepherd, and follow.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0138', 'refrain', 0, 1, '[\"Leave your sheep and leave your lamb,\",\"Rise up, shepherd, and follow.\",\"Leave your ewes and leave your rams,\",\"Rise up, shepherd, and follow.\",\"Follow, Follow,\",\"Rise up, shepherd, and follow.\",\"Follow the star of Bethlehem,\",\"Rise up, shepherd, and follow.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0138', 'chorus', 0, 1, '[\"Leave your sheep and leave your lamb,\",\"Rise up, shepherd, and follow.\",\"Leave your ewes and leave your rams,\",\"Rise up, shepherd, and follow.\",\"Follow, Follow,\",\"Rise up, shepherd, and follow.\",\"Follow the star of Bethlehem,\",\"Rise up, shepherd, and follow.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0138', 'verse', 2, 2, '[\"If you take good heed to the angel\'s words,\",\"Rise up, shepherd, and follow.\",\"You\'ll forget your flocks, you\'ll forget your herds\",\"Rise up, shepherd, and follow.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0139', 139, 'While Shepherds Watched Their Flocks', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'While shepherds watched their flocks by night,
 All seated on the ground,
@@ -49151,12 +49160,12 @@ There is room at My side for thee.\"
 My heart shall rejoice, Lord Jesus,
 When Thou comest and callest for me.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0140', 'verse', 1, 0, '[\"Thou didst leave Thy throne\",\"And Thy kingly crown\",\"When Thou camest to earth for me;\",\"But in Bethlehem\'s home\",\"Was there found no room\",\"For Thy holy nativity.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0140', 'refrain', 0, 1, '[\"O come to my heart, Lord Jesus,\",\"There is room in my heart for Thee.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0140', 'chorus', 0, 1, '[\"O come to my heart, Lord Jesus,\",\"There is room in my heart for Thee.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0140', 'verse', 2, 2, '[\"Heaven\'s arches rang\",\"When the angels sang\",\"Proclaiming Thy royal degree;\",\"But of lowly birth\",\"Didst Thou come to earth,\",\"And in greatest humility.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0140', 'verse', 3, 3, '[\"The foxes found rest,\",\"And the birds their nest\",\"In the shade of the forest tree;\",\"But Thy couch was the sod,\",\"O Thou Son of God,\",\"In the deserts of Galilee.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0140', 'verse', 4, 4, '[\"Thou camest, O Lord,\",\"With the living word\",\"That should set Thy people free;\",\"But with mocking scorn,\",\"And with crown of thorn,\",\"They bore Thee to Calvary.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0140', 'verse', 5, 5, '[\"When the heavens shall ring,\",\"And the angels sing,\",\"At Thy coming to victory,\",\"Let Thy voice call me home,\",\"Saying, \\\"Yet there is room,\",\"There is room at My side for thee.\\\"\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0140', 'refrain', 0, 6, '[\"My heart shall rejoice, Lord Jesus,\",\"When Thou comest and callest for me.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0140', 'chorus', 0, 6, '[\"My heart shall rejoice, Lord Jesus,\",\"When Thou comest and callest for me.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0141', 141, 'What Child Is This?', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'What child is this, who, laid to rest,
 On Mary\'s lap is sleeping?
 Whom angels greet with anthems sweet,
@@ -49174,7 +49183,7 @@ Come, peasant, king, to own Him,
 The King of kings salvation brings
 Let loving hearts enthrone Him.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0141', 'verse', 1, 0, '[\"What child is this, who, laid to rest,\",\"On Mary\'s lap is sleeping?\",\"Whom angels greet with anthems sweet,\",\"While shepherds watch are keeping?\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0141', 'refrain', 0, 1, '[\"This, this is Christ the King,\",\"Whom shepherds guard and angels sing:\",\"Haste, haste to bring Him laud,\",\"The babe, the son of Mary.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0141', 'chorus', 0, 1, '[\"This, this is Christ the King,\",\"Whom shepherds guard and angels sing:\",\"Haste, haste to bring Him laud,\",\"The babe, the son of Mary.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0141', 'verse', 2, 2, '[\"Why lies He in such mean estate\",\"Where ox and ass are feeding?\",\"Good Christian, fear: for sinners here\",\"The silent Word is pleading.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0141', 'verse', 3, 3, '[\"So bring Him incense, gold, and myrrh,\",\"Come, peasant, king, to own Him,\",\"The King of kings salvation brings\",\"Let loving hearts enthrone Him.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0142', 142, 'Angels We Have Heard On High', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Angels we have heard on high,
@@ -49196,7 +49205,7 @@ Whom the angels praise above;
 Mary, Joseph, lend your aid,
 While we raise our hearts in love.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0142', 'verse', 1, 0, '[\"Angels we have heard on high,\",\"Singing sweetly through the night,\",\"And the mountains in reply\",\"Echoing their brave delight.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0142', 'refrain', 0, 1, '[\"Gloria in excelsis Deo,\",\"Gloria in excelsis Deo.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0142', 'chorus', 0, 1, '[\"Gloria in excelsis Deo,\",\"Gloria in excelsis Deo.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0142', 'verse', 2, 2, '[\"Shepherds, why this jubilee?\",\"Why these songs of happy cheer?\",\"What great brightness did you see?\",\"What glad tidings did you hear?\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0142', 'verse', 3, 3, '[\"Come to Bethlehem and see\",\"Him whose birth the angels sing;\",\"Come, adore on bended knee\",\"Christ, the Lord, the newborn King.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0142', 'verse', 4, 4, '[\"See Him in a manger laid\",\"Whom the angels praise above;\",\"Mary, Joseph, lend your aid,\",\"While we raise our hearts in love.\"]');
@@ -49261,11 +49270,11 @@ At Your great epiphany;
 Let us praise You, ever blest,
 God in man made manifest.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0145', 'verse', 1, 0, '[\"Songs of thankfulness and praise,\",\"Jesus, Lord, to You we raise,\",\"Manifested by the star\",\"To the sages from afar;\",\"Branch of royal David\'s stem\",\"In Your birth at Bethlehem;\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0145', 'refrain', 0, 1, '[\"Anthems be to You addressed,\",\"God in man made manifest.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0145', 'chorus', 0, 1, '[\"Anthems be to You addressed,\",\"God in man made manifest.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0145', 'verse', 2, 2, '[\"Manifest at Jordan\'s stream,\",\"Prophet, Priest, and King supreme;\",\"And at Cana, wedding guest,\",\"In Your Godhead manifest;\",\"Manifest in power divine,\",\"Changing water into wine;\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0145', 'verse', 3, 3, '[\"Manifest in making whole\",\"Palsied limbs and fainting soul;\",\"Manifest in valiant fight,\",\"Quelling all the devil\'s might;\",\"Manifest in gracious will,\",\"Ever bringing good from ill;\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0145', 'verse', 4, 4, '[\"Grant us grace to see You, Lord,\",\"Mirrored in Your holy Word;\",\"May we imitate Your way,\",\"And be pure, as pure we may,\",\"That we like to You may be\",\"At Your great epiphany;\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0145', 'refrain', 0, 5, '[\"Let us praise You, ever blest,\",\"God in man made manifest.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0145', 'chorus', 0, 5, '[\"Let us praise You, ever blest,\",\"God in man made manifest.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0146', 146, 'I Think When I Read That Sweet Story', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'I think when I read that sweet story of old,
 When Jesus was here among men,
 How He called little children as lambs to His fold, I should like to have been with Him then.
@@ -49389,7 +49398,7 @@ Rules through all the world alone?
 \'Tis the Lord, O wondrous story,
 \'Tis the Lord, the King of glory!');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0150', 'verse', 1, 0, '[\"Who is He in yonder stall,\",\"At whose feet the shepherds fall?\",\"\'Tis the Lord, O wondrous story,\",\"\'Tis the Lord, the King of glory!\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0150', 'refrain', 0, 1, '[\"At His feet we humbly fall,\",\"Crown Him, crown Him Lord of all.\",\"At His feet we humbly fall; the Lord of all.\",\"Crown Him, crown Him, Jesus, Jesus,\",\"Crown Him Lord of all.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0150', 'chorus', 0, 1, '[\"At His feet we humbly fall,\",\"Crown Him, crown Him Lord of all.\",\"At His feet we humbly fall; the Lord of all.\",\"Crown Him, crown Him, Jesus, Jesus,\",\"Crown Him Lord of all.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0150', 'verse', 2, 2, '[\"Who is He in deep distress,\",\"Fasting in the wilderness?\",\"\'Tis the Lord, O wondrous story,\",\"\'Tis the Lord, the King of glory!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0150', 'verse', 3, 3, '[\"Who is He, the gathering throng\",\"Greet with loud triumphant song?\",\"\'Tis the Lord, O wondrous story,\",\"\'Tis the Lord, the King of glory!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0150', 'verse', 4, 4, '[\"Lo, at midnight, who is He\",\"Prays in dark Gethsemane?\",\"\'Tis the Lord, O wondrous story,\",\"\'Tis the Lord, the King of glory!\"]');
@@ -49440,7 +49449,7 @@ Clearer than ever I see;
 Stay, let me weep while you whisper,
 Love paid the ransom for me.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0152', 'verse', 1, 0, '[\"Tell me the story of Jesus,\",\"Write on my heart every word,\",\"Tell me the story most precious\",\"Sweetest that ever was heard;\",\"Tell how the angels, in chorus,\",\"Sang as they welcomed His birth,\",\"Glory to God in the highest,\",\"Peace and good tidings to earth.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0152', 'refrain', 0, 1, '[\"Tell me the story of Jesus,\",\"Write on my heart every word,\",\"Tell me the story most precious,\",\"Sweetest that ever was heard.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0152', 'chorus', 0, 1, '[\"Tell me the story of Jesus,\",\"Write on my heart every word,\",\"Tell me the story most precious,\",\"Sweetest that ever was heard.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0152', 'verse', 2, 2, '[\"Fasting, alone in the desert,\",\"Tell of the days that He passed,\",\"How for our sins He was tempted,\",\"Yet was triumphant at last;\",\"Tell of the years of His labor,\",\"Tell of the sorrow He bore,\",\"He was despised and afflicted,\",\"Homeless, rejected, and poor.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0152', 'verse', 3, 3, '[\"Tell of the cross where they nailed Him,\",\"Writhing in anguish and pain;\",\"Tell of the grave where they laid Him,\",\"Tell how He liveth again;\",\"Love in that story so tender,\",\"Clearer than ever I see;\",\"Stay, let me weep while you whisper,\",\"Love paid the ransom for me.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0153', 153, 'Prince of Peace Control My Will', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Prince of Peace, control my will,
@@ -49588,7 +49597,7 @@ Its shame and reproach gladly bear;
 Then He\'ll call me some day to my home far away,
 Where His glory forever I\'ll share.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0159', 'verse', 1, 0, '[\"On a hill far away stood an old rugged cross,\",\"The emblem of suffering and shame,\",\"And I love that old cross where the dearest and best\",\"For a world of lost sinners was slain.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0159', 'refrain', 0, 1, '[\"So I\'ll cherish the old rugged cross,\",\"Till my trophies at last I lay down;\",\"I will cling to the old rugged cross,\",\"And exchange it some day for a crown.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0159', 'chorus', 0, 1, '[\"So I\'ll cherish the old rugged cross,\",\"Till my trophies at last I lay down;\",\"I will cling to the old rugged cross,\",\"And exchange it some day for a crown.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0159', 'verse', 2, 2, '[\"Oh, that old rugged cross, so despised by the world,\",\"Has a wondrous attraction for me,\",\"For the dear Lamb of God left His glory above,\",\"To bear it to dark Calvary.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0159', 'verse', 3, 3, '[\"To the old rugged cross I will ever be true,\",\"Its shame and reproach gladly bear;\",\"Then He\'ll call me some day to my home far away,\",\"Where His glory forever I\'ll share.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0160', 160, 'Ride On in Majesty', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Ride on! ride on in majesty!
@@ -49675,7 +49684,7 @@ The debt of love I owe:
 Here, Lord, I give myself away,
 \'Tis all that I can do!');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0163', 'verse', 1, 0, '[\"Alas, and did my Savior bleed?\",\"And did my Sovereign die?\",\"Would He devote that sacred head\",\"For someone such as I?\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0163', 'refrain', 0, 1, '[\"At the cross, at the cross where I first saw the light,\",\"And the burden of my heart rolled away,\",\"It was there by faith I received my sight,\",\"And now I am happy all the day!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0163', 'chorus', 0, 1, '[\"At the cross, at the cross where I first saw the light,\",\"And the burden of my heart rolled away,\",\"It was there by faith I received my sight,\",\"And now I am happy all the day!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0163', 'verse', 2, 2, '[\"Was it for crimes that I have done,\",\"He suffered on the tree?\",\"Amazing pity! Grace unknown!\",\"And love beyond degree!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0163', 'verse', 3, 3, '[\"But drops of grief can ne\'er repay\",\"The debt of love I owe:\",\"Here, Lord, I give myself away,\",\"\'Tis all that I can do!\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0164', 164, 'There Is a Green Hill Far Away', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'There is a green hill far away,
@@ -49828,7 +49837,7 @@ Through Thy deathless love;
 Bring us safe through Jordan
 With Thy power and love.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0171', 'verse', 1, 0, '[\"Thine is the glory,\",\"Risen, conquering Son;\",\"Endless is the vict\'ry\",\"Thou o\'er death hast won.\",\"Angels in bright raiment\",\"Rolled the stone away,\",\"Kept the folded graveclothes\",\"Where Thy body lay.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0171', 'refrain', 0, 1, '[\"Thine is the glory,\",\"Risen, conquering Son;\",\"Endless is the vict\'ry\",\"Thou o\'er death hast won.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0171', 'chorus', 0, 1, '[\"Thine is the glory,\",\"Risen, conquering Son;\",\"Endless is the vict\'ry\",\"Thou o\'er death hast won.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0171', 'verse', 2, 2, '[\"Lo! Jesus meets us,\",\"Risen, from the tomb;\",\"Lovingly He greets us,\",\"Scatters fear and gloom;\",\"Let His church with gladness\",\"Hymns of triumph sing,\",\"For her Lord now liveth;\",\"Death hath lost its sting.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0171', 'verse', 3, 3, '[\"No more we doubt Thee,\",\"Glorious Prince of Life!\",\"Life is naught without Thee;\",\"Aid us in our strife;\",\"Make us more than conqu\'rors,\",\"Through Thy deathless love;\",\"Bring us safe through Jordan\",\"With Thy power and love.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0172', 172, 'The Strife Is O\'er', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Alleluia, alleluia, alleluia!
@@ -49864,7 +49873,7 @@ Thy name we bless, O risen Lord,
 And sing today with one accord
 The life laid down, the life restored:');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0173', 'verse', 1, 0, '[\"Good Christian friends, rejoice and sing!\",\"Now is the triumph of our King!\",\"To all the world glad news we bring:\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0173', 'refrain', 0, 1, '[\"Alleluia! Alleluia! Alleluia!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0173', 'chorus', 0, 1, '[\"Alleluia! Alleluia! Alleluia!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0173', 'verse', 2, 2, '[\"The Lord of life is risen for aye;\",\"Bring flowers of song to strew His way;\",\"Let all mankind rejoice and say:\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0173', 'verse', 3, 3, '[\"Praise we in songs of victory\",\"That love, that life which cannot die,\",\"And sing with hearts uplifted high:\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0173', 'verse', 4, 4, '[\"Thy name we bless, O risen Lord,\",\"And sing today with one accord\",\"The life laid down, the life restored:\"]');
@@ -49957,7 +49966,7 @@ Men of earth give praises due;
 For He is the mighty Conqueror
 Since He rent the veil in two.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0178', 'verse', 1, 0, '[\"Once our blessed Christ of beauty\",\"Was veiled off from human view;\",\"But through suffering, death, and sorrow\",\"He has rent the veil in two.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0178', 'refrain', 0, 1, '[\"O behold the Man of Sorrows!\",\"O behold Him in plain view!\",\"Lo! He is the mighty Conqueror\",\"Since He rent the veil in two;\",\"Lo! He is the mighty Conqueror\",\"Since He rent the veil in two.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0178', 'chorus', 0, 1, '[\"O behold the Man of Sorrows!\",\"O behold Him in plain view!\",\"Lo! He is the mighty Conqueror\",\"Since He rent the veil in two;\",\"Lo! He is the mighty Conqueror\",\"Since He rent the veil in two.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0178', 'verse', 2, 2, '[\"Yes, He is with God, the Father,\",\"Interceding there for you;\",\"For He is the Well-beloved\",\"Since He rent the veil in two.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0178', 'verse', 3, 3, '[\"Holy angels bow before Him,\",\"Men of earth give praises due;\",\"For He is the mighty Conqueror\",\"Since He rent the veil in two.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0179', 179, 'The Wonders of Redeeming Love', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'The wonders of redeeming love
@@ -50000,7 +50009,7 @@ To His scepter humbly bow;
 You, too, shall come to know His favor,
 He will save you, save you now.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0180', 'verse', 1, 0, '[\"O listen to our wondrous story,\",\"Counted once among the lost;\",\"Yet One came down from heaven\'s glory,\",\"Saving us at awful cost.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0180', 'refrain', 0, 1, '[\"Who saved us from eternal loss?\",\"What did He do? Where is He now?\",\"In heaven interceding!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0180', 'chorus', 0, 1, '[\"Who saved us from eternal loss?\",\"What did He do? Where is He now?\",\"In heaven interceding!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0180', 'verse', 2, 2, '[\"No angel could His place have taken,\",\"Highest of the high tho\' he;\",\"The loved One on the cross forsaken\",\"Was One of the Godhead three!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0180', 'verse', 3, 3, '[\"Will you surrender to this Savior?\",\"To His scepter humbly bow;\",\"You, too, shall come to know His favor,\",\"He will save you, save you now.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0181', 181, 'Does Jesus Care?', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Does Jesus care when my heart is pained
@@ -50020,7 +50029,7 @@ To the dearest on earth to me,
 And my sad heart aches till it nearly breaks
 Is it aught to Him? does He see?');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0181', 'verse', 1, 0, '[\"Does Jesus care when my heart is pained\",\"Too deeply for mirth and song;\",\"As the burdens press, and the cares distress,\",\"And the way grows weary and long?\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0181', 'refrain', 0, 1, '[\"O yes, He cares; I know He cares!\",\"His heart is touched with my grief;\",\"When the days are weary, the long nights dreary,\",\"I know my Savior cares.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0181', 'chorus', 0, 1, '[\"O yes, He cares; I know He cares!\",\"His heart is touched with my grief;\",\"When the days are weary, the long nights dreary,\",\"I know my Savior cares.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0181', 'verse', 2, 2, '[\"Does Jesus care when my way is dark\",\"With a nameless dread and fear?\",\"As the daylight fades into deep night shades,\",\"Does He care enough to be near?\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0181', 'verse', 3, 3, '[\"Does Jesus care when I\'ve said goodbye\",\"To the dearest on earth to me,\",\"And my sad heart aches till it nearly breaks\",\"Is it aught to Him? does He see?\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0182', 182, 'Christ Is Alive', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Christ is alive! Let Christians sing.
@@ -50060,7 +50069,7 @@ How could He such love bestow?
 Lord, I own my heart is won,
 Help me now my love to show.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0183', 'verse', 1, 0, '[\"I will sing of Jesus\' love,\",\"Sing of Him who first loved me;\",\"For He left bright worlds above,\",\"And died on Calvary.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0183', 'refrain', 0, 1, '[\"I will sing of Jesus\' love,\",\"Endless praise my heart shall give;\",\"He has died that I might live;\",\"I will sing His love to me.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0183', 'chorus', 0, 1, '[\"I will sing of Jesus\' love,\",\"Endless praise my heart shall give;\",\"He has died that I might live;\",\"I will sing His love to me.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0183', 'verse', 2, 2, '[\"O the depths of love divine!\",\"Earth or heaven can never know\",\"How that sins as dark as mine\",\"Can be made as white as snow.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0183', 'verse', 3, 3, '[\"Nothing good for Him I\'ve done;\",\"How could He such love bestow?\",\"Lord, I own my heart is won,\",\"Help me now my love to show.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0184', 184, 'Jesus Paid It All', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'I hear the Savior say,
@@ -50084,7 +50093,7 @@ I stand in Him complete,
 I\'ll lay my trophies down,
 All down at Jesus\' feet.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0184', 'verse', 1, 0, '[\"I hear the Savior say,\",\"\\\"Thy strength indeed is small;\",\"Child of weakness, watch and pray,\",\"Find in Me thine all in all.\\\"\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0184', 'refrain', 0, 1, '[\"Jesus paid it all,\",\"All to Him I owe;\",\"Sin had left a crimson stain;\",\"He washed it white as snow.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0184', 'chorus', 0, 1, '[\"Jesus paid it all,\",\"All to Him I owe;\",\"Sin had left a crimson stain;\",\"He washed it white as snow.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0184', 'verse', 2, 2, '[\"Lord, now indeed I find\",\"Thy power, and Thine alone,\",\"Can change the leper\'s spots,\",\"And melt the heart of stone.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0184', 'verse', 3, 3, '[\"Since nothing good have I\",\"Whereby Thy grace to claim,\",\"I\'ll wash my garment white\",\"In the blood of Calvary\'s Lamb.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0184', 'verse', 4, 4, '[\"And when before the throne\",\"I stand in Him complete,\",\"I\'ll lay my trophies down,\",\"All down at Jesus\' feet.\"]');
@@ -50177,7 +50186,7 @@ More than all in Him I find,
 He hath granted me forgiveness,
 I am His, and He is mine.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0187', 'verse', 1, 0, '[\"Jesus! what a Friend for sinners!\",\"Jesus! Lover of my soul;\",\"Friends may fail me, foes assail me,\",\"He, my Savior, makes me whole.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0187', 'refrain', 0, 1, '[\"Hallelujah! what a Savior!\",\"Hallelujah! what a Friend!\",\"Saving, helping, keeping, loving,\",\"He is with me to the end.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0187', 'chorus', 0, 1, '[\"Hallelujah! what a Savior!\",\"Hallelujah! what a Friend!\",\"Saving, helping, keeping, loving,\",\"He is with me to the end.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0187', 'verse', 2, 2, '[\"Jesus! what a Strength for weakness!\",\"Let me hide myself in Him;\",\"Tempted, tried, and sometimes failing,\",\"He, my Strength, my vict\'ry wins.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0187', 'verse', 3, 3, '[\"Jesus! what a Help in sorrow!\",\"While the billows o\'er me roll,\",\"Even when my heart is breaking,\",\"He, my Comfort, helps my soul.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0187', 'verse', 4, 4, '[\"Jesus! I do now receive Him,\",\"More than all in Him I find,\",\"He hath granted me forgiveness,\",\"I am His, and He is mine.\"]');
@@ -50244,7 +50253,7 @@ With the ransomed I will sing,
 And forever and forever
 Praise and glorify the King');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0189', 'verse', 1, 0, '[\"Who can cheer the heart like Jesus,\",\"By His presence all divine?\",\"True and tender, pure and precious,\",\"Oh, how blest to call Him mine!\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0189', 'refrain', 0, 1, '[\"All that thrills my soul is Jesus;\",\"He is more than life to me; (to me;)\",\"And the fairest of ten thousand,\",\"In my blessed Lord I see.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0189', 'chorus', 0, 1, '[\"All that thrills my soul is Jesus;\",\"He is more than life to me; (to me;)\",\"And the fairest of ten thousand,\",\"In my blessed Lord I see.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0189', 'verse', 2, 2, '[\"Love of Christ so freely given,\",\"Grace of God beyond degree,\",\"Mercy higher than the heaven,\",\"Deeper than the deepest sea.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0189', 'verse', 3, 3, '[\"Every need His hand supplying,\",\"Every good in Him I see;\",\"On His strength divine relying,\",\"He is All in All to me.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0189', 'verse', 4, 4, '[\"By the crystal flowing river\",\"With the ransomed I will sing,\",\"And forever and forever\",\"Praise and glorify the King\"]');
@@ -50265,7 +50274,7 @@ Make it pure and wholly Thine;
 On the cross You died for me,
 I will love and live for Thee.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0190', 'verse', 1, 0, '[\"Jesus loves me! this I know,\",\"For the Bible tells me so;\",\"Little ones to Him belong,\",\"They are weak, but He is strong.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0190', 'refrain', 0, 1, '[\"Yes, Jesus loves me!\",\"Yes, Jesus loves me!\",\"Yes, Jesus loves me!\",\"The Bible tells me so.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0190', 'chorus', 0, 1, '[\"Yes, Jesus loves me!\",\"Yes, Jesus loves me!\",\"Yes, Jesus loves me!\",\"The Bible tells me so.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0190', 'verse', 2, 2, '[\"Jesus loves me! He who died\",\"Heaven\'s gate to open wide:\",\"He will wash away my sin,\",\"Let His little child come in.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0190', 'verse', 3, 3, '[\"Jesus, take this heart of mine,\",\"Make it pure and wholly Thine;\",\"On the cross You died for me,\",\"I will love and live for Thee.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0191', 191, 'Love Divine', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Love divine, all loves excelling,
@@ -50393,7 +50402,7 @@ O that today they might fall,
 Now as to God we\'re confessing,
 Now as on Jesus we call!');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0195', 'verse', 1, 0, '[\"\\\"There shall be showers of blessing;\\\"\",\"This is the promise of love;\",\"There shall be seasons refreshing,\",\"Sent from the Savior above.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0195', 'refrain', 0, 1, '[\"Showers of blessing,\",\"Showers of blessing we need;\",\"Mercy drops round us are falling,\",\"But for the showers we plead.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0195', 'chorus', 0, 1, '[\"Showers of blessing,\",\"Showers of blessing we need;\",\"Mercy drops round us are falling,\",\"But for the showers we plead.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0195', 'verse', 2, 2, '[\"\\\"There shall be showers of blessing;\\\"\",\"Precious reviving again;\",\"Over the hills and the valleys,\",\"Sound of abundance of rain.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0195', 'verse', 3, 3, '[\"\'\'There shall be showers of blessing;\\\"\",\"Send them upon us, O Lord;\",\"Grant to us now a refreshing;\",\"Come, and now honor Thy word.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0195', 'verse', 4, 4, '[\"\\\"There shall be showers of blessing;\\\"\",\"O that today they might fall,\",\"Now as to God we\'re confessing,\",\"Now as on Jesus we call!\"]');
@@ -50426,7 +50435,7 @@ Is dawning on my soul,
 Tell me the old, old story:
 \"Christ Jesus makes thee whole.\"');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0196', 'verse', 1, 0, '[\"Tell me the old, old story\",\"Of unseen things above,\",\"Of Jesus and His glory,\",\"Of Jesus and His love;\",\"Tell me the story simply,\",\"As to a little child,\",\"For I am weak and weary,\",\"And helpless and defiled.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0196', 'refrain', 0, 1, '[\"Tell me the old, old story,\",\"Tell me the old, old story,\",\"Tell me the old, old story,\",\"Of Jesus and His love.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0196', 'chorus', 0, 1, '[\"Tell me the old, old story,\",\"Tell me the old, old story,\",\"Tell me the old, old story,\",\"Of Jesus and His love.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0196', 'verse', 2, 2, '[\"Tell me the story softly,\",\"With earnest tones and grave;\",\"Remember I\'m the sinner\",\"Whom Jesus came to save;\",\"Tell me the story always,\",\"If you would really be,\",\"In any time of trouble,\",\"A comforter to me.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0196', 'verse', 3, 3, '[\"Tell me the same old story\",\"When you have cause to fear\",\"That this world\'s empty glory\",\"Is costing me too dear;\",\"Yes, and when that world\'s glory\",\"Is dawning on my soul,\",\"Tell me the old, old story:\",\"\\\"Christ Jesus makes thee whole.\\\"\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0197', 197, 'The King of Love My Shepherd Is', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'The King of love my Shepherd is,
@@ -50476,7 +50485,7 @@ And clothed in righteousness divine,
 Bold I approach th\'eternal throne,
 And claim the crown, through Christ my own.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0198', 'verse', 1, 0, '[\"And can it be that I should gain\",\"An int\'rest in the Savior\'s blood?\",\"Died He for me, who caused His pain?\",\"For me, who Him to death pursued?\",\"Amazing love! how can it be\",\"That Thou, my God, shouldst die for me?\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0198', 'refrain', 0, 1, '[\"Amazing love! How can it be\",\"That Thou, my God, shouldst die for me!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0198', 'chorus', 0, 1, '[\"Amazing love! How can it be\",\"That Thou, my God, shouldst die for me!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0198', 'verse', 2, 2, '[\"He left His Father\'s throne above,\",\"So free, so infinite His grace.\",\"Emptied Himself of all but love,\",\"And bled for Adam\'s helpless race;\",\"\'Tis mercy all, immense and free;\",\"For, O my God, it found out me.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0198', 'verse', 3, 3, '[\"Long my imprisoned spirit lay\",\"Fast bound in sin and nature\'s night;\",\"Thine eye diffused a quick\'ning ray,\",\"I woke, the dungeon flamed with light;\",\"My chains fell off, my heart was free;\",\"I rose, went forth and followed Thee.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0198', 'verse', 4, 4, '[\"No condemnation now I dread;\",\"Jesus, and all in Him, is mine!\",\"Alive in Him, my living Head,\",\"And clothed in righteousness divine,\",\"Bold I approach th\'eternal throne,\",\"And claim the crown, through Christ my own.\"]');
@@ -50509,7 +50518,7 @@ The herald note of jubilee,
 The herald note of jubilee.
 The Lord is coming! sound it forth');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0200', 'verse', 1, 0, '[\"The Lord is coming, let this be\",\"The herald note of jubilee;\",\"And when we meet and when we part\",\"The salutation from the heart.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0200', 'refrain', 0, 1, '[\"The Lord is coming, let this be\",\"The herald note of jubilee,\",\"The herald note of jubilee.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0200', 'chorus', 0, 1, '[\"The Lord is coming, let this be\",\"The herald note of jubilee,\",\"The herald note of jubilee.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0200', 'verse', 2, 2, '[\"The Lord is coming! sound it forth\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0201', 201, 'Christ Is Coming', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Christ is coming! let creation
 Bid her groans and travail cease;
@@ -50555,7 +50564,7 @@ Shout and sing His praise;
 Blessed are they who, waiting and watching,
 Look for the dawning rays.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0202', 'verse', 1, 0, '[\"Tell it to every kindred and nation,\",\"Tell it far and near;\",\"Earth\'s darkest night will fade with the dawning,\",\"Jesus will soon appear.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0202', 'refrain', 0, 1, '[\"Hail Him the King of glory,\",\"Once the Lamb for sinners slain;\",\"Tell, tell the wondrous story,\",\"\\\"Jesus comes to reign.\\\"\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0202', 'chorus', 0, 1, '[\"Hail Him the King of glory,\",\"Once the Lamb for sinners slain;\",\"Tell, tell the wondrous story,\",\"\\\"Jesus comes to reign.\\\"\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0202', 'verse', 2, 2, '[\"Nations again in strife and commotion,\",\"Warnings by the way;\",\"Signs in the heavens, unerring omens,\",\"Herald the glorious day.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0202', 'verse', 3, 3, '[\"Children of God look up with rejoicing;\",\"Shout and sing His praise;\",\"Blessed are they who, waiting and watching,\",\"Look for the dawning rays.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0203', 203, 'This Is the Threefold Truth', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'This is the threefold truth
@@ -50572,7 +50581,7 @@ Which, if we hold it fast,
 Changes the world and us
 And brings us home at last.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0203', 'verse', 1, 0, '[\"This is the threefold truth\",\"On which our faith depends;\",\"And with this joyful cry\",\"Worship begins and ends;.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0203', 'refrain', 0, 1, '[\"Christ had died!Christ has risen!\",\"Christ will come again!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0203', 'chorus', 0, 1, '[\"Christ had died!Christ has risen!\",\"Christ will come again!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0203', 'verse', 2, 2, '[\"By this we are upheldWhen doubt and grief assail\",\"Our Christian fortitude\",\"And only grace avails\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0203', 'verse', 3, 3, '[\"This is the threefold truth\",\"Which, if we hold it fast,\",\"Changes the world and us\",\"And brings us home at last.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0204', 204, 'Come, Thou Long Expected Jesus', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Come, Thou long-expected Jesus!
@@ -50599,7 +50608,7 @@ Will all meet that day;
 The tears of those who are broken-hearted
 Will be wiped away.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0205', 'verse', 1, 0, '[\"The golden morning is fast approaching;\",\"Jesus soon will come\",\"To take His faithful and happy children\",\"To their promised home.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0205', 'refrain', 0, 1, '[\"O, we see the gleams of the golden morning\",\"Piercing through this night of gloom!\",\"O, we see the gleams of the golden morning\",\"That will burst the tomb.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0205', 'chorus', 0, 1, '[\"O, we see the gleams of the golden morning\",\"Piercing through this night of gloom!\",\"O, we see the gleams of the golden morning\",\"That will burst the tomb.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0205', 'verse', 2, 2, '[\"The gospel summons will soon be carried\",\"To the nations round;\",\"The Bridegroom then will cease to tarry\",\"And the trumpet sound.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0205', 'verse', 3, 3, '[\"Attended by all the shining angels,\",\"Down the flaming sky\",\"The Judge will come, and will take His people\",\"Where they will not die.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0205', 'verse', 4, 4, '[\"There those loved ones who have long been parted,\",\"Will all meet that day;\",\"The tears of those who are broken-hearted\",\"Will be wiped away.\"]');
@@ -50624,7 +50633,7 @@ Face to face to see and know;
 Face to face with my Redeemer,
 Jesus Christ, who loves me so.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0206', 'verse', 1, 0, '[\"Face to face with Christ my Savior,\",\"Face to face, what will it be,\",\"When with rapture I behold Him,\",\"Jesus Christ, who died for me?\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0206', 'refrain', 0, 1, '[\"Face to face shall I behold Him,\",\"Far beyond the starry sky;\",\"Face to face in all His glory\",\"I shall see Him by and by!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0206', 'chorus', 0, 1, '[\"Face to face shall I behold Him,\",\"Far beyond the starry sky;\",\"Face to face in all His glory\",\"I shall see Him by and by!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0206', 'verse', 2, 2, '[\"Only faintly now I see Him,\",\"With the darkening veil between\",\"But a blessed day is coming,\",\"When His glory shall be seen.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0206', 'verse', 3, 3, '[\"What rejoicing in His presence,\",\"When are banished grief and pain;\",\"When the crooked ways are straightened,\",\"And the dark things shall be plain!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0206', 'verse', 4, 4, '[\"Face to face! Oh, blissful moment!\",\"Face to face to see and know;\",\"Face to face with my Redeemer,\",\"Jesus Christ, who loves me so.\"]');
@@ -50646,7 +50655,7 @@ No sickness, no sadness, no dread, and no crying,
 Caught up through the clouds with our Lord into glory,
 When Jesus receives His own.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0207', 'verse', 1, 0, '[\"It may be at morn, when the day is awaking,\",\"When sunlight through darkness and shadow is breaking,\",\"That Jesus will come in the fullness of glory\",\"To receive from the world His own.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0207', 'refrain', 0, 1, '[\"O Lord Jesus, how long, how long\",\"Ere we shout the glad song?\",\"Christ returneth,\",\"Hallelujah! hallelujah! Amen,\",\"Hallelujah! Amen.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0207', 'chorus', 0, 1, '[\"O Lord Jesus, how long, how long\",\"Ere we shout the glad song?\",\"Christ returneth,\",\"Hallelujah! hallelujah! Amen,\",\"Hallelujah! Amen.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0207', 'verse', 2, 2, '[\"It may be at midday, it may be at twilight,\",\"It may be, perchance, that the blackness of midnight\",\"Will burst into light in the blaze of His glory,\",\"When Jesus receives His own.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0207', 'verse', 3, 3, '[\"O joy! O delight! should we go without dying,\",\"No sickness, no sadness, no dread, and no crying,\",\"Caught up through the clouds with our Lord into glory,\",\"When Jesus receives His own.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0208', 208, 'There\'ll Be No Dark Valley', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'There\'ll be no dark valley when Jesus comes,
@@ -50666,7 +50675,7 @@ There\'ll be songs of greeting when Jesus comes;
 And a joyful meeting when Jesus comes
 To gather His loved ones home.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0208', 'verse', 1, 0, '[\"There\'ll be no dark valley when Jesus comes,\",\"There\'ll be no dark valley when Jesus comes;\",\"There\'ll be no dark valley when Jesus comes\",\"To gather His loved ones home.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0208', 'refrain', 0, 1, '[\"To gather His loved ones home,\",\"To gather His loved ones home;\",\"There\'ll be no dark valley when Jesus comes\",\"To gather His loved ones home.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0208', 'chorus', 0, 1, '[\"To gather His loved ones home,\",\"To gather His loved ones home;\",\"There\'ll be no dark valley when Jesus comes\",\"To gather His loved ones home.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0208', 'verse', 2, 2, '[\"There\'ll be no more sorrow when Jesus comes,\",\"There\'ll be no more sorrow when Jesus comes;\",\"But a glorious morrow when Jesus comes\",\"To gather His loved ones home.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0208', 'verse', 3, 3, '[\"There\'ll be songs of greeting when Jesus comes,\",\"There\'ll be songs of greeting when Jesus comes;\",\"And a joyful meeting when Jesus comes\",\"To gather His loved ones home.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0209', 209, 'That Glorious Day Is Coming', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'That glorious day is coming,
@@ -50786,7 +50795,7 @@ And in the broad highway,
 And call the maimed, the halt, and blind,
 To be ready for the breaking of the day.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0212', 'verse', 1, 0, '[\"\'Tis almost time for the Lord to come,\",\"I hear the people say;\",\"The stars of heaven are growing dim,\",\"It must be the breaking of the day.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0212', 'refrain', 0, 1, '[\"O it must be the breaking of the day!\",\"O it must be the breaking of the day!\",\"The night is almost gone,\",\"The day is coming on;\",\"O it must be the breaking of the day!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0212', 'chorus', 0, 1, '[\"O it must be the breaking of the day!\",\"O it must be the breaking of the day!\",\"The night is almost gone,\",\"The day is coming on;\",\"O it must be the breaking of the day!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0212', 'verse', 2, 2, '[\"The signs foretold in the sun and moon,\",\"In earth and sea and sky,\",\"Aloud proclaim to all mankind,\",\"The coming of the Master draweth nigh.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0212', 'verse', 3, 3, '[\"It must be time for the waiting church\",\"To cast her pride away,\",\"With girded loins and burning lamps,\",\"To look for the breaking of the day.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0212', 'verse', 4, 4, '[\"Go quickly out in the streets and lanes\",\"And in the broad highway,\",\"And call the maimed, the halt, and blind,\",\"To be ready for the breaking of the day.\"]');
@@ -50809,7 +50818,7 @@ Jesus is coming again!
 Knowledge increases; men run to and fro;
 Jesus is coming again!');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0213', 'verse', 1, 0, '[\"Lift up the trumpet, and loud let it ring:\",\"Jesus is coming again!\",\"Cheer up, ye pilgrims, be joyful and sing;\",\"Jesus is coming again!\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0213', 'refrain', 0, 1, '[\"Coming again, coming again,\",\"Jesus is coming again!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0213', 'chorus', 0, 1, '[\"Coming again, coming again,\",\"Jesus is coming again!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0213', 'verse', 2, 2, '[\"Echo it, hilltops; proclaim it, ye plains:\",\"Jesus is coming again!\",\"Coming in glory, the Lamb that was slain;\",\"Jesus is coming again!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0213', 'verse', 3, 3, '[\"Heavings of earth, tell the vast, wondering throng:\",\"Jesus is coming again!\",\"Tempests and whirlwinds, the anthem prolong;\",\"Jesus is coming again!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0213', 'verse', 4, 4, '[\"Nations are angry by this we do know\",\"Jesus is coming again!\",\"Knowledge increases; men run to and fro;\",\"Jesus is coming again!\"]');
@@ -50877,7 +50886,7 @@ Let us talk of all His wondrous love and care,
 Then, when all of life is over, and our work on earth is done,
 And the roll is called up yonder, I\'ll be there.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0216', 'verse', 1, 0, '[\"When the trumpet of the Lord shall sound, and time shall be no more,\",\"And the morning breaks, eternal, bright and fair;\",\"When the saved of earth shall gather over on the other shore,\",\"And the roll is called up yonder, I\'ll be there.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0216', 'refrain', 0, 1, '[\"When the roll is called up yonder,\",\"When the roll is called up yonder,\",\"When the roll is called up yonder,\",\"When the roll is called up yonder, I\'ll be there.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0216', 'chorus', 0, 1, '[\"When the roll is called up yonder,\",\"When the roll is called up yonder,\",\"When the roll is called up yonder,\",\"When the roll is called up yonder, I\'ll be there.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0216', 'verse', 2, 2, '[\"On that bright and cloudless morning, when the dead in Christ shall rise,\",\"And the glory of His resurrection share;\",\"When His chosen ones shall gather to their home beyond the skies,\",\"And the roll is called up yonder, I\'ll be there.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0216', 'verse', 3, 3, '[\"Let us labor for the Master from the dawn till setting sun,\",\"Let us talk of all His wondrous love and care,\",\"Then, when all of life is over, and our work on earth is done,\",\"And the roll is called up yonder, I\'ll be there.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0217', 217, 'The Church Has Waited Long', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'The church has waited long
@@ -50917,7 +50926,7 @@ Who love their Redeemer,
 Are the jewels, precious jewels,
 His loved and His own.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0218', 'verse', 1, 0, '[\"When He cometh, when He cometh\",\"To make up His jewels,\",\"All His jewels, precious jewels,\",\"His loved and His own.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0218', 'refrain', 0, 1, '[\"Like the stars of the morning,\",\"His bright crown adorning,\",\"They shall shine in their beauty,\",\"Bright gems for His crown.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0218', 'chorus', 0, 1, '[\"Like the stars of the morning,\",\"His bright crown adorning,\",\"They shall shine in their beauty,\",\"Bright gems for His crown.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0218', 'verse', 2, 2, '[\"He will gather, He will gather\",\"The gems for His kingdom\",\"All the pure ones, all the bright ones,\",\"His loved and His own.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0218', 'verse', 3, 3, '[\"Little children, little children\",\"Who love their Redeemer,\",\"Are the jewels, precious jewels,\",\"His loved and His own.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0219', 219, 'When Jesus Comes in Glory', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'When Jesus comes in glory,
@@ -51582,7 +51591,7 @@ Riches in glory all His own;
 More of His kingdom\'s sure increase;
 More of His coming, Prince of Peace.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0245', 'verse', 1, 0, '[\"More about Jesus I would know,\",\"More of His grace to others show;\",\"More of His saving fullness see,\",\"More of His love who died for me.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0245', 'refrain', 0, 1, '[\"More, more about Jesus,\",\"More, more about Jesus;\",\"More of His saving fullness see,\",\"More of His love who died for me.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0245', 'chorus', 0, 1, '[\"More, more about Jesus,\",\"More, more about Jesus;\",\"More of His saving fullness see,\",\"More of His love who died for me.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0245', 'verse', 2, 2, '[\"More about Jesus let me learn,\",\"More of His holy will discern;\",\"Spirit of God, my teacher be,\",\"Showing the things of Christ to me.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0245', 'verse', 3, 3, '[\"More about Jesus; in His word,\",\"Holding communion with my Lord,\",\"Hearing His voice in every line,\",\"Making each faithful saying mine.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0245', 'verse', 4, 4, '[\"More about Jesus; on His throne,\",\"Riches in glory all His own;\",\"More of His kingdom\'s sure increase;\",\"More of His coming, Prince of Peace.\"]');
@@ -51603,7 +51612,7 @@ Love Him, serve Him, praise Him still,
 Till we all on Zion\'s hill
 See the Lamb.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0246', 'verse', 1, 0, '[\"Worthy, worthy is the Lamb,\",\"Worthy, worthy is the Lamb;\",\"Worthy, worthy is the Lamb\",\"That was slain.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0246', 'refrain', 0, 1, '[\"Glory, hallelujah!\",\"Praise Him, hallelujah!\",\"Glory, hallelujah\",\"To the Lamb!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0246', 'chorus', 0, 1, '[\"Glory, hallelujah!\",\"Praise Him, hallelujah!\",\"Glory, hallelujah\",\"To the Lamb!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0246', 'verse', 2, 2, '[\"Savior, let Thy kingdom come!\",\"Now the power of sin consume;\",\"Bring Thy blest millennium,\",\"Holy Lamb.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0246', 'verse', 3, 3, '[\"Thus may we each moment feel,\",\"Love Him, serve Him, praise Him still,\",\"Till we all on Zion\'s hill\",\"See the Lamb.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0247', 247, 'Come My Way', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Come, my Way, my Truth, my Life:
@@ -51638,7 +51647,7 @@ Can feel my deepest woe,
 Who in each sorrow bears a part
 That none can bear below.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0248', 'verse', 1, 0, '[\"There is a name I love to hear,\",\"I love to sing its worth;\",\"It sounds like music in my ear,\",\"The sweetest name on earth.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0248', 'refrain', 0, 1, '[\"O, how I love Jesus,\",\"O, how I love Jesus,\",\"O, how I love Jesus\",\"Because He first loved me!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0248', 'chorus', 0, 1, '[\"O, how I love Jesus,\",\"O, how I love Jesus,\",\"O, how I love Jesus\",\"Because He first loved me!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0248', 'verse', 2, 2, '[\"It tells me of a Savior\'s love,\",\"Who died to set me free;\",\"It tells me of His precious blood,\",\"The sinner\'s perfect plea.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0248', 'verse', 3, 3, '[\"It tells of One whose loving heart\",\"Can feel my deepest woe,\",\"Who in each sorrow bears a part\",\"That none can bear below.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0249', 249, 'Praise Him! Praise Him!', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Praise Him! praise Him! Jesus, our blessed Redeemer!
@@ -51662,7 +51671,7 @@ Crown Him! crown Him! Prophet, and Priest, and King!
 Christ is coming over the world victorious,
 Power and glory unto the Lord belong;');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0249', 'verse', 1, 0, '[\"Praise Him! praise Him! Jesus, our blessed Redeemer!\",\"Sing, O earth; His wonderful love proclaim!\",\"Hail Him! hail Him! highest archangels in glory;\",\"Strength and honor give to His holy name!\",\"Like a shepherd, Jesus will guard His children,\",\"In His arms He carries them all day long;\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0249', 'refrain', 0, 1, '[\"Praise Him! praise Him! tell of His excellent greatness;\",\"Praise Him! praise Him ever in joyful song!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0249', 'chorus', 0, 1, '[\"Praise Him! praise Him! tell of His excellent greatness;\",\"Praise Him! praise Him ever in joyful song!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0249', 'verse', 2, 2, '[\"Praise Him! praise Him! Jesus, our blessed Redeemer!\",\"For our sins He suffered, and bled and died;\",\"He our Rock, our hope of eternal salvation,\",\"Hail Him! hail Him! Jesus, the crucified.\",\"Sound His praises! Jesus who bore our sorrows,\",\"Love unbounded, wonderful, deep and strong;\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0249', 'verse', 3, 3, '[\"Praise Him! praise Him! Jesus, our blessed Redeemer!\",\"Heavenly portals, loud with hosannas ring!\",\"Jesus, Savior, reigneth forever and ever;\",\"Crown Him! crown Him! Prophet, and Priest, and King!\",\"Christ is coming over the world victorious,\",\"Power and glory unto the Lord belong;\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0250', 250, 'O for a Thousand Tongues to Sing', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'O for a thousand tongues to sing
@@ -51714,7 +51723,7 @@ Eternal hallelujahs to Jesus Christ the King!
 The hope of all who seek Him, the help of all who find,
 None other is so loving, so good and kind.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0251', 'verse', 1, 0, '[\"I serve a risen Savior, He\'s in the world today;\",\"I know that He is living, whatever men may say;\",\"I see His hand of mercy, I hear His voice of cheer\",\"And just the time I need Him He\'s always near.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0251', 'refrain', 0, 1, '[\"He lives, He lives, Christ Jesus lives today!\",\"He walks with me and talks with me\",\"along life\'s narrow way.\",\"He lives, He lives, salvation to impart!\",\"You ask me how I know He lives?\",\"He lives within my heart.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0251', 'chorus', 0, 1, '[\"He lives, He lives, Christ Jesus lives today!\",\"He walks with me and talks with me\",\"along life\'s narrow way.\",\"He lives, He lives, salvation to impart!\",\"You ask me how I know He lives?\",\"He lives within my heart.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0251', 'verse', 2, 2, '[\"In all the world around me I see His loving care,\",\"And tho\' my heart grows weary I never will despair;\",\"I know that He is leading thru all the stormy blast,\",\"The day of His appearing will come at last.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0251', 'verse', 3, 3, '[\"Rejoice, rejoice, O Christian, lift up your voice and sing,\",\"Eternal hallelujahs to Jesus Christ the King!\",\"The hope of all who seek Him, the help of all who find,\",\"None other is so loving, so good and kind.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0252', 252, 'Come, Let Us Sing', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Come, let us sing the song of songs;
@@ -51767,7 +51776,7 @@ Touch my feeble, mortal clay,
 Then \'tis well if only Jesus
 Is my dying trust and stay.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0253', 'verse', 1, 0, '[\"There\'s no other name like Jesus,\",\"\'Tis the dearest name we know,\",\"\'Tis the angel\'s joy in Heaven,\",\"\'Tis the Christian\'s joy below.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0253', 'refrain', 0, 1, '[\"Sweet name, dear name,\",\"There\'s no other name like Jesus;\",\"Sweet name, dear name,\",\"There\'s no other name like Jesus.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0253', 'chorus', 0, 1, '[\"Sweet name, dear name,\",\"There\'s no other name like Jesus;\",\"Sweet name, dear name,\",\"There\'s no other name like Jesus.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0253', 'verse', 2, 2, '[\"There\'s no other name like Jesus\",\"When the heart with grief is sad,\",\"There\'s no other name like Jesus\",\"When the heart is free and glad.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0253', 'verse', 3, 3, '[\"\'Tis the hope that I shall see Him\",\"When in glory He appears,\",\"\'Tis the hope to hear His welcome\",\"That my fainting spirit cheers.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0253', 'verse', 4, 4, '[\"If He wills that I should labor\",\"In His vineyard day by day,\",\"Then \'tis well if only Jesus\",\"Blesses all I do or say.\"]');
@@ -51793,7 +51802,7 @@ The crown of life and glory
 Then by His side we will sit down,
 And tell redemption\'s story.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0254', 'verse', 1, 0, '[\"The Great Physician now is near,\",\"The sympathizing Jesus;\",\"He speaks, the drooping heart to cheer,\",\"O hear the voice of Jesus!\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0254', 'refrain', 0, 1, '[\"Sweetest note in seraph song,\",\"Sweetest name on mortal tongue,\",\"Sweetest carol ever sung;\",\"Jesus, blessed Jesus!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0254', 'chorus', 0, 1, '[\"Sweetest note in seraph song,\",\"Sweetest name on mortal tongue,\",\"Sweetest carol ever sung;\",\"Jesus, blessed Jesus!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0254', 'verse', 2, 2, '[\"All glory to the dying Lamb!\",\"I now believe in Jesus;\",\"I love the blessed Savior\'s name,\",\"I love the name of Jesus.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0254', 'verse', 3, 3, '[\"His name dispels my guilt and fear;\",\"No other name but Jesus;\",\"O how my soul delights to hear\",\"The precious name of Jesus!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0254', 'verse', 4, 4, '[\"And when He comes to bring the crown\",\"The crown of life and glory\",\"Then by His side we will sit down,\",\"And tell redemption\'s story.\"]');
@@ -51934,7 +51943,7 @@ Bathe, O, bathe my heart and brow;
 Thou art comforting and saving,
 Thou art sweetly filling now.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0260', 'verse', 1, 0, '[\"Hover o\'er me, Holy Spirit,\",\"Bathe my trembling heart and brow;\",\"Fill me with Thy hallowed presence,\",\"Come, O come and fill me now.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0260', 'refrain', 0, 1, '[\"Fill me now, fill me now,\",\"Jesus, come and fill me now.\",\"Fill me with Thy hallowed presence,\",\"Come, O come and fill me now.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0260', 'chorus', 0, 1, '[\"Fill me now, fill me now,\",\"Jesus, come and fill me now.\",\"Fill me with Thy hallowed presence,\",\"Come, O come and fill me now.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0260', 'verse', 2, 2, '[\"Thou canst fill me, gracious Spirit,\",\"Though I cannot tell Thee how;\",\"But I need Thee, greatly need Thee;\",\"Come, O come and fill me now.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0260', 'verse', 3, 3, '[\"I am weakness, full of weakness;\",\"At Thy sacred feet I bow;\",\"Blest, divine, eternal Spirit,\",\"Fill with love, and fill me now.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0260', 'verse', 4, 4, '[\"Cleanse and comfort, bless and save me;\",\"Bathe, O, bathe my heart and brow;\",\"Thou art comforting and saving,\",\"Thou art sweetly filling now.\"]');
@@ -51976,7 +51985,7 @@ Filling us with Your love,
 And for these blessings we lift our hearts in praise,Without a doubt we\'ll know that we have been revived
 When we shall leave this place.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0262', 'verse', 1, 0, '[\"There\'s a sweet, sweet spirit in this place,\",\"And I know that it\'s the spirit of the Lord;\",\"There are sweet expressions on each face\",\"And I know they feel the presence of the Lord.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0262', 'refrain', 0, 1, '[\"Sweet Holy Spirit,\",\"Sweet Heavenly Dove,\",\"Stay right here with us\",\"Filling us with Your love,\",\"And for these blessings we lift our hearts in praise,Without a doubt we\'ll know that we have been revived\",\"When we shall leave this place.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0262', 'chorus', 0, 1, '[\"Sweet Holy Spirit,\",\"Sweet Heavenly Dove,\",\"Stay right here with us\",\"Filling us with Your love,\",\"And for these blessings we lift our hearts in praise,Without a doubt we\'ll know that we have been revived\",\"When we shall leave this place.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0263', 263, 'Fire of God Thou Sacred Flame', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Fire of God, Thou sacred flame,
 Spirit who in splendor came,
 Let Thy heat my soul refine
@@ -52197,7 +52206,7 @@ Teach me the danger of these realms below;
 That lamp of safety, o\'er the gloom shall brighten,
 That light alone the path of peace can show.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0272', 'verse', 1, 0, '[\"Give me the Bible, star of gladness gleaming,\",\"To cheer the wanderer lone and tempest tossed,\",\"No storm can hide that peaceful radiance beaming,\",\"Since Jesus came to seek and save the lost.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0272', 'refrain', 0, 1, '[\"Give me the Bible; holy message shining,\",\"Thy light shall guide me in the narrow way.\",\"Precept and promise, law and love combining,\",\"\'Till night shall vanish in eternal day.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0272', 'chorus', 0, 1, '[\"Give me the Bible; holy message shining,\",\"Thy light shall guide me in the narrow way.\",\"Precept and promise, law and love combining,\",\"\'Till night shall vanish in eternal day.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0272', 'verse', 2, 2, '[\"Give me the Bible when my heart is broken,\",\"When sin and grief have filled my soul with fear;\",\"Give me the precious words by Jesus spoken,\",\"Hold up faith\'s lamp to show my Savior near.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0272', 'verse', 3, 3, '[\"Give me the Bible, all my steps enlighten,\",\"Teach me the danger of these realms below;\",\"That lamp of safety, o\'er the gloom shall brighten,\",\"That light alone the path of peace can show.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0273', 273, 'Lord, I Have Made Thy Word My Choice', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Lord, I have made Thy word my choice,
@@ -52346,7 +52355,7 @@ And on to glory go,
 To dwell in that celestial land,
 Where joys immortal flow.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0279', 'verse', 1, 0, '[\"Come, every soul by sin oppressed,\",\"There\'s mercy with the Lord,\",\"And He will surely give you rest,\",\"By trusting in His word.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0279', 'refrain', 0, 1, '[\"Only trust Him, only trust Him,\",\"Only trust Him now;\",\"He will save you, He will save you,\",\"He will save you now.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0279', 'chorus', 0, 1, '[\"Only trust Him, only trust Him,\",\"Only trust Him now;\",\"He will save you, He will save you,\",\"He will save you now.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0279', 'verse', 2, 2, '[\"For Jesus shed His precious blood\",\"Rich blessings to bestow;\",\"Plunge now into the crimson flood\",\"That washes white as snow.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0279', 'verse', 3, 3, '[\"Yes, Jesus is the truth, the way,\",\"That leads you into rest;\",\"Believe in Him without delay,\",\"And you are fully blest.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0279', 'verse', 4, 4, '[\"Come, then, and join this holy band,\",\"And on to glory go,\",\"To dwell in that celestial land,\",\"Where joys immortal flow.\"]');
@@ -52371,7 +52380,7 @@ Pleads the merit of His blood;
 Venture on Him, venture wholly,
 Let no other trust intrude.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0280', 'verse', 1, 0, '[\"Come, ye sinners poor and needy,\",\"Weak and wounded, sick and sore;\",\"Jesus ready stands to save you,\",\"Full of pity, love, and power.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0280', 'refrain', 0, 1, '[\"I will arise and go to Jesus,\",\"He will embrace me in His arms;\",\"In the arms of my dear Savior,\",\"O there are ten thousand charms.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0280', 'chorus', 0, 1, '[\"I will arise and go to Jesus,\",\"He will embrace me in His arms;\",\"In the arms of my dear Savior,\",\"O there are ten thousand charms.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0280', 'verse', 2, 2, '[\"Come, ye thirsty, come, and welcome,\",\"God\'s free bounty glorify;\",\"True belief and true repentance,\",\"Every grace that brings you nigh.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0280', 'verse', 3, 3, '[\"Let not conscience make you linger,\",\"Nor of fitness fondly dream;\",\"All the fitness He requireth\",\"Is to feel your need of Him.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0280', 'verse', 4, 4, '[\"Lo! th\' incarnate God, ascended,\",\"Pleads the merit of His blood;\",\"Venture on Him, venture wholly,\",\"Let no other trust intrude.\"]');
@@ -52423,7 +52432,7 @@ All hail, redeeming grace!
 All hail! the gift of Christ, our Lord,
 Our Strength and Righteousness.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0282', 'verse', 1, 0, '[\"I hear Thy welcome voice,\",\"That calls me, Lord, to Thee;\",\"For cleansing in Thy precious blood,\",\"That flowed on Calvary.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0282', 'refrain', 0, 1, '[\"I am coming, Lord!\",\"Coming now to Thee!\",\"Wash me, cleanse me, in the blood\",\"That flowed on Calvary.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0282', 'chorus', 0, 1, '[\"I am coming, Lord!\",\"Coming now to Thee!\",\"Wash me, cleanse me, in the blood\",\"That flowed on Calvary.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0282', 'verse', 2, 2, '[\"Though coming weak and vile,\",\"Thou dost my strength assure;\",\"Thou dost my vileness fully cleanse,\",\"Till spotless all, and pure.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0282', 'verse', 3, 3, '[\"\'Tis Jesus calls me on\",\"To perfect faith and love,\",\"To perfect hope, and peace, and trust,\",\"For earth and heaven above.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0282', 'verse', 4, 4, '[\"All hail, atoning blood!\",\"All hail, redeeming grace!\",\"All hail! the gift of Christ, our Lord,\",\"Our Strength and Righteousness.\"]');
@@ -52475,7 +52484,7 @@ That my loving Savior is your Savior, too;
 Then pray that your Savior will bring them to glory,
 And prayer will be answered; \'twas answered for you!');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0284', 'verse', 1, 0, '[\"I have a Savior, He\'s pleading in glory,\",\"A dear, loving Savior, though earth friends be few;\",\"And now He is watching in tenderness o\'er me,\",\"But oh that my Savior were your Savior, too.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0284', 'refrain', 0, 1, '[\"For you I am praying,\",\"For you I am praying,\",\"For you I am praying,\",\"I\'m praying for you.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0284', 'chorus', 0, 1, '[\"For you I am praying,\",\"For you I am praying,\",\"For you I am praying,\",\"I\'m praying for you.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0284', 'verse', 2, 2, '[\"I have a Father; to me He has given\",\"A hope for eternity, blessed and true;\",\"And soon He will call me to meet Him in heaven,\",\"But oh that He\'d let me bring you with me, too!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0284', 'verse', 3, 3, '[\"I have a robe; \'tis resplendent in whiteness,\",\"Awaiting in glory my wondering view;\",\"Oh, when I receive it, all shining in brightness,\",\"Dear friend, could I see you receiving one, you!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0284', 'verse', 4, 4, '[\"When Jesus has found you, tell others the story,\",\"That my loving Savior is your Savior, too;\",\"Then pray that your Savior will bring them to glory,\",\"And prayer will be answered; \'twas answered for you!\"]');
@@ -52510,7 +52519,7 @@ Wonderful words of life.
 Jesus, only Savior,
 Sanctify forever;');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0286', 'verse', 1, 0, '[\"Sing them over again to me,\",\"Wonderful words of life;\",\"Let me more of their beauty see,\",\"Wonderful words of life.\",\"Words of life and beauty,\",\"Teach me faith and duty;\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0286', 'refrain', 0, 1, '[\"Beautiful words, wonderful words,\",\"Wonderful words of life,\",\"Beautiful words, wonderful words,\",\"Wonderful words of life.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0286', 'chorus', 0, 1, '[\"Beautiful words, wonderful words,\",\"Wonderful words of life,\",\"Beautiful words, wonderful words,\",\"Wonderful words of life.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0286', 'verse', 2, 2, '[\"Christ, the blessed One, gives to all\",\"Wonderful words of life;\",\"Sinner, list to the loving call,\",\"Wonderful words of life.\",\"All so freely given,\",\"Wooing us to heaven;\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0286', 'verse', 3, 3, '[\"Sweetly echo the gospel call,\",\"Wonderful words of life;\",\"Offer pardon and peace to all,\",\"Wonderful words of life.\",\"Jesus, only Savior,\",\"Sanctify forever;\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0287', 287, 'Softly and Tenderly', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Softly and tenderly Jesus is calling,
@@ -52530,7 +52539,7 @@ Promised for you and for me;
 Though we have sinned, He has mercy and pardon,
 Pardon for you and for me.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0287', 'verse', 1, 0, '[\"Softly and tenderly Jesus is calling,\",\"Calling for you and for me;\",\"At the heart\'s portal He\'s waiting and watching,\",\"Watching for you and for me.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0287', 'refrain', 0, 1, '[\"Come home, come home,\",\"Ye who are weary, come home;\",\"Earnestly, tenderly Jesus is calling,\",\"Calling, O sinner, come home!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0287', 'chorus', 0, 1, '[\"Come home, come home,\",\"Ye who are weary, come home;\",\"Earnestly, tenderly Jesus is calling,\",\"Calling, O sinner, come home!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0287', 'verse', 2, 2, '[\"Why should we tarry when Jesus is pleading,\",\"Pleading for you and for me?\",\"Why should we linger and heed not His mercies,\",\"Mercies for you and for me?\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0287', 'verse', 3, 3, '[\"Think of the wonderful love He has promised,\",\"Promised for you and for me;\",\"Though we have sinned, He has mercy and pardon,\",\"Pardon for you and for me.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0288', 288, 'I Am Going to Calvary', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'I am going to Calvary.
@@ -52582,7 +52591,7 @@ You\'ll find His arms open wide;
 Receive Him, and all of your darkness will end,
 Within your heart He\'ll abide.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0289', 'verse', 1, 0, '[\"The Savior is waiting to enter your heart,\",\"Why don\'t you let Him come in?\",\"There\'s nothing in this world to keep you apart,\",\"What is your answer to Him?\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0289', 'refrain', 0, 1, '[\"Time after time He has waited before,\",\"And now He is waiting again\",\"To see if you\'re willing to open the door:\",\"O how He wants to come in.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0289', 'chorus', 0, 1, '[\"Time after time He has waited before,\",\"And now He is waiting again\",\"To see if you\'re willing to open the door:\",\"O how He wants to come in.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0289', 'verse', 2, 2, '[\"If you\'ll take one step toward the Savior, my friend,\",\"You\'ll find His arms open wide;\",\"Receive Him, and all of your darkness will end,\",\"Within your heart He\'ll abide.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0290', 290, 'Turn Your Eyes Upon Jesus', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'O soul, are you weary and troubled?
 No light in the darkness you see?
@@ -52601,7 +52610,7 @@ Believe Him and all will be well:
 Then go to a world that is dying,
 His perfect salvation to tell!');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0290', 'verse', 1, 0, '[\"O soul, are you weary and troubled?\",\"No light in the darkness you see?\",\"There\'s light for a look at the Savior,\",\"And life more abundant and free!\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0290', 'refrain', 0, 1, '[\"Turn your eyes upon Jesus,\",\"Look full in His wonderful face;\",\"And the things of earth will grow strangely dim\",\"In the light of His glory and grace.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0290', 'chorus', 0, 1, '[\"Turn your eyes upon Jesus,\",\"Look full in His wonderful face;\",\"And the things of earth will grow strangely dim\",\"In the light of His glory and grace.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0290', 'verse', 2, 2, '[\"Through death into life everlasting\",\"He passed, and we follow Him there;\",\"Over us sin no more hath dominion,\",\"For more than conqu\'rors we are!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0290', 'verse', 3, 3, '[\"His word shall not fail you He promised;\",\"Believe Him and all will be well:\",\"Then go to a world that is dying,\",\"His perfect salvation to tell!\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0291', 291, 'We Have Not Known Thee', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'We have not known Thee as we ought,
@@ -52712,7 +52721,7 @@ There\'s pow\'r in the blood, pow\'r in the blood;
 Would you live daily His praises to sing?
 There\'s wonderful pow\'r in the blood.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0294', 'verse', 1, 0, '[\"Would you be free from the burden of sin?\",\"There\'s pow\'r in the blood, pow\'r in the blood;\",\"Would you o\'er evil a victory win?\",\"There\'s wonderful pow\'r in the blood.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0294', 'refrain', 0, 1, '[\"There is pow\'r, pow\'r, wonder-working pow\'r\",\"In the blood of the Lamb;\",\"There is pow\'r, pow\'r, wonder-working pow\'r\",\"In the precious blood of the Lamb.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0294', 'chorus', 0, 1, '[\"There is pow\'r, pow\'r, wonder-working pow\'r\",\"In the blood of the Lamb;\",\"There is pow\'r, pow\'r, wonder-working pow\'r\",\"In the precious blood of the Lamb.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0294', 'verse', 2, 2, '[\"Would you be free from your passion and pride?\",\"There\'s pow\'r in the blood, pow\'r in the blood;\",\"Come for a cleansing to Calvary\'s tide?\",\"There\'s wonderful pow\'r in the blood.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0294', 'verse', 3, 3, '[\"Would you do service for Jesus your King?\",\"There\'s pow\'r in the blood, pow\'r in the blood;\",\"Would you live daily His praises to sing?\",\"There\'s wonderful pow\'r in the blood.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0295', 295, 'Chief of Sinners', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Chief of sinners though I be,
@@ -52761,7 +52770,7 @@ Now I\'m coming home;
 O wash me whiter than the snow;
 Lord, I\'m coming home.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0296', 'verse', 1, 0, '[\"I\'ve wandered far away from God,\",\"Now I\'m coming home;\",\"The paths of sin too long I\'ve trod;\",\"Lord, I\'m coming home.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0296', 'refrain', 0, 1, '[\"Coming home, coming home\",\"Nevermore to roam;\",\"Open wide Thine arms of love;\",\"Lord, I\'m coming home.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0296', 'chorus', 0, 1, '[\"Coming home, coming home\",\"Nevermore to roam;\",\"Open wide Thine arms of love;\",\"Lord, I\'m coming home.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0296', 'verse', 2, 2, '[\"I\'ve wasted many precious years,\",\"Now I\'m coming home;\",\"I now repent with bitter tears;\",\"Lord, I\'m coming home.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0296', 'verse', 3, 3, '[\"I\'m tired of sin and straying, Lord,\",\"Now I\'m coming home;\",\"I\'ll trust Thy love, believe Thy word;\",\"Lord, I\'m coming home.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0296', 'verse', 4, 4, '[\"My only hope, my only plea,\",\"Now I\'m coming home;\",\"That Jesus died, and died for me;\",\"Lord, I\'m coming home.\"]');
@@ -52875,7 +52884,7 @@ While in this world of sin;
 But to pray I\'ll not cease
 Till I am pure within.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0302', 'verse', 1, 0, '[\"In the blood from the cross\",\"I have been washed from sin;\",\"But to be free from dross,\",\"Still I would enter in.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0302', 'refrain', 0, 1, '[\"Deeper yet, deeper yet,\",\"Into the crimson flood;\",\"Deeper yet, deeper yet,\",\"Under the precious blood.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0302', 'chorus', 0, 1, '[\"Deeper yet, deeper yet,\",\"Into the crimson flood;\",\"Deeper yet, deeper yet,\",\"Under the precious blood.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0302', 'verse', 2, 2, '[\"Day by day, hour by hour,\",\"Blessings are sent to me;\",\"But for more of His power\",\"Ever my prayer shall be.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0302', 'verse', 3, 3, '[\"Near to Christ I would live,\",\"Following Him each day;\",\"What I ask He will give;\",\"So then with faith I pray.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0302', 'verse', 4, 4, '[\"Now I have peace, sweet peace,\",\"While in this world of sin;\",\"But to pray I\'ll not cease\",\"Till I am pure within.\"]');
@@ -52927,7 +52936,7 @@ Oh, when I come to die,
 Oh, when I come to die,
 Give me Jesus.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0305', 'verse', 1, 0, '[\"In the morning when I rise,\",\"In the morning when I rise,\",\"In the morning when I rise,\",\"Give me Jesus.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0305', 'refrain', 0, 1, '[\"Give me Jesus, Give me Jesus,\",\"You may have all this world,\",\"Give me Jesus.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0305', 'chorus', 0, 1, '[\"Give me Jesus, Give me Jesus,\",\"You may have all this world,\",\"Give me Jesus.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0305', 'verse', 2, 2, '[\"Dark midnight was my cry,\",\"Dark midnight was my cry,\",\"Dark midnight was my cry,\",\"Give me Jesus.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0305', 'verse', 3, 3, '[\"Just about the break of day,\",\"Just about the break of day,\",\"Just about the break of day,\",\"Give me Jesus.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0305', 'verse', 4, 4, '[\"Oh, when I come to die,\",\"Oh, when I come to die,\",\"Oh, when I come to die,\",\"Give me Jesus.\"]');
@@ -52948,7 +52957,7 @@ That before Thy throne I spend,
 When I kneel in prayer, and with Thee, my God,
 I commune as friend with friend!');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0306', 'verse', 1, 0, '[\"I am Thine, O Lord, I have heard Thy voice,\",\"And it told Thy love to me;\",\"But I long to rise in the arms of faith,\",\"And be closer drawn to Thee.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0306', 'refrain', 0, 1, '[\"Draw me nearer, nearer, blessed Lord,\",\"To the cross where Thou hast died;\",\"Draw me nearer, nearer, nearer, blessed Lord,\",\"To Thy precious, bleeding side.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0306', 'chorus', 0, 1, '[\"Draw me nearer, nearer, blessed Lord,\",\"To the cross where Thou hast died;\",\"Draw me nearer, nearer, nearer, blessed Lord,\",\"To Thy precious, bleeding side.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0306', 'verse', 2, 2, '[\"Consecrate me now to Thy service, Lord,\",\"By the power of grace divine;\",\"May my soul look up with a steadfast hope\",\"And my will be lost in Thine.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0306', 'verse', 3, 3, '[\"O the pure delight of a single hour\",\"That before Thy throne I spend,\",\"When I kneel in prayer, and with Thee, my God,\",\"I commune as friend with friend!\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0307', 307, 'I Am Coming to the Cross', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'I am coming to the cross;
@@ -52972,7 +52981,7 @@ Perfected in Him I am;
 I am every whit made whole;
 Glory, glory to the Lamb!');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0307', 'verse', 1, 0, '[\"I am coming to the cross;\",\"I am poor, and weak, and blind\",\"I am counting all but dross;\",\"I shall full salvation find.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0307', 'refrain', 0, 1, '[\"I am trusting, Lord, in Thee,\",\"O Thou Lamb of Calvary;\",\"Humbly at Thy cross I bow;\",\"Save me, Jesus, save me now.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0307', 'chorus', 0, 1, '[\"I am trusting, Lord, in Thee,\",\"O Thou Lamb of Calvary;\",\"Humbly at Thy cross I bow;\",\"Save me, Jesus, save me now.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0307', 'verse', 2, 2, '[\"Long my heart has sighed for Thee;\",\"Long has evil reigned within;\",\"Jesus sweetly speaks to me,\",\"\\\"I will cleanse you from all sin.\\\"\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0307', 'verse', 3, 3, '[\"Here I give my all to Thee;\",\"Friends, and time, and earthly store;\",\"Soul and body Thine to be,\",\"Wholly Thine forevermore.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0307', 'verse', 4, 4, '[\"Jesus comes! He fills my soul!\",\"Perfected in Him I am;\",\"I am every whit made whole;\",\"Glory, glory to the Lamb!\"]');
@@ -52993,7 +53002,7 @@ Come Thou near, come Thou near;
 In Thy presence all in all I find,
 \'Tis my comfort here.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0308', 'verse', 1, 0, '[\"I would be, dear Savior, wholly Thine;\",\"Teach me how, teach me how;\",\"I would do Thy will, O Lord, not mine;\",\"Help me, help me now.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0308', 'refrain', 0, 1, '[\"Wholly Thine, wholly Thine,\",\"Wholly Thine, this is my vow;\",\"Wholly Thine, wholly Thine,\",\"Wholly Thine, O Lord, just now.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0308', 'chorus', 0, 1, '[\"Wholly Thine, wholly Thine,\",\"Wholly Thine, this is my vow;\",\"Wholly Thine, wholly Thine,\",\"Wholly Thine, O Lord, just now.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0308', 'verse', 2, 2, '[\"What is worldly pleasure, wealth, or fame,\",\"Without Thee, without Thee?\",\"I will leave them all for Thy dear name,\",\"This my wealth shall be.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0308', 'verse', 3, 3, '[\"As I cast earth\'s transient joys behind,\",\"Come Thou near, come Thou near;\",\"In Thy presence all in all I find,\",\"\'Tis my comfort here.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0309', 309, 'I Surrender All', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'All to Jesus I surrender,
@@ -53017,7 +53026,7 @@ Now I feel the sacred flame.
 O the joy of full salvation!
 Glory, glory to His name!');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0309', 'verse', 1, 0, '[\"All to Jesus I surrender,\",\"All to Him I freely give;\",\"I will ever love and trust Him,\",\"In His presence daily live;\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0309', 'refrain', 0, 1, '[\"I surrender all,\",\"I surrender all;\",\"All to Thee, my blessed Savior,\",\"I surrender all.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0309', 'chorus', 0, 1, '[\"I surrender all,\",\"I surrender all;\",\"All to Thee, my blessed Savior,\",\"I surrender all.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0309', 'verse', 2, 2, '[\"All to Jesus I surrender;\",\"Humbly at His feet I bow,\",\"Worldly pleasures all forsaken;\",\"Take me, Jesus, take me now;\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0309', 'verse', 3, 3, '[\"All to Jesus I surrender;\",\"Make me, Savior, wholly Thine;\",\"Let me feel the Holy Spirit,\",\"Truly know that Thou art mine;\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0309', 'verse', 4, 4, '[\"All to Jesus I surrender;\",\"Now I feel the sacred flame.\",\"O the joy of full salvation!\",\"Glory, glory to His name!\"]');
@@ -53038,7 +53047,7 @@ Seeking His strength to be true,
 Willing to tell of His goodness,
 Gladly His blest will to do.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0310', 'verse', 1, 0, '[\"I would draw nearer to Jesus,\",\"In His sweet presence abide,\",\"Constantly trying to serve Him,\",\"Safe and secure at His side.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0310', 'refrain', 0, 1, '[\"I would draw nearer to Jesus,\",\"I would draw nearer to Him;\",\"Fully surrendered each moment,\",\"I would draw nearer to Him.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0310', 'chorus', 0, 1, '[\"I would draw nearer to Jesus,\",\"I would draw nearer to Him;\",\"Fully surrendered each moment,\",\"I would draw nearer to Him.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0310', 'verse', 2, 2, '[\"I would draw nearer to Jesus,\",\"Nothing withholding from Him,\",\"Knowing He loves to be gracious,\",\"I would draw nearer to Him.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0310', 'verse', 3, 3, '[\"I would draw nearer to Jesus,\",\"Seeking His strength to be true,\",\"Willing to tell of His goodness,\",\"Gladly His blest will to do.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0311', 311, 'I Would Be Like Jesus', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Earthly pleasures vainly call me;
@@ -53062,7 +53071,7 @@ I would be like Jesus;
 That His words \"Well done\" may greet me,
 I would be like Jesus.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0311', 'verse', 1, 0, '[\"Earthly pleasures vainly call me;\",\"I would be like Jesus;\",\"Nothing worldly shall enthrall me;\",\"I would be like Jesus.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0311', 'refrain', 0, 1, '[\"Be like Jesus, this my song,\",\"In the home and in the throng,\",\"Be like Jesus, all day long!\",\"I would be like Jesus.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0311', 'chorus', 0, 1, '[\"Be like Jesus, this my song,\",\"In the home and in the throng,\",\"Be like Jesus, all day long!\",\"I would be like Jesus.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0311', 'verse', 2, 2, '[\"He has broken every fetter,\",\"I would be like Jesus;\",\"That my soul may serve Him better,\",\"I would be like Jesus.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0311', 'verse', 3, 3, '[\"All the way from earth to glory,\",\"I would be like Jesus;\",\"Telling o\'er and o\'er the story,\",\"I would be like Jesus.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0311', 'verse', 4, 4, '[\"That in heaven He may meet me,\",\"I would be like Jesus;\",\"That His words \\\"Well done\\\" may greet me,\",\"I would be like Jesus.\"]');
@@ -53087,7 +53096,7 @@ Hoping, trusting ever,
 Till I reach the golden strand,
 Just beyond the river.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0312', 'verse', 1, 0, '[\"Jesus, keep me near the cross;\",\"There a precious fountain\",\"Free to all, a healing stream,\",\"Flows from Calvary\'s mountain.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0312', 'refrain', 0, 1, '[\"In the cross, in the cross,\",\"Be my glory ever,\",\"Till my raptured soul shall find\",\"Rest beyond the river.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0312', 'chorus', 0, 1, '[\"In the cross, in the cross,\",\"Be my glory ever,\",\"Till my raptured soul shall find\",\"Rest beyond the river.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0312', 'verse', 2, 2, '[\"Near the cross, a trembling soul,\",\"Love and mercy found me;\",\"There the bright and Morning Star\",\"Sheds its beams around me.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0312', 'verse', 3, 3, '[\"Near the cross! O Lamb of God,\",\"Bring its scenes before me;\",\"Help me walk from day to day,\",\"With its shadows o\'er me.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0312', 'verse', 4, 4, '[\"Near the cross I\'ll watch and wait,\",\"Hoping, trusting ever,\",\"Till I reach the golden strand,\",\"Just beyond the river.\"]');
@@ -53196,7 +53205,7 @@ Daily my cross for Thee;
 Even Thy cup of grief to share,
 Thou hast borne all for me.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0317', 'verse', 1, 0, '[\"King of my life, I crown Thee now,\",\"Thine shall the glory be;\",\"Lest I forget Thy thorn-crowned brow,\",\"Lead me to Calvary.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0317', 'refrain', 0, 1, '[\"Lest I forget Gethsemane;\",\"Lest I forget Thine agony;\",\"Lest I forget Thy love for me,\",\"Lead me to Calvary.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0317', 'chorus', 0, 1, '[\"Lest I forget Gethsemane;\",\"Lest I forget Thine agony;\",\"Lest I forget Thy love for me,\",\"Lead me to Calvary.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0317', 'verse', 2, 2, '[\"Show me the tomb where Thou wast laid,\",\"Tenderly mourned and wept;\",\"Angels in robes of light arrayed\",\"Guarded Thee whilst Thou slept.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0317', 'verse', 3, 3, '[\"Let me like Mary, thru the gloom,\",\"Come with a gift to Thee;\",\"Show to me now the empty tomb,\",\"Lead me to Calvary.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0317', 'verse', 4, 4, '[\"May I be willing, Lord, to bear\",\"Daily my cross for Thee;\",\"Even Thy cup of grief to share,\",\"Thou hast borne all for me.\"]');
@@ -53219,7 +53228,7 @@ Come now, and within me a new heart create;
 To those who have sought Thee, Thou never said\'st No;
 Now wash me, and I shall be whiter than snow.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0318', 'verse', 1, 0, '[\"Lord Jesus, I long to be perfectly whole;\",\"I want Thee forever to live in my soul;\",\"Break down every idol, cast out every foe;\",\"Now wash me, and I shall be whiter than snow.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0318', 'refrain', 0, 1, '[\"Whiter than snow, yes whiter than snow;\",\"Now wash me, and I shall be whiter than snow.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0318', 'chorus', 0, 1, '[\"Whiter than snow, yes whiter than snow;\",\"Now wash me, and I shall be whiter than snow.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0318', 'verse', 2, 2, '[\"Lord Jesus, look down from Thy throne in the skies,\",\"And help me to make a complete sacrifice;\",\"I give up myself, and whatever I know,\",\"Now wash me, and I shall be whiter than snow.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0318', 'verse', 3, 3, '[\"Lord Jesus, for this I most humbly entreat;\",\"I wait, blessed Lord, at Thy crucified feet,\",\"By faith, for my cleansing; I see Thy blood flow,\",\"Now wash me, and I shall be whiter than snow.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0318', 'verse', 4, 4, '[\"Lord Jesus, Thou seest I patiently wait;\",\"Come now, and within me a new heart create;\",\"To those who have sought Thee, Thou never said\'st No;\",\"Now wash me, and I shall be whiter than snow.\"]');
@@ -53320,7 +53329,7 @@ Watching with prayer and much self-denial-
 Triumph at last,
 With nothing between!');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0322', 'verse', 1, 0, '[\"Nothing between my soul and the Savior,\",\"Naught of this world\'s delusive dream:\",\"I have renounced all sinful pleasure-\",\"Jesus is mine!\",\"There\'s nothing between.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0322', 'refrain', 0, 1, '[\"Nothing between my soul and the Savior,\",\"So that His blessed face may be seen;\",\"Nothing preventing the least of His favor:\",\"Keep the way clear!\",\"Let nothing between.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0322', 'chorus', 0, 1, '[\"Nothing between my soul and the Savior,\",\"So that His blessed face may be seen;\",\"Nothing preventing the least of His favor:\",\"Keep the way clear!\",\"Let nothing between.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0322', 'verse', 2, 2, '[\"Nothing between, like worldly pleasure:\",\"Habits of life, though harmless they seem,\",\"Must not my heart from Him ever sever-\",\"He is my all!\",\"There\'s nothing between.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0322', 'verse', 3, 3, '[\"Nothing between, e\'en many hard trials,\",\"Though the whole world against me convene;\",\"Watching with prayer and much self-denial-\",\"Triumph at last,\",\"With nothing between!\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0323', 323, 'O for a Heart to Praise My God!', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'O for a heart to praise my God!
@@ -53424,11 +53433,11 @@ Ready, my God, Thy will to see;
 Open my heart, illumine me,
 Spirit divine!');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0326', 'verse', 1, 0, '[\"Open my eyes, that I may see\",\"Glimpses of truth Thou hast for me;\",\"Place in my hands the wonderful key\",\"That shall unclasp and set me free.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0326', 'refrain', 0, 1, '[\"Silently now I wait for Thee,\",\"Ready, my God, Thy will to see;\",\"Open my eyes, illumine me,\",\"Spirit divine!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0326', 'chorus', 0, 1, '[\"Silently now I wait for Thee,\",\"Ready, my God, Thy will to see;\",\"Open my eyes, illumine me,\",\"Spirit divine!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0326', 'verse', 2, 2, '[\"Open my ears, that I may hear\",\"Voices of truth Thou sendest clear;\",\"And while the wave-notes fall on my ear,\",\"Everything false will disappear.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0326', 'refrain', 0, 3, '[\"Silently now I wait for Thee,\",\"Ready, my God, Thy will to see;\",\"Open my ears, illumine me,\",\"Spirit divine!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0326', 'chorus', 0, 3, '[\"Silently now I wait for Thee,\",\"Ready, my God, Thy will to see;\",\"Open my ears, illumine me,\",\"Spirit divine!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0326', 'verse', 3, 4, '[\"Open my mouth, and let me bear\",\"Gladly the warm truth ev\'rywhere;\",\"Open my heart, and let me prepare\",\"Love with Thy children thus to share.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0326', 'refrain', 0, 5, '[\"Silently now I wait for Thee,\",\"Ready, my God, Thy will to see;\",\"Open my heart, illumine me,\",\"Spirit divine!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0326', 'chorus', 0, 5, '[\"Silently now I wait for Thee,\",\"Ready, my God, Thy will to see;\",\"Open my heart, illumine me,\",\"Spirit divine!\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0327', 327, 'I\'d Rather Have Jesus', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'I\'d rather have Jesus than silver or gold,
 I\'d rather be His than have riches untold;
 I\'d rather have Jesus than houses or lands,
@@ -53446,7 +53455,7 @@ He\'s sweeter than honey from out the comb;
 He\'s all that my hungering spirit needs,
 I\'d rather have Jesus and let Him lead.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0327', 'verse', 1, 0, '[\"I\'d rather have Jesus than silver or gold,\",\"I\'d rather be His than have riches untold;\",\"I\'d rather have Jesus than houses or lands,\",\"I\'d rather be led by His nail-pierced hand.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0327', 'refrain', 0, 1, '[\"Than to be the king of a vast domain\",\"Or be held in sin\'s dread sway;\",\"I\'d rather have Jesus than anything\",\"This world affords today.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0327', 'chorus', 0, 1, '[\"Than to be the king of a vast domain\",\"Or be held in sin\'s dread sway;\",\"I\'d rather have Jesus than anything\",\"This world affords today.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0327', 'verse', 2, 2, '[\"I\'d rather have Jesus than men\'s applause,\",\"I\'d rather be faithful to His dear cause;\",\"I\'d rather have Jesus than worldwide fame,\",\"I\'d rather be true to His holy name.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0327', 'verse', 3, 3, '[\"He\'s fairer than lilies of rarest bloom,\",\"He\'s sweeter than honey from out the comb;\",\"He\'s all that my hungering spirit needs,\",\"I\'d rather have Jesus and let Him lead.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0328', 328, 'Must Jesus Bear the Cross Alone', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Must Jesus bear the cross alone,
@@ -53485,7 +53494,7 @@ In His cross my trust shall be,
 Till, with clearer, brighter vision,
 Face to face my Lord I see.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0329', 'verse', 1, 0, '[\"Take the world, but give me Jesus;\",\"All its joys are but a name,\",\"But His love abideth ever,\",\"Through eternal years the same.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0329', 'refrain', 0, 1, '[\"Oh, the height and depth of mercy!\",\"Oh, the length and breadth of love!\",\"Oh, the fullness of redemption,\",\"Pledge of endless life above.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0329', 'chorus', 0, 1, '[\"Oh, the height and depth of mercy!\",\"Oh, the length and breadth of love!\",\"Oh, the fullness of redemption,\",\"Pledge of endless life above.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0329', 'verse', 2, 2, '[\"Take the world, but give me Jesus,\",\"Sweetest comfort of my soul;\",\"With my Savior watching o\'er me,\",\"I can sing, though billows roll.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0329', 'verse', 3, 3, '[\"Take the world, but give me Jesus;\",\"Let me view His constant smile;\",\"Then throughout my pilgrim journey\",\"Light will cheer me all the while.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0329', 'verse', 4, 4, '[\"Take the world, but give me Jesus;\",\"In His cross my trust shall be,\",\"Till, with clearer, brighter vision,\",\"Face to face my Lord I see.\"]');
@@ -53555,7 +53564,7 @@ To feel the blood applied,
 And Jesus, only Jesus, know,
 My Jesus crucified.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0332', 'verse', 1, 0, '[\"O now I see the crimson wave,\",\"The fountain deep and wide;\",\"Jesus, my Lord, mighty to save,\",\"Points to His wounded side.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0332', 'refrain', 0, 1, '[\"The cleansing stream I see, I see,\",\"I plunge, and O, it cleanseth me!\",\"O praise the Lord! it cleanseth me,\",\"It cleanseth me, yes, cleanseth me.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0332', 'chorus', 0, 1, '[\"The cleansing stream I see, I see,\",\"I plunge, and O, it cleanseth me!\",\"O praise the Lord! it cleanseth me,\",\"It cleanseth me, yes, cleanseth me.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0332', 'verse', 2, 2, '[\"I see the new creation rise,\",\"I hear the speaking blood;\",\"It speaks; polluted nature dies,\",\"Sinks \'neath the cleansing flood.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0332', 'verse', 3, 3, '[\"I rise to walk in heaven\'s own light,\",\"Above the world and sin;\",\"With heart made pure and garments white,\",\"And Christ enthroned within.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0332', 'verse', 4, 4, '[\"Amazing grace! \'tis heaven below\",\"To feel the blood applied,\",\"And Jesus, only Jesus, know,\",\"My Jesus crucified.\"]');
@@ -53625,7 +53634,7 @@ What a wonderful Savior!
 And triumph in each trying hour;
 What a wonderful Savior!');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0335', 'verse', 1, 0, '[\"Christ has for sin atonement made,\",\"What a wonderful Savior!\",\"We are redeemed! the price is paid!\",\"What a wonderful Savior!\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0335', 'refrain', 0, 1, '[\"What a wonderful Savior is Jesus, my Jesus!\",\"What a wonderful Savior is Jesus, my Lord!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0335', 'chorus', 0, 1, '[\"What a wonderful Savior is Jesus, my Jesus!\",\"What a wonderful Savior is Jesus, my Lord!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0335', 'verse', 2, 2, '[\"I praise Him for the cleansing blood,\",\"What a wonderful Savior!\",\"That reconciled my soul to God;\",\"What a wonderful Savior!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0335', 'verse', 3, 3, '[\"He walks beside me all the way,\",\"What a wonderful Savior!\",\"And keeps me faithful day by day;\",\"What a wonderful Savior!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0335', 'verse', 4, 4, '[\"He gives me overcoming power,\",\"What a wonderful Savior!\",\"And triumph in each trying hour;\",\"What a wonderful Savior!\"]');
@@ -53700,7 +53709,7 @@ In yonder bright mansion for me;
 And soon, with the saints made perfect,
 At home with the Lord I shall be.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0337', 'verse', 1, 0, '[\"Redeemed! how I love to proclaim it!\",\"Redeemed by the blood of the Lamb;\",\"Redeemed through His infinite mercy,\",\"His child, and forever, I am.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0337', 'refrain', 0, 1, '[\"Redeemed, redeemed,\",\"Redeemed by the blood of the Lamb;\",\"Redeemed, redeemed,\",\"His child, and forever, I am.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0337', 'chorus', 0, 1, '[\"Redeemed, redeemed,\",\"Redeemed by the blood of the Lamb;\",\"Redeemed, redeemed,\",\"His child, and forever, I am.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0337', 'verse', 2, 2, '[\"Redeemed! and so happy in Jesus!\",\"No language my rapture can tell;\",\"I know that the light of His presence\",\"With me doth continually dwell.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0337', 'verse', 3, 3, '[\"I know there\'s a crown that is waiting\",\"In yonder bright mansion for me;\",\"And soon, with the saints made perfect,\",\"At home with the Lord I shall be.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0338', 338, 'Redeemed', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Redeemed, how I love to proclaim it!
@@ -53720,7 +53729,7 @@ The King in whose law I delight,
 Who lovingly guardeth my footsteps,
 And giveth me songs in the night.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0338', 'verse', 1, 0, '[\"Redeemed, how I love to proclaim it!\",\"Redeemed by the blood of the Lamb;\",\"Redeemed thro\' His infinite mercy,\",\"His child, and forever, I am.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0338', 'refrain', 0, 1, '[\"Redeemed, redeemed,\",\"Redeemed by the blood of the Lamb;\",\"Redeemed, how I love to proclaim it!\",\"His child and forever I am.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0338', 'chorus', 0, 1, '[\"Redeemed, redeemed,\",\"Redeemed by the blood of the Lamb;\",\"Redeemed, how I love to proclaim it!\",\"His child and forever I am.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0338', 'verse', 2, 2, '[\"I think of my blessed Redeemer,\",\"I think of Him all the day long;\",\"I sing, for I cannot be silent;\",\"His love is the theme of my song.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0338', 'verse', 3, 3, '[\"I know I shall see in His beauty\",\"The King in whose law I delight,\",\"Who lovingly guardeth my footsteps,\",\"And giveth me songs in the night.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0339', 339, 'God Is My Strong Salvation', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'God is my strong salvation,
@@ -53796,7 +53805,7 @@ And great our rejoicing through Jesus the Son;
 But purer, and higher, and greater will be
 Our wonder, our transport, when Jesus we see.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0341', 'verse', 1, 0, '[\"To God be the glory, great things He hath done;\",\"So loved He the world that He gave us His Son,\",\"Who yielded His life an atonement for sin,\",\"And opened the life gate that all may go in.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0341', 'refrain', 0, 1, '[\"Praise the Lord, praise the Lord,\",\"Let the earth hear His voice;\",\"Praise the Lord, praise, the Lord,\",\"Let the people rejoice;\",\"O come to the Father, through Jesus the Son,\",\"And give Him the glory, great things He hath done.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0341', 'chorus', 0, 1, '[\"Praise the Lord, praise the Lord,\",\"Let the earth hear His voice;\",\"Praise the Lord, praise, the Lord,\",\"Let the people rejoice;\",\"O come to the Father, through Jesus the Son,\",\"And give Him the glory, great things He hath done.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0341', 'verse', 2, 2, '[\"O perfect redemption, the purchase of blood,\",\"To every believer the promise of God;\",\"The vilest offender who truly believes,\",\"That moment from Jesus a pardon receives.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0341', 'verse', 3, 3, '[\"Great things He hath taught us, great things He hath done,\",\"And great our rejoicing through Jesus the Son;\",\"But purer, and higher, and greater will be\",\"Our wonder, our transport, when Jesus we see.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0342', 342, 'Is This A Day of New Beginnings', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Is this a day of new beginnings,
@@ -53936,7 +53945,7 @@ Grant us love\'s fulfillment, joy with all the blessed,
 When we see Your face, O Savior, in its glory.
 Shine on us, O purest Light of all creation,
 Be our bliss while endless ages sing Your praises.');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0349', 'refrain', 0, 0, '[\"God is love, and where true love is\",\"God Himself is there.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0349', 'chorus', 0, 0, '[\"God is love, and where true love is\",\"God Himself is there.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0349', 'verse', 1, 1, '[\"Here in Christ we gather, love of Christ our calling.\",\"Christ, our love, is with us, gladness be His greeting.\",\"Let us fear Him, yes, and love Him, God eternal.\",\"Loving Him, let each love Christ in all his brethren.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0349', 'verse', 2, 2, '[\"When we Christians gather, members of one body,\",\"Let there be in us no discord but one spirit.\",\"Banished now be anger, strife, and every quarrel.\",\"Christ, our God, be always present here among us.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0349', 'verse', 3, 3, '[\"Grant us love\'s fulfillment, joy with all the blessed,\",\"When we see Your face, O Savior, in its glory.\",\"Shine on us, O purest Light of all creation,\",\"Be our bliss while endless ages sing Your praises.\"]');
@@ -54101,7 +54110,7 @@ Gather now the sheaves of gold;
 Heavenward then at evening wending
 Thou shalt come with joy untold.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0358', 'verse', 1, 0, '[\"Far and near the fields are teeming\",\"With the sheaves of ripened grain;\",\"Far and near their gold is gleaming\",\"O\'er the sunny slope and plain.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0358', 'refrain', 0, 1, '[\"Lord of harvest, send forth reapers!\",\"Hear us, Lord, to Thee we cry;\",\"Send them now the sheaves to gather,\",\"Ere the harvest-time pass by.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0358', 'chorus', 0, 1, '[\"Lord of harvest, send forth reapers!\",\"Hear us, Lord, to Thee we cry;\",\"Send them now the sheaves to gather,\",\"Ere the harvest-time pass by.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0358', 'verse', 2, 2, '[\"Send them forth with morn\'s first beaming,\",\"Send them in the noontide\'s glare;\",\"When the sun\'s last rays are streaming,\",\"Bid them gather everywhere.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0358', 'verse', 3, 3, '[\"O thou, whom thy Lord is sending,\",\"Gather now the sheaves of gold;\",\"Heavenward then at evening wending\",\"Thou shalt come with joy untold.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0359', 359, 'Hark! the Voice of Jesus Calling', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Hark! the voice of Jesus calling,
@@ -54160,7 +54169,7 @@ Out on the mountain wild and high,
 Hark! \'tis the Master speaks to thee,
 \"Go, find My sheep where\'er they be.\"');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0361', 'verse', 1, 0, '[\"Hark! \'tis the Shepherd\'s voice I hear,\",\"Out in the desert dark and drear,\",\"Calling the sheep who\'ve gone astray,\",\"Far from the Shepherd\'s fold away.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0361', 'refrain', 0, 1, '[\"Bring them in,\",\"Bring them in,\",\"Bring them in from the fields of sin,\",\"Bring them in,\",\"Bring them in,\",\"Bring the wanderers to Jesus.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0361', 'chorus', 0, 1, '[\"Bring them in,\",\"Bring them in,\",\"Bring them in from the fields of sin,\",\"Bring them in,\",\"Bring them in,\",\"Bring the wanderers to Jesus.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0361', 'verse', 2, 2, '[\"Who\'ll go and help the Shepherd kind,\",\"Help Him the wandering ones to find?\",\"Who\'ll bring them back into the fold,\",\"Where they\'ll be sheltered from the cold?\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0361', 'verse', 3, 3, '[\"Out in the desert hear their cry,\",\"Out on the mountain wild and high,\",\"Hark! \'tis the Master speaks to thee,\",\"\\\"Go, find My sheep where\'er they be.\\\"\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0362', 362, 'Lift High the Cross', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Lift high the Cross, the love of Christ proclaim,
@@ -54175,7 +54184,7 @@ O Lord, once lifted on the glorious tree,
 As Thou hast promised, draw men unto Thee.
 So shall our song of triumph ever be:
 Praise to the Crucified for victory!');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0362', 'refrain', 0, 0, '[\"Lift high the Cross, the love of Christ proclaim,\",\"Till all the world adore His sacred name.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0362', 'chorus', 0, 0, '[\"Lift high the Cross, the love of Christ proclaim,\",\"Till all the world adore His sacred name.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0362', 'verse', 1, 1, '[\"Come, Christians, follow where our Captain trod,\",\"Our King victorious, Christ, the Son of God.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0362', 'verse', 2, 2, '[\"Led on their way by this triumphant sign,\",\"The hosts of God in conqu\'ring ranks combine.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0362', 'verse', 3, 3, '[\"All newborn soldiers of the Crucified\",\"Bear on their brows the seal of Him who died.\"]');
@@ -54244,7 +54253,7 @@ Make known to every heart His saving grace;
 Let none whom He hath ransomed fail to greet Him,
 Through thy neglect, unfit to see His face.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0365', 'verse', 1, 0, '[\"O Zion, haste, thy mission high fulfilling,\",\"To tell to all the world that God is light;\",\"That He who made all nations is not willing\",\"One soul should perish, lost in shades of night.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0365', 'refrain', 0, 1, '[\"Publish glad tidings,\",\"Tidings of peace,\",\"Tidings of Jesus,\",\"Redemption and release.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0365', 'chorus', 0, 1, '[\"Publish glad tidings,\",\"Tidings of peace,\",\"Tidings of Jesus,\",\"Redemption and release.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0365', 'verse', 2, 2, '[\"Proclaim to every people, tongue, and nation\",\"That God, in whom they live and move, is love;\",\"Tell how He stooped to save His lost creation,\",\"And died on earth that man might live above.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0365', 'verse', 3, 3, '[\"Give of thy sons to bear the message glorious;\",\"Give of thy wealth to speed them on their way;\",\"Pour out thy soul for them in prayer victorious;\",\"And all thou spendest Jesus will repay.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0365', 'verse', 4, 4, '[\"He comes again; O Zion, ere thou meet Him,\",\"Make known to every heart His saving grace;\",\"Let none whom He hath ransomed fail to greet Him,\",\"Through thy neglect, unfit to see His face.\"]');
@@ -54265,7 +54274,7 @@ And gather together the golden grain;
 Toil on till the Lord of the harvest come,
 Then share ye His joy in the \"harvest home.\"');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0366', 'verse', 1, 0, '[\"O where are the reapers that garner in\",\"The sheaves of the good from the fields of sin?\",\"With sickles of truth must the work be done,\",\"And no one may rest till the \\\"harvest home.\\\"\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0366', 'refrain', 0, 1, '[\"Where are the reapers? O who will come\",\"And share in the glory of the \\\"harvest home\\\"?\",\"O who will help us to garner in\",\"The sheaves of good from the fields of sin?\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0366', 'chorus', 0, 1, '[\"Where are the reapers? O who will come\",\"And share in the glory of the \\\"harvest home\\\"?\",\"O who will help us to garner in\",\"The sheaves of good from the fields of sin?\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0366', 'verse', 2, 2, '[\"The fields all are ripening, and far and wide\",\"The world now is waiting the harvest tide:\",\"But reapers are few, and the work is great,\",\"And much will be lost should the harvest wait.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0366', 'verse', 3, 3, '[\"So come with your sickles, ye sons of men,\",\"And gather together the golden grain;\",\"Toil on till the Lord of the harvest come,\",\"Then share ye His joy in the \\\"harvest home.\\\"\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0367', 367, 'Rescue the Perishing', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Rescue the perishing,
@@ -54291,7 +54300,7 @@ Back to the narrow way
 Patiently win them;
 Tell the poor wanderer a Savior has died.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0367', 'verse', 1, 0, '[\"Rescue the perishing,\",\"Care for the dying;\",\"Snatch them in pity from sin and the grave;\",\"Weep o\'er the erring one,\",\"Lift up the fallen,\",\"Tell them of Jesus, the mighty to save.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0367', 'refrain', 0, 1, '[\"Rescue the perishing,\",\"Care for the dying;\",\"Jesus is merciful,\",\"Jesus will save.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0367', 'chorus', 0, 1, '[\"Rescue the perishing,\",\"Care for the dying;\",\"Jesus is merciful,\",\"Jesus will save.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0367', 'verse', 2, 2, '[\"Though they are slighting Him,\",\"Still He is waiting,\",\"Waiting the penitent child to receive.\",\"Plead with them earnestly,\",\"Plead with them gently;\",\"He will forgive if they only believe.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0367', 'verse', 3, 3, '[\"Rescue the perishing,\",\"Duty demands it;\",\"Strength for thy labor the Lord will provide;\",\"Back to the narrow way\",\"Patiently win them;\",\"Tell the poor wanderer a Savior has died.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0368', 368, 'Watchman, Blow the Gospel Trumpet', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Watchman, blow the gospel trumpet,
@@ -54315,7 +54324,7 @@ Weary, longing to be free;
 Sound a Savior\'s invitation,
 Sweetly saying, \"Come to me.\"');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0368', 'verse', 1, 0, '[\"Watchman, blow the gospel trumpet,\",\"Every soul a warning give;\",\"Whosoever hears the message\",\"May repent, and turn and live.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0368', 'refrain', 0, 1, '[\"Blow the trumpet, trusty watchman,\",\"Blow it loud o\'er land and sea;\",\"God commissions, sound the message!\",\"Every captive may be free.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0368', 'chorus', 0, 1, '[\"Blow the trumpet, trusty watchman,\",\"Blow it loud o\'er land and sea;\",\"God commissions, sound the message!\",\"Every captive may be free.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0368', 'verse', 2, 2, '[\"Sound it loud o\'er every hilltop,\",\"Gloomy shade and sunny plain;\",\"Ocean depths repeat the message,\",\"Full salvation\'s glad refrain.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0368', 'verse', 3, 3, '[\"Sound it in the hedge and highway,\",\"Earth\'s dark spots where exiles roam;\",\"Let it tell all things are ready,\",\"Father waits to welcome home.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0368', 'verse', 4, 4, '[\"Sound it for the heavy laden,\",\"Weary, longing to be free;\",\"Sound a Savior\'s invitation,\",\"Sweetly saying, \\\"Come to me.\\\"\"]');
@@ -54340,7 +54349,7 @@ Though the loss sustained our spirit often grieves;
 When our weeping\'s over, He will bid us welcome,
 We shall come rejoicing, bringing in the sheaves.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0369', 'verse', 1, 0, '[\"Sowing in the morning, sowing seeds of kindness,\",\"Sowing in the noontide and the dewy eve;\",\"Waiting for the harvest, and the time of reaping,\",\"We shall come rejoicing, bringing in the sheaves.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0369', 'refrain', 0, 1, '[\"Bringing in the sheaves,\",\"Bringing in the sheaves,\",\"We shall come rejoicing,\",\"Bringing in the sheaves;\",\"Bringing in the sheaves,\",\"Bringing in the sheaves,\",\"We shall come rejoicing,\",\"Bringing in the sheaves.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0369', 'chorus', 0, 1, '[\"Bringing in the sheaves,\",\"Bringing in the sheaves,\",\"We shall come rejoicing,\",\"Bringing in the sheaves;\",\"Bringing in the sheaves,\",\"Bringing in the sheaves,\",\"We shall come rejoicing,\",\"Bringing in the sheaves.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0369', 'verse', 2, 2, '[\"Sowing in the sunshine, sowing in the shadows,\",\"Fearing neither clouds nor winter\'s chilling breeze;\",\"By and by the harvest, and the labor ended,\",\"We shall come rejoicing, bringing in the sheaves.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0369', 'verse', 3, 3, '[\"Going forth with weeping, sowing for the Master,\",\"Though the loss sustained our spirit often grieves;\",\"When our weeping\'s over, He will bid us welcome,\",\"We shall come rejoicing, bringing in the sheaves.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0370', 370, 'Christ for the World', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Christ for the world we sing;
@@ -54395,7 +54404,7 @@ And the old their voices raise;
 All the deaf shall hear hosannah;
 And the dumb shall shout His praise.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0371', 'verse', 1, 0, '[\"Lift Him up, \'tis He that bids you,\",\"Let the dying look and live;\",\"To all weary, thirsting sinners,\",\"Living waters will He give;\",\"And though once so meek and lowly,\",\"Yet the Prince of heaven was He;\",\"And the blind, who grope in darkness,\",\"Through the blood of Christ shall see.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0371', 'refrain', 0, 1, '[\"Lift Him up, the risen Savior,\",\"High amid the waiting throng;\",\"Lift Him up, \'tis He that speaketh,\",\"Now He bids you flee from wrong.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0371', 'chorus', 0, 1, '[\"Lift Him up, the risen Savior,\",\"High amid the waiting throng;\",\"Lift Him up, \'tis He that speaketh,\",\"Now He bids you flee from wrong.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0371', 'verse', 2, 2, '[\"Lift Him up, this precious Savior,\",\"Let the multitude behold\",\"They with willing hearts shall seek Him,\",\"He will draw them to His fold;\",\"They shall gather from the wayside,\",\"Hastening on with joyous feet,\",\"They shall bear the cross of Jesus,\",\"And shall find salvation sweet.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0371', 'verse', 3, 3, '[\"Lift Him up in all His glory,\",\"\'Tis the Son of God on high;\",\"Lift Him up, His love shall draw them,\",\"E\'en the careless shall draw nigh;\",\"Let them hear again the story\",\"Of the cross, the death of shame;\",\"And from tongue to tongue repeat it;\",\"Mighty throngs shall bless His name.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0371', 'verse', 4, 4, '[\"O then lift Him up in singing,\",\"Lift the Savior up in prayer;\",\"He, the glorious Redeemer,\",\"All the sins of men did bear,\",\"Yes, the young shall bow before Him,\",\"And the old their voices raise;\",\"All the deaf shall hear hosannah;\",\"And the dumb shall shout His praise.\"]');
@@ -54441,7 +54450,7 @@ Following Christ from day unto day,
 Cheering the faint and raising the fallen,
 Pointing the lost to Jesus, the Way.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0373', 'verse', 1, 0, '[\"Seeking the lost; yes, kindly entreating\",\"Wanderers on the mountain astray;\",\"\\\"Come unto Me,\\\" His message repeating,\",\"Words of the Master speaking today.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0373', 'refrain', 0, 1, '[\"Going afar upon the mountain,\",\"Bringing the wand\'rer back again, back again,\",\"Into the fold of my Redeemer,\",\"Jesus, the Lamb for sinners slain, for sinners slain.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0373', 'chorus', 0, 1, '[\"Going afar upon the mountain,\",\"Bringing the wand\'rer back again, back again,\",\"Into the fold of my Redeemer,\",\"Jesus, the Lamb for sinners slain, for sinners slain.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0373', 'verse', 2, 2, '[\"Seeking the lost; and pointing to Jesus\",\"Souls that are weak and hearts that are sore,\",\"Leading them forth in ways of salvation,\",\"Showing the path to life evermore.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0373', 'verse', 3, 3, '[\"Thus I would go on missions of mercy,\",\"Following Christ from day unto day,\",\"Cheering the faint and raising the fallen,\",\"Pointing the lost to Jesus, the Way.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0374', 374, 'Jesus, With Thy Church Abide', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Jesus, with Thy church abide;
@@ -54613,7 +54622,7 @@ Also vict\'ry in the race,
 And to help us by His pow\'r,
 To keep holy every hour.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0381', 'verse', 1, 0, '[\"Holy Sabbath day of rest,\",\"By our Master richly blest,\",\"God-created and divine,\",\"Set aside for holy time.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0381', 'refrain', 0, 1, '[\"Yes, the holy Sabbath rest,\",\"By our God divinely blest,\",\"It to us a sign shall be\",\"Throughout all eternity.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0381', 'chorus', 0, 1, '[\"Yes, the holy Sabbath rest,\",\"By our God divinely blest,\",\"It to us a sign shall be\",\"Throughout all eternity.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0381', 'verse', 2, 2, '[\"Seek not pleasures of this earth,\",\"With its folly, noise, and mirth,\",\"There are better things in store,\",\"Over on the other shore.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0381', 'verse', 3, 3, '[\"As the Sabbath draweth on\",\"Friday eve at set of sun,\",\"Christian household then should meet,\",\"Sing and pray at Jesus\' feet,\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0381', 'verse', 4, 4, '[\"Asking Him for saving grace,\",\"Also vict\'ry in the race,\",\"And to help us by His pow\'r,\",\"To keep holy every hour.\"]');
@@ -54668,7 +54677,7 @@ How to truly rest in Thee,
 May Thy Sabbath peace enfold us
 And our shelter ever be.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0385', 'verse', 1, 0, '[\"Crowning jewel of creation,\",\"Blest and hallowed, sanctified;\",\"Time and changes all transcending,\",\"Shared forever, glorified.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0385', 'refrain', 0, 1, '[\"Blessed Sabbath made for man,\",\"Gift from the Creator\'s hand.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0385', 'chorus', 0, 1, '[\"Blessed Sabbath made for man,\",\"Gift from the Creator\'s hand.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0385', 'verse', 2, 2, '[\"Sin and sickness, prayer and weeping\",\"Cease at close of earthly days;\",\"But Thy Sabbath is eternal,\",\"Joyful thanks to Thee we raise!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0385', 'verse', 3, 3, '[\"Teach us Lord, in storm or sunshine\",\"How to truly rest in Thee,\",\"May Thy Sabbath peace enfold us\",\"And our shelter ever be.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0386', 386, 'The Sacred Anthem', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'The sacred anthem slowly rang
@@ -54748,7 +54757,7 @@ How good and kind Thou art,
 How precious is Thy promise
 To dwell in every heart!');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0388', 'verse', 1, 0, '[\"Don\'t forget the Sabbath,\",\"The Lord our God hath blest,\",\"Of all the week the brightest,\",\"Of all the week the best;\",\"It brings repose from labor,\",\"It tells of joy divine,\",\"Its beams of light descending,\",\"With heavenly beauty shine.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0388', 'refrain', 0, 1, '[\"Welcome, welcome, ever welcome,\",\"Blessed Sabbath day.\",\"Welcome, welcome, ever welcome,\",\"Blessed Sabbath day.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0388', 'chorus', 0, 1, '[\"Welcome, welcome, ever welcome,\",\"Blessed Sabbath day.\",\"Welcome, welcome, ever welcome,\",\"Blessed Sabbath day.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0388', 'verse', 2, 2, '[\"Keep the Sabbath holy,\",\"And worship Him today,\",\"Who said to His disciples,\",\"\\\"I am the living way;\\\"\",\"And if we meekly follow\",\"Our Savior here below,\",\"He\'ll give us of the fountain\",\"Whose streams eternal flow.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0388', 'verse', 3, 3, '[\"Day of sacred pleasure!\",\"Its golden hours we\'ll spend\",\"In thankful hymns to Jesus,\",\"The children\'s dearest Friend;\",\"O gentle loving Savior,\",\"How good and kind Thou art,\",\"How precious is Thy promise\",\"To dwell in every heart!\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0389', 389, 'Light of Light, Enlighten Me', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Light of light, enlighten me,
@@ -55061,7 +55070,7 @@ Let us drink wine together on our knees.
 Let us praise God together on our knees;
 Let us praise God together on our knees.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0403', 'verse', 1, 0, '[\"Let us break bread together on our knees;\",\"Let us break bread together on our knees.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0403', 'refrain', 0, 1, '[\"When I fall on my knees,\",\"With my face to the rising sun,\",\"O Lord, have mercy on me.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0403', 'chorus', 0, 1, '[\"When I fall on my knees,\",\"With my face to the rising sun,\",\"O Lord, have mercy on me.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0403', 'verse', 2, 2, '[\"Let us drink wine together on our knees;\",\"Let us drink wine together on our knees.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0403', 'verse', 3, 3, '[\"Let us praise God together on our knees;\",\"Let us praise God together on our knees.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0404', 404, 'Now Let Us From This Table Rise', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Now let us from this table rise
@@ -55254,7 +55263,7 @@ Justified by His life pure and clean,
 Sanctified by obeying His word,
 Glorified when returneth my Lord.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0412', 'verse', 1, 0, '[\"Look upon Jesus, sinless is He;\",\"Father, impute His life unto me.\",\"My life of scarlet, my sin and woe,\",\"Cover with His life, whiter than snow.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0412', 'refrain', 0, 1, '[\"Cover with His life, whiter than snow;\",\"Fullness of His life then shall I know;\",\"My life of scarlet, my sin and woe,\",\"Cover with His life, whiter than snow.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0412', 'chorus', 0, 1, '[\"Cover with His life, whiter than snow;\",\"Fullness of His life then shall I know;\",\"My life of scarlet, my sin and woe,\",\"Cover with His life, whiter than snow.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0412', 'verse', 2, 2, '[\"Deep are the wounds transgression has made;\",\"Red are the stains; my soul is afraid.\",\"O to be covered, Jesus, with Thee,\",\"Safe from the law that now judgeth me!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0412', 'verse', 3, 3, '[\"Longing the joy of pardon to know;\",\"Jesus holds out a robe white as snow;\",\"\\\"Lord, I accept it! leaving my own,\",\"Gladly I wear Thy pure life alone.\\\"\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0412', 'verse', 4, 4, '[\"Reconciled by His death for my sin,\",\"Justified by His life pure and clean,\",\"Sanctified by obeying His word,\",\"Glorified when returneth my Lord.\"]');
@@ -55346,7 +55355,7 @@ When all our sins those books reveal?
 When from that court, each case decided,
 Shall be granted no appeal?');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0416', 'verse', 1, 0, '[\"The judgment has set, the books have been opened;\",\"How shall we stand in that great day\",\"When every thought, and word, and action,\",\"God, the righteous Judge, shall weigh?\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0416', 'refrain', 0, 1, '[\"How shall we stand in that great day?\",\"How shall we stand in that great day?\",\"Shall we be found before Him wanting?\",\"Or with our sins all washed away?\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0416', 'chorus', 0, 1, '[\"How shall we stand in that great day?\",\"How shall we stand in that great day?\",\"Shall we be found before Him wanting?\",\"Or with our sins all washed away?\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0416', 'verse', 2, 2, '[\"The work is begun with those who are sleeping,\",\"Soon will the living here be tried,\",\"Out of the books of God\'s remembrance,\",\"His decision to abide.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0416', 'verse', 3, 3, '[\"O, how shall we stand that moment of searching,\",\"When all our sins those books reveal?\",\"When from that court, each case decided,\",\"Shall be granted no appeal?\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0417', 417, 'O Solemn Thought', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'O solemn thought and can it be
@@ -55505,7 +55514,7 @@ We\'re marching through Immanuel\'s ground,
 To fairer worlds on high,
 To fairer worlds on high.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0422', 'verse', 1, 0, '[\"Come, we that love the Lord,\",\"And let our joys be known;\",\"Join in a song with sweet accord,\",\"Join in a song with sweet accord,\",\"And thus surround the throne,\",\"And thus surround the throne.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0422', 'refrain', 0, 1, '[\"We\'re marching to Zion,\",\"Beautiful, Beautiful Zion;\",\"We\'re marching upward to Zion,\",\"The beautiful city of God.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0422', 'chorus', 0, 1, '[\"We\'re marching to Zion,\",\"Beautiful, Beautiful Zion;\",\"We\'re marching upward to Zion,\",\"The beautiful city of God.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0422', 'verse', 2, 2, '[\"Let those refuse to sing\",\"Who never knew our God;\",\"But children of the heavenly King,\",\"But children of the heavenly King,\",\"May speak their joys abroad,\",\"May speak their joys abroad.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0422', 'verse', 3, 3, '[\"The hill of Zion yields\",\"A thousand sacred sweets,\",\"Before we reach the heavenly fields,\",\"Before we reach the heavenly fields\",\"Or walk the golden streets,\",\"Or walk the golden streets.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0422', 'verse', 4, 4, '[\"Then let our songs abound,\",\"And every tear be dry;\",\"We\'re marching through Immanuel\'s ground,\",\"We\'re marching through Immanuel\'s ground,\",\"To fairer worlds on high,\",\"To fairer worlds on high.\"]');
@@ -55611,7 +55620,7 @@ I will join a blessed chorus that the angels cannot share;
 I will sing about my Savior, who upon dark Calvary
 Freely pardoned my transgressions, died to set a sinner free.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0425', 'verse', 1, 0, '[\"There is singing up in heaven such as we have never known,\",\"Where the angels sing the praises of the Lamb upon the throne;\",\"Their sweet harps are ever tuneful and their voices always clear,\",\"O that we might be more like them while we serve the Master here!\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0425', 'refrain', 0, 1, '[\"Holy, holy, is what the angels sing,\",\"And I expect to help them make the courts of heaven ring;\",\"But when I sing redemption\'s story, they will fold their wings,\",\"For angels never felt the joys that our salvation brings.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0425', 'chorus', 0, 1, '[\"Holy, holy, is what the angels sing,\",\"And I expect to help them make the courts of heaven ring;\",\"But when I sing redemption\'s story, they will fold their wings,\",\"For angels never felt the joys that our salvation brings.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0425', 'verse', 2, 2, '[\"But I hear another anthem, blending voices clear and strong,\",\"\\\"Unto Him who hath redeemed us and hath bought us,\\\" is the song;\",\"We have come thro\' tribulations to this land so fair and bright,\",\"In the fountain freely flowing He hath made our garments white.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0425', 'verse', 3, 3, '[\"Then the angels stand and listen, for they cannot join that song,\",\"Like the sound of many waters, by that happy, bloodwashed throng;\",\"For they sing about great trials, battles fought and vict\'ries won,\",\"And they praise their great Redeemer, who hath said to them, \\\"Well done.\\\"\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0425', 'verse', 4, 4, '[\"So, although I\'m not an angel, yet I know that over there\",\"I will join a blessed chorus that the angels cannot share;\",\"I will sing about my Savior, who upon dark Calvary\",\"Freely pardoned my transgressions, died to set a sinner free.\"]');
@@ -55638,7 +55647,7 @@ Then my song shall be
 How He ransomed me
 And has kept me by His grace.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0426', 'verse', 1, 0, '[\"I shall see the King\",\"Where the angels sing,\",\"I shall see the King some day,\",\"In the better land,\",\"On the golden strand\",\"And with Him shall ever stay.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0426', 'refrain', 0, 1, '[\"In His glory, I shall see the King,\",\"And forever endless praises sing;\",\"\'Twas on Calvary Jesus died for me;\",\"I shall see the King some day.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0426', 'chorus', 0, 1, '[\"In His glory, I shall see the King,\",\"And forever endless praises sing;\",\"\'Twas on Calvary Jesus died for me;\",\"I shall see the King some day.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0426', 'verse', 2, 2, '[\"In the land of song,\",\"In the glory throng,\",\"Where there never comes a night,\",\"With my Lord once slain\",\"I shall ever reign\",\"In the glory land of light.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0426', 'verse', 3, 3, '[\"I shall see the King,\",\"All my tributes bring,\",\"And shall look upon His face;\",\"Then my song shall be\",\"How He ransomed me\",\"And has kept me by His grace.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0427', 427, 'No Night There', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'In the land of fadeless day
@@ -55662,7 +55671,7 @@ In \"that city foursquare,\"
 For the Lamb is all the light;
 And there is \"no night there?\"');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0427', 'verse', 1, 0, '[\"In the land of fadeless day\",\"Lies \\\"the city foursquare;\\\"\",\"It shall never pass away,\",\"And there is \\\"no night there?\\\"\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0427', 'refrain', 0, 1, '[\"God shall \\\"wipe away all tears;\\\"\",\"There\'s no death, no pain, nor fears;\",\"And they count not time by years,\",\"For there is \\\"no night there.\\\"\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0427', 'chorus', 0, 1, '[\"God shall \\\"wipe away all tears;\\\"\",\"There\'s no death, no pain, nor fears;\",\"And they count not time by years,\",\"For there is \\\"no night there.\\\"\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0427', 'verse', 2, 2, '[\"All the gates of pearl are made,\",\"In \\\"the city foursquare;\\\"\",\"All the streets with gold are laid,\",\"And there is \\\"no night there!\\\"\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0427', 'verse', 3, 3, '[\"And the gates shall never close\",\"To \\\"the city four square;\\\"\",\"There life\'s crystal river flows,\",\"And there is \\\"no night there!\\\"\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0427', 'verse', 4, 4, '[\"There they need no sunshine bright,\",\"In \\\"that city foursquare,\\\"\",\"For the Lamb is all the light;\",\"And there is \\\"no night there?\\\"\"]');
@@ -55683,7 +55692,7 @@ We will offer a tribute of praise,
 For the glorious gift of His love,
 And the blessings that hallow our days.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0428', 'verse', 1, 0, '[\"There\'s a land that is fairer than day,\",\"And by faith we can see it afar;\",\"For the Father waits over the way,\",\"To prepare us a dwelling place there.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0428', 'refrain', 0, 1, '[\"In the sweet by and by,\",\"We shall meet on that beautiful shore;\",\"In the sweet by and by,\",\"We shall meet on that beautiful shore.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0428', 'chorus', 0, 1, '[\"In the sweet by and by,\",\"We shall meet on that beautiful shore;\",\"In the sweet by and by,\",\"We shall meet on that beautiful shore.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0428', 'verse', 2, 2, '[\"We shall sing on that beautiful shore\",\"The melodious songs of the blest,\",\"And our spirits shall sorrow no more,\",\"Not a sigh for the blessing of rest.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0428', 'verse', 3, 3, '[\"To our bountiful Father above,\",\"We will offer a tribute of praise,\",\"For the glorious gift of His love,\",\"And the blessings that hallow our days.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0429', 429, 'Jerusalem the Golden', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Jerusalem the golden,
@@ -55739,7 +55748,7 @@ Many the golden mansions fair;
 Jesus Himself doth them prepare,
 In the New Jerusalem.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0430', 'verse', 1, 0, '[\"O there\'ll be joy when the work is done,\",\"Joy when the reapers gather home,\",\"Bringing the sheaves at set of sun\",\"To the New Jerusalem.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0430', 'refrain', 0, 1, '[\"Joy, joy, there\'ll be joy by and by,\",\"Joy, joy, where the joys never die;\",\"Joy, joy; for the day draweth nigh\",\"When the workers gather home.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0430', 'chorus', 0, 1, '[\"Joy, joy, there\'ll be joy by and by,\",\"Joy, joy, where the joys never die;\",\"Joy, joy; for the day draweth nigh\",\"When the workers gather home.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0430', 'verse', 2, 2, '[\"Sweet are the songs that we hope to sing,\",\"Grateful the thanks our hearts shall bring,\",\"Praising forever Christ our King\",\"In the New Jerusalem.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0430', 'verse', 3, 3, '[\"Pure are the joys that await us there,\",\"Many the golden mansions fair;\",\"Jesus Himself doth them prepare,\",\"In the New Jerusalem.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0431', 431, 'Over Yonder', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Come, let us sing of homeland,
@@ -55761,7 +55770,7 @@ Jesus invites you there;
 Help spread the invitation,
 Tell it to men everywhere.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0431', 'verse', 1, 0, '[\"Come, let us sing of homeland,\",\"Down by the crystal sea;\",\"Wonderful land where Jesus\",\"Buildeth a mansion for me.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0431', 'refrain', 0, 1, '[\"Over yonder, down by the crystal sea,\",\"Over yonder,\",\"There\'s where I long to be,\",\"No more sorrow, toil, grief, nor care,\",\"In the homeland bright and fair,\",\"Over, over there.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0431', 'chorus', 0, 1, '[\"Over yonder, down by the crystal sea,\",\"Over yonder,\",\"There\'s where I long to be,\",\"No more sorrow, toil, grief, nor care,\",\"In the homeland bright and fair,\",\"Over, over there.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0431', 'verse', 2, 2, '[\"Water of life there floweth,\",\"Fruit in abundant store;\",\"Citizens of that country\",\"Hunger and thirst nevermore.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0431', 'verse', 3, 3, '[\"Come go with me to homeland,\",\"Jesus invites you there;\",\"Help spread the invitation,\",\"Tell it to men everywhere.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0432', 432, 'Shall We Gather at the River', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Shall we gather at the river
@@ -55785,7 +55794,7 @@ Soon our pilgrimage will cease,
 Soon our happy hearts will quiver
 With the melody of peace.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0432', 'verse', 1, 0, '[\"Shall we gather at the river\",\"Where bright angel feet have trod,\",\"With its crystal tide forever\",\"Flowing by the throne of God?\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0432', 'refrain', 0, 1, '[\"Yes, we\'ll gather at the river,\",\"The beautiful, the beautiful river;\",\"Gather with the saints at the river\",\"That flows by the throne of God.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0432', 'chorus', 0, 1, '[\"Yes, we\'ll gather at the river,\",\"The beautiful, the beautiful river;\",\"Gather with the saints at the river\",\"That flows by the throne of God.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0432', 'verse', 2, 2, '[\"On the margin of the river,\",\"Washing up its silver spray\",\"We will walk and worship ever,\",\"All the happy golden day.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0432', 'verse', 3, 3, '[\"Ere we reach the shining river,\",\"Lay we every burden down;\",\"Grace our spirits will deliver,\",\"And provide a robe and crown.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0432', 'verse', 4, 4, '[\"Soon we\'ll reach the shining river,\",\"Soon our pilgrimage will cease,\",\"Soon our happy hearts will quiver\",\"With the melody of peace.\"]');
@@ -55853,7 +55862,7 @@ Joy like a river around me will flow,
 Yet, just a smile from my Savior, I know,
 Will through the ages be glory for me.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0435', 'verse', 1, 0, '[\"When all my labors and trials are o\'er,\",\"And I am safe on that beautiful shore,\",\"Just to be near the dear Lord I adore,\",\"Will through the ages be glory for me.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0435', 'refrain', 0, 1, '[\"O that will be glory for me,\",\"Glory for me, glory for me;\",\"When by His grace I shall look on His face,\",\"That will be glory, be glory for me.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0435', 'chorus', 0, 1, '[\"O that will be glory for me,\",\"Glory for me, glory for me;\",\"When by His grace I shall look on His face,\",\"That will be glory, be glory for me.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0435', 'verse', 2, 2, '[\"When, by the gift of His infinite grace,\",\"I am accorded in heaven a place,\",\"Just to be there and to look on His face,\",\"Will through the ages be glory for me.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0435', 'verse', 3, 3, '[\"Friends will be there I have loved long ago;\",\"Joy like a river around me will flow,\",\"Yet, just a smile from my Savior, I know,\",\"Will through the ages be glory for me.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0436', 436, 'The Homeland', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'The homeland! O the homeland!
@@ -55906,7 +55915,7 @@ Which flames devour or waves o\'erflow;
 Be mine a happier lot to own
 A heav\'nly mansion near the throne.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0437', 'verse', 1, 0, '[\"My heav\'nly home is bright and fair,\",\"Nor pain nor death can enter there;\",\"Its glitt\'ring tow\'rs the sun outshine,\",\"That heav\'nly mansion shall be mine.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0437', 'refrain', 0, 1, '[\"I\'m going home, I\'m going home,\",\"I\'m going home to die no more;\",\"To die no more; to die no more;\",\"I\'m going home to die no more.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0437', 'chorus', 0, 1, '[\"I\'m going home, I\'m going home,\",\"I\'m going home to die no more;\",\"To die no more; to die no more;\",\"I\'m going home to die no more.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0437', 'verse', 2, 2, '[\"My Father\'s house is built on high,\",\"Far, far above the starry sky;\",\"When from this earthly prison free,\",\"That heav\'nly mansion mine shall be.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0437', 'verse', 3, 3, '[\"Let others seek a home below,\",\"Which flames devour or waves o\'erflow;\",\"Be mine a happier lot to own\",\"A heav\'nly mansion near the throne.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0438', 438, 'You Will See Your Lord A-coming', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'You will see your Lord a-coming,
@@ -55933,7 +55942,7 @@ Then we\'ll shout, our suff\'ring over,
 Then we\'ll shout, our suff\'ring over
 In a few more days.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0438', 'verse', 1, 0, '[\"You will see your Lord a-coming,\",\"You will see your Lord a-coming,\",\"You will see your Lord a-coming\",\"In a few more days.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0438', 'refrain', 0, 1, '[\"Hear the band of music,\",\"Hear the band of music,\",\"Hear the band of music which is sounding thro\' the air.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0438', 'chorus', 0, 1, '[\"Hear the band of music,\",\"Hear the band of music,\",\"Hear the band of music which is sounding thro\' the air.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0438', 'verse', 2, 2, '[\"Gabriel sounds his mighty trumpet,\",\"Gabriel sounds his mighty trumpet,\",\"Gabriel sounds his mighty trumpet\",\"In a few more days.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0438', 'verse', 3, 3, '[\"You will see the saints a-rising,\",\"You will see the saints a-rising,\",\"You will see the saints a-rising\",\"In a few more days.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0438', 'verse', 4, 4, '[\"Angels bear them to the Savior,\",\"Angels bear them to the Savior,\",\"Angels bear them to the Savior\",\"In a few more days.\"]');
@@ -56042,7 +56051,7 @@ Shall live on this earth once more.
 There we\'ll meet ne\'er to part in our happy Eden home,
 Sweet songs of redemption we\'ll sing;');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0442', 'verse', 1, 0, '[\"How sweet are the tidings that greet the pilgrim\'s ear,\",\"As he wanders in exile from home!\",\"Soon, soon will the Savior in glory appear,\",\"And soon will the kingdom come.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0442', 'refrain', 0, 1, '[\"He\'s coming, coming, coming soon I know,\",\"Coming back to this earth again;\",\"And the weary pilgrims will to glory go,\",\"When the Savior comes to reign.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0442', 'chorus', 0, 1, '[\"He\'s coming, coming, coming soon I know,\",\"Coming back to this earth again;\",\"And the weary pilgrims will to glory go,\",\"When the Savior comes to reign.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0442', 'verse', 2, 2, '[\"The mossy old graves where the pilgrims sleep\",\"Shall be open as wide as before,\",\"And the millions that sleep in the mighty deep\",\"Shall live on this earth once more.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0442', 'verse', 3, 3, '[\"There we\'ll meet ne\'er to part in our happy Eden home,\",\"Sweet songs of redemption we\'ll sing;\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0443', 443, 'There\'ll Be No Sorrow There', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'There\'ll be no night in heaven,
@@ -56080,7 +56089,7 @@ My Redeemer, my Redeemer is its light!
 There is no sorrow, nor any sighing,
 Nor any tears there, or any dying.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0444', 'verse', 1, 0, '[\"I\'m a pilgrim, and I\'m a stranger;\",\"I can tarry, I can tarry but a night;\",\"Do not detain me, for I am going\",\"To where the fountains are ever flowing.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0444', 'refrain', 0, 1, '[\"I\'m a pilgrim, and I\'m a stranger;\",\"I can tarry, I can tarry but a night.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0444', 'chorus', 0, 1, '[\"I\'m a pilgrim, and I\'m a stranger;\",\"I can tarry, I can tarry but a night.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0444', 'verse', 2, 2, '[\"There the glory is ever shining!\",\"O, my longing heart, my longing heart is there;\",\"Here in this country so dark and dreary,\",\"I long have wandered forlorn and weary.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0444', 'verse', 3, 3, '[\"There\'s the city to which I journey;\",\"My Redeemer, my Redeemer is its light!\",\"There is no sorrow, nor any sighing,\",\"Nor any tears there, or any dying.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0445', 445, 'I\'m But a Stranger Here', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'I\'m but a stranger here,
@@ -56134,7 +56143,7 @@ Mortals! behold the sacred seat
 Of your descending King.
 His own soft hand shall wipe the tears');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0446', 'verse', 1, 0, '[\"Lo, what a glorious sight appears\",\"To our believing eyes!\",\"The earth and seas are passed away,\",\"And the old rolling skies.\",\"And the old rolling skies,\",\"And the old rolling skies;\",\"The earth and seas are passed a way,\",\"And the old rolling skies.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0446', 'refrain', 0, 1, '[\"O that will be joyful, joyful, joyful!\",\"O that will be joyful\",\"When we meet to part no more!\",\"When we meet to part no more on Canaan\'s happy shore;\",\"Tis there we\'ll meet at Jesus\' feet,\",\"When we meet to part no more!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0446', 'chorus', 0, 1, '[\"O that will be joyful, joyful, joyful!\",\"O that will be joyful\",\"When we meet to part no more!\",\"When we meet to part no more on Canaan\'s happy shore;\",\"Tis there we\'ll meet at Jesus\' feet,\",\"When we meet to part no more!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0446', 'verse', 2, 2, '[\"Attending angels shout for joy\",\"And the bright armies sing;\",\"Mortals! behold the sacred seat\",\"Of your descending King.\",\"Of your descending King,\",\"Of your descending King;\",\"Mortals! behold the sacred seat\",\"Of your descending King.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0446', 'verse', 3, 3, '[\"His own soft hand shall wipe the tears\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0447', 447, 'Long Upon the Mountains', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Long upon the mountains weary,
@@ -56189,7 +56198,7 @@ And shall hear the trumpet sound in that morning.
 Our tongues shall chant the glories of our immortal King.
 And shall hear the trumpet sound in that morning,');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0448', 'verse', 1, 0, '[\"O, when shall I see Jesus and reign with Him above,\",\"And shall hear the trumpet sound in that morning?\",\"And from the flowing fountain drink everlasting love,\",\"And shall hear the trumpet sound in that morning.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0448', 'refrain', 0, 1, '[\"O, shout, glory!\",\"For I shall mount above the skies,\",\"When I hear the trumpet sound in that morning.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0448', 'chorus', 0, 1, '[\"O, shout, glory!\",\"For I shall mount above the skies,\",\"When I hear the trumpet sound in that morning.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0448', 'verse', 2, 2, '[\"Gird on the gospel armor of faith and hope and love,\",\"And you\'ll hear the trumpet sound in that morning.\",\"And when the combat\'s ended He\'ll carry you above,\",\"And you\'ll hear the trumpet sound in that morning.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0448', 'verse', 3, 3, '[\"Our ears shall hear with transport the host of heaven sing,\",\"And shall hear the trumpet sound in that morning.\",\"Our tongues shall chant the glories of our immortal King.\",\"And shall hear the trumpet sound in that morning,\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0449', 449, 'Never Part Again', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'There is a land of pure delight,
@@ -56215,7 +56224,7 @@ And view the landscape o\'er,
 Not all this world\'s pretended good
 Could ever charm us more.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0449', 'verse', 1, 0, '[\"There is a land of pure delight,\",\"Where bliss eternal reigns,\",\"Infinite day excludes the night\",\"And pleasures banish pain.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0449', 'refrain', 0, 1, '[\"We\'re trav\'ling to Immanuel\'s land,\",\"We soon shall hear the trumpet sound,\",\"And soon we shall with Jesus reign,\",\"And never, never part again.\",\"What! Never part again?\",\"No, never part again,\",\"What! Never part again?\",\"No, never part again,\",\"And soon we shall with Jesus reign,\",\"And never, never part again.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0449', 'chorus', 0, 1, '[\"We\'re trav\'ling to Immanuel\'s land,\",\"We soon shall hear the trumpet sound,\",\"And soon we shall with Jesus reign,\",\"And never, never part again.\",\"What! Never part again?\",\"No, never part again,\",\"What! Never part again?\",\"No, never part again,\",\"And soon we shall with Jesus reign,\",\"And never, never part again.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0449', 'verse', 2, 2, '[\"There everlasting spring abides,\",\"And never with\'ring flowers,\",\"And but a little space divides\",\"This heav\'nly land from ours.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0449', 'verse', 3, 3, '[\"Could we but stand where Moses stood,\",\"And view the landscape o\'er,\",\"Not all this world\'s pretended good\",\"Could ever charm us more.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0450', 450, 'Beautiful Zion', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Beautiful Zion, built above,
@@ -56254,7 +56263,7 @@ I am bound for the land of Canaan.
 The joys to come shall never end;
 I am bound for the land of Canaan.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0451', 'verse', 1, 0, '[\"Together let us sweetly live,\",\"I am bound for the land of Canaan.\",\"Together love to Jesus give;\",\"I am bound for the land of Canaan.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0451', 'refrain', 0, 1, '[\"O Canaan, bright Canaan,\",\"I am bound for the land of Canaan.\",\"O Canaan, it is my happy home,\",\"I am bound for the land of Canaan.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0451', 'chorus', 0, 1, '[\"O Canaan, bright Canaan,\",\"I am bound for the land of Canaan.\",\"O Canaan, it is my happy home,\",\"I am bound for the land of Canaan.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0451', 'verse', 2, 2, '[\"Together let us watch and pray;\",\"I am bound for the land of Canaan.\",\"And wait redemption\'s joyous day;\",\"I am bound for the land of Canaan.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0451', 'verse', 3, 3, '[\"Our songs of praise shall fill the skies;\",\"I am bound for the land of Canaan.\",\"While higher still our joys shall rise;\",\"I am bound for the land of Canaan.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0451', 'verse', 4, 4, '[\"Then come with me, beloved friend;\",\"I am bound for the land of Canaan.\",\"The joys to come shall never end;\",\"I am bound for the land of Canaan.\"]');
@@ -56321,7 +56330,7 @@ Hear them shouting thro\' the air.
 Jesus smiling, trumpets sounding,
 Now His glory they shall share.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0454', 'verse', 1, 0, '[\"Don\'t you see my Jesus coming,\",\"See Him come in yonder cloud?\",\"With ten thousand angels round Him,\",\"How they do my Jesus crowd!\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0454', 'refrain', 0, 1, '[\"I am bound for the kingdom,\",\"Will you go to glory with me?\",\"Hallelujah! O praise ye the Lord!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0454', 'chorus', 0, 1, '[\"I am bound for the kingdom,\",\"Will you go to glory with me?\",\"Hallelujah! O praise ye the Lord!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0454', 'verse', 2, 2, '[\"Don\'t you see the saints ascending,\",\"Hear them shouting thro\' the air.\",\"Jesus smiling, trumpets sounding,\",\"Now His glory they shall share.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0455', 455, 'Immortal Love, Forever Full', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Immortal Love, forever full,
 Forever flowing free,
@@ -56417,7 +56426,7 @@ I love to tell the story,
 For some have never heard
 The message of salvation');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0457', 'verse', 1, 0, '[\"I love to tell the story\",\"Of unseen things above,\",\"Of Jesus and His glory,\",\"Of Jesus and His love;\",\"I love to tell the story,\",\"Because I know \'tis true;\",\"It satisfies my longing\",\"As nothing else can do.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0457', 'refrain', 0, 1, '[\"I love to tell the story;\",\"\'Twill be my theme in glory\",\"To tell the old, old story\",\"Of Jesus and His love.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0457', 'chorus', 0, 1, '[\"I love to tell the story;\",\"\'Twill be my theme in glory\",\"To tell the old, old story\",\"Of Jesus and His love.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0457', 'verse', 2, 2, '[\"I love to tell the story;\",\"More wonderful it seems\",\"Than all the golden fancies\",\"Of all our golden dreams;\",\"I love to tell the story,\",\"It did so much for me,\",\"And that is just the reason\",\"I tell it now to thee.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0457', 'verse', 3, 3, '[\"I love to tell the story;\",\"\'Tis pleasant to repeat\",\"What seems each time I tell it,\",\"More wonderfully sweet;\",\"I love to tell the story,\",\"For some have never heard\",\"The message of salvation\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0458', 458, 'More Love to Thee', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'More love to Thee, O Christ!
@@ -56542,7 +56551,7 @@ I in my Savior am happy and blest,
 Watching and waiting, looking above,
 Filled with His goodness, lost in His love.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0462', 'verse', 1, 0, '[\"Blessed assurance, Jesus is mine!\",\"O, what a foretaste of glory divine!\",\"Heir of salvation, purchase of God,\",\"Born of His Spirit, washed in His blood.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0462', 'refrain', 0, 1, '[\"This is my story, this is my song,\",\"Praising my Savior all the day long;\",\"This is my story, this is my song,\",\"Praising my Savior all the day long.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0462', 'chorus', 0, 1, '[\"This is my story, this is my song,\",\"Praising my Savior all the day long;\",\"This is my story, this is my song,\",\"Praising my Savior all the day long.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0462', 'verse', 2, 2, '[\"Perfect submission, perfect delight,\",\"Visions of rapture now burst on my sight.\",\"Angels descending bring from above\",\"Echoes of mercy, whispers of love.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0462', 'verse', 3, 3, '[\"Perfect submission, all is at rest,\",\"I in my Savior am happy and blest,\",\"Watching and waiting, looking above,\",\"Filled with His goodness, lost in His love.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0463', 463, 'Peace, Perfect Peace', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Peace, perfect peace, in this dark world of sin?
@@ -56623,7 +56632,7 @@ Passing down the rough pathway of time!
 Make the Savior your friend ere the shadows grow dark;
 O accept of this peace so sublime.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0466', 'verse', 1, 0, '[\"Far away in the depths of my spirit tonight,\",\"Rolls a melody sweeter than psalm;\",\"In celestial-like strains it unceasingly falls\",\"O\'er my soul like an infinite calm.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0466', 'refrain', 0, 1, '[\"Peace! peace! wonderful peace,\",\"Coming down from the Father above;\",\"Sweep over my spirit forever, I pray,\",\"In fathomless billows of love.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0466', 'chorus', 0, 1, '[\"Peace! peace! wonderful peace,\",\"Coming down from the Father above;\",\"Sweep over my spirit forever, I pray,\",\"In fathomless billows of love.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0466', 'verse', 2, 2, '[\"What a treasure I have in this wonderful peace,\",\"Buried deep in my innermost soul,\",\"So secure that no power can mine it away,\",\"While the years of eternity roll!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0466', 'verse', 3, 3, '[\"I believe when I rise to that city of peace,\",\"Where the Author of peace I shall see,\",\"That one strain of the song which the ransomed will sing,\",\"In that heavenly kingdom will be;\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0466', 'verse', 4, 4, '[\"Weary soul, without gladness or comfort or rest,\",\"Passing down the rough pathway of time!\",\"Make the Savior your friend ere the shadows grow dark;\",\"O accept of this peace so sublime.\"]');
@@ -56681,7 +56690,7 @@ They\'re building a palace for me over there!
 Though exiled from home, yet still I may sing:
 \"All glory to God, I\'m a child of the King.\"');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0468', 'verse', 1, 0, '[\"My Father is rich in houses and lands;\",\"He holdeth the wealth of the world in His hands!\",\"Of rubies and diamonds, of silver and gold,\",\"His coffers are full; He has riches untold.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0468', 'refrain', 0, 1, '[\"I\'m a child of the King, a child of the King!\",\"With Jesus, my Savior, I\'m a child of the King!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0468', 'chorus', 0, 1, '[\"I\'m a child of the King, a child of the King!\",\"With Jesus, my Savior, I\'m a child of the King!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0468', 'verse', 2, 2, '[\"My Father\'s own Son, the Savior of men,\",\"Once wandered on earth as the poorest of them;\",\"But now He is pleading for sinners on high,\",\"And will give me a home when He comes by and by.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0468', 'verse', 3, 3, '[\"I once was an outcast, a stranger on earth,\",\"A sinner by choice, and an alien by birth!\",\"But I\'ve been adopted, my name\'s written down,\",\"An heir to a mansion, a robe, and a crown.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0468', 'verse', 4, 4, '[\"A tent or a cottage, O why should I care?\",\"They\'re building a palace for me over there!\",\"Though exiled from home, yet still I may sing:\",\"\\\"All glory to God, I\'m a child of the King.\\\"\"]');
@@ -56702,7 +56711,7 @@ Leaning on the everlasting arms?
 I have blessed peace with my Lord so near,
 Leaning on the everlasting arms.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0469', 'verse', 1, 0, '[\"What a fellowship, what a joy divine,\",\"Leaning on the everlasting arms;\",\"What a blessedness, what a peace is mine,\",\"Leaning on the everlasting arms.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0469', 'refrain', 0, 1, '[\"Leaning, leaning,\",\"Safe and secure from all alarms;\",\"Leaning, leaning,\",\"Leaning on the everlasting arms.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0469', 'chorus', 0, 1, '[\"Leaning, leaning,\",\"Safe and secure from all alarms;\",\"Leaning, leaning,\",\"Leaning on the everlasting arms.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0469', 'verse', 2, 2, '[\"O how sweet to walk in this pilgrim way,\",\"Leaning on the everlasting arms;\",\"O how bright the path grows from day to day,\",\"Leaning on the everlasting arms.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0469', 'verse', 3, 3, '[\"What have I to dread, what have I to fear,\",\"Leaning on the everlasting arms?\",\"I have blessed peace with my Lord so near,\",\"Leaning on the everlasting arms.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0470', 470, 'There\'s Sunshine in My Soul Today', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'There\'s sunshine in my soul today,
@@ -56726,7 +56735,7 @@ And hope, and praise, and love,
 For blessings which He gives me now,
 For joys \"laid up\" above.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0470', 'verse', 1, 0, '[\"There\'s sunshine in my soul today,\",\"More glorious and bright,\",\"Than glows in any earthly sky,\",\"For Jesus is my light.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0470', 'refrain', 0, 1, '[\"O there\'s sunshine, blessed sunshine,\",\"When the peaceful, happy moments roll;\",\"When Jesus shows His smiling face\",\"There is sunshine in the soul.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0470', 'chorus', 0, 1, '[\"O there\'s sunshine, blessed sunshine,\",\"When the peaceful, happy moments roll;\",\"When Jesus shows His smiling face\",\"There is sunshine in the soul.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0470', 'verse', 2, 2, '[\"There\'s music in my soul today,\",\"A carol to my King,\",\"And Jesus, listening, can hear\",\"The songs I cannot sing.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0470', 'verse', 3, 3, '[\"There\'s springtime in my soul today,\",\"For when the Lord is near,\",\"The dove of peace sings in my heart,\",\"The flowers of grace appear.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0470', 'verse', 4, 4, '[\"There\'s gladness in my soul today,\",\"And hope, and praise, and love,\",\"For blessings which He gives me now,\",\"For joys \\\"laid up\\\" above.\"]');
@@ -56787,7 +56796,7 @@ To think, some day to come,
 I\'ll sing it with the angels;
 The song of heav\'n and home.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0472', 'verse', 1, 0, '[\"Sometimes I hear strange music,\",\"Like none e\'er heard before,\",\"Come floating softly earthward\",\"As thro\' heav\'n\'s open door:\",\"It seems like angel voices,\",\"In strains of joy and love,\",\"That swell the mighty chorus\",\"Around the throne above.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0472', 'refrain', 0, 1, '[\"O sweet, celestial music,\",\"Heard from a land afar;\",\"The song of Heav\'n and Homeland,\",\"Thro\' doors God leaves ajar!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0472', 'chorus', 0, 1, '[\"O sweet, celestial music,\",\"Heard from a land afar;\",\"The song of Heav\'n and Homeland,\",\"Thro\' doors God leaves ajar!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0472', 'verse', 2, 2, '[\"Now soft, and low, and restful,\",\"It floods my soul with peace,\",\"As if God\'s benediction\",\"Bade all earth\'s troubles cease.\",\"Then grander than the voices,\",\"Of wind, and wave, and sea;\",\"It fills the dome of heaven\",\"With glorious harmony.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0472', 'verse', 3, 3, '[\"This music haunts me ever,\",\"Like something heard in dreams;\",\"It seems to catch the cadence\",\"Of heav\'nly winds and streams.\",\"My heart is filled with rapture,\",\"To think, some day to come,\",\"I\'ll sing it with the angels;\",\"The song of heav\'n and home.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0473', 473, 'Nearer My God, to Thee', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Nearer, my God, to Thee,
@@ -56856,7 +56865,7 @@ Falling prostrate at His feet,
 King of kings in heaven we\'ll crown Him,
 When our journey is complete.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0474', 'verse', 1, 0, '[\"Take the name of Jesus with you,\",\"Child of sorrow and of woe;\",\"It will joy and comfort give you,\",\"Take it, then, where\'er you go.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0474', 'refrain', 0, 1, '[\"Precious name, O how sweet!\",\"Hope of earth and joy of heaven;\",\"Precious name, O how sweet!\",\"Hope of earth and joy of heaven.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0474', 'chorus', 0, 1, '[\"Precious name, O how sweet!\",\"Hope of earth and joy of heaven;\",\"Precious name, O how sweet!\",\"Hope of earth and joy of heaven.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0474', 'verse', 2, 2, '[\"Take the name of Jesus ever,\",\"As a shield from every snare;\",\"If temptations round you gather,\",\"Breathe that holy name in prayer.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0474', 'verse', 3, 3, '[\"O the precious name of Jesus!\",\"How it thrills our souls with joy,\",\"When His loving arms receive us,\",\"And His songs our tongues employ.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0474', 'verse', 4, 4, '[\"At the name of Jesus bowing,\",\"Falling prostrate at His feet,\",\"King of kings in heaven we\'ll crown Him,\",\"When our journey is complete.\"]');
@@ -56871,7 +56880,7 @@ If you cannot pray like Paul,
 You can tell the love of Jesus,
 And say He died for all.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0475', 'verse', 1, 0, '[\"Sometimes I feel discouraged,\",\"And think my work\'s in vain,\",\"But then the Holy Spirit\",\"Revives my soul again.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0475', 'refrain', 0, 1, '[\"There is a balm in Gilead to make the wounded whole;\",\"There is a balm in Gilead to heal the sinsick soul.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0475', 'chorus', 0, 1, '[\"There is a balm in Gilead to make the wounded whole;\",\"There is a balm in Gilead to heal the sinsick soul.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0475', 'verse', 2, 2, '[\"If you cannot preach like Peter,\",\"If you cannot pray like Paul,\",\"You can tell the love of Jesus,\",\"And say He died for all.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0476', 476, 'Burdens Are Lifted At Calvary', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Days are filled with sorrow and care,
 Hearts are lonely and drear;
@@ -56890,7 +56899,7 @@ Every heartache and tear;
 Burdens are lifted at Calvary,
 Jesus is very near.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0476', 'verse', 1, 0, '[\"Days are filled with sorrow and care,\",\"Hearts are lonely and drear;\",\"Burdens are lifted at Calvary,\",\"Jesus is very near.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0476', 'refrain', 0, 1, '[\"Burdens are lifted at Calvary,\",\"Calvary, Calvary;\",\"Burdens are lifted at Calvary,\",\"Jesus is very near.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0476', 'chorus', 0, 1, '[\"Burdens are lifted at Calvary,\",\"Calvary, Calvary;\",\"Burdens are lifted at Calvary,\",\"Jesus is very near.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0476', 'verse', 2, 2, '[\"Cast your care on Jesus today,\",\"Leave your worry and fear;\",\"Burdens are lifted at Calvary,\",\"Jesus is very near.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0476', 'verse', 3, 3, '[\"Troubled soul, the Savior can see\",\"Every heartache and tear;\",\"Burdens are lifted at Calvary,\",\"Jesus is very near.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0477', 477, 'Come, Ye Disconsolate', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Come, ye disconsolate, where\'er ye languish;
@@ -56956,7 +56965,7 @@ His mercy record;
 Be silent, be silent,
 And wait on the Lord.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0479', 'verse', 1, 0, '[\"Be silent, be silent,\",\"A whisper is heard;\",\"Be silent, and listen,\",\"Oh, treasure each word.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0479', 'refrain', 0, 1, '[\"Tread softly, tread softly,\",\"The Master is here;\",\"Tread softly, tread softly,\",\"He bids us draw near.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0479', 'chorus', 0, 1, '[\"Tread softly, tread softly,\",\"The Master is here;\",\"Tread softly, tread softly,\",\"He bids us draw near.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0479', 'verse', 2, 2, '[\"Be silent, be silent,\",\"For holy this place,\",\"This altar that echoes\",\"The message of grace.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0479', 'verse', 3, 3, '[\"Be silent, be silent,\",\"Breathe humbly our prayer;\",\"A foretaste of Eden\",\"This moment we share.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0479', 'verse', 4, 4, '[\"Be silent, be silent,\",\"His mercy record;\",\"Be silent, be silent,\",\"And wait on the Lord.\"]');
@@ -57042,7 +57051,7 @@ Teach me Thy will,
 And Thy rich promises
 In me fulfill.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0483', 'verse', 1, 0, '[\"I need Thee every hour,\",\"Most gracious Lord;\",\"No tender voice like Thine\",\"Can peace afford.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0483', 'refrain', 0, 1, '[\"I need Thee, O I need Thee;\",\"Every hour I need Thee!\",\"O bless me now, my Savior;\",\"I come to Thee.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0483', 'chorus', 0, 1, '[\"I need Thee, O I need Thee;\",\"Every hour I need Thee!\",\"O bless me now, my Savior;\",\"I come to Thee.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0483', 'verse', 2, 2, '[\"I need Thee every hour,\",\"Stay Thou near by;\",\"Temptations lose their power\",\"When Thou art nigh.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0483', 'verse', 3, 3, '[\"I need Thee every hour,\",\"In joy or pain;\",\"Come quickly, and abide,\",\"Or life is vain.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0483', 'verse', 4, 4, '[\"I need Thee every hour,\",\"Teach me Thy will,\",\"And Thy rich promises\",\"In me fulfill.\"]');
@@ -57092,7 +57101,7 @@ O how my heart is tempted to sin!
 I must tell Jesus, and He will help me
 Over the world the vict\'ry to win.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0485', 'verse', 1, 0, '[\"I must tell Jesus all of my trials;\",\"I cannot bear the burdens alone,\",\"In my distress He kindly will help me,\",\"He ever loves and cares for His own.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0485', 'refrain', 0, 1, '[\"I must tell Jesus!\",\"I must tell Jesus!\",\"I cannot bear my burdens alone;\",\"I must tell Jesus!\",\"I must tell Jesus!\",\"Jesus can help me, Jesus alone.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0485', 'chorus', 0, 1, '[\"I must tell Jesus!\",\"I must tell Jesus!\",\"I cannot bear my burdens alone;\",\"I must tell Jesus!\",\"I must tell Jesus!\",\"Jesus can help me, Jesus alone.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0485', 'verse', 2, 2, '[\"I must tell Jesus all of my troubles,\",\"He is a kind, compassionate Friend;\",\"If I but ask Him, He will deliver,\",\"Makes of my troubles quickly an end.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0485', 'verse', 3, 3, '[\"O how the world to evil allures me!\",\"O how my heart is tempted to sin!\",\"I must tell Jesus, and He will help me\",\"Over the world the vict\'ry to win.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0486', 486, 'I Do Believe', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Father, I stretch my hands to Thee;
@@ -57141,7 +57150,7 @@ Though the night around me be falling,
 But He bids me go; through the voice of woe,
 His voice to me is calling.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0487', 'verse', 1, 0, '[\"I come to the garden alone,\",\"While the dew is still on the roses;\",\"And the voice I hear, falling on my ear,\",\"The Son of God discloses.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0487', 'refrain', 0, 1, '[\"And He walks with me, and He talks with me,\",\"And He tells me I am His own;\",\"And the joy we share as we tarry there,\",\"None other has ever known.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0487', 'chorus', 0, 1, '[\"And He walks with me, and He talks with me,\",\"And He tells me I am His own;\",\"And the joy we share as we tarry there,\",\"None other has ever known.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0487', 'verse', 2, 2, '[\"He speaks, and the sound of His voice\",\"Is so sweet the birds hush their singing,\",\"And the melody that He gave to me\",\"Within my heart is ringing.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0487', 'verse', 3, 3, '[\"I\'d stay in the garden with Him\",\"Though the night around me be falling,\",\"But He bids me go; through the voice of woe,\",\"His voice to me is calling.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0488', 488, 'At First I Prayed for Light', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'At first I prayed for light:
@@ -57289,7 +57298,7 @@ Like the Father and the Son;
 And when all is overcome,
 I will be like Jesus.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0492', 'verse', 1, 0, '[\"Teach, me, Father, what to say;\",\"Teach me, Father, how to pray;\",\"Teach me all along the way\",\"How to be like Jesus.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0492', 'refrain', 0, 1, '[\"I would be like Jesus,\",\"I would be like Jesus!\",\"Help me, Lord, to daily grow\",\"More and more like Jesus!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0492', 'chorus', 0, 1, '[\"I would be like Jesus,\",\"I would be like Jesus!\",\"Help me, Lord, to daily grow\",\"More and more like Jesus!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0492', 'verse', 2, 2, '[\"Teach me as the days go by,\",\"Teach me not to reason why,\",\"Teach me that to do and die,\",\"Is to be like Jesus.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0492', 'verse', 3, 3, '[\"Teach me that the time is short,\",\"Teach me how to live and work,\",\"Teach me that to never shirk\",\"Is to be like Jesus.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0492', 'verse', 4, 4, '[\"Teach me how we may be one,\",\"Like the Father and the Son;\",\"And when all is overcome,\",\"I will be like Jesus.\"]');
@@ -57310,7 +57319,7 @@ Leave hungers that won\'t pass away,
 My blessed Lord will come and save you,
 If you kneel to Him and humbly pray:');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0493', 'verse', 1, 0, '[\"Like the woman at the well I was seeking\",\"For things that could not satisfy;\",\"And then I heard my Savior speaking:\",\"\\\"Draw from My well that never shall run dry.\\\"\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0493', 'refrain', 0, 1, '[\"Fill my cup, Lord, I lift it up, Lord!\",\"Come and quench this thirsting of my soul;\",\"Bread of heaven, feed me till I want no more-\",\"Fill my cup, fill it up and make me whole!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0493', 'chorus', 0, 1, '[\"Fill my cup, Lord, I lift it up, Lord!\",\"Come and quench this thirsting of my soul;\",\"Bread of heaven, feed me till I want no more-\",\"Fill my cup, fill it up and make me whole!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0493', 'verse', 2, 2, '[\"There are millions in this world who are craving\",\"The pleasure earthly things afford;\",\"But none can match the wondrous treasure\",\"That I find in Jesus Christ my Lord.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0493', 'verse', 3, 3, '[\"So, my children, if the things this world gave you\",\"Leave hungers that won\'t pass away,\",\"My blessed Lord will come and save you,\",\"If you kneel to Him and humbly pray:\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0494', 494, 'We Would See Jesus', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, '\"We would see Jesus;\" for the shadows lengthen
@@ -57350,7 +57359,7 @@ Near to the heart of God,
 A place where all is joy and peace,
 Near to the heart of God.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0495', 'verse', 1, 0, '[\"There is a place of quiet rest,\",\"Near to the heart of God,\",\"A place where sin cannot molest,\",\"Near to the heart of God.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0495', 'refrain', 0, 1, '[\"O Jesus, blest Redeemer,\",\"Sent from the heart of God,\",\"Hold us, who wait before Thee,\",\"Near to the heart of God.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0495', 'chorus', 0, 1, '[\"O Jesus, blest Redeemer,\",\"Sent from the heart of God,\",\"Hold us, who wait before Thee,\",\"Near to the heart of God.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0495', 'verse', 2, 2, '[\"There is a place of comfort sweet,\",\"Near to the heart of God,\",\"A place where we our Savior meet,\",\"Near to the heart of God.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0495', 'verse', 3, 3, '[\"There is a place of full release,\",\"Near to the heart of God,\",\"A place where all is joy and peace,\",\"Near to the heart of God.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0496', 496, 'Eternal Love We Have No Good', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Eternal Love, we have no good to bring Thee,
@@ -57507,7 +57516,7 @@ In the fullness of this trust we shall lose every care;
 What a balm for the weary!
 O how sweet to be there!');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0501', 'verse', 1, 0, '[\"\'Tis the blessed hour of prayer, when our hearts lowly bend,\",\"And we gather to Jesus, our Savior and Friend;\",\"If we come to Him in faith, His protection to share,\",\"What a balm for the weary!\",\"O how sweet to be there!\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0501', 'refrain', 0, 1, '[\"Blessed hour of prayer,\",\"Blessed hour of prayer,\",\"What a balm for the weary!\",\"O how sweet to be there!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0501', 'chorus', 0, 1, '[\"Blessed hour of prayer,\",\"Blessed hour of prayer,\",\"What a balm for the weary!\",\"O how sweet to be there!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0501', 'verse', 2, 2, '[\"\'Tis the blessed hour of prayer, when the Savior draws near,\",\"With a tender compassion His children to hear;\",\"When He tells us we may cast at His feet every care,\",\"What a balm for the weary!\",\"O how sweet to be there!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0501', 'verse', 3, 3, '[\"\'Tis the blessed hour of prayer, when the tempted and tried\",\"To the Savior who loves them their sorrows confide;\",\"With a sympathizing heart He removes every care;\",\"What a balm for the weary!\",\"O how sweet to be there!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0501', 'verse', 4, 4, '[\"At the blessed hour of prayer, trusting Him we believe,\",\"That the blessings we\'re needing we\'ll surely receive;\",\"In the fullness of this trust we shall lose every care;\",\"What a balm for the weary!\",\"O how sweet to be there!\"]');
@@ -57564,7 +57573,7 @@ To hold me up on wings of faith,
 That I may walk the narrow way,
 Kept by our Father\'s glorious grace.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0505', 'verse', 1, 0, '[\"I need the prayers of those I love,\",\"While trav\'ling o\'er life\'s rugged way,\",\"That I may true and faithful be,\",\"And live for Jesus every day.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0505', 'refrain', 0, 1, '[\"I want my friends to pray for me,\",\"To bear my tempted soul above,\",\"And intercede with God for me;\",\"I need the prayers of those I love.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0505', 'chorus', 0, 1, '[\"I want my friends to pray for me,\",\"To bear my tempted soul above,\",\"And intercede with God for me;\",\"I need the prayers of those I love.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0505', 'verse', 2, 2, '[\"I need the prayers of those I love,\",\"To help me in each trying hour,\",\"To bear my tempted soul to Him,\",\"That He may keep me by His pow\'r.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0505', 'verse', 3, 3, '[\"I want my friends to pray for me,\",\"To hold me up on wings of faith,\",\"That I may walk the narrow way,\",\"Kept by our Father\'s glorious grace.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0506', 506, 'A Mighty Fortress', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'A mighty fortress is our God,
@@ -57606,7 +57615,7 @@ Never a sickness that He cannot heal;
 Moment by moment, in woe or in weal,
 Jesus, my Savior, abides with me still.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0507', 'verse', 1, 0, '[\"Dying with Jesus, by death reckoned mine,\",\"Living with Jesus, a new life divine,\",\"Looking to Jesus till glory doth shine,\",\"Moment by moment, O Lord, I am Thine.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0507', 'refrain', 0, 1, '[\"Moment by moment I\'m kept in His love;\",\"Moment by moment I\'ve life from above;\",\"Looking to Jesus till glory doth shine;\",\"Moment by moment, O Lord, I am Thine.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0507', 'chorus', 0, 1, '[\"Moment by moment I\'m kept in His love;\",\"Moment by moment I\'ve life from above;\",\"Looking to Jesus till glory doth shine;\",\"Moment by moment, O Lord, I am Thine.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0507', 'verse', 2, 2, '[\"Never a trial that He is not there,\",\"Never a burden that He doth not bear,\",\"Never a sorrow that He doth not share,\",\"Moment by moment I\'m under His care.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0507', 'verse', 3, 3, '[\"Never a heartache, and never a groan,\",\"Never a teardrop and never a moan;\",\"Never a danger but there on the throne,\",\"Moment by moment He thinks of His own.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0507', 'verse', 4, 4, '[\"Never a weakness that He doth not feel,\",\"Never a sickness that He cannot heal;\",\"Moment by moment, in woe or in weal,\",\"Jesus, my Savior, abides with me still.\"]');
@@ -57627,7 +57636,7 @@ When the gloomy shadows round about me creep,
 Knowing I shall waken nevermore to roam;
 Anywhere with Jesus will be home sweet home.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0508', 'verse', 1, 0, '[\"Anywhere with Jesus I can safely go,\",\"Anywhere He leads me in this world below;\",\"Anywhere without Him, dearest joys would fade;\",\"Anywhere with Jesus I am not afraid.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0508', 'refrain', 0, 1, '[\"Anywhere! anywhere!\",\"Fear I cannot know;\",\"Anywhere with Jesus\",\"I can safely go.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0508', 'chorus', 0, 1, '[\"Anywhere! anywhere!\",\"Fear I cannot know;\",\"Anywhere with Jesus\",\"I can safely go.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0508', 'verse', 2, 2, '[\"Anywhere with Jesus I am not alone;\",\"Other friends may fail me, He is still my own;\",\"Though His hand may lead me over dreary ways,\",\"Anywhere with Jesus is a house of praise.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0508', 'verse', 3, 3, '[\"Anywhere with Jesus I can go to sleep,\",\"When the gloomy shadows round about me creep,\",\"Knowing I shall waken nevermore to roam;\",\"Anywhere with Jesus will be home sweet home.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0509', 509, 'How Firm A Foundation', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'How firm a foundation, ye saints of the Lord,
@@ -57704,7 +57713,7 @@ At night or noon-day fair,
 Nor if I walk the vale with Him,
 Or meet Him in the air.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0511', 'verse', 1, 0, '[\"I know not why God\'s wondrous grace\",\"To me He hath made known,\",\"Nor why, unworthy, Christ in love\",\"Redeemed me for His own.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0511', 'refrain', 0, 1, '[\"But \\\"I know whom I have believed,\",\"and am persuaded that He is able\",\"To keep that which I\'ve committed\",\"Unto Him against that day.\\\"\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0511', 'chorus', 0, 1, '[\"But \\\"I know whom I have believed,\",\"and am persuaded that He is able\",\"To keep that which I\'ve committed\",\"Unto Him against that day.\\\"\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0511', 'verse', 2, 2, '[\"I know not how this saving faith\",\"To me He did impart,\",\"Nor how believing in His word\",\"Wrought peace within my heart.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0511', 'verse', 3, 3, '[\"I know not how the Spirit moves,\",\"Convincing men of sin,\",\"Revealing Jesus through the word,\",\"Creating faith in Him.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0511', 'verse', 4, 4, '[\"I know not when my Lord may come,\",\"At night or noon-day fair,\",\"Nor if I walk the vale with Him,\",\"Or meet Him in the air.\"]');
@@ -57729,7 +57738,7 @@ Answering when upon Him I call;
 Tenderly watching lest I should fall,
 Just when I need Him most.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0512', 'verse', 1, 0, '[\"Just when I need Him, Jesus is near,\",\"Just when I falter, just when I fear;\",\"Ready to help me, ready to cheer,\",\"Just when I need Him most.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0512', 'refrain', 0, 1, '[\"Just when I need Him most,\",\"Just when I need Him most;\",\"Jesus is near to comfort and cheer,\",\"Just when I need Him most.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0512', 'chorus', 0, 1, '[\"Just when I need Him most,\",\"Just when I need Him most;\",\"Jesus is near to comfort and cheer,\",\"Just when I need Him most.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0512', 'verse', 2, 2, '[\"Just when I need Him, Jesus is true,\",\"Never forsaking, all the way through;\",\"Giving for burdens pleasures anew,\",\"Just when I need Him most.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0512', 'verse', 3, 3, '[\"Just when I need Him, Jesus is strong,\",\"Bearing my burdens all the day long;\",\"For all my sorrow giving a song,\",\"Just when I need Him most.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0512', 'verse', 4, 4, '[\"Just when I need Him, He is my all,\",\"Answering when upon Him I call;\",\"Tenderly watching lest I should fall,\",\"Just when I need Him most.\"]');
@@ -57801,7 +57810,7 @@ There is in His sight no darkness at all;
 He is my Redeemer, my Savior and King;
 With saints and with angels His praises I sing.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0515', 'verse', 1, 0, '[\"The Lord is my light; then why should I fear?\",\"By day and by night His presence is near;\",\"He is my salvation from sorrow and sin;\",\"This blessed persuasion the Spirit brings in.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0515', 'refrain', 0, 1, '[\"The Lord is my light, my joy, and my song;\",\"By day and by night He leads me along;\",\"The Lord is my light, my joy, and my song;\",\"By day and by night He leads me along.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0515', 'chorus', 0, 1, '[\"The Lord is my light, my joy, and my song;\",\"By day and by night He leads me along;\",\"The Lord is my light, my joy, and my song;\",\"By day and by night He leads me along.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0515', 'verse', 2, 2, '[\"The Lord is my light; though clouds may arise,\",\"Faith, stronger than sight, looks up to the skies\",\"Where Jesus forever in glory doth reign:\",\"Then how can I ever in darkness remain?\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0515', 'verse', 3, 3, '[\"The Lord is my light, the Lord is my strength;\",\"I know in His might I\'ll conquer at length;\",\"My weakness in mercy He covers with power,\",\"And, walking by faith, He upholds me each hour.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0515', 'verse', 4, 4, '[\"The Lord is my light, my all and in all;\",\"There is in His sight no darkness at all;\",\"He is my Redeemer, my Savior and King;\",\"With saints and with angels His praises I sing.\"]');
@@ -57878,7 +57887,7 @@ Bound to Him eternally by love\'s strong cord,
 Overcoming daily with the Spirit\'s sword,
 Standing on the promises of God.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0518', 'verse', 1, 0, '[\"Standing on the promises of Christ my King,\",\"Thru eternal ages let His praises ring;\",\"Glory in the highest I will shout and sing,\",\"Standing on the promises of God.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0518', 'refrain', 0, 1, '[\"Standing, standing,\",\"Standing on the promises of God my Savior;\",\"Standing, standing,\",\"I\'m standing on the promises of God.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0518', 'chorus', 0, 1, '[\"Standing, standing,\",\"Standing on the promises of God my Savior;\",\"Standing, standing,\",\"I\'m standing on the promises of God.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0518', 'verse', 2, 2, '[\"Standing on the promises that cannot fail,\",\"When the howling storms of doubt and fear assail,\",\"By the living word of God I shall prevail,\",\"Standing on the promises of God.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0518', 'verse', 3, 3, '[\"Standing on the promises of Christ the Lord,\",\"Bound to Him eternally by love\'s strong cord,\",\"Overcoming daily with the Spirit\'s sword,\",\"Standing on the promises of God.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0519', 519, 'Give to the Winds Your Fears', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Give to the winds your fears;
@@ -57923,7 +57932,7 @@ To meet Him in clouds of the sky,
 His perfect salvation, His wonderful love,
 I\'ll shout with the millions on high.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0520', 'verse', 1, 0, '[\"A wonderful Savior is Jesus my Lord,\",\"A wonderful Savior to me,\",\"He hideth my soul in the cleft of the rock,\",\"Where rivers of pleasure I see.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0520', 'refrain', 0, 1, '[\"He hideth my soul in the cleft of the rock\",\"That shadows a dry, thirsty land;\",\"He hideth my life in the depths of His love,\",\"And covers me there with His hand,\",\"And covers me there with His hand.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0520', 'chorus', 0, 1, '[\"He hideth my soul in the cleft of the rock\",\"That shadows a dry, thirsty land;\",\"He hideth my life in the depths of His love,\",\"And covers me there with His hand,\",\"And covers me there with His hand.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0520', 'verse', 2, 2, '[\"A wonderful Savior is Jesus my Lord,\",\"He taketh my burden away,\",\"He holdeth me up, and I shall not be moved,\",\"He giveth me strength as my day.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0520', 'verse', 3, 3, '[\"With numberless blessings each moment He crowns,\",\"And filled with His fullness divine,\",\"I sing in my rapture, Oh, glory to God\",\"For such a Redeemer as mine.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0520', 'verse', 4, 4, '[\"When clothed in His brightness, transported I rise\",\"To meet Him in clouds of the sky,\",\"His perfect salvation, His wonderful love,\",\"I\'ll shout with the millions on high.\"]');
@@ -57967,7 +57976,7 @@ O may I then in Him be found;
 Clad in His righteousness alone,
 Faultless to stand before the throne.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0522', 'verse', 1, 0, '[\"My hope is built on nothing less\",\"Than Jesus\' blood and righteousness;\",\"I dare not trust the sweetest frame,\",\"But wholly lean on Jesus\' name.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0522', 'refrain', 0, 1, '[\"On Christ, the solid Rock, I stand;\",\"All other ground is sinking sand,\",\"All other ground is sinking sand.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0522', 'chorus', 0, 1, '[\"On Christ, the solid Rock, I stand;\",\"All other ground is sinking sand,\",\"All other ground is sinking sand.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0522', 'verse', 2, 2, '[\"When darkness seems to veil His face,\",\"I rest on His unchanging grace;\",\"In every high and stormy gale,\",\"My anchor holds within the veil.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0522', 'verse', 3, 3, '[\"His oath, His covenant, and blood,\",\"Support me in the whelming flood;\",\"When all around my soul gives way,\",\"He then is all my hope and stay.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0522', 'verse', 4, 4, '[\"When He shall come with trumpet sound,\",\"O may I then in Him be found;\",\"Clad in His righteousness alone,\",\"Faultless to stand before the throne.\"]');
@@ -57992,7 +58001,7 @@ The lost He came to save;
 For me His precious blood He shed,
 For me His life He gave.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0523', 'verse', 1, 0, '[\"My faith has found a resting place,\",\"Not in a manmade creed;\",\"I trust the ever living One,\",\"That He for me will plead.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0523', 'refrain', 0, 1, '[\"I need no other evidence,\",\"I need no other plea;\",\"It is enough that Jesus died\",\"And rose again for me.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0523', 'chorus', 0, 1, '[\"I need no other evidence,\",\"I need no other plea;\",\"It is enough that Jesus died\",\"And rose again for me.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0523', 'verse', 2, 2, '[\"Enough for me that Jesus saves,\",\"This ends my fear and doubt;\",\"A sinful soul I come to Him,\",\"He will not cast me out.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0523', 'verse', 3, 3, '[\"My soul is resting on the Word,\",\"The living Word of God:\",\"Salvation in my Savior\'s name,\",\"Salvation through His blood.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0523', 'verse', 4, 4, '[\"The great Physician heals the sick,\",\"The lost He came to save;\",\"For me His precious blood He shed,\",\"For me His life He gave.\"]');
@@ -58017,7 +58026,7 @@ Precious Jesus, Savior, Friend;
 And I know that Thou art with me,
 Wilt be with me till the end.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0524', 'verse', 1, 0, '[\"\'Tis so sweet to trust in Jesus,\",\"Just to take Him at His word;\",\"Just to rest upon His promise,\",\"Just to know, \\\"Thus saith the Lord.\\\"\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0524', 'refrain', 0, 1, '[\"Jesus, Jesus, how I trust Him;\",\"How I\'ve proved Him o\'er and o\'er!\",\"Jesus, Jesus, precious Jesus!\",\"O for grace to trust Him more!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0524', 'chorus', 0, 1, '[\"Jesus, Jesus, how I trust Him;\",\"How I\'ve proved Him o\'er and o\'er!\",\"Jesus, Jesus, precious Jesus!\",\"O for grace to trust Him more!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0524', 'verse', 2, 2, '[\"O how sweet to trust in Jesus,\",\"Just to trust His cleansing blood;\",\"Just in simple faith to plunge me\",\"\'Neath the healing, cleansing flood.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0524', 'verse', 3, 3, '[\"Yes, \'tis sweet to trust in Jesus,\",\"Just from sin and self to cease;\",\"Just from Jesus simply taking\",\"Life, and rest, and joy, and peace.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0524', 'verse', 4, 4, '[\"I\'m so glad I learned to trust Thee,\",\"Precious Jesus, Savior, Friend;\",\"And I know that Thou art with me,\",\"Wilt be with me till the end.\"]');
@@ -58038,7 +58047,7 @@ I have fled to my Refuge and breathed out my woe;
 How often, when trials like sea billows roll,
 Have I hidden in Thee, O Thou Rock of my soul.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0525', 'verse', 1, 0, '[\"O safe to the Rock that is higher than I,\",\"My soul in its conflicts and sorrows would fly;\",\"So sinful, so weary, Thine, Thine would I be;\",\"Thou blest \\\"Rock of Ages,\\\" I\'m hiding in Thee.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0525', 'refrain', 0, 1, '[\"Hiding in Thee,\",\"Hiding in Thee,\",\"Thou blest \\\"Rock of Ages,\\\"\",\"I\'m hiding in Thee.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0525', 'chorus', 0, 1, '[\"Hiding in Thee,\",\"Hiding in Thee,\",\"Thou blest \\\"Rock of Ages,\\\"\",\"I\'m hiding in Thee.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0525', 'verse', 2, 2, '[\"In the calm of the noontide, in sorrow\'s lone hour,\",\"In times when temptation casts o\'er me its power;\",\"In the tempests of life, on its wide, heaving sea,\",\"Thou blest \\\"Rock of Ages,\\\" I\'m hiding in Thee.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0525', 'verse', 3, 3, '[\"How oft in the conflict, when pressed by the foe,\",\"I have fled to my Refuge and breathed out my woe;\",\"How often, when trials like sea billows roll,\",\"Have I hidden in Thee, O Thou Rock of my soul.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0526', 526, 'Because He Lives', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'God sent His Son, they called Him Jesus,
@@ -58054,7 +58063,7 @@ And feel the pride, and joy He gives;
 But greater still the calm assurance,
 This child can face uncertain days because He lives.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0526', 'verse', 1, 0, '[\"God sent His Son, they called Him Jesus,\",\"He came to love, heal, and forgive;\",\"He lived and died to buy my pardon,\",\"An empty grave is there to prove my Savior lives.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0526', 'refrain', 0, 1, '[\"Because He lives I can face tomorrow,\",\"Because He lives all fear is gone;\",\"Because I know He holds the future.\",\"And life is worth the living just because He lives.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0526', 'chorus', 0, 1, '[\"Because He lives I can face tomorrow,\",\"Because He lives all fear is gone;\",\"Because I know He holds the future.\",\"And life is worth the living just because He lives.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0526', 'verse', 2, 2, '[\"How sweet to hold a newborn baby,\",\"And feel the pride, and joy He gives;\",\"But greater still the calm assurance,\",\"This child can face uncertain days because He lives.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0527', 527, 'From Every Stormy Wind', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, '');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0528', 528, 'A Shelter in the Time of Storm', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'The Lord\'s our Rock, in Him we hide,
@@ -58078,7 +58087,7 @@ A shelter in the time of storm;
 Be Thou our helper, ever near,
 A shelter in the time of storm.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0528', 'verse', 1, 0, '[\"The Lord\'s our Rock, in Him we hide,\",\"A shelter in the time of storm;\",\"Secure whatever may betide,\",\"A shelter in the time of storm.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0528', 'refrain', 0, 1, '[\"Mighty Rock in a weary land,\",\"Cooling shade on the burning sand,\",\"Faithful guide for the pilgrim band;\",\"A shelter in the time of storm.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0528', 'chorus', 0, 1, '[\"Mighty Rock in a weary land,\",\"Cooling shade on the burning sand,\",\"Faithful guide for the pilgrim band;\",\"A shelter in the time of storm.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0528', 'verse', 2, 2, '[\"A shade by day, defense by night,\",\"A shelter in the time of storm;\",\"No fears alarm, no foes affright,\",\"A shelter in the time of storm.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0528', 'verse', 3, 3, '[\"The raging floods may round us beat,\",\"A shelter in the time of storm;\",\"We find in God a safe retreat,\",\"A shelter in the time of storm.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0528', 'verse', 4, 4, '[\"O Rock divine, O Refuge dear,\",\"A shelter in the time of storm;\",\"Be Thou our helper, ever near,\",\"A shelter in the time of storm.\"]');
@@ -58099,7 +58108,7 @@ There will I hide till life\'s trials are o\'er;
 Sheltered, protected, no evil can harm me;
 Resting in Jesus I\'m safe evermore.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0529', 'verse', 1, 0, '[\"Under His wings I am safely abiding;\",\"Though the night deepens and tempests are wild,\",\"Still I can trust Him; I know He will keep me;\",\"He has redeemed me, and I am His child.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0529', 'refrain', 0, 1, '[\"Under His wings, under His wings,\",\"Who from His love can sever?\",\"Under His wings my soul shall abide,\",\"Safely abide forever.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0529', 'chorus', 0, 1, '[\"Under His wings, under His wings,\",\"Who from His love can sever?\",\"Under His wings my soul shall abide,\",\"Safely abide forever.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0529', 'verse', 2, 2, '[\"Under His wings, what a refuge in sorrow!\",\"How the heart yearningly turns to its rest!\",\"Often when earth has no balm for my healing,\",\"There I find comfort, and there I am blest.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0529', 'verse', 3, 3, '[\"Under His wings, O what precious enjoyment!\",\"There will I hide till life\'s trials are o\'er;\",\"Sheltered, protected, no evil can harm me;\",\"Resting in Jesus I\'m safe evermore.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0530', 530, 'It Is Well With My Soul', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'When peace, like a river, attendeth my way,
@@ -58117,7 +58126,7 @@ The clouds be rolled back as a scroll:
 The trump shall resound and the Lord shall descend,
 \"Even so\" it is well with my soul.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0530', 'verse', 1, 0, '[\"When peace, like a river, attendeth my way,\",\"When sorrows like sea billows roll\",\"Whatever my lot, Thou hast taught me to say,\",\"It is well, it is well with my soul.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0530', 'refrain', 0, 1, '[\"It is well with my soul,\",\"It is well, it is well with my soul.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0530', 'chorus', 0, 1, '[\"It is well with my soul,\",\"It is well, it is well with my soul.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0530', 'verse', 2, 2, '[\"My sin O the joy of this glorious thought\",\"My sin, not in part, but the whole,\",\"Is nailed to the cross, and I bear it no more:\",\"Praise the Lord, praise the Lord, O my soul!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0530', 'verse', 3, 3, '[\"And, Lord, haste the day when my faith shall be sight,\",\"The clouds be rolled back as a scroll:\",\"The trump shall resound and the Lord shall descend,\",\"\\\"Even so\\\" it is well with my soul.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0531', 531, 'We\'ll Build on the Rock', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'We\'ll build on the Rock, the living Rock,
@@ -58137,7 +58146,7 @@ The firm and the true foundation;
 Its hope is the hope which shall endure,
 The hope of our salvation.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0531', 'verse', 1, 0, '[\"We\'ll build on the Rock, the living Rock,\",\"On Jesus, the Rock of Ages;\",\"So shall we abide the fearful shock,\",\"When loud the tempest rages.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0531', 'refrain', 0, 1, '[\"We\'ll build on the Rock,\",\"We\'ll build on the Rock;\",\"We\'ll build on the Rock, on the solid Rock,\",\"On Christ, the mighty Rock.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0531', 'chorus', 0, 1, '[\"We\'ll build on the Rock,\",\"We\'ll build on the Rock;\",\"We\'ll build on the Rock, on the solid Rock,\",\"On Christ, the mighty Rock.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0531', 'verse', 2, 2, '[\"Some build on the sinking sands of life,\",\"On visions of earthly treasure;\",\"Some build on the waves of sin and strife,\",\"Of fame, and worldly pleasure.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0531', 'verse', 3, 3, '[\"O build on the Rock forever sure,\",\"The firm and the true foundation;\",\"Its hope is the hope which shall endure,\",\"The hope of our salvation.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0532', 532, 'Day By Day', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Day by day and with each passing moment,
@@ -58222,7 +58231,7 @@ Shining gates of pearl, our harbor bright,
 We shall anchor fast to the heavenly shore,
 With the storms all past forevermore.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0534', 'verse', 1, 0, '[\"Will your anchor hold in the storm of life,\",\"When the clouds unfold their wings of strife?\",\"When the strong tides lift, and the cables strain,\",\"Will your anchor drift, or firm remain?\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0534', 'refrain', 0, 1, '[\"We have an anchor that keeps the soul\",\"Steadfast and sure while the billows roll;\",\"Fastened to the Rock which cannot move,\",\"Grounded firm and deep in the Savior\'s love.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0534', 'chorus', 0, 1, '[\"We have an anchor that keeps the soul\",\"Steadfast and sure while the billows roll;\",\"Fastened to the Rock which cannot move,\",\"Grounded firm and deep in the Savior\'s love.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0534', 'verse', 2, 2, '[\"If \'tis safely moored, \'twill the storm withstand,\",\"For \'tis well secured by the Savior\'s hand;\",\"And the cables, passed from His heart to thine,\",\"Can defy the blast, through strength divine.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0534', 'verse', 3, 3, '[\"It will firmly hold in the straits of Fear,\",\"When the breakers tell that the reef is near;\",\"Though the tempest rave and the wild winds blow,\",\"Not an angry wave shall our bark o\'erflow.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0534', 'verse', 4, 4, '[\"It will surely hold in the floods of death,\",\"When the waters cold chill our latest breath;\",\"On the rising tide it can never fail,\",\"While our hopes abide within the veil.\"]');
@@ -58295,7 +58304,7 @@ When, by Thy grace, the victory\'s won,
 E\'en death\'s cold wave I will not flee,
 Since God through Jordan leadeth me.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0537', 'verse', 1, 0, '[\"He leadeth me! O blessed thought!\",\"O words with heavenly comfort fraught!\",\"Whate\'er I do, where\'er I be,\",\"Still \'tis God\'s hand that leadeth me.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0537', 'refrain', 0, 1, '[\"He leadeth me, He leadeth me,\",\"By His own hand He leadeth me;\",\"His faithful follower I would be,\",\"For by His hand He leadeth me.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0537', 'chorus', 0, 1, '[\"He leadeth me, He leadeth me,\",\"By His own hand He leadeth me;\",\"His faithful follower I would be,\",\"For by His hand He leadeth me.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0537', 'verse', 2, 2, '[\"Sometimes \'mid scenes of deepest gloom,\",\"Sometimes where Eden\'s bowers bloom\",\"By waters still, o\'er troubled sea;\",\"Still \'tis His hand that leadeth me!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0537', 'verse', 3, 3, '[\"Lord, I would clasp my hand in Thine,\",\"Nor ever murmur nor repine;\",\"Content, whatever lot I see,\",\"Since \'tis my God that leadeth me.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0537', 'verse', 4, 4, '[\"And when my task on earth is done,\",\"When, by Thy grace, the victory\'s won,\",\"E\'en death\'s cold wave I will not flee,\",\"Since God through Jordan leadeth me.\"]');
@@ -58340,7 +58349,7 @@ Of escape from every sin;
 I will knock, for He has promised,
 He will hear and let me in.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0539', 'verse', 1, 0, '[\"I will early seek the Savior,\",\"I will learn of Him each day;\",\"I will follow in His footsteps,\",\"I will walk the narrow way.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0539', 'refrain', 0, 1, '[\"For He loves me, yes, He loves me,\",\"Jesus loves me, this I know.\",\"Jesus loves me, died to save me,\",\"This is why I love Him so.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0539', 'chorus', 0, 1, '[\"For He loves me, yes, He loves me,\",\"Jesus loves me, this I know.\",\"Jesus loves me, died to save me,\",\"This is why I love Him so.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0539', 'verse', 2, 2, '[\"I will hasten where He bids me,\",\"I am not too young to go\",\"In the pathway where He leadeth,\",\"Not too young His will to know.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0539', 'verse', 3, 3, '[\"He is standing at the doorway\",\"Of escape from every sin;\",\"I will knock, for He has promised,\",\"He will hear and let me in.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0540', 540, 'Gentle Jesus Meek and Mild', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Gentle Jesus, meek and mild,
@@ -58817,7 +58826,7 @@ For all Thy love imparts,
 And, what Thou most desirest,
 Our humble, thankful hearts.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0561', 'verse', 1, 0, '[\"We plow the fields and scatter\",\"The good seed on the land,\",\"But it is fed and watered\",\"By God\'s almighty hand.\",\"He sends the snow in winter,\",\"The warmth to swell the grain,\",\"The breezes and the sunshine,\",\"And soft, refreshing rain.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0561', 'refrain', 0, 1, '[\"All good gifts around us\",\"Are sent from heaven above;\",\"Then thank the Lord,\",\"O thank the Lord\",\"For all His love.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0561', 'chorus', 0, 1, '[\"All good gifts around us\",\"Are sent from heaven above;\",\"Then thank the Lord,\",\"O thank the Lord\",\"For all His love.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0561', 'verse', 2, 2, '[\"He only is the Maker\",\"Of all things near and far;\",\"He paints the wayside flower,\",\"He lights the evening star.\",\"The winds and waves obey Him,\",\"By Him the birds are fed;\",\"Much more, to us His children,\",\"He gives our daily bread.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0561', 'verse', 3, 3, '[\"We thank Thee then, O Father,\",\"For all things bright and good:\",\"The seedtime and the harvest,\",\"Our life, our health, our food.\",\"Accept the gifts we offer\",\"For all Thy love imparts,\",\"And, what Thou most desirest,\",\"Our humble, thankful hearts.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0562', 562, 'Come Sing A Song of Harvest', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Come, sing a song of harvest,
@@ -58994,7 +59003,7 @@ More than life for me;
 Whom have I on earth beside Thee?
 Whom in heaven but Thee?');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0569', 'verse', 1, 0, '[\"Pass me not, O gentle Savior,\",\"Hear my humble cry;\",\"While on others Thou art calling,\",\"Do not pass me by.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0569', 'refrain', 0, 1, '[\"Savior, Savior, hear my humble cry,\",\"While on others Thou art calling,\",\"Do not pass me by.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0569', 'chorus', 0, 1, '[\"Savior, Savior, hear my humble cry,\",\"While on others Thou art calling,\",\"Do not pass me by.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0569', 'verse', 2, 2, '[\"Let me at Thy throne of mercy\",\"Find a sweet relief;\",\"Kneeling there in deep contrition,\",\"Help my unbelief.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0569', 'verse', 3, 3, '[\"Trusting only in Thy merit,\",\"Would I seek Thy face;\",\"Heal my wounded, broken spirit,\",\"Save me by Thy grace.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0569', 'verse', 4, 4, '[\"Thou the spring of all my comfort,\",\"More than life for me;\",\"Whom have I on earth beside Thee?\",\"Whom in heaven but Thee?\"]');
@@ -59061,7 +59070,7 @@ Join in the battle for truth.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0572', 'verse', 1, 0, '[\"Give of your best to the Master,\",\"Give of the strength of your youth;\",\"Throw your soul\'s fresh, glowing ardor\",\"Into the battle for truth.\",\"Jesus has set the example;\",\"Dauntless was He, young and brave;\",\"Give Him your loyal devotion,\",\"Give Him the best that you have.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0572', 'verse', 2, 1, '[\"Give of your best to the Master,\",\"Give Him first place in your heart;\",\"Give Him first place in your service,\",\"Consecrate every part.\",\"Give, and to you shall be given;\",\"God His beloved Son gave;\",\"Gratefully seeking to serve Him,\",\"Give Him the best that you have.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0572', 'verse', 3, 2, '[\"Give of your best to the Master,\",\"Naught else is worthy His love;\",\"He gave Himself for your ransom,\",\"Gave up His glory above;\",\"Laid down His life without murmur,\",\"You from sin\'s ruin to save;\",\"Give Him your heart\'s adoration,\",\"Give Him the best that you have.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0572', 'refrain', 0, 3, '[\"Give of your best to the Master,\",\"Give of the strength of your youth;\",\"Clad in salvation\'s full armor,\",\"Join in the battle for truth.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0572', 'chorus', 0, 3, '[\"Give of your best to the Master,\",\"Give of the strength of your youth;\",\"Clad in salvation\'s full armor,\",\"Join in the battle for truth.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0573', 573, 'I\'ll Go Where You Want Me to Go', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'It may not be on the mountain\'s height,
 Or over the stormy sea;
 It may not be at the battle\'s front
@@ -59091,7 +59100,7 @@ I know Thou lovest me!
 I\'ll do Thy will with a heart sincere,
 I\'ll be what You want me to be.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0573', 'verse', 1, 0, '[\"It may not be on the mountain\'s height,\",\"Or over the stormy sea;\",\"It may not be at the battle\'s front\",\"My Lord will have need of me;\",\"But if by a still, small voice He calls\",\"To paths I do not know,\",\"I\'ll answer, dear Lord, with my hand in Thine,\",\"I\'ll go where You want me to go.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0573', 'refrain', 0, 1, '[\"I\'ll go where You want me to go, dear Lord,\",\"O\'er mountain, or plain, or sea;\",\"I\'ll say what You want me to say, dear Lord,\",\"I\'ll be what You want me to be.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0573', 'chorus', 0, 1, '[\"I\'ll go where You want me to go, dear Lord,\",\"O\'er mountain, or plain, or sea;\",\"I\'ll say what You want me to say, dear Lord,\",\"I\'ll be what You want me to be.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0573', 'verse', 2, 2, '[\"Perhaps today there are loving words\",\"Which Jesus would have me speak;\",\"There may be now, in the paths of sin,\",\"Some wand\'rer whom I should seek.\",\"O Savior, if Thou wilt be my Guide,\",\"Tho\' dark and rugged the way,\",\"My voice shall echo the message sweet,\",\"I\'ll say what You want me to say.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0573', 'verse', 3, 3, '[\"There\'s surely some where a lowly place\",\"In earth\'s harvest-fields so wide,\",\"Where I may labor thro\' life\'s short day\",\"For Jesus, the Crucified.\",\"So, trusting my all unto Thy care,\",\"I know Thou lovest me!\",\"I\'ll do Thy will with a heart sincere,\",\"I\'ll be what You want me to be.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0574', 574, 'O Master, Let Me Walk With Thee', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'O Master, let me walk with Thee
@@ -59256,7 +59265,7 @@ And we are called above
 Our song shall be, eternally,
 Of Jesus and His love.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0579', 'verse', 1, 0, '[\"\'Tis love that makes us happy,\",\"\'Tis love that smooths the way;\",\"It helps us mind, it makes us kind\",\"To others every day.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0579', 'refrain', 0, 1, '[\"God is love; we\'re His little children.\",\"God is love; we would be like Him.\",\"\'Tis love that makes us happy,\",\"\'Tis love that smooths the way;\",\"It helps us \\\"mind,\\\" it makes us kind\",\"To others every day.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0579', 'chorus', 0, 1, '[\"God is love; we\'re His little children.\",\"God is love; we would be like Him.\",\"\'Tis love that makes us happy,\",\"\'Tis love that smooths the way;\",\"It helps us \\\"mind,\\\" it makes us kind\",\"To others every day.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0579', 'verse', 2, 2, '[\"This world is full of sorrow,\",\"Of sickness, death, and sin;\",\"With loving heart we\'ll do our part,\",\"And try some soul to win.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0579', 'verse', 3, 3, '[\"And when this life is over,\",\"And we are called above\",\"Our song shall be, eternally,\",\"Of Jesus and His love.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0580', 580, 'This Little Light of Mine', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'This little light of mine,
@@ -59541,7 +59550,7 @@ What He says we will do,
 Where He sends we will go,
 Never fear, only trust and obey.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0590', 'verse', 1, 0, '[\"When we walk with the Lord\",\"In the light of His word,\",\"What a glory He sheds on our way!\",\"While we do His good will,\",\"He abides with us still,\",\"And with all who will trust and obey.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0590', 'refrain', 0, 1, '[\"Trust and obey, for there\'s no other way\",\"To be happy in Jesus, but to trust and obey.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0590', 'chorus', 0, 1, '[\"Trust and obey, for there\'s no other way\",\"To be happy in Jesus, but to trust and obey.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0590', 'verse', 2, 2, '[\"Not a shadow can rise,\",\"Not a cloud in the skies,\",\"But His smile quickly drives it away;\",\"Not a doubt nor a fear,\",\"Not a sigh nor a tear,\",\"Can abide while we trust and obey.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0590', 'verse', 3, 3, '[\"Not a burden we bear,\",\"Not a sorrow we share,\",\"But our toil He doth richly repay;\",\"Not a grief nor a loss,\",\"Not a frown nor a cross,\",\"But is blest if we trust and obey.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0590', 'verse', 4, 4, '[\"But we never can prove\",\"The delights of His love,\",\"Until all on the altar we lay,\",\"For the favor He shows,\",\"And the joy He bestows,\",\"Are for them who will trust and obey.\"]');
@@ -59611,7 +59620,7 @@ In times like these I have an anchor;
 I\'m very sure, I\'m very sure
 My anchor holds and grips the solid Rock!');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0593', 'verse', 1, 0, '[\"In times like these you need a Savior,\",\"In times like these you need an anchor;\",\"Be very sure, be very sure\",\"Your anchor holds and grips the solid Rock!\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0593', 'refrain', 0, 1, '[\"This Rock is Jesus, Yes, He\'s the One,\",\"This Rock is Jesus, The only One!\",\"Be very sure, be very sure\",\"Your anchor holds and grips the solid Rock!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0593', 'chorus', 0, 1, '[\"This Rock is Jesus, Yes, He\'s the One,\",\"This Rock is Jesus, The only One!\",\"Be very sure, be very sure\",\"Your anchor holds and grips the solid Rock!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0593', 'verse', 2, 2, '[\"In times like these you need the Bible,\",\"In times like these O be not idle;\",\"Be very sure, be very sure\",\"Your anchor holds and grips the solid Rock!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0593', 'verse', 3, 3, '[\"In times like these I have a Savior,\",\"In times like these I have an anchor;\",\"I\'m very sure, I\'m very sure\",\"My anchor holds and grips the solid Rock!\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0594', 594, 'Heir of the Kingdom', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Heir of the kingdom, O why dost thou slumber?
@@ -59660,7 +59669,7 @@ To help the world around us;
 Obedience brings the blessing near
 When faith has firmly bound us.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0595', 'verse', 1, 0, '[\"Let every lamp be burning bright,\",\"The darkest hour is nearing;\",\"The darkest hour of earth\'s long night,\",\"Before the Lord\'s appearing.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0595', 'refrain', 0, 1, '[\"Then trim your lamps, my brethren dear,\",\"Then trim your lamps with godly fear;\",\"The Master\'s coming draweth near,\",\"Let every lamp be burning.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0595', 'chorus', 0, 1, '[\"Then trim your lamps, my brethren dear,\",\"Then trim your lamps with godly fear;\",\"The Master\'s coming draweth near,\",\"Let every lamp be burning.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0595', 'verse', 2, 2, '[\"Though thousands calmly slumber on,\",\"The last great message spurning,\",\"We\'ll rest our living faith upon\",\"His promise of returning.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0595', 'verse', 3, 3, '[\"His word our lamp, His truth our guide,\",\"We cannot be mistaken;\",\"Though dangers rise on every side,\",\"We shall not be forsaken.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0595', 'verse', 4, 4, '[\"Then let good works with faith appear,\",\"To help the world around us;\",\"Obedience brings the blessing near\",\"When faith has firmly bound us.\"]');
@@ -59684,7 +59693,7 @@ What will the next great, glorious drama be?
 Christ and His coming,
 And eternity.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0596', 'verse', 1, 0, '[\"Look for the waymarks as you journey on,\",\"Look for the waymarks passing one by one;\",\"Down through the ages, past the kingdoms four;\",\"Where are we standing?\",\"Look the waymarks o\'er.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0596', 'refrain', 0, 1, '[\"Look for the waymarks, the great prophetic waymarks,\",\"Down through the ages, past the kingdoms four.\",\"Look for the way marks, the great prophetic waymarks;\",\"The journey\'s almost o\'er.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0596', 'chorus', 0, 1, '[\"Look for the waymarks, the great prophetic waymarks,\",\"Down through the ages, past the kingdoms four.\",\"Look for the way marks, the great prophetic waymarks;\",\"The journey\'s almost o\'er.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0596', 'verse', 2, 2, '[\"First, the Assyrian kingdom ruled the world,\",\"Then MedoPersia\'s banners were unfurled;\",\"And after Greece held universal sway,\",\"Rome seized the scepter;\",\"Where are we today?\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0596', 'verse', 3, 3, '[\"Down in the feet of iron and of clay,\",\"Weak and divided, soon to pass away;\",\"What will the next great, glorious drama be?\",\"Christ and His coming,\",\"And eternity.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0597', 597, 'Ye Servants of the Lord', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Ye servants of the Lord,
@@ -59732,7 +59741,7 @@ Now for you He\'s interceding;
 Haste, ere grace and time diminished
 Shall proclaim the mystery finished.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0598', 'verse', 1, 0, '[\"Watch, ye saints, with eyelids waking;\",\"Lo! the powers of heaven are shaking;\",\"Keep your lamps all trimmed and burning,\",\"Ready for your Lord\'s returning.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0598', 'refrain', 0, 1, '[\"Lo! He comes, lo! Jesus comes;\",\"Lo! He comes, He comes all-glorious!\",\"Jesus comes to reign victorious,\",\"Lo! He comes, yes, Jesus comes.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0598', 'chorus', 0, 1, '[\"Lo! He comes, lo! Jesus comes;\",\"Lo! He comes, He comes all-glorious!\",\"Jesus comes to reign victorious,\",\"Lo! He comes, yes, Jesus comes.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0598', 'verse', 2, 2, '[\"Lo! the promise of your Savior,\",\"Pardoned sin and purchased favor,\",\"Blood-washed robes and crowns of glory;\",\"Haste to tell redemption\'s story.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0598', 'verse', 3, 3, '[\"Kingdoms at their base are crumbling,\",\"Hark! His chariot wheels are rumbling,\",\"Tell, O tell of grace abounding,\",\"While the seventh trump is sounding.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0598', 'verse', 4, 4, '[\"Nations wane, though proud and stately;\",\"Christ His kingdom hasteneth greatly;\",\"Earth her latest pangs is summing;\",\"Shout, ye saints, your Lord is coming.\"]');
@@ -59790,7 +59799,7 @@ The glorious appearing of Jesus, our Lord;
 Of promises all, it stands as the sum:
 \"Behold I come quickly, hold fast till I come.\"');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0600', 'verse', 1, 0, '[\"Sweet promise is given to all who believe;\",\"\\\"Behold I come quickly Mine own to receive;\",\"Hold fast till I come; the danger is great;\",\"Sleep not as do others; be watchful, and wait.\\\"\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0600', 'refrain', 0, 1, '[\"\\\"Hold fast till I come;\\\" sweet promise of heaven;\",\"\\\"The kingdom restored, to you shall be given!\\\"\",\"\\\"Come, enter My joy, sit down on My throne;\",\"Bright crowns are in waiting; hold fast till I come.\\\"\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0600', 'chorus', 0, 1, '[\"\\\"Hold fast till I come;\\\" sweet promise of heaven;\",\"\\\"The kingdom restored, to you shall be given!\\\"\",\"\\\"Come, enter My joy, sit down on My throne;\",\"Bright crowns are in waiting; hold fast till I come.\\\"\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0600', 'verse', 2, 2, '[\"We\'ll \\\"watch unto prayer\\\" with lamps burning bright;\",\"He comes to all other a \\\"thief in the night.\\\"\",\"We know He is near, but know not the day;\",\"As spring shows that summer is not far away.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0600', 'verse', 3, 3, '[\"Yes! this is our hope, \'tis built on His word;\",\"The glorious appearing of Jesus, our Lord;\",\"Of promises all, it stands as the sum:\",\"\\\"Behold I come quickly, hold fast till I come.\\\"\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0601', 601, 'Watchmen, on the Walls of Zion', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Watchmen, on the walls of Zion,
@@ -59907,7 +59916,7 @@ We\'ll work and we\'ll wait till the Master\'s returning;
 We\'ll sing and rejoice, every omen discerning;
 But we know not the hour.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0604', 'verse', 1, 0, '[\"We know not the hour of the Master\'s appearing;\",\"Yet signs all foretell that the moment is nearing\",\"When He shall return; \'tis a promise most cheering;\",\"But we know not the hour.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0604', 'refrain', 0, 1, '[\"He will come, let us watch and be ready;\",\"He will come, hallelujah! hallelujah!\",\"He will come in the clouds of His Father\'s bright glory\",\"But we know not the hour.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0604', 'chorus', 0, 1, '[\"He will come, let us watch and be ready;\",\"He will come, hallelujah! hallelujah!\",\"He will come in the clouds of His Father\'s bright glory\",\"But we know not the hour.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0604', 'verse', 2, 2, '[\"There\'s light for the wise who are seeking salvation;\",\"There\'s truth in the book of the Lord\'s revelation;\",\"Each prophecy points to the great consummation;\",\"But we know not the hour.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0604', 'verse', 3, 3, '[\"We\'ll watch and we\'ll pray, with our lamps trimmed and burning;\",\"We\'ll work and we\'ll wait till the Master\'s returning;\",\"We\'ll sing and rejoice, every omen discerning;\",\"But we know not the hour.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0605', 605, 'My Soul, Be on Thy Guard', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'My soul, be on thy guard!
@@ -60000,7 +60009,7 @@ Our hearts with love aflame,
 We\'ll vanquish all the hosts of night
 In Jesus\' conquering name.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0608', 'verse', 1, 0, '[\"Encamped along the hills of light,\",\"Ye Christian soldiers, rise,\",\"And press the battle ere the night\",\"Shall veil the glowing skies.\",\"Against the foe in vales below\",\"Let all our strength be hurled;\",\"Faith is the victory, we know,\",\"That overcomes the world.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0608', 'refrain', 0, 1, '[\"Faith is the victory!\",\"Faith is the victory!\",\"O, glorious victory,\",\"That overcomes the world.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0608', 'chorus', 0, 1, '[\"Faith is the victory!\",\"Faith is the victory!\",\"O, glorious victory,\",\"That overcomes the world.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0608', 'verse', 2, 2, '[\"On every hand the foe we find\",\"Drawn up in dread array;\",\"Let tents of ease be left behind,\",\"And onward to the fray;\",\"Salvation\'s helmet on each head,\",\"With truth all girt about,\",\"The earth shall tremble \'neath our tread,\",\"And echo with our shout.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0608', 'verse', 3, 3, '[\"To him that overcomes the foe,\",\"White raiment shall be giv\'n;\",\"Before the angels he shall know\",\"His name confessed in heav\'n.\",\"Then onward from the hills of light,\",\"Our hearts with love aflame,\",\"We\'ll vanquish all the hosts of night\",\"In Jesus\' conquering name.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0609', 609, 'Am I a Soldier of the Cross?', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Am I a soldier of the cross,
@@ -60048,7 +60057,7 @@ With grace to supply, and with comfort to cheer;
 His love, like a stream in the desert will flow;
 Then stand like the brave, with thy face to the foe.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0610', 'verse', 1, 0, '[\"O Christian, awake! \'tis the Master\'s command;\",\"With helmet and shield, and a sword in thy hand,\",\"To meet the bold tempter, go, fearlessly go,\",\"Then stand like the brave, with thy face to the foe.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0610', 'refrain', 0, 1, '[\"Stand like the brave, stand like the brave,\",\"Stand like the brave, with thy face to the foe.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0610', 'chorus', 0, 1, '[\"Stand like the brave, stand like the brave,\",\"Stand like the brave, with thy face to the foe.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0610', 'verse', 2, 2, '[\"The cause of thy Master with vigor defend;\",\"Be watchful, be zealous, and fight to the end;\",\"Wherever He leads thee, go, valiantly go,\",\"Then stand like the brave, with thy face to the foe.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0610', 'verse', 3, 3, '[\"Press on, never doubting, thy Captain is near,\",\"With grace to supply, and with comfort to cheer;\",\"His love, like a stream in the desert will flow;\",\"Then stand like the brave, with thy face to the foe.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0611', 611, 'Awake, My Soul', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Awake, my soul! stretch every nerve,
@@ -60108,7 +60117,7 @@ Unto Christ the King,
 This through countless ages
 Men and angels sing.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0612', 'verse', 1, 0, '[\"Onward, Christian soldiers!\",\"Marching as to war,\",\"With the cross of Jesus\",\"Going on before.\",\"Christ the royal Master,\",\"Leads against the foe;\",\"Forward into battle,\",\"See, His banners go!\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0612', 'refrain', 0, 1, '[\"Onward, Christian soldiers!\",\"Marching as to war,\",\"With the cross of Jesus\",\"Going on before.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0612', 'chorus', 0, 1, '[\"Onward, Christian soldiers!\",\"Marching as to war,\",\"With the cross of Jesus\",\"Going on before.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0612', 'verse', 2, 2, '[\"Like a mighty army\",\"Moves the church of God;\",\"Christians, we are treading\",\"Where the saints have trod;\",\"We are not divided,\",\"All one body we,\",\"One in hope and doctrine,\",\"One in charity.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0612', 'verse', 3, 3, '[\"Crowns and thrones have perished,\",\"Kingdoms rise and wane,\",\"But the church of Jesus\",\"Constant will remain.\",\"Gates of hell can never\",\"\'Gainst that church prevail;\",\"We have Christ\'s own promise,\",\"That can never fail.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0612', 'verse', 4, 4, '[\"Onward, then, ye people!\",\"Join our happy throng,\",\"Blend with ours your voices\",\"In the triumph song;\",\"Glory, praise, and honor\",\"Unto Christ the King,\",\"This through countless ages\",\"Men and angels sing.\"]');
@@ -60161,7 +60170,7 @@ And the victory won,
 May we wear the crown
 Before Thy face.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0614', 'verse', 1, 0, '[\"Sound the battle cry,\",\"See! the foe is nigh;\",\"Raise the standard high\",\"For the Lord;\",\"Gird your armor on,\",\"Stand firm, every one,\",\"Rest your cause upon\",\"His holy word.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0614', 'refrain', 0, 1, '[\"Rouse, then, soldiers! rally round the banner!\",\"Ready, steady, pass the word along;\",\"Onward, forward, shout aloud hosanna!\",\"Christ is Captain of the mighty throng.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0614', 'chorus', 0, 1, '[\"Rouse, then, soldiers! rally round the banner!\",\"Ready, steady, pass the word along;\",\"Onward, forward, shout aloud hosanna!\",\"Christ is Captain of the mighty throng.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0614', 'verse', 2, 2, '[\"Strong to meet the foe,\",\"Marching on we go,\",\"While our cause we know\",\"Must prevail;\",\"Shield and banner bright,\",\"Gleaming in the light,\",\"Battling for the right,\",\"We ne\'er can fail.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0614', 'verse', 3, 3, '[\"O Thou God of all,\",\"Hear us when we call,\",\"Help us, one and all,\",\"By Thy grace;\",\"When the battle\'s done,\",\"And the victory won,\",\"May we wear the crown\",\"Before Thy face.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0615', 615, 'Rise Up O Church of God', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Rise up, O men of God!
@@ -60291,7 +60300,7 @@ Would here no longer stay;
 Though Jordan\'s waves around me roll,
 Fearless I\'d launch away.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0620', 'verse', 1, 0, '[\"On Jordan\'s stormy banks I stand,\",\"And cast a wishful eye\",\"To Canaan\'s fair and happy land,\",\"Where my possessions lie.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0620', 'refrain', 0, 1, '[\"I am bound for the promised land,\",\"I am bound for the promised land;\",\"O who will come and go with me?\",\"I am bound for the promised land.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0620', 'chorus', 0, 1, '[\"I am bound for the promised land,\",\"I am bound for the promised land;\",\"O who will come and go with me?\",\"I am bound for the promised land.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0620', 'verse', 2, 2, '[\"O\'er all those wide extended plains\",\"Shines one eternal day;\",\"There, Christ, the Sun, forever reigns,\",\"And scatters night away.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0620', 'verse', 3, 3, '[\"When shall I reach that happy place,\",\"And be forever blest?\",\"When shall I see my Father\'s face,\",\"And in His kingdom rest?\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0620', 'verse', 4, 4, '[\"Filled with delight, my raptured soul\",\"Would here no longer stay;\",\"Though Jordan\'s waves around me roll,\",\"Fearless I\'d launch away.\"]');
@@ -60340,7 +60349,7 @@ Cold and deep, Thou leadest me,
 Thou hast crossed the waves before me,
 And I still will follow Thee.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0623', 'verse', 1, 0, '[\"I will follow Thee, my Savior,\",\"Wheresoe\'er my lot may be.\",\"Where Thou goest I will follow;\",\"Yes, my Lord, I\'ll follow Thee.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0623', 'refrain', 0, 1, '[\"I will follow Thee, my Savior,\",\"Thou didst shed Thy blood for me;\",\"And though all men should forsake Thee,\",\"By Thy grace I\'ll follow Thee.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0623', 'chorus', 0, 1, '[\"I will follow Thee, my Savior,\",\"Thou didst shed Thy blood for me;\",\"And though all men should forsake Thee,\",\"By Thy grace I\'ll follow Thee.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0623', 'verse', 2, 2, '[\"Though the road be rough and thorny,\",\"Trackless as the foaming sea,\",\"Thou hast trod this way before me,\",\"And I\'ll gladly follow Thee.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0623', 'verse', 3, 3, '[\"Though I meet with tribulations,\",\"Sorely tempted though I be;\",\"I remember Thou wast tempted,\",\"And rejoice to follow Thee.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0623', 'verse', 4, 4, '[\"Though Thou leadest me through affliction,\",\"Poor, forsaken though I be;\",\"Thou wast destitute, afflicted,\",\"And I only follow Thee.\"]');
@@ -60381,7 +60390,7 @@ And catch a gleam of glory bright;
 But still I\'ll pray till heaven I\'ve found,
 \"Lord, lead me on to higher ground.\"');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0625', 'verse', 1, 0, '[\"I\'m pressing on the upward way,\",\"New heights I\'m gaining every day;\",\"Still praying as I onward bound,\",\"\\\"Lord, plant my feet on higher ground.\\\"\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0625', 'refrain', 0, 1, '[\"Lord, lift me up, and I shall stand\",\"By faith, on heaven\'s tableland;\",\"A higher plane than I have found;\",\"Lord, plant my feet on higher ground.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0625', 'chorus', 0, 1, '[\"Lord, lift me up, and I shall stand\",\"By faith, on heaven\'s tableland;\",\"A higher plane than I have found;\",\"Lord, plant my feet on higher ground.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0625', 'verse', 2, 2, '[\"My heart has no desire to stay\",\"Where doubts arise and fears dismay;\",\"Though some may dwell where these abound,\",\"My prayer, my aim is higher ground.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0625', 'verse', 3, 3, '[\"I want to live above the world,\",\"Though Satan\'s darts at me are hurled;\",\"For faith has caught the joyful sound,\",\"The song of saints on higher ground.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0625', 'verse', 4, 4, '[\"I want to scale the utmost height,\",\"And catch a gleam of glory bright;\",\"But still I\'ll pray till heaven I\'ve found,\",\"\\\"Lord, lead me on to higher ground.\\\"\"]');
@@ -60408,7 +60417,7 @@ In a little while we\'re going home;
 And no tears shall fall in that city bright and fair,
 In a little while we\'re going home.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0626', 'verse', 1, 0, '[\"Let us sing a song that will cheer us by the way,\",\"In a little while we\'re going home;\",\"For the night will end in the everlasting day,\",\"In a little while we\'re going home.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0626', 'refrain', 0, 1, '[\"In a little while,\",\"In a little while,\",\"We shall cross the billow\'s foam;\",\"We shall meet at last,\",\"When the stormy winds are past,\",\"In a little while we\'re going home.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0626', 'chorus', 0, 1, '[\"In a little while,\",\"In a little while,\",\"We shall cross the billow\'s foam;\",\"We shall meet at last,\",\"When the stormy winds are past,\",\"In a little while we\'re going home.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0626', 'verse', 2, 2, '[\"We will do the work that our hands may find to do,\",\"In a little while we\'re going home;\",\"And the grace of God will our daily strength renew,\",\"In a little while we\'re going home.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0626', 'verse', 3, 3, '[\"We will smooth the path for some weary, wayworn feet,\",\"In a little while we\'re going home;\",\"And may loving hearts spread around an influence sweet!\",\"In a little while we\'re going home.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0626', 'verse', 4, 4, '[\"There\'s a rest beyond, there\'s relief from every care,\",\"In a little while we\'re going home;\",\"And no tears shall fall in that city bright and fair,\",\"In a little while we\'re going home.\"]');
@@ -60448,7 +60457,7 @@ We shall hear glad words, \"Come up hither, ye blest,
 Here are regions of light, here are mansions of bliss.\"
 O who would not climb such a ladder as this?');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0628', 'verse', 1, 0, '[\"A Jacob with travel was weary one day,\",\"At night on a stone for a pillow he lay;\",\"He saw in a vision a ladder so high\",\"That its foot was on earth and its top in the sky.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0628', 'refrain', 0, 1, '[\"Alleluia to Jesus who died on the tree,\",\"And has raised up a ladder of mercy for me,\",\"And has raised up a ladder of mercy for me.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0628', 'chorus', 0, 1, '[\"Alleluia to Jesus who died on the tree,\",\"And has raised up a ladder of mercy for me,\",\"And has raised up a ladder of mercy for me.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0628', 'verse', 2, 2, '[\"Come let us ascend! all may climb it who will;\",\"For the angels of Jacob are guarding it still:\",\"And remember each step that by faith we pass o\'er,\",\"Some prophet or martyr has trod it before.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0628', 'verse', 3, 3, '[\"And when we arrive at the haven of rest\",\"We shall hear glad words, \\\"Come up hither, ye blest,\",\"Here are regions of light, here are mansions of bliss.\\\"\",\"O who would not climb such a ladder as this?\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0629', 629, 'O Happy Band of Pilgrims', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'O happy band of pilgrims,
@@ -60543,7 +60552,7 @@ If we recall they\'re borrowed for a while;
 And things of earth that cause the heart to tremble,
 Remembered there will only bring a smile.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0632', 'verse', 1, 0, '[\"My heart can sing when I pause to remember\",\"A heartache here is but a stepping stone\",\"Along a trail that\'s winding always upward,\",\"This troubled world is not my final home.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0632', 'refrain', 0, 1, '[\"But until then my heart will go on singing,\",\"Until then with joy I\'ll carry on\",\"Until the day my eyes behold the city,\",\"Until the day God calls me home.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0632', 'chorus', 0, 1, '[\"But until then my heart will go on singing,\",\"Until then with joy I\'ll carry on\",\"Until the day my eyes behold the city,\",\"Until the day God calls me home.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0632', 'verse', 2, 2, '[\"The things of earth will dim and lose their value\",\"If we recall they\'re borrowed for a while;\",\"And things of earth that cause the heart to tremble,\",\"Remembered there will only bring a smile.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0633', 633, 'When We All Get to Heaven', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Sing the wondrous love of Jesus,
 Sing His mercy and His grace;
@@ -60566,7 +60575,7 @@ Soon His beauty we\'ll behold;
 Soon the pearly gates will open
 We shall tread the streets of gold.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0633', 'verse', 1, 0, '[\"Sing the wondrous love of Jesus,\",\"Sing His mercy and His grace;\",\"In the mansions bright and blessed\",\"He\'ll prepare for us a place.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0633', 'refrain', 0, 1, '[\"When we all get to heaven,\",\"What a day of rejoicing that will be!\",\"When we all see Jesus,\",\"We\'ll sing and shout the victory!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0633', 'chorus', 0, 1, '[\"When we all get to heaven,\",\"What a day of rejoicing that will be!\",\"When we all see Jesus,\",\"We\'ll sing and shout the victory!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0633', 'verse', 2, 2, '[\"While we walk the pilgrim pathway\",\"Clouds will overspread the sky;\",\"But when traveling days are over\",\"Not a shadow, not a sigh.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0633', 'verse', 3, 3, '[\"Let us then be true and faithful,\",\"Trusting, serving every day;\",\"Just one glimpse of Him in glory\",\"Will the toils of life repay.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0633', 'verse', 4, 4, '[\"Onward to the prize before us!\",\"Soon His beauty we\'ll behold;\",\"Soon the pearly gates will open\",\"We shall tread the streets of gold.\"]');
@@ -60859,7 +60868,7 @@ With a glory in His bosom that transfigures you and me;
 As He died to make men holy, let us live to make men free!
 While God is marching on.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0647', 'verse', 1, 0, '[\"Mine eyes have seen the glory of the coming of the Lord;\",\"He is trampling out the vintage where the grapes of wrath are stored;\",\"He has loosed the fateful lightning of His terrible swift sword;\",\"His truth is marching on.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0647', 'refrain', 0, 1, '[\"Glory! glory! Hallelujah!\",\"Glory! glory! Hallelujah!\",\"Glory! glory! Hallelujah!\",\"His truth is marching on.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0647', 'chorus', 0, 1, '[\"Glory! glory! Hallelujah!\",\"Glory! glory! Hallelujah!\",\"Glory! glory! Hallelujah!\",\"His truth is marching on.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0647', 'verse', 2, 2, '[\"He has sounded forth the trumpet that shall never call retreat;\",\"He is sifting out the hearts of men before His judgment seat;\",\"O be swift, my soul, to answer Him; be jubilant, my feet!\",\"Our God is marching on.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0647', 'verse', 3, 3, '[\"In the beauty of the lilies Christ was born across the sea,\",\"With a glory in His bosom that transfigures you and me;\",\"As He died to make men holy, let us live to make men free!\",\"While God is marching on.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0648', 648, 'I Vow to Thee, My Country', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'I vow to thee, my country, all earthly things above,
@@ -60963,7 +60972,7 @@ With no sinful care distress\'d,
 Thro\' Thy tender mercy blessed,
 When there\'s love at home.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0652', 'verse', 1, 0, '[\"There is beauty all around,\",\"When there\'s love at home;\",\"There is joy in every sound,\",\"When there\'s love at home.\",\"Peace and plenty here abide,\",\"Smiling fair on every side;\",\"Time doth softly, sweetly glide,\",\"When there\'s love at home.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0652', 'refrain', 0, 1, '[\"Love at home, love at home;\",\"Time doth softly, sweetly glide,\",\"When there\'s love at home.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0652', 'chorus', 0, 1, '[\"Love at home, love at home;\",\"Time doth softly, sweetly glide,\",\"When there\'s love at home.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0652', 'verse', 2, 2, '[\"Kindly heaven smiles above,\",\"When there\'s love at home;\",\"All the earth is fill\'d with love,\",\"When there\'s love at home.\",\"Sweeter sings the brooklet by,\",\"Brighter beams the azure sky;\",\"O, there\'s One who smiles on high\",\"When there\'s love at home.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0652', 'verse', 3, 3, '[\"Jesus, make me wholly Thine,\",\"Then there\'s love at home;\",\"May Thy sacrifice be mine,\",\"Then there\'s love at home.\",\"Safely from all harm I\'ll rest,\",\"With no sinful care distress\'d,\",\"Thro\' Thy tender mercy blessed,\",\"When there\'s love at home.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('SDAH-0653', 653, 'Lead Them, My God, to Thee', 'SDAH', 'Seventh-day Adventist Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Lead them, my God, to Thee,
@@ -60990,7 +60999,7 @@ That Thou this precious gift
 Wilt now receive;
 O, take their young hearts now,');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0653', 'verse', 1, 0, '[\"Lead them, my God, to Thee,\",\"Lead them to Thee,\",\"These children dear of mine,\",\"Thou gavest me;\",\"O, by Thy love divine,\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0653', 'refrain', 0, 1, '[\"Lead them, my God, to Thee;\",\"Lead them, my God, to Thee,\",\"Lead them to Thee.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0653', 'chorus', 0, 1, '[\"Lead them, my God, to Thee;\",\"Lead them, my God, to Thee,\",\"Lead them to Thee.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0653', 'verse', 2, 2, '[\"When earth looks bright and fair,\",\"Festive and gay,\",\"Let no delusive snare\",\"Lure them astray;\",\"But from temptation\'s power,\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0653', 'verse', 3, 3, '[\"E\'en for such little ones,\",\"Christ came a child,\",\"And in this world of sin\",\"Lived undefiled.\",\"O, for His sake, I pray,\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('SDAH-0653', 'verse', 4, 4, '[\"Yea, though my faith be dim,\",\"I would believe\",\"That Thou this precious gift\",\"Wilt now receive;\",\"O, take their young hearts now,\"]');
@@ -61693,7 +61702,7 @@ True rapture, noblest mirth.
 Yes, on through life\'s path,
 Still chanting as ye go;');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0017', 'verse', 1, 0, '[\"Rejoice, ye pure in heart,\",\"Rejoice, give thanks and sing;\",\"Your festal banner wave on high,\",\"The Cross of Christ your King.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0017', 'refrain', 0, 1, '[\"Rejoice, rejoice,\",\"Rejoice, give thanks and sing.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0017', 'chorus', 0, 1, '[\"Rejoice, rejoice,\",\"Rejoice, give thanks and sing.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0017', 'verse', 2, 2, '[\"Bright youth and snow-crowned age,\",\"Strong men and maidens meek;\",\"Raise high your free, exulting song,\",\"God\'s wondrous praises speak.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0017', 'verse', 3, 3, '[\"With all the angel choirs,\",\"With all the saints on earth,\",\"Pour out the strains of joy and bliss,\",\"True rapture, noblest mirth.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0017', 'verse', 4, 4, '[\"Yes, on through life\'s path,\",\"Still chanting as ye go;\"]');
@@ -62065,7 +62074,7 @@ Keep love\'s banner floating o\'er you,
 Smite death\'s threatening wave before you;
 God be with you till we meet again.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0035', 'verse', 1, 0, '[\"God be with you till we meet again;\",\"By His counsels guide, uphold you,\",\"With His sheep securely fold you;\",\"God be with you till we meet again.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0035', 'refrain', 0, 1, '[\"Till we meet… till we meet,\",\"Till we meet at Jesus\' feet,\",\"Till we meet… till we meet,\",\"God be with you till we meet again.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0035', 'chorus', 0, 1, '[\"Till we meet… till we meet,\",\"Till we meet at Jesus\' feet,\",\"Till we meet… till we meet,\",\"God be with you till we meet again.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0035', 'verse', 2, 2, '[\"God be with you till we meet again;\",\"\'Neath His wings protecting hide you,\",\"Daily manna still provide you;\",\"God be with you till we meet again.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0035', 'verse', 3, 3, '[\"God be with you till we meet again;\",\"When life\'s perils thick confound you,\",\"Put His arms unfailing round you;\",\"God be with you till we meet again.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0035', 'verse', 4, 4, '[\"God be with you till we meet again;\",\"Keep love\'s banner floating o\'er you,\",\"Smite death\'s threatening wave before you;\",\"God be with you till we meet again.\"]');
@@ -62424,7 +62433,7 @@ Lord of angels, on our eyes
 Let eternal morning rise
 And shadows end.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0051', 'verse', 1, 0, '[\"Day is dying in the west;\",\"Heaven is touching earth with rest;\",\"Wait and worship while the night\",\"Sets the evening lamps alight\",\"Through all the sky.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0051', 'refrain', 0, 1, '[\"Holy, holy, holy, Lord God of Hosts!\",\"Heaven and earth are full of Thee!\",\"Heaven and earth are praising Thee,\",\"O Lord most high!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0051', 'chorus', 0, 1, '[\"Holy, holy, holy, Lord God of Hosts!\",\"Heaven and earth are full of Thee!\",\"Heaven and earth are praising Thee,\",\"O Lord most high!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0051', 'verse', 2, 2, '[\"Lord of life, beneath the dome\",\"Of the universe, Thy home,\",\"Gather us who seek Thy face\",\"To the fold of Thy embrace,\",\"For Thou art nigh.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0051', 'verse', 3, 3, '[\"While the deepening shadows fall,\",\"Heart of love enfolding all,\",\"Through the glory and the grace\",\"Of the stars that veil Thy face,\",\"Our hearts ascend.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0051', 'verse', 4, 4, '[\"When forever from our sight\",\"Pass the stars, the day, the night,\",\"Lord of angels, on our eyes\",\"Let eternal morning rise\",\"And shadows end.\"]');
@@ -62969,7 +62978,7 @@ Alleluia! Alleluia!
 To God the Father, God the Son,
 And God the Spirit, Three in One');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0077', 'verse', 1, 0, '[\"Ye watchers and ye holy ones,\",\"Bright seraphs, cherubim and thrones,\",\"Raise the glad strain, Alleluia!\",\"Cry out, dominions, princedoms, powers,\",\"Virtues, archangels, angels’ choirs:\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0077', 'refrain', 0, 1, '[\"Alleluia! Alleluia!\",\"Alleluia! Alleluia!\",\"Alleluia!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0077', 'chorus', 0, 1, '[\"Alleluia! Alleluia!\",\"Alleluia! Alleluia!\",\"Alleluia!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0077', 'verse', 2, 2, '[\"O friends, in gladness let us sing,\",\"Supernal anthems echoing,\",\"Alleluia! Alleluia!\",\"To God the Father, God the Son,\",\"And God the Spirit, Three in One\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0078', 78, 'God the Omnipotent', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'God the Omnipotent! King, who ordainest
 Great winds Thy clarions, the lightnings Thy sword;
@@ -63557,7 +63566,7 @@ Saying “Yet there is room,
 There is room at My side for thee.”');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0103', 'verse', 1, 0, '[\"-4\",\"My heart shall rejoice, Lord Jesus,\",\"When Thou comest and callest for me.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0103', 'verse', 1, 1, '[\"Thou didst leave Thy throne\",\"And Thy kingly crown\",\"When Thou camest to earth for me;\",\"But in Bethlehem’s home\",\"Was there found no room\",\"For Thy holy nativity.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0103', 'refrain', 0, 2, '[\"O come to my heart, Lord Jesus,\",\"There is room in my heart for Thee.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0103', 'chorus', 0, 2, '[\"O come to my heart, Lord Jesus,\",\"There is room in my heart for Thee.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0103', 'verse', 2, 3, '[\"Heaven’s arches rang\",\"When the angels sang,\",\"Proclaiming Thy royal degree;\",\"But of lowly birth\",\"Didst Thou come to earth,\",\"And in great humility.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0103', 'verse', 3, 4, '[\"The foxes found rest,\",\"And the birds their nest\",\"In the shade of the forest tree;\",\"But Thy couch was the sod,\",\"O Thou Son of God,\",\"In the deserts of Galilee.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0103', 'verse', 4, 5, '[\"Thou camest, O Lord,\",\"With the living Word,\",\"That should set Thy people free;\",\"But with mocking scorn\",\"And with crown of thorn,\",\"They bore Thee to Calvary.\"]');
@@ -63612,7 +63621,7 @@ Yea, Lord, we greet Thee, born this happy morning,
 Jesus, to Thee be all glory given;
 Word of the Father, now in flesh appearing!');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0105', 'verse', 1, 0, '[\"O come, all ye faithful, joyful and triumphant,\",\"O come ye, O come ye to Bethlehem!\",\"Come and behold Him, born the King of angels!\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0105', 'refrain', 0, 1, '[\"O come, let us adore Him,\",\"O come, let us adore Him,\",\"O come, let us adore Him,\",\"Christ, the Lord!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0105', 'chorus', 0, 1, '[\"O come, let us adore Him,\",\"O come, let us adore Him,\",\"O come, let us adore Him,\",\"Christ, the Lord!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0105', 'verse', 2, 2, '[\"Sing, choirs of angels sing in exultation,\",\"O sing all ye citizens of heaven above!\",\"Glory to God, all glory in the highest!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0105', 'verse', 3, 3, '[\"Yea, Lord, we greet Thee, born this happy morning,\",\"Jesus, to Thee be all glory given;\",\"Word of the Father, now in flesh appearing!\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0106', 106, 'There’s a Song in the Air', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'There\'s a song in the air!
@@ -63671,7 +63680,7 @@ King and God and sacrifice;
 Alleluia, Alleluia!
 Sounds through the earth and skies.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0107', 'verse', 1, 0, '[\"We three kings of Orient are;\",\"Bearing gifts we traverse afar\",\"Field and fountain, moor and mountain,\",\"Following yonder star.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0107', 'refrain', 0, 1, '[\"O star of wonder, star of night,\",\"Star with royal beauty bright,\",\"Westward leading, still proceeding,\",\"Guide us to Thy perfect light.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0107', 'chorus', 0, 1, '[\"O star of wonder, star of night,\",\"Star with royal beauty bright,\",\"Westward leading, still proceeding,\",\"Guide us to Thy perfect light.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0107', 'verse', 2, 2, '[\"Born a King on Bethlehem\'s plain,\",\"Gold I bring to crown Him again,\",\"King forever, ceasing never\",\"Over us all to reign.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0107', 'verse', 3, 3, '[\"Frankincense to offer have I;\",\"Incense owns a Deity nigh;\",\"Prayer and praising all men raising,\",\"Worship Him, God on high.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0107', 'verse', 4, 4, '[\"Myrrh is mine; its bitter perfume\",\"Breathes a life of gathering gloom:\",\"Sorrowing, sighing, bleeding, dying,\",\"Sealed in the stonecold tomb.\"]');
@@ -63699,7 +63708,7 @@ Full reverently upon the knee,
 And offered there, in His presence,
 Their gold, and myrrh, and frankincense.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0108', 'verse', 1, 0, '[\"The first noel the angel did say\",\"Was to certain poor shepherds in fields where they lay;\",\"In fields where they lay keeping their sheep,\",\"On a cold winter\'s night that was so deep.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0108', 'refrain', 0, 1, '[\"Noel, Noel, Noel, Noel,\",\"Born is the King of Israel.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0108', 'chorus', 0, 1, '[\"Noel, Noel, Noel, Noel,\",\"Born is the King of Israel.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0108', 'verse', 2, 2, '[\"They looked up and saw a star\",\"Shining in the east, beyond them far,\",\"And to the earth it gave great light,\",\"And so it continued both day and night.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0108', 'verse', 3, 3, '[\"And by the light of that same star,\",\"Three wise men came from country far;\",\"To seek for a king was their intent,\",\"And to follow the star wherever it went.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0108', 'verse', 4, 4, '[\"This star drew nigh to the northwest,\",\"O\'er Bethlehem it took its rest,\",\"And there it did both stop and stay,\",\"Right over the place where Jesus lay.\"]');
@@ -63720,7 +63729,7 @@ All people in one the heart and mind;
 Bid envy, strife, and quarrels cease;
 Fill the whole world with heaven\'s peace.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0109', 'verse', 1, 0, '[\"O come, O come, Immanuel,\",\"And ransom captive Israel\",\"That mourns in lonely exile here\",\"Until the Son of God appear.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0109', 'refrain', 0, 1, '[\"Rejoice! Rejoice!\",\"Immanuel shall come to thee,\",\"O Israel!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0109', 'chorus', 0, 1, '[\"Rejoice! Rejoice!\",\"Immanuel shall come to thee,\",\"O Israel!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0109', 'verse', 2, 2, '[\"O come, Thou Wisdom from on high,\",\"And order all things, far and night;\",\"To us the path of knowledge show,\",\"And cause us in her ways to go.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0109', 'verse', 3, 3, '[\"O come, Desire of nations, bind\",\"All people in one the heart and mind;\",\"Bid envy, strife, and quarrels cease;\",\"Fill the whole world with heaven\'s peace.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0110', 110, 'All My Heart This Night Rejoices', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'All my heart this night rejoices,
@@ -64044,7 +64053,7 @@ I will joyfully journey each day,
 With a song on my lips and a song in my heart,
 That my sins have been taken away.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0123', 'verse', 1, 0, '[\"There was One who was willing to die in my stead,\",\"That a soul so unworthy might live,\",\"And the path to the cross He was willing to tread\",\"All the sins of my life to forgive.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0123', 'refrain', 0, 1, '[\"They are nailed to the cross,\",\"They are nailed to the cross,\",\"O how much He was willing to bear!\",\"With what anguish and loss,\",\"Jesus went to the cross!\",\"But He carried my sins with Him there.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0123', 'chorus', 0, 1, '[\"They are nailed to the cross,\",\"They are nailed to the cross,\",\"O how much He was willing to bear!\",\"With what anguish and loss,\",\"Jesus went to the cross!\",\"But He carried my sins with Him there.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0123', 'verse', 2, 2, '[\"He is tender and loving and patient with me,\",\"While He cleanses my heart of its dross,\",\"But \\\"there\'s no condemnation,\\\" I know I am free,\",\"For my sins were all nailed to the cross.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0123', 'verse', 3, 3, '[\"I will cling to my Savior and never depart —\",\"I will joyfully journey each day,\",\"With a song on my lips and a song in my heart,\",\"That my sins have been taken away.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0124', 124, 'Alas! and Did My Saviour Bleed?', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Alas! and did my Savior bleed?
@@ -64275,7 +64284,7 @@ Arise with Him, arise;
 See, how the Day-star bright
 Is burning in the skies!');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0133', 'verse', 1, 0, '[\"On wings of living light\",\"At earliest dawn of day,\",\"Came down the angel bright\",\"And rolled the stone away.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0133', 'refrain', 0, 1, '[\"Lift up your heart, lift up your voice;\",\"Rejoice; again I say, Rejoice.\",\"Your voices raise with one accord\",\"To bless and praise your risen Lord.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0133', 'chorus', 0, 1, '[\"Lift up your heart, lift up your voice;\",\"Rejoice; again I say, Rejoice.\",\"Your voices raise with one accord\",\"To bless and praise your risen Lord.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0133', 'verse', 2, 2, '[\"The keepers watching near,\",\"At that dread sight and sound\",\"Fell down with sudden fear,\",\"Like dead men to the ground.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0133', 'verse', 3, 3, '[\"Then rose from death’s dark gloom,\",\"With angels standing by,\",\"Triumphant o’er the tomb,\",\"The Lord of earth and sky.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0133', 'verse', 4, 4, '[\"Ye children of the light,\",\"Arise with Him, arise;\",\"See, how the Day-star bright\",\"Is burning in the skies!\"]');
@@ -65109,7 +65118,7 @@ Love Him, serve Him, praise Him still,
 Till we all on Zion\'s hill
 See the Lamb.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0168', 'verse', 1, 0, '[\"Worthy, worthy is the Lamb,\",\"Worthy, worthy is the Lamb;\",\"Worthy, worthy is the Lamb\",\"That was slain.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0168', 'refrain', 0, 1, '[\"Glory, hallelujah!\",\"Praise Him, hallelujah!\",\"Glory, hallelujah!\",\"To the Lamb!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0168', 'chorus', 0, 1, '[\"Glory, hallelujah!\",\"Praise Him, hallelujah!\",\"Glory, hallelujah!\",\"To the Lamb!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0168', 'verse', 2, 2, '[\"Savior, let Thy kingdom come!\",\"Now the power of sin consume;\",\"Bring Thy blest millennium,\",\"Holy Lamb.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0168', 'verse', 3, 3, '[\"Thus may we each moment feel,\",\"Love Him, serve Him, praise Him still,\",\"Till we all on Zion\'s hill\",\"See the Lamb.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0169', 169, 'Thou Hidden Source', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Thou hidden source of calm repose,
@@ -65479,7 +65488,7 @@ And in the broad highway,
 And call the maimed, the halt, and blind,
 To be ready for the breaking of the day.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0182', 'verse', 1, 0, '[\"’Tis almost time for the Lord to come,\",\"I hear the people say;\",\"The stars of heaven are growing dim,\",\"It must be the breaking of the day.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0182', 'refrain', 0, 1, '[\"O it must be the breaking of the day!\",\"O it must be the breaking of the day!\",\"The night is almost gone,\",\"The day is coming on;\",\"O it must be the breaking of the day!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0182', 'chorus', 0, 1, '[\"O it must be the breaking of the day!\",\"O it must be the breaking of the day!\",\"The night is almost gone,\",\"The day is coming on;\",\"O it must be the breaking of the day!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0182', 'verse', 2, 2, '[\"The signs foretold in the sun and moon,\",\"In earth and sea and sky,\",\"Aloud proclaim to all mankind,\",\"The coming of the Master draweth nigh.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0182', 'verse', 3, 3, '[\"It must be time for the waiting church\",\"To cast her pride away,\",\"With girded loins and burning lamps,\",\"To look for the breaking of the day.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0182', 'verse', 4, 4, '[\"Go quickly out in the streets and lanes\",\"And in the broad highway,\",\"And call the maimed, the halt, and blind,\",\"To be ready for the breaking of the day.\"]');
@@ -65504,7 +65513,7 @@ To help the world atound us;
 Obedience bring the blessing near
 When faith has firmly bound us.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0183', 'verse', 1, 0, '[\"Let every lamp be burning bright,\",\"The darkest hour is nearing;\",\"The darkest hour of earth\'s long night,\",\"Before the Lord\'s appearing.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0183', 'refrain', 0, 1, '[\"Then trim your lamps, my brethren dear,\",\"Then trim your lamps with godly fear;\",\"The Master\'s coming draweth near,\",\"Let every lamp be burning.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0183', 'chorus', 0, 1, '[\"Then trim your lamps, my brethren dear,\",\"Then trim your lamps with godly fear;\",\"The Master\'s coming draweth near,\",\"Let every lamp be burning.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0183', 'verse', 2, 2, '[\"Though thousands calmly slumber on,\",\"The last great message spuring,\",\"Wel\'ll rest our living faith upon\",\"His promise of returning.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0183', 'verse', 3, 3, '[\"His word our lamp, His truth our guide,\",\"We cannot be mistaken;\",\"Though dangers rise on every side,\",\"We shall not be forsaken.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0183', 'verse', 4, 4, '[\"Then let good works with faith appear,\",\"To help the world atound us;\",\"Obedience bring the blessing near\",\"When faith has firmly bound us.\"]');
@@ -65590,7 +65599,7 @@ I must these many woes endure;
 Then let my faith and hope grow stronger;
 My Father\'s promise still is sure.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0186', 'verse', 1, 0, '[\"Long for my Saviour I’ve been waiting,\",\"Long time have watched by night and day;\",\"Feared, lest my faith and hope abating,\",\"I should lose courage by the way.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0186', 'refrain', 0, 1, '[\"Jesus soon is coming;\",\"This is my song —\",\"Cheers the heart when joys depart,\",\"And foes are pressing strong.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0186', 'chorus', 0, 1, '[\"Jesus soon is coming;\",\"This is my song —\",\"Cheers the heart when joys depart,\",\"And foes are pressing strong.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0186', 'verse', 2, 2, '[\"Here in this vale of sin and sorrow\",\"I have been wandering many years,\",\"Still looking for that happy morrow\",\"When God would wipe away my tears.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0186', 'verse', 3, 3, '[\"Oftimes the tempter comes in power,\",\"Fain then would lead my steps astray;\",\"But when the clouds begin to lower,\",\"Hope turns the darkness into day.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0186', 'verse', 4, 4, '[\"O it will be but little longer\",\"I must these many woes endure;\",\"Then let my faith and hope grow stronger;\",\"My Father\'s promise still is sure.\"]');
@@ -66191,7 +66200,7 @@ Bathe, O, bathe my heart and brow;
 Thou art comforting and saving,
 Thou art sweetly filling now.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0212', 'verse', 1, 0, '[\"Hover o\'er me, Holy Spirit,\",\"Bathe my trembling heart and brow;\",\"Fill me with thy hallowed presence,\",\"Come, O come and fill me now.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0212', 'refrain', 0, 1, '[\"Fill me now, fill me now,\",\"Jesus, come and fill me now.\",\"Fill me with thy hallowed presence,\",\"Come, O come and fill me now.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0212', 'chorus', 0, 1, '[\"Fill me now, fill me now,\",\"Jesus, come and fill me now.\",\"Fill me with thy hallowed presence,\",\"Come, O come and fill me now.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0212', 'verse', 2, 2, '[\"Thou canst fill me, gracious Spirit,\",\"Though I cannot tell thee how;\",\"But I need thee, greatly need thee;\",\"Come, O come and fill me now.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0212', 'verse', 3, 3, '[\"I am weakness, full of weakness;\",\"At thy sacred feet I bow;\",\"Blest, divine, eternal Spirit,\",\"Fill with love, and fill me now.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0212', 'verse', 4, 4, '[\"Cleanse and comfort, bless and save me;\",\"Bathe, O, bathe my heart and brow;\",\"Thou art comforting and saving,\",\"Thou art sweetly filling now.\"]');
@@ -66473,7 +66482,7 @@ All hail, redeeming grace!
 All hail! the gift of Christ, our Lord,
 Our Strength and Righteousness.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0224', 'verse', 1, 0, '[\"I hear thy welcome voice,\",\"That calls me, Lord, to thee;\",\"For cleansing in thy precious blood,\",\"That flowed on Calvary.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0224', 'refrain', 0, 1, '[\"I am coming, Lord!\",\"Coming now to thee!\",\"Wash me, cleanse me, in the blood\",\"That flowed on Calvary.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0224', 'chorus', 0, 1, '[\"I am coming, Lord!\",\"Coming now to thee!\",\"Wash me, cleanse me, in the blood\",\"That flowed on Calvary.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0224', 'verse', 2, 2, '[\"Though coming weak and vile,\",\"Thou dost my strength assure;\",\"Thou dost my vileness fully cleanse,\",\"Till spotless all, and pure.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0224', 'verse', 3, 3, '[\"\'Tis Jesus calls me on\",\"To perfect faith and love,\",\"To perfect hope, and peace, and trust,\",\"For earth and heaven above.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0224', 'verse', 4, 4, '[\"All hail, atoning blood!\",\"All hail, redeeming grace!\",\"All hail! the gift of Christ, our Lord,\",\"Our Strength and Righteousness.\"]');
@@ -67292,7 +67301,7 @@ Most Holy One;
 O make me thine indeed,
 Thou blessed Son.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0258', 'verse', 1, 0, '[\"I need thee every hour,\",\"Most gracious Lord;\",\"No tender voice like thine\",\"Can peace afford.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0258', 'refrain', 0, 1, '[\"I need thee,\",\"O I need thee!\",\"Every hour I need thee;\",\"O bless me now, my Savior!\",\"I come to thee.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0258', 'chorus', 0, 1, '[\"I need thee,\",\"O I need thee!\",\"Every hour I need thee;\",\"O bless me now, my Savior!\",\"I come to thee.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0258', 'verse', 2, 2, '[\"I need thee every hour;\",\"Stay thou nearby;\",\"Temptations lose their power\",\"When thou art nigh.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0258', 'verse', 3, 3, '[\"I need thee every hour,\",\"In joy or pain;\",\"Come quickly and abide,\",\"Or life is vain.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0258', 'verse', 4, 4, '[\"I need thee every hour;\",\"Teach me thy will;\",\"And thy rich promises\",\"In me fulfill.\"]');
@@ -67495,7 +67504,7 @@ Cold and deep, thou leadest me,
 Thou hast crossed the waves before me,
 And I still will follow thee.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0266', 'verse', 1, 0, '[\"I will follow thee, my Saviour,\",\"Wheresoe\'er my lot may be.\",\"Where thou goest I will follow;\",\"Yes, my Lord, I\'ll follow thee.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0266', 'refrain', 0, 1, '[\"I will follow thee, my Saviour,\",\"Thou didst shed thy blood for me;\",\"And though all men should forsake thee;\",\"By thy grace I\'ll follow thee.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0266', 'chorus', 0, 1, '[\"I will follow thee, my Saviour,\",\"Thou didst shed thy blood for me;\",\"And though all men should forsake thee;\",\"By thy grace I\'ll follow thee.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0266', 'verse', 2, 2, '[\"Though the road be rough and thorny,\",\"Trackless as the foaming sea,\",\"Thou hast trod this way before me,\",\"And I\'ll gladly follow thee.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0266', 'verse', 3, 3, '[\"Though I meet with tribulations,\",\"Sorely tempted though I be;\",\"I remember thou wast tempted,\",\"And rejoice to follow thee.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0266', 'verse', 4, 4, '[\"Though thou leadest me through affliction,\",\"Poor, forsaken though I be;\",\"Thou wast destitute, afflicted,\",\"And I only follow thee.\"]');
@@ -67746,7 +67755,7 @@ While in this world of sin;
 But to pray I’ll not cease
 Till I am pure within.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0275', 'verse', 1, 0, '[\"In the blood from the cross\",\"I have been washed from sin;\",\"But to be free from dross,\",\"Still I would enter in.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0275', 'refrain', 0, 1, '[\"Deeper yet, deeper yet,\",\"Into the crimson flood;\",\"Deeper yet, deeper yet,\",\"Under the precious blood.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0275', 'chorus', 0, 1, '[\"Deeper yet, deeper yet,\",\"Into the crimson flood;\",\"Deeper yet, deeper yet,\",\"Under the precious blood.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0275', 'verse', 2, 2, '[\"Day by day, hour by hour,\",\"Blessings are sent to me;\",\"But for more of his power,\",\"Ever my prayer shall be.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0275', 'verse', 3, 3, '[\"Near to Christ I would live,\",\"Following him each day;\",\"What I ask he will give;\",\"So then with faith I pray.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0275', 'verse', 4, 4, '[\"Now I have peace, sweet peace,\",\"While in this world of sin;\",\"But to pray I’ll not cease\",\"Till I am pure within.\"]');
@@ -67863,7 +67872,7 @@ Its songs of praise to Thee,
 While all around me singeth
 This song of songs to me:');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0281', 'verse', 1, 0, '[\"There lives a voice within me,\",\"Guest angel of my heart,\",\"Whose whisperings strive to win me\",\"To act a noble part.\",\"Up evermore it springeth\",\"Like some sweet melody,\",\"And evermore it singeth\",\"This song of songs to me:\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0281', 'refrain', 0, 1, '[\"This world is full of beauty\",\"That points the soul above,\",\"And if we did our duty,\",\"It might be full of love.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0281', 'chorus', 0, 1, '[\"This world is full of beauty\",\"That points the soul above,\",\"And if we did our duty,\",\"It might be full of love.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0281', 'verse', 2, 2, '[\"The leaf tongues of the forest,\",\"The flower lips of the sod,\",\"The birds that hymn their raptures\",\"Up to the throne of God;\",\"The summer wind that bringeth\",\"Joy over land and sea,\",\"Have each a voice that singeth\",\"This song of songs to me:\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0281', 'verse', 3, 3, '[\"O voice of God most tender,\",\"O voice of God divine,\",\"Still be my heart\'s defender\",\"Till every thought is Thine;\",\"My soul in gladness bringeth\",\"Its songs of praise to Thee,\",\"While all around me singeth\",\"This song of songs to me:\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0282', 282, 'Thine Forever', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Thine forever! God of love,
@@ -68594,7 +68603,7 @@ Till in time\'s latest hour I bow,
 And bless at last a bond so dear.
 And when the bright celestial train.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0310', 'verse', 1, 0, '[\"O happy day! that fixed my choice\",\"On Thee, my Saviour and my God;\",\"Well may this glowing heart rejoice,\",\"And tell its raptures all abroad.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0310', 'refrain', 0, 1, '[\"Happy day, happy day,\",\"When Jesus washed my sins away!\",\"He taught me how to watch and pray,\",\"And live rejoicing every day;\",\"Happy day, happy day,\",\"When Jesus washed my sins away!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0310', 'chorus', 0, 1, '[\"Happy day, happy day,\",\"When Jesus washed my sins away!\",\"He taught me how to watch and pray,\",\"And live rejoicing every day;\",\"Happy day, happy day,\",\"When Jesus washed my sins away!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0310', 'verse', 2, 2, '[\"\'Tis done, the great transaction\'s done;\",\"I am my Lord\'s, and He is mine;\",\"He drew me and I followed on,\",\"Charmed to confess the voice divine.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0310', 'verse', 3, 3, '[\"Now rest, my long-divided heart,\",\"Fixed on this blissful center, rest;\",\"Nor ever from thy Lord depart,\",\"With Him of every good possessed.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0310', 'verse', 4, 4, '[\"High Heaven, that heard the solemn vow,\",\"That vow renewed shall daily hear,\",\"Till in time\'s latest hour I bow,\",\"And bless at last a bond so dear.\"]');
@@ -68912,7 +68921,7 @@ we shall lose every care;
 What a balm for the weary!
 O how sweet to be there!');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0324', 'verse', 1, 0, '[\"’Tis the blessed hour of prayer,\",\"when our hearts lowly bend,\",\"And we gather to Jesus,\",\"our Savior and Friend;\",\"If we come to Him in faith,\",\"His protection to share,\",\"What a balm for the weary!\",\"O how sweet to be there!\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0324', 'refrain', 0, 1, '[\"Blessed hour of prayer,\",\"blessed hour of prayer,\",\"What a balm for the weary!\",\"O how sweet to be there!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0324', 'chorus', 0, 1, '[\"Blessed hour of prayer,\",\"blessed hour of prayer,\",\"What a balm for the weary!\",\"O how sweet to be there!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0324', 'verse', 2, 2, '[\"’Tis the blessed hour of prayer,\",\"when the Saviour draws near,\",\"With a tender compassion\",\"His children to hear;\",\"When He tells us we may cast\",\"at His feet every care,\",\"What a balm for the weary!\",\"O how sweet to be there!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0324', 'verse', 3, 3, '[\"’Tis the blessed hour of prayer,\",\"when the tempted and tried\",\"To the Savior who loves them\",\"their sorrow confide;\",\"With a sympathizing heart\",\"He removes every care;\",\"What a balm for the weary!\",\"O how sweet to be there!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0324', 'verse', 4, 4, '[\"At the blessed hour of prayer,\",\"trusting Him, we believe\",\"That the blessing we’re needing\",\"we’ll surely receive;\",\"In the fullness of this trust\",\"we shall lose every care;\",\"What a balm for the weary!\",\"O how sweet to be there!\"]');
@@ -69743,7 +69752,7 @@ Blend with ours your voices in the triumph song.
 Glory, praise, and honor unto Christ the King,
 This through countless ages men and angels sing.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0360', 'verse', 1, 0, '[\"Onward, Christian soldiers! marching as to war,\",\"With the cross of Jesus going on before.\",\"Christ, the royal Master, leads against the foe;\",\"Forward into battle see his banners go!\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0360', 'refrain', 0, 1, '[\"Onward, Christian soldiers, marching as to war,\",\"With the cross of Jesus going on before.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0360', 'chorus', 0, 1, '[\"Onward, Christian soldiers, marching as to war,\",\"With the cross of Jesus going on before.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0360', 'verse', 2, 2, '[\"At the sign of triumph Satan’s host doth flee;\",\"On then, Christian soldiers, on to victory!\",\"Hell’s foundations quiver at the shout of praise;\",\"Brothers lift your voices, loud your anthems raise.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0360', 'verse', 3, 3, '[\"Like a mighty army moves the church of God;\",\"Brothers, we are treading where the saints have trod.\",\"We are not divided, all one body we,\",\"One in hope and doctrine, one in charity.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0360', 'verse', 4, 4, '[\"Crowns and thrones have perished, kingdoms ruled and waned,\",\"But the church of Jesus constant will remain.\",\"Gates of hell can never ’gainst that church prevail;\",\"We have Christ’s own promise, and that cannot fail.\"]');
@@ -69964,7 +69973,7 @@ We halt yet a moment as onward we move;
 O, come to thy Lord! in His arms He will take thee,
 And bear thee along to the Eden above.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0368', 'verse', 1, 0, '[\"We\'re bound for the land of the pure and the holy,\",\"The home of the happy, the kingdom of love;\",\"Ye wanderers from God, in the broad road of folly,\",\"O say, will you go to the Eden above?\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0368', 'refrain', 0, 1, '[\"Will you go, will you go, will you go, will you go?\",\"O say, will you go to the Eden above?\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0368', 'chorus', 0, 1, '[\"Will you go, will you go, will you go, will you go?\",\"O say, will you go to the Eden above?\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0368', 'verse', 2, 2, '[\"In that blessed land, neither sighing nor anguish\",\"Can breathe in the fields where the glorified rove;\",\"Ye heart-burdened ones, who in misery languish\",\"O say, will you go to the Eden above?\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0368', 'verse', 3, 3, '[\"Nor fraud, nor deceit, nor the hand of oppression,\",\"Can injure the dwellers in that holy grove;\",\"No wickedness there, not a shade of transgression;\",\"O say, will you go to the Eden above?\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0368', 'verse', 4, 4, '[\"No poverty there, no, the saints are all wealthy,\",\"The heirs of His glory whose nature is love;\",\"No sickness can reach them, that country is healthy;\",\"O say, will you go to the Eden above?\"]');
@@ -70148,7 +70157,7 @@ Sing us sweet fragment of the songs above,
 Till morning\'s joy shall end the night of weeping,
 And life\'s long shadows break in cloudless love.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0375', 'verse', 1, 0, '[\"Hark! hark, my soul! angelic songs are swelling\",\"O\'er earth\'s green fields and ocean\'s wave-beat shore;\",\"How sweet the truth those blessed strains are telling\",\"Of that new life when sin shall be no more!\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0375', 'refrain', 0, 1, '[\"Angels of Jesus, angels of light,\",\"Singing to welcome the pilgrims of the night.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0375', 'chorus', 0, 1, '[\"Angels of Jesus, angels of light,\",\"Singing to welcome the pilgrims of the night.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0375', 'verse', 2, 2, '[\"Onward we go, for still we hear them singing,\",\"\\\"Come, weary souls, for Jesus bids you come;\\\"\",\"And through the dark, its echoes sweetly ringing,\",\"The music of the gospel leads us home.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0375', 'verse', 3, 3, '[\"Far, fur away, like bells at evening pealing,\",\"The voice of Jesus sounds o\'er land and sea;\",\"And laden souls, by thousands meekly stealing,\",\"Kind Shepherd, turn their weary steps to Thee.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0375', 'verse', 4, 4, '[\"Angels, sing on, your faithful watches keeping;\",\"Sing us sweet fragment of the songs above,\",\"Till morning\'s joy shall end the night of weeping,\",\"And life\'s long shadows break in cloudless love.\"]');
@@ -70171,7 +70180,7 @@ Sing us sweet fragment of the songs above,
 Till morning\'s joy shall end the night of weeping,
 And life\'s long shadows break in cloudless love.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0376', 'verse', 1, 0, '[\"Hark! hark, my soul! angelic songs are swelling\",\"O\'er earth\'s green fields and ocean\'s wave-beat shore;\",\"How sweet the truth those blessed strains are telling\",\"Of that new life when sin shall be no more!\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0376', 'refrain', 0, 1, '[\"Angels of Jesus, angels of light,\",\"Singing to welcome the pilgrims of the night.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0376', 'chorus', 0, 1, '[\"Angels of Jesus, angels of light,\",\"Singing to welcome the pilgrims of the night.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0376', 'verse', 2, 2, '[\"Onward we go, for still we hear them singing,\",\"\\\"Come, weary souls, for Jesus bids you come;\\\"\",\"And through the dark, its echoes sweetly ringing,\",\"The music of the gospel leads us home.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0376', 'verse', 3, 3, '[\"Far, fur away, like bells at evening pealing,\",\"The voice of Jesus sounds o\'er land and sea;\",\"And laden souls, by thousands meekly stealing,\",\"Kind Shepherd, turn their weary steps to Thee.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0376', 'verse', 4, 4, '[\"Angels, sing on, your faithful watches keeping;\",\"Sing us sweet fragment of the songs above,\",\"Till morning\'s joy shall end the night of weeping,\",\"And life\'s long shadows break in cloudless love.\"]');
@@ -70590,7 +70599,7 @@ When by thy grace the victory\'s won,
 E\'en death\'s cold wave I will not flee,
 Since God through Jordan leadeth me.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0393', 'verse', 1, 0, '[\"He leadeth me! O blessed thought!\",\"O words with heavenly comfort fraught!\",\"Whate\'er I do, where\'er I be,\",\"still \'tis God\'s hand that leadeth me.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0393', 'refrain', 0, 1, '[\"He leadeth me, he leadeth me,\",\"By His own hand He leadeth me;\",\"His faithful follower I would be,\",\"For by His hand He leadeth me.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0393', 'chorus', 0, 1, '[\"He leadeth me, he leadeth me,\",\"By His own hand He leadeth me;\",\"His faithful follower I would be,\",\"For by His hand He leadeth me.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0393', 'verse', 2, 2, '[\"Sometimes \'mid scenes of deepest gloom,\",\"Sometimes where Eden\'s bowers bloom,\",\"By waters still, o\'er troubled sea —\",\"Still \'tis His hand that leadeth me!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0393', 'verse', 3, 3, '[\"Lord, I would place my hand in Thine,\",\"Nor ever murmur nor repine;\",\"Content, whatever lot I see,\",\"Since \'tis my God that leadeth me.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0393', 'verse', 4, 4, '[\"And when my task on earth is done,\",\"When by thy grace the victory\'s won,\",\"E\'en death\'s cold wave I will not flee,\",\"Since God through Jordan leadeth me.\"]');
@@ -71114,7 +71123,7 @@ Give me, then, that peace of mind dearer than all.
 To us, in despite of the absence of years,
 How sweet the remembrance of home still appears;');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0415', 'verse', 1, 0, '[\"\'Mid pleasures and palaces though we may roam,\",\"Be it ever so humble, there\'s no place like home!\",\"A charm from the skies seems to hallow us there,\",\"Which, seek through the world, is ne\'er met with elsewhere.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0415', 'refrain', 0, 1, '[\"Home, home, sweet, sweet home!\",\"Be it ever so humble,\",\"There\'s no place like home!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0415', 'chorus', 0, 1, '[\"Home, home, sweet, sweet home!\",\"Be it ever so humble,\",\"There\'s no place like home!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0415', 'verse', 2, 2, '[\"An exile from home, splendor dazzles in vain —\",\"O give me my lowly thatched cottage again;\",\"The birds singing sweetly, that came at my call;\",\"Give me, then, that peace of mind dearer than all.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0415', 'verse', 3, 3, '[\"To us, in despite of the absence of years,\",\"How sweet the remembrance of home still appears;\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0416', 416, 'O Perfect Love', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'O perfect Love, all human thought transcending,
@@ -71149,7 +71158,7 @@ Of escape from every sin;
 I will knock, for He has promised,
 He will hear and let me in.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0417', 'verse', 1, 0, '[\"I will early seek the Saviour,\",\"I will learn of Him each day;\",\"I will follow in His footsteps,\",\"I will walk the narrow way.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0417', 'refrain', 0, 1, '[\"For He loves me, yes, He loves me,\",\"Jesus loves me, this I know.\",\"Jesus loves me, died to save me,\",\"This is why I love Him so.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0417', 'chorus', 0, 1, '[\"For He loves me, yes, He loves me,\",\"Jesus loves me, this I know.\",\"Jesus loves me, died to save me,\",\"This is why I love Him so.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0417', 'verse', 2, 2, '[\"I will hasten where He bids me,\",\"I am not too young to go\",\"In the pathway where He leadeth,\",\"Not too young His will to know.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0417', 'verse', 3, 3, '[\"He is standing at the doorway\",\"Of escape from every sin;\",\"I will knock, for He has promised,\",\"He will hear and let me in.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0418', 418, 'When He Cometh', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'When He cometh, when He cometh
@@ -71169,7 +71178,7 @@ Who love their Redeemer,
 Are the jewels, precious jewels,
 His loved and His own.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0418', 'verse', 1, 0, '[\"When He cometh, when He cometh\",\"To make up His jewels,\",\"All His jewels, precious jewels,\",\"His loved and His own.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0418', 'refrain', 0, 1, '[\"Like the stars of the morning,\",\"His brightness adorning,\",\"They shall shine in their beauty,\",\"Bright gems for His crown.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0418', 'chorus', 0, 1, '[\"Like the stars of the morning,\",\"His brightness adorning,\",\"They shall shine in their beauty,\",\"Bright gems for His crown.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0418', 'verse', 2, 2, '[\"He will gather, He will gather\",\"The gems for His kingdom;\",\"All the pure ones, all the bright ones,\",\"His loved and His own.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0418', 'verse', 3, 3, '[\"Little children, little children,\",\"Who love their Redeemer,\",\"Are the jewels, precious jewels,\",\"His loved and His own.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0419', 419, 'In Our Hearts Celestial Voices', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'In our hearts celestial voices
@@ -71246,7 +71255,7 @@ INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUE
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0421', 'verse', 2, 1, '[\"The purple-headed mountain\",\"The river running by,\",\"The sunset, and the morning\",\"That brighten up the sky.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0421', 'verse', 3, 2, '[\"The cold wind in the winter,\",\"The pleasant summer sun,\",\"The ripe fruits in the garden,\",\"He made them, every one.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0421', 'verse', 4, 3, '[\"He gave us eyes to see them,\",\"And lips that we might tell\",\"How great is God Almighty,\",\"Who has made all things well.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0421', 'refrain', 0, 4, '[\"All things bright and beautiful\",\"All creatures great and small\",\"All things wise and wonderful\",\"The Lord God made them all.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0421', 'chorus', 0, 4, '[\"All things bright and beautiful\",\"All creatures great and small\",\"All things wise and wonderful\",\"The Lord God made them all.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0422', 422, 'I Think When I Read That Sweet Story', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'I think when I read that sweet story of old,
 When Jesus was here among men,
 How He called little children as lambs to His fold,
@@ -71289,7 +71298,7 @@ When in His beauty I see the great King,
 This shall my song in eternity be: \"
 O, what a wonder that Jesus loves me.\"');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0423', 'verse', 1, 0, '[\"I am so glad that our Father in heaven\",\"Tells of His love in the Book He has given,\",\"Wonderful things in the Bible I see;\",\"This is the dearest, that Jesus loves me.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0423', 'refrain', 0, 1, '[\"I am so glad that Jesus loves me,\",\"Jesus loves me, Jesus loves me,\",\"I am so glad that Jesus loves me,\",\"Jesus loves even me.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0423', 'chorus', 0, 1, '[\"I am so glad that Jesus loves me,\",\"Jesus loves me, Jesus loves me,\",\"I am so glad that Jesus loves me,\",\"Jesus loves even me.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0423', 'verse', 2, 2, '[\"Though I forget Him and wander away,\",\"Still He doth love me wherever I stray;\",\"Back to His dear loving arms would I flee,\",\"When I remember that Jesus loves me.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0423', 'verse', 3, 3, '[\"O, if there\'s only one song I can sing,\",\"When in His beauty I see the great King,\",\"This shall my song in eternity be: \\\"\",\"O, what a wonder that Jesus loves me.\\\"\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0424', 424, 'Once In Royal David\'s City', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Once in royal David\'s city
@@ -71420,7 +71429,7 @@ Foolish sins my way oppose;
 Full of courage I will be,
 Whene\'er I follow Thee.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0429', 'verse', 1, 0, '[\"Jesus, I will follow Thee,\",\"For I hear Thee calling me;\",\"Loving, trusting, glad I come,\",\"To let Thee lead me home.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0429', 'refrain', 0, 1, '[\"I will follow Thee,\",\"I will follow Thee,\",\"I will follow Thee,\",\"Wherever Thou dost lead.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0429', 'chorus', 0, 1, '[\"I will follow Thee,\",\"I will follow Thee,\",\"I will follow Thee,\",\"Wherever Thou dost lead.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0429', 'verse', 2, 2, '[\"Little eyes might lose the way,\",\"Little feet might go astray;\",\"I might weak and weary be,\",\"But Thou art strong for me.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0429', 'verse', 3, 3, '[\"Grief and want may be my foes,\",\"Foolish sins my way oppose;\",\"Full of courage I will be,\",\"Whene\'er I follow Thee.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0430', 430, 'Jesus, Tender Shepherd, Hear Me', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Jesus, tender Shepherd, hear me,
@@ -71828,7 +71837,7 @@ Gather now the sheaves of gold;
 Heavenward then at evening wending
 Thou shalt come with joy untold.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0448', 'verse', 1, 0, '[\"Far and near the fields are teeming\",\"with the sheaves of ripened grain;\",\"Far and near their gold is gleaming\",\"O\'er the summy slope and plain.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0448', 'refrain', 0, 1, '[\"Lord of harvest, send forth reapers!\",\"Hear us Lord,to Thee we cry;\",\"Send them now the sheaves to gather,\",\"Ere the harvest-time pass by.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0448', 'chorus', 0, 1, '[\"Lord of harvest, send forth reapers!\",\"Hear us Lord,to Thee we cry;\",\"Send them now the sheaves to gather,\",\"Ere the harvest-time pass by.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0448', 'verse', 2, 2, '[\"Send them forth with morn\'s first beaming,\",\"Send them in the noon-tides\'s glare;\",\"When the sun\'s last rays are streaming,\",\"Bid them gather everywhere.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0448', 'verse', 3, 3, '[\"O thou, whom thy Lord is sending,\",\"Gather now the sheaves of gold;\",\"Heavenward then at evening wending\",\"Thou shalt come with joy untold.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0449', 449, 'O Zion, Haste', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'O Zion, haste, thy mission high fulfilling,
@@ -71852,7 +71861,7 @@ Make known to every heart His saving grace;
 Let none whom He hath ransomed fail to greet Him,
 Through thy neglect, unfit to see His face.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0449', 'verse', 1, 0, '[\"O Zion, haste, thy mission high fulfilling,\",\"To tell to all the world that God is light,\",\"That he who made all nations is not willing\",\"One soul should perish, lost in shades of night.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0449', 'refrain', 0, 1, '[\"Publish glad tidings,\",\"Tidings of peace;\",\"Tidings of Jesus,\",\"Redemption and release.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0449', 'chorus', 0, 1, '[\"Publish glad tidings,\",\"Tidings of peace;\",\"Tidings of Jesus,\",\"Redemption and release.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0449', 'verse', 2, 2, '[\"Proclaim to every people, tongue, and nation\",\"That God, in whom they live and move, is love;\",\"Tell how he stooped to save his lost creation,\",\"And died on earth that we might live above.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0449', 'verse', 3, 3, '[\"Give of thine sons to bear the message glorious;\",\"Give of thy wealth to speed them on their way;\",\"Pour out thy soul for them in prayer victorious;\",\"And all thou spendest Jesus will repay.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0449', 'verse', 4, 4, '[\"He comes again; O Zion, ere thou meet Him,\",\"Make known to every heart His saving grace;\",\"Let none whom He hath ransomed fail to greet Him,\",\"Through thy neglect, unfit to see His face.\"]');
@@ -71949,7 +71958,7 @@ Are resting within the grave,
 Awaiting God\'s last trumpet call,
 For those He came to save.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0453', 'verse', 1, 0, '[\"They come from the east and west,\",\"They come from the north and south,\",\"Invited to join with Jesus as guests,\",\"And dwell in their Father\'s house;\",\"To gaze at His lovely face,\",\"And clothed with His purity,\",\"Join with Him in song and joy\",\"Throughout eternity.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0453', 'refrain', 0, 1, '[\"They come from the thorny path,\",\"They come from the stormy sea,\",\"They come from the hills,\",\"They come from the dales,\",\"They come now, O Lord, to Thee,\",\"Arrayed in His marriage robes,\",\"Their Bridegroom so soon to see,\",\"He who hung upon the cross\",\"To win their victory.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0453', 'chorus', 0, 1, '[\"They come from the thorny path,\",\"They come from the stormy sea,\",\"They come from the hills,\",\"They come from the dales,\",\"They come now, O Lord, to Thee,\",\"Arrayed in His marriage robes,\",\"Their Bridegroom so soon to see,\",\"He who hung upon the cross\",\"To win their victory.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0453', 'verse', 2, 2, '[\"Here gathers a countless host\",\"Redeemed by His grace from wrong.\",\"No more any sin, no more any tears,\",\"No more any night so long.\",\"Old things are now passed away.\",\"All things are become as new.\",\"Joy shall reign eternally,\",\"For death is ended, too.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0453', 'verse', 3, 3, '[\"Remember the pearly gate\",\"Stands open for you and me.\",\"Our Saviour has gone a place to prepare\",\"For those He from sin set free.\",\"Loved ones who have passed away\",\"Are resting within the grave,\",\"Awaiting God\'s last trumpet call,\",\"For those He came to save.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0454', 454, 'The Morning Light', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'The morning light is breaking,
@@ -72532,7 +72541,7 @@ When all our sins those books reveal?
 When from that court, each case decided,
 Shall be granted no appeal?');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0482', 'verse', 1, 0, '[\"The judgment has set, the books have been opened;\",\"How shall we stand in that great day,\",\"When every thought, and word, and action,\",\"God, the righteous Judge, shall weigh?\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0482', 'refrain', 0, 1, '[\"How shall we stand in that great day?\",\"How shall we stand in that great day?\",\"Shall we be found before Him wanting?\",\"Or with our sins all washed away?\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0482', 'chorus', 0, 1, '[\"How shall we stand in that great day?\",\"How shall we stand in that great day?\",\"Shall we be found before Him wanting?\",\"Or with our sins all washed away?\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0482', 'verse', 2, 2, '[\"The work is begun with those who are sleeping,\",\"Soon will the living here be tried,\",\"Out of the books of God\'s remembrance,\",\"His decision to abide.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0482', 'verse', 3, 3, '[\"O, how shall we stand that moment of searching,\",\"When all our sins those books reveal?\",\"When from that court, each case decided,\",\"Shall be granted no appeal?\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0483', 483, 'All Things Are Thine', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'All things are Thine; no gift have we,
@@ -72801,7 +72810,7 @@ He guides us with unerring hand;
 Sometime with tearless eyes we\'ll see;
 Yes, there, up there, we\'ll understand.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0495', 'verse', 1, 0, '[\"Not now, but in the coming years,\",\"It may be in the better land,\",\"We\'ll read the meaning of our tears,\",\"And there, sometime, we\'ll understand.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0495', 'refrain', 0, 1, '[\"Then trust in God through all thy days;\",\"Fear not, for He doth hold thy hand;\",\"Though dark thy way, still sing and praise,\",\"Sometime, sometime, we\'ll understand.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0495', 'chorus', 0, 1, '[\"Then trust in God through all thy days;\",\"Fear not, for He doth hold thy hand;\",\"Though dark thy way, still sing and praise,\",\"Sometime, sometime, we\'ll understand.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0495', 'verse', 2, 2, '[\"We\'ll catch the broken thread again,\",\"And finish what we here began;\",\"Heaven will the mysteries explain,\",\"And then, ah, then we\'ll understand.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0495', 'verse', 3, 3, '[\"We\'ll know why clouds instead of sun\",\"Were over many a cherished plan;\",\"Why song has ceased when scarce begun;\",\"\'Tis there, sometime, we\'ll understand.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0495', 'verse', 4, 4, '[\"Why what we long for most of all,\",\"Eludes so oft our eager hand;\",\"Why hopes are crushed and castles fall,\",\"Up there, sometime, we\'ll understand.\"]');
@@ -72848,7 +72857,7 @@ On to victory grand!
 Satan and his host defy,
 And shout for Daniel\'s band!');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0497', 'verse', 1, 0, '[\"Standing by a purpose true,\",\"Heeding God\'s command,\",\"Honor them, the faithful few,\",\"All hail to Daniel\'s band!\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0497', 'refrain', 0, 1, '[\"Dare to be a Daniel,\",\"Dare to stand alone!\",\"Dare to have a purpose firm!\",\"Dare to make it known!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0497', 'chorus', 0, 1, '[\"Dare to be a Daniel,\",\"Dare to stand alone!\",\"Dare to have a purpose firm!\",\"Dare to make it known!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0497', 'verse', 2, 2, '[\"Many mighty men are lost,\",\"Daring not to stand,\",\"Who for God had been a host\",\"By joining Daniel\'s band!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0497', 'verse', 3, 3, '[\"Many giants great and tall,\",\"Stalking through the land,\",\"Headlong to the earth would fall\",\"If met by Daniel\'s band!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0497', 'verse', 4, 4, '[\"Hold the temperance banner high!\",\"On to victory grand!\",\"Satan and his host defy,\",\"And shout for Daniel\'s band!\"]');
@@ -72881,7 +72890,7 @@ Our strength will renew,
 Look ever to Jesus,
 He\'ll carry you through.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0498', 'verse', 1, 0, '[\"Yield not to temptation,\",\"For yielding is sin,\",\"Each victory will help you\",\"Some other to win;\",\"Fight manfully onward,\",\"Dark passions subdue,\",\"Look ever to Jesus,\",\"He\'ll carry you through.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0498', 'refrain', 0, 1, '[\"Ask the Saviour to help you,\",\"Comfort, strengthen, and keep you;\",\"He is willing to aid you,\",\"He will carry you through.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0498', 'chorus', 0, 1, '[\"Ask the Saviour to help you,\",\"Comfort, strengthen, and keep you;\",\"He is willing to aid you,\",\"He will carry you through.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0498', 'verse', 2, 2, '[\"Shun evil companions,\",\"Bad language disdain,\",\"God\'s name hold in reverence,\",\"Nor take it in vain;\",\"Be thoughtful and earnest,\",\"Kindhearted and true,\",\"Look ever to Jesus,\",\"He\'ll carry you through.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0498', 'verse', 3, 3, '[\"To him that o\'ercometh\",\"God giveth a crown,\",\"Through faith we shall conquer,\",\"Though often cast down;\",\"He who is our Saviour\",\"Our strength will renew,\",\"Look ever to Jesus,\",\"He\'ll carry you through.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0499', 499, 'Sound the Battle Cry', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Sound the battle cry,
@@ -72913,7 +72922,7 @@ And the victory won,
 May we wear the crown
 Before Thy face.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0499', 'verse', 1, 0, '[\"Sound the battle cry,\",\"See! the foe is nigh;\",\"Raise the standard high\",\"For the Lord;\",\"Gird your armor on,\",\"Stand firm, every one,\",\"Rest your cause upon His holy word.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0499', 'refrain', 0, 1, '[\"Rouse, then soldiers!\",\"Rally round the banner!\",\"Ready, steady, pass the word along;\",\"Onward, forward, shout aloud Hosanna!\",\"Christ is Captain of the mighty throng.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0499', 'chorus', 0, 1, '[\"Rouse, then soldiers!\",\"Rally round the banner!\",\"Ready, steady, pass the word along;\",\"Onward, forward, shout aloud Hosanna!\",\"Christ is Captain of the mighty throng.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0499', 'verse', 2, 2, '[\"Strong to meet the foe,\",\"Marching on we go,\",\"While our cause we know\",\"Must prevail;\",\"Shield and banner bright,\",\"Gleaming in the light,\",\"Battling for the right,\",\"We ne\'er can fail.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0499', 'verse', 3, 3, '[\"O Thou God of all,\",\"Hear us when we call,\",\"Help us, one and all,\",\"By Thy grace;\",\"When the battle\'s done,\",\"And the victory won,\",\"May we wear the crown\",\"Before Thy face.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0500', 500, 'Raise the Standard High', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Raise the standard high,
@@ -72939,7 +72948,7 @@ In the conflict fierce and long,
 And the victory
 Crowns the temperance army strong.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0500', 'verse', 1, 0, '[\"Raise the standard high,\",\"Sound the gathering cry,\",\"Let the evil kingdom fall;\",\"With a purpose true,\",\"And a will to do,\",\"Sons of freedom, come ye all.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0500', 'refrain', 0, 1, '[\"Raise the temperance standard high,\",\"Shout the mighty battle cry;\",\"Let the evil kingdom fall,\",\"Sons of freedom, come ye all.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0500', 'chorus', 0, 1, '[\"Raise the temperance standard high,\",\"Shout the mighty battle cry;\",\"Let the evil kingdom fall,\",\"Sons of freedom, come ye all.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0500', 'verse', 2, 2, '[\"Over sea and land\",\"With an iron hand,\",\"Has the monarch held his sway;\",\"But his rule shall cease,\",\"And the reign of peace\",\"Usher in the golden day.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0500', 'verse', 3, 3, '[\"Let the right prevail,\",\"Let the evil fail\",\"In the conflict fierce and long,\",\"\'Till the land is free,\",\"And the victory\",\"Crowns the temperance army strong.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0501', 501, 'Out From the Campfire’s Red Glowing', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Out from the campfire\'s red glowing,
@@ -72971,7 +72980,7 @@ Though the task be e\'er so hard,
 Knowing what dangers come creeping
 When we are sleeping on guard.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0501', 'verse', 1, 0, '[\"Out from the campfire\'s red glowing,\",\"Cheerfully shedding its light,\",\"On to the pickets we\'re going,\",\"For the long watches of night;\",\"Let us be careful that slumber\",\"Press not our eyelids too hard —\",\"Surely not one of our number\",\"Must be found sleeping on guard.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0501', 'refrain', 0, 1, '[\"Yes, sleeping on guard,\",\"Sleeping on guard,\",\"No! surely not one of our number\",\"Must be found sleeping on guard.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0501', 'chorus', 0, 1, '[\"Yes, sleeping on guard,\",\"Sleeping on guard,\",\"No! surely not one of our number\",\"Must be found sleeping on guard.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0501', 'verse', 2, 2, '[\"Yonder Rum\'s camp lights are burning;\",\"Hark to the revelry there!\",\"Waiting the conflict returning,\",\"Scouts are abroad everywhere;\",\"We must be watchful and ready,\",\"See every entrance is barred,\",\"Keeping our heads cool and steady —\",\"All is lost, sleeping on guard.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0501', 'verse', 3, 3, '[\"Our aim is vigilance ever,\",\"We can allow no defeat;\",\"Truehearted soldiers will never\",\"Join in the coward\'s retreat;\",\"Wary and watchful be keeping,\",\"Though the task be e\'er so hard,\",\"Knowing what dangers come creeping\",\"When we are sleeping on guard.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0502', 502, 'Mourn for the Thousands Slain', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Mourn for the thousands slain,
@@ -73091,7 +73100,7 @@ O Canada! Where pines and maples grow,
 Great prairies spread and lordly rivers flow.
 How dear to us thy broad domain,');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0508', 'verse', 1, 0, '[\"O Canada! Our home and native land!\",\"True patriot love in all thy sons command.\",\"With glowing hearts we see thee rise\",\"The True North strong and free;\",\"And stand on guard, o Canada,\",\"We stand on guard for thee.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0508', 'refrain', 0, 1, '[\"O Canada! Glorious and free!\",\"We stand on guard, we stand on guard for thee.\",\"O Canada! We stand on guard for thee.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0508', 'chorus', 0, 1, '[\"O Canada! Glorious and free!\",\"We stand on guard, we stand on guard for thee.\",\"O Canada! We stand on guard for thee.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0508', 'verse', 2, 2, '[\"O Canada! Where pines and maples grow,\",\"Great prairies spread and lordly rivers flow.\",\"How dear to us thy broad domain,\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0509', 509, 'Lord, While for All Mankind We Pray', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Lord, while for all mankind we pray,
 Of every clime and coast,
@@ -73281,7 +73290,7 @@ Touch my feeble, mortal clay,
 Then \'tis well if only Jesus
 Is my dying trust and stay.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0517', 'verse', 1, 0, '[\"There\'s no other name like Jesus,\",\"\'Tis the dearest name we know,\",\"\'Tis the angel\'s joy in heaven,\",\"\'Tis the Christian\'s joy below.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0517', 'refrain', 0, 1, '[\"Sweet name, (sweet name) dear name, (dear name)\",\"There\'s no other name like Jesus;\",\"Sweet name, (sweet name) dear name, (dear name)\",\"There\'s no other name like Jesus.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0517', 'chorus', 0, 1, '[\"Sweet name, (sweet name) dear name, (dear name)\",\"There\'s no other name like Jesus;\",\"Sweet name, (sweet name) dear name, (dear name)\",\"There\'s no other name like Jesus.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0517', 'verse', 2, 2, '[\"There\'s no other name like Jesus\",\"When the heart with grief is sad,\",\"There\'s no other name like Jesus\",\"When the heart is free and glad.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0517', 'verse', 3, 3, '[\"\'Tis the hope that I shall see Him\",\"When in glory He appears,\",\"\'Tis the hope to hear His welcome\",\"That my fainting spirit cheers.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0517', 'verse', 4, 4, '[\"If He wills that I should labor\",\"In His vineyard day by day,\",\"Then \'tis well if only Jesus\",\"Blesses all I do or say.\"]');
@@ -73314,7 +73323,7 @@ I love to tell the story,
 For some have never heard
 The message of salvation');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0518', 'verse', 1, 0, '[\"I love to tell the story\",\"Of unseen things above,\",\"Of Jesus and His glory,\",\"Of Jesus and His love.\",\"I love to tell the story,\",\"Because I know \'tis true;\",\"It satisfies my longings\",\"As nothing else can do.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0518', 'refrain', 0, 1, '[\"I love to tell the story,\",\"\'Twill be my theme in glory,\",\"To tell the old, old story\",\"Of Jesus and His love.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0518', 'chorus', 0, 1, '[\"I love to tell the story,\",\"\'Twill be my theme in glory,\",\"To tell the old, old story\",\"Of Jesus and His love.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0518', 'verse', 2, 2, '[\"I love to tell the story;\",\"More wonderful it seems\",\"Than all the golden fancies\",\"Of all our golden dreams.\",\"I love to tell the story,\",\"It did so much for me;\",\"And that is just the reason\",\"I tell it now to thee.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0518', 'verse', 3, 3, '[\"I love to tell the story;\",\"\'Tis pleasant to repeat\",\"What seems, each time I tell it,\",\"More wonderfully sweet.\",\"I love to tell the story,\",\"For some have never heard\",\"The message of salvation\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0519', 519, 'How Shall I Follow Him?', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'How shall I follow Him I serve?
@@ -73374,7 +73383,7 @@ And the old their voices raise;
 All the deaf shall hear hosannah;
 And the dumb shall shout His praise.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0520', 'verse', 1, 0, '[\"Lift Him up, \'tis He that bids you,\",\"Let the dying look and live;\",\"To all weary, thirsting sinners,\",\"Living waters will He give;\",\"And though once so meek and lowly,\",\"Yet the Prince of heaven was He;\",\"And the blind, who grope in darkness,\",\"Through the blood of Christ shall see.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0520', 'refrain', 0, 1, '[\"Lift Him up, the risen Saviour,\",\"High amid the waiting throng;\",\"Lift Him up, \'tis He that speaketh,\",\"Now He bids you flee from wrong.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0520', 'chorus', 0, 1, '[\"Lift Him up, the risen Saviour,\",\"High amid the waiting throng;\",\"Lift Him up, \'tis He that speaketh,\",\"Now He bids you flee from wrong.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0520', 'verse', 2, 2, '[\"Lift Him up, this precious Saviour,\",\"Let the multitude behold;\",\"They with willing hearts shall seek Him,\",\"He will draw them to His fold;\",\"They shall gather from the wayside,\",\"Hastening on with joyous feet,\",\"They shall bear the cross of Jesus,\",\"And shall find salvation sweet.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0520', 'verse', 3, 3, '[\"Lift Him up in all His glory,\",\"\'Tis the Son of God on high;\",\"Lift Him up, His love shall draw them,\",\"E\'en the careless shall draw nigh;\",\"Let them hear again the story\",\"Of the cross, the death of shame;\",\"And from tongue to tongue repeat it;\",\"Mighty throngs shall bless His name.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0520', 'verse', 4, 4, '[\"O then lift Him up in singing,\",\"Lift the Saviour up in prayer;\",\"He, the glorious Redeemer,\",\"All the sins of men did bear;\",\"Yes, the young shall bow before Him,\",\"And the old their voices raise;\",\"All the deaf shall hear hosannah;\",\"And the dumb shall shout His praise.\"]');
@@ -73411,7 +73420,7 @@ And if your faith be dim,
 Arise in all your weakness,
 And leave the rest to Him.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0522', 'verse', 1, 0, '[\"Now, just a word for Jesus;\",\"Your dearest Friend so true,\",\"Come, cheer our hearts and tell us\",\"What He has done for you.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0522', 'refrain', 0, 1, '[\"Now just a word for Jesus\",\"\'Twill help us on our way;\",\"One little word for Jesus,\",\"O speak, or sing, or pray.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0522', 'chorus', 0, 1, '[\"Now just a word for Jesus\",\"\'Twill help us on our way;\",\"One little word for Jesus,\",\"O speak, or sing, or pray.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0522', 'verse', 2, 2, '[\"Now just a word for Jesus;\",\"You feel your sins forgiven,\",\"And by His grace are striving\",\"To reach a home in heaven.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0522', 'verse', 3, 3, '[\"Now just a word for Jesus;\",\"A cross it cannot be\",\"To say, \\\"I love my Saviour\",\"Who gave His life for me.\\\"\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0522', 'verse', 4, 4, '[\"Now just a word for Jesus;\",\"Let not the time be lost;\",\"The heart\'s neglected duty\",\"Brings sorrow to its cost.\"]');
@@ -73437,7 +73446,7 @@ Falling prostrate at His feet,
 King of kings in heaven we’ll crown Him,
 When our journey is complete.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0523', 'verse', 1, 0, '[\"Take the Name of Jesus with you,\",\"Child of sorrow and of woe,\",\"It will joy and comfort give you;\",\"Take it then, where’er you go.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0523', 'refrain', 0, 1, '[\"Precious Name, O how sweet!\",\"Hope of earth and joy of Heav’n.\",\"Precious Name, O how sweet!\",\"Hope of earth and joy of Heav’n.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0523', 'chorus', 0, 1, '[\"Precious Name, O how sweet!\",\"Hope of earth and joy of Heav’n.\",\"Precious Name, O how sweet!\",\"Hope of earth and joy of Heav’n.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0523', 'verse', 2, 2, '[\"Take the Name of Jesus ever,\",\"As a shield from every snare;\",\"If temptations round you gather,\",\"Breathe that holy Name in prayer.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0523', 'verse', 3, 3, '[\"O the precious Name of Jesus!\",\"How it thrills our souls with joy,\",\"When His loving arms receive us,\",\"And His songs our tongues employ!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0523', 'verse', 4, 4, '[\"At the Name of Jesus bowing,\",\"Falling prostrate at His feet,\",\"King of kings in heaven we’ll crown Him,\",\"When our journey is complete.\"]');
@@ -73470,7 +73479,7 @@ Is dawning on my soul,
 Tell me the old, old story:
 \"Christ Jesus makes thee whole.\"');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0524', 'verse', 1, 0, '[\"Tell me the old, old story,\",\"Of unseen things above,\",\"Of Jesus and His glory,\",\"Of Jesus and His love;\",\"Tell me the story simply,\",\"As to a little child,\",\"For I am weak and weary,\",\"And helpless and defiled.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0524', 'refrain', 0, 1, '[\"Tell me the old, old story,\",\"Tell me the old, old story,\",\"Tell me the old, old story,\",\"Of Jesus and His love.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0524', 'chorus', 0, 1, '[\"Tell me the old, old story,\",\"Tell me the old, old story,\",\"Tell me the old, old story,\",\"Of Jesus and His love.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0524', 'verse', 2, 2, '[\"Tell me the story softly,\",\"With earnest tones and grave;\",\"Remember I\'m the sinner\",\"Whom Jesus came to save;\",\"Tell me the story always,\",\"If you would really be,\",\"In any time of trouble,\",\"A comforter to me.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0524', 'verse', 3, 3, '[\"Tell me the same old story\",\"When you have cause to fear\",\"That this world\'s empty glory\",\"Is costing me too dear;\",\"Yes, and when that world\'s glory\",\"Is dawning on my soul,\",\"Tell me the old, old story:\",\"\\\"Christ Jesus makes thee whole.\\\"\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0525', 525, 'Baptize Us Anew', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Baptize us anew
@@ -73485,7 +73494,7 @@ Unworthy we cry,
 Unholy, unclean,
 O wash us and cleanse us');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0525', 'verse', 1, 0, '[\"Baptize us anew\",\"With power from on high,\",\"With love, O refresh us!\",\"Dear Savior, draw nigh.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0525', 'refrain', 0, 1, '[\"We humbly beseech Thee, Lord Jesus, we pray,\",\"With love and the Spirit baptize us today.\",\"We praise Thee, we bless Thee, dear Lamb that was slain\",\"We laud and adore Thee, Amen and Amen.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0525', 'chorus', 0, 1, '[\"We humbly beseech Thee, Lord Jesus, we pray,\",\"With love and the Spirit baptize us today.\",\"We praise Thee, we bless Thee, dear Lamb that was slain\",\"We laud and adore Thee, Amen and Amen.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0525', 'verse', 2, 2, '[\"Unworthy we cry,\",\"Unholy, unclean,\",\"O wash us and cleanse us\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0526', 526, 'O, Spread the Tidings Round', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'O, spread the tidings round,
 Wherever man is found,
@@ -73540,7 +73549,7 @@ I stand in Him complete,
 I’ll lay my trophies down,
 All down at Jesus’ feet.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0527', 'verse', 1, 0, '[\"I hear the Savior say,\",\"“Thy strength indeed is small,\",\"Child of weakness, watch and pray,\",\"Find in Me thine all in all.”\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0527', 'refrain', 0, 1, '[\"Jesus paid it all,\",\"All to Him I owe;\",\"Sin had left a crimson stain;\",\"He washed it white as snow.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0527', 'chorus', 0, 1, '[\"Jesus paid it all,\",\"All to Him I owe;\",\"Sin had left a crimson stain;\",\"He washed it white as snow.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0527', 'verse', 2, 2, '[\"Lord, now indeed I find\",\"Thy power, and Thine alone,\",\"Can change the leper’s spots,\",\"And melt the heart of stone.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0527', 'verse', 3, 3, '[\"Since nothing good have I\",\"Whereby Thy grace to claim,\",\"I’ll wash my garments white\",\"In the blood of Calvary’s Lamb.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0527', 'verse', 4, 4, '[\"And when before the throne\",\"I stand in Him complete,\",\"I’ll lay my trophies down,\",\"All down at Jesus’ feet.\"]');
@@ -73569,7 +73578,7 @@ We will sing upon the shore,
 Praising Him forevermore;
 Oh, the best friend to have is Jesus.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0528', 'verse', 1, 0, '[\"Oh, the best friend to have is Jesus;\",\"When the cares of life upon you roll,\",\"He will heal the wounded heart,\",\"He will strength and grace impart;\",\"Oh, the best friend to have is Jesus.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0528', 'refrain', 0, 1, '[\"The best friend to have is Jesus,\",\"He will help you when you fall,\",\"He will hear you when you call;\",\"Oh, the best friend to have is Jesus.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0528', 'chorus', 0, 1, '[\"The best friend to have is Jesus,\",\"He will help you when you fall,\",\"He will hear you when you call;\",\"Oh, the best friend to have is Jesus.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0528', 'verse', 2, 2, '[\"What a friend I have found in Jesus!\",\"Peace and comfort to my soul He brings;\",\"Leaning on His mighty arm,\",\"I will fear no ill nor harm;\",\"Oh, the best friend to have is Jesus.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0528', 'verse', 3, 3, '[\"Though I pass through the night of sorrow,\",\"And the chilly waves of Jordan roll,\",\"Never need I shrink nor fear,\",\"For my Saviour is so near;\",\"Oh, the best friend to have is Jesus.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0528', 'verse', 4, 4, '[\"When at last to our home we gather,\",\"With the faithful who have gone before,\",\"We will sing upon the shore,\",\"Praising Him forevermore;\",\"Oh, the best friend to have is Jesus.\"]');
@@ -73594,7 +73603,7 @@ How could He such love bestow?
 Lord, I own my heart is won,
 Help me now my love to show.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0529', 'verse', 1, 0, '[\"I Will sing of Jesus\' love,\",\"Sing of Him, who first loved me;\",\"For He left bright worlds above,\",\"And died on Calvary.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0529', 'refrain', 0, 1, '[\"I will sing of Jesus love\",\"Endless praise my heart shall give;\",\"He has died that I might live\",\"I will sing His love to me.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0529', 'chorus', 0, 1, '[\"I will sing of Jesus love\",\"Endless praise my heart shall give;\",\"He has died that I might live\",\"I will sing His love to me.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0529', 'verse', 2, 2, '[\"Ere a tear had dimmed mine eyes,\",\"Jesus\' tears for me did flow;\",\"Ere my first faint prayer could rise,\",\"He had prayed in tones of woe.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0529', 'verse', 3, 3, '[\"O the depths of love divine!\",\"Earth or heaven can never know\",\"How that sins as dark as mine\",\"can be made as white as snow.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0529', 'verse', 4, 4, '[\"Nothing good for Him I\'ve done;\",\"How could He such love bestow?\",\"Lord, I own my heart is won,\",\"Help me now my love to show.\"]');
@@ -73619,7 +73628,7 @@ The crown of life and glory —
 Then by His side we will sit down,
 And tell redemption\'s story.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0530', 'verse', 1, 0, '[\"The great Physician now is near,\",\"The sympathizing Jesus;\",\"He speaks the drooping heart to cheer,\",\"Oh! hear the voice of Jesus!\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0530', 'refrain', 0, 1, '[\"Sweetest note in seraph song,\",\"Sweetest name on mortal tongue;\",\"Sweetest carol ever sung,\",\"Jesus, blessed Jesus.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0530', 'chorus', 0, 1, '[\"Sweetest note in seraph song,\",\"Sweetest name on mortal tongue;\",\"Sweetest carol ever sung,\",\"Jesus, blessed Jesus.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0530', 'verse', 2, 2, '[\"All glory to the dying Lamb!\",\"I now believe in Jesus;\",\"I love the blessed Savior\'s name,\",\"I love the name of Jesus.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0530', 'verse', 3, 3, '[\"His name dispels my guilt and fear,\",\"No other name but Jesus;\",\"Oh! how my soul delights to hear\",\"The precious name of Jesus!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0530', 'verse', 4, 4, '[\"And when He comes to bring the crown —\",\"The crown of life and glory —\",\"Then by His side we will sit down,\",\"And tell redemption\'s story.\"]');
@@ -73720,7 +73729,7 @@ Clearer than ever I see;
 Stay, let me weep while you whisper,
 Love paid the ransom for me.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0533', 'verse', 1, 0, '[\"Tell me the story of Jesus,\",\"Write on my heart every word,\",\"Tell me the story most precious\",\"Sweetest that ever was heard;\",\"Tell how the angels in chorus,\",\"Sang as they welcomed His birth.\",\"Glory to God in the highest,\",\"Peace and good tidings to earth.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0533', 'refrain', 0, 1, '[\"Tell me the story of Jesus,\",\"Write on my heart every word,\",\"Tell me the story most precious,\",\"Sweetest that ever was heard.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0533', 'chorus', 0, 1, '[\"Tell me the story of Jesus,\",\"Write on my heart every word,\",\"Tell me the story most precious,\",\"Sweetest that ever was heard.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0533', 'verse', 2, 2, '[\"Fasting alone in the desert,\",\"Tell of the days that He passed,\",\"How for our sins He was tempted,\",\"Yet was triumphant at last;\",\"Tell of the years of His labor,\",\"Tell of the sorrow He bore.\",\"He was despised and afflicted,\",\"Homeless, rejected and poor.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0533', 'verse', 3, 3, '[\"Tell of the cross where they nailed Him,\",\"Writhing in anguish and pain;\",\"Tell of the grave where they laid Him,\",\"Tell how He liveth again;\",\"Love in that story so tender,\",\"Clearer than ever I see;\",\"Stay, let me weep while you whisper,\",\"Love paid the ransom for me.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0534', 534, 'Tell Me the Story of Jesus', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, '\"\'Tis finished!\" so the Saviour cried,
@@ -73780,7 +73789,7 @@ No sickness, no sadness, no dread, and no crying,
 Caught up through the clouds with our Lord into glory,
 When Jesus receives His own.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0536', 'verse', 1, 0, '[\"It may be at morn, when the day is awaking,\",\"When sunlight through darkness and shadow is breaking,\",\"That Jesus will come in the fullness of glory\",\"To receive from the world His own.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0536', 'refrain', 0, 1, '[\"O Lord Jesus, how long, how long\",\"Ere we shout the glad song?\",\"Christ returneth, Hallelujah!\",\"Hallelujah! Amen, Hallelujah! Amen.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0536', 'chorus', 0, 1, '[\"O Lord Jesus, how long, how long\",\"Ere we shout the glad song?\",\"Christ returneth, Hallelujah!\",\"Hallelujah! Amen, Hallelujah! Amen.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0536', 'verse', 2, 2, '[\"It may be at midday, it may be at twilight,\",\"It may be, perchance, that the blackness of midnight\",\"Will burst into light in the blaze of His glory,\",\"When Jesus receives His own.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0536', 'verse', 3, 3, '[\"O joy! O delight! should we go without dying,\",\"No sickness, no sadness, no dread, and no crying,\",\"Caught up through the clouds with our Lord into glory,\",\"When Jesus receives His own.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0537', 537, 'Called to the Feast', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Called to the feast by the King are we,
@@ -73804,7 +73813,7 @@ Who is in white wedding garments dressed;
 Ah! well for us if we stand the test,
 When the King comes in.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0537', 'verse', 1, 0, '[\"Called to the feast by the King are we,\",\"Sitting, perhaps, where His people be;\",\"How will it fare, then, with thee and me\",\"When the King comes in?\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0537', 'refrain', 0, 1, '[\"When the King comes in, brother,\",\"When the King comes in!\",\"How will it fare with thee and me\",\"When the King comes in?\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0537', 'chorus', 0, 1, '[\"When the King comes in, brother,\",\"When the King comes in!\",\"How will it fare with thee and me\",\"When the King comes in?\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0537', 'verse', 2, 2, '[\"Crowns on the Head where the thorns have been,\",\"Glorified He who once died for men;\",\"Splendid the vision before us then,\",\"When the King comes in.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0537', 'verse', 3, 3, '[\"Like lightning’s flash will that instant show\",\"Things hidden long from both friend and foe;\",\"Just what we are will each neighbor know,\",\"When the King comes in.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0537', 'verse', 4, 4, '[\"Joyful His eye shall on each one rest\",\"Who is in white wedding garments dressed;\",\"Ah! well for us if we stand the test,\",\"When the King comes in.\"]');
@@ -73833,7 +73842,7 @@ In patience we wait for the time
 When, the days of our pilgrimage ended,
 We\'ll bask in the presence divine.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0538', 'verse', 1, 0, '[\"When Jesus shall gather the nations,\",\"Before Him at last to appear,\",\"Then how shall we stand in the judgment,\",\"When summoned our sentence to hear?\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0538', 'refrain', 0, 1, '[\"He will gather the wheat in His garner,\",\"But the chaff will He scatter away;\",\"Then how shall we stand in the judgment\",\"Of the great resurrection day?\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0538', 'chorus', 0, 1, '[\"He will gather the wheat in His garner,\",\"But the chaff will He scatter away;\",\"Then how shall we stand in the judgment\",\"Of the great resurrection day?\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0538', 'verse', 2, 2, '[\"Shall we hear, from the lips of the Saviour,\",\"The words \\\"Faithful servant, well done,\\\"\",\"Or, trembling with fear and with anguish,\",\"Be banished away from His throne?\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0538', 'verse', 3, 3, '[\"He will smile when He looks on His children,\",\"And sees on the ransomed His seal;\",\"He will clothe them in heavenly beauty,\",\"As low at His footstool they kneel.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0538', 'verse', 4, 4, '[\"Then let us be watching and waiting,\",\"With lamps burning steady and bright;\",\"When the Bridegroom shall call to the wedding,\",\"O may we be ready for flight!\"]');
@@ -73891,7 +73900,7 @@ We\'ll work and we\'ll wait till the Master\'s returning;
 We\'ll sing and rejoice, every omen discerning
 But we know not the hour.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0540', 'verse', 1, 0, '[\"We know not the hour of the Master\'s appearing;\",\"Yet signs all foretell that the moment is nearing\",\"When He shall return — \'tis the promise most cheering\",\"But we know not the hour.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0540', 'refrain', 0, 1, '[\"He will come, let us watch and be ready;\",\"He will come, hallelujah! hallelujah!\",\"He will come in the clouds of His Father\'s\",\"bright glory but we know not the hour.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0540', 'chorus', 0, 1, '[\"He will come, let us watch and be ready;\",\"He will come, hallelujah! hallelujah!\",\"He will come in the clouds of His Father\'s\",\"bright glory but we know not the hour.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0540', 'verse', 2, 2, '[\"There\'s light for the wise who are seeking salvation;\",\"There\'s truth in the book of the Lord\'s revelation;\",\"Each prophecy points to the great comsummation\",\"But we know not the hour.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0540', 'verse', 3, 3, '[\"We\'ll watch and we\'ll pray, with our lamps trimmed and burning;\",\"We\'ll work and we\'ll wait till the Master\'s returning;\",\"We\'ll sing and rejoice, every omen discerning\",\"But we know not the hour.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0541', 541, 'Lift Up the Trumpet', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Lift up the trumpet, and loud let it ring:
@@ -73917,7 +73926,7 @@ Jesus is coming again!
 Knowledge increases; men run to and fro;
 Jesus is coming again!');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0541', 'verse', 1, 0, '[\"Lift up the trumpet, and loud let it ring:\",\"Jesus is coming again!\",\"Cheer up, ye pilgrims, be joyful and sing:\",\"Jesus is coming again!\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0541', 'refrain', 0, 1, '[\"Coming again, coming again,\",\"Jesus is coming again!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0541', 'chorus', 0, 1, '[\"Coming again, coming again,\",\"Jesus is coming again!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0541', 'verse', 2, 2, '[\"Echo it, hilltops; proclaim it, ye plains:\",\"Jesus is coming again!\",\"Coming in glory, the Lamb that was slain;\",\"Jesus is coming again!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0541', 'verse', 3, 3, '[\"Sound it, old ocean, in each mighty wave:\",\"Jesus is coming again!\",\"Break on the sands of the shores that ye lave;\",\"Jesus is coming again!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0541', 'verse', 4, 4, '[\"Heavings of earth, tell the vast, wondering throng:\",\"Jesus is coming again!\",\"Tempests and whirlwinds, the anthem prolong;\",\"Jesus is coming again!\"]');
@@ -73951,7 +73960,7 @@ Who forth from thy presence would flee,
 A Friend most beloved I\'ll greet thee;
 I\'m waiting and watching for thee.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0542', 'verse', 1, 0, '[\"We know not the time when he cometh,\",\"At even, or midnight, or morn;\",\"It may be at deepening twilight,\",\"It may be at earliest dawn.\",\"He bids us to watch and be ready,\",\"Nor suffer our lights to grow dim;\",\"That, when he may come, he will find us\",\"All waiting and watching for him.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0542', 'refrain', 0, 1, '[\"Waiting and watching,\",\"Waiting and watching,\",\"Waiting and watching,\",\"Still waiting and watching for him.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0542', 'chorus', 0, 1, '[\"Waiting and watching,\",\"Waiting and watching,\",\"Waiting and watching,\",\"Still waiting and watching for him.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0542', 'verse', 2, 2, '[\"I think of his wonderful pity,\",\"The price our salvation hath cost;\",\"He left the bright mansions of glory\",\"To suffer and die for the lost.\",\"And, sometimes, I think it will please him,\",\"When those whom he died to redeem,\",\"Rejoice in the hope of his coming,\",\"By waiting and watching for him.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0542', 'verse', 3, 3, '[\"O Jesus, my loving Redeemer,\",\"Thou knowest I cherish as dear\",\"The hope that mine eyes shall behold thee,\",\"That I shall thine own welcome hear.\",\"If to some as a judge thou appearest,\",\"Who forth from thy presence would flee,\",\"A Friend most beloved I\'ll greet thee;\",\"I\'m waiting and watching for thee.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0543', 543, 'Tell It to Every Kindred and Nation', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Tell it to every kindred and nation,
@@ -73971,7 +73980,7 @@ Shout and sing His praise;
 Blessed are they who, waiting and watching,
 Look for the dawning rays.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0543', 'verse', 1, 0, '[\"Tell it to every kindred and nation,\",\"Tell it far and near;\",\"Earth’s darkest night will fade with the dawning,\",\"Jesus will soon appear.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0543', 'refrain', 0, 1, '[\"Hail Him the King of glory,\",\"Once the Lamb for sinners slain;\",\"Tell, tell the wondrous story,\",\"“Jesus comes to reign.”\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0543', 'chorus', 0, 1, '[\"Hail Him the King of glory,\",\"Once the Lamb for sinners slain;\",\"Tell, tell the wondrous story,\",\"“Jesus comes to reign.”\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0543', 'verse', 2, 2, '[\"Nations again in strife and commotion,\",\"Warnings by the way;\",\"Signs in the heavens, unerring omens,\",\"Herald the glorious day.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0543', 'verse', 3, 3, '[\"Children of God look up with rejoicing;\",\"Shout and sing His praise;\",\"Blessed are they who, waiting and watching,\",\"Look for the dawning rays.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0544', 544, 'O’er All the Land', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'O\'er all the land have the signs now appeared,
@@ -73995,7 +74004,7 @@ Soon will we hear our dear Lord\'s loving voice;
 Those who will now all their errors forsake
 Soon the pearly gates will enter — sing and rejoice.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0544', 'verse', 1, 0, '[\"O\'er all the land have the signs now appeared,\",\"Telling us soon our dear Saviour will come;\",\"Long has the worn pilgrim watched, hoped, and feared,\",\"Waiting for that blessed hope; O come, Saviour, come.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0544', 'refrain', 0, 1, '[\"Sound forth the tidings, long, loud,  and clear;\",\"Jesus is coming, and soon will appear;\",\"All hearts respond as we long for our home,\",\"\\\"Quickly come, O blessed Jesus, come, Saviour, come!\\\"\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0544', 'chorus', 0, 1, '[\"Sound forth the tidings, long, loud,  and clear;\",\"Jesus is coming, and soon will appear;\",\"All hearts respond as we long for our home,\",\"\\\"Quickly come, O blessed Jesus, come, Saviour, come!\\\"\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0544', 'verse', 2, 2, '[\"Signs in the sun and the moon and the stars\",\"Faithfully show that the great day is near;\",\"Nations distressed by the rumors of wars,\",\"And the hearts of wicked men are failing for fear.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0544', 'verse', 3, 3, '[\"These, to the pilgrim, are omens of cheer,\",\"Toiling and sighing in life\'s gloomy way;\",\"All, all proclaim that the Saviour is near,\",\"And the light is dawning of that soon-coming day.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0544', 'verse', 4, 4, '[\"Then let us rally, and fresh courage take;\",\"Soon will we hear our dear Lord\'s loving voice;\",\"Those who will now all their errors forsake\",\"Soon the pearly gates will enter — sing and rejoice.\"]');
@@ -74020,7 +74029,7 @@ Face to face — to see and know;
 Face to face with my Redeemer,
 Jesus Christ, who loves me so.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0545', 'verse', 1, 0, '[\"Face to face with Christ my Savior,\",\"Face to face, what will it be,\",\"When with rapture I behold Him,\",\"Jesus Christ, who died for me?\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0545', 'refrain', 0, 1, '[\"Face to face shall I behold Him,\",\"Far beyond the starry sky;\",\"Face to face in all His glory\",\"I shall see Him by and by!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0545', 'chorus', 0, 1, '[\"Face to face shall I behold Him,\",\"Far beyond the starry sky;\",\"Face to face in all His glory\",\"I shall see Him by and by!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0545', 'verse', 2, 2, '[\"Only faintly now I see Him,\",\"With the darkening veil between,\",\"But a blessed day is coming,\",\"When His glory shall be seen.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0545', 'verse', 3, 3, '[\"What rejoicing in His presence,\",\"When are banished grief and pain;\",\"When the crooked ways are straightened,\",\"And the dark things shall be plain!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0545', 'verse', 4, 4, '[\"Face to face! oh, blissful moment!\",\"Face to face — to see and know;\",\"Face to face with my Redeemer,\",\"Jesus Christ, who loves me so.\"]');
@@ -74045,7 +74054,7 @@ We’ll dwell the countless ages through;
 This mortal shall immortal be,
 And time, eternity.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0546', 'verse', 1, 0, '[\"The coming King is at the door,\",\"Who once for cross for sinners bore,\",\"But now the righteous ones alone,\",\"He comes to gather home.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0546', 'refrain', 0, 1, '[\"At the door, at the door,\",\"At the door, yes even at the door,\",\"He is coming, He is coming,\",\"He is even at the door.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0546', 'chorus', 0, 1, '[\"At the door, at the door,\",\"At the door, yes even at the door,\",\"He is coming, He is coming,\",\"He is even at the door.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0546', 'verse', 2, 2, '[\"The signs that show His coming near,\",\"Are fast fulfilling year by year,\",\"And soon we’ll hail the glorious dawn,\",\"Of heav’n\'s eternal morn.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0546', 'verse', 3, 3, '[\"Look not on earth for strife to cease,\",\"Look not below for joy and peace,\",\"Until the Saviour comes again\",\"To banish death and sin.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0546', 'verse', 4, 4, '[\"Then in the glorious earth made new\",\"We’ll dwell the countless ages through;\",\"This mortal shall immortal be,\",\"And time, eternity.\"]');
@@ -74070,7 +74079,7 @@ Will all meet that day;
 The tears of those who are brokenhearted
 Will be wiped away.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0547', 'verse', 1, 0, '[\"The golden morning is fast approaching;\",\"Jesus soon will come\",\"To take His faithful and happy children\",\"To their promised home.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0547', 'refrain', 0, 1, '[\"O, we see the gleams of the golden morning\",\"Piercing through this night of gloom!\",\"O, we see the gleams of the golden morning\",\"That will burst the tomb.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0547', 'chorus', 0, 1, '[\"O, we see the gleams of the golden morning\",\"Piercing through this night of gloom!\",\"O, we see the gleams of the golden morning\",\"That will burst the tomb.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0547', 'verse', 2, 2, '[\"The Gospel summons will soon be carried\",\"To the nations round;\",\"The Bridegroom then will cease to tarry\",\"And the trumpet sound.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0547', 'verse', 3, 3, '[\"Attended by all the shining angels,\",\"Down the flaming sky\",\"The Judge will come, and will take His people\",\"Where they will not die.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0547', 'verse', 4, 4, '[\"There those loved ones who have long been parted\",\"Will all meet that day;\",\"The tears of those who are brokenhearted\",\"Will be wiped away.\"]');
@@ -74091,7 +74100,7 @@ The glorious appearing of Jesus, our Lord;
 Of promises all, it stands as the sum:
 \"Behold I come quickly, hold fast till I come.\"');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0548', 'verse', 1, 0, '[\"Sweet promise is give to all who believe —\",\"\\\"Behold I come quickly, Mine own to receive;\",\"Hold fast till I come; the danger is great;\",\"Sleep not as do others; be watchful, and wait.\\\"\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0548', 'refrain', 0, 1, '[\"\\\"Hold fast till I come;\\\" Sweet promise of heaven —\",\"\\\"The kingdom restored, to you shall be given.\\\"\",\"\\\"Come, enter my joy, sit down on My throne;\",\"Bright crowns are in waiting; hold fast till I come.\\\"\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0548', 'chorus', 0, 1, '[\"\\\"Hold fast till I come;\\\" Sweet promise of heaven —\",\"\\\"The kingdom restored, to you shall be given.\\\"\",\"\\\"Come, enter my joy, sit down on My throne;\",\"Bright crowns are in waiting; hold fast till I come.\\\"\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0548', 'verse', 3, 2, '[\"We\'ll \\\"watch unto prayer\\\" with lamps burning bright;\",\"He comes to all others a \\\"thief in the night.\\\"\",\"We know he is near, but know not the day —\",\"As spring shows that summer is not far away.\\\"\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0548', 'verse', 4, 3, '[\"Yes! this is our hope, \'tis built on his word —\",\"The glorious appearing of Jesus, our Lord;\",\"Of promises all, it stands as the sum:\",\"\\\"Behold I come quickly, hold fast till I come.\\\"\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0549', 549, 'Watch, Ye Saints', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Watch, ye saints, with eyelids waking;
@@ -74119,7 +74128,7 @@ Now for you He\'s interceding;
 Haste, ere grace and time diminished
 Shall proclaim the mystery finished.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0549', 'verse', 1, 0, '[\"Watch, ye saints, with eyelids waking;\",\"Lo! The powers of heaven are shaking;\",\"Keep your lamps all trimmed an burning,\",\"Ready for your Lord’s returning.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0549', 'refrain', 0, 1, '[\"Lo! He comes, lo! Jesus comes;\",\"Lo! He come, He comes all glorious!\",\"Jesus comes to reign victorious,\",\"Lo! He comes, yes, Jesus comes.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0549', 'chorus', 0, 1, '[\"Lo! He comes, lo! Jesus comes;\",\"Lo! He come, He comes all glorious!\",\"Jesus comes to reign victorious,\",\"Lo! He comes, yes, Jesus comes.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0549', 'verse', 2, 2, '[\"Lo! the promise of your Savior,\",\"Pardoned sin and purchased favor,\",\"Blood-washed robes and crowns of glory;\",\"Haste to tell redemption\'s story.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0549', 'verse', 3, 3, '[\"Kingdoms at their base are crumbling,\",\"Hark! His chariot wheels are rumbling;\",\"Tell, O tell of grace abounding,\",\"Whilst the seventh trump is sounding.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0549', 'verse', 4, 4, '[\"Nations wane, though proud and stately;\",\"Christ His kingdom hasteneth greatly;\",\"Earth her latest pangs is summing;\",\"Shout, ye saints, your Lord is coming.\"]');
@@ -74141,7 +74150,7 @@ There, with the blood-washed throng,
 Over the highlands of glory
 Rolleth the great new song.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0550', 'verse', 1, 0, '[\"Beautiful valley of Eden,\",\"Sweet is thy noontide calm;\",\"Over the hearts of the weary,\",\"Breathing thy waves of balm.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0550', 'refrain', 0, 1, '[\"Beautiful valley of Eden,\",\"Home of the pure and blest,\",\"How often amid the wild billows\",\"I dream of thy rest, sweet rest!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0550', 'chorus', 0, 1, '[\"Beautiful valley of Eden,\",\"Home of the pure and blest,\",\"How often amid the wild billows\",\"I dream of thy rest, sweet rest!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0550', 'verse', 2, 2, '[\"Over the heart of the mourner\",\"Shineth the golden day,\",\"Wafting the songs of the angels\",\"Down from the far away.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0550', 'verse', 3, 3, '[\"There is the home of my Saviour;\",\"There, with the blood-washed throng,\",\"Over the highlands of glory\",\"Rolleth the great new song.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0551', 551, 'There’s a Land That is Fairer Than Day', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'There\'s a land that is fairer than day,
@@ -74161,7 +74170,7 @@ We will offer our tribute of praise
 For the glorious gift of His love
 And the blessings that hallow our days.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0551', 'verse', 1, 0, '[\"There\'s a land that is fairer than day,\",\"And by faith we can see it afar;\",\"For the Father waits over the way\",\"To prepare us a dwelling place there.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0551', 'refrain', 0, 1, '[\"In the sweet by and by,\",\"We shall meet on that beautiful shore;\",\"In the sweet by and by,\",\"We shall meet on that beautiful shore.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0551', 'chorus', 0, 1, '[\"In the sweet by and by,\",\"We shall meet on that beautiful shore;\",\"In the sweet by and by,\",\"We shall meet on that beautiful shore.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0551', 'verse', 2, 2, '[\"We shall sing on that beautiful shore\",\"The melodious songs of the blessed;\",\"And our spirits shall sorrow no more,\",\"Not a sigh for the blessing of rest.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0551', 'verse', 3, 3, '[\"To our bountiful Father above,\",\"We will offer our tribute of praise\",\"For the glorious gift of His love\",\"And the blessings that hallow our days.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0552', 552, 'I Will Sing You a Song', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'I will sing you a song of that beautiful land,
@@ -74217,7 +74226,7 @@ Would here no longer stay;
 Though Jordan\'s waves around me roll,
 Fearless I\'d launch away.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0553', 'verse', 1, 0, '[\"On Jordan\'s stormy banks I stand,\",\"And cast a wishful eye\",\"To Canaan\'s fair and happy land,\",\"Where my possessions lie.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0553', 'refrain', 0, 1, '[\"We will rest in the fair and happy land,\",\"Just across on the evergreen shore;\",\"Sing the song of Moses and the Lamb by and by,\",\"And dwell with Jesus evermore.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0553', 'chorus', 0, 1, '[\"We will rest in the fair and happy land,\",\"Just across on the evergreen shore;\",\"Sing the song of Moses and the Lamb by and by,\",\"And dwell with Jesus evermore.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0553', 'verse', 2, 2, '[\"O\'er all those wide extended plain\",\"Shines one eternal day;\",\"There Christ, the Sun, for ever reigns,\",\"And scatters night away.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0553', 'verse', 3, 3, '[\"When shall I reach that happy place,\",\"And be forever blest?\",\"When shall I see my Father\'s face,\",\"And in His kingdom rest?\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0553', 'verse', 4, 4, '[\"Filled with delight, my raptured soul\",\"Would here no longer stay;\",\"Though Jordan\'s waves around me roll,\",\"Fearless I\'d launch away.\"]');
@@ -74244,7 +74253,7 @@ With sounds of sweetest melody,
 As angels, with the ransomed throng,
 Join in the sweet redemption song.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0554', 'verse', 1, 0, '[\"There is a land of corn and wine,\",\"And all its joys will soon be mine;\",\"There shines undimmed one blissful day,\",\"For earth\'s dark night has passed away.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0554', 'refrain', 0, 1, '[\"O Beulah land! sweet Beulah land!\",\"Upon thy heights I long to stand,\",\"And view the radiant, jasper sea,\",\"And mansions fair, prepared for me,\",\"And find on that eternal shore\",\"My heaven, my home, forevermore.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0554', 'chorus', 0, 1, '[\"O Beulah land! sweet Beulah land!\",\"Upon thy heights I long to stand,\",\"And view the radiant, jasper sea,\",\"And mansions fair, prepared for me,\",\"And find on that eternal shore\",\"My heaven, my home, forevermore.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0554', 'verse', 2, 2, '[\"My Saviour then will walk with me;\",\"O sweet communion that will be!\",\"He\'ll gently lead me by the hand,\",\"In that celestial, happy land.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0554', 'verse', 3, 3, '[\"A sweet perfume upon the breeze,\",\"Will come from ever vernal trees,\",\"And flowers that never fading grow,\",\"Where streams of life forever flow.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0554', 'verse', 4, 4, '[\"The zephyrs then will laden be\",\"With sounds of sweetest melody,\",\"As angels, with the ransomed throng,\",\"Join in the sweet redemption song.\"]');
@@ -74269,7 +74278,7 @@ Soon our pilgrimage will cease;
 Soon our happy hearts will quiver
 With the melody of peace.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0555', 'verse', 1, 0, '[\"Shall we gather at the river\",\"Where bright angel feet have trod,\",\"With its crystal tide forever\",\"Flowing by the throne of God?\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0555', 'refrain', 0, 1, '[\"Yes, we\'ll gather at the river,\",\"The beautiful, the beautiful river;\",\"Gather with the saints at the river\",\"That flows by the throne of God.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0555', 'chorus', 0, 1, '[\"Yes, we\'ll gather at the river,\",\"The beautiful, the beautiful river;\",\"Gather with the saints at the river\",\"That flows by the throne of God.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0555', 'verse', 2, 2, '[\"On the margin of the river,\",\"Washing up its silver spray,\",\"We will walk and worship ever,\",\"All the happy golden day.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0555', 'verse', 3, 3, '[\"Ere we reach the shining river,\",\"Lay we every burden down;\",\"Grace our spirits will deliver,\",\"And provide a robe and crown.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0555', 'verse', 4, 4, '[\"Soon we\'ll reach the shining river,\",\"Soon our pilgrimage will cease;\",\"Soon our happy hearts will quiver\",\"With the melody of peace.\"]');
@@ -74298,7 +74307,7 @@ Christ the sunlight, mild and tender;v
 Praise to the Lamb we render;
 Ah, \'tis heaven at last!');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0556', 'verse', 1, 0, '[\"Angel voices sweetly singing,\",\"Echoes through the blue dome ringing,\",\"News of wondrous gladness bringing;\",\"Ah, \'tis heaven at last!\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0556', 'refrain', 0, 1, '[\"Heaven at last, heaven at last;\",\"O, the joyful story of heaven at last!\",\"Heaven at last, heaven at last;\",\"Endless, boundless glory, In heaven at last.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0556', 'chorus', 0, 1, '[\"Heaven at last, heaven at last;\",\"O, the joyful story of heaven at last!\",\"Heaven at last, heaven at last;\",\"Endless, boundless glory, In heaven at last.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0556', 'verse', 2, 2, '[\"On the jasper threshold standing,\",\"Like a pilgrim safely landing,\",\"See the strange bright scene expanding;\",\"Ah, \'tis heaven at last!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0556', 'verse', 3, 3, '[\"Softest voices, silver pealing,\",\"Freshest fragrance, spirit healing,\",\"Happy hymns around us stealing;\",\"Ah, \'tis heaven at last!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0556', 'verse', 4, 4, '[\"Not a teardrop ever falleth,\",\"Not a pleasure ever palleth,\",\"Song to song forever calleth;\",\"Ah, \'tis heaven at last!\"]');
@@ -74324,7 +74333,7 @@ When He comes to claim His own?
 Shall we know His blessed favor,
 And sit down upon His throne?');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0557', 'verse', 1, 0, '[\"Shall we meet beyond the river,\",\"Where the surges cease to roll?\",\"Where, in all the bright forever,\",\"Sorrow ne\'er shall press the soul?\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0557', 'refrain', 0, 1, '[\"Shall we meet, shall we meet,\",\"Shall we meet beyond the river?\",\"Shall we meet beyond the river,\",\"Where the surges cease to roll?\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0557', 'chorus', 0, 1, '[\"Shall we meet, shall we meet,\",\"Shall we meet beyond the river?\",\"Shall we meet beyond the river,\",\"Where the surges cease to roll?\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0557', 'verse', 2, 2, '[\"Shall we meet in that blest harbor,\",\"When our stormy voyage is o\'er?\",\"Shall we meet and cast the anchor\",\"By the fair, celestial shore?\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0557', 'verse', 3, 3, '[\"Shall we meet in yonder city,\",\"Where the towers of crystal shine?\",\"Where the walls are all of jasper,\",\"Built by workmanship divine?\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0557', 'verse', 4, 4, '[\"Shall we meet with Christ, our Saviour,\",\"When He comes to claim His own?\",\"Shall we know His blessed favor,\",\"And sit down upon His throne?\"]');
@@ -74349,7 +74358,7 @@ In “that city foursquare;”
 For the Lamb is all the light,
 And there is “no night there.”');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0558', 'verse', 1, 0, '[\"In the land of fadeless day\",\"Lies “the city foursquare;”\",\"It shall never pass away,\",\"And there is “no night there.”\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0558', 'refrain', 0, 1, '[\"God shall “wipe away all tears;”\",\"There’s no death, no pain, nor fears;\",\"And they count not time by years,\",\"For there is “no night there.”\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0558', 'chorus', 0, 1, '[\"God shall “wipe away all tears;”\",\"There’s no death, no pain, nor fears;\",\"And they count not time by years,\",\"For there is “no night there.”\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0558', 'verse', 2, 2, '[\"All the gates of pearl are made,\",\"In “the city foursquare;”\",\"All the streets with gold are laid,\",\"And there is “no night there.”\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0558', 'verse', 3, 3, '[\"All the gates shall never close,\",\"To “the city foursquare;”\",\"There life’s crystal river flows,\",\"And there is “no night there.”\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0558', 'verse', 4, 4, '[\"There they need no sunshine bright,\",\"In “that city foursquare;”\",\"For the Lamb is all the light,\",\"And there is “no night there.”\"]');
@@ -74373,7 +74382,7 @@ More than life to me,
 Whom have I on earth beside Thee?
 Whom in heaven but Thee?');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0559', 'verse', 1, 0, '[\"Pass me not, O gentle Savior,\",\"Hear my humble cry;\",\"While on others Thou art calling,\",\"Do not pass me by.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0559', 'refrain', 0, 1, '[\"Savior, Savior, hear my humble cry,\",\"While on others Thou art calling,\",\"Do not pass me by.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0559', 'chorus', 0, 1, '[\"Savior, Savior, hear my humble cry,\",\"While on others Thou art calling,\",\"Do not pass me by.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0559', 'verse', 2, 2, '[\"Let me at Thy throne of mercy\",\"Find a sweet relief;\",\"Kneeling there in deep contrition,\",\"Help my unbelief.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0559', 'verse', 3, 3, '[\"Trusting only in Thy merit,\",\"Would I seek Thy face;\",\"Heal my wounded, broken spirit,\",\"Save me by Thy grace.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0559', 'verse', 4, 4, '[\"Thou the spring of all my comfort,\",\"More than life to me,\",\"Whom have I on earth beside Thee?\",\"Whom in heaven but Thee?\"]');
@@ -74402,7 +74411,7 @@ Now I’m coming home;
 O wash me whiter than the snow;
 Lord, I’m coming home.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0560', 'verse', 1, 0, '[\"I’ve wandered far away from God,\",\"Now I’m coming home;\",\"The paths of sin too long I’ve trod;\",\"Lord, I’m coming home.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0560', 'refrain', 0, 1, '[\"Coming home, coming home,\",\"Nevermore to roam,\",\"Open wide Thine arms of love,\",\"Lord, I’m coming home.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0560', 'chorus', 0, 1, '[\"Coming home, coming home,\",\"Nevermore to roam,\",\"Open wide Thine arms of love,\",\"Lord, I’m coming home.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0560', 'verse', 2, 2, '[\"I’ve wasted many precious years,\",\"Now I’m coming home;\",\"I now repent with bitter tears;\",\"Lord, I’m coming home.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0560', 'verse', 3, 3, '[\"I’m tired of sin and straying, Lord,\",\"Now I’m coming home;\",\"I’ll trust Thy love, believe Thy Word;\",\"Lord, I’m coming home.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0560', 'verse', 4, 4, '[\"My only hope, my only plea,\",\"Now I’m coming home;\",\"That Jesus died, and died for me;\",\"Lord, I’m coming home.\"]');
@@ -74428,7 +74437,7 @@ The cross that here is given,
 And bear the crown of life away,
 And love Him more in heaven.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0561', 'verse', 1, 0, '[\"There is a gate that stands ajar,\",\"And through its portals gleaming,\",\"A radiance from the cross afar,\",\"The Saviour\'s love revealing.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0561', 'refrain', 0, 1, '[\"O depth of mercy! can it be\",\"That gate was left ajar for me?\",\"For me, for me?\",\"Was left ajar for me?\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0561', 'chorus', 0, 1, '[\"O depth of mercy! can it be\",\"That gate was left ajar for me?\",\"For me, for me?\",\"Was left ajar for me?\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0561', 'verse', 2, 2, '[\"That gate ajar stands free for all\",\"Who seek through it salvation;\",\"The rich and poor, the great and small\",\"Of every tribe and nation.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0561', 'verse', 3, 3, '[\"Press onward, then, though foes may frown;\",\"While mercy\'s gate is open\",\"Accept the cross, and win the crown,\",\"Love\'s everlasting token.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0561', 'verse', 4, 4, '[\"Beyond the river\'s brink we\'ll lay\",\"The cross that here is given,\",\"And bear the crown of life away,\",\"And love Him more in heaven.\"]');
@@ -74453,7 +74462,7 @@ Be glad, be satisfied;
 Before the tempest breaks, come in,
 And leave your past outside.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0562', 'verse', 1, 0, '[\"O weary soul, the gate is near,\",\"In sin why still abide?\",\"Both peace and rest are waiting here,\",\"And you are just outside.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0562', 'refrain', 0, 1, '[\"Just outside the door, just outside the door,\",\"Behold, it stands ajar!\",\"Just outside the door, just outside the door,\",\"So near and yet so far!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0562', 'chorus', 0, 1, '[\"Just outside the door, just outside the door,\",\"Behold, it stands ajar!\",\"Just outside the door, just outside the door,\",\"So near and yet so far!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0562', 'verse', 2, 2, '[\"Forgiveness Jesus will impart,\",\"To save your soul He died;\",\"How can you still offend His heart\",\"By staying just outside?\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0562', 'verse', 3, 3, '[\"The day of life is passing by;\",\"Soon night your soul will hide;\",\"And then \\\"Too late\\\" will be your cry,\",\"If you are just outside!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0562', 'verse', 4, 4, '[\"Come in, be free from stains of sin,\",\"Be glad, be satisfied;\",\"Before the tempest breaks, come in,\",\"And leave your past outside.\"]');
@@ -74478,7 +74487,7 @@ Promised for you and for me!
 Though we have sinned, he has mercy and pardon,
 Pardon for you and for me.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0563', 'verse', 1, 0, '[\"Softly and tenderly Jesus is calling,\",\"Calling for you and for me;\",\"At the heart\'s portals He\'s waiting and watching,\",\"Watching for you and for me.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0563', 'refrain', 0, 1, '[\"Come home, come home,\",\"Ye who are weary come home;\",\"Earnestly, tenderly Jesus is calling,\",\"Calling, O sinner, come home!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0563', 'chorus', 0, 1, '[\"Come home, come home,\",\"Ye who are weary come home;\",\"Earnestly, tenderly Jesus is calling,\",\"Calling, O sinner, come home!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0563', 'verse', 2, 2, '[\"Why should we tary when Jesus is pleading,\",\"Pleading for you and for me?\",\"Why should we linger and heed not His mercies,\",\"Mercies for you and for me?\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0563', 'verse', 3, 3, '[\"Time is now fleeting, the moments are passing,\",\"Passing from you and from me;\",\"Shadows are gathering, and death\'s night is coming,\",\"Coming for you and for me.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0563', 'verse', 4, 4, '[\"Think of the wonderful love He has promised,\",\"Promised for you and for me!\",\"Though we have sinned, he has mercy and pardon,\",\"Pardon for you and for me.\"]');
@@ -74581,7 +74590,7 @@ And on to glory go,
 To dwell in that celestial land,
 Where joys immortal flow.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0567', 'verse', 1, 0, '[\"Come, every soul by sin oppressed,\",\"There’s mercy with the Lord,\",\"And He will surely give you rest,\",\"By trusting in His Word.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0567', 'refrain', 0, 1, '[\"Only trust Him, only trust Him,\",\"Only trust Him now;\",\"He will save you, He will save you,\",\"He will save you now.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0567', 'chorus', 0, 1, '[\"Only trust Him, only trust Him,\",\"Only trust Him now;\",\"He will save you, He will save you,\",\"He will save you now.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0567', 'verse', 2, 2, '[\"For Jesus shed His precious blood\",\"Rich blessings to bestow;\",\"Plunge now into the crimson flood\",\"That washes white as snow.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0567', 'verse', 3, 3, '[\"Yes, Jesus is the truth, the way,\",\"That leads you into rest;\",\"Believe in Him without delay,\",\"And you are fully blest.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0567', 'verse', 4, 4, '[\"Come, then, and join this holy band,\",\"And on to glory go,\",\"To dwell in that celestial land,\",\"Where joys immortal flow.\"]');
@@ -74640,7 +74649,7 @@ Hear Him today, hear Him today;
 They who believe on His name shall rejoice;
 Quickly arise and away.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0569', 'verse', 1, 0, '[\"Jesus is tenderly calling thee home —\",\"Calling today, calling today;\",\"Why from the sunshine of love wilt thou roam\",\"Farther and farther away?\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0569', 'refrain', 0, 1, '[\"Calling today, calling today;\",\"Jesus is calling, is tenderly calling today.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0569', 'chorus', 0, 1, '[\"Calling today, calling today;\",\"Jesus is calling, is tenderly calling today.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0569', 'verse', 2, 2, '[\"Jesus is calling the weary to rest —\",\"Calling today, calling today;\",\"Bring Him thy burden, and thou shalt be blest;\",\"He will not turn thee away.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0569', 'verse', 3, 3, '[\"Jesus is waiting — oh, come to Him now —\",\"Waiting today, waiting today;\",\"Come with thy sins, at His feet lowly bow;\",\"Come, and no longer delay.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0569', 'verse', 4, 4, '[\"Jesus is pleading — oh, list to His voice —\",\"Hear Him today, hear Him today;\",\"They who believe on His name shall rejoice;\",\"Quickly arise and away.\"]');
@@ -74665,7 +74674,7 @@ Press forward I surely must;
 I\'ll lay my weak hand in His wounded palm,
 Step over the line and trust.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0570', 'verse', 1, 0, '[\"O tender and sweet was the Father\'s voice\",\"As He lovingly called to me,\",\"\\\"Come over the line, it is only a step;\",\"I\'m waiting, My child, for thee.\\\"\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0570', 'refrain', 0, 1, '[\"\\\"Over the line,\\\" hear the sweet refrain;\",\"Angels are chanting the heavenly strain;\",\"\\\"Over the line\\\" — Why should I remain\",\"With a step between me and Jesus?\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0570', 'chorus', 0, 1, '[\"\\\"Over the line,\\\" hear the sweet refrain;\",\"Angels are chanting the heavenly strain;\",\"\\\"Over the line\\\" — Why should I remain\",\"With a step between me and Jesus?\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0570', 'verse', 2, 2, '[\"\\\"But my sins are so many, my faith so  small\\\" —\",\"Lo! the answer came quick and clear,\",\"\\\"Thou needest not trust in thyself at all;\",\"Step over the line. I\'m here.\\\"\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0570', 'verse', 3, 3, '[\"\\\"But my flesh is so feeble,\\\" with tears I said,\",\"\\\"And the pathway I cannot see;\",\"I fear if I try I may sadly fail,\",\"And thus dishonor Thee.\\\"\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0570', 'verse', 4, 4, '[\"The world is so cold I cannot go back,\",\"Press forward I surely must;\",\"I\'ll lay my weak hand in His wounded palm,\",\"Step over the line and trust.\"]');
@@ -74686,7 +74695,7 @@ Whosoever will may come.
 \"Whosoever will,\" \'tis life forevermore;
 Whosoever will may come.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0571', 'verse', 1, 0, '[\"\\\"Whosoever heareth,\\\" shout, shout the sound!\",\"Send the blessed tidings all the world around;\",\"Spread the joyful news wherever man is found:\",\"\\\"Whosoever will may come.\\\"\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0571', 'refrain', 0, 1, '[\"\\\"Whosoever will, whosoever will,\\\"\",\"Send the proclamation over vale and hill;\",\"\'Tis a loving Father calls the wanderer home;\",\"Whosoever will may come.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0571', 'chorus', 0, 1, '[\"\\\"Whosoever will, whosoever will,\\\"\",\"Send the proclamation over vale and hill;\",\"\'Tis a loving Father calls the wanderer home;\",\"Whosoever will may come.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0571', 'verse', 2, 2, '[\"Whosoever cometh need not delay;\",\"Now the door is open, enter while you may;\",\"Jesus is the true, the only living way:\",\"Whosoever will may come.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0571', 'verse', 3, 3, '[\"\\\"Whosoever will,\\\" the promise is secure,\",\"\\\"Whosoever will,\\\" forever must endure;\",\"\\\"Whosoever will,\\\" \'tis life forevermore;\",\"Whosoever will may come.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0572', 572, 'Jesus the Loving Shepherd', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Jesus, the loving Shepherd,
@@ -74718,7 +74727,7 @@ Calleth thee now to come
 Into the fold of safety,
 Where there is rest and room.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0572', 'verse', 1, 0, '[\"Jesus, the loving Shepherd,\",\"Calleth thee now to come\",\"Into the fold of safety,\",\"Where there is rest and room;\",\"Come in the strength of manhood,\",\"Come in the morn of youth,\",\"Enter the fold of safety,\",\"Enter the way of truth.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0572', 'refrain', 0, 1, '[\"Lovingly, tenderly calling is He:\",\"Wanderer, wanderer, come unto me;\",\"Patiently standing there, waiting. I see\",\"Jesus my Shepherd divine.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0572', 'chorus', 0, 1, '[\"Lovingly, tenderly calling is He:\",\"Wanderer, wanderer, come unto me;\",\"Patiently standing there, waiting. I see\",\"Jesus my Shepherd divine.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0572', 'verse', 2, 2, '[\"Jesus, the loving Shepherd,\",\"Gave His dear life for thee;\",\"Tenderly now He\'s calling,\",\"Wanderer, come to Me;\",\"Haste, for without is danger,\",\"Come, cries the Shepherd blest,\",\"Enter the fold of safety,\",\"Enter the place of rest.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0572', 'verse', 3, 3, '[\"Lingering is but folly;\",\"Wolves are abroad today,\",\"Seeking the sheep now straying,\",\"Seeking the lambs to slay;\",\"Jesus, the loving Shepherd,\",\"Calleth thee now to come\",\"Into the fold of safety,\",\"Where there is rest and room.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0573', 573, 'All to Jesus I Surrender', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'All to Jesus I surrender,
@@ -74742,7 +74751,7 @@ Now I feel the sacred flame.
 Oh, the joy of full salvation!
 Glory, glory to His name!');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0573', 'verse', 1, 0, '[\"All to Jesus I surrender,\",\"All to Him I freely give;\",\"I will ever love and trust Him,\",\"In His presence daily live;\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0573', 'refrain', 0, 1, '[\"I surrender all,\",\"I surrender all.\",\"All to Thee, my blessed Saviour,\",\"I surrender all.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0573', 'chorus', 0, 1, '[\"I surrender all,\",\"I surrender all.\",\"All to Thee, my blessed Saviour,\",\"I surrender all.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0573', 'verse', 2, 2, '[\"All to Jesus I surrender;\",\"Humbly at His feet I bow,\",\"Worldly pleasures all forsaken;\",\"Take me, Jesus, take me now.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0573', 'verse', 3, 3, '[\"All to Jesus I surrender;\",\"Make me, Saviour, wholly Thine;\",\"Let me feel the Holy Spirit,\",\"Truly know that Thou art mine.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0573', 'verse', 4, 4, '[\"All to Jesus I surrender;\",\"Now I feel the sacred flame.\",\"Oh, the joy of full salvation!\",\"Glory, glory to His name!\"]');
@@ -74769,7 +74778,7 @@ Wonderful words of life.
 Jesus, only Savior,
 Sanctify forever;');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0574', 'verse', 1, 0, '[\"Sing them over again to me,\",\"Wonderful words of life;\",\"Let me more of their beauty see,\",\"Wonderful words of life.\",\"Words of life and beauty\",\"Teach me faith and duty;\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0574', 'refrain', 0, 1, '[\"Beautiful words, wonderful words,\",\"Wonderful words of life,\",\"Beautiful words, wonderful words,\",\"Wonderful words of life.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0574', 'chorus', 0, 1, '[\"Beautiful words, wonderful words,\",\"Wonderful words of life,\",\"Beautiful words, wonderful words,\",\"Wonderful words of life.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0574', 'verse', 2, 2, '[\"Christ, the blessed One, gives to all\",\"Wonderful words of life;\",\"Sinner, list to the loving call,\",\"Wonderful words of life.\",\"All so freely given,\",\"Wooing us to heaven;\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0574', 'verse', 3, 3, '[\"Sweetly echo the Gospel call,\",\"Wonderful words of life;\",\"Offer pardon and peace to all,\",\"Wonderful words of life.\",\"Jesus, only Savior,\",\"Sanctify forever;\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0575', 575, 'I Have a Saviour', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'I have a Savior, He’s pleading in glory,
@@ -74793,7 +74802,7 @@ That my loving Saviour is your Saviour, too;
 Then pray that your Saviour will bring them to glory,
 And prayer will be answered — \'twas answered for you!');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0575', 'verse', 1, 0, '[\"I have a Savior, He’s pleading in glory,\",\"A dear loving Savior, though earth friends be few;\",\"And now He is watching in tenderness o’er me,\",\"But oh, that my Savior were your Saviour, too.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0575', 'refrain', 0, 1, '[\"For you I am praying,\",\"For you I am praying,\",\"For you I am praying,\",\"I’m praying for you.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0575', 'chorus', 0, 1, '[\"For you I am praying,\",\"For you I am praying,\",\"For you I am praying,\",\"I’m praying for you.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0575', 'verse', 2, 2, '[\"I have a Father; to me He has given\",\"A hope for eternity, blessed and true;\",\"And soon He will call me to meet Him in heaven,\",\"But oh that He’d let me bring you with me too!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0575', 'verse', 3, 3, '[\"I have a robe; \'tis resplendent in whiteness,\",\"Awaiting in glory my wondering view;\",\"Oh, when I receive it, all shining in brightness,\",\"Dear friend, could I see you receiving one, too!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0575', 'verse', 4, 4, '[\"When Jesus has found you, tell others the story,\",\"That my loving Saviour is your Saviour, too;\",\"Then pray that your Saviour will bring them to glory,\",\"And prayer will be answered — \'twas answered for you!\"]');
@@ -74816,7 +74825,7 @@ With grace to supply, and with comfort to cheer;
 His love like a stream in the desert will flow;
 Then stand like the brave, with thy face to the foe.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0576', 'verse', 1, 0, '[\"O Christian, awake! ’tis the Master’s command;\",\"With helmet and shield, and a sword in thy hand,\",\"To meet the bold tempter, go, fearlessly go,\",\"And stand like the brave, with thy face to the foe.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0576', 'refrain', 0, 1, '[\"Stand like the brave, stand like the brave,\",\"Stand like the brave, with thy face to the foe.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0576', 'chorus', 0, 1, '[\"Stand like the brave, stand like the brave,\",\"Stand like the brave, with thy face to the foe.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0576', 'verse', 2, 2, '[\"The cause of thy Master with vigor defend;\",\"Be watchful, be zealous, and fight to the end;\",\"Wherever He leads thee, go, valiantly go,\",\"Then stand like the brave, with thy face to the foe.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0576', 'verse', 3, 3, '[\"The cause of Thy Master with vigor defend;\",\"Be watchful, be zealous, and fight to the end;\",\"Wherever He leads thee, go, valiantly go,\",\"Then stand like the brave, with thy face to the foe.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0576', 'verse', 4, 4, '[\"Press on, never doubting, thy Captain is near,\",\"With grace to supply, and with comfort to cheer;\",\"His love like a stream in the desert will flow;\",\"Then stand like the brave, with thy face to the foe.\"]');
@@ -74841,7 +74850,7 @@ There is in His sight no darkness at all;
 He is my Redeemer, my Savior and King;
 With saints and with angels His praises I sing.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0577', 'verse', 1, 0, '[\"The Lord is my light; then why should I fear?\",\"By day and by night His presence is near;\",\"He is my salvation from sorrow and sin;\",\"This blessed persuasion the Spirit brings in.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0577', 'refrain', 0, 1, '[\"The Lord is my light, my joy, and my song;\",\"By day and by night He leads me along;\",\"The Lord is my light, my joy, and my song;\",\"By day and by night He leads me along.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0577', 'chorus', 0, 1, '[\"The Lord is my light, my joy, and my song;\",\"By day and by night He leads me along;\",\"The Lord is my light, my joy, and my song;\",\"By day and by night He leads me along.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0577', 'verse', 2, 2, '[\"The Lord is my light; though clods may arise,\",\"Faith, stronger than sight, looks up to the skies\",\"Where Jesus forever in glory doth reign:\",\"Then how can I ever in darkness remain?\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0577', 'verse', 3, 3, '[\"The Lord is my light, the Lord is my strength;\",\"I know in His might I\'ll conquer at length;\",\"My weakness in mercy He covers with power,\",\"And, walking by faith, He upholds me each hour.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0577', 'verse', 4, 4, '[\"The lord is my light, my all and in all;\",\"There is in His sight no darkness at all;\",\"He is my Redeemer, my Savior and King;\",\"With saints and with angels His praises I sing.\"]');
@@ -74866,7 +74875,7 @@ Smiles of joy, or tears of grief,
 Still to Thee my spirit clingeth,
 Thou art still my soul\'s relief.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0578', 'verse', 1, 0, '[\"Blessed Lord, how much I need Thee!\",\"Weak and sinful, poor and blind;\",\"Take my trembling hand and lead me;\",\"Strength and sight in Thee I find.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0578', 'refrain', 0, 1, '[\"Every hour, every hour,\",\"Blessed Lord, how much I need Thee!\",\"Every hour, every hour,\",\"Saviour, keep me every hour.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0578', 'chorus', 0, 1, '[\"Every hour, every hour,\",\"Blessed Lord, how much I need Thee!\",\"Every hour, every hour,\",\"Saviour, keep me every hour.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0578', 'verse', 2, 2, '[\"Clothe me with Thy robe of meekness,\",\"Stained with sin this robe of mine;\",\"Teach me first to feel my weakness,\",\"Then to plead for strength divine.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0578', 'verse', 3, 3, '[\"Safe am I if Thou dost guide me —\",\"Trusting self, how soon I fall!\",\"Walk life\'s rugged way beside me,\",\"Thou, my light, my life, my all.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0578', 'verse', 4, 4, '[\"Then whate\'er the future bringeth,\",\"Smiles of joy, or tears of grief,\",\"Still to Thee my spirit clingeth,\",\"Thou art still my soul\'s relief.\"]');
@@ -74887,7 +74896,7 @@ The firm and the true foundation;
 Its hope is the hope which shall endure,
 The hope of our salvation.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0579', 'verse', 1, 0, '[\"We’ll build on the Rock, the living Rock,\",\"On Jesus, the Rock of Ages;\",\"So shall we abide the fearful shock,\",\"When loud the tempest rages.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0579', 'refrain', 0, 1, '[\"We’ll build on the Rock,\",\"We’ll build on the Rock;\",\"We’ll build on the Rock, on the solid Rock,\",\"On Christ, the mighty Rock.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0579', 'chorus', 0, 1, '[\"We’ll build on the Rock,\",\"We’ll build on the Rock;\",\"We’ll build on the Rock, on the solid Rock,\",\"On Christ, the mighty Rock.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0579', 'verse', 2, 2, '[\"Some build on the sinking sands of life,\",\"On visions of earthly treasure;\",\"Some build on the waves of sin and strife,\",\"Of fame, and worldly pleasure.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0579', 'verse', 3, 3, '[\"O build on the Rock, for ever sure,\",\"The firm and the true foundation;\",\"Its hope is the hope which shall endure,\",\"The hope of our salvation.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0580', 580, 'Have I Need of Aught, O Saviour!', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Have I need of aught, O Saviour!
@@ -74911,7 +74920,7 @@ This sweet faith in Thee!
 Earthly treasures cannot equal
 All Thou art to me.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0580', 'verse', 1, 0, '[\"Have I need of aught, O Saviour!\",\"Aught on earth but Thee?\",\"Have I any in the heavens,\",\"Anyone but Thee?\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0580', 'refrain', 0, 1, '[\"Only Thee, only Thee.\",\"O the wondrous love shown me!\",\"Only Thee, only Thee,\",\"None on earth but Thee.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0580', 'chorus', 0, 1, '[\"Only Thee, only Thee.\",\"O the wondrous love shown me!\",\"Only Thee, only Thee,\",\"None on earth but Thee.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0580', 'verse', 2, 2, '[\"Though I have of friends so many.\",\"Love, and gold. and health,\",\"If I have not Thee, my Saviour,\",\"Hold I any wealth?\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0580', 'verse', 3, 3, '[\"Is there heart so kind and patient\",\"With my failings all?\",\"Or a voice so true and ready,\",\"Answering my call?\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0580', 'verse', 4, 4, '[\"Not for worlds would I exchange it —\",\"This sweet faith in Thee!\",\"Earthly treasures cannot equal\",\"All Thou art to me.\"]');
@@ -74935,7 +74944,7 @@ O may I then in Him be found;
 Clad in His righteousness alone,
 Faultless to stand before the throne.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0581', 'verse', 1, 0, '[\"My hope is built on nothing less\",\"Than Jesus\' blood and righteousness;\",\"I dare not trust the sweetest frame,\",\"But wholly lean on Jesus\' name.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0581', 'refrain', 0, 1, '[\"On Christ, the solid rock, I stand;\",\"All other ground is sinking sand,\",\"All other ground is sinking sand.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0581', 'chorus', 0, 1, '[\"On Christ, the solid rock, I stand;\",\"All other ground is sinking sand,\",\"All other ground is sinking sand.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0581', 'verse', 2, 2, '[\"When darkness seems to veil His face,\",\"I rest on His unchanging grace;\",\"In every high and stormy gale,\",\"My anchor holds within the veil.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0581', 'verse', 3, 3, '[\"His oath, His covenant, and blood\",\"Supports me in the whelming flood;\",\"When all around my soul gives way,\",\"He then is all my hope and stay.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0581', 'verse', 4, 4, '[\"When He shall come with trumpet sound,\",\"O may I then in Him be found;\",\"Clad in His righteousness alone,\",\"Faultless to stand before the throne.\"]');
@@ -74971,7 +74980,7 @@ What He says we will do,
 Where He sends we will go,
 Never fear, only trust and obey.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0582', 'verse', 1, 0, '[\"When we walk with the Lord\",\"In the light of His word,\",\"What a glory He sheds on our way!\",\"While we do his good will,\",\"He abides with us still,\",\"And with all who will trust and obey.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0582', 'refrain', 0, 1, '[\"Trust and obey, for there\'s no other way\",\"To be happy in Jesus, but to trust and obey.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0582', 'chorus', 0, 1, '[\"Trust and obey, for there\'s no other way\",\"To be happy in Jesus, but to trust and obey.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0582', 'verse', 2, 2, '[\"Not a shadow can rise,\",\"Not a cloud in the skies,\",\"But His smile quickly drives it away;\",\"Not a doubt or a fear, not a sigh nor a tear,\",\"Can abide while we trust and obey.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0582', 'verse', 3, 3, '[\"Not a burden we bear,\",\"Not a sorrow we share,\",\"But our toil He doth richly repay;\",\"Not a grief nor a loss,\",\"Not a frown or a cross,\",\"But is blest if we trust and obey.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0582', 'verse', 4, 4, '[\"But we never can prove\",\"The delights of His love,\",\"Until all on the altar we lay,\",\"For the favor He shows,\",\"And the joy He bestows,\",\"Are for them who will trust and obey.\"]');
@@ -74997,7 +75006,7 @@ Never a sickness that He cannot heal;
 Moment by moment, in woe or in weal,
 Jesus, my Savior, abides with me still.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0583', 'verse', 1, 0, '[\"Dying with Jesus, by death reckoned mine,\",\"Living with Jesus, a new life divine,\",\"Looking to Jesus till glory doth shine,\",\"Moment by moment, O Lord, I am Thine.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0583', 'refrain', 0, 1, '[\"Moment by moment I’m kept in His love,\",\"Moment by moment I’ve life from above;\",\"Looking to Jesus till glory doth shine;\",\"Moment by moment, O Lord, I am Thine.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0583', 'chorus', 0, 1, '[\"Moment by moment I’m kept in His love,\",\"Moment by moment I’ve life from above;\",\"Looking to Jesus till glory doth shine;\",\"Moment by moment, O Lord, I am Thine.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0583', 'verse', 2, 2, '[\"Never a trial that He is not there,\",\"Never a burden that He doth not bear,\",\"Never a sorrow that He doth not share,\",\"Moment by moment, I�m under His care.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0583', 'verse', 4, 3, '[\"Never a heartache, and never a groan,\",\"Never a teardrop, and never a moan;\",\"Never a danger but there on the throne,\",\"Moment by moment He thinks of His own.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0583', 'verse', 5, 4, '[\"Never a weakness that He doth not feel,\",\"Never a sickness that He cannot heal;\",\"Moment by moment, in woe or in weal,\",\"Jesus, my Savior, abides with me still.\"]');
@@ -75026,7 +75035,7 @@ Shining gates of pearl, our harbor bright,
 We shall anchor fast to the heavenly shore,
 With the storms all past forevermore.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0584', 'verse', 1, 0, '[\"Will your anchor hold in the storms of life,\",\"When the clouds unfold their wings of strife?\",\"When the strong tides lift, and the cables strain,\",\"Will your anchor drift or firm remain?\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0584', 'refrain', 0, 1, '[\"We have an anchor that keeps the soul\",\"Steadfast and sure while the billows roll;\",\"Fastened to the Rock which cannot move,\",\"Grounded firm and deep in the Savior\'s love.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0584', 'chorus', 0, 1, '[\"We have an anchor that keeps the soul\",\"Steadfast and sure while the billows roll;\",\"Fastened to the Rock which cannot move,\",\"Grounded firm and deep in the Savior\'s love.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0584', 'verse', 2, 2, '[\"It is safely moored, \'twill the storm withstand,\",\"For \'tis well secured by the Savior\'s hand;\",\"And the cables, passed from His heart to thine,\",\"Can defy the blast, through strength divine.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0584', 'verse', 3, 3, '[\"It will firmly hold in the straits of Fear,\",\"When the breakers tell that the reef is near;\",\"Though the tempest rave and the wild winds blow,\",\"Not an angry wave shall our bark o\'erflow.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0584', 'verse', 4, 4, '[\"It will surely hold in the floods of death,\",\"When the waters cold chill our latest breath;\",\"On the rising tide it can never fail,\",\"While our hopes abide within the veil.\"]');
@@ -75052,7 +75061,7 @@ A shelter in the time of storm;
 Be Thou our Helper, ever near,
 A shelter in the time of storm.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0585', 'verse', 1, 0, '[\"The Lord’s our Rock, in Him we hide,\",\"A shelter in the time of storm;\",\"Secure whatever may betide,\",\"A shelter in the time of storm.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0585', 'refrain', 0, 1, '[\"Mighty Rock in a weary land,\",\"Cooling shade on the burning sand;\",\"Faithful guide for the pilgrim band —\",\"A Shelter in the time of storm.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0585', 'chorus', 0, 1, '[\"Mighty Rock in a weary land,\",\"Cooling shade on the burning sand;\",\"Faithful guide for the pilgrim band —\",\"A Shelter in the time of storm.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0585', 'verse', 2, 2, '[\"A shade by day, defense by night,\",\"A shelter in the time of storm;\",\"No fears alarm, no foes affright,\",\"A shelter in the time of storm.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0585', 'verse', 3, 3, '[\"The raging floods may round us beat,\",\"A shelter in the time of storm\",\"We find in God a safe retreat,\",\"A shelter in the time of storm.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0585', 'verse', 4, 4, '[\"O Rock divine, O Refuge dear,\",\"A shelter in the time of storm;\",\"Be Thou our Helper, ever near,\",\"A shelter in the time of storm.\"]');
@@ -75071,7 +75080,7 @@ I have fled to my Refuge and breathed out my woe;
 How often, when trials like sea billows roll,
 Have I hidden in Thee, O Thou Rock of my soul.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0586', 'verse', 1, 0, '[\"Oh, safe to the Rock that is higher than I,\",\"My soul in its conflicts and sorrows would fly,\",\"So sinful, so weary, Thine, Thine would I be,\",\"Thou blest \\\"Rock of Ages,\\\" I’m hiding in Thee.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0586', 'refrain', 0, 1, '[\"Hiding in Thee, hiding in Thee,\",\"Thou blest \\\"Rock of Ages,\\\" I’m hiding in Thee.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0586', 'chorus', 0, 1, '[\"Hiding in Thee, hiding in Thee,\",\"Thou blest \\\"Rock of Ages,\\\" I’m hiding in Thee.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0586', 'verse', 2, 2, '[\"In the calm of the noontide, in sorrow’s lone hour,\",\"In times when temptation casts o’er me its power;\",\"In the tempests of life, on its wide, heaving sea,\",\"Thou blest \\\"Rock of Ages,\\\" I’m hiding in Thee.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0586', 'verse', 3, 3, '[\"How oft in the conflict, when pressed by the foe,\",\"I have fled to my Refuge and breathed out my woe;\",\"How often, when trials like sea billows roll,\",\"Have I hidden in Thee, O Thou Rock of my soul.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0587', 587, 'Under His Wings', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Under His wings I am safely abiding;
@@ -75091,7 +75100,7 @@ There will I hide till life\'s trials are over;
 Sheltered, protected, no evil can harm me;
 Resting in Jesus I\'m safe evermore.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0587', 'verse', 1, 0, '[\"Under His wings I am safely abiding;\",\"Though the night deepens and tempests are wild,\",\"Still I can trust Him; I know He will keep me;\",\"He has redeemed me, and I am His child.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0587', 'refrain', 0, 1, '[\"Under His wings, under His wings,\",\"Who from His love can sever?\",\"Under His wings, my soul shall abide,\",\"Safely abide forever.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0587', 'chorus', 0, 1, '[\"Under His wings, under His wings,\",\"Who from His love can sever?\",\"Under His wings, my soul shall abide,\",\"Safely abide forever.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0587', 'verse', 2, 2, '[\"Under His wings, what a refuge in sorrow!\",\"How the heart yearningly turns to its rest!\",\"Often when earth has no balm for my healing,\",\"There I find comfort, and there I am blest.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0587', 'verse', 3, 3, '[\"Under His wings, O what precious enjoyment!\",\"There will I hide till life\'s trials are over;\",\"Sheltered, protected, no evil can harm me;\",\"Resting in Jesus I\'m safe evermore.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0588', 588, '’Tis so Sweet to Trust in Jesus', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, '\'Tis so sweet to trust in Jesus,
@@ -75115,7 +75124,7 @@ Precious Jesus, Saviour, Friend;
 And I know that Thou art with me,
 Wilt be with me to the end.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0588', 'verse', 1, 0, '[\"\'Tis so sweet to trust in Jesus,\",\"Just to take Him at his word;\",\"Just to rest upon his promise,\",\"Just to know, \\\"Thus saith the Lord.\\\"\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0588', 'refrain', 0, 1, '[\"Jesus, Jesus, how I trust him;\",\"How I\'ve proved him o\'er and o\'er!\",\"Jesus, Jesus, precious Jesus!\",\"O for grace to trust him more!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0588', 'chorus', 0, 1, '[\"Jesus, Jesus, how I trust him;\",\"How I\'ve proved him o\'er and o\'er!\",\"Jesus, Jesus, precious Jesus!\",\"O for grace to trust him more!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0588', 'verse', 2, 2, '[\"O how sweet to trust in Jesus,\",\"Just to trust His cleansing blood;\",\"Just in simple faith to plunge me\",\"\'Neath the healing, cleansing flood.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0588', 'verse', 3, 3, '[\"Yes, \'tis sweet to trust in Jesus,\",\"Just from sin and self to cease;\",\"Just from Jesus simply taking\",\"Life and rest, and joy, and peace.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0588', 'verse', 4, 4, '[\"I\'m so glad I learned to trust Thee,\",\"Precious Jesus, Saviour, Friend;\",\"And I know that Thou art with me,\",\"Wilt be with me to the end.\"]');
@@ -75134,7 +75143,7 @@ When the gloomy shadows round about me creep,
 Knowing I shall waken nevermore to roam;
 Anywhere with Jesus will be home sweet home.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0589', 'verse', 1, 0, '[\"Anywhere with Jesus I can safely go,\",\"Anywhere He leads me in this world below;\",\"Anywhere without Him dearest joys would fade;\",\"Anywhere with Jesus I am not afraid.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0589', 'refrain', 0, 1, '[\"Anywhere, anywhere! Fear I cannot know;\",\"Anywhere with Jesus I can safely go.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0589', 'chorus', 0, 1, '[\"Anywhere, anywhere! Fear I cannot know;\",\"Anywhere with Jesus I can safely go.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0589', 'verse', 2, 2, '[\"Anywhere with Jesus I am not alone;\",\"Other friends may fail me, He is still my own;\",\"Though His hand may lead me over drearest ways,\",\"Anywhere with Jesus is a house of praise.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0589', 'verse', 3, 3, '[\"Anywhere with Jesus I can go to sleep,\",\"When the gloomy shadows round about me creep,\",\"Knowing I shall waken nevermore to roam;\",\"Anywhere with Jesus will be home sweet home.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0590', 590, 'Just When I Need Him', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Just when I need Him, Jesus is near,
@@ -75158,7 +75167,7 @@ Answering when upon Him I call;
 Tenderly watching lest I should fall,
 Just when I need Him most.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0590', 'verse', 1, 0, '[\"Just when I need Him, Jesus is near,\",\"Just when I falter, just when I fear;\",\"Ready to help me, ready to cheer,\",\"Just when I need Him most.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0590', 'refrain', 0, 1, '[\"Just when I need Him most,\",\"Just when I need Him most;\",\"Jesus is near to comfort and cheer,\",\"Just when I need Him most.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0590', 'chorus', 0, 1, '[\"Just when I need Him most,\",\"Just when I need Him most;\",\"Jesus is near to comfort and cheer,\",\"Just when I need Him most.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0590', 'verse', 2, 2, '[\"Just when I need Him, Jesus is true,\",\"Never forsaking, all the way through,\",\"Giving for burdens pleasures anew,\",\"Just when I need Him most.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0590', 'verse', 3, 3, '[\"Just when I need Him, Jesus is strong,\",\"Bearing my burdens all the day long;\",\"For all my sorrow giving a song,\",\"Just when I need Him most.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0590', 'verse', 4, 4, '[\"Just when I need Him, He is my all,\",\"Answering when upon Him I call;\",\"Tenderly watching lest I should fall,\",\"Just when I need Him most.\"]');
@@ -75187,7 +75196,7 @@ And may that hour, O faithful Guide,
 Find me safe sheltered by Thy side,
 Find me safe sheltered by Thy side.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0591', 'verse', 1, 0, '[\"I know my heavenly Father knows\",\"The storms that would my way oppose;\",\"But He can drive the clouds away.\",\"And turn my darkness into day,\",\"And turn my darkness into day.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0591', 'refrain', 0, 1, '[\"He knows, He knows\",\"The storms that would my way oppose;\",\"He knows, He knows,\",\"And tempers every wind that blows.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0591', 'chorus', 0, 1, '[\"He knows, He knows\",\"The storms that would my way oppose;\",\"He knows, He knows,\",\"And tempers every wind that blows.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0591', 'verse', 2, 2, '[\"I know my heavenly Father knows\",\"The balm I need to soothe my woes;\",\"And with His touch of love divine\",\"He heals this wounded soul of mine,\",\"He heals this wounded soul of mine.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0591', 'verse', 3, 3, '[\"I know my heavenly Father knows\",\"How frail I am to meet my foes;\",\"But He my cause will e\'er defend,\",\"Uphold and keep me to the end,\",\"Uphold and keep me to the end.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0591', 'verse', 4, 4, '[\"I know my heavenly Father knows\",\"The hour my journey here will close;\",\"And may that hour, O faithful Guide,\",\"Find me safe sheltered by Thy side,\",\"Find me safe sheltered by Thy side.\"]');
@@ -75210,7 +75219,7 @@ Come now, and within me a new heart create;
 To those who have sought Thee, Thou never saidst, No;
 Now wash me, and I shall be whiter than snow.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0592', 'verse', 1, 0, '[\"Lord Jesus, I long to be perfectly whole,\",\"I want Thee forever to live in my soul;\",\"Break down every idol, cast out every foe;\",\"Now wash me, and I shall be whiter than snow.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0592', 'refrain', 0, 1, '[\"Whiter than snow, yes, whiter than snow;\",\"Now wash me, and I shall be whiter than snow.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0592', 'chorus', 0, 1, '[\"Whiter than snow, yes, whiter than snow;\",\"Now wash me, and I shall be whiter than snow.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0592', 'verse', 2, 2, '[\"Lord Jesus, look down from Thy throne in the skies,\",\"And help me to make a complete sacrifice;\",\"I give up myself and whatever I know;\",\"Now wash me, and I shall be whiter than snow.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0592', 'verse', 4, 3, '[\"Lord Jesus, for this I most humbly entreat;\",\"I wait, blessed Lord, at Thy crucified feet;\",\"By faith, for my cleansing; I see Thy blood flow;\",\"Now wash me, and I shall be whiter than snow.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0592', 'verse', 5, 4, '[\"Lord Jesus, Thou seest I patiently wait;\",\"Come now, and within me a new heart create;\",\"To those who have sought Thee, Thou never saidst, No;\",\"Now wash me, and I shall be whiter than snow.\"]');
@@ -75235,7 +75244,7 @@ Justified by His life pure and clean,
 Sanctified by obeying His Word,
 Glorified when returneth my Lord.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0593', 'verse', 1, 0, '[\"Look upon Jesus, sinless is He;\",\"Father, impute His life unto me.\",\"My life of scarlet, my sin and woe,\",\"Cover with His life, whiter than snow.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0593', 'refrain', 0, 1, '[\"Cover with His life, whiter than snow;\",\"Fullness of His life then shall I know;\",\"My life of scarlet, my sin and woe,\",\"Cover with His life, whiter than snow.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0593', 'chorus', 0, 1, '[\"Cover with His life, whiter than snow;\",\"Fullness of His life then shall I know;\",\"My life of scarlet, my sin and woe,\",\"Cover with His life, whiter than snow.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0593', 'verse', 2, 2, '[\"Deep are the wounds transgression has made;\",\"Red are the stains; my soul is afraid.\",\"O to be covered, Jesus, with Thee,\",\"Safe from the law that now judgeth me!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0593', 'verse', 3, 3, '[\"Longing the joy of pardon to know;\",\"Jesus holds out a robe white as snow;\",\"“Lord, I accept it! leaving my own,\",\"Gladly I wear Thy pure life alone.”\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0593', 'verse', 4, 4, '[\"Reconciled by His death for my sin,\",\"Justified by His life pure and clean,\",\"Sanctified by obeying His Word,\",\"Glorified when returneth my Lord.\"]');
@@ -75260,7 +75269,7 @@ Till I cross the narrow sea;
 There are heights of joy that I may not reach
 Till I rest in peace with Thee.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0594', 'verse', 1, 0, '[\"I am Thine, O Lord, I have heard Thy voice,\",\"And it told Thy love to me;\",\"But I long to rise in the arms of faith,\",\"And be closer drawn to Thee.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0594', 'refrain', 0, 1, '[\"Draw me nearer, nearer, blessed Lord,\",\"To the cross where thou hast died.\",\"Draw me nearer, nearer, nearer, blessed Lord,\",\"To Thy precious, bleeding side.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0594', 'chorus', 0, 1, '[\"Draw me nearer, nearer, blessed Lord,\",\"To the cross where thou hast died.\",\"Draw me nearer, nearer, nearer, blessed Lord,\",\"To Thy precious, bleeding side.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0594', 'verse', 2, 2, '[\"Consecrate me now to Thy service, Lord,\",\"By the power of grace divine;\",\"May my soul look up with a steadfast hope,\",\"And my will be lost in Thine.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0594', 'verse', 3, 3, '[\"O the pure delight of a single hour\",\"That before Thy throne I spend,\",\"When I kneel in prayer, and with Thee, my God,\",\"I commune as friend with friend!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0594', 'verse', 4, 4, '[\"There are depths of love that I cannot know\",\"Till I cross the narrow sea;\",\"There are heights of joy that I may not reach\",\"Till I rest in peace with Thee.\"]');
@@ -75285,7 +75294,7 @@ Hoping, trusting ever,
 Till I reach the golden strand,
 Just beyond the river.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0595', 'verse', 1, 0, '[\"Jesus, keep me near the cross,\",\"There a precious fountain\",\"Free to all, a healing stream,\",\"Flows from Calvary’s mountain.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0595', 'refrain', 0, 1, '[\"In the cross, in the cross,\",\"Be my glory ever,\",\"Till my raptured soul shall find\",\"Rest beyond the river.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0595', 'chorus', 0, 1, '[\"In the cross, in the cross,\",\"Be my glory ever,\",\"Till my raptured soul shall find\",\"Rest beyond the river.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0595', 'verse', 2, 2, '[\"Near the cross, a trembling soul,\",\"Love and mercy found me;\",\"There the bright and Morning Star\",\"Sheds its beams around me.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0595', 'verse', 3, 3, '[\"Near the cross! O Lamb of God,\",\"Bring its scenes before me;\",\"Help me walk from day to day,\",\"With its shadow o’er me.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0595', 'verse', 4, 4, '[\"Near the cross I’ll watch and wait,\",\"Hoping, trusting ever,\",\"Till I reach the golden strand,\",\"Just beyond the river.\"]');
@@ -75310,7 +75319,7 @@ In His cross my trust shall be,
 Till, with clearer, brighter vision,
 Face to face my Lord I see.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0596', 'verse', 1, 0, '[\"Take the world, but give me Jesus;\",\"All its Joys are but a name,\",\"But His love abideth ever,\",\"Through eternal years the same.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0596', 'refrain', 0, 1, '[\"Oh, the height and depth of mercy!\",\"Oh, the length and breadth of love!\",\"Oh, the fullness of redemption,\",\"Pledge of endless life above.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0596', 'chorus', 0, 1, '[\"Oh, the height and depth of mercy!\",\"Oh, the length and breadth of love!\",\"Oh, the fullness of redemption,\",\"Pledge of endless life above.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0596', 'verse', 2, 2, '[\"Take the world, but give me Jesus,\",\"Sweetest comfort of my soul;\",\"With my Savior watching o\'er me,\",\"I can sing, though billows roll.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0596', 'verse', 3, 3, '[\"Take the world, but give me Jesus;\",\"Let me view his constant smile;\",\"Then throughout my pilgrim journey\",\"Light will cheer me all the while.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0596', 'verse', 4, 4, '[\"Take the world, but give me Jesus;\",\"In His cross my trust shall be,\",\"Till, with clearer, brighter vision,\",\"Face to face my Lord I see.\"]');
@@ -75331,7 +75340,7 @@ Come Thou near, come Thou near;
 In Thy presence all in all I find,
 ’Tis my comfort here.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0597', 'verse', 1, 0, '[\"I would be, dear Savior, wholly Thine;\",\"Teach me how, teach me how;\",\"I would do Thy will, O Lord, not mine;\",\"Help me, help me now.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0597', 'refrain', 0, 1, '[\"Wholly Thine, wholly Thine,\",\"Wholly Thine, this is my vow;\",\"Wholly Thine, wholly Thine,\",\"Wholly Thine, O Lord, just now.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0597', 'chorus', 0, 1, '[\"Wholly Thine, wholly Thine,\",\"Wholly Thine, this is my vow;\",\"Wholly Thine, wholly Thine,\",\"Wholly Thine, O Lord, just now.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0597', 'verse', 2, 2, '[\"What is worldly pleasure, wealth, or fame,\",\"Without Thee, without Thee?\",\"I will leave them all for Thy dear name,\",\"This my wealth shall be.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0597', 'verse', 3, 3, '[\"As I cast earth’s transient joys behind,\",\"Come Thou near, come Thou near;\",\"In Thy presence all in all I find,\",\"’Tis my comfort here.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0598', 598, 'O Now I See the Crimson Wave', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Oh now I see the crimson wave,
@@ -75355,7 +75364,7 @@ To feel the blood applied,
 And Jesus, only Jesus, know,
 My Jesus crucified.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0598', 'verse', 1, 0, '[\"Oh now I see the crimson wave,\",\"The fountain deep and wide;\",\"Jesus, my Lord, mighty to save,\",\"Points to His wounded side.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0598', 'refrain', 0, 1, '[\"The cleansing stream I see, I see,\",\"I plunge, and O, it cleanseth me!\",\"O praise the Lord! it cleanseth me,\",\"It cleanseth me, yes, cleanseth me.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0598', 'chorus', 0, 1, '[\"The cleansing stream I see, I see,\",\"I plunge, and O, it cleanseth me!\",\"O praise the Lord! it cleanseth me,\",\"It cleanseth me, yes, cleanseth me.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0598', 'verse', 2, 2, '[\"I see the new creation rise,\",\"I hear the speaking blood;\",\"It speaks — polluted nature dies,\",\"Sinks \'neath the cleansing flood.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0598', 'verse', 3, 3, '[\"I rise to walk in heaven\'s own light,\",\"Above the world and sin;\",\"With heart made pure and garments white,\",\"And Christ enthroned within.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0598', 'verse', 4, 4, '[\"Amazing grace! \'tis heaven below\",\"To feel the blood applied,\",\"And Jesus, only Jesus, know,\",\"My Jesus crucified.\"]');
@@ -75383,7 +75392,7 @@ Give us Thy grace divine,
 Seal us forever Thine;
 Our wayward feet incline');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0599', 'verse', 1, 0, '[\"Father, we come to Thee,\",\"No other help have we;\",\"Thou wilt our refuge be,\",\"On Thee we call,\",\"Earth is but dark and drear\",\"Without Thy presence near;\",\"Be Thou our comfort here,\",\"Father of all.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0599', 'refrain', 0, 1, '[\"Father, we come to Thee,\",\"Turn not away;\",\"Helpless we come to Thee,\",\"Hear while we pray.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0599', 'chorus', 0, 1, '[\"Father, we come to Thee,\",\"Turn not away;\",\"Helpless we come to Thee,\",\"Hear while we pray.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0599', 'verse', 2, 2, '[\"Save from our many foes,\",\"Savefrom our earthly woes;\",\"Be Thou our soul\'s repose\",\"In time of need.\",\"Doubting are we, and weak;\",\"To us sweet courage speak;\",\"Thy mighty arm we seek\",\"For strength indeed.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0599', 'verse', 3, 3, '[\"Give us Thy grace divine,\",\"Seal us forever Thine;\",\"Our wayward feet incline\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0600', 600, 'I Am Coming to the Cross', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'I am coming to the cross;
@@ -75407,7 +75416,7 @@ Perfected in Him I am;
 I am every whit made whole —
 Glory, glory to the Lamb!');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0600', 'verse', 1, 0, '[\"I am coming to the cross;\",\"I am poor and weak and blind;\",\"I am counting all but dross;\",\"I shall full salvation find.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0600', 'refrain', 0, 1, '[\"I am trusting, Lord, in Thee.\",\"O Thou Lamb of Calvary;\",\"Humbly at Thy cross I bow.\",\"Save me, Jesus, save me now.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0600', 'chorus', 0, 1, '[\"I am trusting, Lord, in Thee.\",\"O Thou Lamb of Calvary;\",\"Humbly at Thy cross I bow.\",\"Save me, Jesus, save me now.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0600', 'verse', 2, 2, '[\"Long my heart has sighed for Thee;\",\"Long has evil reigned within;\",\"Jesus sweetly speaks to me,\",\"“I will cleanse you from all sin.”\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0600', 'verse', 3, 3, '[\"Here I give my all to Thee —\",\"Friends and time and earthly store;\",\"Soul and body Thine to be,\",\"Wholly Thine forevermore.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0600', 'verse', 4, 4, '[\"Jesus comes! He fills my soul!\",\"Perfected in Him I am;\",\"I am every whit made whole —\",\"Glory, glory to the Lamb!\"]');
@@ -75432,7 +75441,7 @@ His mercy record,
 Be silent, be silent
 And wait on the Lord.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0601', 'verse', 1, 0, '[\"Be silent, be silent,\",\"A whisper is heard,\",\"Be silent, and listen,\",\"Oh, treasure each word.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0601', 'refrain', 0, 1, '[\"Tread softly, tread softly,\",\"The Master is here,\",\"Tread softly, tread softly,\",\"He bids us draw near.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0601', 'chorus', 0, 1, '[\"Tread softly, tread softly,\",\"The Master is here,\",\"Tread softly, tread softly,\",\"He bids us draw near.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0601', 'verse', 2, 2, '[\"Be silent, be silent,\",\"For holy this place,\",\"This altar that echoes\",\"The message of grace.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0601', 'verse', 3, 3, '[\"Be silent, be silent,\",\"Breathe humbly our prayer;\",\"A foretaste of Eden\",\"This moment we share.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0601', 'verse', 4, 4, '[\"Be silent, be silent,\",\"His mercy record,\",\"Be silent, be silent\",\"And wait on the Lord.\"]');
@@ -75465,7 +75474,7 @@ And our hope more bright;
 May our love be purer,
 And our path more light.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0602', 'verse', 1, 0, '[\"Jesus, Thou hast promised\",\"That where two or three\",\"In Thy name have gathered,\",\"Thou wilt present be;\",\"And Thy word believing,\",\"Now in prayer we kneel;\",\"Jesus, come and bless us;\",\"Lord, Thyself reveal.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0602', 'refrain', 0, 1, '[\"Jesus, come and bless us\",\"While we linger here;\",\"Jesus, come and bless us,\",\"Be Thou ever near.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0602', 'chorus', 0, 1, '[\"Jesus, come and bless us\",\"While we linger here;\",\"Jesus, come and bless us,\",\"Be Thou ever near.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0602', 'verse', 2, 2, '[\"Jesus, Thou hast met us\",\"Oft in seasons past,\",\"But we need Thy presence\",\"With us till the last;\",\"Come, O blessed Saviour,\",\"And Thy grace display;\",\"Hear us and accept us;\",\"Bless us while we pray.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0602', 'verse', 3, 3, '[\"Jesus, tune our voices\",\"To Thy songs of praise;\",\"Be in each petition\",\"That to Thee we raise;\",\"May our faith grow stronger,\",\"And our hope more bright;\",\"May our love be purer,\",\"And our path more light.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0603', 603, 'Take Time to Be Holy', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Take time to be holy,
@@ -75578,7 +75587,7 @@ But He bids me go;
 Through the voice of woe,
 His voice to me is calling.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0606', 'verse', 1, 0, '[\"I come to the garden alone,\",\"While the dew is still on the roses;\",\"And the voice I hear,\",\"Falling on my ear,\",\"The Son of God discloses.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0606', 'refrain', 0, 1, '[\"And He walks with me, and He talks with me,\",\"And He tells me I am His own;\",\"And the joy we share as we tarry there,\",\"None other has ever known.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0606', 'chorus', 0, 1, '[\"And He walks with me, and He talks with me,\",\"And He tells me I am His own;\",\"And the joy we share as we tarry there,\",\"None other has ever known.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0606', 'verse', 2, 2, '[\"He speaks, and the sound of His voice,\",\"Is so sweet the birds hush their singing,\",\"And the melody\",\"That He gave to me,\",\"Within my heart is ringing.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0606', 'verse', 3, 3, '[\"I’d stay in the garden with Him\",\"Though the night around me be falling,\",\"But He bids me go;\",\"Through the voice of woe,\",\"His voice to me is calling.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0607', 607, 'There’s Sunshine in My Soul Today', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'There\'s sunshine in my soul today,
@@ -75602,7 +75611,7 @@ And hope, and praise, and love,
 For blessings which He gives me now,
 For joys \"laid up\" above.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0607', 'verse', 1, 0, '[\"There\'s sunshine in my soul today,\",\"More glorious and bright\",\"Than glows in any earthly sky,\",\"For Jesus is my light.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0607', 'refrain', 0, 1, '[\"O there’s sunshine, blessed sunshine,\",\"When the peaceful, happy moments roll;\",\"When Jesus shows His smiling face\",\"There is sunshine in the soul.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0607', 'chorus', 0, 1, '[\"O there’s sunshine, blessed sunshine,\",\"When the peaceful, happy moments roll;\",\"When Jesus shows His smiling face\",\"There is sunshine in the soul.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0607', 'verse', 2, 2, '[\"There’s music in my soul today,\",\"A carol to my King,\",\"And Jesus, listening, can hear\",\"The songs I cannot sing.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0607', 'verse', 3, 3, '[\"There’s springtime in my soul today,\",\"For when the Lord is near,\",\"The dove of peace sings in my heart,\",\"The flowers of grace appear.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0607', 'verse', 4, 4, '[\"Theres gladness in my soul today,\",\"And hope, and praise, and love,\",\"For blessings which He gives me now,\",\"For joys \\\"laid up\\\" above.\"]');
@@ -75623,7 +75632,7 @@ I in my Savior am happy and blest,
 Watching and waiting, looking above,
 Filled with his goodness, lost in His love.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0608', 'verse', 1, 0, '[\"Blessed assurance, Jesus is mine!\",\"O what a foretaste of glory divine!\",\"Heir of salvation, purchase of God,\",\"Born of His Spirit, washed in His blood.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0608', 'refrain', 0, 1, '[\"This is my story, this is my song,\",\"Praising my Savior all the day long;\",\"This is my story, this is my song,\",\"Praising my Savior all the day long.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0608', 'chorus', 0, 1, '[\"This is my story, this is my song,\",\"Praising my Savior all the day long;\",\"This is my story, this is my song,\",\"Praising my Savior all the day long.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0608', 'verse', 2, 2, '[\"Perfect submission, perfect delight,\",\"visions of rapture now burst on my sight;\",\"Angels descending bring from above\",\"Echoes of mercy, whispers of love.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0608', 'verse', 3, 3, '[\"Perfect submission, all is at rest;\",\"I in my Savior am happy and blest,\",\"Watching and waiting, looking above,\",\"Filled with his goodness, lost in His love.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0609', 609, 'There Comes to My Heart One Sweet Strain', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'There comes to my heart one sweet strain,
@@ -75647,7 +75656,7 @@ And as I keep close to His side,
 There\'s nothing but peace doth betide,
 Sweet peace, the gift of God\'s love.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0609', 'verse', 1, 0, '[\"There comes to my heart one sweet strain,\",\"A glad and a joyous refrain;\",\"I sing it again and again,\",\"Sweet peace, the gift of God\'s love.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0609', 'refrain', 0, 1, '[\"Peace, peace, sweet peace,\",\"Wonderful gift from above,\",\"Oh, wonderful, wonderful peace,\",\"Sweet peace, the gift of God\'s love.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0609', 'chorus', 0, 1, '[\"Peace, peace, sweet peace,\",\"Wonderful gift from above,\",\"Oh, wonderful, wonderful peace,\",\"Sweet peace, the gift of God\'s love.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0609', 'verse', 2, 2, '[\"Through Christ on the cross peace was made,\",\"My debt by His death was all paid;\",\"No other foundation is laid\",\"For peace, the gift of God\'s love.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0609', 'verse', 3, 3, '[\"When Jesus as Lord I had crowned,\",\"My heart with this peace did abound,\",\"In Him the rich blessing I found,\",\"Sweet peace, the gift of God\'s love.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0609', 'verse', 4, 4, '[\"In Jesus for peace I abide,\",\"And as I keep close to His side,\",\"There\'s nothing but peace doth betide,\",\"Sweet peace, the gift of God\'s love.\"]');
@@ -75675,7 +75684,7 @@ Passing down the rough pathway of time!
 Make the Saviour your Friend ere the shadows grow dark;
 O accept of this peace so sublime.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0610', 'verse', 1, 0, '[\"Far away in the depths of my spirit tonight,\",\"Rolls a melody sweeter than psalm;\",\"In celestial strains it unceasingly falls\",\"O’er my soul like an infinite calm.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0610', 'refrain', 0, 1, '[\"Peace! peace! wonderful peace,\",\"Coming down from the Father above;\",\"Sweep over my spirit forever, I pray,\",\"In fathomless billows of love.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0610', 'chorus', 0, 1, '[\"Peace! peace! wonderful peace,\",\"Coming down from the Father above;\",\"Sweep over my spirit forever, I pray,\",\"In fathomless billows of love.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0610', 'verse', 2, 2, '[\"What a treasure I have in this wonderful peace,\",\"Buried deep in the innermost soul,\",\"So secure that no power can mine it away,\",\"While the years of eternity roll!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0610', 'verse', 3, 3, '[\"I am resting tonight in this wonderful peace,\",\"I am kept from all danger by night and by day,\",\"And His glory is flooding my soul!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0610', 'verse', 4, 4, '[\"I believe when I rise to that city of peace,\",\"Where the Author of peace I shall see,\",\"That one strain of the song which the ransomed will sing,\",\"In that heavenly kingdom will be —\"]');
@@ -75697,7 +75706,7 @@ Leaning on the everlasting arms?
 I have blessed peace with my Lord so near,
 Leaning on the everlasting arms.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0611', 'verse', 1, 0, '[\"What a fellowship, what a joy divine,\",\"Leaning on the everlasting arms;\",\"What a blessedness, what a peace is mine,\",\"Leaning on the everlasting arms.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0611', 'refrain', 0, 1, '[\"Leaning, leaning,\",\"Safe and secure from all alarms;\",\"Leaning, leaning,\",\"Leaning on the everlasting arms.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0611', 'chorus', 0, 1, '[\"Leaning, leaning,\",\"Safe and secure from all alarms;\",\"Leaning, leaning,\",\"Leaning on the everlasting arms.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0611', 'verse', 2, 2, '[\"O how sweet to walk in this pilgrim way,\",\"Leaning on the everlasting arms;\",\"O how bright the path grows from day to day,\",\"Leaning on the everlasting arms.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0611', 'verse', 3, 3, '[\"What have I to dread, what have I to fear,\",\"Leaning on the everlasting arms?\",\"I have blessed peace with my Lord so near,\",\"Leaning on the everlasting arms.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0612', 612, 'There Is Sunlight on the Hilltop', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'There is sunlight on the hilltop,
@@ -75729,7 +75738,7 @@ Which Thy love hath won for me,
 In my heart and mind ascending,
 My glad spirit follows Thee.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0612', 'verse', 1, 0, '[\"There is sunlight on the hilltop,\",\"There is sunlight on the sea;\",\"And the golden beams are sleeping,\",\"On the soft and verdant lea;\",\"But a richer light is filling\",\"All the chambers of my heart;\",\"For Thou dwellest there, my Saviour,\",\"And \'tis sunlight where Thou art.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0612', 'refrain', 0, 1, '[\"O the sunlight! beautiful sunlight!\",\"O the sunlight in the heart!\",\"Jesus\' smile can banish sadness;\",\"It is sunlight in the heart.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0612', 'chorus', 0, 1, '[\"O the sunlight! beautiful sunlight!\",\"O the sunlight in the heart!\",\"Jesus\' smile can banish sadness;\",\"It is sunlight in the heart.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0612', 'verse', 2, 2, '[\"In the dust I leave my sadness,\",\"As the garb of other days;\",\"For Thou robest me with gladness,\",\"And Thou fillest me with praise;\",\"And to that bright home of glory\",\"Which Thy love hath won for me,\",\"In my heart and mind ascending,\",\"My glad spirit follows Thee.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0612', 'verse', 3, 3, '[\"Loving Saviour, Thou hast bought me,\",\"And my life, my all, is Thine;\",\"Let the lamp Thy love hath lighted\",\"To Thy praise and glory shine;\",\"And to that bright home of glory\",\"Which Thy love hath won for me,\",\"In my heart and mind ascending,\",\"My glad spirit follows Thee.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0613', 613, 'O Jesus, my Redeemer', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'O Jesus, my Redeemer,
@@ -75753,7 +75762,7 @@ While in this world of sin,
 My song and my rejoicing
 The heavenly gates within.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0613', 'verse', 1, 0, '[\"O Jesus, my Redeemer,\",\"Thou art my joy and song,\",\"My Saviour and my solace\",\"When griefs around me throng.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0613', 'refrain', 0, 1, '[\"O Jesus, my Redeemer,\",\"My song shall be of Thee;\",\"No other friend so constant,\",\"No friend so dear to me.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0613', 'chorus', 0, 1, '[\"O Jesus, my Redeemer,\",\"My song shall be of Thee;\",\"No other friend so constant,\",\"No friend so dear to me.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0613', 'verse', 2, 2, '[\"Thou art my hope and comfort\",\"Through all the weary years,\",\"When shadows dark surround me,\",\"When fall the bitter tears.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0613', 'verse', 3, 3, '[\"I trust in Thee, my Saviour,\",\"My faithful Friend and Guide;\",\"For Thou to me art dearer\",\"Than all on earth beside.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0613', 'verse', 4, 4, '[\"My song and my rejoicing\",\"While in this world of sin,\",\"My song and my rejoicing\",\"The heavenly gates within.\"]');
@@ -75778,7 +75787,7 @@ They\'re building a palace for me over there;
 Though exiled from home, yet still I may sing:
 \"All glory to God, I’m a child of the King.\"');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0614', 'verse', 1, 0, '[\"My Father is rich in houses and lands,\",\"He holdeth the wealth of the world in His hands!\",\"Of rubies and diamonds, of silver and gold,\",\"His coffers are full — He has riches untold.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0614', 'refrain', 0, 1, '[\"I’m a child of the King,\",\"A child of the King!\",\"With Jesus my Savior,\",\"I’m a child of the King.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0614', 'chorus', 0, 1, '[\"I’m a child of the King,\",\"A child of the King!\",\"With Jesus my Savior,\",\"I’m a child of the King.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0614', 'verse', 2, 2, '[\"My Father’s own Son, the Savior of men,\",\"Once wandered on earth as the poorest of them;\",\"But now He is pleading our sinners on high,\",\"And will give me a home when He comes by and by.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0614', 'verse', 3, 3, '[\"I once was an out-cast, a stranger on earth,\",\"A sinner by choice, and an alien by birth!\",\"But I’ve been adopted, my name’s written down,\",\"An heir to a mansion, a robe, and a crown.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0614', 'verse', 4, 4, '[\"A tent or a cottage, O why should I care?\",\"They\'re building a palace for me over there;\",\"Though exiled from home, yet still I may sing:\",\"\\\"All glory to God, I’m a child of the King.\\\"\"]');
@@ -75811,7 +75820,7 @@ Wait till the night is o\'er;
 Wait till I see the morning
 Break on the golden shore.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0615', 'verse', 1, 0, '[\"Safe in the arms of Jesus,\",\"Safe on His gentle breast —\",\"Here by His love o\'ershaded,\",\"Sweetly my soul doth rest.\",\"Hark! \'tis the voice of angels,\",\"Borne in a song to me,\",\"Over the fields of glory,\",\"Over the jasper sea.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0615', 'refrain', 0, 1, '[\"Safe in the arms of Jesus,\",\"Safe on His gentle breast —\",\"Here by His love o\'ershaded,\",\"Sweetly my soul doth rest.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0615', 'chorus', 0, 1, '[\"Safe in the arms of Jesus,\",\"Safe on His gentle breast —\",\"Here by His love o\'ershaded,\",\"Sweetly my soul doth rest.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0615', 'verse', 2, 2, '[\"Safe in the arms of Jesus,\",\"Safe from corroding care;\",\"Safe from the world\'s temptations,\",\"Sin cannot harm me there.\",\"Free from the blight of sorrow,\",\"Free from my doubts and fears;\",\"Only a few more trials,\",\"Only a few more tears.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0615', 'verse', 3, 3, '[\"Jesus, my heart\'s dear refuge,\",\"Jesus has died for me;\",\"Firm on the Rock of Ages,\",\"Ever my trust shall be.\",\"Here let me wait with patience,\",\"Wait till the night is o\'er;\",\"Wait till I see the morning\",\"Break on the golden shore.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0616', 616, 'The Home Where Changes Never Come', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'The home where changes never come,
@@ -75834,7 +75843,7 @@ One sigh unheard, one prayer forgot;
 The day of rest will dawn for thee!
 Wait, meekly wait, and murmur not.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0616', 'verse', 1, 0, '[\"The home where changes never come,\",\"Nor pain nor sorrow, toil nor care;\",\"Yes! \'tis a bright and blessed home;\",\"Who would not fain he resting there?\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0616', 'refrain', 0, 1, '[\"O wait! meekly wait, and murmur not,\",\"O wait! meekly wait, and murmur not;\",\"O wait! 0 wait! O wait! and murmur not.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0616', 'chorus', 0, 1, '[\"O wait! meekly wait, and murmur not,\",\"O wait! meekly wait, and murmur not;\",\"O wait! 0 wait! O wait! and murmur not.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0616', 'verse', 2, 2, '[\"Yet when bowed down beneath the load\",\"By Heaven allowed, thine earthly lot;\",\"Thou yearnest to reach that blest abode,\",\"Wait, meekly wait, and murmur not.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0616', 'verse', 3, 3, '[\"If in thy path some thorns are found,\",\"O, think who bore them on His brow;\",\"If grief thy sorrowing heart has found,\",\"It reached a holier than thou.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0616', 'verse', 4, 4, '[\"Toil on, nor deem, though sore it be,\",\"One sigh unheard, one prayer forgot;\",\"The day of rest will dawn for thee!\",\"Wait, meekly wait, and murmur not.\"]');
@@ -75867,7 +75876,7 @@ To despoil what is fair,
 Where the angels are watching —
 Is my name written there?');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0617', 'verse', 1, 0, '[\"Lord, I care not for riches,\",\"Neither silver nor gold;\",\"I would make sure of heaven,\",\"I would enter the fold;\",\"I n the book of Thy kingdom,\",\"With its pages so fair,\",\"Tell me, Jesus, my Saviour,\",\"Is my name written there?\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0617', 'refrain', 0, 1, '[\"Is my name written there,\",\"On the page white and fair?\",\"In the book of Thy kingdom,\",\"Is my name written there?\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0617', 'chorus', 0, 1, '[\"Is my name written there,\",\"On the page white and fair?\",\"In the book of Thy kingdom,\",\"Is my name written there?\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0617', 'verse', 2, 2, '[\"Lord, my sins they are many,\",\"Like the sands of the sea,\",\"But Thy blood, O my Saviour,\",\"Is sufficient for me;\",\"For Thy promise is written\",\"In bright letters that glow,\",\"\\\"Though Your sins be as scarlet,\",\"I will make them like snow.\\\"\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0617', 'verse', 3, 3, '[\"Oh, that beautiful city,\",\"With its mansions of light,\",\"With its glorified beings\",\"In pure garments of white;\",\"Where no evil thing cometh\",\"To despoil what is fair,\",\"Where the angels are watching —\",\"Is my name written there?\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0618', 618, 'Sitting at the Feet of Jesus', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Sitting at the feet of Jesus,
@@ -75918,7 +75927,7 @@ Weary, longing to be free;
 Sound a Savior\'s invitation,
 Sweetly saying, \"Come to me.\"');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0619', 'verse', 1, 0, '[\"Watchman, blow the gospel trumpet,\",\"Every soul a warning give;\",\"Whosoever hears the message\",\"May repent, and turn and live.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0619', 'refrain', 0, 1, '[\"Blow the trumpet, trusty watchman,\",\"Blow it loud o\'er land and sea;\",\"God commissions, sound the message!\",\"Every captive may be free.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0619', 'chorus', 0, 1, '[\"Blow the trumpet, trusty watchman,\",\"Blow it loud o\'er land and sea;\",\"God commissions, sound the message!\",\"Every captive may be free.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0619', 'verse', 2, 2, '[\"Sound it loud o\'er every hilltop,\",\"Gloomy shade and sunny plain;\",\"Ocean depths repeat the message,\",\"Full salvation\'s glad refrain.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0619', 'verse', 3, 3, '[\"Sound it in the hedge and highway,\",\"Earth\'s dark spots where exiles roam;\",\"Let it tell all things are ready,\",\"Father waits to welcome home.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0619', 'verse', 4, 4, '[\"Sound it for the heavy laden,\",\"Weary, longing to be free;\",\"Sound a Savior\'s invitation,\",\"Sweetly saying, \\\"Come to me.\\\"\"]');
@@ -75943,7 +75952,7 @@ And gather together the golden grain;
 Toil on till the Lord of the harvest come,
 Then share ye His joy in the \"harvest home.\"');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0620', 'verse', 1, 0, '[\"O where are the reapers that garner in\",\"The sheaves of the good from the fields of sin?\",\"With sickles of truth must the work be done,\",\"And no one may rest till the \\\"harvest home.\\\"\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0620', 'refrain', 0, 1, '[\"Where are the reapers? O who will come\",\"And share in the glory of the \\\"harvest home\\\"?\",\"O who will help us to garner in\",\"The sheaves of good from the fields of sin?\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0620', 'chorus', 0, 1, '[\"Where are the reapers? O who will come\",\"And share in the glory of the \\\"harvest home\\\"?\",\"O who will help us to garner in\",\"The sheaves of good from the fields of sin?\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0620', 'verse', 2, 2, '[\"Go out in the byways and search them all;\",\"The wheat may be there, though the weeds are tall;\",\"Then search in the highway, and pass none by;\",\"But gather them all for the home on high.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0620', 'verse', 3, 3, '[\"The fields all are ripening, and far and wide\",\"The world now is waiting the harvest tide:\",\"But reapers are few, and the work is great,\",\"And much will be lost should the harvest wait.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0620', 'verse', 3, 4, '[\"So come with your sickles, ye sons of men,\",\"And gather together the golden grain;\",\"Toil on till the Lord of the harvest come,\",\"Then share ye His joy in the \\\"harvest home.\\\"\"]');
@@ -75964,7 +75973,7 @@ Though the loss sustained our spirit often grieves;
 When our weeping’s over, He will bid us welcome,
 We shall come rejoicing, bringing in the sheaves.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0621', 'verse', 1, 0, '[\"Sowing in the morning, sowing seeds of kindness,\",\"Sowing in the noontide and the dewy eve;\",\"Waiting for the harvest, and the time of reaping,\",\"We shall come rejoicing, bringing in the sheaves.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0621', 'refrain', 0, 1, '[\"Bringing in the sheaves, bringing in the sheaves,\",\"We shall come rejoicing, bringing in the sheaves;\",\"Bringing in the sheaves, bringing in the sheaves,\",\"We shall come rejoicing, bringing in the sheaves.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0621', 'chorus', 0, 1, '[\"Bringing in the sheaves, bringing in the sheaves,\",\"We shall come rejoicing, bringing in the sheaves;\",\"Bringing in the sheaves, bringing in the sheaves,\",\"We shall come rejoicing, bringing in the sheaves.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0621', 'verse', 2, 2, '[\"Sowing in the sunshine, sowing in the shadows,\",\"Fearing neither clouds nor winter’s chilling breeze;\",\"By and by the harvest, and the labor ended,\",\"We shall come rejoicing, bringing in the sheaves.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0621', 'verse', 3, 3, '[\"Going forth with weeping, sowing for the Master,\",\"Though the loss sustained our spirit often grieves;\",\"When our weeping’s over, He will bid us welcome,\",\"We shall come rejoicing, bringing in the sheaves.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0622', 622, 'One More Day’s Work', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'One more day\'s work for Jesus,
@@ -76007,7 +76016,7 @@ And pain for Him is sweet.
 Lord, if I may,
 I\'ll serve another day.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0622', 'verse', 1, 0, '[\"One more day\'s work for Jesus,\",\"One less of life for me;\",\"But heaven is nearer,\",\"And Christ is dearer,\",\"Than yesterday to me;\",\"His love and light\",\"Fill all my soul tonight.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0622', 'refrain', 0, 1, '[\"One more day\'s work for Jesus,\",\"One more day\'s work for Jesus,\",\"One more day\'s work for Jesus,\",\"One less of life for me.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0622', 'chorus', 0, 1, '[\"One more day\'s work for Jesus,\",\"One more day\'s work for Jesus,\",\"One more day\'s work for Jesus,\",\"One less of life for me.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0622', 'verse', 2, 2, '[\"One more day\'s work for Jesus;\",\"How glorious is my King!\",\"Tis joy, not duty,\",\"To speak His beauty;\",\"My soul mounts on the wing\",\"At the mere thought\",\"How Christ my life has bought.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0622', 'verse', 3, 3, '[\"One more day\'s work for Jesus;\",\"How sweet the work has been,\",\"To tell the story,\",\"To show the glory,\",\"When Christ\'s flock enter in!\",\"How it did shine\",\"In this poor heart of mine!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0622', 'verse', 4, 4, '[\"One more day\'s work for Jesus —\",\"O yes, a weary day;\",\"But heaven shines clearer,\",\"And rest comes nearer,\",\"At each step of the way,\",\"And Christ in all —\",\"Before His face I fall.\"]');
@@ -76041,7 +76050,7 @@ Back to the narrow way
 Patiently win them;
 Tell the poor wanderer a Savior has died.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0623', 'verse', 1, 0, '[\"Rescue the perishing,\",\"care for the dying;\",\"Snatch them in pity from sin and the grave;\",\"Weep o\'er the erring one,\",\"Lift up the fallen,\",\"Tell them of Jesus, the mighty to save.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0623', 'refrain', 0, 1, '[\"Rescue the perishing,\",\"Care for the dying;\",\"Jesus is merciful,\",\"Jesus will save.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0623', 'chorus', 0, 1, '[\"Rescue the perishing,\",\"Care for the dying;\",\"Jesus is merciful,\",\"Jesus will save.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0623', 'verse', 2, 2, '[\"Though they are slighting him,\",\"Still he is waiting,\",\"Waiting the penitent child to receive;\",\"Plead with them earnestly,\",\"Plead with them gently;\",\"He will forgive if they only believe.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0623', 'verse', 3, 3, '[\"Down in the human heart,\",\"Crushed by the tempter,\",\"Feelings lie buried that grace can restore;\",\"Touched by a loving heart,\",\"Wakened by kindness,\",\"Chords that were broken will vibrate once more.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0623', 'verse', 4, 4, '[\"Rescue the perishing,\",\"Duty demands it;\",\"Strength for thy labor the Lord will provide;\",\"Back to the narrow way\",\"Patiently win them;\",\"Tell the poor wanderer a Savior has died.\"]');
@@ -76068,7 +76077,7 @@ Soon will they drift to eternity\'s shore;
 Haste, then, my brother, no time for delay,
 But throw out the life line and save them today.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0624', 'verse', 1, 0, '[\"Throw out the life line across the dark wave,\",\"There is a brother whom someone should save;\",\"Somebody\'s brother! oh, who then will dare\",\"To throw out the life line, his peril to share?\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0624', 'refrain', 0, 1, '[\"Throw out the life line!\",\"Throw out the life line!\",\"Someone is drifting away!\",\"Throw out the life line!\",\"Throw out the life line!\",\"Someone is sinking today.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0624', 'chorus', 0, 1, '[\"Throw out the life line!\",\"Throw out the life line!\",\"Someone is drifting away!\",\"Throw out the life line!\",\"Throw out the life line!\",\"Someone is sinking today.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0624', 'verse', 2, 2, '[\"Throw out the life line with hand quick and strong;\",\"Why do you tarry, why linger so long?\",\"See! he is sinking; oh, hasten today\",\"And out with the lifeboat! away, then, away!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0624', 'verse', 3, 3, '[\"Throw out the life line to danger fraught men,\",\"Sinking in anguish where you\'ve never been;\",\"Winds of temptation and billows of woe\",\"Will soon hurl them out where the dark waters flow.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0624', 'verse', 4, 4, '[\"Soon will the season of rescue be o\'er,\",\"Soon will they drift to eternity\'s shore;\",\"Haste, then, my brother, no time for delay,\",\"But throw out the life line and save them today.\"]');
@@ -76089,7 +76098,7 @@ Out on the mountain wild and high,
 Hark! \'tis the Master speaks to thee,
 \"Go, find My sheep where \'er they be.\"');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0625', 'verse', 1, 0, '[\"Hark! \'tis the Shepherd\'s voice I hear,\",\"Out in the desert dark and drear,\",\"Calling the sheep who\'ve gone astray,\",\"Far from the Shepherd\'s fold away.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0625', 'refrain', 0, 1, '[\"Bring them in, Bring them in,\",\"Bring them in from the fields of sin;\",\"Bring them in, Bring them in,\",\"Bring the wanderers to Jesus.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0625', 'chorus', 0, 1, '[\"Bring them in, Bring them in,\",\"Bring them in from the fields of sin;\",\"Bring them in, Bring them in,\",\"Bring the wanderers to Jesus.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0625', 'verse', 2, 2, '[\"Who\'ll go and help the Shepherd kind,\",\"Help Him the wandering ones to find?\",\"Who\'ll bring them back into the fold,\",\"Where they\'ll be sheltered from the cold?\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0625', 'verse', 3, 3, '[\"Out in the desert hear their cry,\",\"Out on the mountain wild and high,\",\"Hark! \'tis the Master speaks to thee,\",\"\\\"Go, find My sheep where \'er they be.\\\"\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0626', 626, 'I Am Thinking Today of That Beautiful Land', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'I am thinking today of that beautiful land
@@ -76110,7 +76119,7 @@ Living gems at His feet to lay down;
 It would sweeten my bliss in the city of gold,
 Should there be any stars in my crown.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0626', 'verse', 1, 0, '[\"I am thinking today of that beautiful land\",\"I shall reach when the sun goeth down;\",\"When through wonderful grace by my Saviour I stand,\",\"Will there be any stars in my crown?\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0626', 'refrain', 0, 1, '[\"Will there be any stars, any stars in my crown,\",\"When at evening the sun goeth down?\",\"When I wake with the blest\",\"In the mansions of rest,\",\"Will there be any stars in my crown?\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0626', 'chorus', 0, 1, '[\"Will there be any stars, any stars in my crown,\",\"When at evening the sun goeth down?\",\"When I wake with the blest\",\"In the mansions of rest,\",\"Will there be any stars in my crown?\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0626', 'verse', 2, 2, '[\"In the strength of the Lord let me labor and pray,\",\"Let me watch as a winner of souls;\",\"That bright stars may be mine in the glorious day.\",\"When His praise like the sea billows rolls.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0626', 'verse', 3, 3, '[\"O what joy will it be when His face I behold.\",\"Living gems at His feet to lay down;\",\"It would sweeten my bliss in the city of gold,\",\"Should there be any stars in my crown.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0627', 627, 'He That Goeth Forth', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'He that goeth forth with weeping,
@@ -76152,7 +76161,7 @@ May ease a toiler bending,
 God give me love and care and strength;
 We live for Him by lending.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0629', 'verse', 1, 0, '[\"If any little word of mine\",\"May make a dark life brighter,\",\"If any little song of mine\",\"May make a sad heart lighter,\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0629', 'refrain', 0, 1, '[\"God help me speak the helping word,\",\"And sweeten it with singing,\",\"And drop it in some lonely vale,\",\"To set the echoes ringing.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0629', 'chorus', 0, 1, '[\"God help me speak the helping word,\",\"And sweeten it with singing,\",\"And drop it in some lonely vale,\",\"To set the echoes ringing.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0629', 'verse', 2, 2, '[\"If any little love of mine\",\"May make a hard life sweeter,\",\"If any little care of mine\",\"May make a friend\'s the fleeter,\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0629', 'verse', 3, 3, '[\"If any little lift of mine\",\"May ease a toiler bending,\",\"God give me love and care and strength;\",\"We live for Him by lending.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0630', 630, 'Some Day the Silver Cord Will Break', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Someday the silver cord will break,
@@ -76172,7 +76181,7 @@ Beneath the rosy-tinted west,
 My blessed Lord will say, \"Well done!\"
 And I shall enter into rest.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0630', 'verse', 1, 0, '[\"Someday the silver cord will break,\",\"And I no more as now shall sing;\",\"But, O, the joy when I shall wake\",\"Within the palace of the King!\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0630', 'refrain', 0, 1, '[\"And I shall see Him face to face,\",\"And tell the story — Saved by grace;\",\"And I shall see Him face to face,\",\"And tell the story — Saved by grace.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0630', 'chorus', 0, 1, '[\"And I shall see Him face to face,\",\"And tell the story — Saved by grace;\",\"And I shall see Him face to face,\",\"And tell the story — Saved by grace.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0630', 'verse', 2, 2, '[\"Someday my earthly house will fall,\",\"I cannot tell how soon \'twill be,\",\"But this I know — my all in all\",\"Has now a place in heaven for me.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0630', 'verse', 3, 3, '[\"Someday, when fades the golden sun\",\"Beneath the rosy-tinted west,\",\"My blessed Lord will say, \\\"Well done!\\\"\",\"And I shall enter into rest.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0631', 631, 'I’m Pressing on the Upward Way', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'I’m pressing on the upward way,
@@ -76196,7 +76205,7 @@ And catch a gleam of glory bright;
 But still I’ll pray till heaven I’ve found,
 “Lord, lead me on to higher ground.”');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0631', 'verse', 1, 0, '[\"I’m pressing on the upward way,\",\"New heights I’m gaining every day;\",\"Still praying as I onward bound,\",\"“Lord, plant my feet on higher ground.”\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0631', 'refrain', 0, 1, '[\"Lord, lift me up, and I shall stand\",\"By faith on heaven\'s tableland;\",\"A higher plane than I have found;\",\"Lord, plant my feet on higher ground.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0631', 'chorus', 0, 1, '[\"Lord, lift me up, and I shall stand\",\"By faith on heaven\'s tableland;\",\"A higher plane than I have found;\",\"Lord, plant my feet on higher ground.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0631', 'verse', 2, 2, '[\"My heart has no desire to stay\",\"Where doubts arise and fears dismay;\",\"Though some may dwell where these abound,\",\"My prayer, my aim, is higher ground.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0631', 'verse', 3, 3, '[\"I want to live above the world,\",\"Though Satan’s darts at me are hurled;\",\"For faith has caught the joyful sound,\",\"The song of saints on higher ground.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0631', 'verse', 4, 4, '[\"I want to scale the utmost height,\",\"And catch a gleam of glory bright;\",\"But still I’ll pray till heaven I’ve found,\",\"“Lord, lead me on to higher ground.”\"]');
@@ -76217,7 +76226,7 @@ Till I am all like Thee;
 Quicken, refine, and wash, and cleanse me,
 Till I am pure and free.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0632', 'verse', 1, 0, '[\"Closer to Thee, my Father, draw me,\",\"I long for Thine embrace;\",\"Closer within Thine arms enfold me,\",\"I seek a resting place.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0632', 'refrain', 0, 1, '[\"Closer with the cords of love,\",\"Draw me to Thyself above;\",\"Closer draw me,\",\"To Thyself above.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0632', 'chorus', 0, 1, '[\"Closer with the cords of love,\",\"Draw me to Thyself above;\",\"Closer draw me,\",\"To Thyself above.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0632', 'verse', 2, 2, '[\"Closer to Thee, my Saviour, draw me\",\"Nor let me leave Thee more;\",\"Fain would I feel Thine arms around me,\",\"And count my wanderings o\'er.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0632', 'verse', 3, 3, '[\"Closer by Thy sweet Spirit draw me\",\"Till I am all like Thee;\",\"Quicken, refine, and wash, and cleanse me,\",\"Till I am pure and free.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0633', 633, 'O Sometimes the Shadows Are Deep', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'O sometimes the shadows are deep,
@@ -76237,7 +76246,7 @@ Or blessings or sorrows prevail;
 Or climbing the mountain way steep,
 Or walking the shadowy vale.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0633', 'verse', 1, 0, '[\"O sometimes the shadows are deep,\",\"And rough seems the path to the goal;\",\"And sorrows, how often they sweep\",\"Like tempests down over the soul!\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0633', 'refrain', 0, 1, '[\"O, then to the Rock let me fly,\",\"To the Rock that is higher than I.\",\"O, then to the Rock let me fly,\",\"To the Rock that is higher than I.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0633', 'chorus', 0, 1, '[\"O, then to the Rock let me fly,\",\"To the Rock that is higher than I.\",\"O, then to the Rock let me fly,\",\"To the Rock that is higher than I.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0633', 'verse', 2, 2, '[\"O sometimes how long seems the day,\",\"And sometimes how heavy my feet;\",\"But toiling in life\'s dusty way,\",\"The Rock\'s blessed shadow, how sweet!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0633', 'verse', 3, 3, '[\"O near to the Rock let me keep,\",\"Or blessings or sorrows prevail;\",\"Or climbing the mountain way steep,\",\"Or walking the shadowy vale.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0634', 634, 'One Thing I of the Lord Desire', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'One thing I of the Lord desire,
@@ -76265,7 +76274,7 @@ But watch and struggle as I may,
 Pure I am not,
 Pure I am not.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0634', 'verse', 1, 0, '[\"One thing I of the Lord desire,\",\"For all my paths have miry been,\",\"Be it by water or by fire,\",\"O make me clean,\",\"O make me clean.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0634', 'refrain', 0, 1, '[\"So wash me Thou, without, within,\",\"Or purge with fire, if that must be,\",\"No matter how, if only sin\",\"Die out in me, die out in me.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0634', 'chorus', 0, 1, '[\"So wash me Thou, without, within,\",\"Or purge with fire, if that must be,\",\"No matter how, if only sin\",\"Die out in me, die out in me.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0634', 'verse', 2, 2, '[\"If clearer vision Thou impart,\",\"Grateful and glad my soul shall be;\",\"But yet to have a purer heart,\",\"Is more to me,\",\"Is more to me.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0634', 'verse', 3, 3, '[\"Yea, only as this heart is clean\",\"May larger vision yet be mine,\",\"For mirrored in Thy life are seen\",\"The things divine,\",\"The things divine.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0634', 'verse', 4, 4, '[\"I watch to shun the miry way,\",\"And stanch the springs of guilty thought,\",\"But watch and struggle as I may,\",\"Pure I am not,\",\"Pure I am not.\"]');
@@ -76294,7 +76303,7 @@ In yonder bright mansion for me;
 And soon, with the spirits made perfect,
 At home with the Lord I shall be.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0635', 'verse', 1, 0, '[\"Redeemed! how I love to proclaim it!\",\"Redeemed by the blood of the Lamb;\",\"Redeemed through His infinite mercy,\",\"His child, and forever, I am.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0635', 'refrain', 0, 1, '[\"Redeemed, redeemed,\",\"Redeemed by the blood of the Lamb;\",\"Redeemed, redeemed,\",\"His child, and forever, I am.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0635', 'chorus', 0, 1, '[\"Redeemed, redeemed,\",\"Redeemed by the blood of the Lamb;\",\"Redeemed, redeemed,\",\"His child, and forever, I am.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0635', 'verse', 2, 2, '[\"Redeemed! and so happy in Jesus!\",\"No language my rapture can tell;\",\"I know that the light of His presence\",\"With me doth continually dwell.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0635', 'verse', 3, 3, '[\"I think of my blessed Redeemer,\",\"I think of Him all the day long;\",\"I sing, for I cannot be silent;\",\"His love is the theme of my song.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0635', 'verse', 4, 4, '[\"I know I shall see in His beauty\",\"The King in whose law I delight,\",\"Who lovingly guardeth my footsteps,\",\"And giveth me songs in the night.\"]');
@@ -76359,7 +76368,7 @@ Since I have been redeemed;
 Where I shall dwell eternally,
 Since I have been redeemed.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0638', 'verse', 1, 0, '[\"I have a song I love to sing,\",\"Since I have been redeemed;\",\"Of my Redeemer, Saviour, King,\",\"Since I have been redeemed.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0638', 'refrain', 0, 1, '[\"Since I have been redeemed,\",\"Since I have been redeemed,\",\"I will glory in His name,\",\"Since I have been redeemed,\",\"I will glory in my Saviour\'s name\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0638', 'chorus', 0, 1, '[\"Since I have been redeemed,\",\"Since I have been redeemed,\",\"I will glory in His name,\",\"Since I have been redeemed,\",\"I will glory in my Saviour\'s name\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0638', 'verse', 2, 2, '[\"I have a Christ that satisfies,\",\"Since I have been redeemed;\",\"To do His will my highest prize,\",\"Since I have been redeemed.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0638', 'verse', 3, 3, '[\"I have a witness bright and clear,\",\"Since I have been redeemed;\",\"Dispelling every doubt and fear,\",\"Since I have been redeemed.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0638', 'verse', 4, 4, '[\"I have a home prepared for me,\",\"Since I have been redeemed;\",\"Where I shall dwell eternally,\",\"Since I have been redeemed.\"]');
@@ -76425,7 +76434,7 @@ We’re marching through Immanuel’s ground,
 To fairer worlds on high,
 To fairer worlds on high.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0640', 'verse', 1, 0, '[\"Come, we that love the Lord,\",\"And let our joys be known;\",\"Join in a song with sweet accord,\",\"Join in a song with sweet accord,\",\"And thus surround the throne,\",\"And thus surround the throne.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0640', 'refrain', 0, 1, '[\"We’re marching to Zion,\",\"Beautiful, beautiful Zion;\",\"We’re marching upward to Zion,\",\"The beautiful city of God.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0640', 'chorus', 0, 1, '[\"We’re marching to Zion,\",\"Beautiful, beautiful Zion;\",\"We’re marching upward to Zion,\",\"The beautiful city of God.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0640', 'verse', 2, 2, '[\"Let those refuse to sing,\",\"Who never knew our God;\",\"But children of the heavenly King,\",\"But children of the heavenly King\",\"May speak their joys abroad,\",\"May speak their joys abroad.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0640', 'verse', 3, 3, '[\"The hill of Zion yields\",\"A thousand sacred sweets\",\"Before we reach the heavenly fields,\",\"Before we reach the heavenly fields,\",\"Or walk the golden streets,\",\"Or walk the golden streets.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0640', 'verse', 4, 4, '[\"Then let our songs abound,\",\"And every tear be dry;\",\"We’re marching through Immanuel’s ground,\",\"We’re marching through Immanuel’s ground,\",\"To fairer worlds on high,\",\"To fairer worlds on high.\"]');
@@ -76446,7 +76455,7 @@ Joy like a river around me will flow;
 Yet, just a smile from my Saviour, I know,
 Will through the ages be glory for me.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0641', 'verse', 1, 0, '[\"When all my labors and trials are o’er,\",\"And I am safe on that beautiful shore,\",\"Just to be near the dear Lord I adore,\",\"Will through the ages be glory for me.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0641', 'refrain', 0, 1, '[\"O that will be glory for me,\",\"Glory for me, glory for me;\",\"When by His grace I shall look on His face,\",\"That will be glory, be glory for me.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0641', 'chorus', 0, 1, '[\"O that will be glory for me,\",\"Glory for me, glory for me;\",\"When by His grace I shall look on His face,\",\"That will be glory, be glory for me.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0641', 'verse', 2, 2, '[\"When, by the gift of His infinite grace,\",\"I am accorded in Heaven a place,\",\"Just to be there and to look on His face,\",\"Will through the ages be glory for me.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0641', 'verse', 3, 3, '[\"Friends will be there I have loved long ago;\",\"Joy like a river around me will flow;\",\"Yet, just a smile from my Saviour, I know,\",\"Will through the ages be glory for me.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0642', 642, 'Just Over the Mountains', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Just over the mountains in the Promised Land,
@@ -76473,7 +76482,7 @@ In that land of sunshine where there\'ll be no care?
 Accept of God\'s message, and to Him be true;
 Then when Jesus cometh He will call for you.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0642', 'verse', 1, 0, '[\"Just over the mountains in the Promised Land,\",\"Lies the holy city built by God\'s own hand;\",\"As our weary footsteps gain the mountain\'s crest,\",\"We can view our homeland of eternal rest.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0642', 'refrain', 0, 1, '[\"We are nearing home! We are nearing home!\",\"See the splendor gleaming from the domes afar!\",\"See the glory streaming through the \\\"gates ajar!\\\"\",\"There we soon will enter, nevermore to roam,\",\"Hear the angels singing!\",\"We are nearing home!\",\"We are nearing home.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0642', 'chorus', 0, 1, '[\"We are nearing home! We are nearing home!\",\"See the splendor gleaming from the domes afar!\",\"See the glory streaming through the \\\"gates ajar!\\\"\",\"There we soon will enter, nevermore to roam,\",\"Hear the angels singing!\",\"We are nearing home!\",\"We are nearing home.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0642', 'verse', 2, 2, '[\"In the rolls of the prophets we have long been told\",\"Of that wondrous city with its streets of gold;\",\"Now with raptured vision we can see it there,\",\"With its walls of jasper and its mansions fair.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0642', 'verse', 3, 3, '[\"Those who enter that city are the faithful few\",\"Who keep God\'s commandments — faith of Jesus, too;\",\"There we\'ll lift our voices through the endless days,\",\"In sweet songs of gladness and in psalms of praise.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0642', 'verse', 4, 4, '[\"My brother, my sister, will you meet us there,\",\"In that land of sunshine where there\'ll be no care?\",\"Accept of God\'s message, and to Him be true;\",\"Then when Jesus cometh He will call for you.\"]');
@@ -76498,7 +76507,7 @@ How sweet the name I love so well;
 Oh, let its praises ever swell;
 Oh, praise the name of Jesus.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0643', 'verse', 1, 0, '[\"The name of Jesus is so sweet,\",\"I love its music to repeat;\",\"It makes my joys full and complete,\",\"The precious name of Jesus.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0643', 'refrain', 0, 1, '[\"\\\"Jesus,\\\" oh, how sweet the name!\",\"\\\"Jesus,\\\" every day the same;\",\"\\\"Jesus,\\\" let all saints proclaim\",\"Its worthy praise forever.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0643', 'chorus', 0, 1, '[\"\\\"Jesus,\\\" oh, how sweet the name!\",\"\\\"Jesus,\\\" every day the same;\",\"\\\"Jesus,\\\" let all saints proclaim\",\"Its worthy praise forever.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0643', 'verse', 2, 2, '[\"I love the name of Him Whose heart\",\"Knows all my grief\'s and bears a part;\",\"Who bids all anxious fears depart —\",\"I love the name of Jesus.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0643', 'verse', 3, 3, '[\"That name I fondly love to hear,\",\"It never fails my heart to cheer,\",\"Its music dries the falling tear;\",\"Exalt the name of Jesus.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0643', 'verse', 4, 4, '[\"No word of man can ever tell\",\"How sweet the name I love so well;\",\"Oh, let its praises ever swell;\",\"Oh, praise the name of Jesus.\"]');
@@ -76529,7 +76538,7 @@ What a wonderful Saviour!
 The world shall never share a part;
 What a wonderful Saviour!');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0644', 'verse', 1, 0, '[\"Christ has for sin atonement made,\",\"What a wonderful Saviour!\",\"We are redeemed! the price is paid!\",\"What a wonderful Saviour!\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0644', 'refrain', 0, 1, '[\"What a wonderful Saviour is Jesus, my Jesus!\",\"What a wonderful Saviour is Jesus, my Lord!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0644', 'chorus', 0, 1, '[\"What a wonderful Saviour is Jesus, my Jesus!\",\"What a wonderful Saviour is Jesus, my Lord!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0644', 'verse', 2, 2, '[\"I praise Him for the cleansing blood,\",\"What a wonderful Saviour!\",\"That reconciled my soul to God;\",\"What a wonderful Saviour!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0644', 'verse', 3, 3, '[\"He cleansed my heart from all its sin,\",\"What a wonderful Saviour!\",\"And now He reigns and rules therein;\",\"What a wonderful Saviour!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0644', 'verse', 4, 4, '[\"He walks beside me in the way,\",\"What a wonderful Saviour!\",\"And keeps me faithful day by day;\",\"What a wonderful Saviour!\"]');
@@ -76556,7 +76565,7 @@ Crown Him! Crown Him! Prophet, and Priest, and King!
 Christ is coming over the world victorious,
 Power and glory unto the Lord belong.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0645', 'verse', 1, 0, '[\"Praise Him! praise Him! Jesus, our blessed Redeemer!\",\"Sing, O Earth — His wonderful love proclaim!\",\"Hail Him! hail Him! highest archangels in glory;\",\"Strength and honor give to His holy name!\",\"Like a shepherd, Jesus will guard His children,\",\"In His arms He carries them all day long;\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0645', 'refrain', 0, 1, '[\"Praise Him! Praise Him! Tell of His excellent greatness;\",\"Praise Him! Praise Him! Ever in joyful song!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0645', 'chorus', 0, 1, '[\"Praise Him! Praise Him! Tell of His excellent greatness;\",\"Praise Him! Praise Him! Ever in joyful song!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0645', 'verse', 2, 2, '[\"Praise Him! Praise Him! Jesus, our blessed Redeemer!\",\"For our sins He suffered, and bled, and died;\",\"He — our Rock, our hope of eternal salvation,\",\"Hail Him! hail Him! Jesus the Crucified.\",\"Sound His praises! Jesus who bore our sorrows,\",\"Love unbounded, wonderful, deep and strong;\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0645', 'verse', 3, 3, '[\"Praise Him! Praise Him! Jesus, our blessed Redeemer!\",\"Heavenly portals, loud with hosannas ring!\",\"Jesus, Saviour, reigneth forever and ever;\",\"Crown Him! Crown Him! Prophet, and Priest, and King!\",\"Christ is coming over the world victorious,\",\"Power and glory unto the Lord belong.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0646', 646, 'This Is My Father\'s World', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'This is my Father\'s world,
@@ -76605,7 +76614,7 @@ And great our rejoicing through Jesus the Son;
 But purer, and higher, and greater will be
 Our wonder, our transport, when Jesus we see.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0647', 'verse', 1, 0, '[\"To God be the glory, great things He hath done;\",\"So loved He the world that He gave us His Son,\",\"Who yielded His life an atonement for sin,\",\"And opened the life gate all may go in.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0647', 'refrain', 0, 1, '[\"Praise the Lord, praise the Lord,\",\"Let the earth hear His voice;\",\"Praise the Lord, praise the Lord,\",\"Let the people rejoice;\",\"O come to the Father, through Jesus the Son,\",\"And give Him the glory, great things He hath done.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0647', 'chorus', 0, 1, '[\"Praise the Lord, praise the Lord,\",\"Let the earth hear His voice;\",\"Praise the Lord, praise the Lord,\",\"Let the people rejoice;\",\"O come to the Father, through Jesus the Son,\",\"And give Him the glory, great things He hath done.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0647', 'verse', 2, 2, '[\"O perfect redemption, the purchase of blood,\",\"To every believer the promise of God;\",\"The vilest offender who truly believes,\",\"That moment from Jesus a pardon receives.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0647', 'verse', 3, 3, '[\"Great things He hath taught us, great things He hath done,\",\"And great our rejoicing through Jesus the Son;\",\"But purer, and higher, and greater will be\",\"Our wonder, our transport, when Jesus we see.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0648', 648, 'My glorious Victor', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'My glorious Victor, Prince Divine,
@@ -76657,7 +76666,7 @@ For redemption through Thy blood.
 Breathe upon us, Holy Spirit,
 Sweetly draw us near to God.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0649', 'verse', 1, 0, '[\"Wake the song of joy and gladness;\",\"Hither bring your noblest lays;\",\"Banish every thought of sadness,\",\"Pouring forth your highest praise.\",\"Sing to Him whose care has brought us\",\"Once again with friends to meet,\",\"And whose loving voice has taught us\",\"Of the way to Jesus’ feet.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0649', 'refrain', 0, 1, '[\"Wake the song, wake the song,\",\"The song of joy and gladness,\",\"Wake the song, wake the song,\",\"The song of Jubilee.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0649', 'chorus', 0, 1, '[\"Wake the song, wake the song,\",\"The song of joy and gladness,\",\"Wake the song, wake the song,\",\"The song of Jubilee.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0649', 'verse', 2, 2, '[\"Joyfully with songs and banners,\",\"We will greet the festal day;\",\"Shout aloud our glad hosannas,\",\"And our grateful homage pay.\",\"We will chant our Saviour’s glory\",\"while our thoughts we raise above,\",\"Telling still \\\"the old, old, story,\\\"\",\"Precious theme — redeeming love!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0649', 'verse', 3, 3, '[\"Thanks to Thee, O holy Father,\",\"For the mercies of the year;\",\"May each heart, as here we gather,\",\"Swell with gratitude sincere.\",\"Thanks to Thee, O loving Saviour,\",\"For redemption through Thy blood.\",\"Breathe upon us, Holy Spirit,\",\"Sweetly draw us near to God.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0650', 650, 'In Joyful High and Holy Lays', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'In joyful high and holy lays
@@ -76677,7 +76686,7 @@ My trust for lifting when I fall,
 In life, in death, my all in all,
 Is the wonderful love of Jesus.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0650', 'verse', 1, 0, '[\"In joyful high and holy lays\",\"My soul her grateful voice would raise;\",\"But who can sing the worthy praise\",\"Of the wonderful love of Jesus?\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0650', 'refrain', 0, 1, '[\"Wonderful love! wonderful love!\",\"Wonderful love of Jesus!\",\"Wonderful love! wonderful love!\",\"Wonderful love of Jesus!\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0650', 'chorus', 0, 1, '[\"Wonderful love! wonderful love!\",\"Wonderful love of Jesus!\",\"Wonderful love! wonderful love!\",\"Wonderful love of Jesus!\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0650', 'verse', 2, 2, '[\"A joy by day, a peace by night,\",\"In storms a calm, in darkness light,\",\"In pain a balm, in weakness might,\",\"Is the wonderful love of Jesus.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0650', 'verse', 3, 3, '[\"My hope for pardon when I call,\",\"My trust for lifting when I fall,\",\"In life, in death, my all in all,\",\"Is the wonderful love of Jesus.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0651', 651, 'A Wonderful Saviour Is Jesus My Lord', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'A wonderful Saviour is Jesus my Lord,
@@ -76702,7 +76711,7 @@ To meet Him in clouds of the sky,
 His perfect salvation, His wonderful love,
 I’ll shout with the millions on high.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0651', 'verse', 1, 0, '[\"A wonderful Saviour is Jesus my Lord,\",\"A wonderful Saviour to me,\",\"He hideth my soul in the cleft of the rock,\",\"Where rivers of pleasure I see.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0651', 'refrain', 0, 1, '[\"He hideth my soul in the cleft of the rock\",\"That shadows a dry, thirsty land;\",\"He hideth my life in the depths of His love,\",\"And covers me there with His hand,\",\"And covers me there with His hand.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0651', 'chorus', 0, 1, '[\"He hideth my soul in the cleft of the rock\",\"That shadows a dry, thirsty land;\",\"He hideth my life in the depths of His love,\",\"And covers me there with His hand,\",\"And covers me there with His hand.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0651', 'verse', 2, 2, '[\"A wonderful Saviour is Jesus my Lord,\",\"He taketh my burden away;\",\"He holdeth me up and I shall not be moved,\",\"He giveth me strength as my day.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0651', 'verse', 3, 3, '[\"With numberless blessings each moment He crowns,\",\"And, filled with His fulness divine,\",\"I sing in my rapture, oh, glory to God,\",\"For such a Redeemer as mine.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0651', 'verse', 4, 4, '[\"When clothed in His brightness, transported I rise\",\"To meet Him in clouds of the sky,\",\"His perfect salvation, His wonderful love,\",\"I’ll shout with the millions on high.\"]');
@@ -76727,7 +76736,7 @@ O that today they might fall,
 Now as to God we’re confessing,
 Now as on Jesus we call!');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0652', 'verse', 1, 0, '[\"\\\"There shall be showers of blessing:\\\"\",\"This is the promise of love;\",\"There shall be seasons refreshing,\",\"Sent from the Savior above.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0652', 'refrain', 0, 1, '[\"Showers of blessing,\",\"Showers of blessing we need;\",\"Mercy drops round us are falling,\",\"But for the showers we plead.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0652', 'chorus', 0, 1, '[\"Showers of blessing,\",\"Showers of blessing we need;\",\"Mercy drops round us are falling,\",\"But for the showers we plead.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0652', 'verse', 2, 2, '[\"\\\"There shall be showers of blessing\\\" —\",\"Precious reviving again;\",\"Over the hills and the valleys,\",\"Sound of abundance of rain.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0652', 'verse', 3, 3, '[\"\\\"There shall be showers of blessing;\\\"\",\"Send them upon us, O Lord;\",\"Grant to us now a refreshing;\",\"Come, and now honor Thy Word.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0652', 'verse', 4, 4, '[\"\\\"There shall be showers of blessing;\\\"\",\"O that today they might fall,\",\"Now as to God we’re confessing,\",\"Now as on Jesus we call!\"]');
@@ -76760,7 +76769,7 @@ How good and kind Thou art,
 How precious is Thy promise
 To dwell in every heart!');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0653', 'verse', 1, 0, '[\"Don\'t forget the Sabbath,\",\"The Lord our God hath blest,\",\"Of all the week the brightest,\",\"Of all the week the best;\",\"It brings repose from labor,\",\"It tells of joy divine,\",\"Its beams of light descending,\",\"With heavenly beauty shine.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0653', 'refrain', 0, 1, '[\"Welcome, welcome, ever welcome,\",\"Blessed Sabbath day,\",\"Welcome, welcome, ever welcome,\",\"Blessed Sabbath day.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0653', 'chorus', 0, 1, '[\"Welcome, welcome, ever welcome,\",\"Blessed Sabbath day,\",\"Welcome, welcome, ever welcome,\",\"Blessed Sabbath day.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0653', 'verse', 2, 2, '[\"Keep the Sabbath holy,\",\"And worship Him today,\",\"Who said to His disciples,\",\"\\\"I am the living way;\\\"\",\"And if we meekly follow\",\"Our Savior here below,\",\"He\'ll give us of the fountain\",\"Whose streams eternal flow.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0653', 'verse', 3, 3, '[\"Day of sacred pleasure!\",\"Its golden hours we\'ll spend\",\"In thankful hymns to Jesus,\",\"The children\'s dearest Friend;\",\"O gentle loving, Saviour,\",\"How good and kind Thou art,\",\"How precious is Thy promise\",\"To dwell in every heart!\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0654', 654, 'Holy Day, Jehovah’s Rest', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Holy day, Jehovah\'s rest,
@@ -76787,7 +76796,7 @@ Only one great Sabbath law,
 Then I hastened to obey —
 Plainly, \'twas the only way.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0654', 'verse', 1, 0, '[\"Holy day, Jehovah\'s rest,\",\"Of creation\'s week the best;\",\"Last of all the chosen seven,\",\"Blessed of God, to man \'twas given.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0654', 'refrain', 0, 1, '[\"Welcome, welcome, welcome, welcome;\",\"Glad we hail its presence blest,\",\"\'Tis the great Jehovah\'s rest.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0654', 'chorus', 0, 1, '[\"Welcome, welcome, welcome, welcome;\",\"Glad we hail its presence blest,\",\"\'Tis the great Jehovah\'s rest.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0654', 'verse', 2, 2, '[\"First His six days\' work was done,\",\"Then the Sabbath was begun;\",\"Thus He blessed the seventh day,\",\"Thus in resting we obey.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0654', 'verse', 3, 3, '[\"Thousands have His plan reversed,\",\"Resting now upon the first;\",\"Search the Book and you shall know\",\"There\'s no scripture tells them so.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0654', 'verse', 4, 4, '[\"All who speak the truth must say\",\"It was man who changed the day;\",\"In God\'s word no change appears\",\"Through the whole six thousand years!\"]');
@@ -76813,7 +76822,7 @@ Hold up that splendor by the open grave;
 Show me the light from Heaven’s shining portal,
 Show me the glory gilding Jordan’s wave.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0655', 'verse', 1, 0, '[\"Give me the Bible, star of gladness gleaming,\",\"To cheer the wanderer lone and tempest tossed,\",\"No storm can hide that peaceful radiance beaming,\",\"Since Jesus came to seek and save the lost.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0655', 'refrain', 0, 1, '[\"Give me the Bible — holy message shining,\",\"Thy light shall guide me in the narrow way.\",\"Precept and promise, law and love combining,\",\"\'Til night shall vanish in eternal day.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0655', 'chorus', 0, 1, '[\"Give me the Bible — holy message shining,\",\"Thy light shall guide me in the narrow way.\",\"Precept and promise, law and love combining,\",\"\'Til night shall vanish in eternal day.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0655', 'verse', 2, 2, '[\"Give me the Bible when my heart is broken,\",\"When sin and grief have filled my soul with fear,\",\"Give me the precious words by Jesus spoken,\",\"Hold up faith\'s lamp to show my Saviour near.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0655', 'verse', 3, 3, '[\"Give me the Bible, all my steps enlighten,\",\"Teach me the danger of these realms below,\",\"That lamp of safety, o\'er the gloom shall brighten,\",\"That light alone the path of peace can show.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0655', 'verse', 4, 4, '[\"Give me the Bible, lamp of life immortal,\",\"Hold up that splendor by the open grave;\",\"Show me the light from Heaven’s shining portal,\",\"Show me the glory gilding Jordan’s wave.\"]');
@@ -76862,7 +76871,7 @@ I must bid you all adieu;
 Far across the waters wild,
 There\'s a work for me to do.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0657', 'verse', 1, 0, '[\"On the shore beyond the sea,\",\"Where the fields are bright and fair,\",\"There\'s a call, a plaintive plea,\",\"I must hasten to be there.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0657', 'refrain', 0, 1, '[\"Let me go, I cannot stay,\",\"\'Tis the Master calling me;\",\"Let me go, I must obey;\",\"Native land, farewell to thee.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0657', 'chorus', 0, 1, '[\"Let me go, I cannot stay,\",\"\'Tis the Master calling me;\",\"Let me go, I must obey;\",\"Native land, farewell to thee.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0657', 'verse', 2, 2, '[\"Hark! I hear the Master say,\",\"\\\"Up, ye reapers! why so slow?\\\"\",\"To the vineyard, far away,\",\"Earthly kindred, let me go.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0657', 'verse', 3, 3, '[\"Just beyond the rolling tide,\",\"The uplifted hand I see;\",\"Lo! the gates are open wide,\",\"And the lost are calling me.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0657', 'verse', 4, 4, '[\"Father, mother, darling child,\",\"I must bid you all adieu;\",\"Far across the waters wild,\",\"There\'s a work for me to do.\"]');
@@ -76895,7 +76904,7 @@ Then Jesus answered softly,
 Though all of them are precious,
 Thine is the best of all.\"');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0658', 'verse', 1, 0, '[\"They brought their gifts to Jesus,\",\"And laid them at His feet,\",\"And love for this dear Saviour,\",\"Made every offering sweet;\",\"Good deeds and words of kindness,\",\"Help for the poor of earth,\",\"And not a gift among them\",\"Was thought of little worth.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0658', 'refrain', 0, 1, '[\"Wouldst bring a gift to Jesus,\",\"That He will count most sweet?\",\"Say, \\\"Lord, my heart I give Thee,\\\"\",\"And lay it at His feet.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0658', 'chorus', 0, 1, '[\"Wouldst bring a gift to Jesus,\",\"That He will count most sweet?\",\"Say, \\\"Lord, my heart I give Thee,\\\"\",\"And lay it at His feet.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0658', 'verse', 2, 2, '[\"Apart from other givers\",\"A poor wayfarer stood;\",\"He saw the gifts they offered,\",\"The poorest counted good;\",\"And he was filled with longing,\",\"A gift, though poor, to bring;\",\"Alas! all empty handed\",\"He stood before the King.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0658', 'verse', 3, 3, '[\"\\\"Dear Lord,\\\" he cried in sorrow,\",\"\\\"I know how kind Thou art,\",\"Take all I have to give Thee,\",\"My sinful wayward heart.\\\"\",\"Then Jesus answered softly,\",\"\\\"Count not the gift as small,\",\"Though all of them are precious,\",\"Thine is the best of all.\\\"\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0659', 659, 'I’m But a Stranger Here', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'I\'m but a stranger here,
@@ -77009,7 +77018,7 @@ We\'ll be gathered home;
 That heavenly mansion stands for me,
 We\'ll be gathered home.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0662', 'verse', 1, 0, '[\"Let others seek a home below,\",\"We\'ll be gathered home;\",\"Which flames devour or waves o\'er throw,\",\"We\'ll be gathered home.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0662', 'refrain', 0, 1, '[\"We\'ll work till Jesus comes,\",\"We\'ll work till Jesus comes,\",\"We\'ll work till Jesus comes,\",\"And we\'ll be gathered home.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0662', 'chorus', 0, 1, '[\"We\'ll work till Jesus comes,\",\"We\'ll work till Jesus comes,\",\"We\'ll work till Jesus comes,\",\"And we\'ll be gathered home.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0662', 'verse', 2, 2, '[\"Be mine the happier lot to own,\",\"We\'ll be gathered home;\",\"A heavenly mansion near the throne,\",\"We\'ll be gathered home.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0662', 'verse', 3, 3, '[\"Then, fail this earth, let stars decline,\",\"We\'ll be gathered home;\",\"And sun and moon refuse to shine,\",\"We\'ll be gathered home.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0662', 'verse', 4, 4, '[\"Though desolation here may be,\",\"We\'ll be gathered home;\",\"That heavenly mansion stands for me,\",\"We\'ll be gathered home.\"]');
@@ -77114,7 +77123,7 @@ In immortal beauty soon you’ll be arrayed;
 He who has formed thee will soon restore thee,
 And then the dread curse shall nevermore be.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0666', 'verse', 1, 0, '[\"I\'m a pilgrim, and I\'m a stranger;\",\"I can tarry, I can tarry but a night;\",\"Do not detain me, for I am going\",\"To where the fountains are ever flowing.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0666', 'refrain', 0, 1, '[\"I\'m a pilgrim, and I\'m a stranger;\",\"I can tarry, I can tarry but a night.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0666', 'chorus', 0, 1, '[\"I\'m a pilgrim, and I\'m a stranger;\",\"I can tarry, I can tarry but a night.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0666', 'verse', 2, 2, '[\"There the glory is ever shining!\",\"O, my longing heart, my longing heart is there;\",\"Here in this country so dark and dreary,\",\"I long have wandered forlorn and weary.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0666', 'verse', 3, 3, '[\"There\'s the city to which I journey;\",\"My Redeemer, my Redeemer is its light!\",\"There is no sorrow, nor any sighing,\",\"Nor any tears there, or any dying.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0666', 'verse', 4, 4, '[\"Farewell, neighbors, with tears I’ve warned you,\",\"I must leave you, I must leave you and be gone!\",\"With this your portion, your heart’s desire,\",\"Why will you perish in raging fire?\"]');
@@ -77197,7 +77206,7 @@ Shall live on this earth once more.
 There we\'ll meet ne\'er to part in our happy
 Eden home, Sweet songs of redemption we\'ll sing;');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0669', 'verse', 1, 0, '[\"How sweet are the tidings that greet the pilgrim\'s ear,\",\"As he wanders in exile from home!\",\"Soon, soon will the Savior in glory appear,\",\"And soon will the kingdom come.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0669', 'refrain', 0, 1, '[\"He\'s coming, coming, coming soon I know,\",\"Coming back to this earth again;\",\"And the weary pilgrims will to glory go,\",\"When the Savior comes to reign.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0669', 'chorus', 0, 1, '[\"He\'s coming, coming, coming soon I know,\",\"Coming back to this earth again;\",\"And the weary pilgrims will to glory go,\",\"When the Savior comes to reign.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0669', 'verse', 2, 2, '[\"The mossy  old graves where the pilgrims sleep\",\"Shall be open as wide as before,\",\"And the millions that sleep in the mighty deep\",\"Shall live on this earth once more.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0669', 'verse', 3, 3, '[\"There we\'ll meet ne\'er to part in our happy\",\"Eden home, Sweet songs of redemption we\'ll sing;\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0670', 670, 'Father, I Stretch My Hands', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Father, I stretch my hands to Thee;
@@ -77249,7 +77258,7 @@ What will the next great, glorious drama be?
 Christ and His coming,
 And eternity.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0671', 'verse', 1, 0, '[\"Look for the way-marks as you journey on,\",\"Look for the way-marks passing one by one;\",\"Down through the ages, past the kingdoms four —\",\"Where are we standing?\",\"Look the way-marks o’er.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0671', 'refrain', 0, 1, '[\"Look for the way-marks, the great prophetic way-marks,\",\"Down through the ages, past the kingdoms four.\",\"Look for the waymarks, the great prophetic way-marks;\",\"The journey’s almost o’er.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0671', 'chorus', 0, 1, '[\"Look for the way-marks, the great prophetic way-marks,\",\"Down through the ages, past the kingdoms four.\",\"Look for the waymarks, the great prophetic way-marks;\",\"The journey’s almost o’er.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0671', 'verse', 2, 2, '[\"First, the Assyrian kingdom ruled the world,\",\"Then Medo-Persia’s banners were unfurled;\",\"And after Greece held universal sway,\",\"Rome seized the scepter —\",\"Where are we today?\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0671', 'verse', 3, 3, '[\"Down in the feet of iron and of clay,\",\"Weak and divided, soon to pass away;\",\"What will the next great, glorious drama be?\",\"Christ and His coming,\",\"And eternity.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0672', 672, 'A Great and Mighty Wonder', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'A great and mighty wonder,
@@ -77430,7 +77439,7 @@ Leave me alone no more;
 And with joy I shall make the blest harbor,
 And rest on the blissful shore.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0677', 'verse', 1, 0, '[\"Master, the tempest is raging!\",\"The billows are tossing high!\",\"The sky is o\'ershadowed with blackness;\",\"No shelter or help is nigh;\",\"Carest Thou not that we perish?\",\"How canst Thou lie asleep,\",\"When each moment so madly is threatening\",\"A grave in the angry deep?\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0677', 'refrain', 0, 1, '[\"\\\"The winds and the waves shall obey My will,\",\"Peace, be still!\",\"Whether the wrath of the storm-tossed sea,\",\"Or demons, or men, or whatever it be,\",\"No water can swallow the ship where lies\",\"The Master of ocean, and earth, and skies;\",\"They all shall sweetly obey My will;\",\"Peace, be still! Peace, be still!\",\"They all shall sweetly obey My will;\",\"Peace, peace, be still!\\\"\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0677', 'chorus', 0, 1, '[\"\\\"The winds and the waves shall obey My will,\",\"Peace, be still!\",\"Whether the wrath of the storm-tossed sea,\",\"Or demons, or men, or whatever it be,\",\"No water can swallow the ship where lies\",\"The Master of ocean, and earth, and skies;\",\"They all shall sweetly obey My will;\",\"Peace, be still! Peace, be still!\",\"They all shall sweetly obey My will;\",\"Peace, peace, be still!\\\"\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0677', 'verse', 2, 2, '[\"Master, with anguish of spirit\",\"I bow in my grief today;\",\"The depths of my sad heart are troubled;\",\"O, waken and save, I pray!\",\"Torrents of sin and of anguish\",\"Sweep o\'er my sinking soul;\",\"And I perish! I perish I dear Master;\",\"O hasten, and take control.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0677', 'verse', 3, 3, '[\"Master, the terror is over,\",\"The elements sweetly rest;\",\"Earth\'s sun in the calm lake is mirrored,\",\"And heaven\'s within my breast;\",\"Linger, O blessed Redeemer,\",\"Leave me alone no more;\",\"And with joy I shall make the blest harbor,\",\"And rest on the blissful shore.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0678', 678, 'Sunset and Evening Star', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Sunset and evening star,
@@ -77509,7 +77518,7 @@ Near to the heart of God,
 A place where all is joy and peace,
 Near to the heart of God.');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0681', 'verse', 1, 0, '[\"There is a place of quiet rest,\",\"Near to the heart of God,\",\"A place where sin cannot molest,\",\"Near to the heart of God.\"]');
-INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0681', 'refrain', 0, 1, '[\"O Jesus, blest Redeemer,\",\"Sent from the heart of God,\",\"Hold us, who wait before Thee,\",\"Near to the heart of God.\"]');
+INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0681', 'chorus', 0, 1, '[\"O Jesus, blest Redeemer,\",\"Sent from the heart of God,\",\"Hold us, who wait before Thee,\",\"Near to the heart of God.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0681', 'verse', 2, 2, '[\"There is a place of comfort sweet,\",\"Near to the heart of God,\",\"A place where we our Savior meet,\",\"Near to the heart of God.\"]');
 INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson) VALUES ('CH-0681', 'verse', 3, 3, '[\"There is a place of full release,\",\"Near to the heart of God,\",\"A place where all is joy and peace,\",\"Near to the heart of God.\"]');
 INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, SongbookName, Language, Copyright, Ccli, Verified, LyricsPublicDomain, MusicPublicDomain, HasAudio, HasSheetMusic, LyricsText) VALUES ('CH-0682', 682, 'Father, I Yield to Thee My Life', 'CH', 'The Church Hymnal', 'en', '', '', 0, 0, 0, 0, 0, 'Father, I yield to Thee my life,
