@@ -1,6 +1,6 @@
 {
   "meta": {
-    "generatedAt": "2026-04-13T13:50:40.566Z",
+    "generatedAt": "2026-04-13T20:07:11.404Z",
     "generatorVersion": "1.0.0",
     "totalSongs": 3612,
     "totalSongbooks": 6
@@ -66960,13 +66960,13 @@
       "songbookName": "Mission Praise",
       "language": "en",
       "writers": [
-        "Horatius Bonar",
-        "Horatius Bonar. Music by Joseph C. Bridges. © Copyright Novello & Co Ltd. All Rights Reserved. International Copyright Secured. Used by permission of Novello & Company Limited."
+        "Horatius Bonar"
       ],
       "composers": [
-        "Joseph C Bridge"
+        "Joseph C Bridge",
+        "Joseph C. Bridges"
       ],
-      "copyright": "",
+      "copyright": "Copyright Novello & Co Ltd. All Rights Reserved. International Copyright Secured. Used by permission of Novello & Company Limited.",
       "ccli": "",
       "verified": false,
       "lyricsPublicDomain": false,
@@ -110818,12 +110818,12 @@
       "songbookName": "Mission Praise",
       "language": "en",
       "writers": [
-        "Brooke Ligertwood © 2006 Sony/ATV Music Publishing Australia (Aust. & NZ Only), Hillsong Music Publishing (APRA) (Rest of World) CCLI: 4785835"
+        "Brooke Ligertwood"
       ],
       "composers": [
-        "Brooke Ligertwood © 2006 Sony/ATV Music Publishing Australia (Aust. & NZ Only), Hillsong Music Publishing (APRA) (Rest of World) CCLI: 4785835"
+        "Brooke Ligertwood"
       ],
-      "copyright": "",
+      "copyright": "2006 Sony/ATV Music Publishing Australia (Aust. & NZ Only), Hillsong Music Publishing (APRA) (Rest of World)",
       "ccli": "",
       "verified": false,
       "lyricsPublicDomain": false,
@@ -113203,12 +113203,12 @@
       "songbookName": "Mission Praise",
       "language": "en",
       "writers": [
-        "Ben Fielding & Reuben Morgan. Musical arrangement by Michael Guy Chislett © 2010 Hillsong Music Publishing (APRA) CCLI: 5894275"
+        "Ben Fielding & Reuben Morgan. Musical arrangement by Michael Guy Chislett"
       ],
       "composers": [
-        "Ben Fielding & Reuben Morgan. Musical arrangement by Michael Guy Chislett © 2010 Hillsong Music Publishing (APRA) CCLI: 5894275"
+        "Ben Fielding & Reuben Morgan. Musical arrangement by Michael Guy Chislett"
       ],
-      "copyright": "",
+      "copyright": "2010 Hillsong Music Publishing (APRA)",
       "ccli": "",
       "verified": false,
       "lyricsPublicDomain": false,
@@ -113845,12 +113845,12 @@
       "songbookName": "Mission Praise",
       "language": "en",
       "writers": [
-        "Reuben Morgan © 2005 Hillsong Music Publishing (APRA) CCLI: 4433417"
+        "Reuben Morgan"
       ],
       "composers": [
-        "Reuben Morgan © 2005 Hillsong Music Publishing (APRA) CCLI: 4433417"
+        "Reuben Morgan"
       ],
-      "copyright": "",
+      "copyright": "2005 Hillsong Music Publishing (APRA)",
       "ccli": "",
       "verified": false,
       "lyricsPublicDomain": false,
@@ -115298,12 +115298,12 @@
       "songbookName": "Mission Praise",
       "language": "en",
       "writers": [
-        "Brooke Ligertwood © Sony/ATV Music Publishing Australia (Aust. & NA only), Hillsong Music Publishing (Rest of the World). CCLI: 4726186"
+        "Brooke Ligertwood"
       ],
       "composers": [
-        "Brooke Ligertwood © Sony/ATV Music Publishing Australia (Aust. & NA only), Hillsong Music Publishing (Rest of the World). CCLI: 4726186"
+        "Brooke Ligertwood"
       ],
-      "copyright": "",
+      "copyright": "Sony/ATV Music Publishing Australia (Aust. & NA only), Hillsong Music Publishing (Rest of the World).",
       "ccli": "",
       "verified": false,
       "lyricsPublicDomain": false,
@@ -115969,12 +115969,12 @@
       "songbookName": "Mission Praise",
       "language": "en",
       "writers": [
-        "Mia Fieldes & Marty Sampson ©2006 Hillsong Music Publishing (APRA). CCLI: 4785866"
+        "Mia Fieldes & Marty Sampson"
       ],
       "composers": [
-        "Mia Fieldes & Marty Sampson ©2006 Hillsong Music Publishing (APRA). CCLI: 4785866"
+        "Mia Fieldes & Marty Sampson"
       ],
-      "copyright": "",
+      "copyright": "2006 Hillsong Music Publishing (APRA).",
       "ccli": "",
       "verified": false,
       "lyricsPublicDomain": false,
@@ -116432,12 +116432,12 @@
       "songbookName": "Mission Praise",
       "language": "en",
       "writers": [
-        "Matt Crocker & Brooke Ligertwood ©2006 Hillsong Music Publishing (APRA). CCLI:6476063"
+        "Matt Crocker & Brooke Ligertwood"
       ],
       "composers": [
-        "Matt Crocker & Brooke Ligertwood ©2006 Hillsong Music Publishing (APRA). CCLI:6476063"
+        "Matt Crocker & Brooke Ligertwood"
       ],
-      "copyright": "",
+      "copyright": "2006 Hillsong Music Publishing (APRA).",
       "ccli": "",
       "verified": false,
       "lyricsPublicDomain": false,
@@ -116509,9 +116509,11 @@
       "songbookName": "Mission Praise",
       "language": "en",
       "writers": [
-        "Frederick Brook & adapted by Chris Bowater. Music by Chris Bowater"
+        "Frederick Brook & adapted by Chris Bowater"
       ],
-      "composers": [],
+      "composers": [
+        "Chris Bowater"
+      ],
       "copyright": "Copyright 2009 Sovereign Lifestyle Music Ltd. Sovereignmusic@aol.com. Used by Permission",
       "ccli": "",
       "verified": false,
@@ -116557,12 +116559,12 @@
       "songbookName": "Mission Praise",
       "language": "en",
       "writers": [
-        "Jonas Myrin, Reuben Morgan & Eric Liliero © 2011 Hillsong Music Publishing (APRA). CCLI: 6158927"
+        "Jonas Myrin, Reuben Morgan & Eric Liliero"
       ],
       "composers": [
-        "Jonas Myrin, Reuben Morgan & Eric Liliero © 2011 Hillsong Music Publishing (APRA). CCLI: 6158927"
+        "Jonas Myrin, Reuben Morgan & Eric Liliero"
       ],
-      "copyright": "",
+      "copyright": "2011 Hillsong Music Publishing (APRA).",
       "ccli": "",
       "verified": false,
       "lyricsPublicDomain": false,
@@ -119315,7 +119317,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Oh, praise Him! Oh, praise Him!",
@@ -120663,7 +120665,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "God above, Man below,",
@@ -120850,7 +120852,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Rejoice!",
@@ -121289,7 +121291,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Wake the song, wake the song,",
@@ -121977,7 +121979,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "O Savior, stay this night with me;",
@@ -122259,7 +122261,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Holy, holy, holy,",
@@ -123068,7 +123070,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Till we meet, till we meet,",
@@ -123257,7 +123259,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "On our way rejoicing",
@@ -123613,7 +123615,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Trusting in Jehovah,",
@@ -123688,7 +123690,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "O, the wonder of it all!",
@@ -123865,7 +123867,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Love so unending!",
@@ -124368,7 +124370,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Then sings my soul, my Savior God to Thee;",
@@ -124694,7 +124696,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Alleluia, Alleluia,",
@@ -124812,7 +124814,7 @@
       "hasSheetMusic": false,
       "components": [
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "* All things bright and beautiful,",
@@ -125204,7 +125206,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "God will take care of you,",
@@ -125283,7 +125285,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Great is Thy faithfulness!",
@@ -125759,7 +125761,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Grace, grace, God's grace,",
@@ -125901,7 +125903,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "It took a miracle to put the stars in place,",
@@ -125967,7 +125969,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "For His mercies shall endure,",
@@ -126156,7 +126158,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Rejoice! Rejoice! Immanuel",
@@ -126338,7 +126340,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Noel, Noel, Noel, Noel,",
@@ -126552,7 +126554,7 @@
       "hasSheetMusic": false,
       "components": [
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Go, tell it on the mountain,",
@@ -127131,7 +127133,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "O come, let us adore Him,",
@@ -127186,7 +127188,7 @@
       "hasSheetMusic": false,
       "components": [
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Now is born the divine Christ child,",
@@ -127452,7 +127454,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Oh, star of wonder, star of night,",
@@ -127543,7 +127545,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Leave your sheep and leave your lamb,",
@@ -127683,7 +127685,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "O come to my heart, Lord Jesus,",
@@ -127739,7 +127741,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "My heart shall rejoice, Lord Jesus,",
@@ -127789,7 +127791,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "This, this is Christ the King,",
@@ -127856,7 +127858,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Gloria in excelsis Deo,",
@@ -128030,7 +128032,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Anthems be to You addressed,",
@@ -128074,7 +128076,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Let us praise You, ever blest,",
@@ -128367,7 +128369,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "At His feet we humbly fall,",
@@ -128536,7 +128538,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Tell me the story of Jesus,",
@@ -128963,7 +128965,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "So I'll cherish the old rugged cross,",
@@ -129209,7 +129211,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "At the cross, at the cross where I first saw the light,",
@@ -129629,7 +129631,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Thine is the glory,",
@@ -129761,7 +129763,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Alleluia! Alleluia! Alleluia!"
@@ -130035,7 +130037,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "O behold the Man of Sorrows!",
@@ -130172,7 +130174,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Who saved us from eternal loss?",
@@ -130238,7 +130240,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "O yes, He cares; I know He cares!",
@@ -130364,7 +130366,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "I will sing of Jesus' love,",
@@ -130431,7 +130433,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Jesus paid it all,",
@@ -130656,7 +130658,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Hallelujah! what a Savior!",
@@ -130826,7 +130828,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "All that thrills my soul is Jesus;",
@@ -130905,7 +130907,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Yes, Jesus loves me!",
@@ -131217,7 +131219,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Showers of blessing,",
@@ -131300,7 +131302,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Tell me the old, old story,",
@@ -131436,7 +131438,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Amazing love! How can it be",
@@ -131578,7 +131580,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "The Lord is coming, let this be",
@@ -131690,7 +131692,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Hail Him the King of glory,",
@@ -131757,7 +131759,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Christ had died!Christ has risen!",
@@ -131848,7 +131850,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "O, we see the gleams of the golden morning",
@@ -131927,7 +131929,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Face to face shall I behold Him,",
@@ -132006,7 +132008,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "O Lord Jesus, how long, how long",
@@ -132074,7 +132076,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "To gather His loved ones home,",
@@ -132343,7 +132345,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "O it must be the breaking of the day!",
@@ -132423,7 +132425,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Coming again, coming again,",
@@ -132620,7 +132622,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "When the roll is called up yonder,",
@@ -132746,7 +132748,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Like the stars of the morning,",
@@ -134403,7 +134405,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "More, more about Jesus,",
@@ -134482,7 +134484,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Glory, hallelujah!",
@@ -134598,7 +134600,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "O, how I love Jesus,",
@@ -134667,7 +134669,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Praise Him! praise Him! tell of His excellent greatness;",
@@ -134815,7 +134817,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "He lives, He lives, Christ Jesus lives today!",
@@ -134953,7 +134955,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Sweet name, dear name,",
@@ -135044,7 +135046,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Sweetest note in seraph song,",
@@ -135419,7 +135421,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Fill me now, fill me now,",
@@ -135559,7 +135561,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Sweet Holy Spirit,",
@@ -136168,7 +136170,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Give me the Bible; holy message shining,",
@@ -136569,7 +136571,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Only trust Him, only trust Him,",
@@ -136648,7 +136650,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "I will arise and go to Jesus,",
@@ -136788,7 +136790,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "I am coming, Lord!",
@@ -136928,7 +136930,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "For you I am praying,",
@@ -137046,7 +137048,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Beautiful words, wonderful words,",
@@ -137117,7 +137119,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Come home, come home,",
@@ -137259,7 +137261,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Time after time He has waited before,",
@@ -137314,7 +137316,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Turn your eyes upon Jesus,",
@@ -137594,7 +137596,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "There is pow'r, pow'r, wonder-working pow'r",
@@ -137716,7 +137718,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Coming home, coming home",
@@ -138060,7 +138062,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Deeper yet, deeper yet,",
@@ -138225,7 +138227,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Give me Jesus, Give me Jesus,",
@@ -138303,7 +138305,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Draw me nearer, nearer, blessed Lord,",
@@ -138370,7 +138372,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "I am trusting, Lord, in Thee,",
@@ -138449,7 +138451,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Wholly Thine, wholly Thine,",
@@ -138516,7 +138518,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "I surrender all,",
@@ -138595,7 +138597,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "I would draw nearer to Jesus,",
@@ -138662,7 +138664,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Be like Jesus, this my song,",
@@ -138741,7 +138743,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "In the cross, in the cross,",
@@ -139055,7 +139057,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Lest I forget Gethsemane;",
@@ -139134,7 +139136,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Whiter than snow, yes whiter than snow;",
@@ -139405,7 +139407,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Nothing between my soul and the Savior,",
@@ -139668,7 +139670,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Silently now I wait for Thee,",
@@ -139688,7 +139690,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Silently now I wait for Thee,",
@@ -139708,7 +139710,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Silently now I wait for Thee,",
@@ -139757,7 +139759,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Than to be the king of a vast domain",
@@ -139873,7 +139875,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Oh, the height and depth of mercy!",
@@ -140075,7 +140077,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "The cleansing stream I see, I see,",
@@ -140274,7 +140276,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "What a wonderful Savior is Jesus, my Jesus!",
@@ -140454,7 +140456,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Redeemed, redeemed,",
@@ -140521,7 +140523,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Redeemed, redeemed,",
@@ -140710,7 +140712,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Praise the Lord, praise the Lord,",
@@ -141135,7 +141137,7 @@
       "hasSheetMusic": false,
       "components": [
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "God is love, and where true love is",
@@ -141631,7 +141633,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Lord of harvest, send forth reapers!",
@@ -141791,7 +141793,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Bring them in,",
@@ -141850,7 +141852,7 @@
       "hasSheetMusic": false,
       "components": [
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Lift high the Cross, the love of Christ proclaim,",
@@ -142049,7 +142051,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Publish glad tidings,",
@@ -142128,7 +142130,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Where are the reapers? O who will come",
@@ -142197,7 +142199,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Rescue the perishing,",
@@ -142268,7 +142270,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Blow the trumpet, trusty watchman,",
@@ -142347,7 +142349,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Bringing in the sheaves,",
@@ -142466,7 +142468,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Lift Him up, the risen Savior,",
@@ -142626,7 +142628,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Going afar upon the mountain,",
@@ -143104,7 +143106,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Yes, the holy Sabbath rest,",
@@ -143306,7 +143308,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Blessed Sabbath made for man,",
@@ -143491,7 +143493,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Welcome, welcome, ever welcome,",
@@ -144405,7 +144407,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "When I fall on my knees,",
@@ -144933,7 +144935,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Cover with His life, whiter than snow;",
@@ -145190,7 +145192,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "How shall we stand in that great day?",
@@ -145576,7 +145578,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "We're marching to Zion,",
@@ -145825,7 +145827,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Holy, holy, is what the angels sing,",
@@ -145906,7 +145908,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "In His glory, I shall see the King,",
@@ -145977,7 +145979,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "God shall \"wipe away all tears;\"",
@@ -146056,7 +146058,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "In the sweet by and by,",
@@ -146198,7 +146200,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Joy, joy, there'll be joy by and by,",
@@ -146265,7 +146267,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Over yonder, down by the crystal sea,",
@@ -146334,7 +146336,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Yes, we'll gather at the river,",
@@ -146528,7 +146530,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "O that will be glory for me,",
@@ -146662,7 +146664,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "I'm going home, I'm going home,",
@@ -146729,7 +146731,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Hear the band of music,",
@@ -147020,7 +147022,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "He's coming, coming, coming soon I know,",
@@ -147144,7 +147146,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "I'm a pilgrim, and I'm a stranger;",
@@ -147274,7 +147276,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "O that will be joyful, joyful, joyful!",
@@ -147419,7 +147421,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "O, shout, glory!",
@@ -147485,7 +147487,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "We're trav'ling to Immanuel's land,",
@@ -147607,7 +147609,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "O Canaan, bright Canaan,",
@@ -147810,7 +147812,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "I am bound for the kingdom,",
@@ -148022,7 +148024,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "I love to tell the story;",
@@ -148347,7 +148349,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "This is my story, this is my song,",
@@ -148573,7 +148575,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Peace! peace! wonderful peace,",
@@ -148731,7 +148733,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "I'm a child of the King, a child of the King!",
@@ -148808,7 +148810,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Leaning, leaning,",
@@ -148875,7 +148877,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "O there's sunshine, blessed sunshine,",
@@ -149025,7 +149027,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "O sweet, celestial music,",
@@ -149189,7 +149191,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Precious name, O how sweet!",
@@ -149268,7 +149270,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "There is a balm in Gilead to make the wounded whole;",
@@ -149321,7 +149323,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Burdens are lifted at Calvary,",
@@ -149498,7 +149500,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Tread softly, tread softly,",
@@ -149745,7 +149747,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "I need Thee, O I need Thee;",
@@ -149885,7 +149887,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "I must tell Jesus!",
@@ -150032,7 +150034,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "And He walks with me, and He talks with me,",
@@ -150379,7 +150381,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "I would be like Jesus,",
@@ -150458,7 +150460,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Fill my cup, Lord, I lift it up, Lord!",
@@ -150584,7 +150586,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "O Jesus, blest Redeemer,",
@@ -150961,7 +150963,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Blessed hour of prayer,",
@@ -151166,7 +151168,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "I want my friends to pray for me,",
@@ -151280,7 +151282,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Moment by moment I'm kept in His love;",
@@ -151359,7 +151361,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Anywhere! anywhere!",
@@ -151562,7 +151564,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "But \"I know whom I have believed,",
@@ -151641,7 +151643,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Just when I need Him most,",
@@ -151840,7 +151842,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "The Lord is my light, my joy, and my song;",
@@ -152043,7 +152045,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Standing, standing,",
@@ -152169,7 +152171,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "He hideth my soul in the cleft of the rock",
@@ -152308,7 +152310,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "On Christ, the solid Rock, I stand;",
@@ -152386,7 +152388,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "I need no other evidence,",
@@ -152465,7 +152467,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Jesus, Jesus, how I trust Him;",
@@ -152544,7 +152546,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Hiding in Thee,",
@@ -152611,7 +152613,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Because He lives I can face tomorrow,",
@@ -152684,7 +152686,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Mighty Rock in a weary land,",
@@ -152763,7 +152765,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Under His wings, under His wings,",
@@ -152830,7 +152832,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "It is well with my soul,",
@@ -152895,7 +152897,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "We'll build on the Rock,",
@@ -153097,7 +153099,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "We have an anchor that keeps the soul",
@@ -153308,7 +153310,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "He leadeth me, He leadeth me,",
@@ -153445,7 +153447,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "For He loves me, yes, He loves me,",
@@ -154699,7 +154701,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "All good gifts around us",
@@ -155172,7 +155174,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Savior, Savior, hear my humble cry,",
@@ -155387,7 +155389,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Give of your best to the Master,",
@@ -155438,7 +155440,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "I'll go where You want me to go, dear Lord,",
@@ -155851,7 +155853,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "God is love; we're His little children.",
@@ -156566,7 +156568,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Trust and obey, for there's no other way",
@@ -156779,7 +156781,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "This Rock is Jesus, Yes, He's the One,",
@@ -156915,7 +156917,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Then trim your lamps, my brethren dear,",
@@ -156995,7 +156997,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Look for the waymarks, the great prophetic waymarks,",
@@ -157123,7 +157125,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Lo! He comes, lo! Jesus comes;",
@@ -157289,7 +157291,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "\"Hold fast till I come;\" sweet promise of heaven;",
@@ -157575,7 +157577,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "He will come, let us watch and be ready;",
@@ -157809,7 +157811,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Faith is the victory!",
@@ -157963,7 +157965,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Stand like the brave, stand like the brave,",
@@ -158091,7 +158093,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Onward, Christian soldiers!",
@@ -158245,7 +158247,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Rouse, then, soldiers! rally round the banner!",
@@ -158591,7 +158593,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "I am bound for the promised land,",
@@ -158743,7 +158745,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "I will follow Thee, my Savior,",
@@ -158883,7 +158885,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Lord, lift me up, and I shall stand",
@@ -158962,7 +158964,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "In a little while,",
@@ -159102,7 +159104,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Alleluia to Jesus who died on the tree,",
@@ -159359,7 +159361,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "But until then my heart will go on singing,",
@@ -159414,7 +159416,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "When we all get to heaven,",
@@ -160227,7 +160229,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Glory! glory! Hallelujah!",
@@ -160507,7 +160509,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Love at home, love at home;",
@@ -160582,7 +160584,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Lead them, my God, to Thee;",
@@ -163015,7 +163017,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Rejoice, rejoice,",
@@ -164070,7 +164072,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Till we meet… till we meet,",
@@ -165065,7 +165067,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Holy, holy, holy, Lord God of Hosts!",
@@ -166640,7 +166642,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Alleluia! Alleluia!",
@@ -168190,7 +168192,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "O come to my heart, Lord Jesus,",
@@ -168363,7 +168365,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "O come, let us adore Him,",
@@ -168498,7 +168500,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "O star of wonder, star of night,",
@@ -168589,7 +168591,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Noel, Noel, Noel, Noel,",
@@ -168678,7 +168680,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Rejoice! Rejoice!",
@@ -169523,7 +169525,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "They are nailed to the cross,",
@@ -170150,7 +170152,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Lift up your heart, lift up your voice;",
@@ -172358,7 +172360,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Glory, hallelujah!",
@@ -173282,7 +173284,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "O it must be the breaking of the day!",
@@ -173362,7 +173364,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Then trim your lamps, my brethren dear,",
@@ -173585,7 +173587,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Jesus soon is coming;",
@@ -175175,7 +175177,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Fill me now, fill me now,",
@@ -175950,7 +175952,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "I am coming, Lord!",
@@ -178033,7 +178035,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "I need thee,",
@@ -178541,7 +178543,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "I will follow thee, my Saviour,",
@@ -179164,7 +179166,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Deeper yet, deeper yet,",
@@ -179496,7 +179498,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "This world is full of beauty",
@@ -181327,7 +181329,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Happy day, happy day,",
@@ -182179,7 +182181,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Blessed hour of prayer,",
@@ -184474,7 +184476,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Onward, Christian soldiers, marching as to war,",
@@ -185014,7 +185016,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Will you go, will you go, will you go, will you go?",
@@ -185492,7 +185494,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Angels of Jesus, angels of light,",
@@ -185569,7 +185571,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Angels of Jesus, angels of light,",
@@ -186674,7 +186676,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "He leadeth me, he leadeth me,",
@@ -188048,7 +188050,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Home, home, sweet, sweet home!",
@@ -188161,7 +188163,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "For He loves me, yes, He loves me,",
@@ -188228,7 +188230,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Like the stars of the morning,",
@@ -188463,7 +188465,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "All things bright and beautiful",
@@ -188581,7 +188583,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "I am so glad that Jesus loves me,",
@@ -188944,7 +188946,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "I will follow Thee,",
@@ -190054,7 +190056,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Lord of harvest, send forth reapers!",
@@ -190121,7 +190123,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Publish glad tidings,",
@@ -190365,7 +190367,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "They come from the thorny path,",
@@ -192005,7 +192007,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "How shall we stand in that great day?",
@@ -192756,7 +192758,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Then trust in God through all thy days;",
@@ -192902,7 +192904,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Dare to be a Daniel,",
@@ -192985,7 +192987,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Ask the Saviour to help you,",
@@ -193063,7 +193065,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Rouse, then soldiers!",
@@ -193141,7 +193143,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Raise the temperance standard high,",
@@ -193216,7 +193218,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Yes, sleeping on guard,",
@@ -193596,7 +193598,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "O Canada! Glorious and free!",
@@ -194094,7 +194096,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Sweet name, (sweet name) dear name, (dear name)",
@@ -194189,7 +194191,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "I love to tell the story,",
@@ -194326,7 +194328,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Lift Him up, the risen Saviour,",
@@ -194454,7 +194456,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Now just a word for Jesus",
@@ -194545,7 +194547,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Precious Name, O how sweet!",
@@ -194628,7 +194630,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Tell me the old, old story,",
@@ -194703,7 +194705,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "We humbly beseech Thee, Lord Jesus, we pray,",
@@ -194828,7 +194830,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Jesus paid it all,",
@@ -194908,7 +194910,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "The best friend to have is Jesus,",
@@ -194990,7 +194992,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "I will sing of Jesus love",
@@ -195069,7 +195071,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Sweetest note in seraph song,",
@@ -195298,7 +195300,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Tell me the story of Jesus,",
@@ -195491,7 +195493,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "O Lord Jesus, how long, how long",
@@ -195558,7 +195560,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "When the King comes in, brother,",
@@ -195637,7 +195639,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "He will gather the wheat in His garner,",
@@ -195803,7 +195805,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "He will come, let us watch and be ready;",
@@ -195870,7 +195872,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Coming again, coming again,",
@@ -195963,7 +195965,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Waiting and watching,",
@@ -196038,7 +196040,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Hail Him the King of glory,",
@@ -196105,7 +196107,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Sound forth the tidings, long, loud,  and clear;",
@@ -196184,7 +196186,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Face to face shall I behold Him,",
@@ -196263,7 +196265,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "At the door, at the door,",
@@ -196342,7 +196344,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "O, we see the gleams of the golden morning",
@@ -196421,7 +196423,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "\"Hold fast till I come;\" Sweet promise of heaven —",
@@ -196488,7 +196490,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Lo! He comes, lo! Jesus comes;",
@@ -196579,7 +196581,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Beautiful valley of Eden,",
@@ -196646,7 +196648,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "In the sweet by and by,",
@@ -196784,7 +196786,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "We will rest in the fair and happy land,",
@@ -196863,7 +196865,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "O Beulah land! sweet Beulah land!",
@@ -196944,7 +196946,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Yes, we'll gather at the river,",
@@ -197023,7 +197025,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Heaven at last, heaven at last;",
@@ -197114,7 +197116,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Shall we meet, shall we meet,",
@@ -197193,7 +197195,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "God shall “wipe away all tears;”",
@@ -197272,7 +197274,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Savior, Savior, hear my humble cry,",
@@ -197350,7 +197352,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Coming home, coming home,",
@@ -197441,7 +197443,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "O depth of mercy! can it be",
@@ -197520,7 +197522,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Just outside the door, just outside the door,",
@@ -197599,7 +197601,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Come home, come home,",
@@ -197863,7 +197865,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Only trust Him, only trust Him,",
@@ -198017,7 +198019,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Calling today, calling today;",
@@ -198094,7 +198096,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "\"Over the line,\" hear the sweet refrain;",
@@ -198173,7 +198175,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "\"Whosoever will, whosoever will,\"",
@@ -198244,7 +198246,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Lovingly, tenderly calling is He:",
@@ -198319,7 +198321,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "I surrender all,",
@@ -198400,7 +198402,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Beautiful words, wonderful words,",
@@ -198471,7 +198473,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "For you I am praying,",
@@ -198550,7 +198552,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Stand like the brave, stand like the brave,",
@@ -198627,7 +198629,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "The Lord is my light, my joy, and my song;",
@@ -198706,7 +198708,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Every hour, every hour,",
@@ -198785,7 +198787,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "We’ll build on the Rock,",
@@ -198852,7 +198854,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Only Thee, only Thee.",
@@ -198931,7 +198933,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "On Christ, the solid rock, I stand;",
@@ -199011,7 +199013,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Trust and obey, for there's no other way",
@@ -199107,7 +199109,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Moment by moment I’m kept in His love,",
@@ -199186,7 +199188,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "We have an anchor that keeps the soul",
@@ -199277,7 +199279,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Mighty Rock in a weary land,",
@@ -199356,7 +199358,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Hiding in Thee, hiding in Thee,",
@@ -199421,7 +199423,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Under His wings, under His wings,",
@@ -199488,7 +199490,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Jesus, Jesus, how I trust him;",
@@ -199567,7 +199569,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Anywhere, anywhere! Fear I cannot know;",
@@ -199632,7 +199634,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Just when I need Him most,",
@@ -199712,7 +199714,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "He knows, He knows",
@@ -199794,7 +199796,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Whiter than snow, yes, whiter than snow;",
@@ -199871,7 +199873,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Cover with His life, whiter than snow;",
@@ -199950,7 +199952,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Draw me nearer, nearer, blessed Lord,",
@@ -200029,7 +200031,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "In the cross, in the cross,",
@@ -200108,7 +200110,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Oh, the height and depth of mercy!",
@@ -200187,7 +200189,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Wholly Thine, wholly Thine,",
@@ -200254,7 +200256,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "The cleansing stream I see, I see,",
@@ -200337,7 +200339,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Father, we come to Thee,",
@@ -200407,7 +200409,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "I am trusting, Lord, in Thee.",
@@ -200486,7 +200488,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Tread softly, tread softly,",
@@ -200569,7 +200571,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Jesus, come and bless us",
@@ -200842,7 +200844,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "And He walks with me, and He talks with me,",
@@ -200911,7 +200913,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "O there’s sunshine, blessed sunshine,",
@@ -200990,7 +200992,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "This is my story, this is my song,",
@@ -201057,7 +201059,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Peace, peace, sweet peace,",
@@ -201136,7 +201138,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Peace! peace! wonderful peace,",
@@ -201226,7 +201228,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Leaning, leaning,",
@@ -201297,7 +201299,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "O the sunlight! beautiful sunlight!",
@@ -201372,7 +201374,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "O Jesus, my Redeemer,",
@@ -201451,7 +201453,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "I’m a child of the King,",
@@ -201534,7 +201536,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Safe in the arms of Jesus,",
@@ -201609,7 +201611,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "O wait! meekly wait, and murmur not,",
@@ -201691,7 +201693,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Is my name written there,",
@@ -201827,7 +201829,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Blow the trumpet, trusty watchman,",
@@ -201906,7 +201908,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Where are the reapers? O who will come",
@@ -201985,7 +201987,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Bringing in the sheaves, bringing in the sheaves,",
@@ -202055,7 +202057,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "One more day's work for Jesus,",
@@ -202160,7 +202162,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Rescue the perishing,",
@@ -202245,7 +202247,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Throw out the life line!",
@@ -202326,7 +202328,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Bring them in, Bring them in,",
@@ -202393,7 +202395,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Will there be any stars, any stars in my crown,",
@@ -202546,7 +202548,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "God help me speak the helping word,",
@@ -202613,7 +202615,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "And I shall see Him face to face,",
@@ -202680,7 +202682,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Lord, lift me up, and I shall stand",
@@ -202759,7 +202761,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Closer with the cords of love,",
@@ -202826,7 +202828,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "O, then to the Rock let me fly,",
@@ -202894,7 +202896,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "So wash me Thou, without, within,",
@@ -202976,7 +202978,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Redeemed, redeemed,",
@@ -203168,7 +203170,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Since I have been redeemed,",
@@ -203317,7 +203319,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "We’re marching to Zion,",
@@ -203402,7 +203404,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "O that will be glory for me,",
@@ -203469,7 +203471,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "We are nearing home! We are nearing home!",
@@ -203551,7 +203553,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "\"Jesus,\" oh, how sweet the name!",
@@ -203630,7 +203632,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "What a wonderful Saviour is Jesus, my Jesus!",
@@ -203733,7 +203735,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Praise Him! Praise Him! Tell of His excellent greatness;",
@@ -203863,7 +203865,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Praise the Lord, praise the Lord,",
@@ -203995,7 +203997,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Wake the song, wake the song,",
@@ -204070,7 +204072,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Wonderful love! wonderful love!",
@@ -204137,7 +204139,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "He hideth my soul in the cleft of the rock",
@@ -204217,7 +204219,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Showers of blessing,",
@@ -204300,7 +204302,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Welcome, welcome, ever welcome,",
@@ -204375,7 +204377,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Welcome, welcome, welcome, welcome;",
@@ -204465,7 +204467,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Give me the Bible — holy message shining,",
@@ -204607,7 +204609,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Let me go, I cannot stay,",
@@ -204690,7 +204692,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Wouldst bring a gift to Jesus,",
@@ -204962,7 +204964,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "We'll work till Jesus comes,",
@@ -205217,7 +205219,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "I'm a pilgrim, and I'm a stranger;",
@@ -205458,7 +205460,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "He's coming, coming, coming soon I know,",
@@ -205602,7 +205604,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "Look for the way-marks, the great prophetic way-marks,",
@@ -205998,7 +206000,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "\"The winds and the waves shall obey My will,",
@@ -206255,7 +206257,7 @@
           ]
         },
         {
-          "type": "refrain",
+          "type": "chorus",
           "number": null,
           "lines": [
             "O Jesus, blest Redeemer,",
