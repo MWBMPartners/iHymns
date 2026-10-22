@@ -10,7 +10,7 @@ XcodeGen. Their event triggers, platform/toolchain pins, signing, upload gates
 and release behaviour are otherwise preserved. No cloud/release run occurred.
 
 Base cf003461 on alpha; work isolated on chore/native-xcode-20261022. Original
-checkout and uncommitted hybrid guidance remain untouched. No app source,
+checkout and uncommitted hybrid guidance remain untouched. Apart from the platform-specific glass API repair below, no app source,
 module boundary, dependency revision, bundle ID, entitlement, xcconfig, OS floor
 or Watch/widget embedding was changed. Required generated project/plist files
 matched the original 2.45.3 baseline byte-for-byte; only shared schemes and the
@@ -22,7 +22,7 @@ The old colour assertion compared unresolved Color providers. Asset values
 0.349/0.549/0.949 and original literals 0.35/0.55/0.95 round to the same eight-bit
 sRGB values, as intended by the original test. The repaired test resolves each
 appearance, compares all four eight-bit components and checks light and dark.
-No colour asset or product code was changed. A disposable mutation changed the
+No colour asset was changed for this test repair. A disposable mutation changed the
 asset's red channel; the test failed. After restoring it, the full package suite
 passed: 1,072 tests, zero failures. The earlier unmodified baseline had one
 failure; that prior gated state is superseded by this owner-authorised repair.
@@ -41,3 +41,13 @@ Codex review previously caught the intermediate missing-spec/unchanged-CI issue;
 its final cutover review is required. Claude transmission was declined by the
 owner, so cross-provider review remains pending. No signing, notarisation,
 upload, simulator interaction or remote CI/cloud verification is claimed here.
+
+## visionOS baseline compatibility repair
+
+The final native visionOS build exposed glassEffect as explicitly unavailable
+on visionOS. The shared glass card now uses visionOS glassBackgroundEffect
+inside a compile-time platform branch, preserving the existing Liquid Glass
+and solid-fallback paths on other platforms. The repaired visionOS build passed.
+Final clean checks passed macOS Debug/Release, tvOS Simulator, iOS and watchOS;
+all 1,072 package tests passed before this visionOS-only repair. Targeted
+follow-up checks and final review are recorded in the continuation report.
