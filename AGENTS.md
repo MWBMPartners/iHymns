@@ -85,3 +85,14 @@ important recurring one, worth knowing up front:
 > Where behaviour must differ, check `PHP_VERSION_ID >= 80600` (the new way on 8.6, the old way on
 > 8.4/8.5); never use syntax that only 8.6 understands. Do not call `metaphone()` directly: use
 > `ihymns_metaphone()`. `tests/php/test-php86-deprecations.php` fails on anything 8.6 deprecates.
+
+## Native Xcode project ownership — 22 October 2026
+
+The owner approved this isolated migration branch. appApple/iHymns.xcodeproj,
+its shared schemes, required Info.plist/entitlement files and package lock are
+source. Edit them directly in Xcode; do not regenerate them from the archived
+specification. Preserve iHymnsKit, xcconfig, platform destinations, embedding,
+bundle IDs, signing and release gates. New Apple apps default to tracked native
+projects, with recorded generator exceptions; standalone Swift packages remain
+packages. See appApple/dev-docs/Native-Xcode-Migration.md for checks and limits.
+No push, cloud build or release is authorised by this local migration.

@@ -261,3 +261,14 @@ git add .claude/sessions/ && git commit -m "chore(sessions): sync"
 The scrubber redacts known token shapes (Anthropic, GitHub, AWS, Google, `Bearer`, private keys). It does **not** catch a password typed into a prompt or customer data in a test fixture. Always review the diff. See `.claude/sessions/README.md` for the full policy.
 
 Per-user global memory (`~/.claude/CLAUDE.md`) stays on the user's machine — it's not project policy. If guidance from a session turns out to be permanent, copy it into `.claude/project-rules.md` here so future sessions pick it up automatically.
+
+## Native Xcode project ownership — 22 October 2026
+
+The owner approved this isolated migration branch. appApple/iHymns.xcodeproj,
+its shared schemes, required Info.plist/entitlement files and package lock are
+source. Edit them directly in Xcode; do not regenerate them from the archived
+specification. Preserve iHymnsKit, xcconfig, platform destinations, embedding,
+bundle IDs, signing and release gates. New Apple apps default to tracked native
+projects, with recorded generator exceptions; standalone Swift packages remain
+packages. See appApple/dev-docs/Native-Xcode-Migration.md for checks and limits.
+No push, cloud build or release is authorised by this local migration.
