@@ -25,3 +25,23 @@ archive/upload, signing, simulator run or cloud build has been performed.
 Do not claim platform/archive parity beyond actual checks recorded here.
 
 Claude review remains pending by owner choice; files must stay within Codex.
+
+### Validation findings (before cutover)
+
+The first hand-authored shared schemes caused Xcode 27.1 to crash during list,
+build and tvOS build (signal 11, stack recursion in macro expansion). Moving
+only those schemes aside restored listing. They were replaced with schemes
+emitted by XcodeGen 2.45.3 with explicit per-target scheme declarations; listing
+then passed. No generated project/plist/entitlement content changed.
+
+Package tests ran 1,072 tests: 1,071 passed and one failed in IHDesignTests,
+IHColorTokensTests.swift:28 (accent-token colour equality). The same suite
+fails against unchanged baseline source. Do not change product code or weaken
+the assertion as part of project migration. A generic secrets scan found 13
+matches in unchanged package test fixtures/tests, none in the newly tracked
+native files. These matches have not been cleared as real or false positives;
+no values are included in the report.
+
+CI cutover remains gated on resolving the existing test failure and completing
+native destination checks. Cross-provider review remains pending. Do not push
+this intermediate migration branch as an adopted build-policy change.
