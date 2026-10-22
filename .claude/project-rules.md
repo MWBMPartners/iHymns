@@ -599,13 +599,16 @@ adversarial checking and the code all stay exactly as rigorous. Only the wording
 went wrong. "I could not test this because there is no database on this machine" is a good report.
 Silence that implies verification is not.
 
-## Native Xcode project ownership — 22 October 2026
+## Native Xcode migration candidate — 22 October 2026
 
 The owner approved this isolated migration branch. appApple/iHymns.xcodeproj,
-its shared schemes, required Info.plist/entitlement files and package lock are
-source. Edit them directly in Xcode; do not regenerate them from the archived
-specification. Preserve iHymnsKit, xcconfig, platform destinations, embedding,
-bundle IDs, signing and release gates. New Apple apps default to tracked native
-projects, with recorded generator exceptions; standalone Swift packages remain
-packages. See appApple/dev-docs/Native-Xcode-Migration.md for checks and limits.
-No push, cloud build or release is authorised by this local migration.
+shared schemes and required configuration are tracked migration candidates.
+Cutover is pending: one unchanged baseline colour test fails. Until that gate
+is resolved, project.yml remains authoritative and bootstrap, Fastlane and CI
+retain their original generation behaviour. Generation may overwrite the native
+candidate; do not mix native project edits with it or push/adopt this intermediate
+branch. Preserve package boundaries, capabilities, embedding and signing.
+See appApple/dev-docs/Native-Xcode-Migration.md for checks and limits.
+New Apple apps default to tracked native projects, with documented generator
+exceptions; standalone Swift packages remain packages. No remote action is
+authorised by this local migration.
