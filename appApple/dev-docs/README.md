@@ -1,3 +1,8 @@
+> **22 October 2026:** Open the tracked `appApple/iHymns.xcodeproj`.
+> Run `Scripts/bootstrap.sh` only to validate native inputs. Do not regenerate;
+> older XcodeGen instructions below are superseded by
+> [Native-Xcode-Migration.md](Native-Xcode-Migration.md).
+
 # `appApple/dev-docs/` — developer documentation (NEVER shipped)
 
 Everything in this folder is **developer/admin documentation only**. It is

@@ -1,71 +1,43 @@
 # Native Xcode migration — 22 October 2026
 
-Base cf003461, alpha. Original checkout's uncommitted agent-guidance changes
-are preserved and not included. Isolated branch chore/native-xcode-20261022.
+## Current state
 
-Generated once with XcodeGen 2.45.3, matching the documented 2.45 line; downloaded
-release SHA-256 0c90f4d28ca57335f9fa78cf5bf6dabfe20a232036dabe36de2eef79cb7c0878.
-The project, generated Info.plists and entitlements are tracked migration
-candidates at their existing paths. Their contents match the successful generated baseline.
-The active spec remains appApple/project.yml until cutover. Its migration
-snapshot in dev-docs/build-history/ihymns-xcodegen.yml is not a second editable spec.
+The native project, workspace lock, four shared schemes, app/widget Info.plists
+and app entitlements are canonical tracked source. The former specification is
+archived in build-history/ihymns-xcodegen.yml. Bootstrap and Fastlane validate
+native inputs; Apple CI, DMG and deploy workflows no longer install or invoke
+XcodeGen. Their event triggers, platform/toolchain pins, signing, upload gates
+and release behaviour are otherwise preserved. No cloud/release run occurred.
 
-All four native targets remain: iHymns (iOS/macOS/visionOS), iHymnsTV, iHymnsWatch
-and iHymnsWidgets. Watch/widgets remain embedded only for iOS. Bundle IDs,
-associated domains, APNs development entitlement, background modes, shared
-xcconfig, OS 26 floors, GRDB pin and all iHymnsKit modules are unchanged. Four
-explicit shared schemes replace dependence on local auto-created schemes.
-Package tests remain separate; app schemes have no native test bundle.
+Base cf003461 on alpha; work isolated on chore/native-xcode-20261022. Original
+checkout and uncommitted hybrid guidance remain untouched. No app source,
+module boundary, dependency revision, bundle ID, entitlement, xcconfig, OS floor
+or Watch/widget embedding was changed. Required generated project/plist files
+matched the original 2.45.3 baseline byte-for-byte; only shared schemes and the
+workspace lock were added to make the native checkout portable.
 
-The generated baseline passed xcodebuild list and unsigned macOS Debug build
-in a copied source tree in central Staging. Existing compiler warnings remain.
-Clean-checkout destination builds passed as recorded below. CI and deploy
-triggers, provisioning, signing and distribution gates must stay unchanged.
-Fastlane retains its original generation behaviour until cutover. No Fastlane
-archive/upload, signing, simulator run or cloud build has been performed.
-Do not claim platform/archive parity beyond actual checks recorded here.
+## Baseline repair authorised by the owner
 
-Claude review remains pending by owner choice; files must stay within Codex.
+The old colour assertion compared unresolved Color providers. Asset values
+0.349/0.549/0.949 and original literals 0.35/0.55/0.95 round to the same eight-bit
+sRGB values, as intended by the original test. The repaired test resolves each
+appearance, compares all four eight-bit components and checks light and dark.
+No colour asset or product code was changed. A disposable mutation changed the
+asset's red channel; the test failed. After restoring it, the full package suite
+passed: 1,072 tests, zero failures. The earlier unmodified baseline had one
+failure; that prior gated state is superseded by this owner-authorised repair.
 
-### Validation findings (before cutover)
+## Checks and limits
 
-The first hand-authored shared schemes caused Xcode 27.1 to crash during list,
-build and tvOS build (signal 11, stack recursion in macro expansion). Moving
-only those schemes aside restored listing. They were replaced with schemes
-emitted by XcodeGen 2.45.3 with explicit per-target scheme declarations; listing
-then passed. No generated project/plist/entitlement content changed.
+Original generated baseline list and unsigned macOS Debug build passed.
+Corrected native clean-checkout list/macOS/tvOS Simulator builds passed. The
+first hand-authored shared schemes caused Xcode stack recursion; schemes emitted
+by XcodeGen 2.45.3 replaced them and passed those checks. New clean-checkout
+validation after final cutover is recorded in the continuation report.
 
-Package tests ran 1,072 tests: 1,071 passed and one failed in IHDesignTests,
-IHColorTokensTests.swift:28 (accent-token colour equality). The same suite
-fails against unchanged baseline source. Do not change product code or weaken
-the assertion as part of project migration. A generic secrets scan found 13
-matches in unchanged package test fixtures/tests, none in the newly tracked
-native files. These matches have not been cleared as real or false positives;
-no values are included in the report.
-
-CI cutover remains gated on resolving the existing test failure and completing
-native destination checks. Cross-provider review remains pending. Do not push
-this intermediate migration branch as an adopted build-policy change.
-
-### Final gated state
-
-A fresh clean clone of 485c800d passed xcodebuild list, macOS Debug build and
-tvOS Simulator build, with empty source status afterwards. Package tests:
-1,072 total, 1,071 passed, one colour assertion failed. A focused run against
-unchanged baseline source reproduced that failure (7 tests, one failure).
-No product source or test was edited or weakened.
-
-CI cutover remains gated. appApple/project.yml, bootstrap.sh and Fastfile are
-restored byte-identical to cf003461; all Apple CI/deploy workflows are unchanged.
-The generator remains authoritative and may overwrite the tracked candidate.
-Do not push/adopt this intermediate branch. Resolve the baseline failure,
-repeat parity, and remove active generation in one reviewed final cutover.
-
-The separate Codex reviewer identified the missing-spec/unchanged-CI defect;
-restoring the baseline inputs fixes it. The reviewer found no other actionable
-project/scheme/configuration issue and checked lint, whitespace and ignore rules.
-Claude review remains pending by owner choice. No simulator launch,
-iOS/watchOS/visionOS app build, signing, archive or upload was performed; those
-checks remain before full adoption. All 13 scanner matches are in package
-fixture/test files byte-identical to the baseline, with none in new native
-inputs. Existing findings are not cleared; no values were printed or changed.
+The existing generic secret scan has 13 matches confined to unchanged package
+test fixtures; no new native input matched. No values were printed. Separate
+Codex review previously caught the intermediate missing-spec/unchanged-CI issue;
+its final cutover review is required. Claude transmission was declined by the
+owner, so cross-provider review remains pending. No signing, notarisation,
+upload, simulator interaction or remote CI/cloud verification is claimed here.

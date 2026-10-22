@@ -191,12 +191,9 @@ jobs:
           sudo xcodebuild -downloadPlatform watchOS
           sudo xcodebuild -downloadPlatform visionOS
 
-      - name: Install tooling
-        run: brew install xcodegen
-
-      - name: Generate Xcode project
+      - name: Validate tracked native Xcode project
         working-directory: appApple
-        run: xcodegen generate
+        run: bash Scripts/bootstrap.sh
 
       # ---------------------------------------------------------------------
       # Import the Developer ID Application certificate into a throwaway

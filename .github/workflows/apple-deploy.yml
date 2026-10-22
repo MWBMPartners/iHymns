@@ -154,7 +154,6 @@ jobs:
 
       - name: Install tooling
         run: |
-          brew install xcodegen
           gem install fastlane --no-document
 
       - name: Determine Fastlane lane

@@ -71,7 +71,7 @@ jobs:
           swift --version
 
       - name: Install tooling
-        run: brew install xcodegen swiftlint
+        run: brew install swiftlint
 
       - name: Quality gates (LOC budget + no-secrets + privacy manifest)
         run: |
@@ -120,9 +120,9 @@ jobs:
         working-directory: appApple/Packages/iHymnsKit
         run: swift test --no-parallel
 
-      - name: Generate Xcode project
+      - name: Validate tracked native Xcode project
         working-directory: appApple
-        run: xcodegen generate
+        run: bash Scripts/bootstrap.sh
 
       - name: Build (macOS destination — proves the skeleton)
         working-directory: appApple

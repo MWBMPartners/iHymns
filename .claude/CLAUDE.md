@@ -262,16 +262,15 @@ The scrubber redacts known token shapes (Anthropic, GitHub, AWS, Google, `Bearer
 
 Per-user global memory (`~/.claude/CLAUDE.md`) stays on the user's machine — it's not project policy. If guidance from a session turns out to be permanent, copy it into `.claude/project-rules.md` here so future sessions pick it up automatically.
 
-## Native Xcode migration candidate — 22 October 2026
+## Native Xcode project ownership — 22 October 2026
 
-The owner approved this isolated migration branch. appApple/iHymns.xcodeproj,
-shared schemes and required configuration are tracked migration candidates.
-Cutover is pending: one unchanged baseline colour test fails. Until that gate
-is resolved, project.yml remains authoritative and bootstrap, Fastlane and CI
-retain their original generation behaviour. Generation may overwrite the native
-candidate; do not mix native project edits with it or push/adopt this intermediate
-branch. Preserve package boundaries, capabilities, embedding and signing.
-See appApple/dev-docs/Native-Xcode-Migration.md for checks and limits.
-New Apple apps default to tracked native projects, with documented generator
-exceptions; standalone Swift packages remain packages. No remote action is
-authorised by this local migration.
+The owner approved completion of the isolated migration and required baseline
+repairs. appApple/iHymns.xcodeproj, shared schemes, required Info.plists,
+entitlements and package lock are source. Edit them directly; do not regenerate
+from dev-docs/build-history/ihymns-xcodegen.yml. Keep Swift package and xcconfig
+boundaries, embedding, bundle IDs, platform floors, signing and release gates.
+The repaired colour test resolves both appearances and compares eight-bit RGBA;
+it rejects an intentionally changed asset and the full package suite passes.
+New Apple apps default to tracked native projects, with recorded exceptions;
+standalone Swift packages remain packages. No push, cloud build or release is
+authorised. Claude review remains pending by owner choice.
