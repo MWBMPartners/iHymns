@@ -5,7 +5,7 @@
  * two notes say the same thing.
  *
  * WHY: the Xcode project is tracked source, so it carries its own `Package.resolved` beside the one in
- * `appApple/Packages/`. The weekly dependency update only moves the package's file. On 2026-11-29 the app's
+ * `appApple/Packages/`. The weekly dependency update moves only the package's files. On 2026-11-29 the app's
  * file was still on GRDB 7.11.1 while the package was on 7.12.0, which nothing reported.
  *
  * The files are found by walking `appApple/`, never from a typed list.

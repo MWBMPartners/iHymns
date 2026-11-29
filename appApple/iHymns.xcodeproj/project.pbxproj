@@ -512,7 +512,6 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = iHymns;
 				INFOPLIST_KEY_WKApplication = YES;
-				INFOPLIST_FILE = Apps/iHymnsWatch/Info.plist;
 				PRODUCT_BUNDLE_IDENTIFIER = app.ihymns.watchkitapp;
 				SDKROOT = watchos;
 				SKIP_INSTALL = YES;
@@ -547,7 +546,6 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = iHymns;
 				INFOPLIST_KEY_WKApplication = YES;
-				INFOPLIST_FILE = Apps/iHymnsWatch/Info.plist;
 				PRODUCT_BUNDLE_IDENTIFIER = app.ihymns.watchkitapp;
 				SDKROOT = watchos;
 				SKIP_INSTALL = YES;

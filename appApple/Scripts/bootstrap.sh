@@ -9,8 +9,7 @@ plutil -lint iHymns.xcodeproj/project.pbxproj \
   Apps/iHymns/Generated/Info.plist \
   Apps/iHymns/Generated/iHymns.entitlements \
   Apps/iHymnsWidgets/Generated/Info.plist \
-  Apps/iHymnsTV/Info.plist \
-  Apps/iHymnsWatch/Info.plist
+  Apps/iHymnsTV/Info.plist
 for scheme in iHymns iHymnsTV iHymnsWatch iHymnsWidgets; do
   test -f "iHymns.xcodeproj/xcshareddata/xcschemes/$scheme.xcscheme"
 done

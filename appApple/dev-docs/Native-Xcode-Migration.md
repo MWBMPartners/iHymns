@@ -79,7 +79,8 @@ signing, visionOS and remote CI were not run.
 ## Dependency updates
 
 The app project has its own `Package.resolved` (inside `iHymns.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/`).
-The weekly automatic update (Dependabot) changes only `appApple/Packages/iHymnsKit/Package.resolved`, so its pull
+The weekly automatic update (Dependabot) changes the package's own files (`Package.swift` and its
+`Package.resolved`) but not the app's, so its pull
 request will fail `tests/test-apple-package-pins.js` until the app's file is brought in step: run
 `appApple/Scripts/check.sh build` on the update branch (Xcode rewrites the app's file) and commit that file.
 
