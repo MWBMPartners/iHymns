@@ -165,25 +165,25 @@ cmd_doctor() {
     printf 'Checking this Mac (nothing is installed or changed)\n'
 
     doctor_need git "install Xcode or the command line tools"
-    doctor_need xcodebuild "install Xcode 26 from the App Store"
-    doctor_need xcrun "install Xcode 26 from the App Store"
+    doctor_need xcodebuild "install Xcode 26 or newer from the App Store"
+    doctor_need xcrun "install Xcode 26 or newer from the App Store"
 
     local xv major
     xv="$(xcode_version)"
     if [ -n "$xv" ]; then
         major="${xv%%.*}"
-        if [ "$major" = "26" ]; then
+        # 26 is the oldest that can build the app; newer is allowed (#2217). The version is printed in the
+        # summary line, so a reader can see when it differs from the one CI uses.
+        if [ "$major" -ge 26 ] 2>/dev/null; then
             printf '  ok       Xcode %s (CI uses Xcode 26)\n' "$xv"
         else
-            printf '  MISSING  Xcode 26 selected (found Xcode %s; run: sudo xcode-select -s /Applications/Xcode_26.app)\n' "$xv"
+            printf '  MISSING  Xcode 26 or newer selected (found Xcode %s)\n' "$xv"
             DOCTOR_PROBLEMS=$((DOCTOR_PROBLEMS + 1))
         fi
     fi
 
     doctor_need swift "comes with Xcode"
-    doctor_need xcodegen "brew install xcodegen"
     doctor_need swiftlint "brew install swiftlint"
-    doctor_need fastlane "brew install fastlane (needed for the release command only)"
     doctor_need node "install Node 22 (needed for the Apple guards in lint)"
     doctor_need python3 "comes with the Xcode command line tools (needed for the device command)"
 
@@ -201,8 +201,14 @@ cmd_doctor() {
         fi
     fi
 
-    # Release settings are only needed for `device` and `release`, so they are reported but never fail doctor.
-    printf 'Release settings (only for the device and release commands):\n'
+    # Release tools and settings are only needed for `device` and `release`, so they are reported but never
+    # fail doctor (otherwise a missing upload tool would stop `all`, which uploads nothing).
+    printf 'Release tools and settings (only for the device and release commands):\n'
+    if have fastlane; then
+        printf '  ok       fastlane\n'
+    else
+        printf '  not set  fastlane  (brew install fastlane; needed for the release command only)\n'
+    fi
     if [ -f "$RELEASE_ENV_FILE" ]; then
         if [ "$(file_mode "$RELEASE_ENV_FILE")" = "600" ]; then
             printf '  ok       %s (mode 600)\n' "$RELEASE_ENV_FILE"
@@ -281,7 +287,8 @@ cmd_test() {
 # ---------------------------------------------------------------------------
 # build
 # ---------------------------------------------------------------------------
-step_xcodegen() { ( cd "$APP_DIR" && xcodegen generate ); }
+# The Xcode project is tracked source; this only checks its files are present and readable, and changes nothing.
+step_project_files() { bash "${SCRIPT_DIR}/bootstrap.sh"; }
 
 # Unsigned xcodebuild of one scheme for one destination, the way CI does it.
 xcb_unsigned() {
@@ -313,10 +320,10 @@ step_kit_watchos() {
 }
 
 cmd_build() {
-    run_step xcodegen step_xcodegen
-    # If the project could not be made, the three app builds below cannot work; say so instead of piling on.
+    run_step project-files step_project_files
+    # If the project files are broken, the builds below cannot work; say so instead of piling on.
     case "$FAILED_STEPS" in
-        *xcodegen*) return 0 ;;
+        *project-files*) return 0 ;;
     esac
     run_step build-macos step_build_macos
     run_step build-ios-app-with-watch step_build_ios_app
@@ -406,7 +413,8 @@ ASC_ISSUER_ID=""
 
 # Looks the device up by name (or identifier) in `devicectl`'s JSON and prints "<platform> <identifier>".
 find_device() {
-    local json="$1" wanted="$2" result="${json}.picked"
+    local json="$1" wanted="$2"
+    local result="${json}.picked"
     python3 - "$json" "$wanted" > "$result" <<'PY'
 import json
 import sys
@@ -433,9 +441,8 @@ PY
 cmd_device() {
     local name="${1:-}"
     [ -n "$name" ] || die "device needs the device name, for example: check.sh device \"Jon's iPhone\""
-    have xcrun || die "xcrun not found (install Xcode 26)"
+    have xcrun || die "xcrun not found (install Xcode 26 or newer)"
     have python3 || die "python3 not found (run: check.sh doctor)"
-    have xcodegen || die "xcodegen not found (brew install xcodegen)"
     load_release_env
     require_setting APPLE_TEAM_ID "$APPLE_TEAM_ID"
 
@@ -453,7 +460,7 @@ cmd_device() {
     esac
 
     printf 'Building Debug for %s (it talks to dev.ihymns.app, the alpha channel)\n' "$name"
-    ( cd "$APP_DIR" && xcodegen generate ) || die "xcodegen failed"
+    step_project_files || die "the Xcode project files failed their check"
     local device_dd="${APP_DIR}/build/DerivedData-device"
     ( cd "$APP_DIR" && xcodebuild \
         -project iHymns.xcodeproj \
@@ -510,8 +517,7 @@ cmd_release() {
         *) die "release needs one of: alpha, beta, appstore" ;;
     esac
     have fastlane || die "fastlane not found (brew install fastlane)"
-    have xcodegen || die "xcodegen not found (brew install xcodegen)"
-    have xcodebuild || die "xcodebuild not found (install Xcode 26)"
+    have xcodebuild || die "xcodebuild not found (install Xcode 26 or newer)"
 
     release_git_guard "$branch"
 

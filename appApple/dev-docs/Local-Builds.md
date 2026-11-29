@@ -4,12 +4,13 @@ Owner decision (2026-11-24): GitHub builds the Apple app only while the reposito
 `apple.yml` is set up). The real work, testing and uploading happens on your own Mac, with one command:
 `appApple/Scripts/check.sh`. Plan: `.claude/apple-local-builds-plan.md`.
 
-Nothing here has been run on a Mac yet. The first run is yours; tell us what breaks.
+First run on a Mac: 2026-11-29, Xcode 27.2. `doctor`, `lint`, `test` and `build` have been run; `device` and `release` have not.
 
 ## Set up once
 
-1. Install Xcode 26 and open it once so it finishes installing. Select it: `sudo xcode-select -s /Applications/Xcode_26.app`.
-2. `brew install xcodegen swiftlint fastlane` (fastlane is only for uploads) and Node 22 (for the Apple guards).
+1. Install Xcode 26 or newer and open it once so it finishes installing (GitHub builds with 26).
+2. `brew install swiftlint fastlane` (fastlane is only for uploads) and Node 22 or newer (for the Apple guards). The
+   Xcode project is kept in the repository, so no project generator is needed (see `Native-Xcode-Migration.md`).
 3. Download the simulator runtimes the build needs: `xcodebuild -downloadPlatform tvOS` and `-downloadPlatform watchOS`.
 4. Xcode > Settings > Accounts: sign in with the Apple ID on the iHymns team.
 5. Run `appApple/Scripts/check.sh doctor`. It lists what is missing and installs nothing.
