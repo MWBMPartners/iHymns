@@ -29,6 +29,11 @@ function disagreements(files) {
             else if (first.here !== here) problems.push(`${pin.identity}: ${first.name} has ${first.here}, ${name} has ${here}`);
         }
     }
+    for (const [identity] of seen) {
+        for (const { name, text } of files) {
+            if (!JSON.parse(text).pins.some((p) => p.identity === identity)) problems.push(`${identity}: missing from ${name}`);
+        }
+    }
     return problems;
 }
 
@@ -46,6 +51,7 @@ check(files.length >= 2, `found the app's and the package's lock files (${files.
 const problems = disagreements(files);
 check(problems.length === 0, 'every shared library is on the same version in all of them');
 problems.forEach((p) => console.log(`        ${p}`));
+if (problems.length) console.log('        To fix: copy the "pins" entries from appApple/Packages/iHymnsKit/Package.resolved into the app\'s file\n        (see appApple/dev-docs/Native-Xcode-Migration.md, "Dependency updates").');
 
 /* Self-test: change one file's revision in memory and the check must notice. */
 if (files.length >= 2) {
@@ -53,6 +59,8 @@ if (files.length >= 2) {
     broken.pins[0].state.revision = '0'.repeat(40);
     check(disagreements([{ name: files[0].name, text: JSON.stringify(broken) }, ...files.slice(1)]).length > 0,
         'self-test: a changed revision is caught');
+    const emptied = { name: files[0].name, text: JSON.stringify({ pins: [] }) };
+    check(disagreements([emptied, ...files.slice(1)]).length > 0, 'self-test: a library missing from one file is caught');
 }
 
 console.log(failed === 0 ? '\nAll checks passed.' : `\n${failed} check(s) failed.`);

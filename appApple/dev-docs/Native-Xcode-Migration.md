@@ -76,3 +76,14 @@ passed: 1,218 package tests, plus unsigned macOS, iOS Simulator (with the Watch
 app), tvOS Simulator, and iOS and watchOS package builds. Device, release,
 signing, visionOS and remote CI were not run.
 
+## Dependency updates
+
+The app project has its own `Package.resolved` (inside `iHymns.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/`).
+The weekly automatic update (Dependabot) changes only `appApple/Packages/iHymnsKit/Package.resolved`, so its pull
+request will fail `tests/test-apple-package-pins.js` until the app's file is brought in step: run
+`appApple/Scripts/check.sh build` on the update branch (Xcode rewrites the app's file) and commit that file.
+
+## Adding or removing a file in an app folder
+
+Add it to the target in Xcode. A file under `Apps/<target>/Sources` that the project does not list is not
+compiled; `tests/test-apple-project-membership.js` fails when that happens.

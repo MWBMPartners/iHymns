@@ -21,12 +21,12 @@ convoluted/fragmented code"*.
 **The structural cause was that decisions were recorded in four places and
 none of them was complete**: `.claude/CLAUDE.md`, several memory files,
 `.claude/HANDOFF.md`, and issue comments. Scattered records read as no record,
-because there is nothing to search. `.claude/DECISIONS.md` is the one register,
+because there is nothing to search. `docs/decisions/` is the one register,
 and this check is what stops it quietly falling out of use.
 
 WHAT IT CHECKS
 --------------
-  1. `.claude/DECISIONS.md` exists and holds rows.
+  1. `docs/decisions/` exists and holds records.
   2. **Every row is well formed** — a `D-NNN` number, a date, and the four
      labelled parts a row has to carry. A row missing its answer is a row
      nobody can follow.
@@ -93,6 +93,8 @@ NOT_A_DECISION = {"README.md"}
 POINTER_FILES = (
     os.path.join(".claude", "CLAUDE.md"),
     os.path.join(".OpenAI", "CONTEXT.md"),
+    os.path.join(".claude", "project-rules.md"),
+    "AGENTS.md",
 )
 
 # A dated claim that the owner decided something.
@@ -105,7 +107,7 @@ NUMBER_NEARBY = re.compile(r"\bD-\d{3}\b")
 
 # Raised BY HAND when rows are added. The register is append-only, so this can
 # only ever go up — it is what makes a rewrite that drops history fail.
-MINIMUM_ROWS = 3
+MINIMUM_ROWS = 4
 
 # `## D-014 · 2026-10-30 · One job per document`
 ROW = re.compile(r"^##\s+(D-(\d{3}))\s+·\s+(\d{4}-\d{2}-\d{2})\s+·\s+(.+?)\s*$")

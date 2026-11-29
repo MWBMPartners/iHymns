@@ -88,6 +88,8 @@ important recurring one, worth knowing up front:
 
 ## Native Xcode project ownership — 22 October 2026
 
+Decisions: D-004 and D-003 in `docs/decisions/`.
+
 `appApple/iHymns.xcodeproj`, its shared schemes, the required Info.plists,
 entitlements and package lock are tracked source. Edit them directly in Xcode.
 XcodeGen is no longer used: never regenerate from
