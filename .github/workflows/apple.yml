@@ -40,6 +40,10 @@ on:
       - '!appApple/**/*.md'
   workflow_dispatch:
 
+# This job only reads the repository; without this block its token gets the repository default (#2223).
+permissions:
+  contents: read
+
 concurrency:
   group: apple-ci-${{ github.ref }}
   cancel-in-progress: true
