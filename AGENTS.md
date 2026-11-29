@@ -88,13 +88,18 @@ important recurring one, worth knowing up front:
 
 ## Native Xcode project ownership — 22 October 2026
 
-The owner approved completion of the isolated migration and required baseline
-repairs. appApple/iHymns.xcodeproj, shared schemes, required Info.plists,
-entitlements and package lock are source. Edit them directly; do not regenerate
-from dev-docs/build-history/ihymns-xcodegen.yml. Keep Swift package and xcconfig
-boundaries, embedding, bundle IDs, platform floors, signing and release gates.
-The repaired colour test resolves both appearances and compares eight-bit RGBA;
-it rejects an intentionally changed asset and the full package suite passes.
-New Apple apps default to tracked native projects, with recorded exceptions;
-standalone Swift packages remain packages. No push, cloud build or release is
-authorised. Claude review remains pending by owner choice.
+`appApple/iHymns.xcodeproj`, its shared schemes, the required Info.plists,
+entitlements and package lock are tracked source. Edit them directly in Xcode.
+XcodeGen is no longer used: never regenerate from
+`appApple/dev-docs/build-history/ihymns-xcodegen.yml`. Keep the Swift package and
+xcconfig boundaries, embedding, bundle IDs, platform floors, signing and release
+gates. New Apple apps default to tracked native projects, with recorded
+exceptions; standalone Swift packages remain packages. On 2026-11-29 the owner
+approved bringing this work onto current `alpha`. Nothing is pushed, and no cloud
+build or release is authorised. Details:
+`appApple/dev-docs/Native-Xcode-Migration.md`.
+
+## Owner decisions
+
+One file per decision in `docs/decisions/` (index: `docs/decisions/README.md`). Search it before asking the owner
+anything; never edit a record, add a new one that names the one it replaces.
