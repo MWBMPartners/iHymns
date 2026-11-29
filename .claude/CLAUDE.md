@@ -261,3 +261,28 @@ git add .claude/sessions/ && git commit -m "chore(sessions): sync"
 The scrubber redacts known token shapes (Anthropic, GitHub, AWS, Google, `Bearer`, private keys). It does **not** catch a password typed into a prompt or customer data in a test fixture. Always review the diff. See `.claude/sessions/README.md` for the full policy.
 
 Per-user global memory (`~/.claude/CLAUDE.md`) stays on the user's machine — it's not project policy. If guidance from a session turns out to be permanent, copy it into `.claude/project-rules.md` here so future sessions pick it up automatically.
+
+
+## Swift package and native Apple editing policy — 22 October 2026
+
+This applies to Swift package work and to any present or future hybrid Swift
+Package Manager (SPM) + Xcode targets; it does not require adding an Xcode project.
+
+- Use VS Code as the primary editor, with the official Swift extension and
+  SourceKit-LSP for SPM package code. On the owner's Mac, use Xcode 27.1 and
+  official Xcode tooling for Apple builds, debugging, signing and distribution.
+  Check toolchain compatibility first; preserve CI's existing toolchain pins
+  and any owner-approval gates for selecting Xcode or accepting its licence.
+  This records a workflow preference, not a verified installation or build.
+- Package code intelligence (completion, navigation and diagnostics) and native
+  app/extension target code intelligence are separate contexts. Verify each
+  with representative files; success in one does not prove the other works.
+- Avoid a root `buildServer.json` wherever it could shadow SPM discovery. Enable
+  Build Server Protocol (BSP) only after targeted proof that the required native
+  target works and package discovery remains intact, with its workspace isolated
+  from the SPM workspace. Record scope and rollback before enabling it.
+- For new hybrid designs, consider package/native target ownership, shared code,
+  workspace roots and IDE/BSP discovery boundaries at the outset. Explain the
+  tradeoffs and test a small example; no mandatory folder layout follows.
+  Preserve existing architecture, CI and build conventions. Do not reorganise
+  repositories or change working build or backup configuration for editor setup.
