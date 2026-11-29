@@ -45,6 +45,7 @@ machine-detectable:
 | No. | Date | Decision | Status |
 |---|---|---|---|
 | [D-004](004-apple-project-is-tracked-source.md) | 2026-10-22 | Apple Xcode project is tracked source | In force |
+| [D-005](005-admin-override-for-2215.md) | 2026-11-29 | Admin override for #2215 only | Done |
 | [D-001](001-main-required-checks.md) | 2026-11-24 | Remove the two required checks on main that nothing produces | In force |
 | [D-002](002-second-branch-local-only.md) | 2026-11-29 | A second working branch from alpha, kept on the owner's Mac | In force |
 | [D-003](003-apple-tracked-xcode-project.md) | 2026-11-29 | Bring the October Apple project move up to date | In force |
