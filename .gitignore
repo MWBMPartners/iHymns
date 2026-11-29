@@ -310,3 +310,6 @@ iHymns.wiki/
 iHymns.wiki/*
 iHymns.wiki.git/
 iHymns.wiki.git/*
+# Local scratch folder, including `_temp/_ProPresenter Sample Files/` (the owner's own
+# ProPresenter exports, which are copyrighted and must never be committed). Same rule as `alpha`.
+_temp/
