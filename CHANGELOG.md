@@ -1,6 +1,10 @@
 ## [unreleased] — alpha
 
 - feat(apple): **a song tapped in a list is kept when an iPhone Duo opens or closes** (#2283, D-023) — list screens now use Apple's list-selection pattern (`SectionRoute`, `IHSectionLink`/`IHSectionList`, `AppNavigationState.selection`/`compactColumn`); the place is saved with `@SceneStorage` and forgotten on force-quit. Also: read-only companion loader, per-section Spread, Duo UI tests (`appApple/UITests/DuoPoseTests.swift`) and a rewritten mutation-proven guard `tests/test-apple-duo-navigation.js`.
+- Tidy-up (#2145): the songbooks admin page no longer loads a list of languages that nothing used, and the language check no longer needs an exception for it.
+- Security (#2111): webhooks and the email-test warning now use the one shared private-address check; the two private copies are gone. A web address containing `%` is refused for webhooks.
+- Tests (#2222): the PHP test runner raises the memory limit when the machine's own limit is too low.
+
 - build(apple): **the Apple app's Xcode project is now kept in the repository and edited directly; XcodeGen is no longer used** — `appApple/iHymns.xcodeproj`, its shared schemes, Info.plists and entitlements are tracked, the old `project.yml` is archived under `appApple/dev-docs/build-history/`, and the visionOS glass card uses the native API (`appApple/dev-docs/Native-Xcode-Migration.md`).
 
 ## [1.6.0] — 2026-11-28
