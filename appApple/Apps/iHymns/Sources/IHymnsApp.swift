@@ -4,8 +4,9 @@
 // ELI5: The actual starting point of the app on iPhone, iPad, Mac, and
 // Vision Pro — this is what iOS/macOS/visionOS launches first.
 //
-// DETAILED: One multiplatform target (`supportedDestinations: [iOS, macOS,
-// visionOS]`, `project.yml`) — NOT three near-duplicate shells — per
+// DETAILED: One multiplatform target (iOS, macOS, visionOS — the target's
+// `SUPPORTED_PLATFORMS` in `appApple/iHymns.xcodeproj`) — NOT three
+// near-duplicate shells — per
 // strategy §1.1/§2.2's "same codepath" principle: iPad is just iOS in a
 // bigger window, macOS runs the SAME SwiftUI scene graph natively (no
 // Catalyst), and visionOS composes the same content in a glass window.

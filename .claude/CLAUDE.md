@@ -286,3 +286,23 @@ Package Manager (SPM) + Xcode targets; it does not require adding an Xcode proje
   tradeoffs and test a small example; no mandatory folder layout follows.
   Preserve existing architecture, CI and build conventions. Do not reorganise
   repositories or change working build or backup configuration for editor setup.
+
+## Native Xcode project ownership — 22 October 2026
+
+Decisions: D-004 and D-003 in `docs/decisions/`.
+
+`appApple/iHymns.xcodeproj`, its shared schemes, the required Info.plists,
+entitlements and package lock are tracked source. Edit them directly in Xcode.
+XcodeGen is no longer used: never regenerate from
+`appApple/dev-docs/build-history/ihymns-xcodegen.yml`. Keep the Swift package and
+xcconfig boundaries, embedding, bundle IDs, platform floors, signing and release
+gates. New Apple apps default to tracked native projects, with recorded
+exceptions; standalone Swift packages remain packages. On 2026-11-29 the owner
+approved bringing this work onto current `alpha`. Nothing is pushed, and no cloud
+build or release is authorised. Details:
+`appApple/dev-docs/Native-Xcode-Migration.md`.
+
+## Owner decisions
+
+One file per decision in `docs/decisions/` (index: `docs/decisions/README.md`). Search it before asking the owner
+anything; never edit a record, add a new one that names the one it replaces.

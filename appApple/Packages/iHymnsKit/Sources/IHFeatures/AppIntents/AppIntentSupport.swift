@@ -10,8 +10,8 @@
 // DETAILED: #1415 (App Intents / Siri / Shortcuts / Spotlight,
 // `.claude/apple-native-strategy.md` §2.3#4). This whole FOLDER is gated
 // `#if os(iOS) || os(macOS) || os(visionOS)` — the only platforms this
-// package's `IHymns` app shell (`Apps/iHymns/`) actually ships to (per
-// `appApple/project.yml`'s `supportedDestinations: [iOS, macOS, visionOS]`);
+// package's `IHymns` app shell (`Apps/iHymns/`) actually ships to (per the
+// `iHymns` target's `SUPPORTED_PLATFORMS` in `appApple/iHymns.xcodeproj`);
 // tvOS/watchOS never import `AppIntents` from here at all, mirroring
 // `RootContainerView.swift`'s own "only the iOS/macOS/visionOS shell
 // instantiates this" precedent for shell-specific UI.

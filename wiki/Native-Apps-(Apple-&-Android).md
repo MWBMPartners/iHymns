@@ -13,7 +13,7 @@
 | Language | Swift 6 language mode (`SWIFT_VERSION = 6.0` in `appApple/Config/Shared.xcconfig`; the shared package declares `swift-tools-version: 6.2` and CI builds with Xcode 26) |
 | Framework | SwiftUI |
 | Min deployment | iOS 26, macOS 26, tvOS 26, watchOS 26, visionOS 26 (`appApple/Config/Shared.xcconfig` lines 58-64) |
-| Bundle identifier | `app.ihymns` (plus `app.ihymns.watchkitapp` and `app.ihymns.widgets`) — `appApple/project.yml` |
+| Bundle identifier | `app.ihymns` (plus `app.ihymns.watchkitapp` and `app.ihymns.widgets`) — `appApple/iHymns.xcodeproj` |
 | Architecture | `iHymnsKit` SwiftPM package (shared across all targets) + SwiftUI views |
 | Status | Phase 1 (web-app parity) + Phase 2 (Live features: watch relay, tvOS projector, Live Activities, App Intents) code-complete, unreleased. Compiled only by CI (`apple.yml`); device matrices + APNs provisioning are owner-gated |
 | Issue | [#257](https://github.com/MWBMPartners/iHymns/issues/257) — user accounts & API integration (superseded — see Current Features below; networking, auth, and sync have since landed) |
@@ -25,15 +25,16 @@ models, views and services sit in the shared `iHymnsKit` SwiftPM package, which 
 
 ```
 appApple/
-├── project.yml                    # XcodeGen spec — the .xcodeproj is generated, not committed
+├── iHymns.xcodeproj/              # The Xcode project and shared schemes — tracked, edited in Xcode
 ├── Config/
 │   ├── Shared.xcconfig            #   Deployment targets, Swift language mode, shared build settings
 │   └── Versioning.xcconfig        #   Marketing version + build number
-├── Apps/                          # One folder per target; each holds only its entry point
+├── Apps/                          # One folder per target; Swift code here is only the entry points
 │   ├── iHymns/Sources/            #   IHymnsApp.swift, IHymnsAppShortcuts.swift, PrivacyInfo.xcprivacy
+│   ├── iHymns/Generated/          #   Info.plist + entitlements (tracked; nothing generates them now)
 │   ├── iHymnsTV/Sources/
 │   ├── iHymnsWatch/Sources/
-│   └── iHymnsWidgets/Sources/
+│   └── iHymnsWidgets/Sources/     #   (its tracked Info.plist is in iHymnsWidgets/Generated/)
 └── Packages/
     └── iHymnsKit/                 # The shared SwiftPM package — where the app actually is
         ├── Package.swift
