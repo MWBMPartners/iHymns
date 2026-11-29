@@ -49,3 +49,6 @@ machine-detectable:
 | [D-003](003-apple-tracked-xcode-project.md) | 2026-11-29 | Bring the October Apple project move up to date | In force |
 | [D-004](004-apple-project-is-tracked-source.md) | 2026-10-22 | Apple Xcode project is tracked source | In force |
 | [D-005](005-admin-override-for-2215.md) | 2026-11-29 | Admin override for #2215 only | Done |
+| [D-006](006-disk-cleanup.md) | 2026-11-29 | Disk cleanup A, B, C, D, H | Done |
+| [D-007](007-push-apple-branch.md) | 2026-11-29 | Push the Apple branch and open its pull request | In force |
+| [D-008](008-do-not-wait-for-codex.md) | 2026-11-29 | Keep working without waiting for Codex | In force |
