@@ -1,6 +1,8 @@
 ## [unreleased] — alpha
 
 - feat(apple): **a song tapped in a list is kept when an iPhone Duo opens or closes** (#2283, D-023) — list screens now use Apple's list-selection pattern (`SectionRoute`, `IHSectionLink`/`IHSectionList`, `AppNavigationState.selection`/`compactColumn`); the place is saved with `@SceneStorage` and forgotten on force-quit. Also: read-only companion loader, per-section Spread, Duo UI tests (`appApple/UITests/DuoPoseTests.swift`) and a rewritten mutation-proven guard `tests/test-apple-duo-navigation.js`.
+- Security (#2125): the two `private_html` deploy steps now also hide their server path without its trailing slash, and no longer name the path in their last log line.
+- Tests (#2099): the voice display check's note about Present mode now says what is really missing (a voice label on ordinary slides; the rounds projector exists), and the check fails if that stops being true.
 - Tests (#2098): three column comments in the vocal-parts migration now match `schema.sql`, and the two out-of-date exceptions for them are gone from the schema comparison check. Comment text only; an install that already ran the migration is not changed.
 - Tidy-up (#2145): the songbooks admin page no longer loads a list of languages that nothing used, and the language check no longer needs an exception for it.
 - Security (#2111): webhooks and the email-test warning now use the one shared private-address check; the two private copies are gone. A web address containing `%` is refused for webhooks.
