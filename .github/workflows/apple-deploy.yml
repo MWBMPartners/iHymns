@@ -142,7 +142,7 @@ jobs:
       # macos-26 runner ("iOS 26.0 is not installed"). watchOS/visionOS are
       # included too: the Watch app embeds into the iOS archive and a
       # visionOS destination is one of the `iHymns` target's
-      # `supportedDestinations` (project.yml), so all four keep this
+      # supported platforms (set in `iHymns.xcodeproj`), so all four keep this
       # workflow resilient to the same missing-SDK failure across every
       # destination it (or a near-future lane) might resolve.
       - name: Install required platform SDKs

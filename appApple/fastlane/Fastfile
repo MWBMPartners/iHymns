@@ -310,7 +310,7 @@ private_lane :asc_api_key do
 end
 
 # Shared setup for every "build the real app" lane (alpha/beta/release):
-# regenerate the project, stamp the build number, sign, import the cert,
+# check the tracked project files, stamp the build number, sign, import the cert,
 # mint the API key, then archive BOTH the iOS scheme (embeds Watch +
 # Widgets automatically) and the tvOS scheme. Returns the two .ipa paths +
 # the api_key object so each public lane only has to decide WHERE to upload.
@@ -343,7 +343,7 @@ end
 # human at a terminal actually invoke.
 # ---------------------------------------------------------------------------
 
-desc "Regenerate the Xcode project and run the iHymnsKit package test suite (fast loop, no signing, macOS host)."
+desc "Check the Xcode project files and run the iHymnsKit package test suite (fast loop, no signing, macOS host)."
 lane :test do
   validate_native_project
   sh("cd #{KIT_DIR.shellescape} && swift test")

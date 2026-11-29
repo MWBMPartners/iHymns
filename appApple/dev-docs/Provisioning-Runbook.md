@@ -28,7 +28,7 @@
    - **Sign in with Apple** (required for §1.2's key + App Review).
    - **Associated Domains** (Universal Links + Handoff + password autofill — the app declares `applinks:ihymns.app`, `webcredentials:ihymns.app`, `activitycontinuation`).
    - *(Tick later, when those features land — NOT blocking now:)* **Push Notifications** (Phase 2 Live Activities/APNs), **App Groups** (Phase 1.5 widgets), **iCloud/CloudKit** (only if CloudKit sync is adopted).
-   - *(Background audio is an Info.plist key — already in `project.yml` — NOT an App ID capability. Nothing to tick.)*
+   - *(Background audio is an Info.plist key, set as a build setting (`INFOPLIST_KEY_UIBackgroundModes`) in `iHymns.xcodeproj` — NOT an App ID capability. Nothing to tick. Note: the key was missing from the Info.plist of the unsigned Debug builds checked on 2026-11-29.)*
 5. **Continue** → **Register**.
 
 ### Step 2 — App Store Connect app record
@@ -52,7 +52,7 @@
    - Scroll the **Capabilities** list to **CarPlay** — it's now selectable (pre-grant it was greyed out/unavailable) → tick it.
    - If a **Configure** dialog appears, leave the defaults (CarPlay Audio needs no further per-app configuration on this screen) → **Save**.
    - **What "good" looks like:** the App ID's Capabilities list shows **CarPlay** enabled/checked, the same way **Sign in with Apple** and **Associated Domains** already show enabled.
-3. **Declare the entitlement in code — NOT yet done, flag to the build agent.** `com.apple.developer.carplay-audio` is **NOT currently declared** in `appApple/project.yml`'s `iHymns` target `entitlements:` block — as of this writing that block only lists `com.apple.developer.associated-domains` entries (`project.yml` lines ~123–134). Adding it is a small, one-line `project.yml` change (a new `com.apple.developer.carplay-audio: true` property alongside the existing associated-domains list), after which `xcodegen generate` regenerates the `.entitlements` file (Fastlane's `regenerate_project` private lane already re-runs this on every CI build, so no separate manual step is needed once the YAML is edited). **Both** the portal tick (step 2) **and** this `project.yml` declaration are required before a signed build can actually use CarPlay — ticking the portal capability alone does not add it to the built app.
+3. **Declare the entitlement in code — NOT yet done, flag to the build agent.** `com.apple.developer.carplay-audio` is **NOT currently declared** in `appApple/Apps/iHymns/Generated/iHymns.entitlements` — that file only lists `aps-environment` and the `com.apple.developer.associated-domains` entries. Adding it is a small change to that tracked file (a new `com.apple.developer.carplay-audio` key set to true, added in Xcode's Signing & Capabilities tab or by editing the file); nothing regenerates it. **Both** the portal tick (step 2) **and** this entitlement are required before a signed build can actually use CarPlay — ticking the portal capability alone does not add it to the built app.
 4. **The feature itself is separate work — #1431.** Enabling the capability + declaring the entitlement only makes CarPlay *available* to the app; nothing in `iHymnsKit` today implements the on-device `CPTemplateApplicationSceneDelegate` / `CPListTemplate` / `CPNowPlayingTemplate` UI that would actually put a screen on a car's display. That build-out is tracked as **#1431** (Phase 3) — a separate, still-to-be-built task. Don't expect anything to appear on a CarPlay-connected device until #1431 ships.
 
 ### Step 5 — APNs key  ⚠️ **CORRECTED: defer to Phase 2 (#1410)**
@@ -67,7 +67,7 @@
 - **App ID**: developer.apple.com → **Identifiers** → click **`app.ihymns`** → *Sign in with Apple* + *Associated Domains* show enabled.
 - **App Store Connect**: **Apps** → **iHymns** record exists with the platforms.
 - **SIWA key**: developer.apple.com → **Keys** → your `iHymns Sign in with Apple` key is listed.
-- **CarPlay**: developer.apple.com → **Identifiers** → click **`app.ihymns`** → **Capabilities** shows **CarPlay** ticked/enabled (✅ **granted** 2026-07-10 — see Step 4 above for the enable steps, the still-open `project.yml` declaration, and the separate #1431 feature code).
+- **CarPlay**: developer.apple.com → **Identifiers** → click **`app.ihymns`** → **Capabilities** shows **CarPlay** ticked/enabled (✅ **granted** 2026-07-10 — see Step 4 above for the enable steps, the still-open entitlement declaration, and the separate #1431 feature code).
 - *(Family Sharing + APNs: skipped/deferred, so nothing to verify.)*
 
 ---
@@ -228,7 +228,7 @@ Three buckets: what you can verify **now** (Apple portals), what's **blocked on 
 | **SIWA key** | same portal → **Keys** | a key named `iHymns Sign in with Apple` is listed; you hold its `.p8` + 10-char Key ID |
 | **Team ID** | developer.apple.com → **Membership details** | 10-char Team ID captured |
 | **App Store Connect record** | appstoreconnect.apple.com → **Apps** | an `iHymns` record exists with your platforms |
-| **CarPlay** | developer.apple.com → Identifiers → `app.ihymns` → Capabilities | ✅ **GRANTED** (2026-07-10) — **CarPlay** capability now tickable/enabled on the App ID (§1.3 Step 4). Still owner/code work before it's usable: enable the tick on the portal, declare `com.apple.developer.carplay-audio` in `project.yml` (not there today), and build the on-device UI (#1431). |
+| **CarPlay** | developer.apple.com → Identifiers → `app.ihymns` → Capabilities | ✅ **GRANTED** (2026-07-10) — **CarPlay** capability now tickable/enabled on the App ID (§1.3 Step 4). Still owner/code work before it's usable: enable the tick on the portal, declare `com.apple.developer.carplay-audio` in `iHymns.entitlements` (not there today), and build the on-device UI (#1431). |
 
 ### B. Blocked on §1.1 (deploy) — nothing to verify until the branch PHP is live
 
@@ -259,7 +259,7 @@ Three buckets: what you can verify **now** (Apple portals), what's **blocked on 
 
 - [ ] App ID `app.ihymns` registered; **Sign in with Apple** + **Associated Domains** enabled
 - [ ] App Store Connect **iHymns** record created (all platforms, Universal Purchase)
-- [x] CarPlay entitlement **GRANTED** (request submitted 2026-07-08 → grant email received 2026-07-10) — `com.apple.developer.carplay-audio` is now available to enable. **Owner action remaining:** tick the CarPlay capability on the `app.ihymns` App ID (§1.3 Step 4 #2). **Code action remaining:** declare the entitlement in `project.yml` (§1.3 Step 4 #3) — not there today.
+- [x] CarPlay entitlement **GRANTED** (request submitted 2026-07-08 → grant email received 2026-07-10) — `com.apple.developer.carplay-audio` is now available to enable. **Owner action remaining:** tick the CarPlay capability on the `app.ihymns` App ID (§1.3 Step 4 #2). **Code action remaining:** declare the entitlement in `iHymns.entitlements` (§1.3 Step 4 #3) — not there today.
 - [ ] SIWA key created; `.p8` + **Key ID** stored securely
 - [ ] **Team ID** captured
 - [ ] *(deferred)* APNs key — only at #1410
@@ -414,7 +414,7 @@ Apple's key-creation screen lets you tick **multiple services on one key** (Sign
 
 ### B. CODE — one remaining item
 
-1. ✅ **DONE — export compliance declared.** `INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO` is now set in `project.yml`'s `settings.base` block on both the `iHymns` and `iHymnsTV` targets (the same `INFOPLIST_KEY_*` mechanism already used for `UIBackgroundModes`) — the app uses only standard HTTPS/TLS, so it's exempt. Without this, App Store Connect would ask the Export Compliance question **on every build** and the build would sit in **"Missing Compliance"** (undistributable) until answered by hand each time.
+1. ✅ **DONE — export compliance declared.** `INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO` is set in the build settings of both the `iHymns` and `iHymnsTV` targets in `iHymns.xcodeproj` — the app uses only standard HTTPS/TLS, so it's exempt. Without this, App Store Connect would ask the Export Compliance question **on every build** and the build would sit in **"Missing Compliance"** (undistributable) until answered by hand each time.
 2. **Resolve the backend blocker** (§2.1) — either promote the backend so `prod` has it, or (Internal TestFlight only) rely on the existing `APIEnvironment` runtime override to point a tester build at `dev` — `defaultForBuild` currently sends Release → `prod`.
 
 ### C. First upload + verify (internal)
@@ -483,7 +483,7 @@ There is **no `appApple/fastlane/metadata/` committed** — every field below is
 
 1. appstoreconnect.apple.com → **Apps → iHymns → App Information** → confirm the platforms with an attached build are **iOS/iPadOS** and **tvOS** (from §2.2).
 2. **Mac & visionOS availability** ship via **"Designed for iPad" compatibility**, NOT a separate binary — locate the **Mac and visionOS Compatibility** toggle (on the build's General Information / App Availability area) and confirm it's **ON** for both. **Good** = the live listing shows "Also available on Mac" / "Also available on Apple Vision Pro".
-3. **watchOS + Widgets** ride inside the iOS app automatically (`project.yml`'s `embed: true` targets) — no separate listing or toggle needed.
+3. **watchOS + Widgets** ride inside the iOS app automatically (the `iHymns` target's two Embed build phases in `iHymns.xcodeproj`) — no separate listing or toggle needed.
 
 ### E. App Review submission
 
@@ -510,20 +510,20 @@ There is **no `appApple/fastlane/metadata/` committed** — every field below is
 
 **macOS** needs no simulator — the "Designed for iPad" build runs natively on an Apple-Silicon Mac (§2.4.3).
 
-### 2.4.1 Prerequisites & generating the project
+### 2.4.1 Prerequisites & opening the project
 
 1. **Install Xcode 26** (App Store, or a signed-in download from developer.apple.com/download/applications). **Good** = `xcodebuild -version` in Terminal reports an Xcode 26.x version — the deployment target across every platform is **26.0** (`appApple/Config/Shared.xcconfig`), so an older Xcode cannot even build these targets.
 2. **Install every Simulator runtime the targets need — all at 26.0.** Xcode menu → **Settings…** (⌘,) → the **Platforms** tab (this tab has been called "Components" in some older Xcode releases — same location, same purpose) → for **iOS**, **tvOS**, **watchOS**, and **visionOS**, click the download (⬇) icon next to the **26.0** entry if it isn't already marked installed.
    - **Good** = all four platforms show a green checkmark / "Installed" next to their 26.0 runtime, not a cloud/download icon.
    - The visionOS runtime is the largest download and the slowest simulator to boot later — budget extra time for it specifically.
    - If a runtime you need doesn't appear as an option at all, update Xcode itself first (Apple ships new Simulator runtimes as part of Xcode point releases, sometimes as separate downloadable "Simulator Runtime" packages tied to a specific Xcode version).
-3. **Install XcodeGen** if you don't already have it: `xcodegen --version` to check; if missing, `brew install xcodegen` (the repo's `project.yml` targets XcodeGen 2.45.x per its own header comment).
-4. **Generate the Xcode project** — it is gitignored and reproducible-by-design, never hand-edited or committed:
+3. **No project generator is needed.** XcodeGen is no longer used; `iHymns.xcodeproj` is kept in the repository (see `Native-Xcode-Migration.md`).
+4. **Check the project files** (optional; it changes nothing):
    ```
-   cd appApple && xcodegen generate
+   cd appApple && Scripts/bootstrap.sh
    ```
-   (equivalently, run `Scripts/bootstrap.sh`, which wraps the same command). **Good** = `appApple/iHymns.xcodeproj` now exists; `git status` shows it untracked/ignored — that's expected, not a mistake.
-5. **Open it**: `open iHymns.xcodeproj` (or double-click it in Finder). **Good** = Xcode's Project Navigator shows the `iHymns`, `iHymnsTV`, `iHymnsWatch`, and `iHymnsWidgets` targets, each mirroring its `Apps/*/Sources` folder on disk (`createIntermediateGroups: true` in `project.yml`).
+   **Good** = it ends with "Native project inputs are present."
+5. **Open it**: `open iHymns.xcodeproj` (or double-click it in Finder). **Good** = Xcode's Project Navigator shows the `iHymns`, `iHymnsTV`, `iHymnsWatch`, and `iHymnsWidgets` targets, and the groups mirror each `Apps/*/Sources` folder on disk. A new file in those folders must be added to its target in Xcode.
 6. **Troubleshooting — CoreSimulator/Xcode version skew.** If Simulator destinations fail to boot, don't appear in the destination picker, or Xcode reports a CoreSimulator-framework error on first run, check that the Mac's installed macOS/CoreSimulator isn't one point-release behind the installed Xcode (a known snag hit once on a dev machine mid-project — a macOS Software Update resolved it; CI's fresh `macos-26` GitHub runner never hits this). This is a host-environment issue, not a project-configuration one.
 
 ### 2.4.2 Running each platform in its own Simulator
@@ -535,7 +535,7 @@ There is **no `appApple/fastlane/metadata/` committed** — every field below is
 4. **Good** = the Simulator boots, the app launches straight into the real, live-API-backed UI (`RootContainerView` → `CatalogueListView` → `SongDetailView`, per `IHymnsApp.swift`) — **real song/songbook data appears, not placeholder text** — because every Xcode ⌘R run is a `DEBUG`-configuration build, and `APIEnvironment.defaultForBuild` resolves `DEBUG` → `.dev` (`dev.ihymns.app`, the live alpha backend). Signing in with a real account via **Password** or **Email-Code** also works end-to-end here (§2.1's "interim workaround").
 
 **b. iPad (same `iHymns` scheme, iPad destination):**
-1. There is no separate iPad target — `iHymns` is one multiplatform target covering iOS **and** iPadOS (`project.yml`'s own header comment: "iPadOS is part of iOS"). Same scheme as above.
+1. There is no separate iPad target — `iHymns` is one multiplatform target covering iOS **and** iPadOS (iPadOS is part of iOS; the target's `TARGETED_DEVICE_FAMILY` includes both). Same scheme as above.
 2. Destination selector → any iPad simulator (e.g. **iPad Pro 13-inch (M5) (iOS 26.0)**).
 3. **⌘R**.
 4. **Good** = same successful launch + live-data load as iPhone; additionally check the regular-width layout (`RootContainerView` switches `NavigationStack` ↔ `NavigationSplitView` by size class per its own header comment) looks correct — a persistent sidebar/list-detail split, not a stretched phone layout.
@@ -553,7 +553,7 @@ There is **no `appApple/fastlane/metadata/` committed** — every field below is
 2. **Good** = the skeleton card renders on the watch face without crashing — same honesty caveat as tvOS: nothing functional/data-backed to click through yet.
 
 **e. visionOS (the `iHymns` scheme running as "Designed for iPad"):**
-1. There is no separate vision target — the same `iHymns` scheme's `supportedDestinations: [iOS, macOS, visionOS]` (`project.yml`) includes visionOS directly.
+1. There is no separate vision target — the same `iHymns` target's supported platforms (`SUPPORTED_PLATFORMS` in `iHymns.xcodeproj`) include visionOS directly.
 2. Scheme selector → **`iHymns`** → destination selector → under "visionOS Simulators" pick **Apple Vision Pro (visionOS 26.0)** (install the platform first per §2.4.1 step 2 if it's missing).
 3. **⌘R**. Expect a noticeably slower boot than the other Simulators.
 4. **Good** = the app opens inside the visionOS Simulator's windowed-app shell (a floating window in a virtual room) running the SAME real `RootContainerView` flow as iPhone/iPad — this is the "Designed for iPad" compatibility mode referenced in §2.3.D, not a bespoke spatial-computing UI; there is no vision-specific interaction model beyond what SwiftUI + the shared `IHDesign` glass tokens already produce.
@@ -562,7 +562,7 @@ There is **no `appApple/fastlane/metadata/` committed** — every field below is
 
 1. Scheme selector → **`iHymns`**.
 2. Destination selector → the **"My Mac"** section → pick **My Mac (Designed for iPad)** specifically — **not** plain "My Mac" (which would attempt a genuine AppKit/Mac-Catalyst build that doesn't exist for this target). "Designed for iPad" is Apple's compatibility mode for running an iPad-idiom SwiftUI app natively on Apple Silicon without a separate target.
-   - If this destination doesn't appear at all, confirm the Mac is Apple Silicon (Designed-for-iPad requires it) and that `iHymns`'s `supportedDestinations` still lists `macOS` in `project.yml` (true today).
+   - If this destination doesn't appear at all, confirm the Mac is Apple Silicon (Designed-for-iPad requires it) and that the `iHymns` target's `SUPPORTED_PLATFORMS` in `iHymns.xcodeproj` still lists `macosx` (true today).
 3. **⌘R**.
 4. **Good** = the app opens as a real, resizable macOS window (not a full-screen "iPad in a box") with genuine window chrome — you can resize and move it like any Mac app. Content reflows using the iPad-idiom layout (there is no separate Mac-native visual redesign yet — expected). Differences from iOS worth checking: pointer + keyboard interaction replaces touch gestures; the `.commands` menu built in #185 (⌘1–⌘7 section jumps, ⌘F for Search, ⌘/ for the Keyboard Shortcuts sheet — see `IHymnsApp.swift`'s `#if os(macOS)` block) becomes a REAL menu-bar item here, invisible on iOS/iPadOS.
 
@@ -626,7 +626,7 @@ There is **no `appApple/fastlane/metadata/` committed** — every field below is
 8. **Apple Vision Pro specifically:** there's no direct USB-C-to-Mac data-cable install flow the way iPhone has — pair it to the Mac wirelessly instead (Devices and Simulators shows it once both are on the same Wi-Fi network and the device's own developer-mode/pairing prompt has been accepted once).
 9. **Why some things ONLY work on a real device:**
    - **Universal Links** (`applinks:ihymns.app` etc.) — associated-domains verification is a real OS+network-level check the Simulator does not perform the same way; independently of Simulator-vs-device, it is ALSO currently blocked by the AASA-body problem (§2.1/§2.3.A.2 — production returns a `200` today but with the WRONG legacy `appID`, so this will fall back to Safari regardless of what you're testing on until that's fixed).
-   - **CarPlay** — the CarPlay Simulator gives a basic external-display window (Xcode/Simulator's own I/O menu) once #1431 builds the on-device template UI, but only a real car head-unit (or Apple's physical CarPlay developer kit) confirms genuine accessory-connection behaviour; also still gated on `com.apple.developer.carplay-audio` not yet being declared in `project.yml` (§1.3 Step 4).
+   - **CarPlay** — the CarPlay Simulator gives a basic external-display window (Xcode/Simulator's own I/O menu) once #1431 builds the on-device template UI, but only a real car head-unit (or Apple's physical CarPlay developer kit) confirms genuine accessory-connection behaviour; also still gated on `com.apple.developer.carplay-audio` not yet being declared in `iHymns.entitlements` (§1.3 Step 4).
    - **Real push / Live Activities** (future #1410) — APNs sandbox/production round-trips do not work against the Simulator's network stack with real device tokens.
    - **Handoff between two real devices** signed into the same iCloud account — the Simulator has no "hand off to a nearby real device" concept.
    - **True performance/battery/thermal behaviour** — Simulator borrows the host Mac's own CPU/GPU (§2.4's quick-reference table), never representative of an iPhone/Watch/TV's actual silicon and thermal envelope.
@@ -674,7 +674,7 @@ So a realistic pre-launch sequence is:
 - [ ] Apple **Distribution certificate** created + exported to `APPLE_CERTIFICATE`
 - [ ] All 9 deploy secrets set in GitHub (`apple-deploy.yml` L94-103)
 - [ ] App ID capabilities (SIWA + Associated Domains) registered (§1.3 Step 1)
-- [x] **DONE:** `ITSAppUsesNonExemptEncryption = NO` declared (`iHymns` + `iHymnsTV` targets in `project.yml`)
+- [x] **DONE:** `ITSAppUsesNonExemptEncryption = NO` declared (`iHymns` + `iHymnsTV` targets in `iHymns.xcodeproj`)
 - [ ] ⛔ Backend promoted so the build's target env has `auth_apple`/`account_delete`/`analytics_ingest` (or Internal-TF build pointed at `dev`)
 - [ ] `push alpha` → build appears in TestFlight → install on a device → native sign-in (Password/Email-Code) works *(no native Sign in with Apple button exists to test — backend-only, #1402)*
 

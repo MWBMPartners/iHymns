@@ -2,7 +2,7 @@
 #
 # ELI5: The App Store is the PRIMARY way people get iHymns on a Mac (via
 # "Designed for iPad" compatibility, no separate Mac target — see
-# `appApple/project.yml`'s `iHymns` target header). This workflow builds a
+# the `iHymns` target in `appApple/iHymns.xcodeproj`). This workflow builds a
 # SECOND, independent artifact from the SAME source: a signed + notarized
 # `.dmg` (containing the `.app` + an `/Applications` shortcut) that the owner
 # can hand out directly — download, drag to Applications, done — without
@@ -71,8 +71,8 @@
 # ⚠️ FLAGGED UNCERTAINTY — read before enabling (untested on a real Mac with
 # real signing assets; this pipeline cannot be exercised end-to-end in this
 # session):
-#   1. **Archive destination string.** `iHymns`'s `supportedDestinations:
-#      [iOS, macOS, visionOS]` (`project.yml`) has NO Mac Catalyst entry, so
+#   1. **Archive destination string.** The `iHymns` target (iOS, macOS,
+#      visionOS in `iHymns.xcodeproj`) has Mac Catalyst switched OFF, so
 #      the `macOS` destination is Apple's "Designed for iPad" mode (running
 #      the multiplatform target natively on Apple Silicon — see
 #      `Provisioning-Runbook.md` §2.4.3, which confirms Xcode shows this as
@@ -98,7 +98,7 @@
 #      NO App-Store-style provisioning profile at all, and manual signing
 #      with an explicit identity is the well-established pattern for Mac
 #      Developer-ID CI pipelines. Whether the `iHymns` target's
-#      Associated-Domains entitlement (`project.yml`) causes any complication
+#      Associated-Domains entitlement (`iHymns.entitlements`) causes any complication
 #      signing manually outside the App Store has NOT been verified on a
 #      real Mac — if `xcodebuild archive`/`-exportArchive` complains about
 #      the entitlement needing a matching provisioning profile, this may
@@ -238,7 +238,7 @@ jobs:
       # are both REQUIRED for notarization to succeed later (Apple rejects
       # notarization submissions that lack Hardened Runtime or a secure
       # signing timestamp) — set here as command-line overrides since
-      # `project.yml` doesn't declare Hardened Runtime today (it's a
+      # the Xcode project doesn't set Hardened Runtime today (it's a
       # Developer-ID/notarization-only concern, not part of the app's own
       # shape).
       # ---------------------------------------------------------------------

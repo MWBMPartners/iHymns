@@ -1,5 +1,7 @@
 ## [unreleased] — alpha
 
+- build(apple): **the Apple app's Xcode project is now kept in the repository and edited directly; XcodeGen is no longer used** — `appApple/iHymns.xcodeproj`, its shared schemes, Info.plists and entitlements are tracked, the old `project.yml` is archived under `appApple/dev-docs/build-history/`, and the visionOS glass card uses the native API (`appApple/dev-docs/Native-Xcode-Migration.md`).
+
 ## [1.6.0] — 2026-11-28
 
 - feat(apple): **one command to check, build, test on a device and release the Apple app from the owner's own Mac (`appApple/Scripts/check.sh`, plan `.claude/apple-local-builds-plan.md`)** — `doctor`, `lint`, `test`, `build`, `all` (prints one line for the pull request), `device <name>` and `release alpha|beta|appstore`. The Fastfile gains a local mode (`IHYMNS_LOCAL_SIGNING=1`: no throw-away keychain, the key file read in place and never deleted; unchanged when unset). Release refuses unless HEAD is on `origin/<branch>` with a clean tree and mode-600 settings, puts the stamped version file back, and logs one line in `appApple/dev-docs/release-log.md` (no tags). `*.p8` and `apple-release*.env` are now ignored. Guard `tests/test-apple-local-check.js`. Never run on a Mac yet; guide in `appApple/dev-docs/Local-Builds.md`.

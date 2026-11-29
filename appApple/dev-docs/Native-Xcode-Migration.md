@@ -65,3 +65,14 @@ The 13 older full-scan matches are unchanged test fixtures, outside the changed
 file scan. Claude review and remote CI/distribution checks remain pending.
 Original alpha checkout, its uncommitted guidance and all other worktrees are
 preserved. No merge, push, cloud build or release was performed.
+
+## 2026-11-29: brought onto current alpha
+
+The six commits of this migration were replayed onto `alpha` at `78306ced`. The
+GRDB version pinned by the app project was moved to 7.12.0 to match the package
+(test: `tests/test-apple-package-pins.js`). `Scripts/check.sh` was updated for
+the tracked project and newer Xcode (#2217). On Xcode 27.2, `check.sh all`
+passed: 1,218 package tests, plus unsigned macOS, iOS Simulator (with the Watch
+app), tvOS Simulator, and iOS and watchOS package builds. Device, release,
+signing, visionOS and remote CI were not run.
+
