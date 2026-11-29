@@ -63,7 +63,7 @@ const files = (dir) => execFileSync('git', ['ls-files', dir], { cwd: ROOT, encod
 const xcconfigs = files('appApple/*.xcconfig').map((f) => fs.readFileSync(path.join(ROOT, f), 'utf8')).join('\n');
 const watchSources = [...files('appApple/Packages/iHymnsKit/Sources/IHFeatures/WatchRelay'), ...files('appApple/Apps/iHymnsWatch')]
     .filter((f) => f.endsWith('.swift'));
-const watchPlays = watchSources.some((f) => /\b(AVPlayer|AVAudioPlayer|AVAudioSession|SongAudioPlayerViewModel|SongMediaSection|NowPlayingBar)\b/
+const watchPlays = watchSources.some((f) => /\b(AVPlayer|AVQueuePlayer|AVPlayerItem|VideoPlayer|AVAudioPlayer|AVAudioSession|AVAudioEngine|AVFoundationAudioPlaybackEngine|SongAudioPlaybackEngine|SongAudioPlayerViewModel|NowPlayingViewModel|SongMediaSection|NowPlayingBar)\b/
     .test(fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/\/\/.*$/gm, '')));
 check(watchSources.length > 1, `read the Watch screens (${watchSources.length} files)`);
 const problems = judge(pbx, read, watchPlays);
@@ -73,6 +73,10 @@ check(judge(pbx, (f) => read(f).replace('<string>audio</string>', ''), watchPlay
 check(judge(pbx + '\nINFOPLIST_KEY_WKBackgroundModes = audio;', read, watchPlays).length > 0, 'self-test: the ignored build setting is caught');
 check(judge(pbx.replace(/\t+INFOPLIST_FILE = Apps\/iHymnsTV\/Info\.plist;\n/, ''), read, watchPlays).length > 0, 'self-test: a configuration without its file is caught');
 check(judge(pbx, read, !watchPlays).length > 0, 'self-test: a Watch declaration that does not match its use is caught');
+/* The direction App Review cares about: a Watch that plays nothing but declares audio. */
+const declaring = pbx.replace(/SDKROOT = watchos;/g, 'SDKROOT = watchos;\n\t\t\t\tINFOPLIST_FILE = Apps/iHymnsTV/Info.plist;');
+check(declaring !== pbx && judge(declaring, read, false).some((p) => p.includes('plays no audio but declares')),
+    'self-test: a silent Watch that declares background audio is caught');
 
 console.log(failed === 0 ? '\nAll checks passed.' : `\n${failed} check(s) failed.`);
 process.exit(failed === 0 ? 0 : 1);
