@@ -18,7 +18,8 @@ const SCRIPT = path.join(ROOT, 'appApple/Scripts/no-secrets-grep.sh');
 
 /* Built from pieces so this file never holds anything that looks like a secret itself. */
 const KEY_HEADER = ['-----BEGIN', 'PRIVATE KEY-----'].join(' ');
-const TOKEN = `let apiKey = "${'A1b2'.repeat(8)}"`;
+const VALUE = 'A1b2'.repeat(8);
+const TOKEN = `let apiKey = "${VALUE}"`;
 
 /** Runs a copy of the script over a temporary appApple/ holding `files`. */
 function run(files) {
@@ -38,15 +39,26 @@ function run(files) {
 let failed = 0;
 const check = (ok, label) => { console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${label}`); if (!ok) failed++; };
 
-check(run({ 'Apps/Fine.swift': 'let apiKey = loadFromKeychain()\n' }).status === 0, 'ordinary code passes');
+check(run({
+    'Apps/Fine.swift': 'let apiKey = loadFromKeychain()\nsignIn(token: response.sessionTokenFromTheServer)\n',
+    'dev-docs/Guide.md': `paste the whole file, including \`${KEY_HEADER}\`\n`,
+    'Packages/Kit/Tests/Fixtures/join.json': `{"presenceToken": "${VALUE}"}\n`,
+}).status === 0, 'ordinary code, a guide quoting the key header, and test data pass');
 for (const [label, name, text] of [
     ['a private key in a Swift file', 'Apps/Leak.swift', `${KEY_HEADER}\n`],
     ['a private key in a JSON file', 'Config/leak.json', `${KEY_HEADER}\n`],
     ['a long token given to a secret-named field', 'Apps/Token.swift', `${TOKEN}\n`],
+    ['a key saved as its own .p8 file', 'Config/AuthKey_X.p8', `${KEY_HEADER}\n`],
+    ['a token with a Swift type written out', 'Apps/Typed.swift', `let apiKey: String = "${VALUE}"\n`],
+    ['a plain token constant', 'Apps/Plain.swift', `let token = "${VALUE}"\n`],
+    ['a hard-coded Bearer header', 'Apps/Header.swift', `request.setValue("Bearer ${VALUE}", forHTTPHeaderField: h)\n`],
+    ['a private key even inside Tests/', 'Packages/Kit/Tests/key.pem', `${KEY_HEADER}\n`],
+    ['an unquoted value in a settings file', 'Config/Leak.xcconfig', `API_KEY = ${VALUE}\n`],
+    ['a token in a JSON file', 'Config/token.json', `{"apiKey": "${VALUE}"}\n`],
 ]) {
     const r = run({ [name]: text });
     check(r.status === 1 && r.out.includes(`${name}:1`), `${label} is refused, naming the file and line`);
-    check(!r.out.includes(text.trim()), `${label}: the matched text is not printed`);
+    check(!r.out.includes(text.trim()) && !r.out.includes(VALUE), `${label}: the matched text is not printed`);
 }
 check(run({ 'build/check-1/Copy.swift': `${KEY_HEADER}\n`, '.build/x/Copy.swift': `${TOKEN}\n` }).status === 0,
     'build output folders are not searched');

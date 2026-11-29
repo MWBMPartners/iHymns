@@ -34,15 +34,24 @@ scan() {
     esac
 }
 
-# 1. Any PEM private-key block.
-scan --include='*.swift' --include='*.yml' --include='*.yaml' \
-     --include='*.plist' --include='*.xcconfig' --include='*.json' \
-     -e '-----BEGIN([ A-Z]+)? PRIVATE KEY-----'
+# 1. Any PEM private-key block, in ANY text file (an App Store Connect `.p8` key is the likeliest leak). The one
+#    exception is the header quoted between backticks, which is how a guide talks about it.
+scan -e '(^|[^`])-----BEGIN([ A-Z]+)? PRIVATE KEY-----'
 
-# 2. A secret-named field assigned a long opaque literal (>= 20 chars).
-scan -i --include='*.swift' --include='*.yml' --include='*.yaml' \
-     --include='*.plist' --include='*.xcconfig' \
-     -e "(secret|password|passwd|apikey|api_key|access_token|bearer|p8key)[\"' ]*[:=][\"' ]*[A-Za-z0-9/+_.-]{20,}"
+# 2. A secret-named field given a long opaque literal (>= 20 chars). `Tests/` is left out of this rule only: its
+#    made-up tokens are the test data. NOT caught: a property list (name and value sit on separate lines).
+NAMES='(secret|password|passwd|apikey|api_key|token|bearer|p8key)'
+VALUE='[A-Za-z0-9/+_=.-]{20,}'
+
+# 2a. Code and data files: the value must be a quoted literal, so `token: result.token` is not a hit. Covers
+#     `let apiKey: String = "…"`, `{"apiKey": "…"}` and a hard-coded "Bearer …" header.
+scan -i --exclude-dir=Tests --include='*.swift' --include='*.json' --include='*.plist' --include='*.entitlements' \
+     -e "${NAMES}[\"']?([[:space:]]*:[[:space:]]*String[?]?)?[[:space:]]*[:=][[:space:]]*[\"']${VALUE}" \
+     -e "[\"']Bearer ${VALUE}"
+
+# 2b. Settings files, where a value needs no quotes.
+scan -i --exclude-dir=Tests --include='*.yml' --include='*.yaml' --include='*.xcconfig' \
+     -e "${NAMES}[\"' ]*[:=][\"' ]*${VALUE}"
 
 if [ "$hits" -ne 0 ]; then
     echo "NO-SECRETS FAIL: a possible committed secret is shown above. Move it to Keychain / GitHub secrets."
