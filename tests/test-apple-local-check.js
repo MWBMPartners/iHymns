@@ -11,7 +11,7 @@
  *   2. it stops at the first error (`set -euo pipefail`);
  *   3. it never prints or reads out the release settings file or the App Store Connect key;
  *   4. a release refuses unless HEAD is on origin/<branch>, the tree is clean and the settings file is mode 600,
- *      puts the stamped version file back, writes one log line and never makes a git tag or release;
+ *      puts the stamped version file and the Xcode project back, writes one log line and never makes a git tag or release;
  *   5. the Fastfile's "local mode" skips the throw-away keychain and never deletes the owner's key, while the way
  *      GitHub runs it stays exactly as it was when the switch is not set;
  *   6. `*.p8` key files are git-ignored and none is tracked.
@@ -160,11 +160,11 @@ function judgeRelease(raw) {
     const release = shellFunc(code, 'cmd_release');
     const guard = shellFunc(code, 'release_git_guard');
     const loader = shellFunc(code, 'load_release_env');
-    const restore = shellFunc(code, 'restore_xcconfig');
+    const restore = shellFunc(code, 'restore_release_files');
     if (release === null) return ['cmd_release not found'];
     if (guard === null) problems.push('release_git_guard not found');
     if (loader === null) problems.push('load_release_env not found');
-    if (restore === null) problems.push('restore_xcconfig not found');
+    if (restore === null) problems.push('restore_release_files not found');
     if (guard !== null) {
         if (!/merge-base --is-ancestor HEAD "origin\/\$\{branch\}"/.test(guard)) problems.push('release does not check that HEAD is on origin/<branch>');
         if (!/\bfetch\b/.test(guard)) problems.push('release does not fetch origin/<branch> first');
@@ -182,10 +182,10 @@ function judgeRelease(raw) {
     const iGuard = at(/release_git_guard "\$branch"/);
     const iEnv = at(/load_release_env\n/);
     const iArm = at(/RELEASE_RESTORE_ARMED=1/);
-    const iTrap = at(/trap restore_xcconfig EXIT/);
+    const iTrap = at(/trap restore_release_files EXIT/);
     const iLocal = at(/export IHYMNS_LOCAL_SIGNING=1/);
     const iRun = at(/fastlane "\$lane"/);
-    const iRestore = at(/\n\s*restore_xcconfig\n/);
+    const iRestore = at(/\n\s*restore_release_files\n/);
     const iLog = at(/>> "\$RELEASE_LOG"/);
     const order = [['git guard', iGuard], ['settings', iEnv], ['arm restore', iArm], ['trap', iTrap], ['local-signing switch', iLocal], ['fastlane', iRun], ['restore', iRestore], ['log line', iLog]];
     for (const [n, i] of order) if (i < 0) problems.push('release step missing: ' + n);
@@ -197,7 +197,8 @@ function judgeRelease(raw) {
     // Nothing that tags, releases, pushes or commits.
     if (/\bgit\b[^\n]*\b(tag|push|commit)\b/.test(code) || /\bgh\s+release\b/.test(code)) problems.push('the script makes a git tag/push/commit or a GitHub release (rule #46)');
     // The version file is put back from git.
-    if (restore !== null && !/checkout -- "\$XCCONFIG_REL"/.test(restore)) problems.push('restore_xcconfig does not put the committed file back');
+    if (restore !== null && !/checkout -- "\$XCCONFIG_REL" "\$PBXPROJ_REL"/.test(restore)) problems.push('restore_release_files does not put both committed files back');
+    if (!/^PBXPROJ_REL="appApple\/iHymns\.xcodeproj\/project\.pbxproj"$/m.test(code)) problems.push('PBXPROJ_REL does not name the Xcode project file');
     if (!/^XCCONFIG_REL="appApple\/Config\/Versioning\.xcconfig"$/m.test(code)) problems.push('XCCONFIG_REL does not name Versioning.xcconfig');
     // Dirty-tree check must not hide anything except the log.
     if (guard !== null && !/-- \. ":\(exclude\)\$\{RELEASE_LOG_REL\}"/.test(guard)) problems.push('the clean-tree check excludes something other than the release log');
@@ -374,8 +375,8 @@ bad('release without the clean-tree refusal is caught', judgeRelease(mut(real.ch
 bad('a settings file that may be group-readable is caught', judgeRelease(mut(real.check, '[ "$mode" = "600" ] || die', '[ -n "$mode" ] || die')));
 bad('a key file with loose permissions is caught', judgeRelease(mut(real.check, '[ "$key_mode" = "600" ] || die', '[ -n "$key_mode" ] || die')));
 bad('the appstore lane pointing at the wrong branch is caught', judgeRelease(mut(real.check, 'appstore) branch="main"', 'appstore) branch="alpha"')));
-bad('forgetting to put the version file back is caught', judgeRelease(mut(real.check, '    restore_xcconfig\n\n    local who stamp', '    local who stamp')));
-bad('a missing trap is caught', judgeRelease(mut(real.check, 'trap restore_xcconfig EXIT', 'true')));
+bad('forgetting to put the version file back is caught', judgeRelease(mut(real.check, '    restore_release_files\n\n    local who stamp', '    local who stamp')));
+bad('a missing trap is caught', judgeRelease(mut(real.check, 'trap restore_release_files EXIT', 'true')));
 bad('a missing log line is caught', judgeRelease(mut(real.check, '>> "$RELEASE_LOG"', '> /dev/null')));
 bad('making a git tag is caught', judgeRelease(mut(real.check, 'local who stamp', 'git tag "v$version"\n    local who stamp')));
 bad('local mode not skipping the keychain is caught', judgeFastfile(mut(real.fastfile, '  next if LOCAL_SIGNING\n', '')));

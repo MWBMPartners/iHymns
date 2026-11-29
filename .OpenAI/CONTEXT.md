@@ -18,6 +18,8 @@ iPadOS, tvOS, in Swift) and an Android app (which also covers Amazon Fire device
 | `wiki/` | The project wiki, kept inside this repository |
 | `.claude/` | Claude's rules, plans and handoffs. Most of it is useful to Codex too |
 
+**Owner decisions** are one file each in `docs/decisions/`. Search them before asking the owner anything.
+
 ## Read these first, in this order
 
 1. **The newest `.claude/sessions/*-HANDOFF.md`** → its "Current state" section. It covers where the

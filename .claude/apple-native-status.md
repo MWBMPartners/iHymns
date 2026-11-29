@@ -1,5 +1,11 @@
 # Apple Native Universal App — programme state record
 
+## 2026-11-29 — the Xcode project is now tracked; XcodeGen is no longer used
+
+`appApple/iHymns.xcodeproj`, its shared schemes, Info.plists and entitlements are source, edited in Xcode (decided
+2026-10-22, being brought onto current `alpha`; nothing pushed). Every mention below of XcodeGen, `project.yml` or a
+generated project is history. Details and what was checked: `appApple/dev-docs/Native-Xcode-Migration.md`.
+
 ## 2026-11-24 — one sign-in per device, Apple side built (PR 3b, branch `claude/account-pr3b`, rule #56)
 
 Steps I1 to I6 of `.claude/account-profile-pr3-plan.md` are built, with Swift tests, but **nothing was compiled or run**: the sandbox has no Swift toolchain, so CI (`apple.yml`, macOS) is the first compile. Expect to fix compile errors there. The Node guards `tests/test-apple-*.js` read the source and passed. What a person can see: the Account screen has "Sign Out Everywhere" and "Sign in automatically on my other Apple devices" (only where the site has the switch on); signing out asks first if some changes did not reach the account (only where the new account sync is on); five settings follow the account. Still no app icon and no signing (#2100, #2101), so there is still no TestFlight build. Checks only a real device can do are in plan section 5.
@@ -150,7 +156,7 @@ That single instruction is enough — everything else it needs is in this file +
 - The existing `appApple/` (18 loose pre-reset Swift files, no xcodeproj) is **to be scrapped** (owner-approved clean slate).
 
 ## The load-bearing decisions (don't relitigate)
-- **One XcodeGen project** under `appApple/`; 3 app shells — **iHymns** (iOS/iPadOS/macOS-native/visionOS), **iHymns TV** (tvOS), **iHymns Watch** (watchOS, embedded in iOS) — + Widgets/Live-Activity extension. **Bundle id `app.ihymns` on every platform** (that's what makes universal purchase work). `app.ihymns.pwa` = PWA; `app.ihymns.apple` NOT needed.
+- **One Xcode project** under `appApple/` (tracked native project; XcodeGen dropped 2026-10-22); 3 app shells — **iHymns** (iOS/iPadOS/macOS-native/visionOS), **iHymns TV** (tvOS), **iHymns Watch** (watchOS, embedded in iOS) — + Widgets/Live-Activity extension. **Bundle id `app.ihymns` on every platform** (that's what makes universal purchase work). `app.ihymns.pwa` = PWA; `app.ihymns.apple` NOT needed.
 - **~90% of code in one SwiftPM package `iHymnsKit`**: IHModels · IHAPI (actor, `Authorization: Bearer` + `X-Requested-With`) · IHAuth (Keychain token, **iCloud-Keychain global login**, SIWA, tvOS device-code pairing, Watch mirror) · IHPersistence (**GRDB + FTS5**) · IHLive (LiveFollow/ServiceMode actors) · IHDesign (Liquid Glass) · IHFeatures (shared SwiftUI + `@Observable` VMs) · IHAppSupport (DeepLinkRouter + Handoff). Shells only compose, never reimplement (LOC-budget CI guard).
 - **Swift 6 strict concurrency; min OS = 26** (Liquid Glass native; pre-26 → the PWA).
 - **API-native, NO whole-corpus**: `songs_index` + per-song `song_detail` + per-book `songs?abbr=`; offline via `bulk_songs`/`bulk_audio` only.

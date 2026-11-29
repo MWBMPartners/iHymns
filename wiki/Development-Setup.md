@@ -78,7 +78,7 @@ Ensure `appWeb/.auth/db_credentials.php` is configured (see [[Database & Migrati
 | Platform | Application ID |
 |---|---|
 | Web/PWA | `Ltd.MWBMPartners.iHymns.PWA` (`appWeb/public_html/includes/infoAppVer.php`) |
-| Apple | `app.ihymns` — plus `app.ihymns.watchkitapp` and `app.ihymns.widgets` (`appApple/project.yml`) |
+| Apple | `app.ihymns` — plus `app.ihymns.watchkitapp` and `app.ihymns.widgets` (`appApple/iHymns.xcodeproj`) |
 | Android | `ltd.mwbmpartners.ihymns`, with `.debug` appended on debug builds (`appAndroid/app/build.gradle.kts`) |
 
 The three deliberately do **not** share a naming scheme, so please don't "tidy" them into one — each

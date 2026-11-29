@@ -105,6 +105,19 @@ jobs:
         uses: actions/checkout@v7
 
       # -----------------------------------------------------------------------
+      # PHP: pinned to 8.4, the oldest version the project supports (rule #53,
+      # #2188). Without this step the job used whatever PHP the runner image
+      # shipped (8.3 when this was found), so the required check ran every PHP
+      # test on a version the site does not support. The "PHP 8.5" and
+      # "PHP 8.6" jobs below cover the newer ones.
+      # -----------------------------------------------------------------------
+      - name: Setup PHP 8.4
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          coverage: none
+
+      # -----------------------------------------------------------------------
       # Step 2: Setup Node.js 22 for JavaScript linting tools
       # -----------------------------------------------------------------------
       - name: Setup Node.js

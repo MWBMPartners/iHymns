@@ -98,11 +98,9 @@ CI_KEYCHAIN_PATH     = File.expand_path("~/Library/Keychains/#{CI_KEYCHAIN_NAME}
 # so they work here exactly as they would inside a `lane do...end` block).
 # ---------------------------------------------------------------------------
 
-# Archives ONE scheme (an Xcode target's generated scheme — XcodeGen
-# auto-creates one scheme per target since `project.yml` declares no
-# explicit `schemes:` block) and returns the produced .ipa path. The `iHymns`
-# scheme is a MULTIPLATFORM target (`supportedDestinations: [iOS, macOS,
-# visionOS]`, strategy §1.1) — archiving it needs an explicit
+# Archives one tracked shared scheme and returns the produced .ipa path. The `iHymns`
+# scheme is a MULTIPLATFORM target (`SUPPORTED_PLATFORMS` covers iOS, macOS and
+# visionOS, strategy §1.1) — archiving it needs an explicit
 # `-destination 'generic/platform=iOS'` or xcodebuild can't tell which of
 # the three platforms to archive. `iHymnsTV` only ever targets tvOS, but
 # EVERY call site now passes `destination:` explicitly too — #1579's failure
@@ -116,7 +114,7 @@ CI_KEYCHAIN_PATH     = File.expand_path("~/Library/Keychains/#{CI_KEYCHAIN_NAME}
 # both landed on the same `xcodebuild` command line as two conflicting
 # `-destination` flags — that was #1579's root cause 1. `iHymnsWatch`/
 # `iHymnsWidgets` are NEVER archived directly — they embed into the
-# `iHymns` iOS archive automatically (project.yml's `embed: true`
+# `iHymns` iOS archive automatically (the native project's embedded Watch target
 # dependencies), matching the task brief's "(+ tvOS + embedded watch)".
 #
 # ELI5: tells Xcode exactly ONE target device to build for, in exactly ONE
@@ -225,12 +223,9 @@ end
 # via `fastlane <name>`, only called from the public lanes below).
 # ---------------------------------------------------------------------------
 
-# Regenerates iHymns.xcodeproj from project.yml. Every lane that touches the
-# Xcode project needs this FIRST because the project is gitignored and
-# reproducible-by-design (strategy §1.1) — CI never checks out a stale
-# project, it always builds the one project.yml describes right now.
-private_lane :regenerate_project do
-  sh("cd #{APP_APPLE_DIR.shellescape} && xcodegen generate")
+# Check the canonical native project; no generator may overwrite it.
+private_lane :validate_native_project do
+  sh("bash #{File.join(APP_APPLE_DIR, 'Scripts', 'bootstrap.sh').shellescape}")
 end
 
 # Stamps CURRENT_PROJECT_VERSION with a fresh UTC-timestamp build number and
@@ -315,19 +310,21 @@ private_lane :asc_api_key do
 end
 
 # Shared setup for every "build the real app" lane (alpha/beta/release):
-# regenerate the project, stamp the build number, sign, import the cert,
+# check the tracked project files, stamp the build number, sign, import the cert,
 # mint the API key, then archive BOTH the iOS scheme (embeds Watch +
 # Widgets automatically) and the tvOS scheme. Returns the two .ipa paths +
 # the api_key object so each public lane only has to decide WHERE to upload.
 private_lane :prepare_signed_archives do
-  regenerate_project
+  validate_native_project
   bump_build
 
   # Automatic signing for every target/configuration in one call, pointed
-  # at the org's team — the generated project.yml sets no DEVELOPMENT_TEAM/
+  # at the org's team — the native project sets no DEVELOPMENT_TEAM/
   # CODE_SIGN_STYLE itself (deliberately: signing is a CI/ops concern, not a
   # source-of-truth-for-the-app-shape concern), so this is the one place
-  # that gets set, fresh, every run.
+  # that gets set, fresh, every run. NOTE: this SAVES the tracked project
+  # file. A throw-away CI machine does not care; on a Mac, release only
+  # through `Scripts/check.sh release`, which puts the file back.
   update_code_signing_settings(
     use_automatic_signing: true,
     path: XCODEPROJ_PATH,
@@ -348,9 +345,9 @@ end
 # human at a terminal actually invoke.
 # ---------------------------------------------------------------------------
 
-desc "Regenerate the Xcode project and run the iHymnsKit package test suite (fast loop, no signing, macOS host)."
+desc "Check the Xcode project files and run the iHymnsKit package test suite (fast loop, no signing, macOS host)."
 lane :test do
-  regenerate_project
+  validate_native_project
   sh("cd #{KIT_DIR.shellescape} && swift test")
 end
 

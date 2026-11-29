@@ -12,8 +12,9 @@
 // that make Bonjour advertise/browse actually WORK on-device (task brief:
 // "do NOT add the... entitlements... here — that's PR-6") — it only defines
 // the SERVICE TYPE STRING both actors' Network.framework calls reference,
-// so there is exactly one literal to keep in sync with whatever PR-6 later
-// puts in `appApple/project.yml`.
+// so there is exactly one literal to keep in sync with the
+// `NSBonjourServices` entry in
+// `appApple/Apps/iHymns/Generated/Info.plist`.
 import Foundation
 import Network
 

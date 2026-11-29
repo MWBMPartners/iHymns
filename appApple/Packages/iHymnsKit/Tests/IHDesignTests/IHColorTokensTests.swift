@@ -7,15 +7,12 @@
 // glass-card modifier to a view actually compiles and runs without
 // crashing.
 //
-// DETAILED (#1438): `IHColorTokens.accent` is now Asset-Catalog-backed —
-// see that file's own header. `Color`'s `Equatable` conformance resolves
-// both sides to their 8-bit RGBA components for comparison (empirically
-// confirmed against this SDK: a `Color(red:green:blue:)` literal DOES
-// equal an asset-backed `Color` when their resolved bytes match), which is
-// why `accentTokenIsExpectedColor` below still holds even though `accent`
-// no longer constructs a literal directly — the asset's "Any" appearance
-// was deliberately set to the SAME (0.35, 0.55, 0.95) values for exactly
-// this "no visual regression" reason (see `Accent.colorset/Contents.json`).
+// DETAILED (#1438): Resolve both colours in an explicit appearance, then
+// compare their eight-bit RGBA values. The asset stores rounded sRGB values
+// (0.349, 0.549, 0.949); these have the same eight-bit values as the original
+// literal (0.35, 0.55, 0.95). Equality of unresolved Color providers does not
+// reliably compare rendered colours across SDK versions.
+// https://developer.apple.com/documentation/swiftui/color/resolve(in:)
 import SwiftUI
 import Testing
 @testable import IHDesign
@@ -23,9 +20,17 @@ import Testing
 @Suite("IHDesign tokens + glass wrapper")
 struct IHColorTokensTests {
 
-    @Test("accent token is the expected constant colour")
-    func accentTokenIsExpectedColor() {
-        #expect(IHColorTokens.accent == Color(red: 0.35, green: 0.55, blue: 0.95))
+    @Test("accent token resolves to the expected eight-bit colour", arguments: [ColorScheme.light, ColorScheme.dark])
+    func accentTokenIsExpectedColor(colorScheme: ColorScheme) {
+        var environment = EnvironmentValues()
+        environment.colorScheme = colorScheme
+        let actual = IHColorTokens.accent.resolve(in: environment)
+        let expected = Color(red: 0.35, green: 0.55, blue: 0.95).resolve(in: environment)
+        let actualRGBA = [actual.red, actual.green, actual.blue, actual.opacity]
+            .map { Int(($0 * 255).rounded()) }
+        let expectedRGBA = [expected.red, expected.green, expected.blue, expected.opacity]
+            .map { Int(($0 * 255).rounded()) }
+        #expect(actualRGBA == expectedRGBA)
     }
 
     @Test("accent (no-arg) is exactly accent(increaseContrast: false) — same asset, same resolution")
