@@ -99,8 +99,8 @@ CI_KEYCHAIN_PATH     = File.expand_path("~/Library/Keychains/#{CI_KEYCHAIN_NAME}
 # ---------------------------------------------------------------------------
 
 # Archives one tracked shared scheme and returns the produced .ipa path. The `iHymns`
-# scheme is a MULTIPLATFORM target (`supportedDestinations: [iOS, macOS,
-# visionOS]`, strategy §1.1) — archiving it needs an explicit
+# scheme is a MULTIPLATFORM target (`SUPPORTED_PLATFORMS` covers iOS, macOS and
+# visionOS, strategy §1.1) — archiving it needs an explicit
 # `-destination 'generic/platform=iOS'` or xcodebuild can't tell which of
 # the three platforms to archive. `iHymnsTV` only ever targets tvOS, but
 # EVERY call site now passes `destination:` explicitly too — #1579's failure
@@ -322,7 +322,9 @@ private_lane :prepare_signed_archives do
   # at the org's team — the native project sets no DEVELOPMENT_TEAM/
   # CODE_SIGN_STYLE itself (deliberately: signing is a CI/ops concern, not a
   # source-of-truth-for-the-app-shape concern), so this is the one place
-  # that gets set, fresh, every run.
+  # that gets set, fresh, every run. NOTE: this SAVES the tracked project
+  # file. A throw-away CI machine does not care; on a Mac, release only
+  # through `Scripts/check.sh release`, which puts the file back.
   update_code_signing_settings(
     use_automatic_signing: true,
     path: XCODEPROJ_PATH,

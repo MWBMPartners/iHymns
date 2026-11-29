@@ -30,6 +30,7 @@ APP_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"          # appApple/
 REPO_ROOT="$(cd "${APP_DIR}/.." && pwd)"           # the repository root
 KIT_DIR="${APP_DIR}/Packages/iHymnsKit"
 XCCONFIG_REL="appApple/Config/Versioning.xcconfig"
+PBXPROJ_REL="appApple/iHymns.xcodeproj/project.pbxproj"
 RELEASE_LOG="${APP_DIR}/dev-docs/release-log.md"
 RELEASE_LOG_REL="appApple/dev-docs/release-log.md"
 RELEASE_ENV_FILE="${HOME}/.config/ihymns/apple-release.env"
@@ -487,10 +488,13 @@ cmd_device() {
 # ---------------------------------------------------------------------------
 RELEASE_RESTORE_ARMED=0
 
-# Puts the stamped Versioning.xcconfig back to the committed text. Safe to call twice.
-restore_xcconfig() {
+# Puts back the two tracked files a release rewrites: Versioning.xcconfig (the stamped build number) and the
+# Xcode project (fastlane's signing step saves the team id into it). Only armed after release_git_guard has
+# proved the tree was clean, so nothing of yours can be lost. Safe to call twice.
+restore_release_files() {
     if [ "$RELEASE_RESTORE_ARMED" -eq 1 ]; then
-        git -C "$REPO_ROOT" checkout -- "$XCCONFIG_REL" 2>/dev/null || true
+        git -C "$REPO_ROOT" checkout -- "$XCCONFIG_REL" "$PBXPROJ_REL" \
+            || printf 'warning: could not put back %s and %s; check them before committing\n' "$XCCONFIG_REL" "$PBXPROJ_REL" >&2
         RELEASE_RESTORE_ARMED=0
     fi
 }
@@ -542,9 +546,9 @@ cmd_release() {
         [ "$answer" = "appstore" ] || die "not confirmed; nothing was uploaded"
     fi
 
-    # From here the stamped build number is written into the committed Versioning.xcconfig, so always put it back.
+    # From here fastlane rewrites two tracked files (see restore_release_files), so always put them back.
     RELEASE_RESTORE_ARMED=1
-    trap restore_xcconfig EXIT
+    trap restore_release_files EXIT
 
     # The three values go to fastlane through its environment only; nothing is printed.
     export IHYMNS_LOCAL_SIGNING=1
@@ -552,13 +556,13 @@ cmd_release() {
     export ASC_KEY_PATH="$key_file"
     ensure_out_dir
     ( cd "$APP_DIR" && fastlane "$lane" ) 2>&1 | tee "${OUT_DIR}/release-${target}.log" \
-        || die "fastlane ${lane} failed - see ${OUT_DIR}/release-${target}.log (the version file was put back)"
+        || die "fastlane ${lane} failed - see ${OUT_DIR}/release-${target}.log (the files it rewrites are put back)"
 
     # Read what was stamped, put the file back, then record the build.
     local version build
     version="$(sed -n 's/^[[:space:]]*MARKETING_VERSION[[:space:]]*=[[:space:]]*//p' "${REPO_ROOT}/${XCCONFIG_REL}" | head -1)"
     build="$(sed -n 's/^[[:space:]]*CURRENT_PROJECT_VERSION[[:space:]]*=[[:space:]]*//p' "${REPO_ROOT}/${XCCONFIG_REL}" | head -1)"
-    restore_xcconfig
+    restore_release_files
 
     local who stamp
     who="$(git -C "$REPO_ROOT" config user.name 2>/dev/null || true)"
