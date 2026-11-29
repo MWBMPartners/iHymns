@@ -125,10 +125,10 @@ public final class AVFoundationAudioPlaybackEngine: SongAudioPlaybackEngine {
     /// DETAILED: `.playback` (not `.ambient`/`.soloAmbient`) is the category
     /// that (a) continues after the screen locks/app backgrounds — provided
     /// the app shell also declares the `audio` `UIBackgroundModes` capability
-    /// in its Info.plist (the app target's `INFOPLIST_KEY_UIBackgroundModes`
-    /// build setting in `appApple/iHymns.xcodeproj` — note that the key was
-    /// missing from the Info.plist of the unsigned Debug builds checked on
-    /// 2026-11-29; `#184`'s own PR note: this
+    /// in its Info.plist (each app target's own `Info.plist` file, #2220; on
+    /// watchOS Apple also requires the `.longFormAudio` route policy and an
+    /// asynchronous activation, which this method does not do yet;
+    /// `#184`'s own PR note: this
     /// engine alone cannot grant that entitlement, only the app target can)
     /// — and (b) does NOT silence other apps' audio by default the way
     /// `.soloAmbient` would, appropriate for a hymnal app a congregant might

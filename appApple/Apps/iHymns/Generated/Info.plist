@@ -28,5 +28,9 @@
 	<string>iHymns looks for iHymns on your Apple TV over your local network so this device can act as its remote control.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
 </dict>
 </plist>

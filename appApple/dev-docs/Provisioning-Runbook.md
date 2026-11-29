@@ -28,7 +28,7 @@
    - **Sign in with Apple** (required for §1.2's key + App Review).
    - **Associated Domains** (Universal Links + Handoff + password autofill — the app declares `applinks:ihymns.app`, `webcredentials:ihymns.app`, `activitycontinuation`).
    - *(Tick later, when those features land — NOT blocking now:)* **Push Notifications** (Phase 2 Live Activities/APNs), **App Groups** (Phase 1.5 widgets), **iCloud/CloudKit** (only if CloudKit sync is adopted).
-   - *(Background audio is an Info.plist key, set as a build setting (`INFOPLIST_KEY_UIBackgroundModes`) in `iHymns.xcodeproj` — NOT an App ID capability. Nothing to tick. Note: the key was missing from the Info.plist of the unsigned Debug builds checked on 2026-11-29.)*
+   - *(Background audio is the `UIBackgroundModes` entry in each app target's `Info.plist` file (#2220), NOT an App ID capability. Nothing to tick in the portal. `tests/test-apple-background-audio.js` checks the entry is there.)*
 5. **Continue** → **Register**.
 
 ### Step 2 — App Store Connect app record

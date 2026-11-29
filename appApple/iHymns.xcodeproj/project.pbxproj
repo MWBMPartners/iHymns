@@ -494,7 +494,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = iHymns;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "iHymns uses your local network so iPhones and iPads you pair can act as remote controls for this TV.";
-				INFOPLIST_KEY_UIBackgroundModes = audio;
+				INFOPLIST_FILE = Apps/iHymnsTV/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -512,7 +512,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = iHymns;
 				INFOPLIST_KEY_WKApplication = YES;
-				INFOPLIST_KEY_WKBackgroundModes = audio;
+				INFOPLIST_FILE = Apps/iHymnsWatch/Info.plist;
 				PRODUCT_BUNDLE_IDENTIFIER = app.ihymns.watchkitapp;
 				SDKROOT = watchos;
 				SKIP_INSTALL = YES;
@@ -529,7 +529,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = iHymns;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "iHymns uses your local network so iPhones and iPads you pair can act as remote controls for this TV.";
-				INFOPLIST_KEY_UIBackgroundModes = audio;
+				INFOPLIST_FILE = Apps/iHymnsTV/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -547,7 +547,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = iHymns;
 				INFOPLIST_KEY_WKApplication = YES;
-				INFOPLIST_KEY_WKBackgroundModes = audio;
+				INFOPLIST_FILE = Apps/iHymnsWatch/Info.plist;
 				PRODUCT_BUNDLE_IDENTIFIER = app.ihymns.watchkitapp;
 				SDKROOT = watchos;
 				SKIP_INSTALL = YES;
@@ -581,7 +581,6 @@
 				INFOPLIST_FILE = Apps/iHymns/Generated/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = iHymns;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_KEY_UIBackgroundModes = audio;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -722,7 +721,6 @@
 				INFOPLIST_FILE = Apps/iHymns/Generated/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = iHymns;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_KEY_UIBackgroundModes = audio;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
