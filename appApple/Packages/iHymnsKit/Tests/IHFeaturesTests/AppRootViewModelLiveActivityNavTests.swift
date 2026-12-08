@@ -53,6 +53,7 @@ struct AppRootViewModelLiveActivityNavTests {
             await viewModel.liveSongViewed(songId)
             await waitUntil { await spy.received.count >= 2 }
 
+            updateRequests.clear() // drop the earlier song-viewed update; wait for the advance's own
             await viewModel.hostAdvanceSection(1)
             await waitUntil { updateRequests.current != nil }
             await waitUntil { await spy.received.count >= 3 }
