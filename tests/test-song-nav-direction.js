@@ -51,6 +51,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { JSDOM } from 'jsdom';
+import { stripBlockComments, stripHtmlComments } from './lib/strip-source.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PUB = join(__dirname, '..', 'appWeb', 'public_html');
@@ -85,9 +86,7 @@ const appSrc  = readFileSync(APP_JS, 'utf8');
  * scripts.php, for the same reason: a guard that reads comments is a guard
  * that can be satisfied by describing the work instead of doing it.
  */
-const songSrc = readFileSync(SONG_PHP, 'utf8')
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/\/\*[\s\S]*?\*\//g, '');
+const songSrc = stripBlockComments(stripHtmlComments(readFileSync(SONG_PHP, 'utf8')));
 
 console.log('\n1 — song.php marks each navigation link with its DIRECTION\n');
 
