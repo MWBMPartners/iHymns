@@ -16,7 +16,7 @@ declare(strict_types=1);
  * SSRF defence (design §6.5.2). This suite is a full truth table over every
  * range the design enumerates, INCLUDING IPv4-mapped IPv6 (::ffff:10.0.0.1) which
  * must be judged as the private v4 it really is. Mutation-proven: deleting any
- * single range check in _webhookIpv4IsPublic()/webhookIpIsPublic() flips at
+ * single range check in the shared includes/network_guard.php (which webhookIpIsPublic() now delegates to, #2111) flips at
  * least one assertion here to FAIL.
  *
  *   php tests/php/test-webhook-ssrf.php

@@ -514,6 +514,15 @@ $cuercodeSrc = osgStripComments((string)file_get_contents($cuercodeFile));
 $intappsSrc  = osgStripComments((string)file_get_contents($intappsFile));
 $iaSrc       = osgStripComments((string)file_get_contents($iaFile));
 
+/* #2111 — webhooks are an outbound client too (the guard was derived from a list of
+   three and missed the fourth). webhooks.php must use the shared core, with no private
+   range list of its own. */
+$webhooksSrc = osgStripComments((string)file_get_contents($repo . '/appWeb/public_html/includes/webhooks.php'));
+ok('webhooks.php requires includes/network_guard.php', str_contains($webhooksSrc, "'network_guard.php'"));
+ok('webhookIpIsPublic() calls the SHARED ihymnsHostResolvesPrivate()',
+    (bool)preg_match('/function\s+webhookIpIsPublic\b(?:(?!\bfunction\s).)*?ihymnsHostResolvesPrivate\(/s', $webhooksSrc));
+ok('webhooks.php carries no private-range list of its own (no _webhookIpv4IsPublic, no 169.254 / 100.64 literals)',
+    !str_contains($webhooksSrc, '_webhookIpv4IsPublic') && !preg_match('/\b169\s*&&|\$b1\s*===\s*254|\$b1\s*>=\s*64/', $webhooksSrc));
 ok('cuercode_client.php requires includes/network_guard.php',
     str_contains($cuercodeSrc, "'network_guard.php'"));
 ok('intapps_client.php requires includes/network_guard.php',
