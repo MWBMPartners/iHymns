@@ -39,6 +39,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { stripBlockComments, stripHtmlComments } from './lib/strip-source.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PUB = join(__dirname, '..', 'appWeb', 'public_html');
@@ -50,9 +51,7 @@ function check(label, cond) {
     else { failed++; failures.push(label); console.log(`  ❌ ${label}`); }
 }
 
-const stripPhp = (s) => s
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/\/\*[\s\S]*?\*\//g, '');
+const stripPhp = (s) => stripBlockComments(stripHtmlComments(s));
 
 console.log('\n#1680 — editor deep-link entry-point coverage\n');
 
@@ -158,8 +157,7 @@ check('v2 shell reads ?duplicate= (#1783 — the cold-load duplicate entry, '
 
 /* ---- 4. the prefill cannot mint a duplicate ----------------------------- */
 
-const sidebar = readFileSync(join(PUB, 'manage/editor/v2/sidebar.js'), 'utf8')
-    .replace(/\/\*[\s\S]*?\*\//g, '');
+const sidebar = stripBlockComments(readFileSync(join(PUB, 'manage/editor/v2/sidebar.js'), 'utf8'));
 
 check('sidebar exposes findByBookAndNumber so the prefill can open an existing '
     + 'song instead of creating a second one on the same number',
