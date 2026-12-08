@@ -44,5 +44,8 @@
     "jsdom": "^30.0.1",
     "protobufjs": "^8.8.0",
     "protobufjs-cli": "^2.7.0"
+  },
+  "overrides": {
+    "glob": "^14.0.6"
   }
 }
