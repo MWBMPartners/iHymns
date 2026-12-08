@@ -31,6 +31,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { stripBlockComments, stripHtmlComments } from './lib/strip-source.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(__dirname, '..');
@@ -52,9 +53,9 @@ function check(label, cond) {
  * to delete the explanation. A guard that pressures you to remove the reasoning
  * is worse than no guard. (Four other suites in this repo learned the same
  * lesson; see test-fragment-inline-scripts.php's doc-block.) */
-const stripHtmlComments = (s) => s.replace(/<!--[\s\S]*?-->/g, '');
+
 const stripJsComments = (s) =>
-    s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+    stripBlockComments(s).replace(/(^|[^:])\/\/.*$/gm, '$1');
 
 const indexSrc = stripHtmlComments(readFileSync(join(PUB, 'index.php'), 'utf8'));
 const routerSrc = stripJsComments(readFileSync(join(PUB, 'js/modules/router.js'), 'utf8'));

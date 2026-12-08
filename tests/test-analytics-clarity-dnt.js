@@ -38,6 +38,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stripBlockComments, stripHtmlComments, stripPhpTags } from './lib/strip-source.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -81,10 +82,7 @@ pass('located the Clarity loader block');
    under/over-report trap: an earlier revision of THIS guard matched its own
    comment). HTML <!--…-->, JS block /*…*​/, and PHP <?…?> are removed; the
    real `if (…) {` gate is code and survives. */
-const blockCode = block
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/\/\*[\s\S]*?\*\//g, ' ')
-    .replace(/<\?[\s\S]*?\?>/g, ' ');
+const blockCode = stripPhpTags(stripBlockComments(stripHtmlComments(block, ' '), ' '), ' ');
 
 /* 2 — the #1852 bug must be absent: DNT must never be an OR-trigger for load. */
 if (/\|\|\s*dnt\b/.test(blockCode)) {

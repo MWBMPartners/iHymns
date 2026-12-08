@@ -52,6 +52,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { escapeRegExp } from './lib/strip-source.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname  = path.dirname(__filename);
@@ -156,7 +157,7 @@ for (const file of files) {
         for (const r of body.matchAll(/\b([A-Za-z_$][A-Za-z0-9_$]*)\s*\[/g)) refs.add(r[1]);
         for (const ident of refs) {
             const decl = new RegExp(
-                `(?:const|let|var)\\s+${ident.replace(/\$/g, '\\$')}\\s*=\\s*\\{`
+                `(?:const|let|var)\\s+${escapeRegExp(ident)}\\s*=\\s*\\{`
             ).exec(src);
             if (!decl) continue;
             const mOpen = src.indexOf('{', decl.index);

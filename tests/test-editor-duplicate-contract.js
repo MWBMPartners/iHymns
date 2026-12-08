@@ -30,6 +30,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { stripBlockComments, stripHtmlComments } from './lib/strip-source.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PUB = join(__dirname, '..', 'appWeb', 'public_html');
@@ -44,9 +45,7 @@ function check(label, cond) {
 /* Strip HTML + C-style block comments AND // line comments, so a `'PENDING'`
    or a `case 'duplicate_song'` MENTIONED in a comment can never satisfy (or
    trip) an assertion about the live code. */
-const strip = (s) => s
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/\/\*[\s\S]*?\*\//g, '')
+const strip = (s) => stripBlockComments(stripHtmlComments(s))
     .replace(/(^|[^:])\/\/[^\n]*/g, '$1');
 
 console.log('\n#1783 — duplicate-song contract\n');
