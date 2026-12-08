@@ -49,6 +49,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stripHtmlComments, stripPhpTags, stripScriptBlocks } from './lib/strip-source.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -90,10 +91,8 @@ if (helperSrc.length < 1000) { fail(`bootstrap_assets.php read looks truncated (
    mis-pairs a lazy match, letting ONE match span from a PHP-string `<script`
    to the first real `</script>` and swallow the CDN <link>s in between — which
    silently made this guard blind (it passed with a re-added onerror). */
-const htmlOnly = indexSrc
-    .replace(/<\?[\s\S]*?\?>/g, ' ')
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<script\b[\s\S]*?<\/script>/gi, ' ');
+const htmlOnly = stripScriptBlocks(
+    stripHtmlComments(stripPhpTags(indexSrc, ' '), ' '), ' ');
 
 /* ---- 1. bug absent ------------------------------------------------------- */
 console.log('1 — no CSP-refused inline event handler in the public shell markup');
