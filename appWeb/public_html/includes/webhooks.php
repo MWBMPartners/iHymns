@@ -47,6 +47,7 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEP
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'maintenance.php';     /* getAppSetting() */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'secret_crypto.php';   /* secretEncrypt()/secretDecrypt()/secretCryptoReady() */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'environment.php';     /* ihymns_environment() */
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'network_guard.php';      /* ihymnsHostResolvesPrivate() — the ONE address check (#2111) */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'webhook_events.php';  /* registry + payload builders */
 
 /* =========================================================================
@@ -327,108 +328,33 @@ function webhookSignatureHeader(string $rawBody, int $ts, string $secret, ?strin
  * ========================================================================= */
 
 /**
- * ELI5: is this IP one we are allowed to send a webhook to (i.e. a real public
- * internet address, not something inside our own network or the cloud metadata
- * service)?
- * WHY: the attacker-controlled-target defence as a PURE truth table (design
- * §6.5.2), mutation-proven by tests/php/test-webhook-ssrf.php. Rejects loopback,
- * RFC1918, link-local + cloud metadata, CGNAT, ULA, multicast/reserved, and
- * IPv4-mapped IPv6 forms (checked AFTER normalisation via inet_pton so
- * ::ffff:10.0.0.1 cannot slip a private v4 through in v6 clothing).
+ * ELI5: is this IP one we are allowed to send a webhook to (a real public
+ * internet address, not something inside our own network or the cloud
+ * metadata service)?
+ *
+ * WHY THIS IS NOW A THIN WRAPPER (#2111): this file used to carry its own copy
+ * of the private-address rules, which the project rule (CLAUDE.md #49) forbids
+ * because two copies drift. Before removing it, the two were compared over 2.8
+ * million addresses (every IPv4 form plus IPv6 with embedded IPv4, mapped,
+ * NAT64, 6to4, Teredo, documentation and zone forms). The shared check refused
+ * everything the old copy refused, plus more, and never the other way round —
+ * so switching is strictly stricter. All the rules now live in
+ * includes/network_guard.php (ihymnsHostResolvesPrivate), tested by
+ * tests/php/test-outbound-ssrf-guard.php.
+ *
+ * Only webhook-specific behaviour stays here: a text that is not a parseable IP
+ * (including any "%zone" form) is never dialled. The shared check would try a
+ * DNS lookup on a name, and this function must only ever judge a literal IP.
  *
  * @param string $ip A textual IP (v4 or v6).
  * @return bool true only if the address is a routable public one.
  */
 function webhookIpIsPublic(string $ip): bool
 {
-    $packed = @inet_pton($ip);
-    if ($packed === false) {
-        return false; /* not a parseable IP ⇒ never dial it */
+    if (@inet_pton($ip) === false) {
+        return false; /* not a parseable IP => never dial it */
     }
-    $len = strlen($packed);
-    $b   = array_values(unpack('C*', $packed)); /* 1-indexed → 0-indexed byte array */
-
-    if ($len === 4) {
-        return _webhookIpv4IsPublic($b[0], $b[1], $b[2], $b[3]);
-    }
-
-    if ($len === 16) {
-        /* IPv4-mapped (::ffff:a.b.c.d) — bytes 0..9 zero, 10..11 = 0xff — the
-           address is really the embedded v4, so judge it as v4. */
-        $mapped = true;
-        for ($i = 0; $i < 10; $i++) {
-            if ($b[$i] !== 0) { $mapped = false; break; }
-        }
-        if ($mapped && $b[10] === 0xff && $b[11] === 0xff) {
-            return _webhookIpv4IsPublic($b[12], $b[13], $b[14], $b[15]);
-        }
-        /* Unspecified :: */
-        $allZero = true;
-        for ($i = 0; $i < 16; $i++) {
-            if ($b[$i] !== 0) { $allZero = false; break; }
-        }
-        if ($allZero) {
-            return false;
-        }
-        /* ::1 loopback */
-        $loop = true;
-        for ($i = 0; $i < 15; $i++) {
-            if ($b[$i] !== 0) { $loop = false; break; }
-        }
-        if ($loop && $b[15] === 1) {
-            return false;
-        }
-        if ($b[0] === 0xff) {                       return false; } /* ff00::/8 multicast */
-        if ($b[0] === 0xfe && ($b[1] & 0xc0) === 0x80) { return false; } /* fe80::/10 link-local */
-        if (($b[0] & 0xfe) === 0xfc) {              return false; } /* fc00::/7 ULA */
-
-        /* Embedded-IPv4 IPv6 TRANSITION forms (#1909 adversarial review): an
-           attacker AAAA can smuggle a private/metadata IPv4 inside an IPv6 literal
-           that is NOT the ::ffff: mapped form handled at the top. Each carries an
-           embedded v4 in known byte positions — re-judge it with the SAME v4 truth
-           table, so a private/metadata embed is refused while a genuinely public
-           embed (which a DNS64/NAT64/6to4 gateway would route to that public v4) is
-           allowed. Left un-decoded, all of these fell through to `return true`. */
-        if ($b[0] === 0x00 && $b[1] === 0x64 && $b[2] === 0xff && $b[3] === 0x9b
-            && $b[4] === 0 && $b[5] === 0 && $b[6] === 0 && $b[7] === 0
-            && $b[8] === 0 && $b[9] === 0 && $b[10] === 0 && $b[11] === 0) {
-            /* NAT64 well-known prefix 64:ff9b::/96 — embedded v4 in bytes 12..15
-               (a DNS64/NAT64 gateway rewrites this to that v4, e.g. 169.254.169.254). */
-            return _webhookIpv4IsPublic($b[12], $b[13], $b[14], $b[15]);
-        }
-        if ($b[0] === 0x20 && $b[1] === 0x02) {
-            /* 6to4 2002::/16 — embedded v4 in bytes 2..5. */
-            return _webhookIpv4IsPublic($b[2], $b[3], $b[4], $b[5]);
-        }
-        $compat = true;
-        for ($i = 0; $i < 12; $i++) {
-            if ($b[$i] !== 0) { $compat = false; break; }
-        }
-        if ($compat) {
-            /* Deprecated IPv4-compatible ::/96 (:: and ::1 already handled above)
-               — embedded v4 in bytes 12..15. */
-            return _webhookIpv4IsPublic($b[12], $b[13], $b[14], $b[15]);
-        }
-
-        return true;
-    }
-
-    return false; /* unknown address family */
-}
-
-/** @internal The IPv4 half of webhookIpIsPublic() — also used for v4-mapped v6. */
-function _webhookIpv4IsPublic(int $b0, int $b1, int $b2, int $b3): bool
-{
-    if ($b0 === 0)   { return false; }                       /* 0.0.0.0/8 */
-    if ($b0 === 10)  { return false; }                       /* 10.0.0.0/8 RFC1918 */
-    if ($b0 === 100 && $b1 >= 64 && $b1 <= 127) { return false; } /* 100.64.0.0/10 CGNAT */
-    if ($b0 === 127) { return false; }                       /* 127.0.0.0/8 loopback */
-    if ($b0 === 169 && $b1 === 254) { return false; }        /* 169.254.0.0/16 link-local + cloud metadata */
-    if ($b0 === 172 && $b1 >= 16 && $b1 <= 31) { return false; }  /* 172.16.0.0/12 RFC1918 */
-    if ($b0 === 192 && $b1 === 168) { return false; }        /* 192.168.0.0/16 RFC1918 */
-    if ($b0 >= 224 && $b0 <= 239) { return false; }          /* 224.0.0.0/4 multicast */
-    if ($b0 >= 240) { return false; }                        /* 240.0.0.0/4 reserved (incl. 255.255.255.255) */
-    return true;
+    return !ihymnsHostResolvesPrivate($ip);
 }
 
 /**

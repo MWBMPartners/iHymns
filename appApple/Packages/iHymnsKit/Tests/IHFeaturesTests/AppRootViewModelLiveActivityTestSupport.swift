@@ -63,6 +63,15 @@ final class LiveActivityLockedBox<Value: Sendable>: @unchecked Sendable {
         defer { lock.unlock() }
         return value
     }
+
+    /// Forget what was stored, so a test can wait for the NEXT value rather than
+    /// being satisfied by an earlier one (the hostAdvanceSection test was flaky
+    /// because it could read the earlier song-viewed update instead of its own).
+    func clear() {
+        lock.lock()
+        defer { lock.unlock() }
+        value = nil
+    }
 }
 
 actor InMemoryTokenStore: TokenStoring {

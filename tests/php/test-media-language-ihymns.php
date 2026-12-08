@@ -915,8 +915,9 @@ mliCheck('the SQL filter matches a pt-BR preference by its group (pt), and a pri
 $pred = makeLanguageFilterPredicate(['pt-BR']);
 mliCheck('the in-memory filter: a pt-BR preference keeps pt-PT and pt rows, drops es', $pred(['language' => 'pt-PT']) && $pred(['language' => 'pt']) && !$pred(['language' => 'es']));
 $tile = songbookTileLanguage(['language' => 'zh-hant', 'languages' => ['zh'], 'languageTags' => ['zh-Hans', 'zh-Hant']]);
-mliCheck('a songbook tile shows the WHOLE tag on its badge (ZH-HANT, not ZH), and keeps the filter group',
-    $tile['tag'] === 'zh-Hant' && $tile['badge'] === 'ZH-HANT' && $tile['groupsCsv'] === 'zh', mliShow($tile));
+mliCheck('a songbook tile badge shows only the main language (ZH, not ZH-HANT, owner decision 2026-12-08), while the whole tag stays in tag/tagsCsv for the filter',
+    $tile['tag'] === 'zh-Hant' && $tile['badge'] === 'ZH' && $tile['groupsCsv'] === 'zh' && str_contains($tile['tagsCsv'], 'zh-Hant'), mliShow($tile));
+mliCheck('an English-Latin-GB songbook badge is just EN', songbookTileLanguage(['language' => 'en-Latn-GB'])['badge'] === 'EN');
 mliCheck('a songbook whose language is not known shows no badge', songbookTileLanguage(['language' => 'und'])['badge'] === '');
 $songPage = (string)file_get_contents($repoRoot . '/appWeb/public_html/includes/pages/song.php');
 mliCheck("the song page orders its translation picker for a reader and tags each item for the browser's reordering",

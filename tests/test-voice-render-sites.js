@@ -371,7 +371,7 @@ const KNOWN_GAPS = [
     { rel: path.join('manage', 'editor', 'v2', 'preview-tab.js'),
       reason: 'Editor2 live preview — manage/editor/* is a separate stage\'s assigned files, not this commit\'s. Still uses textContent (plain text), so it cannot show a chip until it is rewritten to build HTML.' },
     { rel: path.join('js', 'modules', 'present-mode.js'),
-      reason: 'The round PROJECTOR + slide model — an explicitly separate, later commit\'s assigned file. Still scrapes .lyric-line via textContent only; wiring it is that commit\'s job.' },
+      reason: 'The rounds projector HAS landed here (roundTimeline() and the per-voice panels, #2073). What is still missing is a voice chip on ORDINARY slides: the slide model builds each slide from the lyric lines\' plain text only, so a slide never says WOMEN or MEN, even though the song page, print and set lists do.' },
     { rel: path.join('appAndroid', 'app', 'src', 'main', 'java', 'ltd', 'mwbmpartners', 'ihymns', 'ui', 'screens', 'SongDetailScreen.kt'),
       reason: 'Android UI does not render a chip row yet — only DECODES the voices field (commit c2985fef). This guard does not walk appAndroid/ at all (stated limit, not a silent one).' },
     { rel: path.join('appApple', 'Packages', 'iHymnsKit', 'Sources', 'IHFeatures', 'SongComponentView.swift'),
