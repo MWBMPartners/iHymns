@@ -696,7 +696,7 @@ function stripPhp(src) {
 /** Every `<script …>…</script>` in a chunk of HTML, as {attrs, body}. */
 function extractScripts(html) {
     const out = [];
-    const re = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+    const re = /<script\b([^>]*)>([\s\S]*?)<\/script\b[^>]*>/gi;
     let m;
     while ((m = re.exec(html)) !== null) out.push({ attrs: m[1], body: m[2] });
     return out;
