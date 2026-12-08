@@ -44,6 +44,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { JSDOM } from 'jsdom';
+import { stripBlockComments, stripHtmlComments } from './lib/strip-source.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PUB = join(__dirname, '..', 'appWeb', 'public_html');
@@ -64,11 +65,9 @@ function check(label, cond, detail = '') {
    against raw source a reverted fix with its comment left behind would still
    report green — the failure this project has already been bitten by
    (tests/php/test-fragment-inline-scripts.php strips for the same reason). */
-const searchPhp = readFileSync(join(PUB, 'includes/pages/search.php'), 'utf8')
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/\/\*[\s\S]*?\*\//g, '');
-const searchJs = readFileSync(join(PUB, 'js/modules/search.js'), 'utf8')
-    .replace(/\/\*[\s\S]*?\*\//g, '');
+const searchPhp = stripBlockComments(stripHtmlComments(
+    readFileSync(join(PUB, 'includes/pages/search.php'), 'utf8')));
+const searchJs = stripBlockComments(readFileSync(join(PUB, 'js/modules/search.js'), 'utf8'));
 
 console.log('\n1 — the form is still in the implicit-submission shape (so a handler is REQUIRED)\n');
 
