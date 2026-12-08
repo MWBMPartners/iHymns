@@ -34,6 +34,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import protobuf from 'protobufjs';
+import { stripBlockComments } from './lib/strip-source.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -147,8 +148,7 @@ async function main() {
         /* Strip block + line comments so the header prose ("… new Function …")
            doesn't false-positive (rule #34 — the guard must not fire on
            legitimate text). */
-        const code = staticSrc
-            .replace(/\/\*[\s\S]*?\*\//g, '')
+        const code = stripBlockComments(staticSrc)
             .replace(/^\s*\/\/.*$/gm, '');
         assert.ok(!/\bnew\s+Function\b/.test(code), 'static artifact contains `new Function`');
         assert.ok(!/[^.\w]eval\s*\(/.test(code), 'static artifact contains an eval() call');
