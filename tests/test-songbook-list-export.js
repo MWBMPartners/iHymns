@@ -55,6 +55,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { stripBlockComments, stripHtmlComments } from './lib/strip-source.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -80,9 +81,7 @@ const menuSrc      = fs.readFileSync(MENU_PARTIAL_PATH, 'utf8');
    itself added (songbooks.php, export-ui.js) say things like "the single-song
    view has no songbook export" in prose, which would otherwise self-defeat
    assertion B5 below. */
-const stripComments = (s) => s
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/\/\*[\s\S]*?\*\//g, '');
+const stripComments = (s) => stripBlockComments(stripHtmlComments(s));
 
 let pass = 0, fail = 0;
 const failures = [];

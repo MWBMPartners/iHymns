@@ -193,7 +193,7 @@ const URL_LITERAL_RE  = /(['"`])(\/manage\/[^'"`]*\.php[^'"`]*)\1/g;
    these files rather than tracing exact call-site dataflow. */
 const NETWORK_CALL_RE = /\b(?:fetch|apiFetch)\s*\(|\.open\s*\(\s*['"`](?:GET|HEAD|POST|PUT|PATCH|DELETE)['"`]/;
 
-const SCRIPT_TAG_RE  = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+const SCRIPT_TAG_RE  = /<script\b([^>]*)>([\s\S]*?)<\/script\b[^>]*>/gi;
 const SRC_ATTR_RE    = /\bsrc\s*=/i;
 const JSON_TYPE_RE   = /type\s*=\s*["']application\/(ld\+)?json["']/i;
 const FORM_ACTION_RE = /<form\b[^>]*\baction\s*=\s*["']([^"']*\.php[^"']*)["']/gi;
