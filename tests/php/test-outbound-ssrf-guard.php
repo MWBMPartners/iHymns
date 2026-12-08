@@ -222,6 +222,8 @@ foreach (['::ffff:0:a00:1', '64:ff9b:1::1', '2001:0:4136:e378:8000:63bf:3fff:fdd
 foreach (['::ffff:0:808:808', '2001:4860:4860::8888', '198.20.0.1', '8.8.8.8'] as $_p2229) {
     ok("(a-2229) $_p2229 is still public", !ihymnsHostResolvesPrivate($_p2229));
 }
+ok('(a-2111-mapped-1) IPv4-mapped public (::ffff:8.8.8.8) is NOT private on any PHP version (8.6 filter refuses the whole block)', !ihymnsHostResolvesPrivate('::ffff:8.8.8.8'));
+ok('(a-2111-mapped-2) IPv4-mapped private (::ffff:10.0.0.1) is still private', ihymnsHostResolvesPrivate('::ffff:10.0.0.1'));
 ok('(a-2111-1) carrier-grade NAT 100.64.0.1 is private', ihymnsHostResolvesPrivate('100.64.0.1'));
 ok('(a-2111-2) the top of carrier-grade NAT, 100.127.255.254, is private', ihymnsHostResolvesPrivate('100.127.255.254'));
 ok('(a-2111-3) just below carrier-grade NAT, 100.63.255.255, is NOT private', !ihymnsHostResolvesPrivate('100.63.255.255'));

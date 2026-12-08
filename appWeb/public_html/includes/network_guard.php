@@ -436,7 +436,13 @@ function ihymnsHostResolvesPrivate(string $host): bool
         $candidates = [$ip];
         $mapped = _ihymnsIpv4MappedToDotted($ip);
         if ($mapped !== null) {
-            $candidates[] = $mapped;
+            /* An IPv4-mapped address is judged ONLY as the IPv4 address inside it.
+               PHP 8.6's own filter refuses the whole ::ffff:0:0/96 block, which would
+               make ::ffff:8.8.8.8 (really the public 8.8.8.8) look private there but
+               not on 8.4/8.5 — so the verdict must not depend on how the filter treats
+               the IPv6 spelling. Private ones (::ffff:10.0.0.1) are still caught,
+               because the embedded IPv4 is checked. */
+            $candidates = [$mapped];
         }
         foreach ($candidates as $candidate) {
             if (!filter_var($candidate, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
