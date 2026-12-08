@@ -34,16 +34,39 @@ declare(strict_types=1);
  * ========================================================================= */
 
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
+/* apiTokenResolveBearerUser() — the shared Authorization: Bearer verification
+   core (includes/api_tokens.php; `.claude/api-coverage-2026-08-28.md` §3 X1),
+   the SAME function manage/editor/api2.php's seam delegates to (rule #22 —
+   one verification core, not a second one forked per file). auth.php only
+   loads this file lazily inside one of its own functions, so it is required
+   unconditionally here (require_once dedupes either way). */
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'api_tokens.php';
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'db_mysql.php';
 
-/* Verify authentication and editor+ role — return 401/403 JSON for AJAX */
-if (!isAuthenticated()) {
-    header('Content-Type: application/json; charset=UTF-8');
-    http_response_code(401);
-    echo json_encode(['error' => 'Authentication required.']);
-    exit;
+/* Verify authentication and editor+ role — return 401/403 JSON for AJAX.
+ *
+ * BEARER-THEN-COOKIE (`.claude/api-coverage-2026-08-28.md` §3 X1 — native
+ * curator apps have no cookie jar): a Bearer token is tried FIRST and
+ * entirely independently of the cookie/session path below — on a miss (no
+ * header, malformed, expired, unknown, inactive user) apiTokenResolveBearerUser()
+ * returns null and control falls through to EXACTLY the pre-existing
+ * isAuthenticated()/getCurrentUser() cookie check, unchanged in every
+ * particular, so an existing web-editor request that carries no
+ * Authorization header runs through the SAME code path it always did.
+ * $edLegacyBearerAuthed is read by the CSRF gate further down. */
+$edLegacyBearerUser   = apiTokenResolveBearerUser(getDbMysqli());
+$edLegacyBearerAuthed = ($edLegacyBearerUser !== null);
+if ($edLegacyBearerAuthed) {
+    $currentUser = $edLegacyBearerUser;
+} else {
+    if (!isAuthenticated()) {
+        header('Content-Type: application/json; charset=UTF-8');
+        http_response_code(401);
+        echo json_encode(['error' => 'Authentication required.']);
+        exit;
+    }
+    $currentUser = getCurrentUser();
 }
-
-$currentUser = getCurrentUser();
 if (!$currentUser || !hasRole($currentUser['role'], 'editor')) {
     header('Content-Type: application/json; charset=UTF-8');
     http_response_code(403);
@@ -96,12 +119,28 @@ installGlobalActivityLogHandlers('editor_api');
    reuses the SAME parser code instead of forking it (#1200 Phase 4b). Required
    ABOVE the switch so the constants are defined before any handler runs. */
 require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_importers.php';
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_media_visibility.php';   /* #1968 P4 — read-only Visibility badge on the (retiring) v1 media list */
 /* #1235 P3 / #1253 — the per-line-language column readiness probe
    (lyricLinesComponentsLangReady) + the shared LanguagesJson builder
    (lineEnrichmentBuildLanguagesJson), so save_song persists per-line language
    overrides and load_song surfaces them — the SAME shared layer api2.php uses. */
 require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'lyric_lines_sync.php';
 require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'line_enrichment.php';
+/* #2073 — vocalPartsForSong(), the "who sings what" read-back load_song
+   attaches below, next to lineTranslations/lineAnnotations. ELI5: this one
+   function already knows how to fetch every vocal-part fact about a song
+   (parts, which lines they're on, echo spans, rounds) and hand it back as
+   one tidy bundle — we just need its function definition loaded before the
+   load_song case below can call it. Detail: same file line_enrichment.php
+   models its own doc-block on (both throw \InvalidArgumentException/
+   \RuntimeException the same way and both fold to an empty/false shape on
+   an un-migrated install instead of throwing — see vocal_parts.php's own
+   header). Required here, ABOVE the switch, for the same reason as its
+   neighbours on this line: a require's effect (the function becoming
+   callable) only has to happen before the CALL runs, but every other
+   shared-core include in this file already lives up here, so a new one
+   joins the same list rather than starting a second convention. */
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'vocal_parts.php';
 require_once dirname(dirname(__DIR__)) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'csv_safe.php'; // ihymns_fputcsv() — CSV formula-injection neutraliser
 /* _ewExport_rtfEscape() / _ewExport_buildRtf() / _ewExport_writeDb() — the
    EasyWorship Songs.db builder (#1059) the `easyworship_export` case below
@@ -110,6 +149,13 @@ require_once dirname(dirname(__DIR__)) . DIRECTORY_SEPARATOR . 'includes' . DIRE
    same reasoning as song_importers.php just above: the functions must exist
    before any handler runs, not merely before this file's own text position. */
 require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'easyworship_export.php';
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'ilyrics_id.php';   /* #1860 go-live — ilidStampNewRow() for the legacy media-upload case below */
+/* #1862 — songMediaRecomputeFlags() (HasAudio/HasSheetMusic derivation) for
+   the legacy song_media_upload/song_media_delete hooks below; pdRecomputeForSong()
+   for the legacy revision-restore hook. Same pair api2.php requires (rule #22 —
+   never a second copy of either fold). */
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_media_flags.php';
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pd_suggest.php';
 
 /* =========================================================================
  * REQUEST HANDLING
@@ -120,8 +166,17 @@ header('Cache-Control: no-cache, no-store, must-revalidate');
 
 /* CSRF: every state-changing POST must be a same-origin request (security sweep).
    validateCsrfRequest (auth.php) accepts a valid token OR the X-Requested-With
-   same-origin signal — robust + never stale. GET reads are unaffected. */
+   same-origin signal — robust + never stale. GET reads are unaffected.
+   BEARER EXEMPTION (`.claude/api-coverage-2026-08-28.md` §3 X1): a
+   Bearer-authenticated POST carries no ambient browser credential at all —
+   the Authorization header is an explicit, out-of-band value a cross-site
+   page cannot attach to a forged request (unlike a cookie, which the
+   browser attaches automatically), so it is CSRF-immune BY CONSTRUCTION,
+   the same way a hand-typed API key on curl is. validateCsrfRequest() is
+   therefore skipped entirely for a Bearer-authed request ($edLegacyBearerAuthed
+   === true, set by the guard above) — it only ever runs for the COOKIE path. */
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST'
+    && !$edLegacyBearerAuthed
     && !validateCsrfRequest($_SERVER['HTTP_X_CSRF_TOKEN'] ?? null)) {
     header('Content-Type: application/json; charset=UTF-8');
     http_response_code(403);
@@ -130,6 +185,60 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST'
 }
 
 $action = $_GET['action'] ?? '';
+
+/**
+ * GET-safe READ actions — mirrors api2.php's ED2_GET_SAFE_ACTIONS gate
+ * (CONFIRMED-Low finding, security review 2026-08-28). The CSRF check just
+ * above ran only inside `if (... === 'POST')`, but the action switch below
+ * executes on ANY method — so an action with no per-case method guard of
+ * its own would reach its handler on a plain cross-site GET / top-level
+ * navigation (the `ihymns_auth` cookie is SameSite=Lax, so isAuthenticated()
+ * still adopts it). In THIS file almost every write case already carries
+ * its own `if ($_SERVER['REQUEST_METHOD'] !== 'POST')` guard (add_song_link,
+ * bulk_tag, restore_revision, every bulk_import_*, the song_media_* actions,
+ * delete_song, and save_song via editorSaveSongCore()'s own check) — but
+ * that is a per-instance pattern, not a mechanism: a future case added
+ * without its own inline guard reopens this exact class silently. This
+ * blanket gate makes POST the default for every action, so a missing
+ * per-case guard degrades to "the action doesn't work over GET", never to
+ * "the action is CSRF-forgeable".
+ *
+ * Built the same two ways as api2.php's list (see that file's doc-block for
+ * the full method): (a) the case body performs NO state change (no INSERT/
+ * UPDATE/DELETE/REPLACE, no logActivity()/logActivityError() write, no file
+ * write); (b) the client reaches the action via GET — editor.js's plain
+ * `fetch()` call sites, index.php's inline `<a href>` triggers for the two
+ * server-generated downloads, and the `poll_url`/`skipped_csv_url` links
+ * api.php itself hands back from bulk_import_zip / bulk_import_status.
+ * `user_search`, `org_search` and `song_media_list` are pure reads by (a)
+ * but have NO live caller reaching THIS file any more (their callers moved
+ * to api2.php, or never existed) — left off the list and therefore
+ * POST-required, per this fix's own resolution for "the client never GETs
+ * it": nothing currently calls them, so nothing breaks, and re-adding one
+ * to the allow-list needs a live GET call site re-verified first. `save`
+ * is dead code (always 410) with no caller either way — same treatment.
+ *
+ * `songbook_export`'s catch block calls logActivityError() on a failed
+ * export, which is itself a logActivity() write (an audit-log INSERT) —
+ * technically at odds with (a)'s letter. Included anyway: it is a
+ * diagnostics-only side effect on an exceptional path (not song data), it
+ * has a live GET caller (index.php's Songbooks export), and forcing it to
+ * POST would break that feature for no CSRF-relevant gain — an attacker
+ * gains nothing by forging an audit-log row about their own failed read.
+ */
+const IHYMNS_EDITOR_API_GET_SAFE_ACTIONS = [
+    'songbook_export', 'load_index', 'load_song',
+    'get_song_links', 'suggest_song_links',
+    'song_tags', 'tag_search', 'credit_search',
+    'list_revisions',
+    'easyworship_export', 'bulk_import_status', 'bulk_import_skipped_csv',
+];
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST'
+    && !in_array($action, IHYMNS_EDITOR_API_GET_SAFE_ACTIONS, true)) {
+    http_response_code(405);
+    echo json_encode(['error' => 'POST required for this action.']);
+    exit;
+}
 
 switch ($action) {
 
@@ -291,6 +400,32 @@ switch ($action) {
                     $enr = lineEnrichmentForSong(getDbMysqli(), $songId);
                     $song['lineTranslations'] = $enr['translations'];
                     $song['lineAnnotations']  = $enr['annotations'];
+
+                    /* #2073 — the "who sings what" sidecar: the SAME
+                       whole-song read-back (`vocalPartsForSong()`) that
+                       manage/editor/api2.php's `load_song` attaches as
+                       `vocalParts`, added in the SAME place, under the SAME
+                       key, right after the sibling sidecar two lines up
+                       (rule #35 — two payloads that must agree need to
+                       actually agree, not just both look plausible).
+                       READ-ONLY here on purpose: the "Who sings" panel that
+                       WRITES this data (assign a part to a run of lines,
+                       mark an echo span, build a round) is a v2-only
+                       Editor2 control — this classic (v1) API has no
+                       matching UI and gains none of the eight write actions
+                       (`vocal_part_upsert`, `round_upsert`, and the rest,
+                       all api2.php-only). But v1's load_song has
+                       always carried v2-only sidecars for READING regardless
+                       (lineTranslations/lineAnnotations, two lines up, are
+                       the same shape: no v1 panel edits them either) so a
+                       script, report, or future v1 screen that reads a song
+                       through the classic API sees the complete picture
+                       instead of a silent gap. `vocalPartsForSong()` never
+                       throws — it folds to `ready:false` with empty
+                       lists/maps on an un-migrated install (see its own
+                       doc-block in includes/vocal_parts.php), so nothing
+                       here needs its own try/catch or 409 branch. */
+                    $song['vocalParts'] = vocalPartsForSong(getDbMysqli(), $songId);
                 }
                 echo json_encode(['song' => $song]);
             }
@@ -1289,6 +1424,34 @@ switch ($action) {
                 break;
             }
 
+            /* #1743 — three snapshot shapes coexist in tblSongRevisions.NewData
+               (and, since #1743-C2, chained PreviousData can now legitimately be
+               any of them): (1) editor-payload lowercase-keys {id,title,...}; (2)
+               v2 full-snapshot {song:{<Uppercase tblSongs row>}, components,
+               credits, tags, links} (ed2_buildSongSnapshot()); (3) bare
+               tblSongs-row Uppercase keys. This restore's scalar path below
+               only understands shapes (1)/(3) — Uppercase 'Title' present at the
+               top level. Unwrap shape (2) the same way ed2_applySongSnapshot()
+               does at api2.php ~:1604 ($songRow = $snap['song'] ?? $snap) so a
+               chained v2 full snapshot restores its scalars through the
+               existing isset($restorePayload['Title']) path below unchanged. */
+            if (is_array($restorePayload['song'] ?? null)) {
+                $restorePayload = $restorePayload['song'];
+            }
+
+            /* #1743 — shape guard. Before this guard, an editor-payload-shaped
+               (shape 1, lowercase 'title') PreviousData silently skipped the
+               entire scalar UPDATE below (isset($restorePayload['Title']) is
+               false for lowercase keys) yet the endpoint still answered
+               ok:true — a rule #30/#33 silent-no-op: the caller is told the
+               restore succeeded and nothing was written. Close that hole with
+               an honest 409 instead of a false success. */
+            if (!isset($restorePayload['Title'])) {
+                http_response_code(409);
+                echo json_encode(['error' => "This revision's snapshot is stored in the v2 editor format and cannot be restored here — use the v2 editor's Revisions tab."]);
+                break;
+            }
+
             /* Capture the current state so the new revision row's
                PreviousData matches reality (not the stale PreviousData
                from the chosen row). */
@@ -1355,6 +1518,14 @@ switch ($action) {
                 );
                 $upd->execute();
                 $upd->close();
+
+                /* #1039 Part A — a restore is a LyricsText + Title write funnel:
+                   fold the restored values into the search mirror (and repair
+                   NormalizedTitle, which this v1 restore path never maintained)
+                   in the SAME transaction. Dormant + fail-open no-op when the
+                   fold schema isn't live. */
+                require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'search_fold.php';
+                searchFoldSyncSong($db, $songId, $title, $lyrics);
             }
 
             /* Log the restore as its own revision row so the audit
@@ -1377,6 +1548,18 @@ switch ($action) {
             $rev->close();
 
             $db->commit();
+
+            /* #1862 — the restore above keeps writing the SNAPSHOT's own
+               HasAudio/HasSheetMusic scalars (a restore should reproduce the
+               snapshot) — then live media truth immediately re-wins via a
+               post-commit recompute, same "restore keeps the snapshot, then
+               truth wins" contract v2's revision_restore uses. Also
+               recomputes the PD-suggestion denorm, since a restore can
+               reintroduce/remove credits. Both own their failure boundary,
+               neither ever throws. */
+            songMediaRecomputeFlags($db, $songId);
+            pdRecomputeForSong($db, $songId);
+
             echo json_encode([
                 'ok'            => true,
                 'songId'        => $songId,
@@ -2330,6 +2513,286 @@ switch ($action) {
         break;
 
     /* -----------------------------------------------------------------
+     * BULK_IMPORT_PRO7 — single ProPresenter 7+ (.pro) song import
+     * (epic #1968 / #885, plan .claude/propresenter-interop-1968-plan.md §3.2).
+     *
+     * POST /manage/editor/api?action=bulk_import_pro7
+     *   multipart field "pro7" = one .pro protobuf document.
+     *
+     * A .pro presentation is one song; it carries no songbook, so the song
+     * is filed under a single "ProPresenter 7 Import" (PP7) songbook. Slide
+     * text is a dual-dialect RTF blob inside the protobuf — decoded +
+     * flattened by the parser (_bulkImport_parsePro7(), which itself sits on
+     * the pure wire-walker in includes/propresenter7_decode.php). A ZIP of
+     * .pro files goes through bulk_import_zip (handled inline there via the
+     * three-way content sniff, _bulkImport_sniffProDialect()).
+     *
+     * '.pro' is genuinely ambiguous with ChordPro's own use of the same
+     * extension — the CLIENT (editor.js) content-sniffs before choosing this
+     * action vs. bulk_import_chordpro vs. bulk_import_pro6, but that sniff is
+     * only a convenience: _bulkImport_parsePro7() below re-decodes the
+     * protobuf itself and rejects anything that isn't one, so a spoofed or
+     * simply wrong client route can never corrupt data (plan §3.1's "the
+     * server re-sniffs authoritatively" contract).
+     *
+     * Insert-only; honours the #1051 dedupeMode flag. Same summary shape as
+     * the other single-file import endpoints. No bespoke auth/CSRF gate is
+     * added here — this file's top-of-file session + hasRole('editor') gate
+     * (L39-52) and the file-wide POST validateCsrfRequest() gate (L131-137,
+     * rule #29) already cover every case in this switch, this one included.
+     * ----------------------------------------------------------------- */
+    case 'bulk_import_pro7':
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            http_response_code(405);
+            echo json_encode(['error' => 'POST method required.']);
+            break;
+        }
+        _bulkImport_dedupeMode((string)($_POST['dedupeMode'] ?? 'off'));  /* #1051 */
+        if (!isset($_FILES['pro7']) || ($_FILES['pro7']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+            $err = $_FILES['pro7']['error'] ?? UPLOAD_ERR_NO_FILE;
+            $msg = 'Upload failed.';
+            if ($err === UPLOAD_ERR_INI_SIZE || $err === UPLOAD_ERR_FORM_SIZE) {
+                $msg = 'Uploaded file is larger than the server limit.';
+            } elseif ($err === UPLOAD_ERR_NO_FILE) {
+                $msg = 'No file received — expected a multipart upload with a "pro7" field.';
+            }
+            http_response_code(400);
+            echo json_encode(['error' => $msg, 'phpError' => $err]);
+            break;
+        }
+
+        /* A real .pro protobuf is 1-30 KB (plan §8.1's fixture corpus); 10 MiB
+           is ~300x headroom over the largest real sample while still refusing
+           anything wildly oversized. */
+        $sizeBytes = (int)($_FILES['pro7']['size'] ?? 0);
+        if ($sizeBytes > 10 * 1024 * 1024) {
+            http_response_code(413);
+            echo json_encode(['error' => 'Uploaded .pro file exceeds the 10 MiB import limit.']);
+            break;
+        }
+
+        try {
+            $tmpPath  = (string)$_FILES['pro7']['tmp_name'];
+            $origName = (string)($_FILES['pro7']['name'] ?? 'song.pro');
+            $body     = (string)file_get_contents($tmpPath);
+            if ($body === '') {
+                http_response_code(400);
+                echo json_encode(['error' => 'Uploaded file is empty.']);
+                break;
+            }
+            /* #1968 P4 — a bare .pro warns (true) when it references media it
+               can't bring across; a container passes false (it resolves+ingests). */
+            $summary = _bulkImport_processPro7($body, $origName, true);
+            if (!($summary['ok'] ?? false)) {
+                http_response_code(400);
+            } elseif (($summary['songs_created'] ?? 0) > 0) {
+                require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes'
+                    . DIRECTORY_SEPARATOR . 'songbook_maintenance.php';
+                $_maint = songbookMaintenanceRun(getDbMysqli(), 'bulk_import_pro7');
+                if ($_maint['rewritten'] > 0 || $_maint['deferred']) {
+                    $summary['maintenance'] = $_maint;
+                }
+            }
+            echo json_encode($summary, JSON_UNESCAPED_UNICODE);
+        } catch (\Throwable $e) {
+            http_response_code(500);
+            error_log('[bulk_import_pro7] ' . $e->getMessage());
+            echo json_encode(['error' => 'Import failed: ' . $e->getMessage()]);
+        }
+        break;
+
+    /* -----------------------------------------------------------------
+     * BULK_IMPORT_PROBUNDLE — ProPresenter 7+ bundle (.probundle) import
+     * (epic #1968 P2, plan .claude/propresenter-interop-1968-plan.md §4.2).
+     * Mirrors the bulk_import_pro7 case immediately above, field-for-field
+     * — the ONE difference is the upload field name, the larger size cap
+     * (a genuine bundle carries media alongside its .pro(s)), and the
+     * processor function.
+     *
+     * POST /manage/editor/api?action=bulk_import_probundle
+     *   multipart field "probundle" = one .probundle ZIP.
+     *
+     * A `.probundle` is a ZIP (opened via the tolerant reader in
+     * includes/propresenter7_zip.php — real ProPresenter exports are
+     * ZIP64 with a broken end-of-central-directory record that
+     * \ZipArchive rejects outright, see that file's doc-block) holding one
+     * or more `.pro` presentations at its ROOT plus whatever media those
+     * presentations reference. _bulkImport_processProbundle() imports
+     * EVERY `.pro` entry through the exact same single-file pipeline a
+     * standalone `.pro` upload already uses (one _bulkImport_processPro7()
+     * call per entry, aggregated) and reports every media filename it saw
+     * — media ingest itself is a later phase (plan §6 / P4), so nothing is
+     * ingested here, but nothing is silently dropped either.
+     *
+     * Insert-only; honours the #1051 dedupeMode flag (threaded through by
+     * the SAME per-song _bulkImport_saveSong() every `.pro` entry reaches).
+     * Same summary shape as bulk_import_pro7, plus media_present/media_files.
+     * No bespoke auth/CSRF gate is added here — this file's top-of-file
+     * session + hasRole('editor') gate (L39-52) and the file-wide POST
+     * validateCsrfRequest() gate (L131-137, rule #29) already cover every
+     * case in this switch, this one included.
+     * ----------------------------------------------------------------- */
+    case 'bulk_import_probundle':
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            http_response_code(405);
+            echo json_encode(['error' => 'POST method required.']);
+            break;
+        }
+        _bulkImport_dedupeMode((string)($_POST['dedupeMode'] ?? 'off'));  /* #1051 */
+        if (!isset($_FILES['probundle']) || ($_FILES['probundle']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+            $err = $_FILES['probundle']['error'] ?? UPLOAD_ERR_NO_FILE;
+            $msg = 'Upload failed.';
+            if ($err === UPLOAD_ERR_INI_SIZE || $err === UPLOAD_ERR_FORM_SIZE) {
+                $msg = 'Uploaded file is larger than the server limit.';
+            } elseif ($err === UPLOAD_ERR_NO_FILE) {
+                $msg = 'No file received — expected a multipart upload with a "probundle" field.';
+            }
+            http_response_code(400);
+            echo json_encode(['error' => $msg, 'phpError' => $err]);
+            break;
+        }
+
+        /* A `.probundle` carries media alongside its `.pro`(s), so it needs
+           real headroom over a bare .pro (10 MiB) — 100 MiB covers a modest
+           set of background images/short clips without opening the door to
+           an unbounded upload; the ZIP reader's own whole-input/per-entry
+           (100 MiB, #1977 aligned it to this upload cap) and entry-count (4096)
+           caps (includes/propresenter7_zip.php) apply on top regardless. */
+        $sizeBytes = (int)($_FILES['probundle']['size'] ?? 0);
+        if ($sizeBytes > 100 * 1024 * 1024) {
+            http_response_code(413);
+            echo json_encode(['error' => 'Uploaded .probundle file exceeds the 100 MiB import limit.']);
+            break;
+        }
+
+        try {
+            $tmpPath  = (string)$_FILES['probundle']['tmp_name'];
+            $origName = (string)($_FILES['probundle']['name'] ?? 'bundle.probundle');
+            $body     = (string)file_get_contents($tmpPath);
+            if ($body === '') {
+                http_response_code(400);
+                echo json_encode(['error' => 'Uploaded file is empty.']);
+                break;
+            }
+            /* #1968 P4 — thread the curator's user id so ingested media rows
+               record UploadedBy (dormant until pp7_media_ingest_enabled). */
+            $importingUserId = isset($currentUser['id']) ? (int)$currentUser['id'] : 0;
+            $summary = _bulkImport_processProbundle($body, $origName, $importingUserId > 0 ? $importingUserId : null);
+            if (!($summary['ok'] ?? false)) {
+                http_response_code(400);
+            } elseif (($summary['songs_created'] ?? 0) > 0) {
+                require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes'
+                    . DIRECTORY_SEPARATOR . 'songbook_maintenance.php';
+                $_maint = songbookMaintenanceRun(getDbMysqli(), 'bulk_import_probundle');
+                if ($_maint['rewritten'] > 0 || $_maint['deferred']) {
+                    $summary['maintenance'] = $_maint;
+                }
+            }
+            echo json_encode($summary, JSON_UNESCAPED_UNICODE);
+        } catch (\Throwable $e) {
+            http_response_code(500);
+            error_log('[bulk_import_probundle] ' . $e->getMessage());
+            echo json_encode(['error' => 'Import failed: ' . $e->getMessage()]);
+        }
+        break;
+
+    /* -----------------------------------------------------------------
+     * BULK_IMPORT_PROPLAYLIST — ProPresenter 7+ playlist (.proplaylist)
+     * import -> ONE iHymns set list (epic #1968 PR-3,
+     * plan .claude/propresenter-interop-1968-plan.md §5.1).
+     *
+     * POST /manage/editor/api?action=bulk_import_proplaylist
+     *   multipart field "proplaylist" = one .proplaylist ZIP.
+     *
+     * A `.proplaylist` is a ZIP (opened via the SAME tolerant reader
+     * `bulk_import_probundle` uses — real ProPresenter exports share the
+     * broken-EOCD ZIP64 quirk, includes/propresenter7_zip.php) holding one
+     * `data` entry (the service order itself) plus one `.pro` per embedded
+     * song plus whatever media those songs use. `_bulkImport_processProplaylist()`
+     * imports every embedded `.pro` through the EXACT SAME single-file
+     * pipeline `bulk_import_pro7` uses, resolves a referenced-but-not-
+     * embedded song against the existing catalogue by title, and writes ONE
+     * new `tblUserSetlists` row for the IMPORTING CURATOR — D2 (plan §12.3,
+     * owner decision UNANSWERED — used as directed, curator-first, no
+     * public surface this phase): this import CREATES SONGS, so it stays
+     * on the same editor-gated surface as `bulk_import_pro7`/
+     * `bulk_import_probundle`, never a public upload.
+     *
+     * Insert-only for the songs (honours the #1051 dedupeMode flag, exactly
+     * like every other single-file import endpoint); the set list itself is
+     * always a fresh INSERT (a new server-minted SetlistId per import — see
+     * `_bulkImport_proplaylistMintSetlistId()`'s doc-block). $currentUser['id']
+     * (this file's own top-of-file session resolution, L46) is threaded in
+     * as the set list's owner — the ONE place in this whole call chain that
+     * reads the authenticated session, per `_bulkImport_processProplaylist()`'s
+     * own "no session access, by design" doc-block note.
+     *
+     * Same summary shape as bulk_import_probundle, plus `setlists_created`/
+     * `setlist`. No bespoke auth/CSRF gate is added here — this file's
+     * top-of-file session + hasRole('editor') gate (L39-52) and the
+     * file-wide POST validateCsrfRequest() gate (L131-137, rule #29)
+     * already cover every case in this switch, this one included.
+     * ----------------------------------------------------------------- */
+    case 'bulk_import_proplaylist':
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            http_response_code(405);
+            echo json_encode(['error' => 'POST method required.']);
+            break;
+        }
+        _bulkImport_dedupeMode((string)($_POST['dedupeMode'] ?? 'off'));  /* #1051 */
+        if (!isset($_FILES['proplaylist']) || ($_FILES['proplaylist']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+            $err = $_FILES['proplaylist']['error'] ?? UPLOAD_ERR_NO_FILE;
+            $msg = 'Upload failed.';
+            if ($err === UPLOAD_ERR_INI_SIZE || $err === UPLOAD_ERR_FORM_SIZE) {
+                $msg = 'Uploaded file is larger than the server limit.';
+            } elseif ($err === UPLOAD_ERR_NO_FILE) {
+                $msg = 'No file received — expected a multipart upload with a "proplaylist" field.';
+            }
+            http_response_code(400);
+            echo json_encode(['error' => $msg, 'phpError' => $err]);
+            break;
+        }
+
+        /* Same headroom rationale as bulk_import_probundle immediately
+           above — a `.proplaylist` carries its embedded songs' media
+           alongside them. */
+        $sizeBytes = (int)($_FILES['proplaylist']['size'] ?? 0);
+        if ($sizeBytes > 100 * 1024 * 1024) {
+            http_response_code(413);
+            echo json_encode(['error' => 'Uploaded .proplaylist file exceeds the 100 MiB import limit.']);
+            break;
+        }
+
+        try {
+            $tmpPath  = (string)$_FILES['proplaylist']['tmp_name'];
+            $origName = (string)($_FILES['proplaylist']['name'] ?? 'playlist.proplaylist');
+            $body     = (string)file_get_contents($tmpPath);
+            if ($body === '') {
+                http_response_code(400);
+                echo json_encode(['error' => 'Uploaded file is empty.']);
+                break;
+            }
+            $importingUserId = isset($currentUser['id']) ? (int)$currentUser['id'] : 0;
+            $summary = _bulkImport_processProplaylist($importingUserId, $body, $origName);
+            if (!($summary['ok'] ?? false)) {
+                http_response_code(400);
+            } elseif (($summary['songs_created'] ?? 0) > 0) {
+                require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes'
+                    . DIRECTORY_SEPARATOR . 'songbook_maintenance.php';
+                $_maint = songbookMaintenanceRun(getDbMysqli(), 'bulk_import_proplaylist');
+                if ($_maint['rewritten'] > 0 || $_maint['deferred']) {
+                    $summary['maintenance'] = $_maint;
+                }
+            }
+            echo json_encode($summary, JSON_UNESCAPED_UNICODE);
+        } catch (\Throwable $e) {
+            http_response_code(500);
+            error_log('[bulk_import_proplaylist] ' . $e->getMessage());
+            echo json_encode(['error' => 'Import failed: ' . $e->getMessage()]);
+        }
+        break;
+
+    /* -----------------------------------------------------------------
      * BULK_IMPORT_EASYWORSHIP — EasyWorship 6/7 SQLite import (#1058).
      *
      * POST /manage/editor/api?action=bulk_import_easyworship
@@ -2922,17 +3385,19 @@ switch ($action) {
             $look->close();
 
             /* CSV streaming. fputcsv on php://output handles RFC 4180
-               quoting + UTF-8. The BOM prefix gets Excel to treat the
-               file as UTF-8 instead of mojibake-decoding it as
-               Windows-1252. */
+               quoting + UTF-8. ihymns_csv_output_begin() (#1908 Commit 4)
+               opens the stream AND writes the BOM prefix that gets Excel
+               to treat the file as UTF-8 instead of mojibake-decoding it
+               as Windows-1252 — replaces the old inline echo BOM + fopen()
+               pair (never both — see the double-BOM ban in
+               test-csv-bom.php). */
             $safeName = preg_replace('/[^A-Za-z0-9._-]+/', '_',
                           'skipped-songids-job-' . $jobId . '-' . pathinfo((string)$row['Filename'], PATHINFO_FILENAME) . '.csv'
                         ) ?? 'skipped-songids.csv';
             header('Content-Type: text/csv; charset=UTF-8');
             header('Content-Disposition: attachment; filename="' . $safeName . '"');
             header('Cache-Control: no-store, no-cache, must-revalidate');
-            echo "\xEF\xBB\xBF"; /* UTF-8 BOM */
-            $out = fopen('php://output', 'w');
+            $out = ihymns_csv_output_begin();
             ihymns_fputcsv($out, ['SongId', 'Title', 'SongbookAbbr', 'SongbookName', 'Reason']);
             foreach ($skipped as $sid) {
                 $sid = (string)$sid;
@@ -2981,7 +3446,8 @@ switch ($action) {
             }
             $stmt = $db->prepare(
                 'SELECT Id, Kind, StorageBackend, FileName, MimeType, SizeBytes,
-                        Annotation, SortOrder, UploadedBy, UploadedAt
+                        Annotation, SortOrder, UploadedBy, UploadedAt'
+                 . songMediaVisibilitySelectFragment($db) . '
                    FROM tblSongMedia
                   WHERE SongId = ?
                   ORDER BY Kind ASC, SortOrder ASC, Id ASC'
@@ -3003,6 +3469,9 @@ switch ($action) {
                     'uploaded_by'    => isset($r['UploadedBy']) ? (int)$r['UploadedBy'] : null,
                     'uploaded_at'    => (string)$r['UploadedAt'],
                     'stream_url'     => '/song-media/' . (int)$r['Id'],
+                    /* #1968 P4 — read-only badge on the retiring v1 editor; 'public'
+                       pre-migration (the fragment was ''). The WRITE control is v2-only. */
+                    'visibility'     => (string)($r['Visibility'] ?? 'public'),
                 ],
                 $rows
             );
@@ -3163,6 +3632,8 @@ switch ($action) {
                 $stmt->execute();
                 $newId = (int)$db->insert_id;
                 $stmt->close();
+                /* #1860 go-live — mint this media row's permanent IL-id (ILD…). */
+                ilidStampNewRow($db, 'document', $newId);
             } catch (\Throwable $insertErr) {
                 /* Roll back the staged file so it doesn't orphan. */
                 if ($staged['backend'] === 'filesystem' && $staged['path'] !== null) {
@@ -3173,6 +3644,13 @@ switch ($action) {
                 }
                 throw $insertErr;
             }
+
+            /* #1862 — a new media row can flip HasAudio/HasSheetMusic; recompute
+               the derived UNION (own failure boundary, never throws — see
+               song_media_flags.php's header). Tree-derived wiring guard:
+               tests/php/test-editor2-metadata-1862.php scans every
+               `INSERT INTO tblSongMedia` and asserts this hook is referenced. */
+            songMediaRecomputeFlags($db, $songId);
 
             if (function_exists('logActivity')) {
                 logActivity(
@@ -3334,6 +3812,12 @@ switch ($action) {
             $stmt->bind_param('i', $mediaId);
             $stmt->execute();
             $stmt->close();
+
+            /* #1862 — a removed media row can flip HasAudio/HasSheetMusic;
+               recompute the derived UNION (own failure boundary, never throws).
+               Tree-derived wiring guard: tests/php/test-editor2-metadata-1862.php
+               scans every `DELETE FROM tblSongMedia` and asserts this reference. */
+            songMediaRecomputeFlags($db, (string)$row['SongId']);
 
             if (function_exists('logActivity')) {
                 logActivity(

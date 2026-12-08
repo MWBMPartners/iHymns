@@ -6,32 +6,70 @@
 > `project-rules.md` (detailed rules), and `sessions/<date>-HANDOFF.md` (session history).
 > When something here goes stale, fix it **here and in the file it mirrors**.
 
-_Last updated: 2026-08-11 (#91 final docs sweep + version bump)._
+_Last updated: 2026-11-23 (see the first bullet under "Where things stand"); older text below dates from 2026-08-28 (branch `claude/dormant-features-settings-1sdw4t` — ProPresenter interop epic #1968 complete through P6 chords + dormant timeline; multi-licence orgs #1969; device management #1975; docs + security + a11y sweep in flight)._
 
 ## Where things stand
-- **Version:** `0.5100.0` (alpha) — authoritative source is `includes/infoAppVer.php`
-  (the PWA service-worker cache version + every `?v=` cache-buster auto-sync off it, #81). Docs that
-  hardcode a version rot within days — point at the file. The old "v1.x = local-JSON phase" comment
-  was retired (DB-direct since epic #1010; the major digit no longer encodes a phase).
-  ⚠️ **`version-bump.yml` never bumps an `alpha` merge in practice — bump BY HAND.** The workflow is
-  *configured* for alpha+beta (#1596), but our alpha PRs are auto-merged by a bot that pushes with
-  `GITHUB_TOKEN`, and GitHub does not re-trigger workflows on a `GITHUB_TOKEN` push — so the bumper
-  simply never runs on alpha (confirmed empirically: 7 merges after the last batch, no
-  `chore: bump version` commit, number stood still). **Three worked hand-bumps now:** the 98-commit
-  consolidation (`bad5ca4f`, PR #1592); the 214-commit `claude/issue-sweep-fixes-89` batch
-  `0.4100.0 → 0.5050.0` (owner-directed significant minor, #91); and its follow-up round
-  `0.5050.0 → 0.5100.0` (migration hotfix #1816 + CI fixes + What's New #1818 + admin plain-English
-  #1822). **Expect to repeat this after any alpha batch.**
-- **Current batch — `claude/issue-sweep-fixes-89` (PUSHED; single PR pending the owner):** 214 commits
-  landing the #89 issue-sweep + several epics. One line per family: **#1765**+**#93** songbook/
-  catalogue enhancements + Publishers registry; **#1769/#1778** content-gating program + `/manage/gating`
-  hub (dormant); **#1767** print-templates / server-PDF remainder; **#94** IA-reconcile Phase 1
-  (read-only); **#1770/#1792/#1798** Live-Follow (host bar, idle auto-close, session length + extend,
-  driver keys); **#1791/#1790/#1789** set-list share-by-link; **#1786** public multi-level list sort;
-  **#1785/#1800** musicians dedup; **#1783** duplicate-song; **#1788** ProPresenter CSP-safe export;
-  **QR → CueRCode** (`/qr.php`). **11 migration cards** pending on each env (operator runs via
-  `/manage/setup-database`); QR dormant until a CueRCode key is pasted on `/manage/configuration`;
-  `content_gating_enabled` stays `'0'`.
+- **2026-11-23 (newest):** the current picture is `sessions/2026-11-23-HANDOFF.md`. In one breath: version
+  1.4.1 (the patch marker `Release: patch` must be in the squash-merge COMMIT MESSAGE body, not only the
+  PR description); monthly HA audit paused (#2190); Dependabot bumps combined by hand (#2195); account
+  rewrite part 2a merged (#2197, epic #2180) and dormant behind the "New account behaviour" card
+  (`profile_sync_channels`); next is part 2b, then 2c, then part 3. #1082 timed lyrics: write our own small
+  PHP formatter, do not adopt subtitle-toolbox-php. Newer items override the older lines below.
+- **2026-11-18 (newest):** the current picture is `sessions/2026-11-18-HANDOFF.md`. In one breath: version
+  1.4.0; cross-site settings sync rebuilt and **off by default** (rule #52, #2143); PHP 8.4 and 8.5
+  supported, 8.6 prepared with an advisory CI check and a one-variable switch `PHP86_ENFORCE` (rule #53,
+  epic #2179); the GitHub App token now opens our workflow PRs and makes the version commit; merged
+  branches are deleted automatically (#2174); account rewrite part 1 merged (epic #2180: safety fixes,
+  dormant schema, `profile_schema`), parts 2 and 3 are next (#2184, #2185). Owner decisions O1-O6 are
+  recorded in that handoff. Newer items above override the older lines below.
+- **⚠️ THIS SECTION IS OLD (2026-08-28).** The current picture is always the "Current state" section
+  of the newest `.claude/sessions/*-HANDOFF.md` — as of 2026-11-17 that is
+  `sessions/2026-11-17-HANDOFF.md`. Read that first; it wins wherever the two disagree. It holds the whole
+  queue (the HTTP2Shell security review #2157 is first; PR #2165 is held waiting for a person; #2127 and
+  #2143 wait on the owner).
+- **Lasting facts added 2026-11-17:** a cloud session cannot push to the GitHub wiki, so edit the repo's
+  `wiki/` folder (the maintained copy) and have the owner publish it; the `gh` command's token is invalid in
+  cloud sessions (use the GitHub tools; they can set an issue's milestone but cannot edit milestones or
+  the Project board); pull requests our own workflows open have their checks held until a person acts
+  (#2127); the refused version commit is a warning, not a failure (#2143).
+- **Active branch — `claude/dormant-features-settings-1sdw4t`** (2026-08-28): the ProPresenter 7+
+  interoperability program (epic #1968) — import `.pro`/`.probundle`/`.proplaylist`, export, media
+  ingest into `tblSongMedia`, the **chord round-trip** (positioned `custom_attributes` over CLEAN
+  RTF — NEVER inline `[G]`; premise-guard mutation-proven) and **dormant timeline groundwork**
+  (`tblSongPresentationCues`, `Timeline.cues` field 1 not `cues_v2`, off by default) — full contract
+  = CLAUDE.md rule #47. Plus multi-licence orgs (#1969, `org_licence_admin.php`), device rename/auto-name
+  (#1975). Gate green: node 82/82, php 219/219. Owner checklist D4 (real chord/timeline `.pro`) is the
+  only outstanding validation, non-blocking. NO PR open (owner hasn't asked — same-branch program).
+- **Version:** committed marketing `MAJOR.MINOR.PATCH` in `includes/infoAppVer.php` (currently **`1.3.0`**)
+  is the anchor and deploys VERBATIM — the build count NO LONGER lives in it (the pre-split `1.1.1017`
+  shape, where the commit count masqueraded as a semver patch, is RETIRED as of the 2026-08-29 split). The
+  **build number is a SEPARATE field** (`Version.Build.Number`) — `deploy.yml` injects `git rev-list --count
+  HEAD` there every deploy, monotonic + never resetting — and the display shows both, always with the plain
+  word "build": footer `iHymns v1.3.0 · build <n>[ · Alpha|Beta]`, Settings→About as labelled rows. The CSS
+  `?v=` cache-busters fold in the build number (the marketing version alone no longer changes per deploy).
+  Docs that hardcode a version rot within days — point at the file. **⚠️ VERSIONING IS TAG-FREE (#1965 →
+  the 2026-08-29 split):** iHymns deploys DIRECT via SFTP with **NO git tags and NO GitHub Releases**. On
+  alpha, `deploy.yml` classifies the squash-merge subject via `.github/workflows/scripts/classify-bump.sh`
+  — `feat:`→**minor**, `!` / line-anchored `BREAKING CHANGE:`→**major**, a whole-line `Release: patch` body
+  footer→**patch** (deliberate bug-fix release), everything else→**build-only** — and on a minor/major/patch
+  edits the committed `Version.Number` and commits it back `[skip ci]` (a branch push, NEVER a tag). SAFE
+  DEFAULT = build-only, so **a feature merged WITHOUT a `feat:` prefix silently won't bump the minor** (a
+  soft, safe miss), and a bare `fix:` never implies a patch — title every PR/squash with a Conventional-
+  Commit prefix (mint on clear signals only). Full contract = CLAUDE.md rule #46; guard =
+  `tests/test-versioning-pipeline.js`; classifier truth-table = `tests/test-bump-classifier.js`. The old minute-bumper `version-bump.yml` stays RETIRED (#1899/#1596/#1622
+  — never reintroduce a commit-message-interpolating bumper); `promotion-deploy-bridge.yml` mints nothing
+  now (just dispatches the deploy). beta/main show their own committed anchor (it travels with promoted
+  content — no tag reachability needed).
+- **Current branch — `claude/ilyrics-identity-work-model` (MERGING TO ALPHA, 2026-08-24):** ~200 commits
+  ahead of alpha; merged `origin/alpha` in and resolved the one conflict (`version-bump.yml` kept
+  deleted per #1899). The huge iLyrics identity + Work-model epic (#1860, IL-ids + Works + medley
+  #1907), org logos #1830/#1840, print templates #1767, gating #1590/#1769, publishers #93/#1765,
+  duplicate-song #1783, Live-Follow #1770, set-list sharing #1791, browse-by-theme #1148, account
+  security #1027/#947/#340, webhooks #1909, revision blame #1122, the /search typeahead #1936, theme
+  fix #1713, and much more. Full manifest = `CHANGELOG.md` `[unreleased]`. **Migration cards** pending
+  on each env after deploy (operator runs `/manage/setup-database`); QR dormant until a CueRCode key is
+  pasted on `/manage/configuration`; `content_gating_enabled` stays `'0'`; #1872 backfill is a
+  post-deploy run-once destructive step, deferred.
 - **`beta` is frozen at v0.1254.1** (~2026-06-25, PR #1369) and predates the entire Live Follow fix
   train (#1375/#1377/#1386/#1405). The promotion PR #1580 was **closed unmerged** — alpha and beta
   have **unrelated histories**, so it needs a tree-replacement, not a merge. Before any future
@@ -74,8 +112,10 @@ _Last updated: 2026-08-11 (#91 final docs sweep + version bump)._
   matrices and APNs provisioning remain outstanding; all hardware/owner-gated.
 
 ## Workflow (locked)
-- **Fable 5 = deep planning/review** (SEQUENTIAL, one at a time; fall back to Opus only if Fable is
-  down, retry Fable next run). **Sonnet/Haiku = implementation** (Opus only for genuinely complex or
+- **Opus = deep analysis/planning** (SEQUENTIAL, one at a time) — changed from Fable on 2026-09-23
+  (Opus 5.5 is cheaper and at least as good). **Codex reviews, repeated until clean**; if Codex is
+  unavailable, a fresh reviewer stands in and a catch-up review is filed (standing-directives §13–§14).
+  **Sonnet/Haiku = implementation** (Opus only for genuinely complex or
   security-critical). Token-efficient but GIRFT — right first time.
 - **One PR per piece of work → `alpha`**, multiple atomic commits. Branch `claude/<topic>-<suffix>`,
   **always off the latest `origin/alpha`** — PRs **squash-merge**, so branching off a stale feature
@@ -334,6 +374,15 @@ browser and remains owner-verified.
 - Export: `js/modules/export-ui.js` (wiring, router-driven) · `manage/editor/format-export.js`
   (7 formats) · `manage/editor/propresenter-export.js` (PP7 protobuf + the shared ZIP writer) ·
   `includes/partials/export-menu.php` (THE single menu source for both public surfaces).
+- **ProPresenter 7+ interop (epic #1968)** → plan `.claude/propresenter-interop-1968-plan.md`;
+  MIT-licensed reference projects + real fixtures (with a file-verified copyright triage — decode the
+  `ccli`, never trust the filename) in `.claude/propresenter-reference-sources.md`
+  (greyshirtguy/propresenter7-proto = the vendored proto source, ChrisMBarr/propresenter-parser =
+  real `.pro` fixtures incl. the only Windows sample, bussnet/propresenter7-php-lib = PHP reader +
+  `.probundle`/`.proplaylist` specs). `.pro` = protobuf `rv.data.Presentation`; **RTF has TWO dialects
+  PP7 itself writes** (Mac `\cocoartf` + Windows `\rtf0`/`\par`) so import must parse both; `.probundle`
+  = ZIP64/STORED; export fix #1950 (Cocoa RTF) merged. The owner's genuine v21.4 samples are in
+  `_temp/` on alpha (`2642f28`).
 - Duplicate / counterpart scoring → `includes/song_similarity.php` (the ONE scorer; never re-fork).
   Exact dedup fold → `ihymns_normalize_title()`; fuzzy fold → `ihymns_sim_normalise()`.
 - DB access → `includes/db_mysql.php::getDbMysqli()` ONLY (no PDO, no raw `new mysqli`); always
@@ -611,3 +660,27 @@ after checkout showed the call count drop to 0) and re-applied from the diff I'd
 ⚠️ **Deferred WITH the demoted OpenAPI work (NOT skipped):** the wiki `API-Reference.md` per-action
 entries for the v2 editor surfaces (song_links/#1608, create_song, #882 import) ride with the
 comprehensive OpenAPI/#1201 pass, which the owner demoted to AFTER #1741 reshapes those APIs.
+
+## 2026-08-25 — BCP 47 language registry (M1-M5) + a sharper edge on the git-checkout mutation-testing gotcha
+
+Implemented `.claude/bcp47-language-registry-plan.md` in full (scheduled refresh, `<datalist>` → live-
+search picker rework, unknown-tag curator surface on `/manage/languages`) — see the ProjectBrief
+continuation note and the plan doc's own "what actually shipped" list for detail. `php` 203/203,
+`node` 76/76. **Uncommitted** — a future session must commit (plan §10's 7-commit order), THEN file
+the epic + M1-M5 issues (issues precede the commits that close them, per the plan's own instruction),
+THEN update the Wiki.
+
+⚠️ **PROCESS LESSON, sharper edge on the 2026-08-02 entry above:** that entry warns `git checkout
+<file>` on an *uncommitted, already-tracked* file silently reverts to HEAD. The untracked-file variant
+is worse in one way and better in another: `git checkout -- <path>` on a file that was **never
+`git add`ed** (a brand-new file this session created) has **no HEAD copy to revert to at all**, so git
+prints `error: pathspec '<path>' did not match any file(s) known to git` and **exits non-zero — leaving
+whatever mutated content is currently on disk untouched**. Better, because at least it doesn't silently
+substitute stale content; worse, because a mutation-test loop that does `cp file backup.php; mutate
+file; run test; git checkout -- file` (instead of `cp backup.php file`) will find the "restore" step
+silently no-ops on a new file, and the NEXT test run then executes against **mutated content it
+believes is clean** — a false read in whichever direction the mutation broke. Caught here because the
+post-restore diagnostic run failed with an error attributable to the SAME mutation just applied (not a
+coincidence) — always verify a restore with a content check (`diff`/`md5sum` against a real,
+independently-made backup copy), never trust `git checkout`'s exit code alone, and NEVER rely on
+`git checkout --` as the restore mechanism for a file this session itself created and hasn't staged.

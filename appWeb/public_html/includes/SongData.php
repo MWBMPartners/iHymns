@@ -212,6 +212,9 @@ class SongData
     /** #1343-B — single-flight probe for tblSongs.PublicId (permalink id). */
     private bool $_publicIdColumn = false;
     private bool $_publicIdColumnChecked = false;
+    /** #1860 Phase 4 — single-flight probe for tblSongs.IlId (dual-addressing). */
+    private bool $_ilIdColumn = false;
+    private bool $_ilIdColumnChecked = false;
     /* Places adoption — single-flight probe for tblSongs.OriginCityId.
        Mirrors the ArrangementJson pattern so a pre-adoption install
        keeps the legacy SELECT shape (no extra columns) without a
@@ -494,8 +497,32 @@ class SongData
      * language picker AND the song page's hreflang alternates (#1206). Wrapped so
      * a missing table / DB hiccup yields an empty list, never a fatal.
      *
+     * #2137 — two faults fixed, both from the shared language policy
+     * (MWBM-MEDIA-LANG):
+     *
+     *  1. The language is IDENTITY, the registry is only for NAMES. Every branch
+     *     used to JOIN tblLanguages ON Code = the stored tag, and that table holds
+     *     bare codes only (`pt`, `zh`). So a source song tagged `pt-BR` or
+     *     `zh-Hans` — and, once #2131's migration allows them, any translation
+     *     tagged that way — silently vanished from the picker and from the
+     *     hreflang links. Now the stored tag is read as it is (tidied by the
+     *     shared rule), and names come from resolveLanguageMeta(), which uses the
+     *     registry for the base language's NAME only ("Portuguese (Brazil)").
+     *  2. The list had no ORDER BY at all, so its order was whatever the
+     *     database happened to return, and the original was not guaranteed
+     *     first. It is now returned in the policy's STORED order (Part A,
+     *     TEXT-010): the original's language group first, then the rest by
+     *     language code, general before specific. A menu that shows these to a
+     *     person re-sorts them for that person (Part B) — see
+     *     includes/pages/song.php and api.php song_translations.
+     *
+     * The `IsActive` filter on the registry row is gone with the JOIN: a curator
+     * switching a language off in the registry hides it from language PICKERS,
+     * it was never meant to hide songs that are already in that language.
+     *
      * @return array<int, array<string, mixed>> rows: song_id, target_language,
-     *         language_name, native_name, text_direction, translator, verified
+     *         language_name, native_name, text_direction, translator, verified,
+     *         is_original (true for the source song of the cluster)
      */
     public function getSongTranslations(string $songId): array
     {
@@ -514,33 +541,28 @@ class SongData
             $sql = '
                 /* Outward — this song has translations to other languages */
                 SELECT t.TranslatedSongId AS song_id, t.TargetLanguage AS target_language,
-                       l.Name AS language_name, l.NativeName AS native_name,
-                       l.TextDirection AS text_direction, t.Translator AS translator, t.Verified AS verified
+                       t.Translator AS translator, t.Verified AS verified, 0 AS is_original
                   FROM tblSongTranslations t
                   JOIN tblSongs tgt ON tgt.SongId = t.TranslatedSongId AND ' . $this->_visible('tgt') . '
-                  JOIN tblLanguages l ON l.Code = t.TargetLanguage
-                 WHERE t.SourceSongId = ? AND l.IsActive = 1
+                 WHERE t.SourceSongId = ?
                 UNION
-                /* Inward — this song IS a translation; surface the source. */
-                SELECT src.SongId AS song_id, srcLang.Code AS target_language,
-                       srcLang.Name AS language_name, srcLang.NativeName AS native_name,
-                       srcLang.TextDirection AS text_direction, "" AS translator, 1 AS verified
+                /* Inward — this song IS a translation; surface the source,
+                   which is the ORIGINAL of the cluster (#2137). */
+                SELECT src.SongId AS song_id, src.Language AS target_language,
+                       "" AS translator, 1 AS verified, 1 AS is_original
                   FROM tblSongTranslations selfT
                   JOIN tblSongs src ON src.SongId = selfT.SourceSongId AND ' . $this->_visible('src') . '
-                  JOIN tblLanguages srcLang ON srcLang.Code = src.Language
-                 WHERE selfT.TranslatedSongId = ? AND srcLang.IsActive = 1
+                 WHERE selfT.TranslatedSongId = ?
                 UNION
                 /* Siblings — the source\'s OTHER translations. */
                 SELECT sibling.TranslatedSongId AS song_id, sibling.TargetLanguage AS target_language,
-                       l2.Name AS language_name, l2.NativeName AS native_name,
-                       l2.TextDirection AS text_direction, sibling.Translator AS translator, sibling.Verified AS verified
+                       sibling.Translator AS translator, sibling.Verified AS verified, 0 AS is_original
                   FROM tblSongTranslations selfT2
                   JOIN tblSongTranslations sibling
                        ON sibling.SourceSongId = selfT2.SourceSongId
                       AND sibling.TranslatedSongId <> selfT2.TranslatedSongId
                   JOIN tblSongs sib ON sib.SongId = sibling.TranslatedSongId AND ' . $this->_visible('sib') . '
-                  JOIN tblLanguages l2 ON l2.Code = sibling.TargetLanguage
-                 WHERE selfT2.TranslatedSongId = ? AND l2.IsActive = 1
+                 WHERE selfT2.TranslatedSongId = ?
             ';
             /* prepare() throws under MYSQLI_REPORT_STRICT (includes/db_mysql.php),
                so it never returns false — a real failure propagates to the caller's
@@ -554,10 +576,33 @@ class SongData
                 $rows[] = $row;
             }
             $stmt->close();
-            return $rows;
         } catch (\Throwable $_e) {
             return [];   // missing table / DB hiccup → no alternates, never fatal
         }
+
+        /* #2137 — the tag is the identity (tidied by the shared rule when it
+           can be); the registry supplies the NAME only, via
+           resolveLanguageMeta() — "Portuguese (Brazil)", the language's own
+           name, and the text direction (from the script when the tag names
+           one). Then the policy's STORED order, original first. */
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'media_language.php';
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'language_names.php';
+        foreach ($rows as &$row) {
+            $tag  = trim((string)($row['target_language'] ?? ''));
+            $tidy = mediaLanguageReady() ? mediaLanguageTagForStorage($tag) : $tag;
+            if (is_string($tidy)) {
+                $tag = $tidy;
+            }
+            $meta = resolveLanguageMeta($tag);
+            $row['target_language'] = $tag;
+            $row['language_name']   = $meta['name'];
+            $row['native_name']     = $meta['nativeName'];
+            $row['text_direction']  = $meta['dir'];
+            $row['is_original']     = !empty($row['is_original']);
+            $row['verified']        = (int)($row['verified'] ?? 0);
+        }
+        unset($row);
+        return mediaLanguageSortStored($rows, 'target_language', 'is_original');
     }
 
     /**
@@ -686,10 +731,17 @@ class SongData
                    tooltip. Returns an empty array on pre-#673
                    deploys; the existing single-language behaviour
                    then takes over via the legacy `language` field. */
-                $contained = $songLanguagesMap[(string)$_b['id']] ?? [];
+                $contained = $songLanguagesMap[(string)$_b['id']]['groups'] ?? [];
+                /* #2137 — the WHOLE tags of the book's songs, for names
+                   (tooltips); `languages` below stays the group list the
+                   language filter matches on. */
+                $_b['languageTags'] = $songLanguagesMap[(string)$_b['id']]['tags'] ?? [];
                 $own       = '';
                 if (!empty($_b['language']) && preg_match('/^([a-z]{2,3})/i', (string)$_b['language'], $m)) {
                     $own = strtolower($m[1]);
+                }
+                if (in_array($own, ['und', 'mul', 'zxx'], true)) {
+                    $own = '';   /* #2132 — "not known" etc. is not a language the book is in */
                 }
                 $merged = $own !== '' ? array_merge([$own], $contained) : $contained;
                 $merged = array_values(array_unique($merged));
@@ -1128,8 +1180,10 @@ class SongData
     }
 
     /**
-     * Pull `[abbr => ['en','af',…]]` — for each songbook, the set of
-     * distinct primary language subtags that appear on its songs (#857).
+     * Pull `[abbr => ['groups' => ['en','af',…], 'tags' => ['af','en-GB',…]]]`
+     * — for each songbook, the distinct language GROUPS (base codes, for the
+     * filter) and the distinct WHOLE tags (for names; #2137) that appear on
+     * its songs (#857).
      *
      * Used to fix songbook-tile visibility under the "Show languages"
      * filter: a songbook tagged English (e.g. Advent Hymns) which
@@ -1142,7 +1196,7 @@ class SongData
      * returns an empty map and the legacy single-language filter
      * behaviour stays in effect.
      *
-     * @return array<string, string[]>
+     * @return array<string, array{groups: list<string>, tags: list<string>}>
      */
     private function _songbookSongLanguagesMap(): array
     {
@@ -1175,27 +1229,52 @@ class SongData
                this is ever widened to concatenate whole tags or titles, that
                limit becomes a real ceiling and the query needs revisiting.
                https://dev.mysql.com/doc/refman/8.0/en/aggregate-functions.html#function_group-concat */
-            $sql = "SELECT SongbookAbbr,
-                           GROUP_CONCAT(
-                               DISTINCT LOWER(SUBSTRING_INDEX(Language, '-', 1))
-                               ORDER BY Language SEPARATOR ','
-                           ) AS langs
+            /* #2137 — one row per distinct (book, WHOLE tag), not a
+               GROUP_CONCAT of base codes: the tile's tooltip names every form
+               ("Chinese (Simplified), Chinese (Traditional)"), which base codes
+               cannot. Rows, not GROUP_CONCAT, so the group_concat_max_len
+               ceiling described above can never bite. */
+            $sql = "SELECT SongbookAbbr, Language
                       FROM tblSongs
                      WHERE Language IS NOT NULL AND Language <> ''
                        AND " . $this->_visible('') . "
-                     GROUP BY SongbookAbbr";   /* #1694 — a hidden song's language must not mint a chip */
+                     GROUP BY SongbookAbbr, Language";   /* #1694 — a hidden song's language must not mint a chip */
             $res = $this->db->query($sql);
-            $out = [];
+            $tagsByBook = [];
             if ($res) {
                 while ($row = $res->fetch_assoc()) {
-                    $abbr  = (string)$row['SongbookAbbr'];
-                    $langs = array_values(array_filter(
-                        explode(',', (string)($row['langs'] ?? '')),
-                        static fn($s) => $s !== '' && preg_match('/^[a-z]{2,3}$/', $s)
-                    ));
-                    $out[$abbr] = $langs;
+                    $tagsByBook[(string)$row['SongbookAbbr']][] = (string)$row['Language'];
                 }
                 $res->close();
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'media_language.php';
+            $out = [];
+            foreach ($tagsByBook as $abbr => $rawTags) {
+                $tags = [];
+                $groups = [];
+                foreach ($rawTags as $raw) {
+                    $tidy = mediaLanguageReady() ? mediaLanguageTagForStorage($raw) : $raw;
+                    $tag  = is_string($tidy) ? $tidy : trim($raw);
+                    $group = mediaLanguageGroup($tag);
+                    /* #2132 — und / mul / zxx always pass the language filter,
+                       so they are not listed as a language the book contains. */
+                    if ($group === '' || in_array($group, ['und', 'mul', 'zxx'], true)) {
+                        continue;
+                    }
+                    $tags[$tag] = true;
+                    if (preg_match('/^[a-z]{2,3}$/', $group)) {
+                        $groups[$group] = true;
+                    }
+                }
+                $groupList = array_keys($groups);
+                sort($groupList);
+                $out[$abbr] = [
+                    'groups' => $groupList,
+                    /* Stored order (policy Part A): the same everywhere. */
+                    'tags'   => array_column(mediaLanguageSortStored(
+                        array_map(static fn(string $t): array => ['tag' => $t], array_keys($tags)), 'tag'
+                    ), 'tag'),
+                ];
             }
             return $out;
         } catch (\Throwable $e) {
@@ -1447,6 +1526,38 @@ class SongData
      * applies regardless of whether the underlying storage is the
      * filesystem or the database.
      *
+     * STREAMURL CACHE-BUSTING (#1962): `streamUrl` also carries
+     * `?song=<SongId>&v=<Sha256 prefix>`. ELI5 — the extra bits on the
+     * end let the offline app both (a) work out which songbook this
+     * file belongs to, and (b) notice when the file itself has changed,
+     * without changing anything about how the route is actually served.
+     * DETAILED — the `.htaccess` rewrite for `/song-media/<id>` has no
+     * `[QSA]` flag, so these extra query params never reach
+     * song-media.php at all (it reads `$_GET['id']` only); they exist
+     * purely as SERVICE-WORKER-side signals:
+     *   - `?song=` lets `swSongbookFromMediaUrl()` (service-worker.js.php)
+     *     attribute this URL to a songbook for EVICT_SONGBOOK /
+     *     GET_CACHE_SIZES — the id here is an opaque tblSongMedia.Id, not
+     *     a SongId, so unlike the legacy `/data/audio/<SongId>.mp3`
+     *     family there is no SongId to recover from the PATH alone.
+     *   - `&v=` is a content-fingerprint cache-buster: it changes only
+     *     when `Sha256` changes (i.e. the underlying file was actually
+     *     replaced), so `swMediaSupersededKeys()` can tell "the SAME
+     *     media, a newer rendition" (same pathname, different `?v=`) from
+     *     "an unrelated file" and safely delete the STALE cache entry
+     *     once the new one lands. Deliberately keyed on `Sha256`, NEVER
+     *     `UpdatedAt` — an annotation-only DB write (Annotation/SortOrder)
+     *     bumps `UpdatedAt` via `ON UPDATE CURRENT_TIMESTAMP` but leaves
+     *     the BYTES unchanged, and CLAUDE.md rule #6 invariant (B) says a
+     *     downloaded file must refresh ONLY when the backend content
+     *     itself changed — keying on `UpdatedAt` would force every saved
+     *     device to re-download audio it already has, for a change it
+     *     can't even see. Truncated to 12 hex chars (48 bits) — this is a
+     *     cache-key discriminator, not a security control, so the full
+     *     64-char hash would just bloat every song page's HTML for no
+     *     behavioural gain.
+     * https://developer.mozilla.org/en-US/docs/Web/HTTP/Caching#varying_responses
+     *
      * @param string[]|null $songIds Limit to these SongIds; null = all
      * @return array<string, array<int, array{id:int,kind:string,fileName:string,mimeType:string,sizeBytes:int,annotation:string,sortOrder:int,streamUrl:string}>>
      */
@@ -1466,12 +1577,29 @@ class SongData
         } catch (\Throwable $_e) { /* fall through */ }
         if (!$hasSchema) return [];
 
+        /* #1968 P4 — the ONE media publish-state gate. This map feeds FIVE
+           public emit points (api.php song_detail/song_data/random, the
+           shared-cache page=song fragment, bulk_audio), so the `admin`-only
+           filter is applied UNCONDITIONALLY here rather than per-viewer: a
+           page=song fragment is a shared cache (rule #6/#30), so a
+           viewer-conditional media list would poison it — admin-only media
+           never renders on the public site (curators see it in the editor
+           via the unfiltered media_list). Degrades to '' pre-migration. */
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_media_visibility.php';
+        $visFilter = songMediaVisibilityPublicFilterSql($this->db);
+
         try {
+            /* #1962 — Sha256 joins the SELECT solely to stamp the `&v=`
+               cache-buster onto streamUrl below; it is never returned to
+               callers as its own field (kept out of the return shape on
+               purpose — bytes/fingerprints stay an internal detail of the
+               streaming route, not the public song JSON). */
             $select = 'SELECT Id, SongId, Kind, FileName, MimeType, SizeBytes,
-                              Annotation, SortOrder
+                              Annotation, SortOrder, Sha256
                          FROM tblSongMedia';
             if ($songIds === null) {
-                $sql  = $select . ' ORDER BY SongId, Kind ASC, SortOrder ASC, Id ASC';
+                $sql  = $select . ' WHERE 1=1' . $visFilter
+                      . ' ORDER BY SongId, Kind ASC, SortOrder ASC, Id ASC';
                 $stmt = $this->db->prepare($sql);
             } else {
                 $songIds = array_values(array_filter(array_unique(array_map(
@@ -1480,7 +1608,7 @@ class SongData
                 ))));
                 if (!$songIds) return [];
                 $ph   = implode(',', array_fill(0, count($songIds), '?'));
-                $sql  = $select . " WHERE SongId IN ($ph)"
+                $sql  = $select . " WHERE SongId IN ($ph)" . $visFilter
                       . ' ORDER BY SongId, Kind ASC, SortOrder ASC, Id ASC';
                 $stmt = $this->db->prepare($sql);
                 $types = str_repeat('s', count($songIds));
@@ -1500,7 +1628,14 @@ class SongData
                     'sizeBytes'  => (int)$row['SizeBytes'],
                     'annotation' => (string)($row['Annotation'] ?? ''),
                     'sortOrder'  => (int)$row['SortOrder'],
-                    'streamUrl'  => '/song-media/' . (int)$row['Id'],
+                    /* #1962 — `?song=` + `&v=` are SW-side signals only;
+                       the .htaccess rewrite for this route carries no
+                       [QSA], so song-media.php itself never sees them
+                       (see this method's own doc-block for the full
+                       "why", incl. why `Sha256` and never `UpdatedAt`). */
+                    'streamUrl'  => '/song-media/' . (int)$row['Id']
+                        . '?song=' . rawurlencode($sid)
+                        . '&v=' . substr((string)$row['Sha256'], 0, 12),
                 ];
             }
             $stmt->close();
@@ -1509,6 +1644,45 @@ class SongData
             error_log('[SongData::_songMediaMap] ' . $e->getMessage());
             return [];
         }
+    }
+
+    /**
+     * PUBLIC accessor (#1962): `tblSongMedia` audio rows for a set of
+     * SongIds, as flat `{songId, url}` pairs — the shape api.php's
+     * `bulk_audio` manifest already uses for its legacy static-literal
+     * entries, so the two lists concatenate directly.
+     *
+     * ELI5: "give me the real download links for every song's uploaded
+     * audio file, for just these songs" — used by the offline-download
+     * manifest so a curator-uploaded MP3 (not just the old flat
+     * `/data/audio/<SongId>.mp3` scrape file) can be saved for offline
+     * play too.
+     *
+     * DETAILED: `_songMediaMap()` is `private` and returns the FULL media
+     * shape (id/kind/fileName/mimeType/sizeBytes/annotation/sortOrder/
+     * streamUrl) for every media kind — this is a thin public wrapper that
+     * filters to `kind === 'audio'` and projects down to just what the
+     * bulk manifest needs, rather than exposing the private method's full
+     * internal shape to api.php (rule #22 — reuse the existing map/query,
+     * don't fork a parallel SELECT). Kept PER-SONGBOOK by the caller
+     * passing only that songbook's SongIds (rule #17 — no whole-corpus
+     * scan); an empty `$songIds` short-circuits to `[]` without a query.
+     *
+     * @param string[] $songIds SongIds to look up (a single songbook's worth)
+     * @return array<int, array{songId:string, url:string}>
+     */
+    public function getAudioMediaStreamUrls(array $songIds): array
+    {
+        if (!$songIds) return [];
+        $map = $this->_songMediaMap($songIds);
+        $out = [];
+        foreach ($map as $sid => $rows) {
+            foreach ($rows as $m) {
+                if (($m['kind'] ?? '') !== 'audio') continue;
+                $out[] = ['songId' => $sid, 'url' => $m['streamUrl']];
+            }
+        }
+        return $out;
     }
 
     /**
@@ -2353,6 +2527,30 @@ class SongData
     }
 
     /**
+     * ELI5: a short fingerprint of "which SCHEMA STATE was
+     * getSongsSlimIndex() running under" — did it have the PublicId column
+     * to select, and which visibility predicate was it filtering by. Two
+     * installs on different migration states can emit a genuinely
+     * DIFFERENT-SHAPED slim index for the identical corpus content, so the
+     * #1921 ETag must change when either gate flips even if not one row
+     * changed.
+     * WHY a method here, not a second probe: `_hasPublicIdColumn()` and
+     * `_visible()` are this class's OWN memoized gates — the exact ones
+     * getSongsSlimIndex()'s SQL branches on (#1921 §1.2 axis 2). Reading
+     * them again here (rather than re-probing INFORMATION_SCHEMA a second
+     * way) is rule #35's "one mechanism" applied to a fingerprint: the ETag
+     * and the payload change together BY CONSTRUCTION, because both read
+     * the same two gates.
+     *
+     * @return string A stable xxh64 hex fingerprint of the current schema
+     *                 state this instance's slim-index query depends on.
+     */
+    public function slimIndexShapeToken(): string
+    {
+        return hash('xxh64', ((int)$this->_hasPublicIdColumn()) . '|' . $this->_visible());
+    }
+
+    /**
      * Get all songs, optionally filtered by songbook.
      *
      * When the hidden 'public_domain_only' feature flag is enabled,
@@ -2541,17 +2739,28 @@ class SongData
                exportAsJson → getSongs) surfaces existing links on load.
                Pre-migration safe via the schema probe in the helper. */
             $songLinksMap = $this->_externalLinksMap('song', $songIds);
+            /* #1912 — alternative titles bulked in too, same shape/keying as
+               getSongById()'s single-song attach below (:4451-4452). Needed
+               so the interchange bundle (manage/editor/api.php's
+               songbook_export -> getSongs()) round-trips alt titles: without
+               this, an export always emitted alternativeTitles=[] for every
+               song no matter what tblSongAlternativeTitles held, and the
+               importer (song_importers.php) had nothing to read back.
+               _songAltTitlesMap() is already bulk-capable and schema-probe
+               gated — [] on a pre-migration install, STRICT-safe. */
+            $altTitlesMap = $this->_songAltTitlesMap($songIds);
             foreach ($songs as &$song) {
                 $sid = $song['id'];
-                $song['writers']     = $writersMap[$sid]     ?? [];
-                $song['composers']   = $composersMap[$sid]   ?? [];
-                $song['arrangers']   = $arrangersMap[$sid]   ?? [];
-                $song['adaptors']    = $adaptorsMap[$sid]    ?? [];
-                $song['translators'] = $translatorsMap[$sid] ?? [];
-                $song['artists']     = $artistsMap[$sid]     ?? [];   /* #587 */
-                $song['components']  = $componentsMap[$sid]  ?? [];
-                $song['tags']        = $tagsMap[$sid]        ?? [];
-                $song['links']       = $songLinksMap[$sid]   ?? [];
+                $song['writers']           = $writersMap[$sid]     ?? [];
+                $song['composers']         = $composersMap[$sid]   ?? [];
+                $song['arrangers']         = $arrangersMap[$sid]   ?? [];
+                $song['adaptors']          = $adaptorsMap[$sid]    ?? [];
+                $song['translators']       = $translatorsMap[$sid] ?? [];
+                $song['artists']           = $artistsMap[$sid]     ?? [];   /* #587 */
+                $song['components']        = $componentsMap[$sid]  ?? [];
+                $song['tags']              = $tagsMap[$sid]        ?? [];
+                $song['links']             = $songLinksMap[$sid]   ?? [];
+                $song['alternativeTitles'] = $altTitlesMap[$sid]   ?? [];
             }
             unset($song);
         }
@@ -2709,6 +2918,30 @@ class SongData
            legacy /song/<SongId> resolves even if every PublicId path below failed. */
         $song = $this->_fetchSongRow($id);
 
+        /* #1860 Phase 4 — IL internal id (strategy 1.5). MUST run BEFORE the
+           PublicId branch below: an ILS id matches that branch's
+           ^[0-9A-Z]{6,32}$ shape too, and ordering the SPECIFIC grammar
+           first is correct BY CONSTRUCTION (an IL id parses to a known
+           entity type) rather than by the Crockford-excludes-I/L charset
+           accident that happens to keep the two forms from colliding today
+           (design doc §2.5). ilidParse() gives the tolerant human form for
+           free ('ILS12345' -> canonical 'ILS0000012345',
+           includes/ilyrics_id.php :184-216); a non-song IL id ('ILW…')
+           parses but fails the entityType check and falls through to the
+           PublicId branch unchanged. This ONE branch lights up
+           `/song/ILS…`, `song_detail`, `song_data` and every other
+           getSongById() consumer at once. */
+        if ($song === null && strpos($id, '-') === false && $this->_hasIlIdColumn()) {
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'ilyrics_id.php';
+            $ilParsed = ilidParse($id);
+            if ($ilParsed !== null && $ilParsed['entityType'] === 'song') {
+                $resolvedSongId = $this->_songIdForIlId($ilParsed['canonical']);
+                if ($resolvedSongId !== null) {
+                    $song = $this->_fetchSongRow($resolvedSongId);
+                }
+            }
+        }
+
         /* #1343-B — opaque PublicId (IHUID) permalink: uppercase, hyphen-less, not a
            SongId. Gated on the column existing (un-migrated env skips it cleanly). */
         if ($song === null
@@ -2840,7 +3073,35 @@ class SongData
             'tune', 'media', 'arrangements', 'royaltyIds', 'scriptureRefs',
             'vocalParts', 'translations', 'annotations',
             'externalIds',   /* #1750 / #1741 D5 — recording/release external-ID store, opt-in */
+            'rounds', 'vocalWords',   /* #2073 — "who sings this line": echo/rounds + word grain, opt-in */
         ];
+    }
+
+    /**
+     * ELI5: which of the blocks above show "what the lyrics say / who sings
+     * them" — the ones that MUST disappear together with `components`
+     * whenever a viewer isn't allowed to see this song's lyric body.
+     *
+     * DETAILED (#2073, rule #28 content-gating + rule #35 "a mechanism, not
+     * a comment"): `translations` and `annotations` were already on
+     * `access_resolver.php`'s strip list; `vocalParts` joined them when
+     * #1137 shipped. This commit adds TWO more blocks (`rounds`,
+     * `vocalWords`) that reveal the exact same KIND of fact — who sings
+     * which line, in what order — so they must be gated identically. Rather
+     * than typing the block names a second time inside `access_resolver.php`
+     * (the classic "keep these two lists in sync" comment that #1677/#1581
+     * proved never actually stays in sync), THIS array is the one place that
+     * decides "is a song_detail include block lyric-BODY-shaped", and
+     * `tests/php/test-lyric-body-strip-lockstep.php` asserts every member
+     * here also appears in `access_resolver.php`'s own strip array — adding
+     * a block to one file and not the other is exactly the silent
+     * content-gating leak that test is mutation-proven to catch.
+     *
+     * @return string[]
+     */
+    public static function lyricBodyIncludeBlocks(): array
+    {
+        return ['vocalParts', 'translations', 'annotations', 'rounds', 'vocalWords'];
     }
 
     /**
@@ -2866,8 +3127,14 @@ class SongData
             return [];
         }
 
-        /* Resolve the song's primary lyrics version once (for per-line blocks). */
-        $needsLyrics = (bool)array_intersect($want, ['vocalParts', 'translations', 'annotations']);
+        /* Resolve the song's primary lyrics version once (for per-line blocks).
+           #2073 — every lyric-body block needs it EXCEPT `vocalWords`, which
+           deliberately reads EVERY tblLyrics version that carries word-grain
+           overrides rather than one version (see vocalPartsWordsForSong()'s
+           own doc-block) — array_diff() against lyricBodyIncludeBlocks()
+           rather than retyping the other four names here keeps this list and
+           that one from drifting apart (rule #35). */
+        $needsLyrics = (bool)array_intersect($want, array_diff(self::lyricBodyIncludeBlocks(), ['vocalWords']));
         $lyricsId = $needsLyrics ? $this->_primaryLyricsId($songId) : 0;
 
         $out = [];
@@ -2886,9 +3153,14 @@ class SongData
                         break;
 
                     case 'media':
+                        /* #1968 P4 — same publish-state gate as _songMediaMap();
+                           this is a SECOND, independent SELECT (song_detail
+                           ?include=media, #1099) so it needs the filter too. */
+                        require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_media_visibility.php';
                         $rows = $this->_extrasRows(
                             'SELECT Id AS id, Kind AS kind, MimeType AS mimeType, FileName AS fileName, '
-                          . 'SizeBytes AS sizeBytes FROM tblSongMedia WHERE SongId = ? ORDER BY Id',
+                          . 'SizeBytes AS sizeBytes FROM tblSongMedia WHERE SongId = ?'
+                          . songMediaVisibilityPublicFilterSql($this->db) . ' ORDER BY Id',
                             's', [$songId]
                         );
                         if ($rows) { $out['media'] = $rows; }
@@ -2930,14 +3202,81 @@ class SongData
                         break;
 
                     case 'vocalParts':
+                        /* #2073 commit 4 — delegate to vocalPartsForVersion()
+                           (the ONE vocal-parts core, includes/vocal_parts.php,
+                           rule #22) instead of this block's own private
+                           SELECT. The WIRE shape keeps its long-shipped first
+                           six keys byte-identical in name, order and value —
+                           id/partKind/label/singerName/gender/musicianId, so
+                           a native client reading them today sees no change —
+                           and APPENDS the superset fields vocalPartsShape()
+                           derives. "Design pass 7" §1 C8: the newer per-line
+                           `voices` run shape (SongComponent, above this
+                           method) names the SAME fact `kind`; this older,
+                           already-public block keeps `partKind` too so
+                           nothing that reads it today breaks — both names
+                           carry the identical value here. */
                         if ($lyricsId > 0) {
-                            $rows = $this->_extrasRows(
-                                'SELECT Id AS id, PartKind AS partKind, Label AS label, '
-                              . 'SingerName AS singerName, Gender AS gender, MusicianId AS musicianId '
-                              . 'FROM tblVocalParts WHERE LyricsId = ? ORDER BY SortOrder, Id',
-                                'i', [$lyricsId]
-                            );
-                            if ($rows) { $out['vocalParts'] = $rows; }
+                            require_once __DIR__ . DIRECTORY_SEPARATOR . 'vocal_parts.php';
+                            if (vocalPartsTablesReady($this->db)) {
+                                $rows = [];
+                                foreach (vocalPartsForVersion($this->db, $lyricsId) as $shape) {
+                                    $rows[] = [
+                                        'id'           => $shape['id'],
+                                        'partKind'     => $shape['kind'],
+                                        'label'        => $shape['label'],
+                                        'singerName'   => $shape['singerName'],
+                                        'gender'       => $shape['gender'],
+                                        'musicianId'   => $shape['musicianId'],
+                                        'kind'         => $shape['kind'],
+                                        'displayLabel' => $shape['displayLabel'],
+                                        'ttmlAgentId'  => $shape['ttmlAgentId'],
+                                        'source'       => $shape['source'],
+                                        'sortOrder'    => $shape['sortOrder'],
+                                    ];
+                                }
+                                if ($rows) { $out['vocalParts'] = $rows; }
+                            }
+                        }
+                        break;
+
+                    case 'rounds':
+                        /* #2073 — `includes/lyric_rounds.php`
+                           (`lyricRoundsReady()` / `lyricRoundsForVersion()`)
+                           lands in a LATER commit of this same feature
+                           (commit 5 — see
+                           .claude/vocal-parts-2073-plan.md "Design pass 7"
+                           §12); this block is wired NOW so nothing else
+                           needs to touch SongData.php once that file exists.
+                           function_exists() keeps this a silent, safe
+                           omission — never a fatal "call to undefined
+                           function" — until then: the identical
+                           live-but-empty contract every other block in this
+                           method already has for an un-migrated table. Once
+                           commit 5 lands, this starts working with NO edit
+                           here. */
+                        if ($lyricsId > 0
+                            && function_exists('lyricRoundsReady')
+                            && function_exists('lyricRoundsForVersion')
+                            && lyricRoundsReady($this->db)
+                        ) {
+                            $rows = lyricRoundsForVersion($this->db, $lyricsId);
+                            if ($rows) { $out['rounds'] = $rows; }
+                        }
+                        break;
+
+                    case 'vocalWords':
+                        /* #2073 — version-INDEPENDENT, unlike every other
+                           case here: a song can carry SEVERAL tblLyrics
+                           versions (a TTML/OpenLyrics ingest alongside the
+                           curator's own 'ihymns' one) and word-grain
+                           overrides live on their OWN version, so this block
+                           does not resolve $lyricsId at all — see
+                           vocalPartsWordsForSong()'s own doc-block. */
+                        require_once __DIR__ . DIRECTORY_SEPARATOR . 'vocal_parts.php';
+                        if (vocalPartsTablesReady($this->db)) {
+                            $rows = vocalPartsWordsForSong($this->db, $songId);
+                            if ($rows) { $out['vocalWords'] = $rows; }
                         }
                         break;
 
@@ -2952,6 +3291,12 @@ class SongData
                             );
                             foreach ($rows as &$r) { $r['isPrimary'] = (bool)$r['isPrimary']; }
                             unset($r);
+                            /* #2137 — under each line, the policy's STORED
+                               order by language (SortOrder is never sent by
+                               the editors, so it was really insertion
+                               order); the lines' own order is unchanged. */
+                            require_once __DIR__ . DIRECTORY_SEPARATOR . 'media_language.php';
+                            $rows = mediaLanguageSortStoredWithin($rows, 'lineId', 'targetLanguage');
                             if ($rows) { $out['translations'] = $rows; }
                         }
                         break;
@@ -2999,9 +3344,68 @@ class SongData
         return $out;
     }
 
-    /** Resolve a song's primary (or sole approved) lyrics version Id, or 0. */
+    /**
+     * Resolve a song's primary (or sole approved) lyrics version Id, or 0.
+     *
+     * ELI5: work out which "copy of the words" the vocalParts/translations/
+     * annotations blocks below should read from — and ask it the SAME way
+     * every line reader in the app already asks it, so the answer matches up.
+     *
+     * DETAILED (#2076): the `lineId`s inside a song's component payload
+     * always come from the `Source = 'ihymns'` row (rule #25 — the ONE line
+     * read path keys on that, never `IsPrimary`). This method used to pick a
+     * DIFFERENT row here (`Status = 'approved' ORDER BY IsPrimary DESC`), so
+     * a song with both an `ihymns` row and an approved TTML import flagged
+     * `IsPrimary = 1` had its enrichment blocks silently reading against the
+     * WRONG version — the ids never matched, so a client could never anchor
+     * a translation or annotation to a line, and nothing ever errored to say
+     * so. Delegate to the shared resolver `lyricLinesPrimaryLyricsId()`
+     * first — its own doc-block explains the bug in full. The old
+     * Status='approved' query survives only as the fallback for a song that
+     * has NO 'ihymns' row at all yet (e.g. a TTML-only import nobody has
+     * opened in the editor) — there is no 'ihymns' line data for that case
+     * to disagree with, so picking the best approved row remains correct.
+     *
+     * ELI5 (regression fix, error handling): the shared resolver itself no
+     * longer decides what to do when the database has a problem — it just
+     * answers or fails, and leaves the "what now?" decision to whoever
+     * called it. This method is a READ, so ITS answer to "what now?" is the
+     * one it always gave: shrug and fall through to the legacy query below,
+     * exactly as if the song simply had no `ihymns` row yet.
+     *
+     * DETAILED: `lyricLinesPrimaryLyricsId()`'s own doc-block explains why it
+     * must not swallow a genuine DB failure into 0 itself — a find-or-create
+     * write path (`lyricLinesEnsurePrimaryVersion()`) relies on a real
+     * exception to know its transaction is dead, and a resolver that
+     * degrades every failure to "not found" would tell that caller to go
+     * ahead and INSERT a duplicate row instead. This call site is not that
+     * caller: it is a plain read for the song_detail API's optional
+     * enrichment blocks, so degrading a resolver failure to "treat it like
+     * no ihymns row" is exactly the fail-soft behaviour this method has
+     * always had — it just now happens here, at the call site, instead of
+     * being baked into the resolver for every caller whether they want it
+     * or not.
+     */
     private function _primaryLyricsId(string $songId): int
     {
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'lyric_lines_read.php';
+        /* @lyrics-version-cache-ok: a plain read outside any transaction —
+           this call never runs between a begin_transaction() and its
+           commit()/rollback(), so a cached "found" answer cannot be
+           invalidated by a rollback within this request (see
+           lyricLinesPrimaryLyricsId()'s own "WHY A FOUND ROW..." doc-block).
+           NOTE (placement, rule proven by this file's own test suite): this
+           marker must live INSIDE this function's body, never in the
+           doc-block above it — a comment above `function _primaryLyricsId`
+           belongs to the ENCLOSING (file scope) unit, not to this one. */
+        try {
+            $id = lyricLinesPrimaryLyricsId($this->db, $songId);
+        } catch (\Throwable $e) {
+            $id = 0;
+        }
+        if ($id > 0) {
+            return $id;
+        }
         try {
             $stmt = $this->db->prepare(
                 "SELECT Id FROM tblLyrics WHERE SongId = ? AND Status = 'approved' "
@@ -3129,6 +3533,16 @@ class SongData
            a dedicated FULLTEXT index (idx_TitleFt / idx_TitleLyricsFt). */
         $matchCols = $includeLyrics ? 's.Title, s.LyricsText' : 's.Title';
 
+        /* #1039 Part A — diacritic/apostrophe-folded search arm. When the
+           mode's folded FULLTEXT index is live, we compute a SECOND boolean
+           expression from the SAME query folded through ihymns_search_fold()
+           (the exact fold the stored NormalizedTitle / LyricsTextFolded columns
+           carry) and OR it into each FULLTEXT pass below. $foldReady false ⇒
+           $foldedPrimary/$foldedLoose stay '' ⇒ byte-identical single-arm SQL. */
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'title_normalize.php';
+        $foldReady  = $this->_searchFoldReady($includeLyrics);
+        $foldedCols = $includeLyrics ? 's.NormalizedTitle, s.LyricsTextFolded' : 's.NormalizedTitle';
+
         $results = [];
         $tokens  = self::_tokenizeSearch($query);
 
@@ -3137,27 +3551,67 @@ class SongData
         if (mb_strlen($query) < 3 || empty($tokens)) {
             $results = $this->_searchByLike($query, $songbookId, $limit, $offset, $includeLyrics, $langSubtags, $sortSpec);
         } else {
-            /* D2 hybrid — step 1: relevance-ranked FULLTEXT with each
-               term prefix-matched AND required (+term*). Catches partial
-               words ("amaz grac" → "Amazing Grace") the way the old Fuse
-               index did, while staying a live, indexed MySQL query.
-               A scripture reference ORs in its canonical expansion so
-               "Ps 23" still reaches "Psalm 23" (#397). */
-            $primary = self::_booleanPrefixExpr($tokens, true);
-            if ($scriptureExpansion !== null && $scriptureExpansion !== $query) {
-                $expExpr = self::_booleanPrefixExpr(self::_tokenizeSearch($scriptureExpansion), true);
-                if ($expExpr !== '') {
-                    $primary = '(' . $primary . ') (' . $expExpr . ')';
-                }
+            /* #1908 Commit 5 — space-less-script arm. MySQL's built-in
+               FULLTEXT parser segments words on whitespace/punctuation, so a
+               3+-char CJK/Thai/Lao/Khmer/Burmese query (normally written
+               with NO gaps between "words") tokenizes as one giant unmatched
+               blob and the boolean-prefix passes below return nothing — even
+               though the substring is right there in the title. The plain
+               substring scan (_searchByLike(), already the <3-char route
+               above) doesn't care about word boundaries at all, so it just
+               works for these scripts; try it FIRST and only fall through to
+               the untouched FULLTEXT ladder if it comes up empty. A Latin/
+               Cyrillic/Greek/Hangul/Arabic/Hebrew/Devanagari query never
+               matches the predicate, so this arm is a no-op for them and the
+               FULLTEXT path below stays byte-identical to before (see D7 in
+               the #1908 plan for why the heavier WITH PARSER ngram index
+               upgrade is a deferred follow-up, not built here). */
+            if (ihymns_contains_spaceless_script($query)) {
+                $results = $this->_searchByLike($query, $songbookId, $limit, $offset, $includeLyrics, $langSubtags, $sortSpec);
             }
-            $results = $this->_runFulltextSearch($primary, $matchCols, $songbookId, $limit, $offset, $langSubtags, $sortSpec);
-
-            /* D2 hybrid — step 2: if requiring every term found nothing,
-               broaden to ANY term (drop the +) so a single mistyped
-               token doesn't sink the whole query. */
             if (empty($results)) {
-                $loose   = self::_booleanPrefixExpr($tokens, false);
-                $results = $this->_runFulltextSearch($loose, $matchCols, $songbookId, $limit, $offset, $langSubtags, $sortSpec);
+                /* D2 hybrid — step 1: relevance-ranked FULLTEXT with each
+                   term prefix-matched AND required (+term*). Catches partial
+                   words ("amaz grac" → "Amazing Grace") the way the old Fuse
+                   index did, while staying a live, indexed MySQL query.
+                   A scripture reference ORs in its canonical expansion so
+                   "Ps 23" still reaches "Psalm 23" (#397). */
+                $primary = self::_booleanPrefixExpr($tokens, true);
+                if ($scriptureExpansion !== null && $scriptureExpansion !== $query) {
+                    $expExpr = self::_booleanPrefixExpr(self::_tokenizeSearch($scriptureExpansion), true);
+                    if ($expExpr !== '') {
+                        $primary = '(' . $primary . ') (' . $expExpr . ')';
+                    }
+                }
+
+                /* Folded twin of $primary — built from the folded query the SAME
+                   way (scripture expansion folded and OR-ed in too), so the folded
+                   arm mirrors the raw arm term-for-term. */
+                $foldedPrimary = '';
+                $foldedLoose   = '';
+                if ($foldReady) {
+                    $foldedTokens = self::_tokenizeSearch(ihymns_search_fold($query));
+                    if (!empty($foldedTokens)) {
+                        $foldedPrimary = self::_booleanPrefixExpr($foldedTokens, true);
+                        if ($scriptureExpansion !== null && $scriptureExpansion !== $query) {
+                            $foldedExp = self::_booleanPrefixExpr(self::_tokenizeSearch(ihymns_search_fold($scriptureExpansion)), true);
+                            if ($foldedExp !== '') {
+                                $foldedPrimary = '(' . $foldedPrimary . ') (' . $foldedExp . ')';
+                            }
+                        }
+                        $foldedLoose = self::_booleanPrefixExpr($foldedTokens, false);
+                    }
+                }
+
+                $results = $this->_runFulltextSearch($primary, $matchCols, $songbookId, $limit, $offset, $langSubtags, $sortSpec, $foldedPrimary, $foldedCols);
+
+                /* D2 hybrid — step 2: if requiring every term found nothing,
+                   broaden to ANY term (drop the +) so a single mistyped
+                   token doesn't sink the whole query. */
+                if (empty($results)) {
+                    $loose   = self::_booleanPrefixExpr($tokens, false);
+                    $results = $this->_runFulltextSearch($loose, $matchCols, $songbookId, $limit, $offset, $langSubtags, $sortSpec, $foldedLoose, $foldedCols);
+                }
             }
         }
 
@@ -3169,7 +3623,7 @@ class SongData
            snippet) — only when lyrics search is on and the hit is in the
            body rather than the title. */
         if ($includeLyrics) {
-            $this->_attachLyricsSnippets($results, $tokens);
+            $this->_attachLyricsSnippets($results, $tokens, $foldReady);
         }
 
         /* D2 hybrid — step 3: writer/composer LIKE fallback when the
@@ -3302,21 +3756,84 @@ class SongData
         return implode(', ', $fragments);
     }
 
+    /** @var array<string,bool> $_searchFoldFtCache probe cache: FT index name => present */
+    private array $_searchFoldFtCache = [];
+
+    /**
+     * Is the diacritic-folded search arm (#1039 Part A) usable for this mode?
+     *
+     * ELI5: only turn on the "match accents/apostrophes loosely" arm once the
+     * migration that built its FULLTEXT index has actually run on this install.
+     *
+     * Gates on the specific FULLTEXT INDEX the mode's MATCH() will name —
+     * `ft_NormalizedTitle` for title-only search, `ft_NormTitleLyricsFolded`
+     * for title+lyrics — NOT merely the LyricsTextFolded column. A half-migrated
+     * install (column added, indexes not) would throw on `MATCH(NormalizedTitle,
+     * LyricsTextFolded)` because MySQL requires an FT index over exactly that
+     * column set; probing the index is what makes the read path fail-CLOSED to
+     * today's byte-identical single-arm SQL instead (rule #28-C). Memoised per
+     * index (one INFORMATION_SCHEMA round-trip), fail-open to false on error.
+     *
+     * @link https://dev.mysql.com/doc/refman/8.0/en/fulltext-search.html
+     */
+    private function _searchFoldReady(bool $withLyrics): bool
+    {
+        $index = $withLyrics ? 'ft_NormTitleLyricsFolded' : 'ft_NormalizedTitle';
+        if (array_key_exists($index, $this->_searchFoldFtCache)) {
+            return $this->_searchFoldFtCache[$index];
+        }
+        $has = false;
+        try {
+            $probe = $this->db->prepare(
+                "SELECT 1 FROM INFORMATION_SCHEMA.STATISTICS
+                  WHERE TABLE_SCHEMA = DATABASE()
+                    AND TABLE_NAME   = 'tblSongs'
+                    AND INDEX_NAME   = ? LIMIT 1"
+            );
+            $probe->bind_param('s', $index);
+            $probe->execute();
+            $has = $probe->get_result()->fetch_row() !== null;
+            $probe->close();
+        } catch (\Throwable $_e) { /* probe failure ⇒ single-arm (byte-identical) */ }
+        return $this->_searchFoldFtCache[$index] = $has;
+    }
+
     /**
      * Run a single FULLTEXT BOOLEAN-mode pass and return lightweight,
      * relevance-ordered rows (credits are bulk-attached by the caller).
      * songbookName comes from the LIVE tblSongbooks JOIN, not the
      * denormalised tblSongs.SongbookName (WS-E #1013).
+     *
+     * #1039 Part A — when $foldedExpr is non-empty (the caller only passes it
+     * once _searchFoldReady() confirmed the index), a SECOND folded MATCH() arm
+     * is OR-ed into the WHERE and SUMMED into the relevance score:
+     *   WHERE  (MATCH(raw) OR MATCH(folded))
+     *   score  (MATCH(raw) + MATCH(folded))
+     * A raw hit usually matches both arms and so keeps its standing above a
+     * folded-only hit; the `s.SongbookAbbr, s.Number` tie-break is untouched.
+     * An empty $foldedExpr ⇒ byte-identical single-arm SQL (un-migrated install).
      */
-    private function _runFulltextSearch(string $ftQuery, string $matchCols, ?string $songbookId, int $limit, int $offset, array $langSubtags = [], array $sortSpec = []): array
+    private function _runFulltextSearch(string $ftQuery, string $matchCols, ?string $songbookId, int $limit, int $offset, array $langSubtags = [], array $sortSpec = [], string $foldedExpr = '', string $foldedCols = ''): array
     {
         if (trim($ftQuery) === '') {
             return [];
         }
 
-        $where  = ["MATCH({$matchCols}) AGAINST(? IN BOOLEAN MODE)"];
-        $params = [$ftQuery];
-        $types  = 's';
+        $useFolded = ($foldedExpr !== '' && $foldedCols !== '');
+        $relevanceExpr = $useFolded
+            ? "(MATCH({$matchCols}) AGAINST(? IN BOOLEAN MODE) + MATCH({$foldedCols}) AGAINST(? IN BOOLEAN MODE))"
+            : "MATCH({$matchCols}) AGAINST(? IN BOOLEAN MODE)";
+        $whereMatch = $useFolded
+            ? "(MATCH({$matchCols}) AGAINST(? IN BOOLEAN MODE) OR MATCH({$foldedCols}) AGAINST(? IN BOOLEAN MODE))"
+            : "MATCH({$matchCols}) AGAINST(? IN BOOLEAN MODE)";
+
+        /* WHERE-side match bind(s) come FIRST in $params; the SELECT-side
+           relevance bind(s) are array_unshift-ed onto the front afterwards, so
+           the final order is [relevance…, whereMatch…, songbook?, lang…, limit,
+           offset] — exactly the placeholder order in the SQL below. */
+        $where  = [$whereMatch];
+        $params = $useFolded ? [$ftQuery, $foldedExpr] : [$ftQuery];
+        $types  = $useFolded ? 'ss' : 's';
 
         $where[] = $this->_visible();   /* #1694 — hidden songs never match */
 
@@ -3352,16 +3869,22 @@ class SongData
                        s.Verified AS verified, s.LyricsPublicDomain AS lyricsPublicDomain,
                        s.MusicPublicDomain AS musicPublicDomain,
                        s.HasAudio AS hasAudio, s.HasSheetMusic AS hasSheetMusic,
-                       MATCH({$matchCols}) AGAINST(? IN BOOLEAN MODE) AS relevance
+                       {$relevanceExpr} AS relevance
                 FROM tblSongs s
                 LEFT JOIN tblSongbooks sb ON sb.Abbreviation = s.SongbookAbbr
                 WHERE {$whereClause}
                 ORDER BY {$orderBy}
                 {$limitClause}";
 
-        /* MATCH appears in SELECT (relevance) and WHERE — bind twice. */
-        array_unshift($params, $ftQuery);
-        $types = 's' . $types;
+        /* MATCH appears in SELECT (relevance) and WHERE — bind the relevance
+           side onto the FRONT. Folded mode doubles both (raw + folded). */
+        if ($useFolded) {
+            array_unshift($params, $ftQuery, $foldedExpr);
+            $types = 'ss' . $types;
+        } else {
+            array_unshift($params, $ftQuery);
+            $types = 's' . $types;
+        }
         if ($limit > 0) {
             $params[] = $limit;  $types .= 'i';
             $params[] = $offset; $types .= 'i';
@@ -3384,14 +3907,34 @@ class SongData
     {
         $like = '%' . $query . '%';
 
+        /* #1039 Part A — cheap folded symmetry for the sub-3-char / LIKE path:
+           OR in `s.NormalizedTitle LIKE <foldedQuery>` when the feature is live,
+           so this path picks up the special-letter / apostrophe classes (é/ñ
+           already work here via the utf8mb4 collation). $foldedLike null (un-
+           migrated OR the query folds to nothing) ⇒ byte-identical to today. */
+        $foldedLike = null;
+        if ($this->_searchFoldReady(false)) {
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'title_normalize.php';
+            $fq = ihymns_search_fold($query);
+            if ($fq !== '') { $foldedLike = '%' . $fq . '%'; }
+        }
+
         if ($includeLyrics) {
-            $where  = ['(s.Title LIKE ? OR s.LyricsText LIKE ?)'];
+            $where  = [$foldedLike !== null
+                ? '(s.Title LIKE ? OR s.LyricsText LIKE ? OR s.NormalizedTitle LIKE ?)'
+                : '(s.Title LIKE ? OR s.LyricsText LIKE ?)'];
             $params = [$like, $like];
             $types  = 'ss';
         } else {
-            $where  = ['s.Title LIKE ?'];
+            $where  = [$foldedLike !== null
+                ? '(s.Title LIKE ? OR s.NormalizedTitle LIKE ?)'
+                : 's.Title LIKE ?'];
             $params = [$like];
             $types  = 's';
+        }
+        if ($foldedLike !== null) {
+            $params[] = $foldedLike;
+            $types   .= 's';
         }
 
         $where[] = $this->_visible();   /* #1694 — hidden songs never match */
@@ -3528,9 +4071,17 @@ class SongData
      * the server-side replacement for the old Fuse match-snippet.
      * Requires components to have been attached already.
      *
+     * #1039 Part A — when $foldReady, a raw `mb_stripos` miss retries with the
+     * FOLDED needle against `ihymns_search_fold($line)`, using the RAW line as
+     * the snippet. `mb_stripos` is accent-sensitive, so a row the folded
+     * FULLTEXT arm matched by an accent/apostrophe class ("Miłość", "aren’t")
+     * would otherwise match-with-no-snippet — a silent degradation this fixes.
+     * $foldReady false ⇒ byte-identical to the pre-#1039 raw-only scan.
+     *
      * @param string[] $tokens
+     * @param bool     $foldReady whether the folded fallback should run
      */
-    private function _attachLyricsSnippets(array &$rows, array $tokens): void
+    private function _attachLyricsSnippets(array &$rows, array $tokens, bool $foldReady = false): void
     {
         if (empty($rows) || empty($tokens)) {
             return;
@@ -3544,23 +4095,59 @@ class SongData
             return;
         }
 
+        /* Folded needles are computed once (only when the feature is live). */
+        $foldedNeedles = [];
+        if ($foldReady) {
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'title_normalize.php';
+            foreach ($needles as $n) {
+                $fn = ihymns_search_fold($n);
+                if ($fn !== '') { $foldedNeedles[] = $fn; }
+            }
+        }
+
         foreach ($rows as &$row) {
             /* Snippet is only useful when the hit is NOT already in the
-               title — a title match is its own context. */
+               title — a title match is its own context. Fold the title too so
+               an accent-matched title doesn't get a stray lyrics snippet. */
             $title = mb_strtolower($row['title'] ?? '');
             $inTitle = false;
             foreach ($needles as $n) {
                 if (mb_stripos($title, $n) !== false) { $inTitle = true; break; }
             }
+            if (!$inTitle && !empty($foldedNeedles)) {
+                $ftitle = ihymns_search_fold($title);
+                foreach ($foldedNeedles as $fn) {
+                    if (mb_stripos($ftitle, $fn) !== false) { $inTitle = true; break; }
+                }
+            }
             if ($inTitle) continue;
 
+            $found = false;
             foreach (($row['components'] ?? []) as $comp) {
                 foreach (($comp['lines'] ?? []) as $line) {
                     $ll = mb_strtolower($line);
                     foreach ($needles as $n) {
                         if (mb_stripos($ll, $n) !== false) {
                             $row['lyricsSnippet'] = $line;
+                            $found = true;
                             break 3;
+                        }
+                    }
+                }
+            }
+
+            /* Folded retry — only reached when the raw scan found nothing AND
+               the feature is live. Uses the RAW line as the snippet (whole-line
+               snippet, so no offset mapping is needed). */
+            if (!$found && !empty($foldedNeedles)) {
+                foreach (($row['components'] ?? []) as $comp) {
+                    foreach (($comp['lines'] ?? []) as $line) {
+                        $fl = ihymns_search_fold($line);
+                        foreach ($foldedNeedles as $fn) {
+                            if (mb_stripos($fl, $fn) !== false) {
+                                $row['lyricsSnippet'] = $line;
+                                break 3;
+                            }
                         }
                     }
                 }
@@ -3874,29 +4461,71 @@ class SongData
      * ===================================================================== */
 
     /**
-     * Get a random song, optionally from a specific songbook.
+     * Get a random song, optionally from a specific songbook and/or limited
+     * to the reader's preferred languages.
      *
-     * @param string|null $songbookId Limit to a specific songbook (null = all)
+     * ELI5: picks one song at random. If you have told the app which
+     * languages you read, it only picks from those.
+     *
+     * WHY THE LANGUAGE ARGUMENT EXISTS (#2069): every other public read
+     * surface — search, the paginated index, the songbook list, Song of the
+     * Day — already narrows to the reader's chosen languages, because the SPA
+     * sends `X-Preferred-Languages` on every same-origin call (rule #31,
+     * `js/utils/api-client.js`). Shuffle was the one read that ignored it, so
+     * a reader who had picked, say, English + Afrikaans still got handed songs
+     * in languages they had explicitly filtered out. The header was arriving
+     * all along; nothing on this path ever read it.
+     *
+     * The filter is pushed into the SQL rather than applied to the fetched
+     * row, because the pick happens IN the database (`ORDER BY RAND() LIMIT
+     * 1`). Filtering afterwards would mean re-rolling until a match turned up
+     * — unbounded work, and on a corpus where the chosen languages are rare it
+     * would usually give up and hand back nothing.
+     *
+     * Untagged songs (Language NULL or empty) always pass, exactly as they do
+     * everywhere else — that rule lives once, in applyLanguageFilterSql().
+     *
+     * NO SILENT FALLBACK: when the filtered pool is genuinely empty this
+     * returns null and the caller reports it, rather than quietly re-running
+     * unfiltered. Song of the Day does fall back, because it must produce a
+     * pick every day or the home page looks broken; Shuffle is a button the
+     * reader pressed on purpose, and answering it with a song in a language
+     * they filtered out is the very complaint this change fixes.
+     *
+     * @param string|null  $songbookId  Limit to a specific songbook (null = all)
+     * @param list<string> $langSubtags Lowercase primary subtags ([] = no filter),
+     *                                  from resolvePreferredLanguagesForRequest().
      * @return array|null Random song object or null if no songs available
      */
-    public function getRandomSong(?string $songbookId = null): ?array
+    public function getRandomSong(?string $songbookId = null, array $langSubtags = []): ?array
     {
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'language_filter.php';
+
         if ($this->jsonMode) {
             $songs = $this->getSongs($songbookId);
+            $songs = array_values(array_filter($songs, makeLanguageFilterPredicate($langSubtags)));
             return empty($songs) ? null : $songs[random_int(0, count($songs) - 1)];
         }
+
+        /* ' AND (...)' when a filter is active, ' AND 1=1' when it is not, so
+           the two branches below concatenate blindly (helper's contract). */
+        [$langWhere, $langTypes, $langParams] = applyLanguageFilterSql('Language', $langSubtags);
+
         /* #1694 — the shuffle pool excludes hidden songs (a random pick that
            lands on one would 404 downstream when _fetchSongRow filters it). */
         if ($songbookId !== null) {
             $songbookId = strtoupper(trim($songbookId));
             $stmt = $this->db->prepare(
-                "SELECT SongId FROM tblSongs WHERE SongbookAbbr = ? AND " . $this->_visible('') . " ORDER BY RAND() LIMIT 1"
+                "SELECT SongId FROM tblSongs WHERE SongbookAbbr = ? AND " . $this->_visible('') . $langWhere . " ORDER BY RAND() LIMIT 1"
             );
-            $stmt->bind_param('s', $songbookId);
+            $stmt->bind_param('s' . $langTypes, $songbookId, ...$langParams);
         } else {
             $stmt = $this->db->prepare(
-                "SELECT SongId FROM tblSongs WHERE " . $this->_visible('') . " ORDER BY RAND() LIMIT 1"
+                "SELECT SongId FROM tblSongs WHERE " . $this->_visible('') . $langWhere . " ORDER BY RAND() LIMIT 1"
             );
+            if ($langTypes !== '') {
+                $stmt->bind_param($langTypes, ...$langParams);
+            }
         }
 
         $stmt->execute();
@@ -4514,6 +5143,52 @@ class SongData
         return $row !== null ? (string)$row['SongId'] : null;
     }
 
+    /** #1860 Phase 4 — single-flight probe for tblSongs.IlId (gated reads/STRICT),
+     *  byte-pattern clone of _hasPublicIdColumn() immediately above. */
+    private function _hasIlIdColumn(): bool
+    {
+        if ($this->_ilIdColumnChecked) {
+            return $this->_ilIdColumn;
+        }
+        $this->_ilIdColumnChecked = true;
+        try {
+            $stmt = $this->db->prepare(
+                "SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
+                  WHERE TABLE_SCHEMA = DATABASE()
+                    AND TABLE_NAME   = 'tblSongs'
+                    AND COLUMN_NAME  = 'IlId' LIMIT 1"
+            );
+            $stmt->execute();
+            $this->_ilIdColumn = $stmt->get_result()->fetch_row() !== null;
+            $stmt->close();
+        } catch (\Throwable $_e) {
+            $this->_ilIdColumn = false;
+        }
+        return $this->_ilIdColumn;
+    }
+
+    /** #1860 Phase 4 — resolve a canonical IL internal id (ILS…) to its
+     *  SongId (PK), or null. Bound; caller has already gated on
+     *  _hasIlIdColumn(). Clone of _songIdForPublicId() immediately above. */
+    private function _songIdForIlId(string $ilId): ?string
+    {
+        /* @deleted-visible: pure id RESOLVER (#1860, mirrors #1694's
+           _songIdForPublicId() reasoning) — the follow-up _fetchSongRow()
+           applies the visibility filter, and a deleted song's IL id must
+           still resolve here or songSoftDeletedHolds() could never
+           recognise it (and the 410 answer would decay to a 404).
+           @disabled-visible: same reasoning, one predicate over (#1765) —
+           an IL id belonging to a song in a disabled songbook must still
+           resolve to a SongId here; _fetchSongRow()'s `_visible()` call is
+           what actually hides it from the public response. */
+        $stmt = $this->db->prepare('SELECT SongId FROM tblSongs WHERE IlId = ? LIMIT 1');
+        $stmt->bind_param('s', $ilId);
+        $stmt->execute();
+        $row = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+        return $row !== null ? (string)$row['SongId'] : null;
+    }
+
     /**
      * Places adoption — single-flight probe for tblSongs.OriginCityId.
      * Mirrors _hasArrangementColumn() so the SELECT path can gate the
@@ -4595,17 +5270,30 @@ class SongData
      * no stable line identity without the mirror). Once the P1 mirror exists this is
      * never reached; the column-existence guard means the same deployed code keeps
      * working before and after the P4d JSON-column drop.
+     *
+     * #1860 Phase 5 §2.4 (SD4): also gated-reads `Label` and sparse-emits it exactly
+     * like the mirror path (`lyricLinesAssembleFromRows()`'s SD3 rule), via the ONE
+     * shared probe `lyricLinesComponentExtrasPresent()` (rule #35 — never a second
+     * INFORMATION_SCHEMA copy here) — so an install that has run the Label migration
+     * but not yet the lyric-lines-mirror one still renders a stored label instead of
+     * silently dropping it.
      */
     private function _getComponentsFromJson(string $songId): array
     {
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'lyric_lines_read.php';
+        $extras = lyricLinesComponentExtrasPresent($this->db);
+
         $langSelect = $this->_hasComponentLanguageColumn()
             ? ', Language AS language'
             : ', NULL AS language';
         $chordsSelect = $this->_hasComponentChordsColumn()
             ? ', ChordsJson AS chords_json'
             : ', NULL AS chords_json';
+        $labelSelect = $extras['Label']
+            ? ', Label AS label'
+            : ', NULL AS label';
         $stmt = $this->db->prepare(
-            "SELECT Id AS component_id, Type AS type, Number AS number, LinesJson AS lines_json{$langSelect}{$chordsSelect}
+            "SELECT Id AS component_id, Type AS type, Number AS number, LinesJson AS lines_json{$langSelect}{$chordsSelect}{$labelSelect}
              FROM tblSongComponents
              WHERE SongId = ?
              ORDER BY SortOrder"
@@ -4617,13 +5305,18 @@ class SongData
 
         $components = [];
         foreach ($rows as $row) {
-            $components[] = [
+            $comp = [
                 'type'     => $row['type'],
                 'number'   => (int)$row['number'],
                 'lines'    => json_decode($row['lines_json'], true) ?? [],
                 'chords'   => (isset($row['chords_json']) && $row['chords_json'] !== null) ? (json_decode($row['chords_json'], true) ?: null) : null,
                 'language' => $row['language'] !== null ? (string)$row['language'] : null,
             ];
+            /* Sparse — present only when set, matching the mirror path's SD3 rule. */
+            if (isset($row['label']) && $row['label'] !== null && $row['label'] !== '') {
+                $comp['label'] = (string)$row['label'];
+            }
+            $components[] = $comp;
         }
         return $components;
     }
@@ -4716,10 +5409,16 @@ class SongData
         return $this->_getComponentsMapFromJson($songIds);
     }
 
-    /** Legacy no-mirror fallback for _getComponentsMap(); see _getComponentsFromJson(). */
+    /**
+     * Legacy no-mirror fallback for _getComponentsMap(); see _getComponentsFromJson()
+     * — same #1860 Phase 5 §2.4 (SD4) gated-Label + sparse-emit treatment, batched.
+     */
     private function _getComponentsMapFromJson(array $songIds): array
     {
         if (empty($songIds)) return [];
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'lyric_lines_read.php';
+        $extras = lyricLinesComponentExtrasPresent($this->db);
+
         $placeholders = implode(',', array_fill(0, count($songIds), '?'));
         $types = str_repeat('s', count($songIds));
         $langSelect = $this->_hasComponentLanguageColumn()
@@ -4728,8 +5427,11 @@ class SongData
         $chordsSelect = $this->_hasComponentChordsColumn()
             ? ', ChordsJson AS chords_json'
             : ', NULL AS chords_json';
+        $labelSelect = $extras['Label']
+            ? ', Label AS label'
+            : ', NULL AS label';
         $stmt = $this->db->prepare(
-            "SELECT SongId, Id AS component_id, Type AS type, Number AS number, LinesJson AS lines_json{$langSelect}{$chordsSelect}
+            "SELECT SongId, Id AS component_id, Type AS type, Number AS number, LinesJson AS lines_json{$langSelect}{$chordsSelect}{$labelSelect}
              FROM tblSongComponents
              WHERE SongId IN ($placeholders)
              ORDER BY SongId, SortOrder"
@@ -4742,13 +5444,17 @@ class SongData
         $map = [];
         foreach ($rows as $row) {
             $sid = $row['SongId'];
-            $map[$sid][] = [
+            $comp = [
                 'type'     => $row['type'],
                 'number'   => (int)$row['number'],
                 'lines'    => json_decode($row['lines_json'], true) ?? [],
                 'chords'   => (isset($row['chords_json']) && $row['chords_json'] !== null) ? (json_decode($row['chords_json'], true) ?: null) : null,
                 'language' => $row['language'] !== null ? (string)$row['language'] : null,
             ];
+            if (isset($row['label']) && $row['label'] !== null && $row['label'] !== '') {
+                $comp['label'] = (string)$row['label'];
+            }
+            $map[$sid][] = $comp;
         }
         return $map;
     }
@@ -5032,6 +5738,12 @@ class SongData
     /**
      * Get translation links for a song (#352).
      *
+     * #2137 — returned in the shared language policy's STORED order (Part A:
+     * by language code, general before specific, `es-MX` before `es-419`)
+     * instead of `ORDER BY TargetLanguage`, which sorts letters and so put
+     * `es-419` before `es-AR`. The song itself is the original and is not in
+     * this list; every row here is a translation of it.
+     *
      * @param string $songId Song ID
      * @return array Array of {songId, language} objects
      */
@@ -5041,7 +5753,7 @@ class SongData
             "SELECT TranslatedSongId AS songId, TargetLanguage AS language
              FROM tblSongTranslations
              WHERE SourceSongId = ?
-             ORDER BY TargetLanguage"
+             ORDER BY Id"
         );
         $stmt->bind_param('s', $songId);
         $stmt->execute();
@@ -5051,7 +5763,8 @@ class SongData
             $translations[] = $row;
         }
         $stmt->close();
-        return $translations;
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'media_language.php';
+        return mediaLanguageSortStored($translations, 'language');
     }
 
     /**
@@ -5158,6 +5871,30 @@ class SongData
     }
     /** @var bool|null cached probe result */
     private ?bool $_hasWorksSchemaCache = null;
+
+    /** #1860 Phase 4 — single-flight probe for tblWorks.IlId (dual-addressing
+     *  pre-step in getWork() above). Phase 1 and Phase 3's migration cards
+     *  are independent and can land in EITHER order, so this can never be
+     *  assumed from _hasWorksSchema() passing alone. */
+    private ?bool $_hasWorkIlIdColumnCache = null;
+    private function _hasWorkIlIdColumn(): bool
+    {
+        if (isset($this->_hasWorkIlIdColumnCache)) {
+            return $this->_hasWorkIlIdColumnCache;
+        }
+        try {
+            $stmt = $this->db->prepare(
+                "SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
+                  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblWorks' AND COLUMN_NAME = 'IlId' LIMIT 1"
+            );
+            $stmt->execute();
+            $exists = $stmt->get_result()->fetch_row() !== null;
+            $stmt->close();
+            return $this->_hasWorkIlIdColumnCache = $exists;
+        } catch (\Throwable $_e) {
+            return $this->_hasWorkIlIdColumnCache = false;
+        }
+    }
 
     /**
      * Cached per-column presence probe over the 9 #1741 P1/D5 tblWorks
@@ -5343,11 +6080,15 @@ class SongData
      *
      * Each Work entry: { id, parentId, title, slug, iswc, isCanonical,
      *                    members:[{songId, songbook, number, title, songbookName}],
-     *                    links:[…] }
+     *                    links:[…],
+     *                    constituents:[{workId, title, slug, sortOrder, note}] }
      *
      * Members + links are attached for the Works that appear, so
      * downstream code can render the "Other versions of this work"
-     * sub-list without another round-trip.
+     * sub-list without another round-trip. `constituents` (#1860 Phase 5
+     * Commit 7) is the medley's own contents — `[]` on a non-medley Work
+     * or an un-migrated tblWorkComponents — feeding song.php's "Medley
+     * of: A, B, C" line via `includes/work_admin.php::workMedleyConstituentsMap()`.
      *
      * @param array<int,string> $songIds
      * @return array<string,array<int,array<string,mixed>>> keyed by songId
@@ -5395,9 +6136,11 @@ class SongData
                     'iswc'        => (string)($row['iswc'] ?? ''),
                     'isCanonical' => (bool)$row['isCanonical'],
                     'memberNote'  => (string)($row['memberNote'] ?? ''),
-                    /* members + links attached in step 2/3 below */
+                    /* members + links attached in step 2/3 below;
+                       constituents (#1860 Phase 5 Commit 7) in step 4 */
                     'members'     => [],
                     'links'       => [],
+                    'constituents' => [],
                 ];
             }
             $stmt->close();
@@ -5492,11 +6235,38 @@ class SongData
                 $stmt3->close();
             }
 
+            /* Step 4 — medley constituents ("Medley of: A, B, C"), #1860
+               Phase 5 Commit 7. Gated on workMedleyReady() — the
+               tblWorkComponents table is a SEPARATE migration card from the
+               tblWorks/tblWorkSongs core this method already requires
+               (work_admin.php's workMedleyReady() doc-block), so an install
+               can have _hasWorksSchema()===true while the medley table
+               still doesn't exist. Reuses the ONE shared medley-read core
+               in work_admin.php (rule #22 — never a second inline query)
+               and its BULK variant (rule #22's N+1 avoidance — the same
+               $widList already built for step 2/3, one query for every
+               work surfaced across $songIds, not one per work). Local
+               try/catch (matching this method's own external-links-probe
+               style at step 3) so an unexpected error here degrades every
+               work's constituents to [] rather than blanking the whole
+               song page (rule #9-class — no white-screen on an
+               un-migrated/partial install). */
+            $constituentsByWork = [];
+            try {
+                require_once __DIR__ . DIRECTORY_SEPARATOR . 'work_admin.php';
+                if (workMedleyReady($this->db)) {
+                    $constituentsByWork = workMedleyConstituentsMap($this->db, $widList);
+                }
+            } catch (\Throwable $_e) {
+                // dormant-by-design — un-migrated install keeps every work's constituents empty
+            }
+
             /* Stitch it together. */
             foreach ($bySong as $sid => &$worksList) {
                 foreach ($worksList as &$w) {
-                    $w['members'] = $membersByWork[$w['id']] ?? [];
-                    $w['links']   = $linksByWork[$w['id']]   ?? [];
+                    $w['members']      = $membersByWork[$w['id']]      ?? [];
+                    $w['links']        = $linksByWork[$w['id']]        ?? [];
+                    $w['constituents'] = $constituentsByWork[$w['id']] ?? [];
                 }
                 unset($w);
             }
@@ -5511,13 +6281,44 @@ class SongData
 
     /**
      * Public read: full Work row by slug or numeric id, including
-     * members, parent / children references and external links.
-     * Returns null when the schema isn't there or the work doesn't
-     * exist. Used by the public /work/<slug> page and the api.
+     * members, parent / children references, external links, and (#1860
+     * Phase 5 Commit 7) `constituents` — this Work's own medley contents
+     * when it IS a medley, `[]` otherwise or on an un-migrated
+     * tblWorkComponents (see `workMedleyReady()`/`workMedleyConstituents()`
+     * in `includes/work_admin.php`). Returns null when the schema isn't
+     * there or the work doesn't exist. Used by the public /work/<slug>
+     * page and the api.
      */
     public function getWork(string|int $slugOrId): ?array
     {
         if (!$this->_hasWorksSchema()) return null;
+
+        /* #1860 Phase 4 — dual-addressing pre-step: an IL internal id
+           ('ILW…') resolves to its numeric tblWorks.Id and continues down
+           the SAME integer-Id path below — never a second resolver. A
+           REAL slug that happens to look like 'ilw123' still resolves
+           unchanged on a miss (design §2.5) — this pre-step only ever
+           REPLACES $slugOrId with a resolved Id, it never rejects the
+           input. try/catch-swallowed + column-probe-gated so a fragment
+           never white-screens on an un-migrated install (the #1228
+           lesson) — a column that doesn't exist yet degrades to "keep
+           trying the slug ladder", never an error. */
+        try {
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'ilyrics_id.php';
+            $ilParsed = ilidParse((string)$slugOrId);
+            if ($ilParsed !== null && $ilParsed['entityType'] === 'work' && $this->_hasWorkIlIdColumn()) {
+                $ilStmt = $this->db->prepare('SELECT Id FROM tblWorks WHERE IlId = ? LIMIT 1');
+                $ilStmt->bind_param('s', $ilParsed['canonical']);
+                $ilStmt->execute();
+                $ilRow = $ilStmt->get_result()->fetch_assoc();
+                $ilStmt->close();
+                if ($ilRow !== null) {
+                    $slugOrId = (int)$ilRow['Id'];
+                }
+            }
+        } catch (\Throwable $_e) {
+            // dormant-by-design — fall through to the slug/Id ladder unchanged
+        }
 
         /* One parameter, two lookup columns — an all-digit string is treated as
            an Id, not a Slug.
@@ -5551,11 +6352,35 @@ class SongData
         ));
         $extraSelect = $extraSelected ? (', ' . implode(', ', $extraSelected)) : '';
 
+        /* #1988 (API-coverage — Works "extras") — the two later-added
+           tblWorks riders (MusicBrainzWorkMBID #1066, CopyrightHolderId
+           #1864) plus the places-adoption OriginCity/OriginCityId mirror,
+           so a client can round-trip what admin_work_create/_update just
+           wrote (rule #33 — a replace API whose read can't seed it is a
+           half-ship). Deliberately NOT folded into $extraColNames /
+           _worksExtraCols() above — that probe is the #1741 P1/D5 family
+           ONLY (see that method's own doc-block and
+           tests/test-native-identity-contract.js, which derives its
+           Work-identity-key FLOOR from that exact array literal; adding
+           these two riders there would misattribute them to that family
+           and corrupt the derived camelCase key list). Uses the generic
+           placeColumnExists() column probe (includes/places.php) instead —
+           the same one this class already uses for OriginCity/OriginCityId
+           on tblSongs elsewhere in this file. */
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'places.php';
+        $hasMbWork     = placeColumnExists($this->db, 'tblWorks', 'MusicBrainzWorkMBID');
+        $hasCopyHldId  = placeColumnExists($this->db, 'tblWorks', 'CopyrightHolderId');
+        $hasOriginCity = placeColumnExists($this->db, 'tblWorks', 'OriginCityId');
+        $ridersSelect  = '';
+        if ($hasMbWork)     { $ridersSelect .= ', MusicBrainzWorkMBID'; }
+        if ($hasCopyHldId)  { $ridersSelect .= ', CopyrightHolderId'; }
+        if ($hasOriginCity) { $ridersSelect .= ', OriginCity, OriginCityId'; }
+
         try {
             if ($isInt) {
                 $stmt = $this->db->prepare(
                     'SELECT Id, ParentWorkId, Title, Slug, Iswc, Notes, CreatedAt, UpdatedAt'
-                    . $extraSelect . '
+                    . $extraSelect . $ridersSelect . '
                        FROM tblWorks WHERE Id = ? LIMIT 1'
                 );
                 $id = (int)$slugOrId;
@@ -5563,7 +6388,7 @@ class SongData
             } else {
                 $stmt = $this->db->prepare(
                     'SELECT Id, ParentWorkId, Title, Slug, Iswc, Notes, CreatedAt, UpdatedAt'
-                    . $extraSelect . '
+                    . $extraSelect . $ridersSelect . '
                        FROM tblWorks WHERE Slug = ? LIMIT 1'
                 );
                 $slug = (string)$slugOrId;
@@ -5587,6 +6412,7 @@ class SongData
                 'children'  => [],
                 'members'   => [],
                 'links'     => [],
+                'constituents' => [],
                 /* #1741 P4b (§2.2.2) — absent-column defaults so work.php
                    can render shape-blind: every key below is always
                    present in the returned array, whether or not the
@@ -5600,6 +6426,13 @@ class SongData
                 'firstPublishedYear' => (isset($extraPresent['FirstPublishedYear']) && $row['FirstPublishedYear'] !== null) ? (int)$row['FirstPublishedYear'] : null,
                 'copyrightYears'     => isset($extraPresent['CopyrightYears'])     ? (string)($row['CopyrightYears'] ?? '')     : '',
                 'copyrightHolder'    => isset($extraPresent['CopyrightHolder'])    ? (string)($row['CopyrightHolder'] ?? '')    : '',
+                /* #1988 — the two later riders + the places-adoption
+                   composition-origin mirror (shape-blind defaults, same
+                   idiom as the block above). */
+                'musicBrainzWorkMbid' => $hasMbWork ? (string)($row['MusicBrainzWorkMBID'] ?? '') : '',
+                'copyrightHolderId'   => ($hasCopyHldId && $row['CopyrightHolderId'] !== null) ? (int)$row['CopyrightHolderId'] : null,
+                'originCity'          => $hasOriginCity ? (string)($row['OriginCity'] ?? '') : '',
+                'originCityId'        => ($hasOriginCity && $row['OriginCityId'] !== null) ? (int)$row['OriginCityId'] : null,
                 'tune'               => null,
                 'credits'            => ['writers' => [], 'composers' => [], 'arrangers' => []],
             ];
@@ -5643,6 +6476,31 @@ class SongData
             }
             $stmt->close();
 
+            /* Medley constituents ("Contains (medley)"), #1860 Phase 5
+               Commit 7. Gated on workMedleyReady() — tblWorkComponents is
+               a SEPARATE migration card from the tblWorks core this
+               method already requires (work_admin.php's workMedleyReady()
+               doc-block), so a work can resolve here while the medley
+               table still doesn't exist. Reuses the ONE shared medley-read
+               core (rule #22 — never a second inline query); this is a
+               SINGLE work, so the singular (non-bulk) reader is the right
+               tool, mirroring `workMedleyConstituentsMap()`'s bulk sibling
+               used by `_worksMap()` for the multi-song song-page case.
+               Local try/catch (matching this method's own
+               probe-then-query blocks, e.g. the Tune/external-links
+               lookups below) so an unexpected error here degrades to an
+               empty constituents list rather than the whole work page
+               404ing via the method's outer catch (rule #9-class — no
+               white-screen on an un-migrated/partial install). */
+            try {
+                require_once __DIR__ . DIRECTORY_SEPARATOR . 'work_admin.php';
+                if (workMedleyReady($this->db)) {
+                    $work['constituents'] = workMedleyConstituents($this->db, $wid);
+                }
+            } catch (\Throwable $_e) {
+                // dormant-by-design — un-migrated install keeps an empty constituents list
+            }
+
             /* Members */
             $stmt = $this->db->prepare(
                 /* WS-E (#1013): live songbook name via JOIN, not the
@@ -5667,6 +6525,10 @@ class SongData
                     'songbook'     => (string)$mrow['SongbookAbbr'],
                     'songbookName' => (string)($mrow['SongbookName'] ?? ''),
                     'isCanonical'  => (bool)$mrow['IsCanonical'],
+                    /* #1988 — round-trips admin_work_members_replace's own
+                       sort_order input (rule #33). ws.SortOrder was already
+                       selected above; only the output key was missing. */
+                    'sortOrder'    => (int)$mrow['SortOrder'],
                     'memberNote'   => (string)($mrow['Note'] ?? ''),
                 ];
             }
@@ -5777,7 +6639,7 @@ class SongData
             }
             if ($hasWorkLinks) {
                 $stmt = $this->db->prepare(
-                    "SELECT t.Slug, t.Name, t.Category, t.IconClass,
+                    "SELECT el.LinkTypeId, t.Slug, t.Name, t.Category, t.IconClass,
                             el.Url, el.Note, el.Verified, el.SortOrder
                        FROM tblWorkExternalLinks el
                        JOIN tblExternalLinkTypes t ON t.Id = el.LinkTypeId
@@ -5791,6 +6653,10 @@ class SongData
                 $lres = $stmt->get_result();
                 while ($lrow = $lres->fetch_assoc()) {
                     $work['links'][] = [
+                        /* #1988 — round-trips admin_work_external_links_replace's
+                           own type_id input (rule #33); the SAME key name
+                           loadExternalLinksForRow() already uses. */
+                        'typeId'    => (int)$lrow['LinkTypeId'],
                         'slug'      => (string)$lrow['Slug'],
                         'name'      => (string)$lrow['Name'],
                         'category'  => (string)$lrow['Category'],

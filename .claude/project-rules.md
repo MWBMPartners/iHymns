@@ -113,7 +113,7 @@ These are project conventions worth knowing when touching adjacent code, establi
 
 - **Songbook auto-colour (#677).** The `Colour` field on `tblSongbooks` is nullable. Leaving it empty in the editor lets the system pick a palette tone from the active theme — the result is consistent across the catalogue and changes with the user's chosen theme. Hard-coded hex still wins. The picker logic lives in `manage/includes/songbook-palette.php::pickAutoSongbookColour()`. Don't auto-fill `Colour` server-side on import — keep it nullable so the auto-pick path runs on every render.
 
-- **IETF BCP 47 composite language picker (#681 / #687).** Both `/manage/songbooks` (songbook-level) and `/manage/editor` (per-song) consume one shared partial + module: `manage/includes/partials/ietf-language-picker.php` + `js/modules/ietf-language-picker.js`. Three sub-fields (Language / Script / Region) compose into a single saved tag. Vocabulary is sourced live from `tblScripts` (ISO 15924) + `tblRegions` (ISO 3166-1 alpha-2 + M.49 numeric area codes), seeded by migration card 3o. Public clients (Apple / Android / FireOS) hit the equivalent listings at `/api?action=scripts` and `/api?action=regions`. Server-side validation on every save path (`validateBcp47()` in `includes/bcp47.php`).
+- **IETF BCP 47 composite language picker (#681 / #687).** Both `/manage/songbooks` (songbook-level) and `/manage/editor` (per-song) consume one shared partial + module: `manage/includes/partials/ietf-language-picker.php` + `js/modules/ietf-language-picker.js`. Three sub-fields (Language / Script / Region) compose into a single saved tag. Vocabulary is sourced live from `tblLanguageScripts` (ISO 15924; renamed from `tblScripts` in #738) + `tblRegions` (ISO 3166-1 alpha-2 + M.49 numeric area codes), seeded by migration card 3o. Public clients (Apple / Android / FireOS) hit the equivalent listings at `/api?action=scripts` and `/api?action=regions`. Server-side, every save path tidies and checks the tag with the shared language rule, `mediaLanguageTagForStorage()` in `includes/media_language.php` (#2137; this line used to name `validateBcp47()` in `includes/bcp47.php`, which no branch of this repository has ever contained). The rules themselves: `docs/standards/media-language-bcp47-policy.md`.
 
 - **INSERT-only bulk-import contract (#664 / #676).** `/manage/editor/api?action=bulk_import_zip` never overwrites existing songbook or song rows. Pre-flight existence check; mismatches reported in the three-counter response shape `{songs_created, songs_skipped_existing, songs_failed}`. Decompression-bomb caps live in `_BULK_IMPORT_MAX_ENTRY_UNCOMPRESSED` (5 MiB) + `_BULK_IMPORT_MAX_TOTAL_UNCOMPRESSED` (500 MiB) plus the `_BULK_IMPORT_MAX_ENTRIES = 100,000` entry-count cap. Async path uses `tblBulkImportJobs` + the `bulk_import_status` polling endpoint + the persistent progress widget.
 
@@ -259,7 +259,7 @@ iHymns runs at `dev.ihymns.app` (alpha), `beta.ihymns.app` (beta), and `www.ihym
 
 - **Server-side auth via the `ihymns_auth` cookie** is `Domain=.ihymns.app`-scoped (set by `setAuthTokenCookie()` / `_authCookieOpts()` in `api.php`), so a server-side render or API call on any subdomain reads it. Cross-subdomain auth IS designed to work.
 - **Client-side bearer token in localStorage** is per-origin by W3C spec — each subdomain has its own. The frontend reads `localStorage.getItem('ihymns_auth_token')` and attaches it as `Authorization: Bearer …`. If main's localStorage is empty, the JS sets no Authorization header, but the browser still sends the `ihymns_auth` cookie automatically (default `credentials: 'same-origin'`), so the server still authenticates via the cookie fallback in `getAuthBearerToken()`.
-- **Cross-subdomain settings sync** (theme, font size, default songbook, etc.) goes via the `ihymns_sync` cookie at `.ihymns.app` scope — see `js/modules/subdomain-sync.js`. This is the ONLY lightweight-settings sharing mechanism; large data (setlists, favourites) is excluded by design.
+- **Cross-subdomain settings sync** (theme, text size, default songbook and the rest of the display settings in `js/modules/settings-sync-registry.js`) goes via the shared cookie at `.ihymns.app` scope: the older `ihymns_sync` (`js/modules/subdomain-sync.js`) until an admin switches the rebuilt `ihymns_prefs` sync on for a channel (`js/modules/settings-sync.js`, `includes/cross_site_sync.php`, #2143). This is the ONLY browser-side sharing mechanism, and it carries display settings ONLY: favourites, set lists, history, tokens, ids and consent never travel through the browser (signed-in people get content from the server). There is NO hidden-frame bridge any more and the site-wide `X-Frame-Options` has no exception (`tests/php/test-frame-headers.php`). Native apps share the same profile through the account and `/api`, never the cookie.
 - **Service-worker caches** are per-origin too. A stale `?action=user_setlists` GET response on main can persist after the alpha-side sync wrote the new row to the shared DB. **Per-origin SW cache is the most common cause of "alpha data not appearing on main" symptoms** when the underlying DB row is verified-present.
 - **localStorage data** (setlists, favourites, history) is per-origin; for **signed-in** users it is now a mirror of DB-first auto-sync (see Section 15), not the source of truth. For anonymous users it remains local-only.
 
@@ -339,6 +339,8 @@ This repo already ships matching agent types as the natural vehicles — use the
 - **`deep-architect`** (`.claude/agents/deep-architect.md`, top tier) — the hard-reasoning / review / security lane.
 
 Standard mid-tier implementation work needs no special agent — run it on the default model. Reserve the two named agents for the ends of the spectrum.
+
+**Owner refinement (2026-09-23), which takes precedence here:** deep analysis and deep planning run on **Opus agents in sequence** (one after another, not several running at the same time). This replaces the earlier "Fable 5 first" routing, because the newest Opus costs less and does the job at least as well. Codex reviews the result until a review comes back clean. Full text: `.claude/standing-directives.md` §1, §13 and §14.
 
 ## 18. Extensible gating registry + native-API gating (**#1590**, branch `feat/api-native-gating`)
 
@@ -550,3 +552,89 @@ where a secret is involved (config null with no key; the key registered in `secr
 it's encrypted at rest). A 4th outbound integration copies this shape — never a bare `file_get_contents($url)`
 or an un-host-bound cURL. The two secret-bearing ones (`cuercode`, and any IntApps key) stay dormant
 until an admin pastes the key on `/manage/configuration`.
+
+## 22. Plain, everyday English is a project rule, not a style preference (owner-stated 2026-08-29; restated 2026-09-05 and 2026-09-07)
+
+The short version lives in `.claude/CLAUDE.md` and the standing-directive version in
+`.claude/standing-directives.md` §11. This section is the detailed expansion, and exists because the
+owner has now had to ask **four** separate times (2026-08-29, 2026-09-05, 2026-09-07, 2026-09-08),
+and by the fourth ask it was already recorded in six places. So the recording was never the problem,
+and a seventh copy would be the very mistake rule #35 names: a written statement is not a mechanism.
+Where it actually slips: under a long task list (jargon is shorter, and *sounds* more precise); in
+progress reports and issue text more than in code comments, because those are written fastest and
+feel like notes rather than deliverables; and in naming a thing instead of explaining it — "the SSRF
+guard" is accurate and still fails the rule. The check that works is to take the two or three densest
+sentences before sending and ask whether a colleague who has never opened this project would follow
+them. The earlier recordings of the rule
+were not enough on their own.
+
+**The rule.** Write the way you would explain something to a capable colleague who does not work on
+this particular system. It covers chat replies, progress reports, code comments, commit messages,
+pull-request descriptions, GitHub issue text, every `.md` file, the in-app help pages, and anything
+else a person will read.
+
+**Why it keeps slipping.** Jargon is shorter, and under a long task list the pull towards the shortest
+phrasing is strong. It also *sounds* more precise, which makes it feel like the safer choice. It is
+not: a sentence the reader has to decode is a sentence that can be misunderstood, and this project has
+a documented history of exactly that — a "Still TODO" line in `CLAUDE.md` rule #26 stayed wrong twice
+in a row partly because it was written in shorthand nobody re-read carefully.
+
+**How to tell if a sentence passes.** Read it and ask: would somebody who has never opened this
+codebase know what I just said? If the answer needs a second sentence of explanation, write that
+second sentence.
+
+**The one thing this rule does not do** is lower the technical bar. The analysis, the citations, the
+adversarial checking and the code all stay exactly as rigorous. Only the wording changes.
+
+**Worked examples from this repo**
+
+| Instead of | Write |
+| --- | --- |
+| "a monotonically increasing build number" | "a build number that only ever counts upward and never resets" |
+| "the middleware performs principal authentication" | "the app checks who you are before letting you in" |
+| "an idempotent upsert keyed on the natural key" | "running it twice does the same thing as running it once, because it matches on the values that already identify the row" |
+| "the fragment is nonce-gated and shared-cached" | "the page piece is stored once and handed to everybody, so it cannot carry a one-time security code that differs per visitor" |
+
+**Reporting discipline.** Say plainly what is finished, what is not, what you did not check, and what
+went wrong. "I could not test this because there is no database on this machine" is a good report.
+Silence that implies verification is not.
+
+
+## Swift package and native Apple editing policy — 22 October 2026
+
+This applies to Swift package work and to any present or future hybrid Swift
+Package Manager (SPM) + Xcode targets; it does not require adding an Xcode project.
+
+- Use VS Code as the primary editor, with the official Swift extension and
+  SourceKit-LSP for SPM package code. On the owner's Mac, use Xcode 27.1 and
+  official Xcode tooling for Apple builds, debugging, signing and distribution.
+  Check toolchain compatibility first; preserve CI's existing toolchain pins
+  and any owner-approval gates for selecting Xcode or accepting its licence.
+  This records a workflow preference, not a verified installation or build.
+- Package code intelligence (completion, navigation and diagnostics) and native
+  app/extension target code intelligence are separate contexts. Verify each
+  with representative files; success in one does not prove the other works.
+- Avoid a root `buildServer.json` wherever it could shadow SPM discovery. Enable
+  Build Server Protocol (BSP) only after targeted proof that the required native
+  target works and package discovery remains intact, with its workspace isolated
+  from the SPM workspace. Record scope and rollback before enabling it.
+- For new hybrid designs, consider package/native target ownership, shared code,
+  workspace roots and IDE/BSP discovery boundaries at the outset. Explain the
+  tradeoffs and test a small example; no mandatory folder layout follows.
+  Preserve existing architecture, CI and build conventions. Do not reorganise
+  repositories or change working build or backup configuration for editor setup.
+
+## Native Xcode project ownership — 22 October 2026
+
+Decisions: D-004 and D-003 in `docs/decisions/`.
+
+`appApple/iHymns.xcodeproj`, its shared schemes, the required Info.plists,
+entitlements and package lock are tracked source. Edit them directly in Xcode.
+XcodeGen is no longer used: never regenerate from
+`appApple/dev-docs/build-history/ihymns-xcodegen.yml`. Keep the Swift package and
+xcconfig boundaries, embedding, bundle IDs, platform floors, signing and release
+gates. New Apple apps default to tracked native projects, with recorded
+exceptions; standalone Swift packages remain packages. On 2026-11-29 the owner
+approved bringing this work onto current `alpha`. Nothing is pushed, and no cloud
+build or release is authorised. Details:
+`appApple/dev-docs/Native-Xcode-Migration.md`.

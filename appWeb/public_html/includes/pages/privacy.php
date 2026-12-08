@@ -33,7 +33,7 @@ $appUrl = $app["Application"]["Website"]["URL"];
     </h1>
 
     <p class="text-muted small mb-4">
-        Last updated: 10 July 2026
+        Last updated: 24 November 2026
     </p>
 
     <!-- Overview -->
@@ -57,6 +57,7 @@ $appUrl = $app["Application"]["Website"]["URL"];
                 with your preferences and history kept on your device. If you choose to
                 <strong>create an account</strong> (optional — e.g. to sync favourites and set lists
                 across devices), we store the limited account data described below on our servers.
+                You can download all of it, or delete your account, yourself (see section 10).
                 We keep server-side collection to the minimum needed to run and secure the service,
                 we do not sell your data, and we respect Do Not Track (DNT) signals.
             </p>
@@ -80,6 +81,21 @@ $appUrl = $app["Application"]["Website"]["URL"];
                 <li><strong>Profile</strong> — an optional display name, your chosen avatar source, and your preferred-languages filter.</li>
                 <li><strong>Role &amp; access tier</strong> — your permission level and content-access tier; for organisation members, your organisation membership and any licence (e.g. CCLI) held by that organisation.</li>
                 <li><strong>Synced content</strong> — favourites and set lists you save are synchronised to your account so they follow you across devices. Set lists may be shared via a link or collaborated on if you choose to.</li>
+                <li><strong>Your choices</strong> — settings you pick while signed in follow your account to your other devices: display settings, chord style, the songbooks you opened lately, and the key, capo and octave you choose for a song.</li>
+                <li>
+                    <strong>Songs you open</strong> — while you are signed in we record which song you opened, when,
+                    and whether it was on the website or in an app. This gives you your <strong>recently viewed</strong>
+                    list on every device and the <strong>Your most viewed</strong> card on the home page, which only
+                    you can see. It counts your opens on all of <?= htmlspecialchars($appName) ?>&rsquo;s sites. The public
+                    &ldquo;popular&rdquo; list is made from combined totals only, counts only views on the live site,
+                    and never names anyone.
+                </li>
+                <li>
+                    <strong>Recent searches (only if you ask)</strong> — switched <strong>off</strong> unless you turn on
+                    &ldquo;Keep my recent searches in my account&rdquo; in Settings. If you do, your last 20 searches are
+                    kept in your account so they follow you across devices; turning it off deletes that copy from our
+                    servers. Otherwise your recent searches stay on your device only.
+                </li>
                 <li>
                     <strong>Sign in with Apple</strong> (if you use it) — a stable, app-specific
                     Apple identifier for your account; the email Apple gives us, which may be
@@ -91,17 +107,59 @@ $appUrl = $app["Application"]["Website"]["URL"];
                     it is never used for anything else.
                 </li>
             </ul>
-            <p>You can export or delete your account data — see <em>Your Rights</em> below.</p>
+            <p>
+                <strong>One account on all our sites.</strong> <?= htmlspecialchars($appName) ?>&rsquo;s live site and its
+                test sites (dev and beta) share one account database. The same account works on all of them, and
+                anything you save while signed in on one is kept in that one account. (If saving to accounts has been
+                paused on a site for maintenance, what you save there stays on your device until it is switched back
+                on, and the site will say so before you sign out.)
+            </p>
+            <p>
+                <strong>Searches are not linked to you.</strong> When you search, the words you typed are counted
+                for site statistics (for example, to see what people look for) but are recorded
+                <em>without</em> your name or account, even when you are signed in.
+            </p>
+            <p>You can download or delete your account data yourself — see <em>Your Rights</em> below.</p>
 
             <h3 class="small fw-bold mt-3">2.2 Data Stored Locally on Your Device</h3>
             <p>Whether or not you have an account, the following is kept in your browser. It is not sent to our servers unless you are signed in and syncing:</p>
             <ul>
                 <li><strong>Recently viewed songs</strong> and <strong>recent searches</strong> (for quick access + search suggestions)</li>
                 <li><strong>Display settings</strong> — theme, font size, motion/transparency, and other display options</li>
-                <li><strong>Recent songbooks</strong>, your analytics-consent choice, the PWA-install-banner and disclaimer-acceptance flags</li>
+                <li><strong>Recent songbooks</strong> (also kept in your account if you are signed in), your analytics-consent choice, the PWA-install-banner and disclaimer-acceptance flags</li>
                 <li>For <strong>signed-out</strong> users, your <strong>favourites and set lists</strong> are stored only on your device</li>
             </ul>
             <p>You can clear this at any time via the Settings page or by clearing your browser data.</p>
+            <p>
+                <strong>When you sign out.</strong> Once saving to your account is switched on for the site you are
+                using, signing out on purpose also clears your personal data from <em>that browser</em>: your
+                favourites, set lists, tags, history, recent songbooks and, if you keep them in your account, your recent
+                searches. They stay safe in your account and come back when you sign in again. (Until saving to your
+                account is switched on for that site, signing out leaves your lists in the browser, as it always did.)
+                So that nothing is lost, we first send anything that has not reached your account yet; if something is
+                still left (for example you have no signal), we tell you and you can try again, sign out anyway, or stay
+                signed in. Your display settings stay on the browser. If your session ends by itself (for example it
+                expires) your data is set aside in the browser instead, and given back when you sign in again; if
+                someone else signs in first, it is kept away from them (one person&rsquo;s set-aside copy is kept at a
+                time). If you then sign out on purpose, that set-aside copy is deleted as well.
+            </p>
+            <p>
+                <strong>Signed-in devices.</strong> Once this is switched on for the site, each device you sign in on
+                (each Apple device included) gets its own sign-in, so signing out of one does not sign out the others.
+                In Settings, under Signed-in devices, you can see your devices, sign any one of them out, or choose
+                Sign out everywhere to end every sign-in at once, this browser included. A device&rsquo;s sign-in ends
+                by itself after 30 days without being used. If you use the Apple app, it can keep an automatic sign-in
+                key in your iCloud Keychain, so a new Apple device of yours can get a sign-in of its own without you
+                typing your password again. That key cannot be used to sign in anywhere else: all it can do is give one
+                of your own devices a sign-in of its own. It lasts 180 days from the last time it was used, and you
+                can end it with Turn off in the same place. Signing out any one of your devices, signing out
+                everywhere, changing or resetting your password, or switching your account off also ends it. (The
+                devices you did not sign out stay signed in, and a device that is still signed in can make a fresh key
+                for itself.) Whoever holds a live key could get a sign-in for your account, which is why ending it is
+                so easy. A device that was signed out, or whose sign-in
+                ended after 30 days unused, does not sign itself back in: you sign in again on it yourself.
+                (Until this is switched on for the site, your Apple devices share one sign-in, as they always did.)
+            </p>
 
             <h3 class="small fw-bold mt-3">2.3 Server Logs &amp; Security Data</h3>
             <p>To keep the service secure and available, our servers process a limited amount of technical data:</p>
@@ -186,19 +244,20 @@ $appUrl = $app["Application"]["Website"]["URL"];
     <!-- Cookies & Cross-Domain Sync -->
     <div class="card card-settings mb-3">
         <div class="card-body">
-            <h2 class="h6 mb-3">4. Cookies &amp; Cross-Domain Synchronisation</h2>
+            <h2 class="h6 mb-3">4. Cookies &amp; Synchronisation Between Our Sites</h2>
             <p>
                 <?= htmlspecialchars($appName) ?> uses first-party cookies sparingly:
             </p>
             <ul>
                 <li><strong>Sign-in cookie</strong> (<code>ihymns_auth</code>) — set <strong>only when you sign in</strong>. It keeps you signed in across <?= htmlspecialchars($appName) ?> subdomains (on <code>.ihymns.app</code>); it is <code>HttpOnly</code>, <code>Secure</code>, and <code>SameSite=Lax</code>, has a sliding 30-day expiry, and holds only an opaque session token — no personal data.</li>
-                <li><strong>Preferences sync</strong> (<code>ihymns_sync</code>) — synchronises your display preferences (theme, font size, motion settings) across subdomains. It contains only your settings — no personal or tracking data.</li>
+                <li><strong>Display preferences</strong> (<code>ihymns_prefs</code>) — lets the display choices you make follow you between <?= htmlspecialchars($appName) ?>&rsquo;s own sites. It is set <strong>only after you change one of those choices</strong> (or reset them), is shared by all of <?= htmlspecialchars($appName) ?>&rsquo;s sites on <code>.ihymns.app</code> <strong>including its test sites</strong> (dev and beta), and lasts up to a year, renewed each time you visit. It holds only the choices themselves: your theme, text size, motion and transparency settings, colour-blindness filter, link emphasis, page transition, default songbook, auto-update and live-search choices, keyboard shortcuts, lyric display settings and the live-session idle time. It never holds your favourites, set lists, history, sign-in details or consent choices. It is only used on a site where it has been switched on; elsewhere the older cookie below is used.</li>
+                <li><strong>Older preferences cookie</strong> (<code>ihymns_sync</code>) — the earlier version of the same idea, still used on any site where the newer cookie is not yet switched on. It holds only a few of the same display settings, and no personal or tracking data.</li>
             </ul>
             <p>
-                Additionally, a lightweight cross-domain storage bridge (using a hidden iframe)
-                may be used to keep your localStorage preferences in sync if you access
-                <?= htmlspecialchars($appName) ?> from multiple subdomains. This mechanism
-                transfers only your app settings and never collects personal information.
+                You can clear these at any time: choose <strong>Reset all settings</strong> on the Settings
+                page (which also tells the other sites to forget your choices), or delete the cookies in your
+                browser. If you are signed in, your display settings are also kept on your account so they
+                follow you to other devices; signing out does not remove them from your account or from the browser.
             </p>
             <p>
                 Third-party analytics services (if enabled and consented to) may set their own
@@ -273,7 +332,7 @@ $appUrl = $app["Application"]["Website"]["URL"];
                 each governed by their own privacy policies:
             </p>
             <ul>
-                <li><strong>CDN providers</strong> (jsDelivr, cdnjs) — for loading libraries including Bootstrap, jQuery, Font Awesome, Animate.css, Tone.js, and PDF.js. These providers may log access in their server logs.</li>
+                <li><strong>CDN providers</strong> (jsDelivr, cdnjs) — for loading libraries including Bootstrap, Font Awesome, Bootstrap Icons, Tone.js, and PDF.js. These providers may log access in their server logs.</li>
                 <li>
                     <strong>Apple — Sign in with Apple</strong> (if you use it) — authentication only.
                     Signing in with Apple on the web loads Apple's own JavaScript SDK from
@@ -313,7 +372,10 @@ $appUrl = $app["Application"]["Website"]["URL"];
                 We retain <strong>account data</strong> (Section 2.1) only for as long as your
                 account is active. If you delete your account, your account record and synced
                 content are removed from our live database; some entries may persist briefly in
-                encrypted backups before those are rotated.
+                encrypted backups before those are rotated. The record of which songs you opened is
+                kept only with your account number removed, and anything you
+                shared earlier (such as a set-list link) stays visible to the people who have it but
+                can no longer be changed.
             </p>
             <p>
                 <strong>Security &amp; rate-limiting data</strong> (Section 2.3), including IP
@@ -338,13 +400,14 @@ $appUrl = $app["Application"]["Website"]["URL"];
                 <li><strong>Clear your data:</strong> All locally stored data can be cleared via Settings &gt; Data &amp; Storage</li>
                 <li><strong>Enable DNT:</strong> Activate Do Not Track in your browser to anonymise any analytics</li>
                 <li><strong>Block analytics:</strong> Use browser extensions (e.g., uBlock Origin) to block analytics entirely</li>
-                <li><strong>Access &amp; export your data:</strong> Export your locally stored data — and, if you have an account, your profile, favourites, and set lists — via Settings</li>
-                <li><strong>Delete your account:</strong> Permanently delete your account in the
-                    iHymns app for iPhone, iPad, or Apple TV (Account &gt; Danger Zone), after
-                    confirming it's you. This removes your account record and synced data from
-                    our live database and revokes any linked Sign in with Apple grant. A
-                    self-service option in the web app is planned; until then, web-only accounts
-                    can request deletion via the contact link below</li>
+                <li><strong>Access &amp; export your data:</strong> Export your locally stored data via Settings. If you have an account, go to <strong>Settings &gt; Your data</strong> and choose <strong>Download everything we hold about you</strong>: one file with your account details, favourites, set lists, settings and history. It never includes passwords, sign-in codes or keys. You can ask for it a few times an hour.</li>
+                <li><strong>Delete your account:</strong> Permanently delete your account yourself, on the
+                    website (<strong>Settings &gt; Your data</strong>, then <strong>Delete my account</strong>) or in the
+                    iHymns app for iPhone, iPad, or Apple TV (Account &gt; Danger Zone). Either way you confirm it is
+                    you first, with your password or an emailed code, and on the website you also type the word
+                    DELETE. This removes your account
+                    record and synced data from our live database and revokes any linked Sign in with Apple grant.
+                    If you cannot sign in, use the contact link below</li>
                 <li><strong>Uninstall:</strong> Remove the PWA from your device at any time</li>
             </ul>
         </div>

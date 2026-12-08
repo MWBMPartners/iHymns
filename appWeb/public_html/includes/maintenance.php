@@ -5,6 +5,22 @@ declare(strict_types=1);
 /**
  * iHymns — Maintenance mode + app-settings read helpers (WS-K #1021)
  *
+ * ELI5
+ * ----
+ * This file does two jobs that turn out to be the same job underneath.
+ * Job one: iHymns keeps a big table of small on/off switches and text
+ * settings (`tblAppSettings`) — "is maintenance mode on?", "what message
+ * should the 503 page show?", "how many seconds before it auto-refreshes?"
+ * — and `getAppSetting()` / `setAppSetting()` are the ONE read/write pair
+ * every other file uses to touch that table, so a setting can never be read
+ * one way in one file and a slightly different way in another. Job two:
+ * this file uses those settings to actually show the "iHymns is undergoing
+ * maintenance" page when an admin has switched it on — building the whole
+ * self-contained HTML page (countdown timer, padlock sign-in link, dark/
+ * light theme support) without needing anything else to still be working,
+ * because if the database is having a bad day, this page might be the ONLY
+ * thing standing between a visitor and a blank white screen.
+ *
  * Central, DB-SAFE place to read tblAppSettings flags and to enforce
  * system maintenance mode at the two PUBLIC entry points (index.php and
  * api.php). The settings read returns its default on ANY DB error, so the
@@ -17,6 +33,8 @@ declare(strict_types=1);
  * per-request admin check is needed here — the exemption is structural.
  *
  * Requires getDbMysqli() (includes/db_mysql.php) to be loaded first.
+ * @see appWeb/public_html/includes/db_mysql.php   getDbMysqli(), this file's one hard dependency
+ * @see appWeb/public_html/includes/error_page.php renderErrorPage(), which the maintenance page is built on
  */
 
 if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
@@ -43,6 +61,22 @@ if (is_file($secretCryptoFile)) {
     require_once $secretCryptoFile;
 }
 
+/**
+ * The per-request memory behind getAppSetting(), shared so setAppSetting() can
+ * forget a value it has just changed.
+ *
+ * ELI5: getAppSetting() remembers each answer for the rest of the page load. If
+ * a page saves a setting and then draws itself, it would otherwise show the OLD
+ * remembered value. This gives both functions the same notebook.
+ *
+ * @return array<string, ?string>
+ */
+function &appSettingMemory(): array
+{
+    static $memory = [];
+    return $memory;
+}
+
 /** Env-suffixed settings key, e.g. maintenance_mode_alpha / _beta / _production. */
 function maintenanceSettingKey(string $base): string
 {
@@ -53,13 +87,19 @@ function maintenanceSettingKey(string $base): string
  * Read a tblAppSettings value, memoized per request. Returns $default on ANY
  * DB error so a maintenance/flag check never throws on a DB outage.
  *
+ * ELI5: look up one named setting ("what does the database say maintenance_
+ * message_alpha is set to?"). If the database can't be reached, or the row
+ * doesn't exist, just hand back whatever default the caller asked for
+ * instead — never an error. Asked for the same key twice in one page load?
+ * The second call is free (answered from memory, not a second query).
+ *
  * @param string      $key
  * @param string|null $default
  * @return string|null
  */
 function getAppSetting(string $key, ?string $default = null): ?string
 {
-    static $cache = [];
+    $cache = &appSettingMemory();
     if (array_key_exists($key, $cache)) {
         return $cache[$key];
     }
@@ -97,6 +137,42 @@ function getAppSetting(string $key, ?string $default = null): ?string
 }
 
 /**
+ * Read a tblAppSettings value, but let a failure be SEEN instead of hidden.
+ *
+ * ELI5: getAppSetting() above answers "the default" when the database is down,
+ * which is right for a page that must never break. But a few switches need to
+ * tell "the setting says X" apart from "I could not read it at all" (for
+ * example "may this test site save personal data?"). This one reads the row
+ * fresh (no memory), hands back the default ONLY when the row genuinely does
+ * not exist, and THROWS when the database fails or a stored secret cannot be
+ * decrypted.
+ *
+ * @param object|null $db test hook: anything with a mysqli-style prepare(). Default getDbMysqli().
+ * @throws \Throwable on a database error or a decryption failure
+ */
+function getAppSettingStrict(string $key, ?string $default = null, ?object $db = null): ?string
+{
+    $db ??= getDbMysqli();
+    $stmt = $db->prepare('SELECT SettingValue FROM tblAppSettings WHERE SettingKey = ?');
+    $stmt->bind_param('s', $key);
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_row();
+    $stmt->close();
+    if ($row === null) {
+        return $default;
+    }
+    $raw = (string)$row[0];
+    if (function_exists('secretIsEncrypted') && secretIsEncrypted($raw)) {
+        $decrypted = secretDecrypt($raw);
+        if ($decrypted === null) {
+            throw new \RuntimeException('Stored setting could not be decrypted.');
+        }
+        return $decrypted;
+    }
+    return $raw;
+}
+
+/**
  * Write ONE tblAppSettings row, encrypting it first when it is a secret.
  *
  * ELI5: save a setting — and if it is a password-like setting and encryption is
@@ -123,9 +199,11 @@ function getAppSetting(string $key, ?string $default = null): ?string
  * require. A fatal is the correct outcome, and it happens on the developer's
  * first run rather than on a user's secret.
  *
- * ⚠️ getAppSetting() memoises per request, so a value read BEFORE this call is
- * not refreshed by it. Every current caller redirects (POST/Redirect/Get)
- * immediately after writing, so the stale window never reaches a render.
+ * getAppSetting() remembers values per request. This call FORGETS the key it
+ * just wrote, so a page that saves a setting and then draws itself in the same
+ * request (manage/configuration.php does not redirect) shows the new value, not
+ * the remembered old one. (The earlier version of this note claimed every caller
+ * redirects; that was wrong.)
  *
  * @param \mysqli $db
  * @param string  $key
@@ -147,6 +225,8 @@ function setAppSetting(\mysqli $db, string $key, string $value): void
     $stmt->bind_param('ss', $key, $stored);
     $stmt->execute();
     $stmt->close();
+    $memory = &appSettingMemory();
+    unset($memory[$key]);
 }
 
 /** Is THIS environment in admin-triggered maintenance mode? (false on a DB error.) */
@@ -409,6 +489,12 @@ function maintenancePageExtraBodyAfter(int $refreshSeconds): string
  * Public-site maintenance gate (index.php). If maintenance is on, render the
  * landing page and exit. No-op otherwise, and a no-op on a DB error (leaving
  * index.php's bootstrap handler to surface a DB-down 503).
+ *
+ * ELI5: the very first thing index.php does — "should this visitor see the
+ * real site, or the maintenance page?" A regular visitor during maintenance
+ * gets the maintenance page and the request stops right here (`exit`); an
+ * admin who's allowed to bypass it, or anyone when maintenance is off,
+ * carries on to the real page as normal.
  */
 function enforceMaintenanceForPublicSite(): void
 {

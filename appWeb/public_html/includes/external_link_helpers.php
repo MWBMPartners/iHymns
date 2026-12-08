@@ -22,6 +22,17 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
     exit('Access denied.');
 }
 
+/* #2137 review round 7 (the sixth independent review) — songRelocateIsTransactionFatal(),
+   the ONE list of database errors that have already ended the caller's whole
+   transaction (a deadlock, a lock wait timeout, MariaDB's 1020). Every catch in
+   this file that a song save, the v2 editor, the works or songbooks admin page
+   or an importer can reach from inside its transaction starts by passing those
+   back to its caller (the full list is in DEV_NOTES.md). Loaded here, at the
+   top, so that check can always be a catch's first line. It lives in
+   transaction_fatal.php, which loads nothing else (song_relocate.php, its old
+   home, also loads the database layer). */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'transaction_fatal.php';
+
 /**
  * #1748 §5.2 — the entity types a link-type may apply to (the CSV tokens stored
  * in `tblExternalLinkTypes.AppliesTo`).
@@ -38,6 +49,47 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
  * them), so introducing the const never zeroes an existing row's AppliesTo.
  */
 const IHYMNS_LINK_ENTITY_TYPES = ['song', 'songbook', 'musician', 'work', 'tune'];
+
+/**
+ * #1992 — the curator-facing labels for `tblExternalLinkTypes.Category`
+ * (VARCHAR(20), app-validated — rule #20, never an ENUM). ORDER matters: this
+ * is the display order both `/manage/external-link-types` and the public
+ * site's category grouping use.
+ *
+ * ELI5: which shelf does a provider's card sit on — "Listen", "Watch",
+ * "Read", …?
+ *
+ * DETAILED / WHY ONE CENTRAL CONST (rule #20/#35): `Category` used to live
+ * only as a page-local `$categoryLabels` array inside
+ * `manage/external-link-types.php` — fine while the page was the only writer
+ * of a Category value, but the #1992 create paths (manual form, guided
+ * wizard, the `admin_external_link_type_create` API twin) all need to
+ * VALIDATE a posted category against the same known set, not just render
+ * one. Centralising here means `externalLinkTypeAdminValidateNewType()`
+ * (includes/external_link_type_admin.php) and the page's render both read
+ * ONE list — growing the vocabulary is one line here, never a second
+ * page-local copy (mirrors IHYMNS_LINK_ENTITY_TYPES immediately above).
+ *
+ * Kept byte-identical to the pre-#1992 page-local `$categoryLabels` array
+ * (schema.sql:2634's Category column COMMENT lists the same 10 keys) — this
+ * is a lift, not a rewrite.
+ *
+ * @see appWeb/public_html/manage/external-link-types.php  $categoryLabels re-pointed to this
+ * @see appWeb/public_html/includes/external_link_type_admin.php  externalLinkTypeAdminValidateNewType()
+ * @see appWeb/.sql/schema.sql  tblExternalLinkTypes.Category column COMMENT
+ */
+const IHYMNS_LINK_TYPE_CATEGORIES = [
+    'official'    => 'Official',
+    'information' => 'Information',
+    'read'        => 'Read',
+    'sheet-music' => 'Sheet music',
+    'listen'      => 'Listen',
+    'watch'       => 'Watch',
+    'purchase'    => 'Purchase',
+    'authority'   => 'Authority',
+    'social'      => 'Social',
+    'other'       => 'Other',
+];
 
 /**
  * Attach a `patterns` array to each link-type row in $types.
@@ -311,6 +363,7 @@ function loadExternalLinksForRow(
         $exists = $probe && $probe->fetch_row() !== null;
         if ($probe) $probe->close();
     } catch (\Throwable $_e) {
+        if (songRelocateIsTransactionFatal($_e)) { throw $_e; }   /* #2137 review round 7: never swallow an error that has ended the transaction */
         $exists = false;
     }
     if (!$exists) return [];

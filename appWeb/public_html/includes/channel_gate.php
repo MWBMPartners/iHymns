@@ -127,6 +127,9 @@ function _renderChannelGate(): void
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>iHymns — Sign in</title>
+    <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+    <link rel="icon" type="image/png" sizes="32x32" href="/assets/icon-32.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
     <meta name="robots" content="noindex, nofollow">
     <?php
     /* #1676 — Bootstrap CSS from the shared emitter, with `integrity`.
@@ -142,7 +145,7 @@ function _renderChannelGate(): void
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'bootstrap_assets.php';
     echo ihymns_bootstrap_css_links(false);
     ?>
-    <link rel="stylesheet" href="/css/app.css">
+    <link rel="stylesheet" href="/css/app.css?v=<?= filemtime(dirname(__DIR__) . "/css/app.css") ?>">
     <style>
         body { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 1rem; }
         .gate-card {

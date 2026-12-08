@@ -87,6 +87,8 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
     exit('Access denied.');
 }
 
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'transaction_fatal.php'; /* songRelocateIsTransactionFatal() */
+
 if (!function_exists('userSyncCap')) {
     /**
      * Apply a per-store size cap and REPORT whether it bit.
@@ -251,7 +253,27 @@ if (!function_exists('userSyncDeletableIds')) {
      * @param string        $mode       'merge' | 'replace'.
      * @param bool          $truncated  Did the cap bite? (userSyncCap()['truncated'])
      * @param string|null   $since      Canonical watermark, or null for legacy behaviour.
+     * ---------------------------------------------------------------------
+     * REFUSAL 4 (account/profile rewrite A8, epic #2180) — NO `since`, NO DELETE
+     * ---------------------------------------------------------------------
+     *
+     * ELI5: a device that cannot say "I have seen everything up to time T" and
+     * also does not name what it deleted has told us nothing about deletions,
+     * so we delete nothing.
+     *
+     * The older Apple app sends a "replace" with no `since` and no `deleted`.
+     * Before this refusal the server read every set list the phone did not
+     * mention as "deleted": make "Easter" on the web, edit anything on an iPhone
+     * that has not refreshed yet, and Easter was gone. With `$requireSince` true
+     * (the default at the call sites, via the `sync_absence_delete_requires_since`
+     * switch) a replace without a watermark deletes nothing. The cost: until the
+     * Apple app speaks protocol 2 (step I1), a set list deleted on an iPhone
+     * comes back. That is visible and recoverable, unlike the silent loss it
+     * replaces. The parameter defaults to false so a caller (or test) that does
+     * not opt in sees exactly the older answers.
+     *
      * @param bool          $explicitProtocol Client sent an explicit `deleted` list (#1661).
+     * @param bool          $requireSince     A8: with no `since`, delete nothing.
      * @return string[] Ids safe to DELETE — possibly empty, never null.
      */
     function userSyncDeletableIds(
@@ -260,10 +282,15 @@ if (!function_exists('userSyncDeletableIds')) {
         string $mode,
         bool $truncated,
         ?string $since,
-        bool $explicitProtocol = false
+        bool $explicitProtocol = false,
+        bool $requireSince = false
     ): array {
         /* Refusals 0 + 1 + 2 — nothing is deletable at all. */
         if ($explicitProtocol || $mode !== 'replace' || $truncated) {
+            return [];
+        }
+        /* Refusal 4 (A8) — no watermark, no explicit list: no deletions. */
+        if ($requireSince && $since === null) {
             return [];
         }
 
@@ -287,6 +314,25 @@ if (!function_exists('userSyncDeletableIds')) {
             $deletable[] = $id;
         }
         return $deletable;
+    }
+}
+
+if (!function_exists('userSyncAbsenceDeleteRequiresSince')) {
+    /**
+     * Is refusal 4 of userSyncDeletableIds() switched on? (A8, epic #2180)
+     *
+     * Reads `tblAppSettings.sync_absence_delete_requires_since`. Absent or
+     * anything other than the exact text '0' means ON, so a missing row, a
+     * typo, or an unreachable database all land on the PROTECTIVE side. Turning
+     * it off ('0') restores the older behaviour instantly, with no deploy.
+     */
+    function userSyncAbsenceDeleteRequiresSince(): bool
+    {
+        try {
+            return getAppSetting('sync_absence_delete_requires_since', '1') !== '0';
+        } catch (\Throwable $_e) {
+            return true;
+        }
     }
 }
 
@@ -316,26 +362,27 @@ if (!function_exists('userSyncNow')) {
      *
      * Cut to 19 chars to match the format userSyncParseSince() accepts.
      *
-     * KNOWN, BOUNDED CAVEAT (#1649). tblUserFavorites.CreatedAt and
-     * tblUserCustomTags.CreatedAt are written by MySQL itself (DEFAULT
-     * CURRENT_TIMESTAMP), so they share this watermark's frame exactly. But
-     * tblUserSetlists.UpdatedAt is written by the APP — the setlists upsert
-     * binds a PHP-generated UTC timestamp — and neither PHP nor the mysqli
-     * session sets an explicit time zone in this codebase. (That value used to
-     * be gmdate('c'); it is now gmdate('Y-m-d H:i:s'), because the ISO-8601
-     * OFFSET form is rejected outright by MariaDB and MySQL 5.7 — see the fix
-     * for the sign-in 500. Same instant, same skew caveat below; only the
-     * literal's syntax changed.) If the DB session runs ahead of UTC,
-     * setlist rows can therefore read as slightly OLDER than a watermark minted
-     * at the same instant, and guard (3) will let them be deleted.
+     * ONE CLOCK (#1675, was the #1649 "bounded caveat" — now CLOSED).
+     * tblUserFavorites.CreatedAt and tblUserCustomTags.CreatedAt are written by
+     * MySQL itself (DEFAULT CURRENT_TIMESTAMP), so they share this watermark's
+     * frame exactly. tblUserSetlists.UpdatedAt is written by the APP — and as
+     * of #1675 the setlists upsert (api.php user_setlists_sync: $now =
+     * userSyncNow($db)) and the collaborative/token write core
+     * (setlistCollabPerformUpdate: UpdatedAt = NOW()) BOTH stamp from this same
+     * DB session clock, so a stored setlist row and this watermark now live in
+     * ONE frame. This is the alignment the caveat here used to reserve "for its
+     * own change": without it, guard (3) and the #1675 per-row conflict guard
+     * would be wrong by the DB session's UTC offset — on a behind-UTC session,
+     * refusing every push forever (a bricked sync).
      *
-     * That failure mode is bounded to "exactly what happens today": deleting
-     * absent rows regardless of age IS the pre-#1649 behaviour, so a skewed
-     * clock degrades guard (3) to legacy and never does anything worse. Guard
-     * (2), the truncation skip — which is the actual data-loss fix — does not
-     * consult timestamps at all and is unaffected by any skew. Aligning the
-     * setlist upsert onto the DB clock would tighten this, but it changes a
-     * long-standing write path and belongs in its own change.
+     * TRANSITION: rows written BEFORE #1675 carry the old PHP-UTC stamp. On a
+     * behind-UTC session those read up to |offset| in the future relative to
+     * this clock; the #1675 conflict guard neutralises exactly that with a
+     * future-stamp clamp (userSyncRowNewerThanWatermark's $slackSeconds — a
+     * stamp materially past the DB's own now is treated as frame-poisoned and
+     * degrades to today's last-writer-wins, never a refusal loop). Ahead-of-UTC
+     * sessions degrade the other way (fewer conflicts). Either way the failure
+     * mode of a skewed install is "the guard under-fires", never "sync bricks".
      *
      * mysqli runs under MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT
      * (includes/db_mysql.php), so a failed query THROWS rather than returning
@@ -347,6 +394,144 @@ if (!function_exists('userSyncNow')) {
     function userSyncNow(\mysqli $db): string
     {
         return substr((string)$db->query('SELECT NOW()')->fetch_row()[0], 0, 19);
+    }
+}
+
+if (!function_exists('userSyncRowNewerThanWatermark')) {
+    /**
+     * #1675 — is this server row too new for THIS client to overwrite?
+     *
+     * The per-row conflict predicate. A stored setlist row whose UpdatedAt is
+     * strictly after the client's `since` watermark is work another device did
+     * that this client has never absorbed — so a 'replace' push that would
+     * rewrite it must be REFUSED and the server row kept (#1649 err-toward-
+     * keeping). All three strings are the DB session frame (C2 aligned every
+     * writer + the watermark onto userSyncNow()/NOW()); lexicographic compare
+     * of 'YYYY-MM-DD HH:MM:SS' is chronological.
+     *
+     * STRICT `>` — a row stamped in the SAME second as the watermark is
+     * overwritable. This is the DELIBERATE OPPOSITE boundary to
+     * userSyncDeletableIds()'s `<` (which keeps on ambiguity): a deletion
+     * refused on the boundary costs a repeat, but an OVERWRITE refused on the
+     * boundary would make a client conflict with its OWN previous push — a
+     * device's own rows routinely stamp the same second as the watermark it was
+     * just handed (both are one request's NOW()), so refusing on equality is a
+     * self-inflicted refusal loop. The residual is a one-second last-writer-wins
+     * window (A.1), vs. today's PERMANENT one.
+     *
+     * FUTURE-STAMP CLAMP: a row stamped more than $slackSeconds past the DB's
+     * own now cannot be a real concurrent write in this frame — it is a
+     * frame-poisoned stamp (a pre-C2 PHP-UTC row read on a behind-UTC session,
+     * see userSyncNow()'s doc-block). Trusting the write there degrades to
+     * today's last-writer-wins instead of refusing pushes for hours. 300 s
+     * tolerates ordinary replication/read lag while being far under any real TZ
+     * offset (>= 1800 s).
+     *
+     * The ceiling is computed with an EXPLICIT UTC DateTimeImmutable for both
+     * parse AND format, so the TZ cancels regardless of PHP's ambient
+     * date.timezone — it is pure "+N seconds" string arithmetic on a same-frame
+     * value, never a second wall clock. (The design sketch used strtotime()+
+     * gmdate(), which only cancels when the ambient TZ is already UTC; this is
+     * the frame-safe form.)
+     * @see https://www.php.net/manual/en/datetimeimmutable.createfromformat.php
+     *
+     * @param ?string $since        the client's watermark, or null (legacy client)
+     * @param string  $rowTs        the stored row's UpdatedAt
+     * @param string  $dbNow        the DB's current NOW() (same frame as the row)
+     * @param int     $slackSeconds future-stamp tolerance
+     * @return bool true = refuse the overwrite (conflict); false = allow it
+     */
+    function userSyncRowNewerThanWatermark(?string $since, string $rowTs, string $dbNow, int $slackSeconds = 300): bool
+    {
+        if ($since === null) {
+            return false;
+        }
+        $ts = substr($rowTs, 0, 19);
+        if (!($ts > substr($since, 0, 19))) {
+            return false;
+        }
+        $now = \DateTimeImmutable::createFromFormat('Y-m-d H:i:s', substr($dbNow, 0, 19), new \DateTimeZone('UTC'));
+        if ($now === false) {
+            /* Unparseable DB clock — cannot bound the future, so do NOT refuse
+               (fail toward today's last-writer-wins, never a refusal loop). */
+            return false;
+        }
+        $ceiling = $now->modify('+' . $slackSeconds . ' seconds')->format('Y-m-d H:i:s');
+        return $ts <= $ceiling;
+    }
+}
+
+if (!function_exists('userSyncSetlistRowUnchanged')) {
+    /**
+     * #1675 — is the incoming setlist row a byte-level no-op against the stored
+     * one? Used for branch (a) of the conflict-safe upsert: an identical write
+     * is SKIPPED (not executed), so a routine push does not bump every row's
+     * UpdatedAt — which would otherwise make every row read "newer" to every
+     * other device and turn the conflict guard into a conflict FACTORY. It also
+     * makes a post-conflict converged push settle silently (the convergence
+     * proof in §3.5 of the plan).
+     *
+     * Compared field-by-field so a "not provided" key means "ignore", matching
+     * the write path's preserve semantics:
+     *   - Name / SongsJson byte-compare soundly (MEDIUMTEXT stores exactly the
+     *     bytes our own two funnels encoded — same encoder both sides).
+     *   - ExpiresAt only when the column is live AND the client sent the key
+     *     (else the write never touches it), compared as 19-char-or-null.
+     *   - Plan only when the client STATED one ($planProvided = array_key_exists
+     *     'plan'); compared through the canonical encode∘decode fold, NEVER by
+     *     bytes — SlotsJson is a JSON column MySQL re-normalises, so a byte
+     *     compare would read every planned list as "changed" on every push and
+     *     manufacture a permanent spurious-conflict loop (A.8).
+     *
+     * Returns false on ANY doubt (a false "changed" merely writes or
+     * conservatively conflicts; a false "unchanged" would silently drop an
+     * edit) — the plan helpers being unavailable, a decode failure, or any
+     * field differing all fail toward "changed".
+     *
+     * @param array<string,mixed> $srv          the stored row (SELECT snapshot)
+     * @param string              $name         the incoming, already-trimmed name
+     * @param string              $songsJson    the incoming encoded songs
+     * @param bool                $expiryReady  true only when the column is live AND the
+     *                                          client STATED expiresAt (#2207: an absent key is
+     *                                          "no opinion", so the expiry is not compared)
+     * @param ?string             $expiresAt    the incoming expiry (19-char/null)
+     * @param bool                $planProvided did the client state a plan key?
+     * @param ?string             $planJson     the incoming encoded plan
+     * @return bool true = identical (skip the write); false = changed
+     */
+    function userSyncSetlistRowUnchanged(
+        array $srv,
+        string $name,
+        string $songsJson,
+        bool $expiryReady,
+        ?string $expiresAt,
+        bool $planProvided,
+        ?string $planJson
+    ): bool {
+        if ((string)($srv['Name'] ?? '') !== $name) {
+            return false;
+        }
+        if ((string)($srv['SongsJson'] ?? '') !== $songsJson) {
+            return false;
+        }
+        if ($expiryReady) {
+            $srvExp = (isset($srv['ExpiresAt']) && $srv['ExpiresAt'] !== null)
+                ? substr((string)$srv['ExpiresAt'], 0, 19) : null;
+            $inExp  = ($expiresAt !== null) ? substr($expiresAt, 0, 19) : null;
+            if ($srvExp !== $inExp) {
+                return false;
+            }
+        }
+        if ($planProvided) {
+            if (!function_exists('setlistTemplateEncodePlan') || !function_exists('setlistTemplateDecodePlan')) {
+                return false;
+            }
+            $srvPlanCanonical = setlistTemplateEncodePlan(setlistTemplateDecodePlan($srv['SlotsJson'] ?? null));
+            if ($srvPlanCanonical !== (string)$planJson) {
+                return false;
+            }
+        }
+        return true;
     }
 }
 
@@ -708,6 +893,45 @@ if (!function_exists('userSyncTombstonesReady')) {
     }
 }
 
+if (!function_exists('userSyncItemTombstonesReady')) {
+    /**
+     * Has the favourites / custom-tags delete-marker table been created on THIS install?
+     *
+     * ELI5: before we write "this favourite was deliberately removed" we check the
+     * table for those notes exists. It is made by the foundation migration (B1),
+     * which is run by hand, so it may not be there yet.
+     *
+     * Under MYSQLI_REPORT_STRICT an absent table THROWS, so every use of
+     * `tblUserSyncTombstones` MUST sit behind this check (the guard
+     * tests/php/test-account-foundation-gating.php enforces it). Remembered for the
+     * rest of the request; an error while asking counts as "not ready" and is not
+     * remembered, except an error that ENDS a transaction, which is passed up.
+     *
+     * @param \mysqli $db Live connection.
+     * @return bool True when tblUserSyncTombstones exists.
+     */
+    function userSyncItemTombstonesReady(\mysqli $db): bool
+    {
+        static $ready = null;
+        if ($ready !== null) {
+            return $ready;
+        }
+        try {
+            $stmt = $db->prepare(
+                "SELECT 1 FROM INFORMATION_SCHEMA.TABLES
+                  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblUserSyncTombstones' LIMIT 1"
+            );
+            $stmt->execute();
+            $ready = $stmt->get_result()->fetch_row() !== null;
+            $stmt->close();
+            return $ready;
+        } catch (\Throwable $_e) {
+            if (songRelocateIsTransactionFatal($_e)) { throw $_e; }
+            return false;
+        }
+    }
+}
+
 if (!function_exists('userSyncExpiryReady')) {
     /**
      * Is the optional-expiry column present on THIS install?
@@ -985,5 +1209,461 @@ if (!function_exists('userSyncExpireSetlists')) {
 
         userSyncTombstoneWrite($db, $userId, $expired, $deletedAt, 'expired');
         return $expired;
+    }
+}
+
+/* ===========================================================================
+ * DELETE MARKERS FOR FAVOURITES AND CUSTOM TAGS (account/profile rewrite PR 2a, step 2a-3)
+ * ===========================================================================
+ *
+ * ELI5
+ * ----
+ * When someone removes a favourite on their phone, the website on their laptop
+ * may still hold it, and the next time the laptop syncs it would put the
+ * favourite back. A delete marker is a note on the server saying "the person
+ * removed this on purpose, at this time". While the note exists, a stale device
+ * cannot bring the item back. Adding the item again (on purpose) tears the note up.
+ * Set lists already work like this (tblUserSetlistTombstones, above); this is the
+ * same idea for favourites and custom tags, in the shared table
+ * `tblUserSyncTombstones` (one row per person, kind and item).
+ *
+ * The rules are written down ONCE here (rule #22/#35): the handlers in api.php only
+ * call these functions. Everything below is dormant until BOTH the per-site switch
+ * (includes/profile_sync_gate.php) is ticked AND the B1 migration has created the
+ * table; each function that touches the table checks userSyncItemTombstonesReady()
+ * first, and the guard tests/php/test-account-foundation-gating.php enforces it.
+ */
+
+if (!function_exists('userSyncItemTombstoneKinds')) {
+    /**
+     * The kinds of item that can carry a delete marker. VARCHAR in the table, app-validated
+     * here (rule #20): adding a kind is one entry here and no schema change.
+     *
+     * @return string[]
+     */
+    function userSyncItemTombstoneKinds(): array
+    {
+        return ['favorite', 'custom_tag'];
+    }
+}
+
+if (!function_exists('userSyncItemTombstoneCap')) {
+    /**
+     * The most delete markers kept per person and kind. Past this the OLDEST are dropped, and
+     * a sync with no watermark hands back at most this many (the newest).
+     *
+     * ELI5: a person who removes thousands of things must not make their notes list (and every
+     * sync reply) grow without end. A removal older than the newest 5,000 is long settled on any
+     * device that has synced since.
+     */
+    function userSyncItemTombstoneCap(): int
+    {
+        return 5000;
+    }
+}
+
+if (!function_exists('userSyncLockPerson')) {
+    /**
+     * Take the per-person row lock (the SAME lock the settings writer takes, A1).
+     *
+     * ELI5: make everyone else who is changing THIS person's data wait their turn, so
+     * two requests cannot both decide "nothing here" and then both write. Must be
+     * called inside a transaction; the lock is let go at commit or rollback.
+     *
+     * @param \mysqli $db     live connection with a transaction already open
+     * @param int     $userId the person
+     */
+    function userSyncLockPerson(\mysqli $db, int $userId): void
+    {
+        $stmt = $db->prepare('SELECT Id FROM tblUsers WHERE Id = ? FOR UPDATE');
+        $stmt->bind_param('i', $userId);
+        $stmt->execute();
+        $stmt->get_result()->fetch_row();
+        $stmt->close();
+    }
+}
+
+if (!function_exists('userSyncItemTombstoneWrite')) {
+    /**
+     * Write a delete marker for each id, EVEN WHEN NO ROW EXISTED.
+     *
+     * ELI5: write down "the person removed these on purpose, at this time".
+     *
+     * Written even when no row exists, because the delete may be racing another
+     * device's add of the same item, and the marker is what makes the outcome the
+     * same whichever request the database sees first. A second delete of an item that
+     * already has a marker moves the time FORWARD (GREATEST), never back, so a marker
+     * can only get newer; the first reason is kept.
+     *
+     * @param \mysqli  $db        live connection
+     * @param int      $userId    the person
+     * @param string   $kind      one of userSyncItemTombstoneKinds()
+     * @param string[] $ids       the removed item ids (already cleaned by the caller)
+     * @param string   $deletedAt database clock time (userSyncNow()); comparable with `since`
+     * @param string   $reason    one of userSyncTombstoneReasons(); coerced if not
+     * @return int how many ids were processed (0 when the table is not there yet)
+     */
+    function userSyncItemTombstoneWrite(\mysqli $db, int $userId, string $kind, array $ids, string $deletedAt, string $reason = 'user', ?int $cap = null): int
+    {
+        if ($ids === [] || !in_array($kind, userSyncItemTombstoneKinds(), true) || !userSyncItemTombstonesReady($db)) {
+            return 0;
+        }
+        $reason = userSyncTombstoneReason($reason);
+        $stmt = $db->prepare(
+            'INSERT INTO tblUserSyncTombstones (UserId, Kind, ItemId, DeletedAt, Reason)
+             VALUES (?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE DeletedAt = GREATEST(DeletedAt, VALUES(DeletedAt))'
+        );
+        $itemId = '';
+        $stmt->bind_param('issss', $userId, $kind, $itemId, $deletedAt, $reason);
+        $n = 0;
+        foreach ($ids as $itemId) {
+            $stmt->execute();
+            $n++;
+        }
+        $stmt->close();
+        userSyncItemTombstonePrune($db, $userId, $kind, $cap ?? userSyncItemTombstoneCap());
+        return $n;
+    }
+}
+
+if (!function_exists('userSyncItemTombstonePrune')) {
+    /**
+     * Keep only the newest `$cap` markers of one kind for one person; drop the oldest.
+     *
+     * @return int rows removed
+     */
+    function userSyncItemTombstonePrune(\mysqli $db, int $userId, string $kind, int $cap): int
+    {
+        if ($cap < 1 || !in_array($kind, userSyncItemTombstoneKinds(), true) || !userSyncItemTombstonesReady($db)) {
+            return 0;
+        }
+        $stmt = $db->prepare('SELECT COUNT(*) FROM tblUserSyncTombstones WHERE UserId = ? AND Kind = ?');
+        $stmt->bind_param('is', $userId, $kind);
+        $stmt->execute();
+        $count = (int)($stmt->get_result()->fetch_row()[0] ?? 0);
+        $stmt->close();
+        if ($count <= $cap) {
+            return 0;
+        }
+        /* The oldest ones are the rows after the first `$cap` when newest-first. Ids are read, then
+           removed by their own key, a batch at a time. */
+        $stmt = $db->prepare(
+            'SELECT ItemId FROM tblUserSyncTombstones WHERE UserId = ? AND Kind = ?
+              ORDER BY DeletedAt DESC, ItemId DESC LIMIT 1000 OFFSET ?'
+        );
+        $stmt->bind_param('isi', $userId, $kind, $cap);
+        $stmt->execute();
+        $old = array_column($stmt->get_result()->fetch_all(MYSQLI_ASSOC), 'ItemId');
+        $stmt->close();
+        $removed = 0;
+        $del = $db->prepare('DELETE FROM tblUserSyncTombstones WHERE UserId = ? AND Kind = ? AND ItemId = ?');
+        $itemId = '';
+        $del->bind_param('iss', $userId, $kind, $itemId);
+        foreach ($old as $itemId) {
+            $del->execute();
+            $removed += $del->affected_rows;
+        }
+        $del->close();
+        return $removed;
+    }
+}
+
+if (!function_exists('userSyncKnownFavoriteIds')) {
+    /**
+     * Of the song ids a device says it removed, which are worth a delete marker?
+     *
+     * ELI5: a note "removed on purpose" is only useful for a song that exists (another device
+     * may be adding it) or that this person really had. A made-up or long-gone id would only
+     * fill the notes list, so it gets no marker.
+     *
+     * Call it BEFORE the rows are deleted, so a favourite the person did have still counts.
+     *
+     * @param string[] $ids already cleaned song ids
+     * @return string[] the ids to write markers for (the caller's own spelling, order kept)
+     */
+    function userSyncKnownFavoriteIds(\mysqli $db, int $userId, array $ids): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+        $marks = implode(',', array_fill(0, count($ids), '?'));
+        $types = str_repeat('s', count($ids));
+        $known = [];
+        $stmt = $db->prepare('SELECT SongId FROM tblUserFavorites WHERE UserId = ? AND SongId IN (' . $marks . ')');
+        $stmt->bind_param('i' . $types, $userId, ...$ids);
+        $stmt->execute();
+        foreach ($stmt->get_result()->fetch_all(MYSQLI_ASSOC) as $r) { $known[mb_strtolower((string)$r['SongId'], 'UTF-8')] = true; }
+        $stmt->close();
+        /* @deleted-visible: only asks "is this a real catalogue id?" so a marker is worth keeping (a
+           removal may be racing another device's add); a hidden / deleted song's id is still a real
+           id, and a removal marker for it is harmless and correct (#1694).
+           @disabled-visible: same reasoning for a disabled songbook (#1765). */
+        $stmt = $db->prepare('SELECT SongId FROM tblSongs WHERE SongId IN (' . $marks . ')');
+        $stmt->bind_param($types, ...$ids);
+        $stmt->execute();
+        foreach ($stmt->get_result()->fetch_all(MYSQLI_ASSOC) as $r) { $known[mb_strtolower((string)$r['SongId'], 'UTF-8')] = true; }
+        $stmt->close();
+        return array_values(array_filter($ids, static fn(string $id): bool => isset($known[mb_strtolower($id, 'UTF-8')])));
+    }
+}
+
+if (!function_exists('userSyncItemTombstoneMap')) {
+    /**
+     * The person's delete markers of one kind, as id => time removed.
+     *
+     * @return array<string,string> item id => DeletedAt (empty when the table is not there yet)
+     */
+    function userSyncItemTombstoneMap(\mysqli $db, int $userId, string $kind): array
+    {
+        if (!in_array($kind, userSyncItemTombstoneKinds(), true) || !userSyncItemTombstonesReady($db)) {
+            return [];
+        }
+        $stmt = $db->prepare('SELECT ItemId, DeletedAt FROM tblUserSyncTombstones WHERE UserId = ? AND Kind = ?');
+        $stmt->bind_param('is', $userId, $kind);
+        $stmt->execute();
+        $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        $stmt->close();
+        $map = [];
+        foreach ($rows as $r) {
+            $map[(string)$r['ItemId']] = (string)$r['DeletedAt'];
+        }
+        return $map;
+    }
+}
+
+if (!function_exists('userSyncItemTombstoneClear')) {
+    /**
+     * Tear up the delete markers for items the person has added back on purpose.
+     *
+     * @param string[] $ids
+     * @return int rows removed
+     */
+    function userSyncItemTombstoneClear(\mysqli $db, int $userId, string $kind, array $ids): int
+    {
+        if ($ids === [] || !in_array($kind, userSyncItemTombstoneKinds(), true) || !userSyncItemTombstonesReady($db)) {
+            return 0;
+        }
+        $stmt = $db->prepare('DELETE FROM tblUserSyncTombstones WHERE UserId = ? AND Kind = ? AND ItemId = ?');
+        $itemId = '';
+        $stmt->bind_param('iss', $userId, $kind, $itemId);
+        $removed = 0;
+        foreach ($ids as $itemId) {
+            $stmt->execute();
+            $removed += $stmt->affected_rows;
+        }
+        $stmt->close();
+        return $removed;
+    }
+}
+
+if (!function_exists('userSyncItemTombstoneList')) {
+    /**
+     * The markers to hand back to the device so it can drop its own copies.
+     *
+     * FILTERED WITH `>=`, NOT `>`, for the reason given on userSyncTombstoneList():
+     * re-sending a marker the device already applied costs nothing, but missing one
+     * strands a removed item on that device for ever.
+     *
+     * @param ?string $since the device's watermark, or null for all of them
+     * @return array<int,array{id:string,deletedAt:string,reason:string}>
+     */
+    function userSyncItemTombstoneList(\mysqli $db, int $userId, string $kind, ?string $since, ?int $cap = null): array
+    {
+        if (!in_array($kind, userSyncItemTombstoneKinds(), true) || !userSyncItemTombstonesReady($db)) {
+            return [];
+        }
+        /* Newest first, at most the cap (an integer from code, never from the request), then put back in time order. */
+        $limit = max(1, $cap ?? userSyncItemTombstoneCap());
+        if ($since !== null) {
+            $stmt = $db->prepare(
+                'SELECT ItemId, DeletedAt, Reason FROM tblUserSyncTombstones
+                  WHERE UserId = ? AND Kind = ? AND DeletedAt >= ? ORDER BY DeletedAt DESC LIMIT ' . (int)$limit
+            );
+            $stmt->bind_param('iss', $userId, $kind, $since);
+        } else {
+            $stmt = $db->prepare(
+                'SELECT ItemId, DeletedAt, Reason FROM tblUserSyncTombstones
+                  WHERE UserId = ? AND Kind = ? ORDER BY DeletedAt DESC LIMIT ' . (int)$limit
+            );
+            $stmt->bind_param('is', $userId, $kind);
+        }
+        $stmt->execute();
+        $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        $stmt->close();
+        $rows = array_reverse($rows);
+        return array_map(static fn(array $r): array => [
+            'id'        => (string)$r['ItemId'],
+            'deletedAt' => (string)$r['DeletedAt'],
+            'reason'    => (string)$r['Reason'],
+        ], $rows);
+    }
+}
+
+if (!function_exists('userSyncItemTombstonesRevivedByRows')) {
+    /**
+     * PURE: which delete markers are out of date because the item was saved AFTER the removal?
+     *
+     * ELI5: a "removed on purpose" note is only true until somebody saves the item again.
+     * Older code (the live site before this change, a site with the switch off, a cached old
+     * web page) saves favourites without knowing about the notes, so a row can turn up that is
+     * NEWER than its own note. That row is the later truth: the note is torn up. A row that is
+     * older than (or the same second as) its note is left alone - the removal wins there.
+     *
+     * @param array<string,string>                $tombMap id => DeletedAt (userSyncItemTombstoneMap())
+     * @param array<int,array{id:string,ts:string}> $rows   the stored items with their saved-at time
+     * @return string[] marker ids (spelled as in $tombMap) to clear
+     */
+    function userSyncItemTombstonesRevivedByRows(array $tombMap, array $rows): array
+    {
+        $fold  = static fn(string $x): string => mb_strtolower($x, 'UTF-8');
+        $saved = [];
+        foreach ($rows as $r) {
+            $saved[$fold((string)$r['id'])] = substr((string)$r['ts'], 0, 19);
+        }
+        $clear = [];
+        foreach ($tombMap as $id => $deletedAt) {
+            $f = $fold((string)$id);
+            if (isset($saved[$f]) && $saved[$f] > substr((string)$deletedAt, 0, 19)) {
+                $clear[] = (string)$id;
+            }
+        }
+        return $clear;
+    }
+}
+
+if (!function_exists('userSyncItemTombstonesWithoutLive')) {
+    /**
+     * PURE: take out of a marker list every item the person still has.
+     *
+     * ELI5: never tell a device "this was removed" about something we are, in the same
+     * reply, telling it to keep.
+     *
+     * @param array<int,array{id:string,deletedAt:string,reason:string}> $list    from userSyncItemTombstoneList()
+     * @param string[]                                                  $liveIds the items being returned
+     * @return array<int,array{id:string,deletedAt:string,reason:string}>
+     */
+    function userSyncItemTombstonesWithoutLive(array $list, array $liveIds): array
+    {
+        $fold = static fn(string $x): string => mb_strtolower($x, 'UTF-8');
+        $live = [];
+        foreach ($liveIds as $id) {
+            $live[$fold((string)$id)] = true;
+        }
+        return array_values(array_filter($list, static fn(array $t): bool => !isset($live[$fold((string)$t['id'])])));
+    }
+}
+
+if (!function_exists('userSyncItemUpsertPlan')) {
+    /**
+     * PURE: of the items a device sent, which may be saved, which are held back by a
+     * delete marker, and which markers should be torn up?
+     *
+     * ELI5: for every item the device sent, look for a "removed on purpose" note.
+     * No note: save it. A note: only let it through if the person has clearly added
+     * it back; otherwise it is a stale copy and stays removed.
+     *
+     * For an item that has a marker:
+     *
+     *   | Request                              | Result                                          |
+     *   |--------------------------------------|-------------------------------------------------|
+     *   | the item is in `$addedIds`           | saved, marker cleared (a deliberate add)        |
+     *   | protocol 2 (the device sent `deleted`) | held back                                     |
+     *   | old style, with `since`              | held back if the marker is dated AT OR AFTER `since`; |
+     *   |                                      | otherwise saved + marker cleared (the device had already seen the removal and still sends it, so it was added again) |
+     *   | old style, no `since`                | saved, marker cleared (old Apple builds add a favourite this way; otherwise a person could never re-favourite a song) |
+     *
+     * `>=` on the `since` comparison is deliberate: a marker written in the SAME
+     * second as the device's watermark is ambiguous, and keeping the item removed is
+     * the safe mistake (a deliberate add after that second is simply sent again).
+     *
+     * @param string[]             $payloadIds ids the device sent, in order
+     * @param string[]             $addedIds   ids the device says it added on purpose (protocol 2)
+     * @param array<string,string> $tombMap    id => DeletedAt (database clock), from userSyncItemTombstoneMap()
+     * @param ?string              $since      the device's watermark ('Y-m-d H:i:s') or null
+     * @param bool                 $protocol2  true when the request carried a `deleted` key
+     * @return array{upsert:string[],skipped:string[],clear:string[]}
+     */
+    function userSyncItemUpsertPlan(array $payloadIds, array $addedIds, array $tombMap, ?string $since, bool $protocol2): array
+    {
+        /* The database compares these ids without regard to letter case (the tables use a
+           _ci collation), so the lookups here do too. The ids handed back are the
+           caller's own spelling. */
+        $fold = static fn(string $x): string => mb_strtolower($x, 'UTF-8');
+        $added = [];
+        foreach ($addedIds as $a) {
+            $added[$fold((string)$a)] = true;
+        }
+        $tombs = [];
+        foreach ($tombMap as $k => $v) {
+            $tombs[$fold((string)$k)] = (string)$v;
+        }
+        $plan = ['upsert' => [], 'skipped' => [], 'clear' => []];
+        foreach ($payloadIds as $id) {
+            $id = (string)$id;
+            $f  = $fold($id);
+            if (!isset($tombs[$f])) {
+                $plan['upsert'][] = $id;
+                continue;
+            }
+            if (isset($added[$f])) {
+                $plan['upsert'][] = $id;
+                $plan['clear'][]  = $id;
+                continue;
+            }
+            if ($protocol2) {
+                $plan['skipped'][] = $id;
+                continue;
+            }
+            if ($since !== null) {
+                if (substr($tombs[$f], 0, 19) >= $since) {
+                    $plan['skipped'][] = $id;
+                } else {
+                    $plan['upsert'][] = $id;
+                    $plan['clear'][]  = $id;
+                }
+                continue;
+            }
+            $plan['upsert'][] = $id;
+            $plan['clear'][]  = $id;
+        }
+        return $plan;
+    }
+}
+
+if (!function_exists('userSyncCleanSongIdList')) {
+    /**
+     * PURE: clean a list of song ids a device sent (`deleted` or `added`).
+     *
+     * Keeps only strings shaped like a SongId (letters, a dash, digits), de-duplicates,
+     * and stops at `$cap`. `$resolve` (optional) turns a public id into a SongId first.
+     *
+     * @param mixed         $raw     the decoded JSON value
+     * @param ?callable     $resolve function (string): string, or null
+     * @return string[]
+     */
+    function userSyncCleanSongIdList($raw, ?callable $resolve = null, int $cap = 500): array
+    {
+        if (!is_array($raw)) {
+            return [];
+        }
+        $out = [];
+        foreach ($raw as $candidate) {
+            if (!is_string($candidate)) {
+                continue;
+            }
+            $sid = trim($candidate);
+            if ($resolve !== null) {
+                $sid = (string)$resolve($sid);
+            }
+            if (!preg_match('/^[A-Za-z]+-\d+$/', $sid) || strlen($sid) > 20) {
+                continue;
+            }
+            $out[$sid] = true;
+            if (count($out) >= $cap) {
+                break;
+            }
+        }
+        return array_keys($out);
     }
 }

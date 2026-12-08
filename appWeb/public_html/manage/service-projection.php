@@ -20,7 +20,7 @@ declare(strict_types=1);
  * Reuses the shared admin chrome for the SETUP view; projection mode is a
  * full-bleed, high-contrast overlay. Beside the large rotating join code it
  * now also renders a scannable QR of the join URL (#1339, the "buildable
- * half" — see renderQr() below), served by the same-origin /qr.php endpoint
+ * half" — see renderQr() below), served by the same-origin /qr endpoint
  * which generates it via our CueRCode service server-side (owner directive
  * 2026-08-05 — QR via CueRCode; the secret key never reaches this page). The QR
  * is an ACCELERATOR, not a replacement: the typed code stays the primary,
@@ -43,6 +43,11 @@ declare(strict_types=1);
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'db_mysql.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'entitlements.php';
+/* #1840 — Projector corner bug (Option B): ihymnsOrgLogoResolveThemedAsset()
+   + orgLogoListForOrg()/orgLogoTableExists(), used below to resolve each
+   venue's org logo ONCE, server-side (org + theme are both known here —
+   the overlay's ground is fixed dark, rule #16 does not even arise). */
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'org_logo_helpers.php';
 
 if (!isAuthenticated()) {
     header('Location: /manage/login');
@@ -64,9 +69,7 @@ $userId = (int)($currentUser['id'] ?? $currentUser['Id'] ?? 0);
 $isSuper = userHasEntitlement('manage_organisations', $role);
 $adminOrgIds = $isSuper ? [] : userIsOrgAdminOf($userId);
 if (!$isSuper && empty($adminOrgIds)) {
-    http_response_code(403);
-    echo '<!DOCTYPE html><html><body><h1>403 — you must manage an organisation to run a service projection</h1></body></html>';
-    exit;
+    adminDeny(403, "You need to manage an organisation to run a service projection. Ask an administrator if you need access.", ['title' => "You don't have access"]);
 }
 $activePage = 'service-projection';
 $db = getDbMysqli();
@@ -117,6 +120,65 @@ if ($schemaReady) {
         error_log('[manage/service-projection.php] load: ' . $e->getMessage());
         $schemaReady = false;
     }
+}
+
+/* #1840 §6.1 — resolve each DISTINCT org's projector corner-bug logo ONCE,
+   server-side (org known per venue; the overlay's ground is fixed dark
+   #0b1020, so theme is hardcoded 'dark' — never a client-side resolve, rule
+   #16 does not even arise here). Attached to every venue row as
+   `OrgLogoUrl`, riding the existing VENUES JSON below. Un-migrated / no
+   active logo for that org -> null -> the client shows nothing (§9's
+   dormancy matrix); a DB blip here degrades the SAME way, never a fatal on
+   the projector's setup screen. */
+if ($schemaReady && $venues) {
+    $orgLogoUrlByOrg = [];
+    foreach ($venues as $v) {
+        $vOrgId = (int)$v['OrgId'];
+        if (array_key_exists($vOrgId, $orgLogoUrlByOrg)) {
+            continue; // already resolved this org for an earlier venue
+        }
+        $orgLogoUrlByOrg[$vOrgId] = null;
+        if (!orgLogoTableExists($db)) {
+            continue;
+        }
+        try {
+            $activeRows = array_values(array_filter(
+                orgLogoListForOrg($db, $vOrgId),
+                static fn(array $r): bool => (int)$r['IsActive'] === 1
+            ));
+            $shaByKindVariant = [];
+            foreach ($activeRows as $r) {
+                $shaByKindVariant[$r['Kind'] . '|' . $r['Variant']] = (string)$r['Sha256'];
+            }
+            $asset = ihymnsOrgLogoResolveThemedAsset(
+                array_map(
+                    static fn(array $r): array => ['kind' => (string)$r['Kind'], 'variant' => (string)$r['Variant']],
+                    $activeRows
+                ),
+                'projector',
+                'dark'
+            );
+            if ($asset !== null) {
+                $sha = $shaByKindVariant[$asset['kind'] . '|' . $asset['variant']] ?? '';
+                /* "/org-logo", never "/org-logo.php" — the extensionless
+                   .htaccess alias (rules #33/#38/#42) is the ONLY reachable
+                   route: a literal ".php" in the raw request line trips the
+                   "block direct PHP access" rule before org-logo.php's own
+                   code ever runs, so a ".php" src here would 404 silently. */
+                $orgLogoUrlByOrg[$vOrgId] = '/org-logo?org=' . $vOrgId
+                    . '&kind=' . rawurlencode($asset['kind'])
+                    . '&variant=' . rawurlencode($asset['variant'])
+                    . '&v=' . rawurlencode($sha);
+            }
+        } catch (\Throwable $e) {
+            error_log('[manage/service-projection.php] org-logo resolve: ' . $e->getMessage());
+            /* leave null — the client simply shows no corner bug */
+        }
+    }
+    foreach ($venues as &$v) {
+        $v['OrgLogoUrl'] = $orgLogoUrlByOrg[(int)$v['OrgId']] ?? null;
+    }
+    unset($v);
 }
 
 /* Public join base — the host the congregant app lives on (same origin). */
@@ -189,6 +251,14 @@ if ($driverKeysReady && $venues) {
         .svc-proj-qr-fallback.d-none { display: none; }
         .svc-proj-foot { position: absolute; bottom: 3vmin; font-size: 2.4vmin; opacity: .6; }
         #svc-end-btn { position: absolute; top: 3vmin; right: 3vmin; }
+        /* #1840 §6.2/§6.3 — org corner bug: TOP-LEFT is the one always-free
+           corner (End button owns top-right, foot text bottom-centre, the
+           operator console bottom-centre up to 720px wide). Low opacity so it
+           reads as signage, never content; pointer-events:none so it can
+           never eat a click aimed at anything layered nearby. */
+        #svc-proj-logo { position: absolute; top: 3vmin; left: 3vmin;
+            max-height: 8vmin; max-width: 20vmin; object-fit: contain;
+            opacity: .35; pointer-events: none; }
         /* Operator console — docked bottom-left of the projection overlay so the
            worship leader can drive songs from the projection laptop. Light card
            on the dark overlay so the Bootstrap controls keep normal contrast.
@@ -208,7 +278,7 @@ if ($driverKeysReady && $venues) {
     <?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-nav.php'; ?>
 
     <div class="container-admin py-4">
-        <h1 class="h4 mb-2"><i class="bi bi-projector me-2"></i>Projector Screen</h1>
+        <h1 class="h4 mb-2"><i aria-hidden="true" class="bi bi-projector me-2"></i>Projector Screen</h1>
         <p class="text-secondary small mb-4" style="max-width: 62ch;">
             Start a live service and project a join code your congregation enters in iHymns to follow along.
             Open this on the screen the congregation can see. The code rotates automatically.
@@ -216,9 +286,9 @@ if ($driverKeysReady && $venues) {
 
         <?php if (!$schemaReady): ?>
             <div class="card border-warning"><div class="card-body">
-                <h2 class="h6 text-warning-emphasis"><i class="bi bi-database-exclamation me-1"></i>Service Mode not migrated yet</h2>
+                <h2 class="h6 text-warning-emphasis"><i aria-hidden="true" class="bi bi-database-exclamation me-1"></i>Service Mode not migrated yet</h2>
                 <p class="small mb-2">The Service Mode tables don't exist on this environment yet (migrations aren't auto-applied).</p>
-                <a class="btn btn-sm btn-amber-solid" href="/manage/setup-database"><i class="bi bi-database-gear me-1"></i>Run “Service Mode sessions” in Database Setup</a>
+                <a class="btn btn-sm btn-amber-solid" href="/manage/setup-database"><i aria-hidden="true" class="bi bi-database-gear me-1"></i>Run “Service Mode sessions” in Database Setup</a>
             </div></div>
         <?php elseif (!$venues): ?>
             <div class="alert alert-info">No venues to run yet. Add a venue + service times under <a href="/manage/venues">Venues</a> first.</div>
@@ -237,7 +307,18 @@ if ($driverKeysReady && $venues) {
                         <label class="form-label small fw-semibold" for="svc-date">Date</label>
                         <input type="date" id="svc-date" class="form-control">
                     </div>
-                    <button type="button" id="svc-start-btn" class="btn btn-amber-solid"><i class="bi bi-play-fill me-1"></i>Start &amp; project</button>
+                    <!-- #1840 §6.4 — projector corner-bug operator toggle. Per-DEVICE
+                         preference (localStorage on THIS projection screen, not an
+                         org setting) — a projection laptop is stable and venue-bound,
+                         so "this screen, this room" is how the preference is
+                         actually exercised. Default ON (§6.4's justification). -->
+                    <div class="mb-3 form-check">
+                        <input class="form-check-input" type="checkbox" id="svc-logo-toggle-setup" checked>
+                        <label class="form-check-label small" for="svc-logo-toggle-setup">
+                            Show your organisation's logo on the projection
+                        </label>
+                    </div>
+                    <button type="button" id="svc-start-btn" class="btn btn-amber-solid"><i aria-hidden="true" class="bi bi-play-fill me-1"></i>Start &amp; project</button>
                     <div id="svc-start-error" class="text-danger small mt-2" role="alert"></div>
                 </div>
             </div>
@@ -253,7 +334,7 @@ if ($driverKeysReady && $venues) {
         <?php if ($schemaReady): ?>
         <div class="card mt-4" style="max-width: 720px;">
             <div class="card-body">
-                <h2 class="h6 mb-2"><i class="bi bi-key me-2"></i>Presentation-app control</h2>
+                <h2 class="h6 mb-2"><i aria-hidden="true" class="bi bi-key me-2"></i>Presentation-app control</h2>
                 <p class="small text-secondary mb-3">
                     Mint a durable key so an external presentation app can drive this organisation's
                     live session — advance the song and section — without a person clicking here.
@@ -261,7 +342,7 @@ if ($driverKeysReady && $venues) {
                 </p>
                 <?php if (!$driverKeysReady): ?>
                     <div class="alert alert-warning small mb-0">
-                        <i class="bi bi-database-exclamation me-1"></i>Not migrated yet on this environment.
+                        <i aria-hidden="true" class="bi bi-database-exclamation me-1"></i>Not migrated yet on this environment.
                         <a href="/manage/setup-database">Run “Live Follow: capable Quick sessions” in Database Setup</a>.
                     </div>
                 <?php elseif (!$driverKeyOrgs): ?>
@@ -284,8 +365,8 @@ if ($driverKeysReady && $venues) {
                             <table class="table table-sm align-middle mb-0">
                                 <thead>
                                     <tr class="text-secondary small">
-                                        <th>Label</th><th>Prefix</th><th>Venue</th><th>Protocol</th>
-                                        <th>Last used</th><th class="text-end">Actions</th>
+                                        <th scope="col">Label</th><th scope="col">Prefix</th><th scope="col">Venue</th><th scope="col">Protocol</th>
+                                        <th scope="col">Last used</th><th scope="col" class="text-end">Actions</th>
                                     </tr>
                                 </thead>
                                 <tbody id="dk-list-body">
@@ -316,7 +397,7 @@ if ($driverKeysReady && $venues) {
                             </select>
                         </div>
                         <div class="col-sm-2">
-                            <button type="submit" class="btn btn-sm btn-amber-solid w-100"><i class="bi bi-key me-1"></i>Mint</button>
+                            <button type="submit" class="btn btn-sm btn-amber-solid w-100"><i aria-hidden="true" class="bi bi-key me-1"></i>Mint</button>
                         </div>
                     </form>
                     <div id="dk-mint-result" class="small mt-2"></div>
@@ -328,7 +409,12 @@ if ($driverKeysReady && $venues) {
 
     <!-- Full-bleed projection overlay -->
     <div id="svc-projection" role="dialog" aria-label="Service join code">
-        <button type="button" id="svc-end-btn" class="btn btn-outline-light btn-sm"><i class="bi bi-x-lg me-1"></i>End service</button>
+        <button type="button" id="svc-end-btn" class="btn btn-outline-light btn-sm"><i aria-hidden="true" class="bi bi-x-lg me-1"></i>End service</button>
+        <!-- #1840 §6.2 — org corner bug. alt="" + aria-hidden: purely decorative
+             signage, mirrors the QR's own accessibility posture above. Hidden by
+             default (d-none) until a src is set AND loads successfully — never a
+             broken-image glyph on a wall (§6.2/§A "Projector <img> failure"). -->
+        <img id="svc-proj-logo" class="d-none" alt="" aria-hidden="true">
         <div class="svc-proj-venue" id="svc-proj-venue"></div>
         <div class="svc-proj-instr">Scan the QR, or in iHymns tap <strong>Join service</strong> and enter:</div>
         <div class="svc-proj-join">
@@ -350,15 +436,38 @@ if ($driverKeysReady && $venues) {
              the projection laptop. Mounts the shared ServiceBroadcaster. -->
         <div id="svc-op-console">
             <div class="svc-op-head">
-                <span class="svc-op-title"><i class="bi bi-music-note-list me-1"></i>Drive songs</span>
+                <span class="svc-op-title"><i aria-hidden="true" class="bi bi-music-note-list me-1"></i>Drive songs</span>
                 <!-- #1425 — the numeric session id, for typing into the iHymns
                      app (TV Remote → Congregant Mirror, PR-14) so the LAN TV
                      state also mirrors to this Service session. Set on start;
                      display-only. -->
                 <span id="svc-op-session" class="small text-secondary" title="Enter this number in the iHymns app (TV Remote → Congregant Mirror) to mirror the TV to congregants"></span>
+                <!-- #1840 §6.4 — flip the corner-bug preference mid-service without
+                     ending the session. Drives the SAME localStorage state as the
+                     setup-card checkbox above. -->
+                <button type="button" id="svc-op-logo-toggle" class="btn btn-sm btn-outline-dark">Logo</button>
                 <button type="button" id="svc-op-toggle" class="btn btn-sm btn-outline-dark">Hide</button>
             </div>
             <div id="svc-op-body"></div>
+            <!-- #2073 — rounds/canon "drive a round" strip. Additive to the
+                 shared ServiceBroadcaster console above it, never a fork of
+                 it (js/modules/service-broadcast.js is untouched): this
+                 page already OWNS the apiCall() the broadcaster calls
+                 through, so it observes that SAME function to learn which
+                 song/section is currently live, then asks the ONE public
+                 song-page endpoint for that song's rounds — no new API
+                 action, no schema change. Hidden until the live song
+                 actually has a round; see wireRoundPanel() below. -->
+            <div id="svc-round-panel" class="d-none mt-2 pt-2 border-top">
+                <div class="d-flex align-items-center flex-wrap gap-2">
+                    <span class="small text-secondary"><i aria-hidden="true" class="bi bi-arrow-repeat me-1"></i>Round:</span>
+                    <select id="svc-round-select" class="form-select form-select-sm w-auto" aria-label="Which round to drive"></select>
+                    <button type="button" id="svc-round-prev" class="btn btn-outline-dark btn-sm">◀ Step</button>
+                    <button type="button" id="svc-round-play" class="btn btn-outline-dark btn-sm">Play</button>
+                    <button type="button" id="svc-round-next" class="btn btn-outline-dark btn-sm">Step ▶</button>
+                    <span id="svc-round-counter" class="small text-secondary"></span>
+                </div>
+            </div>
         </div>
     </div>
 
@@ -367,6 +476,17 @@ if ($driverKeysReady && $venues) {
         /* Module so it can import the shared broadcaster (#1335 rule #26 — the
            projection laptop + the leader device share ONE driver core). */
         import { ServiceBroadcaster } from '/js/modules/service-broadcast.js';
+        /* #2073 — rounds/canon "drive a round" strip. Reuses the SAME pure
+           timeline function present-mode.js's own projector uses (rule
+           #22 — never a third hand-written copy of this maths); see
+           wireRoundPanel() below for the full "why". */
+        import { roundTimeline, createRoundAutoAdvance } from '/js/modules/present-mode.js';
+        /* #2079 — a projector display going to sleep mid-service is the
+           single worst version of the "screen goes dark" fault this whole
+           feature exists to fix, so this page is one of the two remaining
+           surfaces it's wired into. Same shared helper present-mode.js
+           already uses (rule #22) — never a local re-implementation. */
+        import { acquireWakeLock, releaseWakeLock } from '/js/utils/wake-lock.js';
 
         /* JSON_HEX_* so an org-admin-controlled venue/schedule Name containing a
            script-closing sequence (or < > & ' ") can't break out of this inline
@@ -377,11 +497,20 @@ if ($driverKeysReady && $venues) {
         const VENUES = <?= json_encode($venues, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
         const DOW = <?= json_encode($DOW, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
         const JOIN_BASE = <?= json_encode($joinBase, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
-        /* QR is now served by the same-origin /qr.php endpoint (CueRCode-backed,
+        /* QR is now served by the same-origin /qr endpoint (CueRCode-backed,
            owner directive 2026-08-05) — no client-side QR library is loaded here
            any more; renderQr() below just points an <img> at it. */
         const ROTATE_MS = 30000;
         let session = null, rotateTimer = null, broadcaster = null;
+
+        /* #2073 — round-driver state. `service-broadcast.js` (untouched by
+           this feature — see its own file for why) is the only thing that
+           knows which song/section is currently live; this page learns it
+           by OBSERVING the same `apiCall()` it already owns and passes into
+           that console (apiCallForBroadcaster() below), rather than forking
+           any of the broadcaster's own logic. */
+        let roundActiveSongId = null, roundLastSongId = null, roundLastComponentIndex = null;
+        let roundList = [], roundActiveRound = null, roundActiveTimeline = null, roundStep = 0, roundPlayer = null, roundFetchToken = 0;
 
         const venueSel = document.getElementById('svc-venue');
         const schedSel = document.getElementById('svc-schedule');
@@ -392,6 +521,90 @@ if ($driverKeysReady && $venues) {
         const console_ = document.getElementById('svc-op-console');
         const consoleBody = document.getElementById('svc-op-body');
         const toggleBtn = document.getElementById('svc-op-toggle');
+
+        /* #1840 §6.4 — projector corner-bug operator toggle. PER-DEVICE
+           localStorage (this projection screen, not an org setting) — a
+           projection laptop is stable/venue-bound, so "this screen, this
+           room" matches how the preference is actually exercised. Default
+           ON: uploading a resolvable logo is already the org's deliberate
+           opt-in (no logo = the toggle changes nothing), and a default-OFF
+           toggle on a screen operators rarely explore is the
+           undiscovered-feature failure class this repo documents
+           elsewhere (rule #30's lesson, generalised). Wrapped in try/catch
+           (private-window safe), falling back to ON on any storage error. */
+        const LOGO_PREF_KEY = 'ihymns_svcproj_logo';
+        function logoPrefGet() {
+            try {
+                const v = localStorage.getItem(LOGO_PREF_KEY);
+                return v === null ? true : v === '1';
+            } catch (_e) { return true; }
+        }
+        function logoPrefSet(on) {
+            try { localStorage.setItem(LOGO_PREF_KEY, on ? '1' : '0'); } catch (_e) { /* private window — no-op */ }
+        }
+
+        const logoImg = document.getElementById('svc-proj-logo');
+        const logoSetupCheck = document.getElementById('svc-logo-toggle-setup');
+        const logoOpToggle = document.getElementById('svc-op-logo-toggle');
+        /* Set by the start handler below to whichever venue is live, so the
+           operator-console toggle (which has no venue context of its own)
+           can re-apply it. null while no session is active. */
+        let currentVenueForLogo = null;
+
+        /** Reflect the CURRENT stored preference onto both controls (setup
+         *  checkbox + operator button) — called on boot and after either
+         *  control changes it, so the two never disagree. */
+        function logoPrefReflectControls() {
+            const on = logoPrefGet();
+            if (logoSetupCheck) { logoSetupCheck.checked = on; }
+            if (logoOpToggle) {
+                logoOpToggle.classList.toggle('active', on);
+                logoOpToggle.setAttribute('aria-pressed', on ? 'true' : 'false');
+            }
+        }
+
+        /** Show/hide #svc-proj-logo for the CURRENT session's venue, honouring
+         *  the toggle. `<img onerror>`/`onload` — never a broken-image glyph
+         *  on a wall (§6.2/§A of the plan); called on session start AND
+         *  whenever the operator flips the toggle mid-service. */
+        function logoApplyForVenue(venue) {
+            if (!logoImg) { return; }
+            const url = venue && venue.OrgLogoUrl;
+            if (!logoPrefGet() || !url) {
+                logoImg.classList.add('d-none');
+                logoImg.removeAttribute('src');
+                return;
+            }
+            if (logoImg.getAttribute('src') !== url) {
+                logoImg.src = url;
+            }
+            /* If already loaded (cached), the load/error handlers below have
+               already fired once — re-check readiness directly. */
+            if (logoImg.complete && logoImg.naturalWidth > 0) {
+                logoImg.classList.remove('d-none');
+            }
+        }
+        if (logoImg) {
+            logoImg.addEventListener('load', function () { logoImg.classList.remove('d-none'); });
+            logoImg.addEventListener('error', function () {
+                logoImg.classList.add('d-none');
+                logoImg.removeAttribute('src');
+            });
+        }
+        logoPrefReflectControls();
+        if (logoSetupCheck) {
+            logoSetupCheck.addEventListener('change', function () {
+                logoPrefSet(logoSetupCheck.checked);
+                logoPrefReflectControls();
+            });
+        }
+        if (logoOpToggle) {
+            logoOpToggle.addEventListener('click', function () {
+                logoPrefSet(!logoPrefGet());
+                logoPrefReflectControls();
+                logoApplyForVenue(currentVenueForLogo);
+            });
+        }
 
         /* Default date = today (LOCAL, #1576). ELI5: `toISOString()` always
            reports the UTC calendar date, not the operator's own "today" —
@@ -435,17 +648,194 @@ if ($driverKeysReady && $venues) {
             return fetch('/api?action=' + action + (opts.query || ''), init).then(function (r) { return r.json().catch(function () { return {}; }); });
         }
 
+        /* #2073 — the SAME call shape as apiCall() above, wrapped so this page
+           can OBSERVE every `service_broadcast` the console makes (song id +
+           section) without altering what it sends or how it behaves — passed
+           to `new ServiceBroadcaster({apiCall: …})` below INSTEAD of the bare
+           apiCall, never a change to service-broadcast.js itself. */
+        function apiCallForBroadcaster(action, opts) {
+            if (action === 'service_broadcast' && opts && opts.body) {
+                if (opts.body.componentIndex !== undefined) { roundLastComponentIndex = opts.body.componentIndex; }
+                if (opts.body.songId) {
+                    roundLastSongId = opts.body.songId;
+                    onRoundDriverSongChanged(opts.body.songId);
+                }
+            }
+            return apiCall(action, opts);
+        }
+
+        /* ---- Rounds/canon driver strip (#2073) ------------------------------
+           A round is several voices singing the SAME words, staggered. The
+           step-by-step schedule is public data already on the song page
+           itself (`.page-song[data-voice-rounds]`, server-rendered by
+           includes/voice_parts_render.php) — this fetches that SAME public
+           fragment the congregation's own browsers already load
+           (`/api?page=song`, no new API surface) whenever the console
+           changes song, and offers Prev/Play/Next controls that broadcast
+           `state.round` through the EXISTING service_broadcast action (the
+           StateJson `round` key includes/service_mode.php's
+           serviceMode_cleanState() already validates). Entirely additive:
+           a song with no round leaves this panel hidden and the ordinary
+           console untouched. */
+        const roundPanelEl = document.getElementById('svc-round-panel');
+        const roundSelectEl = document.getElementById('svc-round-select');
+        const roundPrevBtn = document.getElementById('svc-round-prev');
+        const roundPlayBtn = document.getElementById('svc-round-play');
+        const roundNextBtn = document.getElementById('svc-round-next');
+        const roundCounterEl = document.getElementById('svc-round-counter');
+
+        function stopRoundPanelPlayback() {
+            if (roundPlayer) { roundPlayer.stop(); roundPlayer = null; }
+        }
+
+        function computeRoundTimeline(round) {
+            /* `.page-song[data-voice-rounds]` is deliberately sparse today
+               (see present-mode.js's own header) — the same defaulting
+               applies here so this panel and the projector can never
+               disagree about what a given round/step means. */
+            const voicesForTimeline = (round.voices || []).map(function (v) {
+                return {
+                    number: v.number,
+                    entryBasis: (v.entryMs !== null && v.entryMs !== undefined) ? 'ms' : 'lines',
+                    entryLines: v.entryLines || 0,
+                    entryBeats: null,
+                    entryMs: (v.entryMs !== null && v.entryMs !== undefined) ? v.entryMs : null,
+                    timesThrough: null,
+                };
+            });
+            return roundTimeline(
+                { timesThrough: null, endingMode: round.endingMode, bpm: null, beatsPerLine: null, codaLineIds: round.codaLineIds || [] },
+                voicesForTimeline,
+                round.lineIds,
+                {},
+                {}
+            );
+        }
+
+        function roundKindLabel(round) {
+            return round.label || ({ round: 'Round', canon: 'Canon', 'partner-song': 'Partner song' }[round.kind] || 'Round');
+        }
+
+        function updateRoundCounter() {
+            const total = roundActiveTimeline ? roundActiveTimeline.steps.length : 0;
+            roundCounterEl.textContent = total > 0 ? ('Step ' + (roundStep + 1) + ' of ' + total) : '';
+            roundPrevBtn.disabled = roundStep <= 0;
+            roundNextBtn.disabled = total === 0 || roundStep >= total - 1;
+            roundPlayBtn.disabled = !roundActiveTimeline || roundActiveTimeline.basis === 'lines' || total < 2;
+            roundPlayBtn.textContent = roundPlayer ? 'Pause' : 'Play';
+            roundPlayBtn.setAttribute('aria-pressed', roundPlayer ? 'true' : 'false');
+        }
+
+        function broadcastRoundStep() {
+            if (!session || !roundActiveRound) { return; }
+            /* includes/service_mode.php's own doc-block on this shape: a
+               round-step broadcast MUST resend the session's current
+               songId/componentIndex, or it silently blanks them for every
+               congregant — both are tracked from apiCallForBroadcaster()
+               above precisely so this call can do that correctly. */
+            apiCall('service_broadcast', { method: 'POST', body: {
+                sessionId: session.sessionId,
+                songId: roundLastSongId,
+                componentIndex: (typeof roundLastComponentIndex === 'number') ? roundLastComponentIndex : null,
+                state: { round: { id: roundActiveRound.id, step: roundStep, playing: !!roundPlayer, startedAt: null, layout: 'split' } },
+            } });
+            updateRoundCounter();
+        }
+
+        function selectRound(round) {
+            stopRoundPanelPlayback();
+            roundActiveRound = round;
+            roundActiveTimeline = computeRoundTimeline(round);
+            roundStep = 0;
+            broadcastRoundStep();
+        }
+
+        function showRoundPanel(rounds) {
+            roundList = rounds;
+            roundSelectEl.innerHTML = '';
+            rounds.forEach(function (r, i) {
+                const opt = document.createElement('option');
+                opt.value = String(i);
+                opt.textContent = roundKindLabel(r);
+                roundSelectEl.appendChild(opt);
+            });
+            roundSelectEl.value = '0';
+            roundPanelEl.classList.remove('d-none');
+            selectRound(rounds[0]);
+        }
+
+        function hideRoundPanel() {
+            stopRoundPanelPlayback();
+            roundList = [];
+            roundActiveRound = null;
+            roundActiveTimeline = null;
+            roundPanelEl.classList.add('d-none');
+        }
+
+        /* Fetches the SAME public song fragment the congregation's own
+           browsers load, purely to read its (deliberately public, non-
+           secret) `data-voice-rounds` attribute — never a new API action.
+           `roundFetchToken` discards a slow response for a song the
+           operator has already moved past (the console can advance songs
+           faster than this fetch resolves on a slow venue connection). */
+        function onRoundDriverSongChanged(songId) {
+            if (songId === roundActiveSongId) { return; }
+            roundActiveSongId = songId;
+            hideRoundPanel();
+            const myToken = ++roundFetchToken;
+            fetch('/api?page=song&id=' + encodeURIComponent(songId), { credentials: 'same-origin' })
+                .then(function (r) { return r.text(); })
+                .then(function (html) {
+                    if (myToken !== roundFetchToken) { return; }   // superseded by a newer song change
+                    const doc = new DOMParser().parseFromString(html, 'text/html');
+                    const el = doc.querySelector('.page-song[data-voice-rounds]');
+                    if (!el) { return; }
+                    const parsed = JSON.parse(el.getAttribute('data-voice-rounds'));
+                    const rounds = Array.isArray(parsed)
+                        ? parsed.filter(function (r) { return r && Array.isArray(r.lineIds) && r.lineIds.length > 0 && Array.isArray(r.voices) && r.voices.length > 0; })
+                        : [];
+                    if (myToken === roundFetchToken && rounds.length > 0) { showRoundPanel(rounds); }
+                })
+                .catch(function () { /* no rounds panel this song — the ordinary console keeps working */ });
+        }
+
+        roundSelectEl.addEventListener('change', function () {
+            const idx = parseInt(roundSelectEl.value, 10);
+            if (Number.isInteger(idx) && roundList[idx]) { selectRound(roundList[idx]); }
+        });
+        roundPrevBtn.addEventListener('click', function () {
+            if (roundStep > 0) { stopRoundPanelPlayback(); roundStep--; broadcastRoundStep(); }
+        });
+        roundNextBtn.addEventListener('click', function () {
+            const total = roundActiveTimeline ? roundActiveTimeline.steps.length : 0;
+            if (roundStep < total - 1) { stopRoundPanelPlayback(); roundStep++; broadcastRoundStep(); }
+        });
+        roundPlayBtn.addEventListener('click', function () {
+            if (roundPlayer) { stopRoundPanelPlayback(); updateRoundCounter(); return; }
+            if (!roundActiveTimeline || roundActiveTimeline.basis === 'lines' || roundActiveTimeline.steps.length < 2) { return; }
+            if (roundStep >= roundActiveTimeline.steps.length - 1) { roundStep = 0; }
+            roundPlayer = createRoundAutoAdvance(roundActiveTimeline.steps, {
+                onStep: function (i) {
+                    roundStep = i;
+                    broadcastRoundStep();
+                    if (i >= roundActiveTimeline.steps.length - 1) { stopRoundPanelPlayback(); updateRoundCounter(); }
+                },
+            });
+            roundPlayer.start(roundStep);
+            broadcastRoundStep();
+        });
+
         /* ---- QR join code (#1339 "buildable half") -------------------------
            Renders a scannable QR of the join URL beside the typed code — an
            ACCELERATOR, never a replacement (rule from the issue brief): the
            typed code is the authoritative, always-visible, screen-reader
            fallback whether or not the QR ever renders.
 
-           QR source: the same-origin /qr.php endpoint, which generates the code
+           QR source: the same-origin /qr endpoint, which generates the code
            via our CueRCode service server-side (owner directive 2026-08-05 — QR
            via CueRCode across iHymns; the secret key never reaches this page).
            This replaced the old client-side vendored `qrcode-generator` dynamic
-           import. /qr.php answers 503 when CueRCode isn't configured/reachable,
+           import. /qr answers 503 when CueRCode isn't configured/reachable,
            so the <img> simply fails to load and the typed-code fallback shows —
            and a new code rotation (30s later) issues a fresh <img> that retries. */
         const qrWrap = document.getElementById('svc-proj-qr-wrap');
@@ -472,7 +862,9 @@ if ($driverKeysReady && $venues) {
         function renderQr(code) {
             if (!qrBox || !qrWrap || !qrFallback || !code) return;
             /* SVG scales, so a fixed 512 canvas is crisp at any projector size. */
-            const src = '/qr.php?data=' + encodeURIComponent(joinUrlFor(code)) + '&format=svg&size=512';
+            /* "/qr", never "/qr.php" — the extensionless .htaccess alias
+               (rules #33/#38) is the only reachable route; see .htaccess. */
+            const src = '/qr?data=' + encodeURIComponent(joinUrlFor(code)) + '&format=svg&size=512';
             const img = document.createElement('img');
             img.alt = 'QR code to join the service';
             img.className = 'img-fluid';
@@ -485,11 +877,11 @@ if ($driverKeysReady && $venues) {
             });
             img.addEventListener('error', function () {
                 /* Never a blank box — hide the QR card and point at the still-
-                   working typed code. /qr.php answers 503 when CueRCode isn't
+                   working typed code. /qr answers 503 when CueRCode isn't
                    configured/reachable. console.error so /manage/*'s error
                    monitor (#1599) surfaces it even though nobody watches the
                    projector's console. */
-                console.error('[service-projection] QR image failed to load from /qr.php');
+                console.error('[service-projection] QR image failed to load from /qr');
                 qrBox.innerHTML = '';
                 qrWrap.classList.add('d-none');
                 qrFallback.classList.remove('d-none');
@@ -516,10 +908,31 @@ if ($driverKeysReady && $venues) {
         }
 
         function teardown() {
+            /* Let the screen sleep normally again (#2079) — unconditional and
+               first, mirroring present-mode.js's own close(), because this
+               is the ONE place every end-of-session path funnels through
+               (the End button below AND the broadcaster's own
+               onSessionEnded callback). Safe to call even when no session
+               was ever started: releaseWakeLock() is documented as safe to
+               call more times than acquire was — the count never drops
+               below zero, so this is a genuine no-op in that case. */
+            releaseWakeLock();
             if (rotateTimer) { clearInterval(rotateTimer); rotateTimer = null; }
             if (broadcaster) { broadcaster.destroy(); broadcaster = null; }
+            /* #2073 — the round panel's own auto-advance timer is the OTHER
+               live timer this page can start; rule #32's sibling in
+               .claude/CLAUDE.md applies here exactly as it does to
+               present-mode.js's projector. */
+            hideRoundPanel();
+            roundActiveSongId = null;
+            roundLastSongId = null;
+            roundLastComponentIndex = null;
             session = null;
             overlay.classList.remove('active');
+            /* #1840 — clear the corner bug with everything else; the NEXT
+               session re-applies logoApplyForVenue() for its own venue. */
+            currentVenueForLogo = null;
+            if (logoImg) { logoImg.classList.add('d-none'); logoImg.removeAttribute('src'); }
         }
 
         startBtn.addEventListener('click', function () {
@@ -539,10 +952,22 @@ if ($driverKeysReady && $venues) {
                 document.getElementById('svc-op-session').textContent = 'Session #' + session.sessionId;
                 showCode(d.code);
                 overlay.classList.add('active');
+                /* Keep the screen awake for as long as this projector is
+                   driving a live service (#2079). Paired with the release in
+                   teardown() above. Deliberately NOT awaited — the request
+                   can be refused (an unsupported browser, an OS/battery
+                   policy) and the projection must carry on exactly the same
+                   either way; the always-visible typed join code is the
+                   fallback either way, same as the QR image. */
+                acquireWakeLock();
+                /* #1840 §6.1/§6.4 — apply the server-resolved corner-bug URL
+                   for THIS venue, honouring the operator's current toggle. */
+                currentVenueForLogo = v || null;
+                logoApplyForVenue(currentVenueForLogo);
                 startRotate();
                 /* Mount the song-driver console (the projection-laptop broadcaster). */
                 broadcaster = new ServiceBroadcaster({
-                    apiCall: apiCall,
+                    apiCall: apiCallForBroadcaster,
                     sessionId: session.sessionId,
                     mount: consoleBody,
                     onSessionEnded: function () { teardown(); },

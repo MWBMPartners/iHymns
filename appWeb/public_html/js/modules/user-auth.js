@@ -17,10 +17,19 @@ import { userHasEntitlement } from './entitlements.js';
 import { offlineQueue } from './offline-queue.js';
 import {
     STORAGE_AUTH_TOKEN, STORAGE_AUTH_USER, EVT_AUTH_CHANGED,
-    STORAGE_SETLISTS_SYNCED_AT, STORAGE_FAVORITES_SYNCED_AT,
+    STORAGE_SETLISTS_SYNCED_AT, STORAGE_FAVORITES_SYNCED_AT, STORAGE_STASH_PREFIX, WEB_DEVICE_DETAILS,
 } from '../constants.js';
 import { performAppleSignIn } from './apple-signin.js';
+import { reconcileDataOwner, recordDataOwner, protectOnUnplannedSignOut, clearPersonalDataAtSignOut, removeStash } from './account-data-owner.js';
+import { signOutGuardActive, confirmSignOut } from './sign-out-guard.js';
 import { apiFetch } from '../utils/api-client.js';
+/* #947/#340 — dormant CAPTCHA widget, wired into the four gated auth forms
+   (registration / login / password_reset / email_login) below. No-op unless
+   a provider is configured server-side AND the specific form is ticked —
+   see captcha-widget.js's doc-block for the full contract. */
+import {
+    initCaptcha, captchaRequired, mountCaptcha, isCaptchaRefusal, CAPTCHA_BODY_KEY,
+} from './captcha-widget.js';
 
 export class UserAuth {
     /**
@@ -49,7 +58,19 @@ export class UserAuth {
      * @returns {Promise<object>}
      */
     async _ensureAppStatus() {
-        if (this._appStatus) return this._appStatus;
+        if (this._appStatus) {
+            /* Cached path — (re)wire the CAPTCHA module too (#947/#340). A
+               caller may only reach _ensureAppStatus() well after the very
+               first fetch already resolved and populated `_config` over
+               there, but calling initCaptcha() again is harmless (it just
+               reassigns a module-local variable), and keeping this call at
+               EVERY return point is what "whenever a status object is
+               available" means in practice — no code path can observe a
+               status without also giving the CAPTCHA module a chance to
+               learn it. Best-effort: never let a captcha hiccup block auth. */
+            try { initCaptcha(this._appStatus); } catch { /* best-effort */ }
+            return this._appStatus;
+        }
         if (this._appStatusPromise) return this._appStatusPromise;
         this._appStatusPromise = (async () => {
             try {
@@ -68,6 +89,12 @@ export class UserAuth {
                    posture for this brand-new, admin-opt-in feature. */
                 this._appStatus = { emailLoginEnabled: true, appleWebLoginEnabled: false, appleSiwaServicesId: null };
             }
+            /* #947/#340 — wire the CAPTCHA module now that a status object
+               exists, whether it came from a real fetch or the permissive
+               fallback above. A fallback object carries no `captcha` key, so
+               initCaptcha() reads that as "unconfigured" and the module stays
+               dormant — matching its own fail-safe default (rule #28C). */
+            try { initCaptcha(this._appStatus); } catch { /* best-effort */ }
             return this._appStatus;
         })();
         return this._appStatusPromise;
@@ -134,6 +161,10 @@ export class UserAuth {
     saveCredentials(token, user) {
         localStorage.setItem(STORAGE_AUTH_TOKEN, token);
         localStorage.setItem(STORAGE_AUTH_USER, JSON.stringify(user));
+        /* A7 (epic #2180): BEFORE anything can merge this device's saved songs
+           into the account that just signed in, make sure they are not
+           somebody else's. Every sign-in route ends here. */
+        this._reconcileDataOwner();
         /* A fresh sign-in must re-run the one-time user-data backfill for the
            new session AND re-gate destructive 'replace' pushes until that new
            merge reconcile has hydrated the cache (a different account's data
@@ -145,11 +176,42 @@ export class UserAuth {
     /**
      * Clear auth credentials from localStorage.
      */
-    clearCredentials() {
+    clearCredentials({ planned = false } = {}) {
+        /* A7 (epic #2180): when the session ended WITHOUT the person choosing
+           to sign out (the server rejected the token, or it expired), put
+           their saved songs aside so the next person on this device never sees
+           them; the same person signing back in gets them restored. A planned
+           sign-out is handled separately (step G5 asks first, then clears). */
+        if (!planned) {
+            try { protectOnUnplannedSignOut(localStorage, this.getUser()?.id); }
+            catch (e) { console.warn('[user-auth] could not set saved data aside:', e); }
+        }
         localStorage.removeItem(STORAGE_AUTH_TOKEN);
         localStorage.removeItem(STORAGE_AUTH_USER);
         this._resetUserDataSyncState();
         this._broadcastAuthChanged();
+    }
+
+    /**
+     * A7 (epic #2180): make sure the saved songs on this device belong to the
+     * account that is signed in now. If they belonged to somebody else they are
+     * set aside (not merged), and this person's own set-aside copy, if any, is
+     * put back. Idempotent and cheap, so it is called wherever a sync could
+     * otherwise start: at sign-in, and at the start of each reconcile.
+     */
+    _reconcileDataOwner() {
+        try {
+            const uid = this.getUser()?.id;
+            const r = reconcileDataOwner(localStorage, uid);
+            if (r.action === 'switched') {
+                /* The cached lists in memory (if any) are re-read from storage on use. */
+                this._dataOwnerSwitched = true;
+            }
+            return r;
+        } catch (e) {
+            console.warn('[user-auth] data-owner check failed:', e);
+            return { action: 'none' };
+        }
     }
 
     /**
@@ -216,7 +278,7 @@ export class UserAuth {
      * @param {string} url
      * @param {object} body
      * @param {string} defaultMsg
-     * @returns {Promise<{ ok: true, data: any } | { ok: false, error: string }>}
+     * @returns {Promise<{ ok: true, data: any, status: number } | { ok: false, error: string, status: number, data: any }>}
      */
     async _postJson(url, body, defaultMsg) {
         let res;
@@ -231,8 +293,13 @@ export class UserAuth {
             });
         } catch (err) {
             /* Case 1 — fetch itself rejected. This is the only true
-               "couldn't reach the server" path. */
-            return { ok: false, error: 'Network error. Please check your connection and try again.' };
+               "couldn't reach the server" path.
+               `status: 0` (#947/#340) — no HTTP response ever arrived, so
+               there is no real status code to report. 0 is a safe sentinel
+               for isCaptchaRefusal()/any future status-branching caller:
+               it never collides with a genuine HTTP status. `data: null`
+               for the same reason — nothing was parsed. */
+            return { ok: false, error: 'Network error. Please check your connection and try again.', status: 0, data: null };
         }
 
         /* Try to parse the body as JSON. On parse failure (case 2) we
@@ -248,13 +315,15 @@ export class UserAuth {
         }
 
         if (parseFailed) {
-            let snippet = '';
-            try { snippet = (await res.text()).slice(0, 200).trim(); } catch { /* ignore */ }
-            const detail = snippet ? ` Server said: "${snippet.replace(/\s+/g, ' ')}"` : '';
+            /* The visitor gets plain words; the status number stays in the
+               console (and in `status` on the result) for whoever is
+               debugging. */
+            console.warn('[Auth] Server sent an unreadable response, HTTP', res.status);
             return {
-                ok:    false,
-                error: `Server returned an unreadable response (HTTP ${res.status} ${res.statusText}).${detail} `
-                     + 'This is a server bug — please report it.',
+                ok:     false,
+                error:  'Something went wrong on our side. Please try again.',
+                status: res.status,
+                data:   null,
             };
         }
 
@@ -262,13 +331,16 @@ export class UserAuth {
             /* Case 3 — server replied with a JSON body but a non-2xx
                status. data.error is the friendly message; data.request_id
                (added by the global handler in api.php for 500s, #803)
-               is included verbatim so support can correlate the log. */
-            const friendly = (data && data.error) ? data.error : (defaultMsg + ` (HTTP ${res.status})`);
+               is included verbatim so support can correlate the log.
+               `status` + `data` (#947/#340) let a caller branch on
+               isCaptchaRefusal(status, data) — status + the machine
+               `reason` field, NEVER this `friendly` prose (rule #35). */
+            const friendly = (data && data.error) ? data.error : defaultMsg;
             const rid      = data && data.request_id ? ` [ref ${data.request_id}]` : '';
-            return { ok: false, error: friendly + rid };
+            return { ok: false, error: friendly + rid, status: res.status, data };
         }
 
-        return { ok: true, data };
+        return { ok: true, data, status: res.status };
     }
 
     /**
@@ -284,14 +356,28 @@ export class UserAuth {
      *                     verificationEmailProvider?: string }>}
      */
     async register(username, password, displayName, email = '') {
-        const payload = { username, password, display_name: displayName };
+        const payload = { username, password, display_name: displayName, ...WEB_DEVICE_DETAILS };   /* a browser says it is the web (rule #55) */
         if (email) payload.email = email;
+        /* #947/#340 — attach the solved CAPTCHA token when the registration
+           form is gated. this._captchaWidgets.registration is only truthy
+           when captchaRequired('registration') was true at mount time (see
+           _mountAuthFormCaptcha()), so on an unconfigured install this whole
+           branch is skipped and the payload is byte-identical to before. */
+        if (this._captchaWidgets?.registration) {
+            payload[CAPTCHA_BODY_KEY] = this._captchaWidgets.registration.getToken();
+        }
         const r = await this._postJson(
             `${this.app.config.apiUrl}?action=auth_register`,
             payload,
             'Registration failed.'
         );
-        if (!r.ok) return { success: false, error: r.error };
+        if (!r.ok) {
+            /* Branch on STATUS + the machine `reason` (rule #35), never the
+               server's prose. A refusal means "wrong/missing/expired token"
+               — reset the widget so the user can retry without reloading. */
+            if (isCaptchaRefusal(r.status, r.data)) this._captchaWidgets.registration.reset();
+            return { success: false, error: r.error };
+        }
         this.saveCredentials(r.data.token, r.data.user);
         return {
             success: true,
@@ -307,34 +393,100 @@ export class UserAuth {
      * @returns {Promise<{ success: boolean, error?: string }>}
      */
     async login(username, password) {
+        const payload = { username, password, ...WEB_DEVICE_DETAILS };   /* a browser says it is the web (rule #55) */
+        /* #947/#340 — see register() above. */
+        if (this._captchaWidgets?.login) {
+            payload[CAPTCHA_BODY_KEY] = this._captchaWidgets.login.getToken();
+        }
         const r = await this._postJson(
             `${this.app.config.apiUrl}?action=auth_login`,
-            { username, password },
+            payload,
             'Login failed.'
         );
-        if (!r.ok) return { success: false, error: r.error };
+        if (!r.ok) {
+            if (isCaptchaRefusal(r.status, r.data)) this._captchaWidgets.login.reset();
+            return { success: false, error: r.error };
+        }
         this.saveCredentials(r.data.token, r.data.user);
         return { success: true };
     }
 
     /**
      * Log out (invalidate token on server and clear local credentials).
+     *
+     * PR 2c-3 (owner decision O2): where the new account sync is switched on, signing out also CLEARS this browser's copy
+     * of the person's personal data, but only after sending whatever is waiting and, if something still has not reached
+     * the account, asking first (see sign-out-guard.js). Where it is off, this is exactly what it always was.
+     *
+     * PR 3 H6: `logout({ everywhere: true })` is "Sign out everywhere". It asks the same unsent-changes question first,
+     * then asks the server to end every sign-in the person has (and cancel their automatic sign-in keys). It goes on to sign
+     * this browser out only when the server answered 200 (done) or 401 (this sign-in was already dead, so it is signed out
+     * anyway). If the server could not be reached, or answered 5xx, 403 (the same-origin check) or 429, the person STAYS
+     * signed in and is told the other devices were NOT signed out; nothing is cleared. The decision is on the HTTP status
+     * only (rule #35), never on the server's sentence.
+     *
+     * @param {{everywhere?: boolean}} [opts]
+     * @returns {Promise<{signedOut: boolean, failed?: boolean, status?: number}>} signedOut false = the person chose to stay
+     *   signed in (nothing was changed), or `failed` is true = a sign out everywhere could not be done (nothing was changed)
      */
-    async logout() {
+    async logout(opts = {}) {
+        /* A second click while the first is still asking must not open a second question (or clear twice). */
+        if (this._signOutInProgress) return { signedOut: false };
+        this._signOutInProgress = true;
         try {
-            await apiFetch(`${this.app.config.apiUrl}?action=auth_logout`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-Requested-With': 'XMLHttpRequest',
-                    ...this.authHeaders(),
-                },
-            });
-        } catch {
-            /* Non-critical — clear local creds regardless */
+            return await this._logoutOnce(opts);
+        } finally {
+            this._signOutInProgress = false;
+        }
+    }
+
+    async _logoutOnce({ everywhere = false } = {}) {
+        const guarded = signOutGuardActive(this.app);
+        /* Who is signing out, read BEFORE anything is sent: if the sign-in is refused while the changes are going out, the
+           person is signed out by that and getUser() is empty afterwards, but their data has been set aside under this id. */
+        const uid = this.getUser()?.id;
+        if (guarded && this.isLoggedIn()) {
+            if ((await confirmSignOut(this.app, { uid })) !== 'go') return { signedOut: false };
+        }
+        if (everywhere) {
+            /* Sign out everywhere: the other devices are only really signed out if the server says so. */
+            let status = 0;
+            try {
+                const res = await apiFetch(`${this.app.config.apiUrl}?action=auth_signout_everywhere`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest',
+                        ...this.authHeaders(),
+                    },
+                    body: JSON.stringify({}),
+                });
+                status = res.status;
+            } catch {
+                status = 0;   /* the network is down */
+            }
+            if (status !== 200 && status !== 401) return { signedOut: false, failed: true, status };
+        } else {
+            try {
+                await apiFetch(`${this.app.config.apiUrl}?action=auth_logout`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest',
+                        ...this.authHeaders(),
+                    },
+                });
+            } catch {
+                /* Non-critical — clear local creds regardless */
+            }
         }
 
-        this.clearCredentials();
+        /* Cleared BEFORE the sign-in is forgotten, so the pages that redraw on the sign-out announcement already see an empty browser. */
+        if (guarded) {
+            try { clearPersonalDataAtSignOut(localStorage); removeStash(localStorage, uid); }
+            catch (e) { console.warn('[user-auth] could not clear saved data at sign-out:', e); }
+        }
+        this.clearCredentials({ planned: true });
 
         /* #1388 — ask the service worker to drop the per-user caches.
            clearCredentials() only touches localStorage; the Cache Storage
@@ -348,6 +500,23 @@ export class UserAuth {
         } catch {
             /* Non-critical — never let cache cleanup break sign-out. */
         }
+        return { signedOut: true };
+    }
+
+    /**
+     * The account has just been deleted on the server (PR 2c-2). Its tokens are gone, so there is nothing to ask the
+     * server and nothing to keep: clear this browser's copy of the person's saved data (no set-aside copy: there is no
+     * account left for it to come back to) and forget the sign-in. Unlike a sign-out there is no "unsent changes" question,
+     * because there is no account for them to reach.
+     */
+    afterAccountDeleted() {
+        const uid = this.getUser()?.id;
+        try {
+            clearPersonalDataAtSignOut(localStorage);   /* the same clearing as a sign-out, outbox and cursor included */
+            if (uid !== null && uid !== undefined) localStorage.removeItem(STORAGE_STASH_PREFIX + uid);   /* a copy set aside earlier for this account has nowhere to return to */
+        } catch (e) { console.warn('[user-auth] could not clear saved data after deleting the account:', e); }
+        this.clearCredentials({ planned: true });
+        try { navigator.serviceWorker?.controller?.postMessage({ type: 'CLEAR_USER_CACHES' }); } catch { /* best effort */ }
     }
 
     /**
@@ -497,7 +666,8 @@ export class UserAuth {
         try {
             data = await res.json();
         } catch {
-            return { success: false, error: `Server returned an unreadable response (HTTP ${res.status}).` };
+            console.warn('[Auth] Server sent an unreadable response, HTTP', res.status);
+            return { success: false, error: 'Something went wrong on our side. Please try again.' };
         }
 
         if (!res.ok) {
@@ -551,6 +721,40 @@ export class UserAuth {
     }
 
     /**
+     * Is this reply still for the person who is signed in?
+     *
+     * ELI5: a sync takes a moment. If Ben asked and Carol signed in while the
+     * answer was on its way, Ben's answer must not be stored as Carol's data, and
+     * Carol must not be recorded as the owner of it.
+     *
+     * @param {?(string|number)} requesterUid who made the request (captured before it was sent)
+     * @returns {boolean} true when it is safe to use the reply
+     */
+    _replyIsStillForRequester(requesterUid) {
+        if (requesterUid === undefined || requesterUid === null) return true; /* a caller that did not say: old behaviour */
+        const now = this.getUser()?.id;
+        return this.isLoggedIn() && now !== undefined && now !== null && String(now) === String(requesterUid);
+    }
+
+    /**
+     * Note that the server answered a sync as READ-ONLY.
+     *
+     * ELI5: when an admin has paused saving on this site, the server still lets
+     * a new device PULL the person's saved data down, but changes nothing and
+     * sends no "synced up to here" mark. This remembers that it happened, so the
+     * reconcile does not arm its deleting syncs, and does not retry on every
+     * page change.
+     *
+     * @param {object} data decoded server response
+     * @returns {boolean} true when the response was a read-only one
+     */
+    _noteReadOnly(data) {
+        if (data?.readOnly !== true) return false;
+        this._readOnlyThisRun = true;
+        return true;
+    }
+
+    /**
      * Tell the user once per session that their collection exceeds the server
      * cap, so the overflow lives on this device only.
      *
@@ -589,6 +793,9 @@ export class UserAuth {
      */
     _absorbSetlistSync(res) {
         if (!res || !Array.isArray(res.setlists) || !this.app.setList) return false;
+        /* The reply belongs to whoever ASKED. If someone else is signed in now (a fast
+           account switch while the request was in flight), drop it entirely. */
+        if (!this._replyIsStillForRequester(res.uid)) return false;
         /* #1661 — PRUNE BEFORE UNION, and the order is load-bearing. The union
            lets the CURRENT local copy win for a shared id (it may carry an
            in-flight edit), so a set list another device deleted would survive
@@ -598,9 +805,53 @@ export class UserAuth {
             this.app.setList.getAll(),
             res.tombstones
         );
-        const final = this._unionSetlists(pruned, res.setlists);
+        /* #1675 — SERVER WINS FOR CONFLICTED IDS. The union below puts the local
+           copy on top (correct for an in-flight edit) — but a row the server
+           REFUSED to overwrite (edited on another device since our watermark)
+           would then be resurrected locally from our stale copy and re-pushed
+           into a permanent conflict loop. So drop those ids from the local side
+           first; the union then takes the authoritative server row. BELT (§A.7):
+           only drop a local row when the server response actually carries a
+           replacement for that id — a conflict entry with no matching row would
+           otherwise delete the local copy leaving nothing. */
+        const serverIds = new Set(res.setlists.map((s) => s && s.id).filter(Boolean));
+        const conflictIds = new Set(
+            (Array.isArray(res.conflicts) ? res.conflicts : [])
+                .map((c) => c && c.id)
+                .filter((id) => id && serverIds.has(id))
+        );
+        const localSide = conflictIds.size
+            ? pruned.filter((l) => l && !conflictIds.has(l.id))
+            : pruned;
+        const final = this._unionSetlists(localSide, res.setlists);
         this.app.setList.saveAll(final, { sync: false });
+        /* The account took this request, so the edits it covered are no longer "unsent". NOT for a read-only
+           (paused-site) reply, which changed nothing there. */
+        if (res.readOnly !== true) this.app.setList.clearUnsent?.(res.unsentStamp);
         this._setSyncedAt(STORAGE_SETLISTS_SYNCED_AT, res.syncedAt);
+        /* A7: the device's set lists now mirror the REQUESTER's account (not whoever is
+           signed in now: the check above makes those the same person, and recording
+           the requester keeps it right even if that check is ever loosened). */
+        recordDataOwner(localStorage, res.uid ?? this.getUser()?.id);
+
+        /* One toast per absorb (not per row). The refused edit is replaced by
+           the newer server copy; the user re-applies it and the next push finds
+           the row content-identical (watermark advanced past the conflict) and
+           settles via the no-op skip — self-healing, no auto-retry (which would
+           be last-writer-wins with extra steps) and no auto-merge (no base). */
+        if (conflictIds.size) {
+            const names = res.setlists
+                .filter((s) => s && conflictIds.has(s.id) && s.name)
+                .map((s) => s.name);
+            const one = names.length === 1;
+            const label = one ? `“${names[0]}”` : `${conflictIds.size} set lists`;
+            this.app.showToast?.(
+                `${label} ${one ? 'was' : 'were'} updated on another device — showing the newer version. `
+                + `Your last change ${one ? 'to it' : 'to them'} was not applied.`,
+                'warning',
+                8000
+            );
+        }
         return true;
     }
 
@@ -613,11 +864,32 @@ export class UserAuth {
      */
     _absorbFavoritesSync(res) {
         if (!res || !Array.isArray(res.favorites) || !this.app.favorites) return false;
-        this.app.favorites.saveAll(
-            this._mergeFavorites(this.app.favorites.getAll(), res.favorites),
-            { sync: false }
+        if (!this._replyIsStillForRequester(res.uid)) return false; /* fast account switch: drop it */
+        /* PR 2a (2a-4): DROP what was removed on another device BEFORE merging. The merge lets the
+           local copy win for a shared id, so a favourite another device removed would otherwise
+           survive its own delete marker. An id still WAITING in "added" is never dropped: the person
+           added it on purpose after that removal, and the next sync will say so. */
+        const fav = this.app.favorites;
+        const waitingAdds = new Set(fav.getPendingAdds?.() ?? []);
+        const dead = new Set(
+            (Array.isArray(res.tombstones) ? res.tombstones : [])
+                .map((t) => (t && typeof t.id === 'string') ? t.id : null)
+                .filter((id) => id && !waitingAdds.has(id))
         );
+        const localList = dead.size ? fav.getAll().filter((f) => f && !dead.has(f.id)) : fav.getAll();
+        /* A removal still WAITING to be sent (made while this request was in flight, or after it) is
+           newer than anything this reply says: the server's copy of that favourite is stale, so it
+           must not come back. */
+        const waitingDeletes = new Set(fav.getPendingDeletes?.() ?? []);
+        let serverList = dead.size ? res.favorites.filter((f) => f && !dead.has(f.id)) : res.favorites;
+        if (waitingDeletes.size) serverList = serverList.filter((f) => f && !waitingDeletes.has(f.id));
+        fav.saveAll(this._mergeFavorites(localList, serverList), { sync: false });
+        /* Forget the ids this request carried, and only those. NOT on a read-only (paused-site)
+           reply: the server changed nothing, so the person's removals still have to be sent. */
+        if (!res.readOnly) { fav.clearPendingSent?.(res.sent); fav.clearUnsent?.(res.unsentStamp); }
         this._setSyncedAt(STORAGE_FAVORITES_SYNCED_AT, res.syncedAt);
+        /* A7: the device's favourites now mirror the REQUESTER's account. */
+        recordDataOwner(localStorage, res.uid ?? this.getUser()?.id);
         return true;
     }
 
@@ -641,6 +913,13 @@ export class UserAuth {
      */
     async syncSetlists(localSetlists, mode = 'replace') {
         if (!this.isLoggedIn()) return null;
+        /* Who is asking: captured BEFORE the request, handed back on the result so the
+           absorb step can tell if somebody else signed in while it was in flight. */
+        const uid = this.getUser()?.id;
+        /* PR 2c review: which "unsent edits" mark this request covers. Read in the same synchronous run as the caller
+           read the lists (no await in between), so an edit made while the request is in the air changes the mark and
+           is NOT treated as sent (see unsent-edits.js). */
+        const unsentStamp = this.app.setList?.getUnsentStamp?.() ?? null;
 
         /* Offline → mark a pending sync in the queue. bindOfflineDrains()
            replays with the LATEST local state when connectivity returns,
@@ -687,18 +966,47 @@ export class UserAuth {
 
             if (!res.ok) {
                 if (res.status === 401) this.clearCredentials();
-                /* #1661 — 413: the payload is too large to accept. Nothing on
-                   the server changed, so the local cache is intact and the
-                   user must be told, because unlike the truncation this
-                   replaced there is no partial success to mistake for one. */
+                /* #1661/#1662 — 413: the payload was refused whole; nothing on
+                   the server changed, so the local cache is intact and the user
+                   must be told (unlike the silent truncation this replaced,
+                   there is no partial success to mistake for one). Branch on the
+                   machine-readable `reason`, NEVER the prose (rule #35): a
+                   too_many_songs refusal names the offending list and its cap;
+                   anything else (body_too_large / too_many_slots / a non-JSON
+                   body) keeps the generic "too large" message. Latched once per
+                   session either way, so a wedged auto-sync can't storm toasts. */
                 if (res.status === 413 && !this._setlistTooLargeWarned) {
                     this._setlistTooLargeWarned = true;
-                    this.app.showToast?.(
-                        'Your set lists are too large to sync in one request. Nothing was changed — '
-                        + 'try removing a very large set list.',
-                        'danger',
-                        8000
-                    );
+                    let body = null;
+                    try { body = await res.json(); } catch (_e) { /* non-JSON 413 → generic below */ }
+                    if (body && body.reason === 'too_many_songs') {
+                        const max = Number(body.maxSongs) || null;
+                        /* Resolve the list's name from the local cache by the
+                           id the server echoed — the response carries no name
+                           (it changed nothing), and naming the list is what
+                           makes the message actionable. */
+                        const local = this.app.setList?.getAll?.() || [];
+                        const match = Array.isArray(local)
+                            ? local.find((l) => l && l.id === body.setlistId)
+                            : null;
+                        const named = match && match.name;
+                        this.app.showToast?.(
+                            (named
+                                ? `The set list “${named}” has too many songs`
+                                : 'One of your set lists has too many songs')
+                            + (max ? ` (limit ${max}).` : '.')
+                            + ' Nothing was changed — remove some songs and sync again.',
+                            'danger',
+                            8000
+                        );
+                    } else {
+                        this.app.showToast?.(
+                            'Your set lists are too large to sync in one request. Nothing was changed — '
+                            + 'try removing a very large set list.',
+                            'danger',
+                            8000
+                        );
+                    }
                 }
                 return null;
             }
@@ -709,7 +1017,9 @@ export class UserAuth {
             /* #1661 — the server accepted these deletions (they are now
                permanent tombstones), so stop announcing them. Only the ids
                actually sent are cleared. */
-            if (deleted.length > 0) this.app.setList?.clearPendingDeletes?.(deleted);
+            /* NOT on a read-only (paused-site) reply: the server changed nothing, so the deletions still have to be sent
+               (PR 2c review; favourites already worked this way). */
+            if (deleted.length > 0 && data.readOnly !== true) this.app.setList?.clearPendingDeletes?.(deleted);
 
             /* Warn ONCE per session that the tail of the collection is
                device-only. Fired here rather than at each call site so every
@@ -726,6 +1036,13 @@ export class UserAuth {
                 /* #1661 — deletions from other devices (and lazily-converted
                    expiries) for _absorbSetlistSync() to prune locally. */
                 tombstones: Array.isArray(data.tombstones) ? data.tombstones : [],
+                /* #1675 — per-row overwrite refusals for _absorbSetlistSync() to
+                   take the server copy of (and toast). [] when none. */
+                conflicts: Array.isArray(data.conflicts) ? data.conflicts : [],
+                /* A paused site answered as a read-only pull (see _noteReadOnly). */
+                readOnly: this._noteReadOnly(data),
+                unsentStamp,
+                uid,
             };
         } catch (err) {
             /* Network error mid-fetch — queue a sync marker so it runs
@@ -757,11 +1074,20 @@ export class UserAuth {
      */
     async syncFavorites(localFavorites, mode = 'replace') {
         if (!this.isLoggedIn()) return null;
+        const uid = this.getUser()?.id; /* who is asking; see syncSetlists() */
 
         if (!navigator.onLine) {
             try { await offlineQueue.enqueue('favorites-sync', { ts: Date.now() }); } catch (_e) {}
             return null;
         }
+
+        /* PR 2a (2a-4): ALWAYS send both lists, even empty. The server tells a protocol-2 client by
+           the presence of the `deleted` key, so a quiet sync must still carry it. An id in both
+           lists is sent as "added" only (adding wins, as it does on the server). */
+        const sentAdded = this.app.favorites?.getPendingAdds?.() ?? [];
+        const addedSet = new Set(sentAdded);
+        const sentDeleted = (this.app.favorites?.getPendingDeletes?.() ?? []).filter((id) => !addedSet.has(id));
+        const unsentStamp = this.app.favorites?.getUnsentStamp?.() ?? null;   /* PR 2c review: see syncSetlists() */
 
         try {
             const res = await apiFetch(`${this.app.config.apiUrl}?action=favorites_sync`, {
@@ -778,6 +1104,8 @@ export class UserAuth {
                     ...(this._syncedAt(STORAGE_FAVORITES_SYNCED_AT)
                         ? { since: this._syncedAt(STORAGE_FAVORITES_SYNCED_AT) }
                         : {}),
+                    deleted: sentDeleted,
+                    added: sentAdded,
                 }),
             });
 
@@ -795,6 +1123,13 @@ export class UserAuth {
                 favorites: data.favorites,
                 syncedAt: typeof data.syncedAt === 'string' ? data.syncedAt : null,
                 truncated: data.truncated === true,
+                readOnly: this._noteReadOnly(data),
+                /* PR 2a: removals made on other devices, and what THIS request carried (so the absorb
+                   step clears exactly those ids). Absent from an older or switched-off server. */
+                tombstones: Array.isArray(data.tombstones) ? data.tombstones : [],
+                sent: { added: sentAdded, deleted: sentDeleted },
+                unsentStamp,
+                uid,
             };
         } catch (err) {
             if (err instanceof TypeError) {
@@ -814,7 +1149,20 @@ export class UserAuth {
      * @returns {Promise<string[]|null>} Merged tag list, or null on failure/queued.
      */
     async syncCustomTags(localTags, mode = 'replace') {
+        const r = await this.syncCustomTagsDetailed(localTags, mode);
+        return r ? r.tags : null;
+    }
+
+    /**
+     * The same request as syncCustomTags(), but the answer also says whether the site was paused (read-only) and which
+     * "unsent edits" mark the request covers, so the caller can tell "the account took it" from "nothing was changed".
+     *
+     * @returns {Promise<{tags: string[], readOnly: boolean, unsentStamp: ?string, uid: *}|null>}
+     */
+    async syncCustomTagsDetailed(localTags, mode = 'replace') {
         if (!this.isLoggedIn()) return null;
+        const uid = this.getUser()?.id;
+        const unsentStamp = this.app.favorites?.getTagsUnsentStamp?.() ?? null;   /* PR 2c review: see syncSetlists() */
 
         if (!navigator.onLine) {
             try { await offlineQueue.enqueue('custom-tags-sync', { ts: Date.now() }); } catch (_e) {}
@@ -838,13 +1186,32 @@ export class UserAuth {
             }
 
             const data = await res.json();
-            return Array.isArray(data.tags) ? data.tags : null;
+            const readOnly = this._noteReadOnly(data);
+            return Array.isArray(data.tags) ? { tags: data.tags, readOnly, unsentStamp, uid } : null;
         } catch (err) {
             if (err instanceof TypeError) {
                 try { await offlineQueue.enqueue('custom-tags-sync', { ts: Date.now() }); } catch (_e) {}
             }
             return null;
         }
+    }
+
+    /**
+     * Take in a custom-tag reply: the tags are only ever ADDED (there is no removal), so the local pool becomes the
+     * union of what the server says and what is here NOW (a tag typed while the request was in the air is not lost, and
+     * a paused site's stored list never overwrites a tag the account has not seen). The "unsent" mark comes down only
+     * for a reply that was not read-only.
+     *
+     * @param {?object} res from syncCustomTagsDetailed()
+     * @returns {boolean} true when the reply was taken in
+     */
+    _absorbCustomTagsSync(res) {
+        if (!res || !Array.isArray(res.tags) || !this.app.favorites) return false;
+        if (!this._replyIsStillForRequester(res.uid)) return false;
+        const fav = this.app.favorites;
+        fav.saveCustomTags([...new Set([...res.tags, ...fav.getCustomTags()])]);
+        if (res.readOnly !== true) fav.clearTagsUnsent?.(res.unsentStamp);
+        return true;
     }
 
     /**
@@ -901,12 +1268,7 @@ export class UserAuth {
             /* MERGE, not replace: custom tags are add-only today (no removal
                UI), so union is correct and needs no _syncReady gate — it can
                never wipe another device's tags (review #4). */
-            const merged = await this.syncCustomTags(this.app.favorites.getCustomTags(), 'merge');
-            if (merged && Array.isArray(merged)) {
-                this.app.favorites.saveCustomTags(merged);
-                return true;
-            }
-            return false;
+            return this._absorbCustomTagsSync(await this.syncCustomTagsDetailed(this.app.favorites.getCustomTags(), 'merge'));
         });
 
         /* First sign-in of the session (email login, magic link, OR a
@@ -1204,7 +1566,7 @@ export class UserAuth {
             const r = await apiFetch(`${this.app.config.apiUrl}?action=auth_email_login_verify`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
-                body: JSON.stringify({ token }),
+                body: JSON.stringify({ token, ...WEB_DEVICE_DETAILS }),
             });
             const data = await r.json().catch(() => ({}));
             if (r.ok && data.token && data.user) {
@@ -1299,7 +1661,8 @@ export class UserAuth {
 
         /* Sign Out button */
         document.getElementById('header-signout-btn')?.addEventListener('click', async () => {
-            await this.logout();
+            const r = await this.logout();
+            if (!r.signedOut) return;   /* PR 2c-3: the person chose to stay signed in */
             this._updateHeaderState();
             /* Re-render setlist sync bar if on that page */
             this.app.setList?.renderSyncBar();
@@ -1481,17 +1844,26 @@ export class UserAuth {
      */
     async forgotPassword(usernameOrEmail) {
         try {
+            const body = { username: usernameOrEmail };
+            /* #947/#340 — see register() above; 'password_reset' is this
+               form's key (see the mapping in captchaFormKeys() server-side). */
+            if (this._captchaWidgets?.password_reset) {
+                body[CAPTCHA_BODY_KEY] = this._captchaWidgets.password_reset.getToken();
+            }
             const res = await apiFetch(`${this.app.config.apiUrl}?action=auth_forgot_password`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
                     'X-Requested-With': 'XMLHttpRequest',
                 },
-                body: JSON.stringify({ username: usernameOrEmail }),
+                body: JSON.stringify(body),
             });
 
             const data = await res.json();
-            if (!res.ok) return { success: false, error: data.error || 'Request failed.' };
+            if (!res.ok) {
+                if (isCaptchaRefusal(res.status, data)) this._captchaWidgets.password_reset.reset();
+                return { success: false, error: data.error || 'Request failed.' };
+            }
 
             return { success: true, message: data.message, token: data._dev_token };
         } catch {
@@ -1523,6 +1895,62 @@ export class UserAuth {
         } catch {
             return { success: false, error: 'Network error. Please try again.' };
         }
+    }
+
+    /* =====================================================================
+     * CAPTCHA MOUNTING (#947/#340)
+     * ===================================================================== */
+
+    /**
+     * Mount (or re-mount) the CAPTCHA widget for the login/register form.
+     *
+     * ELI5: draws the "prove you're human" box above the Sign In / Create
+     * Account button — but only for whichever of the two modes is currently
+     * showing, since both modes share the SAME form and host div.
+     *
+     * DETAIL: register and sign-in render into one `#auth-captcha-host`
+     * (one `<form>`, toggled by `currentMode` — see the template above), so
+     * switching modes must tear down whichever widget was mounted before
+     * mounting the other. Without that, `this._captchaWidgets.login` could
+     * keep pointing at a widget the register-mode mount already cleared out
+     * of the DOM (mountCaptcha() unconditionally does `hostEl.innerHTML=''`
+     * before rendering — see captcha-widget.js), leaving a stale, harmless
+     * but confusing handle sitting on the instance. Called once right after
+     * the modal is built, and again from the `#auth-toggle` click handler.
+     * A form that isn't gated (captchaRequired() false) leaves the host
+     * untouched and its widget slot null — the byte-identical no-op case.
+     *
+     * @param {HTMLElement} modal The modal root (so this can run before
+     *        `document.body.appendChild(modal)` returns anything useful).
+     * @param {string} mode 'login' | 'register'
+     */
+    async _mountAuthFormCaptcha(modal, mode) {
+        const hostEl = modal.querySelector('#auth-captcha-host');
+        const formKey = mode === 'register' ? 'registration' : 'login';
+        this._captchaWidgets = this._captchaWidgets || {};
+        this._captchaWidgets.registration?.remove();
+        this._captchaWidgets.login?.remove();
+        this._captchaWidgets.registration = null;
+        this._captchaWidgets.login = null;
+        if (!hostEl || !captchaRequired(formKey)) return;
+        this._captchaWidgets[formKey] = await mountCaptcha(hostEl, formKey);
+    }
+
+    /**
+     * Mount (or re-mount) a standalone CAPTCHA widget — password-reset and
+     * email-login each own an exclusive host div (no sibling to tear down),
+     * so this just guards against double-mounting the SAME widget when its
+     * view is shown, hidden, and shown again without the modal reopening.
+     *
+     * @param {HTMLElement|null} hostEl
+     * @param {string} formKey 'password_reset' | 'email_login'
+     */
+    async _mountStandaloneCaptcha(hostEl, formKey) {
+        this._captchaWidgets = this._captchaWidgets || {};
+        this._captchaWidgets[formKey]?.remove();
+        this._captchaWidgets[formKey] = null;
+        if (!hostEl || !captchaRequired(formKey)) return;
+        this._captchaWidgets[formKey] = await mountCaptcha(hostEl, formKey);
     }
 
     /* =====================================================================
@@ -1567,7 +1995,7 @@ export class UserAuth {
                             <button type="button" class="btn btn-dark w-100" id="auth-apple-signin-btn">
                                 <i class="fa-brands fa-apple me-2" aria-hidden="true"></i>
                                 <span id="auth-apple-signin-text">Sign in with Apple</span>
-                                <span id="auth-apple-signin-spinner" class="spinner-border spinner-border-sm ms-2 d-none" role="status"></span>
+                                <span id="auth-apple-signin-spinner" class="spinner-border spinner-border-sm ms-2 d-none" role="status"><span class="visually-hidden">Signing in with Apple…</span></span>
                             </button>
                             <div class="text-center text-muted small mt-2">or</div>
                         </div>
@@ -1601,9 +2029,14 @@ export class UserAuth {
                                        placeholder="Password (min 8 characters)"
                                        autocomplete="${mode === 'register' ? 'new-password' : 'current-password'}" required>
                             </div>
+                            <!-- #947/#340 — CAPTCHA host (markup only). Register and
+                                 sign-in SHARE this one host div/form; _mountAuthFormCaptcha()
+                                 mounts whichever of 'registration'/'login' is gated for the
+                                 CURRENT mode and re-mounts on the register↔sign-in toggle. -->
+                            <div id="auth-captcha-host" class="mb-3"></div>
                             <button type="submit" class="btn btn-primary w-100" id="auth-submit-btn">
                                 <span id="auth-submit-text">${mode === 'register' ? 'Create Account' : 'Sign In'}</span>
-                                <span id="auth-submit-spinner" class="spinner-border spinner-border-sm ms-2 d-none" role="status"></span>
+                                <span id="auth-submit-spinner" class="spinner-border spinner-border-sm ms-2 d-none" role="status"><span class="visually-hidden">${mode === 'register' ? 'Creating your account…' : 'Signing in…'}</span></span>
                             </button>
                         </form>
 
@@ -1639,9 +2072,13 @@ export class UserAuth {
                                     <label for="auth-email-input" class="form-label small">Email Address</label>
                                     <input type="email" class="form-control form-control-sm" id="auth-email-input"
                                            placeholder="Enter your email address" autocomplete="email" required>
+                                    <!-- #947/#340 — CAPTCHA host (markup only). Mounted
+                                         when the "Sign in with Email" view is shown, only
+                                         if 'email_login' is gated. -->
+                                    <div id="auth-email-captcha-host" class="mb-2"></div>
                                     <button type="submit" class="btn btn-sm btn-primary w-100 mt-2" id="auth-email-submit">
                                         <span id="auth-email-submit-text">Send Login Code</span>
-                                        <span id="auth-email-submit-spinner" class="spinner-border spinner-border-sm ms-2 d-none" role="status"></span>
+                                        <span id="auth-email-submit-spinner" class="spinner-border spinner-border-sm ms-2 d-none" role="status"><span class="visually-hidden">Sending your login code…</span></span>
                                     </button>
                                 </div>
                             </form>
@@ -1655,7 +2092,7 @@ export class UserAuth {
                                     </div>
                                     <button type="submit" class="btn btn-sm btn-primary w-100" id="auth-email-code-submit">
                                         <span id="auth-email-code-submit-text">Verify Code</span>
-                                        <span id="auth-email-code-spinner" class="spinner-border spinner-border-sm ms-2 d-none" role="status"></span>
+                                        <span id="auth-email-code-spinner" class="spinner-border spinner-border-sm ms-2 d-none" role="status"><span class="visually-hidden">Checking your code…</span></span>
                                     </button>
                                 </form>
                             </div>
@@ -1677,6 +2114,10 @@ export class UserAuth {
                                     <label for="auth-forgot-username" class="form-label small">Username or Email</label>
                                     <input type="text" class="form-control form-control-sm" id="auth-forgot-username"
                                            placeholder="Enter your username or email" required>
+                                    <!-- #947/#340 — CAPTCHA host (markup only). Mounted
+                                         when the "Forgot password?" view is shown, only
+                                         if 'password_reset' is gated. -->
+                                    <div id="auth-forgot-captcha-host" class="mb-2"></div>
                                     <button type="submit" class="btn btn-sm btn-outline-primary w-100 mt-2" id="auth-forgot-submit">
                                         Send Reset Token
                                     </button>
@@ -1712,6 +2153,11 @@ export class UserAuth {
 
         let currentMode = mode;
 
+        /* #947/#340 — mount the CAPTCHA widget for whichever mode the modal
+           opened in; the #auth-toggle handler below re-mounts on swap.
+           No-op when the corresponding form isn't gated (dormant install). */
+        this._mountAuthFormCaptcha(modal, currentMode);
+
         /* Promote magic-link email as the primary sign-in path (#395).
            For the login flow we hide the password form and reveal the
            email section on open. Users can click "Sign in with a password
@@ -1736,6 +2182,11 @@ export class UserAuth {
                     modal.querySelector('#auth-email-section')?.classList.remove('d-none');
                     modal.querySelector('#auth-toggle').style.display = 'none';
                     modal.querySelector('#auth-forgot-link-wrapper').style.display = 'none';
+                    /* #947/#340 — this promotion reveals the email view WITHOUT
+                       going through the #auth-email-toggle click handler below,
+                       so mount the widget here too (guarded against double-mount
+                       the same as everywhere else). */
+                    this._mountStandaloneCaptcha(modal.querySelector('#auth-email-captcha-host'), 'email_login');
                 } else {
                     /* Email service unconfigured — strip every entry
                        point that would lead the user there. */
@@ -1806,6 +2257,10 @@ export class UserAuth {
             const isReg = currentMode === 'register';
             modal.querySelector('#auth-modal-title').textContent = isReg ? 'Create Account' : 'Sign In';
             modal.querySelector('#auth-submit-text').textContent = isReg ? 'Create Account' : 'Sign In';
+            /* The spinner's hidden words follow the mode too, so a screen
+               reader hears what is actually happening. */
+            const spinnerWords = modal.querySelector('#auth-submit-spinner .visually-hidden');
+            if (spinnerWords) spinnerWords.textContent = isReg ? 'Creating your account…' : 'Signing in…';
             modal.querySelector('#auth-display-name-group').style.display = isReg ? '' : 'none';
             const emailGroup = modal.querySelector('#auth-email-group');
             if (emailGroup) emailGroup.style.display = isReg ? '' : 'none';
@@ -1824,6 +2279,9 @@ export class UserAuth {
             modal.querySelector('#auth-error')?.classList.add('d-none');
             modal.querySelector('#auth-forgot-section')?.classList.add('d-none');
             modal.querySelector('#auth-email-section')?.classList.add('d-none');
+            /* #947/#340 — the two modes share one host div; re-mount for
+               whichever form is now current (no-op if it isn't gated). */
+            this._mountAuthFormCaptcha(modal, currentMode);
         });
 
         /* Forgot password link */
@@ -1834,6 +2292,9 @@ export class UserAuth {
             modal.querySelector('#auth-email-toggle-wrapper').style.display = 'none';
             modal.querySelector('#auth-forgot-section')?.classList.remove('d-none');
             modal.querySelector('#auth-modal-title').textContent = 'Reset Password';
+            /* #947/#340 — mount when this view is shown; no-op if
+               'password_reset' isn't gated. */
+            this._mountStandaloneCaptcha(modal.querySelector('#auth-forgot-captcha-host'), 'password_reset');
         });
 
         /* Back to Sign In from forgot password */
@@ -1859,6 +2320,9 @@ export class UserAuth {
             modal.querySelector('#auth-email-toggle-wrapper').style.display = 'none';
             modal.querySelector('#auth-email-section')?.classList.remove('d-none');
             modal.querySelector('#auth-modal-title').textContent = 'Sign in with Email';
+            /* #947/#340 — mount when this view is shown; no-op if
+               'email_login' isn't gated. */
+            this._mountStandaloneCaptcha(modal.querySelector('#auth-email-captcha-host'), 'email_login');
         });
 
         /* Back to password sign-in from email login */
@@ -1900,18 +2364,30 @@ export class UserAuth {
             submitBtn.disabled = true;
 
             try {
+                const body = { email };
+                /* #947/#340 — attach the solved token when 'email_login' is
+                   gated; the handle is only set when captchaRequired() was
+                   true at mount time, so an unconfigured install sends
+                   nothing extra (byte-identical no-op). */
+                if (this._captchaWidgets?.email_login) {
+                    body[CAPTCHA_BODY_KEY] = this._captchaWidgets.email_login.getToken();
+                }
                 const res = await apiFetch(`${this.app.config.apiUrl}?action=auth_email_login_request`, {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
                         'X-Requested-With': 'XMLHttpRequest',
                     },
-                    body: JSON.stringify({ email }),
+                    body: JSON.stringify(body),
                 });
 
                 const data = await res.json();
 
                 if (!res.ok) {
+                    /* Branch on STATUS + the machine `reason` (rule #35),
+                       never the prose. Reset the widget so the user can
+                       retry without reopening the modal. */
+                    if (isCaptchaRefusal(res.status, data)) this._captchaWidgets.email_login.reset();
                     errorEl.textContent = data.error || 'Failed to send login code.';
                     errorEl.classList.remove('d-none');
                 } else {
@@ -1957,7 +2433,7 @@ export class UserAuth {
                         'Content-Type': 'application/json',
                         'X-Requested-With': 'XMLHttpRequest',
                     },
-                    body: JSON.stringify({ email: emailLoginAddress, code }),
+                    body: JSON.stringify({ email: emailLoginAddress, code, ...WEB_DEVICE_DETAILS }),
                 });
 
                 const data = await res.json();
@@ -2135,6 +2611,7 @@ export class UserAuth {
      */
     async triggerSetlistSync(silent = false) {
         if (!this.app.setList) return false;
+        this._reconcileDataOwner();
 
         const uid = this.getUser()?.id;
         const res = await this.syncSetlists(this.app.setList.getAll(), 'merge');
@@ -2149,6 +2626,10 @@ export class UserAuth {
            so no caller can advance the watermark without keeping the data. */
         if (!this._absorbSetlistSync(res)) return false;
         const final = this.app.setList.getAll();
+        /* A paused site answered with a read-only pull: the account's lists are now
+           on this device, but nothing may be pushed back, so the deleting auto-sync
+           stays unarmed (it would only be refused with a 409). */
+        if (res.readOnly) return true;
         this.app.setList._syncReady = true;
         /* Only announce when the user did something deliberate (login, the
            "Sync Now" button, a settings action). The automatic per-boot
@@ -2182,6 +2663,7 @@ export class UserAuth {
      */
     async triggerFavoritesSync() {
         if (!this.app.favorites) return false;
+        this._reconcileDataOwner();
 
         const uid = this.getUser()?.id;
         const payload = (this.app.favorites.getAll() || []).map(f => ({ id: f.id, tags: f.tags || [] }));
@@ -2191,6 +2673,7 @@ export class UserAuth {
 
         /* Merge + watermark advance, in that order (#1649). */
         if (!this._absorbFavoritesSync(res)) return false;
+        if (res.readOnly) return true; /* paused site: pulled only, do not arm the deleting sync */
         this.app.favorites._syncReady = true;
         return true;
     }
@@ -2201,15 +2684,10 @@ export class UserAuth {
      */
     async triggerCustomTagsSync() {
         if (!this.app.favorites?.getCustomTags) return false;
+        this._reconcileDataOwner();
 
         const local = this.app.favorites.getCustomTags();
-        const merged = await this.syncCustomTags(local, 'merge');
-
-        if (merged && Array.isArray(merged)) {
-            this.app.favorites.saveCustomTags(merged);
-            return true;
-        }
-        return false;
+        return this._absorbCustomTagsSync(await this.syncCustomTagsDetailed(local, 'merge'));
     }
 
     /**
@@ -2231,7 +2709,15 @@ export class UserAuth {
     async triggerUserDataSync() {
         if (this._userDataSynced || this._userDataSyncing) return;
         if (!this.isLoggedIn()) return;
+        /* A paused site only ever answers with a read-only pull. Having just done
+           one, wait a few minutes before the next, instead of re-asking on every
+           page change. */
+        if (this._userDataReadOnlyAt && Date.now() - this._userDataReadOnlyAt < 5 * 60 * 1000) return;
+        /* A7: before anything merges, make sure these saved songs are this
+           person's (see _reconcileDataOwner). */
+        this._reconcileDataOwner();
         this._userDataSyncing = true;
+        this._readOnlyThisRun = false;
 
         let allOk = false;
         try {
@@ -2255,6 +2741,16 @@ export class UserAuth {
            the rest. */
         this.app.setList?._scheduleSync?.();
         this.app.favorites?._scheduleSync?.();
+
+        /* Read-only pull on a paused site: the data was pulled, but we are NOT fully
+           reconciled (nothing is armed), so do not latch. Remember when, so the next
+           attempt waits a few minutes. When saving is switched back on the next
+           attempt does the full, arming reconcile. */
+        if (allOk && this._readOnlyThisRun) {
+            this._userDataReadOnlyAt = Date.now();
+            return;
+        }
+        this._userDataReadOnlyAt = 0;
 
         /* Latch only on full success so failures retry next navigation. */
         if (allOk) {

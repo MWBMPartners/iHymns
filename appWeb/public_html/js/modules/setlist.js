@@ -20,10 +20,42 @@
 import { toTitleCase } from '../utils/text.js';
 import { escapeHtml, verifiedBadge } from '../utils/html.js';
 import { shortTag, fullLabel, typeColor, typeTextColor } from '../utils/components.js';
-import { STORAGE_SETLISTS, STORAGE_SETLISTS_DELETED, STORAGE_OWNER_ID, STORAGE_AUTH_TOKEN, STORAGE_PLAYLIST_CONTEXT, SHARE_ID_RE, songbookLabel, songbookFullName, SONGBOOK_NAMES, EVT_AUTH_CHANGED } from '../constants.js';
+import { STORAGE_SETLISTS, STORAGE_SETLISTS_DELETED, STORAGE_SETLISTS_UNSENT, STORAGE_OWNER_ID, STORAGE_AUTH_TOKEN, STORAGE_PLAYLIST_CONTEXT, SHARE_ID_RE, songbookLabel, songbookFullName, SONGBOOK_NAMES, EVT_AUTH_CHANGED } from '../constants.js';
 import { apiFetch } from '../utils/api-client.js';
+import { readUnsent, markUnsent, clearUnsentIf } from './unsent-edits.js';
+import { offlineQueue } from './offline-queue.js';
 import { announce } from '../utils/announce.js';
-import { loadTemplates, pickPrintTemplate, fetchSong, renderTemplateBodyHtml, printCss, applyCustomLayout, downloadPrintPdf, printUsageContextFor, promptForCopies, pdfFilenameFor } from './print.js';
+/* #2079 — keep the screen on while the set-list playback bar is showing.
+   Shared helper, already wired into presentation mode (present-mode.js).
+   Paired further down, in the methods that build and tear down the bar.
+   Never re-implement the request/release logic locally.
+   (Deliberately not naming those two methods here WITH their parentheses —
+   see the caution note above the class constructor, below, for why.) */
+import { acquireWakeLock, releaseWakeLock } from '../utils/wake-lock.js';
+import { loadTemplates, pickPrintTemplate, fetchSong, renderTemplateBodyHtml, printCss, applyCustomLayout, downloadPrintPdf, printUsageContextFor, promptForCopies, pdfFilenameFor, hideBrokenPrintImages } from './print.js';
+/* #2073 commit 8 — "who sings this line" (voice parts + echo). The song_detail
+   payload already carries each component's sparse `voices`/`voiceSpans` keys
+   (includes/lyric_lines_read.php, commit 4) with no extra fetch/include needed
+   here; `renderComponentLinesHtml()` is the ONE JS renderer (rule #22 — the
+   twin of includes/voice_parts_render.php, held byte-identical to it by
+   tests/test-voice-render-lockstep.js) that turns a component into the
+   run-wrapped `<p class="lyric-line">` markup this module's two JSON
+   re-renders below used to build by hand with zero voice awareness. */
+import { renderComponentLinesHtml } from './voice-parts-render.js';
+/* #1968 P3 — ProPresenter `.proplaylist` set-list export. `loadPP7()` is the
+   SAME lazy protobuf.min.js -> pp7-proto-static.js -> propresenter-export.js
+   loader export-ui.js's song/songbook PP7 export already uses (modularity
+   rule — reused, not re-implemented); see exportAsProplaylist() below. */
+import { loadPP7 } from './export-ui.js';
+/* #1802 (plan .claude/setlist-correctness-1675-plan.md §3.6) — side-effect
+   import for the add-a-song combobox's keyboard/ARIA handling
+   (mountSetlistAddSongPicker(), below). `combobox-a11y.js` deliberately
+   contains no import/export of its own (see that file's doc-block), so it
+   attaches `window.iHymnsComboboxA11y` whether loaded as a classic
+   <script src> or, as here, imported for its side effect — the exact
+   pattern js/modules/request-a-song.js already uses for the SAME reason
+   on a different public-page combobox. */
+import './combobox-a11y.js';
 
 /**
  * May the viewer WRITE to this shared set list? (#1638 / #1698)
@@ -51,6 +83,50 @@ function sharedCanWrite(shared) {
     if (!shared) return false;
     if (typeof shared.canWrite === 'boolean') return shared.canWrite;
     return shared.permission === 'edit';
+}
+
+/**
+ * One `.lyric-component` block, re-rendered from a song's JSON `components[]`
+ * (#2073 commit 8).
+ *
+ * ELI5: draws one verse/chorus the same way `includes/pages/song.php` does on
+ * the server — including the little "Women" / "Men" / "Echo" badges above a
+ * group of lines, when a curator has set any up — but here in the browser,
+ * because this module re-orders and re-shows lyrics from data it already has
+ * without asking the server to render HTML for it.
+ *
+ * DETAILED: this is the ONE place that used to be TWO hand-written, byte-
+ * identical copies of the same tiny template — the arrangement-editor
+ * preview (`_showArrangementModal()`'s `renderPreview()`) and the custom-
+ * arrangement playback re-render (`applyCustomArrangement()`) — each with
+ * `${lines.map(l => '<p class="lyric-line mb-1">'+escapeHtml(l)+'</p>').join('')}`
+ * baked in and NO voice awareness at all. Extracting it (modularity rule) is
+ * what let both sites pick up voice/echo rendering in one place instead of
+ * two, via `renderComponentLinesHtml()` — the JS twin of
+ * `includes/voice_parts_render.php`, held byte-identical to it by
+ * `tests/test-voice-render-lockstep.js` (rule #35).
+ *
+ * `renderComponentLinesHtml()` also now emits `data-line-id` on every line
+ * (`comp.lineIds[i]`, when present) — something the OLD hand-rolled template
+ * never did — so `js/modules/song-markup.js` (highlight/notes) and a future
+ * round-follow "you are here" marker keep working on a custom arrangement
+ * too, not just the song's default order. A REPEATED component (an
+ * arrangement like `[0,1,0]`) does produce duplicate `data-line-id` values on
+ * the page; a `document.querySelector('[data-line-id="…"]')` call then finds
+ * only the FIRST occurrence — a pre-existing limitation of using the DOM to
+ * address a repeated verse by id, not something this change introduces or
+ * attempts to invent a synthetic id to paper over.
+ *
+ * @param {{type?:string,lines?:string[],lineIds?:number[],voices?:Array,voiceSpans?:Array,label?:string}} comp
+ * @returns {string} a complete `<div class="lyric-component …">…</div>` block.
+ */
+function renderArrangedComponentHtml(comp) {
+    const label = fullLabel(comp);
+    const typeClass = 'lyric-' + (comp.type || 'verse');
+    return `<div class="lyric-component ${escapeHtml(typeClass)}" role="group" aria-label="${escapeHtml(label)}">
+        <div class="lyric-label" aria-hidden="true">${escapeHtml(label)}</div>
+        <div class="lyric-lines">${renderComponentLinesHtml(comp)}</div>
+    </div>`;
 }
 
 /**
@@ -150,6 +226,299 @@ function bindSharedSetlistRowControls(container, songs, opts) {
     });
 }
 
+/* =========================================================================
+ * ADD-A-SONG PICKER (#1802, plan .claude/setlist-correctness-1675-plan.md
+ * §3.6) — module scope, beside the row-template pair above it completes:
+ * reorder/remove had a shared row template + binder (#1791); this is the
+ * missing third leg, "add", built the SAME way — ONE mount helper shared
+ * by BOTH edit surfaces rather than a fork per surface (modularity rule).
+ * ========================================================================= */
+
+/** Matches to request per keystroke — the literal `limit=` value sent on
+ *  the wire, so there is exactly one place this number lives (mirrors
+ *  request-a-song.js's SONGBOOK_MAX_RESULTS, same reasoning). */
+const ADD_SONG_MAX_RESULTS = 8;
+/** Debounce before a keystroke fires a real network search — longer than
+ *  request-a-song.js's 120 ms because that module filters an ALREADY
+ *  fetched, in-memory list (no round trip per keystroke); this one hits
+ *  the server every time, so it also needs the min-length floor below. */
+const ADD_SONG_DEBOUNCE_MS = 250;
+/** Below this length the query is not sent at all — a 1-character query
+ *  against the full song corpus is expensive and the result set is
+ *  useless (thousands of hits), so the endpoint isn't even asked. */
+const ADD_SONG_MIN_QUERY_LEN = 2;
+/** Fixed panel id. Mirrors request-a-song.js's SONGBOOK_PANEL_ID: at most
+ *  ONE add-a-song combobox is ever open at a time in this SPA (the two
+ *  edit surfaces this mounts on never render together — one lives on the
+ *  public shared-setlist page, the other inside the signed-in app's
+ *  setlist overview), so a single well-known node id is enough, and
+ *  removing-then-recreating it on every mount() call self-cleans a PRIOR
+ *  instance even if that instance's own returned teardown fn was never
+ *  invoked (belt; the collab-detail consumer below DOES call it, since
+ *  that surface re-mounts on every edit — see its own comment). */
+const ADD_SONG_PANEL_ID = 'setlist-add-song-picker-panel';
+
+/**
+ * mountSetlistAddSongPicker(hostEl, { getSongs, onPick }) → teardown fn
+ * -----------------------------------------------------------------------
+ * ELI5: turns a plain text box into a "start typing a song title or
+ * number and pick one from a short list underneath" control, then adds
+ * whatever you picked to the set list you're editing.
+ *
+ * DETAILED: built the `request-a-song.js` `initSongbookPicker()` way (see
+ * that function's own doc-block for the full rationale) — keyboard/ARIA
+ * via `combobox-a11y.js`'s `window.iHymnsComboboxA11y`, a small
+ * `position:absolute` listbox panel appended to `document.body` (so it
+ * paints above whatever Bootstrap component the host happens to sit
+ * inside), Escape/blur teardown, select-on-`mousedown` (fires before the
+ * input's blur handler tears the panel down).
+ *
+ * The one deliberate DIFFERENCE from request-a-song.js's picker: that one
+ * filters an already-fetched, in-memory songbook list client-side; this
+ * one is a real per-keystroke SERVER search, because there is no "fetch
+ * the whole song corpus once" equivalent here (CLAUDE.md rule #17 — reads
+ * are scoped, never a whole-corpus materialiser) and 14k+ songs would not
+ * fit a client-side filter anyway. It hits the EXISTING public read
+ * `?action=search` (rule #31 — via `apiFetch`, never a bare `fetch` call),
+ * the SAME endpoint `search.js`'s own live typeahead already debounces
+ * per keystroke — never `place-search.js` (a `/manage`-only bundle; this
+ * mount runs on a public page, the plan's own #1c doctrine).
+ *
+ * Find-or-create does NOT apply here (contrast rule #43's registry
+ * pickers): a set-list entry only REFERENCES an existing song, it never
+ * mints one, so a pick is pure selection — nothing is created, nothing
+ * is written until the caller's `onPick()` pushes through the existing
+ * `setlist_token_update` / `setlist_collab_update` write paths.
+ *
+ * @param {?HTMLElement} hostEl A container that already has an `<input>`
+ *        inside it (the `#shared-setlist-add-song` shell block for the
+ *        token surface; a small block `renderSharedSetListDetail()` renders
+ *        itself for the collab-detail surface). No-ops (returns a no-op
+ *        teardown) when absent or when it has no `<input>` — a trimmed or
+ *        stale-cached fragment degrades instead of throwing.
+ * @param {{getSongs: () => Array<object>, onPick: () => void}} opts
+ *        `getSongs()` returns the CALLER's live, mutable staged-songs
+ *        array (`editableSongs` / the closure-local `songs`) — this
+ *        function reads it for the duplicate check and `.push()`es the
+ *        new entry directly onto it, exactly like `bindSharedSetlistRowControls()`
+ *        mutates the same array via `.splice()`. `onPick()` is called
+ *        AFTER the push, with no arguments — the caller decides what
+ *        "after a change" means (re-sync the header, re-render the rows,
+ *        push to the server), matching `bindSharedSetlistRowControls()`'s
+ *        `onMutate` contract one level up.
+ * @returns {() => void} Idempotent teardown — clears any pending debounce
+ *        timer, unbinds the input's listeners, and removes the panel.
+ *        Consumer 1 (mounted once, permanently, on a stable input node
+ *        outside the songs list that re-renders) never needs to call it.
+ *        Consumer 2 (`renderSharedSetListDetail()`, which rebuilds its
+ *        WHOLE innerHTML — add-song block included — on every edit) calls
+ *        it at the top of its next render, before the old input is torn
+ *        out from under the old picker instance.
+ */
+function mountSetlistAddSongPicker(hostEl, opts) {
+    const input = hostEl instanceof HTMLElement ? hostEl.querySelector('input') : null;
+    if (!input || !opts || typeof opts.getSongs !== 'function' || typeof opts.onPick !== 'function') {
+        return () => {};
+    }
+
+    /* Self-clean a stale panel from a PRIOR mount (see ADD_SONG_PANEL_ID's
+       own comment above) before building this instance's panel. */
+    document.getElementById(ADD_SONG_PANEL_ID)?.remove();
+
+    const panel = document.createElement('div');
+    panel.id = ADD_SONG_PANEL_ID;
+    panel.setAttribute('role', 'listbox');
+    panel.style.position = 'absolute';
+    panel.style.zIndex = '20000';
+    panel.style.minWidth = '16rem';
+    panel.style.maxHeight = '16rem';
+    panel.style.overflowY = 'auto';
+    panel.style.background = 'var(--bs-body-bg, #1a1a1a)';
+    panel.style.color = 'var(--bs-body-color, #e8e8e8)';
+    panel.style.border = '1px solid var(--bs-border-color, #444)';
+    panel.style.borderRadius = '0.375rem';
+    panel.style.boxShadow = '0 0.5rem 1rem rgba(0,0,0,0.45)';
+    panel.style.display = 'none';
+    panel.style.fontSize = '0.875rem';
+    document.body.appendChild(panel);
+
+    /** @type {Array<object>} Current candidate rows from the last search. */
+    let items = [];
+    let activeIndex = -1;
+    let debounceTimer = null;
+    let blurTimer = null;
+    /** Bumped on every search so a slow, superseded response can detect
+     *  it is stale and drop itself rather than clobber a newer one — the
+     *  server round trip here (unlike request-a-song.js's client-side
+     *  filter of an already-resolved promise) can genuinely race. */
+    let searchSeq = 0;
+    /** Flips true once `teardown()` runs, so an in-flight search that
+     *  resolves afterwards can no-op instead of touching a removed panel. */
+    let destroyed = false;
+
+    function positionPanel() {
+        const rect = input.getBoundingClientRect();
+        panel.style.left = (window.scrollX + rect.left) + 'px';
+        panel.style.top = (window.scrollY + rect.bottom + 2) + 'px';
+        panel.style.width = Math.max(rect.width, 220) + 'px';
+    }
+
+    function closePanel() {
+        items = [];
+        activeIndex = -1;
+        panel.style.display = 'none';
+        input.setAttribute('aria-expanded', 'false');
+        input.removeAttribute('aria-activedescendant');
+    }
+
+    /** Commit candidate `index` — the dedupe + append + notify contract
+     *  described in this function's own doc-block above. */
+    function pick(index) {
+        const song = items[index];
+        if (!song) return;
+        const list = opts.getSongs();
+        if (!Array.isArray(list)) { closePanel(); return; }
+
+        /* #1802 — same duplicate rule `addSong()` (:462) already uses for
+           a device's own local set lists: one list, one copy of a song. */
+        if (list.some(s => s && s.id === song.id)) {
+            window.iHymnsApp?.showToast?.('That song is already in this set list.', 'info', 2500);
+            input.value = '';
+            closePanel();
+            return;
+        }
+
+        /* The exact four-field shape setlistCollabSanitiseSongs() stores
+           (plan §1c/§3.6) — never the raw search-result row, which also
+           carries songbookName/writers/hasAudio/etc. the server strips
+           anyway and which would just be dead weight in localStorage /
+           the sync payload for the OWN-list callers of this same shape. */
+        list.push({
+            id: song.id,
+            title: song.title || '',
+            songbook: song.songbook || '',
+            number: song.number || 0,
+        });
+        input.value = '';
+        closePanel();
+        opts.onPick();
+    }
+
+    function renderPanel() {
+        if (!items.length) {
+            panel.style.display = 'none';
+            input.setAttribute('aria-expanded', 'false');
+            input.removeAttribute('aria-activedescendant');
+            return;
+        }
+        panel.innerHTML = '';
+        items.forEach((song, i) => {
+            const row = document.createElement('div');
+            row.style.padding = '0.4rem 0.6rem';
+            row.style.cursor = 'pointer';
+            row.style.whiteSpace = 'nowrap';
+            row.style.overflow = 'hidden';
+            row.style.textOverflow = 'ellipsis';
+            if (i === activeIndex) {
+                row.style.background = 'var(--bs-primary-bg-subtle, rgba(255, 193, 7, 0.18))';
+            }
+            /* Title + songbook/number meta line, matching what
+               sharedSetlistRowsHtml() itself shows for an already-added
+               row (songbookLabel() + the number) so a picked result looks
+               like the row it is about to become. */
+            const metaParts = [songbookLabel(song.songbook), song.number ? `#${song.number}` : ''].filter(Boolean);
+            row.innerHTML = `<div>${escapeHtml(toTitleCase(song.title || String(song.id)))}</div>` +
+                (metaParts.length ? `<div class="text-muted" style="font-size:0.8em">${escapeHtml(metaParts.join(' · '))}</div>` : '');
+            /* mousedown, not click: fires before the input's blur handler
+               (below) tears the panel down — matches request-a-song.js's
+               identical listener at its own renderPanel(). */
+            row.addEventListener('mousedown', (ev) => {
+                ev.preventDefault();
+                pick(i);
+            });
+            panel.appendChild(row);
+        });
+        positionPanel();
+        panel.style.display = 'block';
+        window.iHymnsComboboxA11y?.applyComboboxAria({
+            input,
+            panel,
+            items: Array.from(panel.children),
+            activeIndex,
+            idPrefix: (hostEl.id || 'setlist-add-song') + '-opt',
+        });
+    }
+
+    /** Debounced search against the EXISTING public `?action=search` read
+     *  (rule #31 — apiFetch, never a bare fetch call). Never throws: a network
+     *  hiccup here degrades to "no suggestions", never a broken add flow
+     *  — the same fail-soft posture request-a-song.js's own list fetch
+     *  documents for the identical reason. */
+    async function runSearch() {
+        const q = input.value.trim();
+        if (q.length < ADD_SONG_MIN_QUERY_LEN) { closePanel(); return; }
+        const seq = ++searchSeq;
+        let results = [];
+        try {
+            const res = await apiFetch(`/api?action=search&q=${encodeURIComponent(q)}&limit=${ADD_SONG_MAX_RESULTS}&lyrics=0`);
+            if (res.ok) {
+                const data = await res.json();
+                results = Array.isArray(data.results) ? data.results : [];
+            }
+        } catch (_e) {
+            results = [];
+        }
+        /* Stale response (a newer keystroke already won, or teardown()
+           ran while this was in flight) — drop it rather than paint an
+           answer to a question nobody is asking any more. */
+        if (destroyed || seq !== searchSeq) return;
+        items = results.slice(0, ADD_SONG_MAX_RESULTS);
+        activeIndex = items.length ? 0 : -1;
+        renderPanel();
+    }
+
+    input.setAttribute('role', 'combobox');
+    input.setAttribute('aria-autocomplete', 'list');
+    input.setAttribute('aria-expanded', 'false');
+
+    const onInput = () => {
+        if (debounceTimer) clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(runSearch, ADD_SONG_DEBOUNCE_MS);
+    };
+    const onKeydown = (ev) => {
+        if (!window.iHymnsComboboxA11y) return;
+        window.iHymnsComboboxA11y.handleComboboxKeydown(ev, {
+            isOpen: () => panel.style.display !== 'none',
+            getItems: () => Array.from(panel.children),
+            getActiveIndex: () => activeIndex,
+            setActiveIndex: (i) => { activeIndex = i; },
+            render: renderPanel,
+            onCommit: (i) => pick(i),
+            onClose: closePanel,
+        });
+    };
+    const onBlur = () => {
+        /* Delay so a mousedown pick on a panel row (above) registers
+           before the panel disappears — matches request-a-song.js. */
+        blurTimer = setTimeout(closePanel, 150);
+    };
+
+    input.addEventListener('input', onInput);
+    input.addEventListener('keydown', onKeydown);
+    input.addEventListener('blur', onBlur);
+
+    return function teardown() {
+        if (destroyed) return;
+        destroyed = true;
+        if (debounceTimer) clearTimeout(debounceTimer);
+        if (blurTimer) clearTimeout(blurTimer);
+        input.removeEventListener('input', onInput);
+        input.removeEventListener('keydown', onKeydown);
+        input.removeEventListener('blur', onBlur);
+        panel.remove();
+    };
+}
+
 export class SetList {
     /**
      * @param {object} app Reference to the main iHymnsApp instance
@@ -172,6 +541,41 @@ export class SetList {
         /** @type {boolean} Set when getAll() hit a JSON parse error — a
          *  corrupt cache must never drive an authoritative replace (review #2). */
         this._loadError = false;
+
+        /** @type {boolean} whether the set-list playback bar currently holds
+         *  the screen-wake lock (#2079).
+         *
+         *  CAUTION FOR FUTURE EDITS: never write the two literal characters
+         *  "()" directly after the name of the render method that builds
+         *  this bar, anywhere ABOVE that method's own definition further
+         *  down this file (comments included) — test-setlist-playback.js
+         *  locates that method by searching the whole file for that exact
+         *  substring, and an earlier, unrelated match (even inside a
+         *  comment) shifts the span its "tears the bar down before any
+         *  early return" proof reads from onto the wrong stretch of the
+         *  file. That is why the rest of this note, and the render
+         *  method's own doc-comment on why this flag exists, both spell
+         *  the name out WITHOUT its parentheses.
+         *
+         *  Tracked explicitly rather than inferred from the bar's own
+         *  presence in the DOM, because router.js calls the render method
+         *  TWICE in a row on every song-page navigation (see its own
+         *  comment there) and the bar element gets removed and rebuilt
+         *  BOTH times even when nothing about the active navigation
+         *  changed. Tying acquire/release to the DOM element's lifetime
+         *  would fire two overlapping, un-awaited real
+         *  wakeLock.request()/release() calls a few lines apart — and
+         *  since those resolve as separate promise chains with no
+         *  ordering guarantee, the second request can land before the
+         *  first release's own cleanup runs, so the module ends up
+         *  holding a sentinel from one call while the OTHER call's
+         *  release just wiped the shared reference to it — a real wake
+         *  lock left running with nothing left able to release it later.
+         *  This flag makes acquire/release idempotent across repeat calls
+         *  that reach the same "should the bar be showing" answer, so
+         *  calling that render method twice back to back is exactly as
+         *  safe as calling it once. */
+        this._wakeLockHeld = false;
     }
 
     /** Initialise — re-render the sync bar whenever auth state flips. */
@@ -233,8 +637,20 @@ export class SetList {
     saveAll(lists, { sync = true } = {}) {
         localStorage.setItem(this.storageKey, JSON.stringify(lists));
         this.app.syncStorage(this.storageKey);
-        if (sync) this._scheduleSync();
+        if (sync) {
+            /* PR 2c review: a local edit the account has not heard about. Marked BEFORE the push is even scheduled, so
+               sign-out can tell "never reached the account" from "reached it" however the push ends (offline, a server
+               error, a paused site). Only the push's own absorbed, not-read-only reply takes the mark down. */
+            if (this.app?.userAuth?.isLoggedIn?.()) markUnsent(localStorage, STORAGE_SETLISTS_UNSENT);
+            this._scheduleSync();
+        }
     }
+
+    /** @returns {?string} the stamp of the oldest still-unsent local edit (null = everything has reached the account) */
+    getUnsentStamp() { return readUnsent(localStorage, STORAGE_SETLISTS_UNSENT); }
+
+    /** Take the "unsent" mark down, unless an edit happened after `stamp` was read. */
+    clearUnsent(stamp) { return clearUnsentIf(localStorage, STORAGE_SETLISTS_UNSENT, stamp); }
 
     /**
      * Debounced authoritative push of the current setlists to the server
@@ -250,18 +666,51 @@ export class SetList {
            any edits made meanwhile and then flushes this. */
         if (!this._syncReady) return;
         clearTimeout(this._syncTimer);
-        this._syncTimer = setTimeout(async () => {
-            const all = this.getAll();
-            if (this._loadError) return; /* corrupt cache — never replace (review #2) */
-            /* #1649 — absorb the response instead of discarding it. The server
-               may have kept rows this push didn't mention (another device's
-               newer additions, or the whole tail if we exceeded the cap), and
-               the absorb helper both merges them back in and advances the sync
-               watermark. Dropping the result on the floor left the local cache
-               permanently behind the server. */
-            const res = await this.app.userAuth.syncSetlists(all, 'replace');
-            this.app.userAuth._absorbSetlistSync(res);
+        /* PR 2c-3: remember that a push is waiting for its timer, so sign-out can send it first (flushNow). */
+        this._syncTimerPending = true;
+        this._syncTimer = setTimeout(() => {
+            this._syncTimerPending = false;
+            this._pushNow().catch(() => { /* retried by the offline queue; flushNow() reports it */ });
         }, 1500);
+    }
+
+    /**
+     * Send the current set lists to the server now (the body of the debounced push).
+     *
+     * @returns {Promise<boolean>} true only when the server took the change: the reply was absorbed AND it was not the
+     *   read-only answer a paused site gives (that one changes nothing, so nothing has been sent)
+     */
+    async _pushNow() {
+        const all = this.getAll();
+        if (this._loadError) return false; /* corrupt cache — never replace (review #2) */
+        /* #1649 — absorb the response instead of discarding it. The server
+           may have kept rows this push didn't mention (another device's
+           newer additions, or the whole tail if we exceeded the cap), and
+           the absorb helper both merges them back in and advances the sync
+           watermark. Dropping the result on the floor left the local cache
+           permanently behind the server. */
+        const res = await this.app.userAuth.syncSetlists(all, 'replace');
+        return this.app.userAuth._absorbSetlistSync(res) === true && res?.readOnly !== true;
+    }
+
+    /**
+     * Send everything still waiting, without waiting for the 1.5 second timer, and say whether it has ALL reached the
+     * account. Used by sign-out (PR 2c-3). "Waiting" means any of: the timer, a deletion not yet acknowledged, the
+     * "unsent edits" mark, or a "sync wanted" marker left by an offline attempt (PR 2c review: before this it knew only
+     * the timer and deletions, so an edit whose push had already failed was reported as sent).
+     *
+     * @returns {Promise<boolean>} true when nothing is left unsent
+     */
+    async flushNow() {
+        if (!this.app?.userAuth?.isLoggedIn?.()) return true;
+        const waiting = () => this.getPendingDeletes().length;
+        let marker = false;
+        try { marker = (Number(await offlineQueue.count('setlists-sync')) || 0) > 0; } catch { marker = false; }
+        if (!this._syncTimerPending && waiting() === 0 && this.getUnsentStamp() === null && !marker) return true;
+        clearTimeout(this._syncTimer);
+        this._syncTimerPending = false;
+        if (!this._syncReady) return false;   /* not safe to replace before the first reconcile (review #1) */
+        try { return (await this._pushNow()) && waiting() === 0 && this.getUnsentStamp() === null; } catch { return false; }
     }
 
     /**
@@ -570,13 +1019,15 @@ export class SetList {
                 this.renderSetListOverview();
             });
         } else {
-            bar.className = 'alert alert-info py-2 px-3 d-flex align-items-center justify-content-between mb-3';
+            /* flex-wrap + gap, and a button that never breaks its own label:
+               on a narrow phone "Sign In" used to stack as "Sign / In". */
+            bar.className = 'alert alert-info py-2 px-3 d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3';
             bar.innerHTML = `
                 <small>
                     <i class="fa-solid fa-user me-1" aria-hidden="true"></i>
                     Sign in to sync set lists across devices
                 </small>
-                <button type="button" class="btn btn-sm btn-outline-primary" id="setlist-login-btn">
+                <button type="button" class="btn btn-sm btn-outline-primary text-nowrap" id="setlist-login-btn">
                     Sign In
                 </button>`;
 
@@ -881,9 +1332,36 @@ export class SetList {
         const container = document.getElementById('setlist-container');
         if (!container || !shared) return;
 
+        /* #1802 — tear down any add-a-song picker instance a PREVIOUS
+           render of this container mounted, before `container.innerHTML`
+           below throws its `<input>` away. Unlike the token-edit surface
+           (mounted once, permanently, on a stable node the songs list
+           re-render never touches — see that surface's own #1802
+           comment), THIS surface rebuilds its whole innerHTML — add-song
+           block included — on every edit, so the picker is re-mounted on
+           every call and must clean up the PRIOR instance's panel/timers
+           first. Stashed on `shared` (not a closure-local) for the same
+           reason `shared._serverSongs` is: this method re-enters itself
+           on every edit, so a closure-local would not survive to the next
+           call. */
+        if (typeof shared._addSongTeardown === 'function') {
+            shared._addSongTeardown();
+            shared._addSongTeardown = null;
+        }
+
         /* Work on a COPY. Edits are staged locally and pushed explicitly, so
            an abandoned reorder never half-writes to the owner's list. */
         const songs = Array.isArray(shared.songs) ? shared.songs.map(s => ({ ...s })) : [];
+        /* #1662 — the last songs copy the SERVER confirmed for this list, kept
+           on the persistent `shared` object (this method re-renders itself on
+           every edit, so a closure-local snapshot would reset to the STAGED
+           state each render and be useless as a revert target). Seeded from the
+           loaded list on first render, advanced to res.data.songs on every
+           successful push, and the copy a refused push reverts to — mirrors the
+           token surface's `lastGoodSongs`. */
+        if (!Array.isArray(shared._serverSongs)) {
+            shared._serverSongs = songs.map(s => ({ ...s }));
+        }
         const canEdit = sharedCanWrite(shared);
         const locked = shared.locked === true;
 
@@ -935,6 +1413,12 @@ export class SetList {
                 You have view-only access. Ask ${escapeHtml(shared.ownerName)} for edit access to make changes.
             </div>` : '')}
             ${rowsHtml}
+            ${canEdit ? `
+            <div id="shared-detail-add-song" class="mt-3">
+                <label for="shared-detail-add-input" class="form-label small text-muted">Add a song</label>
+                <input type="text" id="shared-detail-add-input" class="form-control"
+                       autocomplete="off" placeholder="Search by title or number&hellip;">
+            </div>` : ''}
             <div id="shared-save-status" class="small mt-2" aria-live="polite"></div>`;
 
         container.querySelector('#shared-back-btn')?.addEventListener('click', () => {
@@ -1011,18 +1495,34 @@ export class SetList {
                 .then(r => r.json().then(j => ({ ok: r.ok, data: j })))
                 .then(res => {
                     if (!res.ok) {
-                        /* Re-render from the SERVER's copy so the UI never keeps
-                           showing a change the server refused (a view-only
-                           collaborator whose row was downgraded mid-session is
-                           the case that matters). */
-                        if (status) {
-                            status.innerHTML = `<span class="text-danger">${escapeHtml(res.data.error || 'Save failed.')}</span>`;
+                        /* #1662 — REVERT the staged songs to the last
+                           server-confirmed copy and re-render, THEN paint the
+                           error. The comment here always promised "re-render
+                           from the SERVER's copy" but the code only ever set the
+                           status text, so a refused change (a view-only
+                           downgrade, or an over-cap 413) stayed on screen and
+                           re-pushed the refused state on the next tap. Now it is
+                           actually undone locally. Branch the MESSAGE on the
+                           machine-readable reason, not the prose (rule #35). */
+                        shared.songs = shared._serverSongs.map(s => ({ ...s }));
+                        this.renderSharedSetListDetail(shared);
+                        const status2 = document.getElementById('shared-save-status');
+                        if (status2) {
+                            const msg = (res.status === 413 && res.data && res.data.reason === 'too_many_songs')
+                                ? `This set list has too many songs${res.data.maxSongs ? ` (limit ${res.data.maxSongs})` : ''}. Nothing was saved — remove some songs and try again.`
+                                : ((res.data && res.data.error) || 'Save failed.');
+                            status2.innerHTML = `<span class="text-danger">${escapeHtml(msg)}</span>`;
                         }
                         return false;
                     }
                     /* Keep the cached entry in step so Back → re-open shows the
-                       saved order without another fetch. Still memory-only. */
+                       saved order without another fetch. Still memory-only.
+                       #1662/rule #40 — adopt the SERVER's sanitised copy as the
+                       new confirmed baseline, so a later refusal reverts to what
+                       was actually stored, not to the pre-sanitise local array. */
                     shared.songs = Array.isArray(res.data.songs) ? res.data.songs : songs;
+                    shared._serverSongs = (Array.isArray(res.data.songs) ? res.data.songs : songs)
+                        .map(s => ({ ...s }));
                     if (status) status.innerHTML = '<span class="text-success">Saved.</span>';
                     return true;
                 })
@@ -1044,6 +1544,25 @@ export class SetList {
                 push();
             },
         });
+
+        /* #1802 — mount the add-a-song picker on the host the template
+           above just rendered (canEdit only — see that block). `onPick`
+           mirrors `bindSharedSetlistRowControls()`'s own `onMutate`
+           exactly: stage the mutation onto `shared.songs`, re-render the
+           whole detail view, then push through the SAME `setlist_collab_update`
+           write path reorder/remove already use — no new endpoint, one
+           write core (rule #40). */
+        shared._addSongTeardown = mountSetlistAddSongPicker(
+            container.querySelector('#shared-detail-add-song'),
+            {
+                getSongs: () => songs,
+                onPick: () => {
+                    shared.songs = songs;
+                    this.renderSharedSetListDetail(shared);
+                    push();
+                },
+            }
+        );
     }
 
     /**
@@ -1130,6 +1649,10 @@ export class SetList {
                             aria-label="Export set list as text" title="Export">
                         <i class="fa-solid fa-file-export" aria-hidden="true"></i>
                     </button>
+                    <button type="button" class="btn btn-outline-secondary" id="setlist-export-proplaylist-btn"
+                            aria-label="Export set list as a ProPresenter playlist" title="Export as ProPresenter playlist (.proplaylist)">
+                        <i class="fa-solid fa-clapperboard" aria-hidden="true"></i>
+                    </button>
                     <button type="button" class="btn btn-outline-secondary" id="setlist-copy-btn"
                             aria-label="Copy set list to clipboard" title="Copy">
                         <i class="fa-solid fa-copy" aria-hidden="true"></i>
@@ -1207,6 +1730,11 @@ export class SetList {
             this.exportAsText(list);
         });
 
+        /* Export as ProPresenter .proplaylist (#1968 P3) */
+        container.querySelector('#setlist-export-proplaylist-btn')?.addEventListener('click', () => {
+            this.exportAsProplaylist(list);
+        });
+
         /* Copy to clipboard */
         container.querySelector('#setlist-copy-btn')?.addEventListener('click', () => {
             this.copyToClipboard(list);
@@ -1250,13 +1778,25 @@ export class SetList {
                first, so the bar is correct on arrival. */
         });
 
-        /* Move up/down buttons */
+        /* Move up/down buttons.
+         *
+         * a11y audit M10 (2026-08-28): #setlist-container used to be a blanket
+         * aria-live="polite" region (setlist.php), so every move/remove queued
+         * the ENTIRE re-rendered song list for announcement instead of saying
+         * what changed. The container's aria-live is gone now; these two
+         * handlers announce the actual change directly, the same pattern
+         * moveStripEntry() already uses for the arrangement-chip editor
+         * elsewhere in this file. Title + count are read from `list` BEFORE
+         * moveSong() mutates it. */
         container.querySelectorAll('.btn-move-up').forEach(btn => {
             btn.addEventListener('click', (e) => {
                 e.stopPropagation();
                 const idx = parseInt(btn.dataset.index, 10);
+                const movedTitle = list.songs[idx] ? toTitleCase(list.songs[idx].title) : 'Song';
+                const total = list.songs.length;
                 this.moveSong(listId, idx, idx - 1);
                 this.renderSetListDetail(listId);
+                this._announce(`${movedTitle} moved to position ${idx} of ${total}`);
             });
         });
 
@@ -1264,8 +1804,11 @@ export class SetList {
             btn.addEventListener('click', (e) => {
                 e.stopPropagation();
                 const idx = parseInt(btn.dataset.index, 10);
+                const movedTitle = list.songs[idx] ? toTitleCase(list.songs[idx].title) : 'Song';
+                const total = list.songs.length;
                 this.moveSong(listId, idx, idx + 1);
                 this.renderSetListDetail(listId);
+                this._announce(`${movedTitle} moved to position ${idx + 2} of ${total}`);
             });
         });
 
@@ -1766,13 +2309,7 @@ export class SetList {
             preview.innerHTML = workingArr.map(idx => {
                 const comp = components[idx];
                 if (!comp) return '';
-                const label = fullLabel(comp);
-                const lines = Array.isArray(comp.lines) ? comp.lines : [];
-                const typeClass = 'lyric-' + (comp.type || 'verse');
-                return `<div class="lyric-component ${escapeHtml(typeClass)}" role="group" aria-label="${escapeHtml(label)}">
-                    <div class="lyric-label" aria-hidden="true">${escapeHtml(label)}</div>
-                    <div class="lyric-lines">${lines.map(l => `<p class="lyric-line mb-1">${escapeHtml(l)}</p>`).join('')}</div>
-                </div>`;
+                return renderArrangedComponentHtml(comp);
             }).join('');
         };
 
@@ -2253,6 +2790,19 @@ export class SetList {
         this.activeSetListId = null;
         document.getElementById('setlist-song-nav')?.remove();
         document.body.classList.remove('has-playlist-bar');
+        /* Let the screen sleep normally again (#2079). This is the OTHER
+           place the bar disappears besides the render method's own
+           teardown below (see that method's own doc-comment for why it
+           isn't named here with its parentheses) — the "Leave set list
+           playback" button calls this directly, with no navigation in
+           between — so it needs the same paired release. Flag-gated (see
+           the constructor's doc-comment on
+           _wakeLockHeld) so this is a no-op if the bar somehow wasn't
+           holding the lock. */
+        if (this._wakeLockHeld) {
+            this._wakeLockHeld = false;
+            releaseWakeLock();
+        }
     }
 
     /**
@@ -2270,13 +2820,23 @@ export class SetList {
         document.body.classList.remove('has-playlist-bar');
 
         const songPage = document.querySelector('.page-song');
-        if (!songPage) return;
+        const songId = songPage?.dataset.songId;
+        const nav = songId ? this.getNavigation(songId) : null;
 
-        const songId = songPage.dataset.songId;
-        if (!songId) return;
-
-        const nav = this.getNavigation(songId);
-        if (!nav) return;
+        if (!nav) {
+            /* Nothing to show on this page (not a song page, no song id, or
+               no active set list) — let the screen sleep again if the
+               bar we just tore down above had been holding it awake
+               (#2079). This is the "same teardown" the bar's own removal
+               happens in, which is exactly where the paired release needs
+               to sit — see the constructor's _wakeLockHeld doc-comment for
+               why it's flag-gated rather than unconditional. */
+            if (this._wakeLockHeld) {
+                this._wakeLockHeld = false;
+                releaseWakeLock();
+            }
+            return;
+        }
 
         const navEl = document.createElement('div');
         navEl.id = 'setlist-song-nav';
@@ -2329,6 +2889,20 @@ export class SetList {
            line — a fixed bar with no matching padding is the classic way to
            make the final verse unreadable. */
         document.body.classList.add('has-playlist-bar');
+        /* Keep the screen awake for as long as the bar is showing (#2079) —
+           a phone or tablet propped up to drive a whole service would
+           otherwise dim and lock mid-song. Paired with the release in the
+           `if (!nav)` branch above and in clearPlaylistContext(); flag-gated
+           (see the constructor's _wakeLockHeld doc-comment) so re-rendering
+           the SAME bar (router.js calls this method twice per song
+           navigation) does not release and re-request the lock. Deliberately
+           NOT awaited — the request can be refused (low battery, an
+           unsupported browser) and the bar must render exactly the same
+           either way. */
+        if (!this._wakeLockHeld) {
+            this._wakeLockHeld = true;
+            acquireWakeLock();
+        }
 
         navEl.querySelector('.playlist-bar-exit')?.addEventListener('click', () => {
             this.clearPlaylistContext();
@@ -2440,13 +3014,7 @@ export class SetList {
         lyricsEl.innerHTML = songEntry.arrangement.map(idx => {
             const comp = songData.components[idx];
             if (!comp) return '';
-            const label = fullLabel(comp);
-            const lines = Array.isArray(comp.lines) ? comp.lines : [];
-            const typeClass = 'lyric-' + (comp.type || 'verse');
-            return `<div class="lyric-component ${escapeHtml(typeClass)}" role="group" aria-label="${escapeHtml(label)}">
-                <div class="lyric-label" aria-hidden="true">${escapeHtml(label)}</div>
-                <div class="lyric-lines">${lines.map(l => `<p class="lyric-line mb-1">${escapeHtml(l)}</p>`).join('')}</div>
-            </div>`;
+            return renderArrangedComponentHtml(comp);
         }).join('');
     }
 
@@ -3041,8 +3609,13 @@ export class SetList {
     /**
      * Fetch shared setlist data from the server by short ID.
      *
+     * Three kinds of answer: the set list's data; `{ unavailable: true }` for a
+     * share its owner has removed (410); `{ failed: true }` when the request
+     * could not be completed for a reason that may pass (no connection, the
+     * server busy or failing); and `null` for a link that is genuinely broken.
+     *
      * @param {string} shareId 8-character hex ID
-     * @returns {Promise<{ name: string, songIds: string[] }|null>}
+     * @returns {Promise<{ name: string, songIds: string[] }|{ unavailable: true }|{ failed: true }|null>}
      */
     async fetchSharedSetlist(shareId) {
         try {
@@ -3065,6 +3638,11 @@ export class SetList {
             if (response.status === 410) {
                 return { unavailable: true };
             }
+
+            /* Busy (429) or the server failing (5xx) is not the link's fault —
+               report it as "try again", not "broken link". (Status codes, not
+               message text — rule #35.) */
+            if (response.status === 429 || response.status >= 500) return { failed: true };
 
             if (!response.ok) return null;
 
@@ -3100,8 +3678,11 @@ export class SetList {
                    without N per-song fetches. */
                 songsDetailed: Array.isArray(data.songsDetailed) ? data.songsDetailed : null,
             };
-        } catch {
-            return null;
+        } catch (err) {
+            /* An answer we could not read (bad JSON) means a broken link; a
+               request that never got an answer (offline, dropped) is worth a
+               retry. */
+            return err instanceof SyntaxError ? null : { failed: true };
         }
     }
 
@@ -3170,6 +3751,10 @@ export class SetList {
         /* #1380 — distinct "no longer shared" state (a revoked LIVE link), so a
            deleted-by-owner share reads as intentional, not as a broken link. */
         const unavailableEl = document.getElementById('shared-setlist-unavailable');
+        /* A temporary failure (no connection, server busy) gets its own state
+           with a "Try again" button, so a good link on bad wifi is not
+           reported as broken. */
+        const retryEl = document.getElementById('shared-setlist-retry');
 
         if (!loadingEl || !errorEl || !contentEl) return;
 
@@ -3200,6 +3785,21 @@ export class SetList {
             loadingEl.classList.add('d-none');
             if (unavailableEl) {
                 unavailableEl.classList.remove('d-none');
+            } else {
+                errorEl.classList.remove('d-none');
+            }
+            return;
+        }
+
+        if (sharedData && sharedData.failed) {
+            loadingEl.classList.add('d-none');
+            if (retryEl) {
+                retryEl.classList.remove('d-none');
+                retryEl.querySelector('#shared-setlist-retry-btn')?.addEventListener('click', () => {
+                    retryEl.classList.add('d-none');
+                    loadingEl.classList.remove('d-none');
+                    this.initSharedSetListPage(shareData);
+                }, { once: true });
             } else {
                 errorEl.classList.remove('d-none');
             }
@@ -3322,6 +3922,9 @@ export class SetList {
         /* Show content, hide loading */
         loadingEl.classList.add('d-none');
         contentEl.classList.remove('d-none');
+        /* The Start button lives beside the page heading (outside the content
+           block) and stays hidden until there is a list to start. */
+        document.getElementById('shared-setlist-start-btn')?.classList.remove('d-none');
 
         /* Enrich song items with metadata from the API — skipped for the edit
            surface, which already has full metadata from `songsDetailed`. */
@@ -3428,6 +4031,15 @@ export class SetList {
             let writeAllowed = true;
             let lastGoodSongs = editableSongs.map(s => ({ ...s }));
 
+            /* #1802 — the add-a-song host + its mount teardown. Un-hidden
+               and mounted ONCE below (this input lives on a stable node
+               OUTSIDE songsContainer, so — unlike the collab-detail
+               surface's own copy of this wiring — renderEditRows()
+               rebuilding the SONGS rows never tears this input out from
+               under the picker; no per-render remount is needed here). */
+            const addSongHost = document.getElementById('shared-setlist-add-song');
+            let addSongTeardown = null;
+
             /* Keeps the header count/plural AND the tap-to-play/Start order
                (sharedData.songIds) in step with every reorder/remove — those
                were fixed at page-load time and would otherwise go stale the
@@ -3478,6 +4090,15 @@ export class SetList {
                                 renderEditRows();
                                 editStatusEl?.classList.add('d-none');
                                 signinPromptEl?.classList.remove('d-none');
+                                /* #1802 — the add-a-song affordance is part of
+                                   "the whole surface" this branch already
+                                   downgrades (see this function's own #1791
+                                   comment above); hide it and stop its
+                                   in-flight debounce/listeners rather than
+                                   leaving a search box that would only ever
+                                   401 again on the next pick. */
+                                addSongHost?.classList.add('d-none');
+                                if (addSongTeardown) { addSongTeardown(); addSongTeardown = null; }
                                 return false;
                             }
                             /* Any other refusal (revoked / expired / rate-limited /
@@ -3488,11 +4109,34 @@ export class SetList {
                             syncHeaderFromSongs();
                             renderEditRows();
                             if (editStatusEl) {
-                                editStatusEl.innerHTML = `<span class="text-danger">${escapeHtml((res.data && res.data.error) || 'Save failed.')}</span>`;
+                                /* #1662 — an over-cap 413 names the limit from
+                                   res.data.maxSongs (rule #35: the number reaches
+                                   the client ONLY via the response body — there
+                                   is deliberately no client-side cap constant). */
+                                const msg = (res.status === 413 && res.data && res.data.reason === 'too_many_songs')
+                                    ? `This set list has too many songs${res.data.maxSongs ? ` (limit ${res.data.maxSongs})` : ''}. Nothing was saved — remove some songs and try again.`
+                                    : ((res.data && res.data.error) || 'Save failed.');
+                                editStatusEl.innerHTML = `<span class="text-danger">${escapeHtml(msg)}</span>`;
                             }
                             return false;
                         }
-                        lastGoodSongs = editableSongs.map(s => ({ ...s }));
+                        /* #1802/rule #40 — adopt the SERVER's sanitised,
+                           stored copy (titles trimmed, malformed entries
+                           dropped) as the new confirmed baseline, rather
+                           than snapshotting the client's own pre-sanitise
+                           array. Previously only `lastGoodSongs` (the
+                           REVERT target) was updated this way; `editableSongs`
+                           itself — what's actually rendered and re-sent on
+                           the NEXT edit — kept the client's raw copy, so a
+                           sanitiser-trimmed field would silently diverge
+                           from what the server actually stored until the
+                           next full page load. Re-seeding + re-rendering
+                           here closes that gap immediately. */
+                        const confirmedSongs = Array.isArray(res.data.songs) ? res.data.songs : editableSongs;
+                        lastGoodSongs = confirmedSongs.map(s => ({ ...s }));
+                        editableSongs.splice(0, editableSongs.length, ...confirmedSongs.map(s => ({ ...s })));
+                        syncHeaderFromSongs();
+                        renderEditRows();
                         if (editStatusEl) editStatusEl.innerHTML = '<span class="text-success">Saved.</span>';
                         return true;
                     })
@@ -3503,6 +4147,24 @@ export class SetList {
             };
 
             renderEditRows();
+
+            /* #1802 — un-hide + mount the add-a-song picker now that we know
+               `writeAllowed` is true (this branch only runs at all when the
+               server granted canWrite — see the surrounding #1791 comment).
+               `getSongs` returns the SAME `editableSongs` array reorder/
+               remove already mutate; `onPick` rides the exact `onMutate`
+               flow those two use (sync the header, re-render, push). */
+            if (addSongHost) {
+                addSongHost.classList.remove('d-none');
+                addSongTeardown = mountSetlistAddSongPicker(addSongHost, {
+                    getSongs: () => editableSongs,
+                    onPick: () => {
+                        syncHeaderFromSongs();
+                        renderEditRows();
+                        pushTokenEdit();
+                    },
+                });
+            }
         }
     }
 
@@ -3574,6 +4236,68 @@ export class SetList {
     }
 
     /**
+     * Export a set list as a ProPresenter 7+ `.proplaylist` (#1968 P3, plan
+     * §5.2) -- completes the `.proplaylist` round-trip whose IMPORT half
+     * (a real .proplaylist -> a new iHymns set list) shipped in #1973.
+     *
+     * ELI5: bundle up this set list -- its songs, in order, plus any
+     * section dividers from its optional service plan -- into ONE file
+     * ProPresenter can open as a service order, with every song's own
+     * `.pro` riding along inside so nothing needs a separate import step.
+     *
+     * Detail: fetches each song's STRUCTURED data via the SAME `fetchSong()`
+     * `printSetList()` above already uses (`?action=song_data`, never the
+     * screen-chromed `?page=song` fragment), lazy-loads the PP7 exporter via
+     * `export-ui.js`'s `loadPP7()` (protobuf.min.js -> pp7-proto-static.js ->
+     * propresenter-export.js -- the SAME CSP-safe static-schema load order
+     * every other PP7 export surface on this site uses, #1788), then calls
+     * `window.iHymnsProPresenter.exportSetlistAsProplaylist()`. A song whose
+     * fetch failed is filtered out before the call; the exporter itself
+     * additionally tolerates a set-list entry it cannot resolve (records it
+     * in the returned `skipped` array) rather than failing the whole export
+     * -- surfaced here as a warning toast naming the count, not silently.
+     *
+     * MINIMAL HOOK, NOT THE FULL UI: this is a single toolbar button
+     * (`#setlist-export-proplaylist-btn`) beside the existing plain-text
+     * Export button, with no options dialog -- unlike the song/songbook
+     * "Export ▾" dropdown (`includes/partials/export-menu.php`), which
+     * offers 8 formats plus a "Lines per slide" picker. A fuller set-list
+     * export surface (format choice, the same lines-per-slide control, a
+     * confirm on a large set list mirroring #1571's songbook threshold)
+     * belongs there if/when this becomes a multi-format menu rather than a
+     * single dedicated action -- tracked as follow-up scope, not built here.
+     *
+     * @param {object} list Set list object
+     */
+    async exportAsProplaylist(list) {
+        if (!list || !Array.isArray(list.songs) || list.songs.length === 0) {
+            this.app.showToast('This set list has no songs to export', 'warning', 2500);
+            return;
+        }
+        try {
+            this.app.showToast('Preparing ProPresenter playlist…', 'info', 2000);
+            await loadPP7();
+            const songs = (await Promise.all(
+                list.songs.map((s) => fetchSong(this.app, s.id))
+            )).filter(Boolean);
+            const result = await window.iHymnsProPresenter.exportSetlistAsProplaylist(list, songs, {});
+            if (result && Array.isArray(result.skipped) && result.skipped.length) {
+                this.app.showToast(
+                    `ProPresenter playlist exported with ${result.skipped.length} song(s) skipped `
+                    + '(couldn\'t be loaded)', 'warning', 3500
+                );
+            } else {
+                this.app.showToast('ProPresenter playlist exported', 'success', 2000);
+            }
+        } catch (err) {
+            this.app.showToast(
+                'ProPresenter playlist export failed: ' + (err && err.message ? err.message : 'unknown error'),
+                'danger'
+            );
+        }
+    }
+
+    /**
      * Copy set list to clipboard as text.
      * @param {object} list Set list object
      */
@@ -3602,7 +4326,11 @@ export class SetList {
     formatSetListText(list) {
         let text = `${list.name}\n${'='.repeat(list.name.length)}\n\n`;
         list.songs.forEach((song, i) => {
-            text += `${i + 1}. ${toTitleCase(song.title)} (${song.songbook} #${song.number})\n`;
+            /* Only add "#N" for a real number — an unnumbered song would
+               otherwise read "#null" or "#0". */
+            const num = Number(song.number) > 0 ? ` #${Number(song.number)}` : '';
+            const where = `${song.songbook || ''}${num}`.trim();
+            text += `${i + 1}. ${toTitleCase(song.title)}${where ? ` (${where})` : ''}\n`;
         });
         text += `\n— Generated by iHymns`;
         return text;
@@ -3632,6 +4360,10 @@ export class SetList {
         /* Remove any previous render so we don't stack. */
         document.getElementById('setlist-upcoming-card')?.remove();
 
+        /* Signed-out visitors have no schedule, and asking only earns a 401
+           (a red line in the browser console on every visit). */
+        if (!this.app?.userAuth?.isLoggedIn?.()) return;
+
         apiFetch('/api?action=setlist_schedule_upcoming', { credentials: 'same-origin' })
             .then(r => r.ok ? r.json() : Promise.reject(r.status))
             .then(data => {
@@ -3642,7 +4374,7 @@ export class SetList {
                 node.className = 'card mb-3';
                 node.innerHTML = `
                     <div class="card-body">
-                        <h6 class="mb-2"><i class="fa-solid fa-calendar-days me-2"></i>Up next</h6>
+                        <h2 class="h6 mb-2"><i class="fa-solid fa-calendar-days me-2" aria-hidden="true"></i>Up next</h2>
                         <ul class="list-group list-group-flush">
                             ${upcoming.slice(0, 5).map(u => `
                                 <li class="list-group-item d-flex justify-content-between align-items-center"
@@ -3795,7 +4527,7 @@ export class SetList {
         section.innerHTML = `
             <div class="card-body">
                 <div class="d-flex align-items-center justify-content-between mb-2">
-                    <h6 class="mb-0"><i class="fa-solid fa-users me-2"></i>Collaborators</h6>
+                    <h2 class="h6 mb-0"><i class="fa-solid fa-users me-2" aria-hidden="true"></i>Collaborators</h2>
                     <button type="button" class="btn btn-sm btn-outline-primary" id="btn-invite-collaborator">
                         <i class="fa-solid fa-user-plus me-1"></i>Invite
                     </button>
@@ -4082,7 +4814,7 @@ export class SetList {
            `songs` array), so a song whose structured-data fetch failed still
            appears in the order. */
         const orderSummary = list.songs.map((song, i) =>
-            `<tr><td class="pe-3 text-muted">${i + 1}.</td><td>${escapeHtml(toTitleCase(song.title))}</td><td class="text-muted">${escapeHtml(SONGBOOK_NAMES[song.songbook] || song.songbook)}${song.number != null ? ' #' + song.number : ''}</td></tr>`
+            `<tr><td class="pe-3 text-muted">${i + 1}.</td><td>${escapeHtml(toTitleCase(song.title))}</td><td class="text-muted">${escapeHtml(SONGBOOK_NAMES[song.songbook] || song.songbook)}${Number(song.number) > 0 ? ' #' + Number(song.number) : ''}</td></tr>`
         ).join('');
 
         /* Build individual song pages — each rendered through the SAME
@@ -4156,6 +4888,9 @@ export class SetList {
 </html>`);
 
         printWindow.document.close();
+        /* Hide any QR/logo image that fails to load (an inline onerror would
+           be blocked by the site's Content-Security-Policy). */
+        hideBrokenPrintImages(printWindow.document);
 
         /* Wait for content to load then trigger print */
         printWindow.onload = () => {
@@ -4233,7 +4968,7 @@ export class SetList {
                 meta: {
                     songId: song.publicId || song.id || '',
                     title:  song.title || 'Untitled',
-                    lang:   song.language || 'en',
+                    lang:   song.language || 'und',   /* #2132 — not known, never a guessed 'en' */
                     dir:    'ltr',
                     book:   song.songbookName || song.songbook || '',
                 },
@@ -4246,6 +4981,11 @@ export class SetList {
             css: printCss(tpl.pageOptions),
             pageOptions: tpl.pageOptions || {},
             filename: pdfFilenameFor({ title: list.name }),
+            // #1897 W3 — the set-list this whole batch was printed FOR. The
+            // server sanitises it and rides it into each qualifying document's
+            // printUsageLog() so the CCLI report can attribute the print to a
+            // service's list (an absent/blank id is stored as NULL server-side).
+            setlistId: list.id,
         };
         if (copies != null) { payload.copies = copies; }
 

@@ -480,6 +480,56 @@ function secretSettingKeys(): array
            credentials). Read back transparently decrypted via getAppSetting();
            includes/cuercode_client.php never touches the encryption layer. */
         'cuercode_api_key',
+        /* #947/#340 — the CAPTCHA provider's server-side secret key
+           (Turnstile / hCaptcha / reCAPTCHA v2 all use one). Registered the
+           moment the /manage/configuration card can write it, so it is
+           encrypted at rest from its very first save — same custody pattern as
+           the CueRCode / intapps credentials. Read back transparently
+           decrypted via getAppSetting(); includes/captcha.php never touches the
+           encryption layer, and the secret appears in NO client emit (it is
+           server-proxied only — rule #38's custody). Its PUBLIC sibling
+           captcha_site_key is deliberately NOT here: that value is handed to
+           every browser to draw the widget, and listing a non-secret would make
+           secretInventory() report a false exposure every time it is read. */
+        'captcha_secret_key',
+        /* #1909 — the outbound-webhooks drain key. It authorises /webhook-drain.php
+           (a cron / uptime-monitor hits it to progress retries), so it is a genuine
+           tblAppSettings secret — registered here so it is encrypted at rest from
+           its first save on the /manage/configuration webhooks card, and read back
+           transparently decrypted via getAppSetting() (includes/webhooks.php never
+           touches the encryption layer). The per-SUBSCRIPTION signing secrets are
+           NOT here: those live in a table column (tblWebhookSubscriptions.Secret),
+           enveloped by the engine directly — secretSettingKeys() governs
+           tblAppSettings rows only. */
+        'webhook_drain_key',
+        /* BCP 47 registry plan §3.4 — the language-registry-refresh key.
+           Authorises /language-registry-refresh (the webhook-drain.php
+           shape: a monthly GitHub Action, or any cron, POSTs it to run the
+           IANA + CLDR refresh unattended). Registered here so it is
+           encrypted at rest from its first save on the /manage/configuration
+           card, read back transparently decrypted via getAppSetting()
+           (appWeb/public_html/language-registry-refresh.php never touches
+           the encryption layer directly — same custody pattern as
+           webhook_drain_key immediately above). */
+        'language_registry_refresh_key',
+        /* API-coverage plan 2026-08-28 C1/X2 — Android/FireOS push credentials.
+           NOT yet writable via any admin-UI field (manage/configuration.php has
+           no push card in this change — see includes/fcm.php's file-header "NOT
+           IN SCOPE" note), so these keys currently have NO row in
+           tblAppSettings on any docroot. Adding them here now is a zero-risk,
+           purely-additive registration — every consumer of secretSettingKeys()
+           (secretInventory(), secretEncryptInPlace(), secretRotateReencrypt())
+           explicitly skips a key with no row / an empty value — so this has NO
+           effect until a future PR adds the admin-UI card AND an owner pastes
+           real credentials, at which point they are encrypted at rest from the
+           very first save, mirroring apple_apns_private_key's custody exactly.
+           `fcm_server_key` authorises sending via Google FCM; `adm_client_id`/
+           `adm_client_secret` are the Login-With-Amazon pair ADM sends need
+           (both required together — Amazon's OAuth2 client-credentials flow
+           needs the pair, not either alone). */
+        'fcm_server_key',
+        'adm_client_id',
+        'adm_client_secret',
     ];
 }
 

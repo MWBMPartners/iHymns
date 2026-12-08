@@ -45,6 +45,8 @@ Uncaught browser errors surface one generic toast to the user and are beaconed �
 - 30-day expiry with server-side validation
 - Stored in `tblApiTokens` table
 - Deleted on logout and password reset
+- **Device metadata + management (#1409 / #1975):** each token row carries an optional `DeviceName` / `Platform` / `AppVersion` / `LastSeenAt`. A web sign-in is auto-named server-side from the request `User-Agent` (e.g. "Chrome on Windows") at token-issue time, so the Settings → Signed-in devices list is legible rather than a wall of "Unnamed device". Users can remotely sign a device out (`device_signout`) or rename it (`device_rename`) — both are own-only (`WHERE UserId = ?`), same-origin-CSRF-gated (`validateCsrfRequest()`) and per-user rate-limited. The client is only ever handed a truncated hash **prefix** as the device id, never the raw token nor the full stored hash.
+- **One sign-in per device (PR 3a):** a sign-in tied to an install id is *ended*, not deleted, when it is signed out (its expiry goes to the past and its name is blanked), and kept for 180 days as a "signed out" note so the device can not sign itself back in with its automatic sign-in key. One function (`apiTokenRevokeAllForUser()`) ends everything and also cancels the keys and the Apple push rows; a test bans any other bulk delete. See *User Accounts & Roles*.
 
 ### Password Reset Tokens
 
@@ -68,6 +70,17 @@ Uncaught browser errors surface one generic toast to the user and are beaconed �
 - Validated with `hash_equals()` — timing-safe comparison
 - Required on all admin panel form submissions
 - State-changing AJAX (the editor save, duplicate-songs merge/delete, musician-duplicates merge/dismiss/undismiss (#1785), publishers CRUD (#93), licence-types CRUD (#1769), the tiers / content-restrictions / entitlements gating pages (#1769 P0), the set-list share-link mint/update/revoke (#1791), `live_follow_extend` (#1798), places-api, and every legacy editor POST) instead calls `validateCsrfRequest()`, which accepts EITHER a still-valid session token OR a genuine same-origin request: the `X-Requested-With` header (a browser cannot set it cross-origin without a CORS preflight this server never grants) plus any present `Origin`/`Referer` matching the request's own host **and port**. This exists because a baked per-session token goes stale on a long-lived page (rotates, GCs, or changes across tabs) and produces a sporadic "CSRF error" on save — the same-origin check never goes stale. The port comparison was itself a fix (#1709): `HTTP_HOST` keeps the port but a parsed `Origin`/`Referer` host does not, so the original naive string compare could never match a site on a non-default port, and separately never rejected a *different* port on the same host as if it were same-origin.
+- **Database Setup dashboard** (2026-08-30 audit finding L-1): `/manage/setup-database.php`'s `?action=` links (Install, Apply-all-migrations, Backup, Restore, Drop-legacy, OPcache-reset, every per-migration card) are plain GET links, so before this fix `SameSite=Strict` was the *only* defence against a forged cross-site request (e.g. an `<img src>` pointing at a backup/restore action). `validateCsrfRequest()` now gates all three of the page's dispatch paths as one choke point ahead of every one of them; the single genuinely read-only action is exempt. Every link/form on the page carries its own token so the no-JavaScript fallback keeps working.
+
+### Outbound-request SSRF protection
+
+Three server-side HTTP clients call out to admin-configured base URLs: the CueRCode QR service (`includes/cuercode_client.php`), the MWBM-IntAppsAPI gateway (`includes/intapps_client.php`), and the Internet Archive reconciliation client (`includes/ia_client.php`). Before the 2026-08-30 audit (finding L-2), each treated `https://` as sufficient proof a URL was safe to dial, regardless of where it actually resolved — an admin-typed URL (a typo, or a compromised admin account) could point at a cloud-metadata address (`169.254.169.254`), a loopback service, or an internal `10.x`/`192.168.x` host, and the client would dial it anyway. The shared core `includes/network_guard.php` (`ihymnsHostResolvesPrivate()`) resolves a host to its IPv4 and IPv6 addresses and refuses any that land in a private (RFC 1918/4193) or reserved (loopback, link-local) range — mirroring `manage/configuration.php`'s pre-existing SMTP-host check (#1304). All three clients now call the one shared function rather than each carrying its own copy; the CueRCode/IntApps admin save handlers surface an immediate heads-up if a saved URL will now be refused, rather than a later, confusing "test failed".
+
+A same-day follow-up correctness review (F-1, epic #2018) found the guard could still be beaten by spelling the same private address a different way: a bracketed IPv6 literal (`[::1]`, `[fd00:ec2::254]`) or a numeric-decimal/hex IPv4 literal (`2130706433`, `0x7f000001`) both bypassed the classifier, which was only pattern-matching the ordinary dotted-quad/colon-hex shapes. The check now strips the `[...]` wrapper and normalises a numeric literal before classifying it, closing that gap; the dialled URL itself is left bracket-intact for curl.
+
+### Stored XSS in a JSON-LD block
+
+`includes/pages/publisher.php`'s public `/publisher/<slug>` page embeds a `<script type="application/ld+json">` block built from curator-supplied text (publisher name, city, aliases). Its `json_encode()` call was missing `JSON_HEX_TAG`, so a value containing `</script>` could close the element early and inject markup — ordinary HTML escaping does not apply inside a `<script>` element, only hex-encoding `<>/&` does. `includes/pages/musician.php` already carried this exact fix; `publisher.php` was the one copy that had shipped without it. Bounded by the app's enforcing nonce CSP (script *execution* was never possible, only markup/CSS injection), so Low severity — but a real defence-in-depth gap. Fixed 2026-08-30, with a tree-derived test that finds every `ld+json` block in the codebase and asserts each one carries `JSON_HEX_TAG`.
 
 ---
 
@@ -104,6 +117,8 @@ Uncaught browser errors surface one generic toast to the user and are beaconed �
 
 When enabled, content access is enforced server-side using the content tier system, preventing access to premium features (audio, MIDI, PDF) regardless of client-side state.
 
+**Turning the switch on is a guided, checked process, not a bare flip.** The raw `content_gating_enabled` checkbox on `/manage/configuration` still exists and still works byte-identically — it is the emergency off-switch, unchanged. The recommended door is now a step-by-step activation wizard on the gating hub (`/manage/gating`, #2006): it previews exactly what would change (how many songs, how much audio/sheet-music would become gated), checks that a qualifying licence is actually on file, lets an admin optionally pre-seed extra restriction rows, and lets them dry-run the result on one real song before committing — then leaves a one-click rollback that undoes only what the wizard itself seeded, never a curator's own rows. The wizard never edits the enforcement chain described below; it only decides *when* to flip the one existing switch, with more checking first.
+
 **Capabilities live in one registry, not a hardcoded matrix.** `TIER_CAPS` in `includes/access_tier_validation.php` is the single source of truth; adding a gateable feature is one line there plus its migration card, never a new column and never a per-tier map. The legacy matrix inside `checkTierAccess()` survives only as the un-migrated/unknown-tier fallback.
 
 **Payload gating is not asset gating** (#1388). Two distinct functions, deliberately kept in lockstep:
@@ -122,12 +137,22 @@ Both fail **open** by design: the three docroots share one MySQL and migrations 
 The server resolves a user's effective tier by comparing their personal tier with their organisation tier and taking the highest:
 
 ```text
-effective_tier = MAX(user.AccessTier, org_tier_from_groups)
+effective_tier = MAX(user.AccessTier, org_tier_from_organisation_licences)
 ```
 
 - **Personal tier** is read from `tblUsers.AccessTier`
-- **Organisation tier** is resolved from the user's group memberships via `tblAccessTiers`
+- **Organisation tier** is resolved from the person's **organisation** memberships
+  (`tblOrganisationMembers` → `tblOrganisations`, walking up the `ParentOrgId` chain), by taking every
+  live licence those organisations hold — the legacy one on the organisation row plus any in
+  `tblOrganisationLicences` — and mapping each through `tblLicenceTypes.ConfersTier`
 - The higher of the two is used for all access checks
+
+> **Corrected 2026-09-08.** This block used to read `org_tier_from_groups` and say the organisation
+> tier came from "the user's group memberships via `tblAccessTiers`". It does not: `tblUserGroups`
+> and `GroupId` appear nowhere in `includes/ccli_validator.php`, where `resolveEffectiveTier()`
+> lives. **User groups govern release-channel access only** (Alpha / Beta / RC / RTW) and have
+> nothing to do with content tiers — running the two axes together is exactly what produced the
+> wrong pseudo-code above.
 - Tier checks are performed server-side before serving gated content (MIDI files, PDF downloads)
 - The `tier_check` API endpoint allows clients to pre-check access before attempting to load gated resources
 
@@ -153,7 +178,15 @@ CCLI licence numbers are validated before being stored:
 - Owner UUIDs: hex + hyphen only
 - Display names: trimmed, truncated to 100 chars
 - Setlist names: trimmed, truncated to 200 chars
-- Song counts: capped at 200 per setlist, 50 setlists per user
+- Song counts: capped at 200 songs per setlist. A set list pushed with more than that is **refused
+  outright** with HTTP 413 and a branchable `reason:"too_many_songs"` — nothing is stored, and the
+  extra songs are never silently dropped
+- Set-list sync request bodies: capped at 4 MiB, also answered with 413 (`reason:"body_too_large"`)
+
+> **Corrected 2026-09-08.** This list used to add "50 setlists per user". That ceiling was
+> deliberately removed in #1661 — `api.php:4025` says so in its own words ("The 50-cap is GONE") —
+> and both [[Setlists & Arrangements]] and the FAQ already described the removal correctly, leaving
+> this page as the only one still quoting it. The 200-song half was, and remains, true.
 - Arrangements: validated as arrays of non-negative integers
 
 ### HTML Output
@@ -177,12 +210,29 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
 }
 ```
 
-### Shared Setlist Files
+### Shared Setlists
 
-- Stored in `appWeb/data_share/setlist_json/`
-- Setlist IDs are 8-character hex strings (4 bytes of randomness)
-- Atomic file creation with `fopen('x')` to prevent TOCTOU races
-- Ownership verified before updates (owner UUID must match)
+- Stored in the **database**, one row per link in `tblSharedSetlists` — there is no file store
+- A link's power lives in its row, not in who happens to hold the URL: `Scope` is `view` or `edit`,
+  and `EditAudience`, `ShowSharerName` and `RevokedAt` sit alongside it
+- **Edit links are 256-bit capability tokens**, minted only by the signed-in owner of the set list
+- The **edit audience is re-resolved on the server for every write**, through an
+  app → organisation → owner precedence ladder — an organisation may clamp "anyone with the link"
+  down to "signed-in required", so the client must read back what was actually stored rather than
+  assume its request was honoured. A write that needs sign-in and does not have it gets
+  `401 {reason:"signin_required"}`
+- **Revocation is per link** and takes effect immediately (`setlist_share_revoke`)
+
+[[Setlists & Arrangements]] describes the sharing model in full.
+
+> **Corrected 2026-09-08.** This section used to describe shared set lists as files on disk under
+> `appWeb/data_share/setlist_json/`, created atomically with `fopen('x')` to avoid a
+> check-then-write race, with ownership verified by matching an owner UUID. **None of that runs any
+> more.** The file store was removed in WS-J #1020; `includes/SharedSetlist.php` says so in its own
+> header, every helper in it reads and writes `tblSharedSetlists`, and the directory on disk now
+> holds nothing but a `.gitkeep` and a `.htaccess`. Worth recording rather than quietly rewriting,
+> because a security page describing protections on a mechanism that no longer exists is worse than
+> one that says nothing.
 
 ---
 
@@ -218,11 +268,32 @@ Web-server-level rate limiting (Apache `mod_ratelimit`, nginx `limit_req`) can s
 
 ## Security Headers
 
-| Header | Value |
-| --- | --- |
-| `Content-Security-Policy` | Per-request with nonce (see above) |
-| `X-Content-Type-Options` | `nosniff` (on all JSON responses) |
-| `Cache-Control` | `no-cache, must-revalidate` (on API responses) |
+Most of these are set once for the whole site by `.htaccess` with `Header always set`, so they are
+attached to error responses (404s and the like) as well as normal ones — that `always` is the part
+that was missing before the #1906 hardening pass. The rest are emitted by the individual PHP
+endpoints.
+
+| Header | Value | Where it comes from |
+| --- | --- | --- |
+| `X-Content-Type-Options` | `nosniff` | `.htaccess`, site-wide; also set explicitly on JSON and on each of the standalone image endpoints |
+| `X-Frame-Options` | `SAMEORIGIN` | `.htaccess`, site-wide |
+| `Referrer-Policy` | `strict-origin-when-cross-origin` | `.htaccess`, site-wide; the image endpoints set their own stricter value |
+| `Permissions-Policy` | camera, microphone, geolocation, payment, USB, magnetometer, gyroscope and accelerometer all disabled | `.htaccess`, site-wide |
+| `Strict-Transport-Security` | `max-age=31536000; includeSubDomains; preload` | `.htaccess`, site-wide |
+| `Cross-Origin-Opener-Policy` | `same-origin` | `.htaccess`, site-wide |
+| `Cross-Origin-Resource-Policy` | `same-origin` | `.htaccess`, site-wide |
+| `X-XSS-Protection` | `0` | `.htaccess`, site-wide — deliberately **off** (#1906). OWASP now advises `0`: the legacy browser XSS auditor this header used to switch on has been removed from every modern browser and caused cross-site-scripting and information-leak side channels of its own. The enforcing nonce CSP below is the real defence |
+| `Content-Security-Policy` | Per-request, with a nonce | `index.php` — the public SPA shell |
+| `Content-Security-Policy` | `object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'` | `manage/includes/auth.php` — the whole admin area (#1906) |
+| `Content-Security-Policy` | `default-src 'none'; sandbox` (plus `style-src 'unsafe-inline'` for logos) | `og-image.php` and `org-logo.php` — the standalone image endpoints, which never need to load anything |
+| `Cache-Control` | `no-cache, must-revalidate` on API responses; `immutable` on the content-addressed image endpoints | `api.php`, `.htaccess`, `qr.php`, `org-logo.php` |
+
+> **Corrected 2026-09-08.** This table listed only the first three of the rows above, which made the
+> header posture look considerably thinner than it is — several of these landed in the #1906
+> hardening pass that this very page describes elsewhere. If you are checking the live set rather
+> than trusting this table, the sources are the `Header always set` lines in
+> `appWeb/public_html/.htaccess` and the `header(` calls in `index.php`, `api.php`,
+> `manage/includes/auth.php`, `og-image.php`, `org-logo.php` and `qr.php`.
 
 ---
 
@@ -230,8 +301,14 @@ Web-server-level rate limiting (Apache `mod_ratelimit`, nginx `limit_req`) can s
 
 1. **Enable HTTPS** — the session cookie `secure` flag activates automatically
 2. **Consider additional web-server-level rate limiting** for `/api.php` auth endpoints as defence-in-depth (application-level login lockout and read-endpoint rate limiting already exist — see Rate Limiting above)
-3. **Remove `_dev_token`** from `auth_forgot_password` response in production
-4. **Implement email delivery** for password reset tokens
-5. **Monitor** `tblApiTokens` table size and clean up expired tokens periodically
-6. **Backup** the MySQL database regularly
-7. **Restrict MySQL user permissions** — grant only the minimum required (SELECT, INSERT, UPDATE, DELETE)
+3. **Monitor** `tblApiTokens` table size and clean up expired tokens periodically
+4. **Backup** the MySQL database regularly
+5. **Restrict MySQL user permissions** — grant only the minimum required (SELECT, INSERT, UPDATE, DELETE)
+
+> **Corrected 2026-09-08.** Two items were removed from this list because they had already been
+> done: "Remove `_dev_token` from the `auth_forgot_password` response in production" and "Implement
+> email delivery for password reset tokens". `_dev_token` appears nowhere in `api.php` or anywhere
+> under `manage/`, and `auth_forgot_password` sends a real email through
+> `EmailService::sendTemplate('password-reset', …)` (`api.php:4995`). Listing finished work as an
+> outstanding production risk is its own kind of misinformation — it invites someone to "fix" a
+> thing that is not broken, and it makes the genuinely outstanding items easier to ignore.

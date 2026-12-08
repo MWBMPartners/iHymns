@@ -62,9 +62,11 @@ on:
 # silently "didn't deploy", with both runs reporting success.
 #
 # Alpha is where this is most likely, because it auto-merges: two PRs going
-# green minutes apart is routine and the mirror takes longer than that. #1596
-# makes it certain rather than likely, by dispatching a second deploy after
-# each version bump.
+# green minutes apart is routine and the mirror takes longer than that.
+# (Historical: #1596's version-bump.yml dispatched a second deploy after each
+# bump, making close-together deploys certain rather than likely. The bumper is
+# retired — #1899 — but the concurrency group stays load-bearing for any two
+# deploys that land close together, e.g. an auto-merge and a promotion bridge.)
 #
 # `cancel-in-progress: false` is LOAD-BEARING and is the opposite of the right
 # setting for apple.yml. Cancelling a superseded *build* is free; cancelling a
@@ -78,6 +80,10 @@ concurrency:
   group: deploy-${{ github.ref_name }}
   cancel-in-progress: false
 
+# `contents: write` (#1963/#1965) — on alpha the "Classify and bump committed
+# version" step commits the MAJOR.MINOR bump back to the branch (a normal
+# branch push). iHymns deploys direct via SFTP and cuts NO git tags and NO
+# GitHub Releases (#1965), so nothing here needs `actions: write` any more.
 permissions:
   contents: write
 
@@ -144,11 +150,39 @@ jobs:
         --exclude ^data/music/
 
     steps:
+      # -- Token for the version commit (#2143) --
+      # The "Classify and bump committed version" step below pushes a small
+      # `chore(version)` commit straight to alpha. The built-in token cannot do
+      # that: alpha's branch rules require three passing checks on every commit,
+      # and a brand-new commit has none yet, so the push was refused on every
+      # deploy and the version stayed stuck. The "iHymns Automation" GitHub App is
+      # on that ruleset's bypass list, so a token from it can. Alpha only: beta and
+      # main never write a version commit.
+      # continue-on-error + the fallback on the checkout below mean that if the app
+      # is missing, its secrets are wrong or it is not on the bypass list, the
+      # deploy behaves exactly as it did before (the push is refused and shows the
+      # same warning). A problem with the app can never fail a deploy.
+      - name: Get a token from the GitHub App (alpha only)
+        id: app-token
+        if: github.ref_name == 'alpha'
+        continue-on-error: true
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.AUTOMATION_APP_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+
       # -- Checkout code --
       - name: Checkout code
         uses: actions/checkout@v7
         with:
+          # The app's token when we have one (alpha), otherwise the built-in token.
+          token: ${{ steps.app-token.outputs.token || github.token }}
           fetch-depth: 0
+          # fetch-depth: 0 (full history) is required tag-free (#1965): the
+          # build number is `git rev-list --count HEAD` and the version anchor
+          # is a `git log -G` pickaxe over this branch's history — both need the
+          # COMPLETE history, not a shallow clone. No tags are fetched or parsed
+          # any more (iHymns cuts none; see the version steps below).
           ref: ${{ github.ref_name }}
 
       # -- lftp connection timeouts (global ~/.lftprc, inherited by every lftp
@@ -245,6 +279,257 @@ jobs:
             fi
           fi
 
+      # =================================================================
+      # COMMITTED-ANCHOR VERSIONING (#1965, replacing the tag-based #1963
+      # scheme)
+      #
+      # ELI5: two small steps that (1) read the MAJOR.MINOR the repo already
+      # has committed in infoAppVer.php, and (2) — alpha only — look at what
+      # changed since that number was last hand-set and, ONLY if it actually
+      # deserves a bigger version, edit that committed number and commit the
+      # edit straight back to alpha (a normal branch push, `[skip ci]` so it
+      # doesn't re-trigger this workflow). Neither step ever fails the
+      # deploy — a versioning hiccup degrades to "keep the old number", never
+      # a red pipeline over a page of website code.
+      #
+      # WHY THIS REPLACES THE TAG SCHEME (#1963 -> #1965, owner directive):
+      # iHymns deploys DIRECT VIA SFTP — there is no GitHub Environments or
+      # Releases-driven rollout anywhere downstream, no consumer of a `v*` git
+      # tag in the toolchain, and the owner has stated plainly there never
+      # will be one. #1963's tag-cut-then-dispatch-release.yml machinery was
+      # therefore solving a problem this project doesn't have, at the cost of
+      # a genuinely trap-laden mechanism: a tag is immutable ancestry state
+      # that a squash-merged promotion PR could silently strand (the
+      # "OPERATIONAL INVARIANT" this used to force onto
+      # promotion-deploy-bridge.yml), it needed its own `actions: write` scope
+      # just to dispatch a Release-creation workflow nobody read, and it
+      # duplicated the SAME piece of information — MAJOR.MINOR — that was
+      # already sitting, committed, in infoAppVer.php. #1965 deletes the tag
+      # and the dispatch and keeps only the one thing that was ever load-
+      # bearing: the Conventional Commits classifier
+      # (.github/workflows/scripts/classify-bump.sh,
+      # https://www.conventionalcommits.org/en/v1.0.0/) that decides WHETHER
+      # a bump is warranted. What changes is WHERE the answer is written: not
+      # to a new tag ref, but back onto the committed
+      # `$app["Application"]["Version"]["Number"]` line itself — so the
+      # "anchor" for the next classification becomes "the last commit that
+      # touched that line", found with a git pickaxe search (`git log -G`)
+      # rather than `git tag -l --merged HEAD`.
+      # =================================================================
+
+      # -- Resolve the committed version anchor: the repo's own MAJOR.MINOR --
+      #
+      # ELI5: before deciding "does this deploy deserve a BIGGER version
+      # number," read the number that is already sitting in the checked-out
+      # source. Runs on EVERY branch (main/beta need it too, to inject
+      # Version.Number below exactly as before; only alpha, in the next step,
+      # goes on to classify commits and possibly rewrite it).
+      #
+      # `grep -oP '\["Number"\]\s*=\s*"\K[0-9]+\.[0-9]+'` is anchored on the
+      # LITERAL assignment shape `["Number"] = "X.Y` and `\K` drops everything
+      # matched before it from the output, so only the captured MAJOR.MINOR
+      # digits are emitted. It does NOT match infoAppVer.php's own prose
+      # doc-comment above the line (plain sentences narrating version
+      # history — no `["Number"] = "` substring anywhere in prose) and does
+      # NOT match the sibling `["Build"]["Number"] = NULL` line (never a
+      # quoted string, so `= "` never matches it there). Verified against the
+      # real file — see tests/test-versioning-pipeline.js's committed-anchor
+      # check, which is mutation-proven against exactly this confusion.
+      #
+      # `mmp` is the FULL committed `X.Y.Z` — the marketing version deployed
+      # VERBATIM when no bump landed this run, and the source of the current
+      # PATCH digit for a patch bump (#<version-scheme-separation>, see rule
+      # #46 in .claude/CLAUDE.md). `mm` stays two-part because the bump
+      # step's arithmetic below splits it on the first dot.
+      - name: Resolve committed version anchor
+        id: relanchor
+        run: |
+          set -euo pipefail
+          SOURCE_DIR="${{ steps.target.outputs.source_dir }}"
+          VERFILE="${SOURCE_DIR}includes/infoAppVer.php"
+          MM=$(grep -oP '\["Number"\]\s*=\s*"\K[0-9]+\.[0-9]+' "$VERFILE" | head -1)
+          MMP=$(grep -oP '\["Number"\]\s*=\s*"\K[0-9]+\.[0-9]+\.[0-9]+' "$VERFILE" | head -1)
+          echo "mm=$MM" >> "$GITHUB_OUTPUT"
+          echo "mmp=$MMP" >> "$GITHUB_OUTPUT"
+          echo "Committed version anchor: ${MMP:-<none>} (MAJOR.MINOR ${MM:-<none>})"
+
+      # -- Classify commits since the anchor and, on alpha only, bump the
+      #    COMMITTED MAJOR.MINOR (never a tag) --
+      #
+      # ELI5: look at every commit that landed on alpha since the version
+      # number in the source code was last hand-changed, and ask — using the
+      # Conventional Commits rules PLUS one house marker — "does any of this
+      # deserve a bigger version?" A breaking change bumps MAJOR, a plain
+      # `feat` bumps MINOR, an explicit `Release: patch` footer bumps PATCH
+      # (a deliberate bug-fix release — see classify-bump.sh's own header),
+      # and everything else (fix/docs/chore/refactor/perf/ci/… with no such
+      # footer) is just a build — the marketing version stays put and only
+      # the SEPARATE per-commit BUILD NUMBER (its own field,
+      # Version.Build.Number, injected further down from `git rev-list
+      # --count HEAD` — never the version's patch slot) moves. If it IS a
+      # bump, edit infoAppVer.php's committed MAJOR.MINOR.PATCH right there
+      # in the source — plus the two lockstep-guarded mirrors, api-docs.yaml
+      # and manifest.json — and commit that edit back to alpha. No tag, just
+      # a normal branch push.
+      #
+      # ANCHOR RANGE: `git log -1 --format=%H -G'\["Number"\]\s*=\s*"[0-9]'
+      # -- "$VERFILE"` is a git PICKAXE search
+      # (https://git-scm.com/docs/git-log#Documentation/git-log.txt--Gltregexgt)
+      # — it finds the most recent commit whose DIFF for this file added or
+      # removed a line matching the pattern, i.e. the last commit that
+      # actually changed the Version.Number VALUE (not merely touched the
+      # file for some other reason, e.g. an SHA/date injection which never
+      # touches this line). The classified range is every commit since THAT
+      # one, mirroring the retired tag scheme's "since the last anchor"
+      # semantics without needing a tag to mark it. An empty pickaxe result
+      # (no matching history reachable — effectively only possible on a
+      # freshly-initialised repo) falls back to classifying the WHOLE history
+      # (`RANGE=HEAD`), the same "everything counts" safe default the old tag
+      # scheme had before its first tag existed.
+      #
+      # The `%s%x1f%b%x1e` format is the EXACT stdin contract
+      # classify-bump.sh's own header documents (0x1F separates a record's
+      # subject/body, 0x1E separates records) — tests/test-versioning-
+      # pipeline.js pins this format string byte-for-byte AND asserts this
+      # step actually invokes classify-bump.sh, so script and caller can
+      # never silently drift apart (rule #35). classify-bump.sh's own
+      # functional truth table lives in tests/test-bump-classifier.js;
+      # neither the script nor that test changes for #1965.
+      #
+      # MAJOR/MINOR arithmetic is parse-and-increment (never a running
+      # tally): MAJOR/MINOR are parsed from the COMMITTED anchor every run,
+      # so the scheme self-heals if the committed value is ever hand-edited
+      # out of band — the one thing the old tag scheme could never do cleanly
+      # (a hand-edited MAJOR there needed a matching tag cut by hand or the
+      # anchor and the source would disagree forever).
+      #
+      # WORKTREE ISOLATION (`/tmp/vbump`), NOT this job's own checkout: this
+      # step runs MID-WAY through deploy.yml, and LATER steps in the SAME job
+      # (the minification passes, then "Inject build info" below) read
+      # `git log -1` / `git rev-list --count HEAD` against the ORIGINAL
+      # triggering commit. Moving this checkout's own HEAD to alpha's moving
+      # tip would corrupt that build-number/commit-date arithmetic for the
+      # rest of this job — a worktree gives the bump commit its own working
+      # directory and its own HEAD, fully isolated from the deploy's,
+      # mirroring the retired changelog-rollover step's own worktree
+      # isolation (same repo, same reasoning, same shape).
+      # https://git-scm.com/docs/git-worktree
+      #
+      # api-docs.yaml's `version:` and manifest.json's `"version"` move WITH
+      # the bump, in the SAME commit, so they never fall behind
+      # infoAppVer.php's committed value between deploys —
+      # tests/php/test-openapi-actions-exist.php already asserts
+      # api-docs.yaml's info.version matches infoAppVer.php's committed
+      # Version.Number and would fail the next PR if this step let them
+      # drift (rule #35: an existing cross-file agreement check, now kept fed
+      # instead of forked).
+      #
+      # Every failure path below is a non-fatal `::warning::` + exit 0, and
+      # `git worktree remove /tmp/vbump --force` runs on EVERY exit path once
+      # the worktree exists (guard-skip or success) — a re-run never trips
+      # over a stale worktree, and a version this run failed to bump is
+      # simply re-classified, unchanged, by the NEXT alpha deploy.
+      - name: Classify and bump committed version
+        id: versionbump
+        if: github.ref_name == 'alpha'
+        env:
+          CUR: ${{ steps.relanchor.outputs.mm }}
+          CURP: ${{ steps.relanchor.outputs.mmp }}
+        run: |
+          set -euo pipefail
+          SOURCE_DIR="${{ steps.target.outputs.source_dir }}"
+          VERFILE="${SOURCE_DIR}includes/infoAppVer.php"
+
+          ANCHOR=$(git log -1 --format=%H -G'\["Number"\]\s*=\s*"[0-9]' -- "$VERFILE" || true)
+          if [[ -z "$ANCHOR" ]]; then
+            RANGE="HEAD"
+          else
+            RANGE="${ANCHOR}..HEAD"
+          fi
+
+          BUMP=$(git log "$RANGE" --format='%s%x1f%b%x1e' | bash .github/workflows/scripts/classify-bump.sh)
+          echo "Classified bump over ${RANGE}: ${BUMP}"
+
+          if [[ "$BUMP" == "none" ]]; then
+            echo "bumped=false" >> "$GITHUB_OUTPUT"
+            echo "No feat/breaking-change/Release:-patch commits since the committed anchor — build-only, no version bump."
+            exit 0
+          fi
+
+          if [[ -z "$CUR" || -z "$CURP" ]]; then
+            echo "::warning::No committed version anchor was resolved — cannot compute a bump. Skipping."
+            echo "bumped=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Parse-and-increment from the COMMITTED anchor (never a running
+          # tally — self-heals a hand edit). Three levels now: a breaking
+          # change starts a new MAJOR line (X+1 .0.0), a feat starts a new
+          # MINOR line (X.Y+1 .0 — patch starts again at 0, standard semver),
+          # and an explicit `Release: patch` footer moves ONLY the third
+          # digit (X.Y.Z+1) — nothing else changes, and the separate build
+          # number (a plain commit count, injected further down) is
+          # untouched either way.
+          MAJOR="${CUR%%.*}"
+          MINOR="${CUR#*.}"
+          if [[ "$BUMP" == "major" ]]; then
+            NEXT="$((MAJOR + 1)).0.0"
+          elif [[ "$BUMP" == "minor" ]]; then
+            NEXT="${MAJOR}.$((MINOR + 1)).0"
+          else
+            PATCH="${CURP##*.}"
+            NEXT="${MAJOR}.${MINOR}.$((PATCH + 1))"
+          fi
+
+          echo "bumped=true" >> "$GITHUB_OUTPUT"
+          echo "next_version=$NEXT" >> "$GITHUB_OUTPUT"
+          echo "::notice::Classified ${BUMP} bump — committed version moves ${CURP} -> ${NEXT}."
+
+          git worktree add /tmp/vbump origin/alpha
+
+          sed -i "s|\(\[\"Version\"\]\[\"Number\"\] = \"\)[^\"]*\"|\1${NEXT}\"|" /tmp/vbump/appWeb/public_html/includes/infoAppVer.php
+          sed -i "s|^\(  version: \"\)[^\"]*\"|\1${NEXT}\"|" /tmp/vbump/appWeb/public_html/api-docs.yaml
+          sed -i "s|\"version\": \"[^\"]*\"|\"version\": \"${NEXT}\"|" /tmp/vbump/appWeb/public_html/manifest.json
+
+          # Best-effort CHANGELOG roll: the two calls are chained with `&&`
+          # (roll only ever runs against a real extract) and the WHOLE chain
+          # is caught by one `|| echo "::warning::…"` — a missing/empty
+          # unreleased section (extract's own guard-skip, exit 3) or a roll
+          # post-condition guard must NOT fail the version bump itself; the
+          # CHANGELOG is a nice-to-have here, not the thing being guaranteed.
+          python3 .github/workflows/scripts/roll-changelog.py extract /tmp/vbump/CHANGELOG.md /tmp/released-section.md \
+            && python3 .github/workflows/scripts/roll-changelog.py roll /tmp/vbump/CHANGELOG.md /tmp/released-section.md "$NEXT" \
+            || echo "::warning::CHANGELOG rollover skipped for ${NEXT} (no unreleased entries, or a roll guard tripped) — version bump continues regardless."
+
+          git -C /tmp/vbump config user.name  "github-actions[bot]"
+          git -C /tmp/vbump config user.email "github-actions[bot]@users.noreply.github.com"
+          git -C /tmp/vbump add -A
+          if git -C /tmp/vbump diff --cached --quiet; then
+            echo "::warning::Nothing staged in the bump worktree (sed made no change) — skipping commit."
+            git worktree remove /tmp/vbump --force
+            exit 0
+          fi
+          git -C /tmp/vbump commit -m "chore(version): bump to ${NEXT} [skip ci]"
+
+          for attempt in 1 2 3 4 5; do
+            if git -C /tmp/vbump push origin HEAD:alpha; then
+              echo "Pushed version bump on attempt $attempt"
+              git worktree remove /tmp/vbump --force
+              exit 0
+            fi
+            echo "Push rejected on attempt $attempt — rebasing on origin/alpha and retrying"
+            git -C /tmp/vbump fetch origin alpha
+            if ! git -C /tmp/vbump rebase origin/alpha; then
+              git -C /tmp/vbump rebase --abort || true
+              echo "::warning::Rebase onto origin/alpha conflicted — version bump not pushed. The next alpha deploy re-classifies and retries."
+              git worktree remove /tmp/vbump --force
+              exit 0
+            fi
+            sleep $((attempt * 2))
+          done
+          echo "::warning::Failed to push version bump after 5 attempts."
+          git worktree remove /tmp/vbump --force
+
       # WS-J #1020: the songs.json corpus file cache was decommissioned — every
       # read is live MySQL now (slim songs_index for the PWA, load_index /
       # load_song / songbook_export for the editor + songbook bundles), so there
@@ -290,8 +575,9 @@ jobs:
       #                  single fat section eats the whole budget again.
       #   MAX_SECTIONS — at most N release headings, counted on headings
       #                  actually EMITTED (an empty `## [unreleased] — alpha`,
-      #                  which is exactly what version-bump.yml's rollover
-      #                  leaves behind, must not burn a slot).
+      #                  which is exactly what the release rollover
+      #                  (promotion-deploy-bridge.yml, #1899) leaves behind,
+      #                  must not burn a slot).
       #   MAX_BYTES    — the same 48 KB budget, but now enforced BEFORE an
       #                  entry is written rather than by cutting bytes after
       #                  the fact, so output always ends on an entry boundary.
@@ -435,7 +721,26 @@ jobs:
           # Minify JavaScript files
           find "$SOURCE_DIR" -name "*.js" -type f 2>/dev/null | while read -r file; do
             echo "Minifying JS: $file"
-            terser "$file" --compress --mangle --output "$file" || echo "  Warning: failed to minify $file"
+            # js/modules/** are native ES modules (top-level import/export,
+            # loaded with type="module") — terser needs --module for these so
+            # top-level bindings mangle safely as module scope rather than
+            # being left untouched under the conservative could-be-global
+            # assumption it makes for a plain <script>. #1574.
+            # pure_funcs drops routine console.log / .debug / .info calls from
+            # what ships, so a visitor who opens the browser console doesn't see
+            # development chatter. console.warn and console.error are kept:
+            # those report real problems.
+            TERSER_ARGS=(--compress 'pure_funcs=["console.log","console.debug","console.info"]' --mangle)
+            case "$file" in
+              */js/modules/*) TERSER_ARGS+=(--module) ;;
+            esac
+            # A minify failure is surfaced as a loud GitHub Actions annotation
+            # (visible in the Actions UI + checks) rather than a silently
+            # swallowed "Warning" line, but is deliberately still non-fatal —
+            # the previous file ships unminified rather than blocking the
+            # whole deploy. #1574.
+            terser "$file" "${TERSER_ARGS[@]}" --output "$file" \
+              || echo "::error file=$file::terser minification failed for $file"
           done
 
           # Minify CSS files
@@ -475,13 +780,58 @@ jobs:
           SHORT_SHA=$(echo "$COMMIT_SHA" | cut -c1-7)
           COMMIT_DATE=$(git log -1 --format="%cd" --date=format:"%Y-%m-%d %H:%M:%S")
           REPO_URL="https://github.com/${{ github.repository }}"
+          # Build number = git commit count: a monotonic, per-commit build id,
+          # injected the same no-commit-back way as the SHA/date below. Relies on
+          # the full history the checkout already fetches (fetch-depth: 0).
+          BUILD_NUMBER=$(git rev-list --count HEAD)
           VERFILE="${SOURCE_DIR}includes/infoAppVer.php"
           if [[ -f "$VERFILE" ]]; then
             sed -i "s|\[\"Commit\"\]\[\"SHA\"\]\[\"Full\"\] = NULL|\[\"Commit\"\]\[\"SHA\"\]\[\"Full\"\] = \"${COMMIT_SHA}\"|" "$VERFILE"
             sed -i "s|\[\"Commit\"\]\[\"SHA\"\]\[\"Short\"\] = NULL|\[\"Commit\"\]\[\"SHA\"\]\[\"Short\"\] = \"${SHORT_SHA}\"|" "$VERFILE"
             sed -i "s|\[\"Commit\"\]\[\"Date\"\] = NULL|\[\"Commit\"\]\[\"Date\"\] = \"${COMMIT_DATE}\"|" "$VERFILE"
             sed -i "s|\[\"Commit\"\]\[\"URL\"\] = NULL|\[\"Commit\"\]\[\"URL\"\] = \"${REPO_URL}/commit/${COMMIT_SHA}\"|" "$VERFILE"
-            echo "Injected build info into infoAppVer.php - ${SHORT_SHA} @ ${COMMIT_DATE}"
+            sed -i "s|\[\"Build\"\]\[\"Number\"\] = NULL|\[\"Build\"\]\[\"Number\"\] = ${BUILD_NUMBER}|" "$VERFILE"
+            echo "Injected build info into infoAppVer.php - ${SHORT_SHA} @ ${COMMIT_DATE} (build ${BUILD_NUMBER})"
+
+            # Marketing version — CLEAN SEMVER, SEPARATED FROM THE BUILD NUMBER
+            # (marketing-version/build-number split + deliberate patch releases,
+            # supersedes the #1965 shape that wrote the commit count into the
+            # patch slot — see rule #46 in .claude/CLAUDE.md). Version.Number is
+            # now MAJOR.MINOR.PATCH everywhere — committed AND deployed — and
+            # the commit count lives ONLY in the ["Build"]["Number"] sed above.
+            # ${BUILD_NUMBER} MUST NEVER appear in the sed below again
+            # (tests/test-versioning-pipeline.js's "separation invariant" check
+            # pins this). The PATCH digit is a real release level, moved only
+            # by the classifier's explicit `Release: patch` footer signal —
+            # never by this step.
+            #
+            # When the alpha classifier just minted a bump, its next_version
+            # output wins (the checkout being deployed still carries the OLD
+            # committed value — the bump commit was pushed to alpha's tip, not
+            # to this run's HEAD); otherwise the full committed X.Y.Z
+            # (relanchor's mmp) deploys verbatim — on beta/main this sed is
+            # then a content no-op, kept so the step ALWAYS injects (the
+            # guard's invariant) and any drift is normalised. A missing anchor
+            # degrades to deploying the committed file unchanged — never a red
+            # deploy (same non-fatal posture as the whole versioning block).
+            # tests/test-versioning-pipeline.js asserts this step reads
+            # `steps.*.outputs` rather than re-resolving anything itself
+            # (rule #35 — no second copy of the anchor-reading logic), and
+            # that no `git tag -l` grep or `LATEST_TAG`-shaped tag variable
+            # remains anywhere in this file (the tag-free invariant, #1965).
+            NEXT_VERSION="${{ steps.versionbump.outputs.next_version }}"
+            MARKETING_VERSION="${{ steps.relanchor.outputs.mmp }}"
+            if [[ -n "$NEXT_VERSION" ]]; then
+              MARKETING_VERSION="$NEXT_VERSION"
+            fi
+            if [[ -n "$MARKETING_VERSION" ]]; then
+              sed -i "s|\(\[\"Version\"\]\[\"Number\"\] = \"\)[^\"]*\"|\1${MARKETING_VERSION}\"|" "$VERFILE"
+              SPEC_FILE="${SOURCE_DIR}api-docs.yaml"
+              if [[ -f "$SPEC_FILE" ]]; then
+                sed -i "s|^\(  version: \"\)[^\"]*\"|\1${MARKETING_VERSION}\"|" "$SPEC_FILE"
+              fi
+              echo "Injected marketing version ${MARKETING_VERSION} (build ${BUILD_NUMBER} kept separate in Build.Number)"
+            fi
           fi
 
       # -- Sync manifest.json name/description from infoAppVer.php --
@@ -494,15 +844,34 @@ jobs:
           if [[ -f "$VERFILE" && -f "$MANIFEST" ]]; then
             APP_NAME=$(grep -oP '\["Name"\] = "\K[^"]+' "$VERFILE" | head -1)
             APP_DESC=$(grep -oP '\["Synopsis"\] = "\K[^"]+' "$VERFILE")
-            if [[ -n "$APP_NAME" ]]; then
-              sed -i "s|\"name\": \"[^\"]*\"|\"name\": \"${APP_NAME}\"|" "$MANIFEST"
-              sed -i "s|\"short_name\": \"[^\"]*\"|\"short_name\": \"${APP_NAME}\"|" "$MANIFEST"
-              echo "Manifest name set to: ${APP_NAME}"
-            fi
-            if [[ -n "$APP_DESC" ]]; then
-              sed -i "s|\"description\": \"[^\"]*\"|\"description\": \"${APP_DESC}\"|" "$MANIFEST"
-              echo "Manifest description synced from infoAppVer.php"
-            fi
+            APP_VER=$(grep -oP '\["Version"\]\["Number"\] = "\K[^"]+' "$VERFILE" | head -1)
+            # Edit only the manifest's OWN top-level fields. This used to be
+            # three `sed` substitutions, and sed works line by line: the home-
+            # screen shortcuts (Search, Favourites, Songbooks, Help) each have
+            # their own "name" / "short_name" / "description" line, so every
+            # shortcut was renamed "iHymns" and given the whole-app description.
+            # Reading the file as JSON and setting the three keys by name cannot
+            # touch anything nested inside "shortcuts".
+            APP_NAME="$APP_NAME" APP_DESC="$APP_DESC" APP_VER="$APP_VER" python3 - "$MANIFEST" <<'PY'
+          import json, os, sys
+          path = sys.argv[1]
+          with open(path, encoding="utf-8") as f:
+              manifest = json.load(f)
+          name, desc, ver = (os.environ.get(k, "") for k in ("APP_NAME", "APP_DESC", "APP_VER"))
+          if name:
+              manifest["name"] = name
+              manifest["short_name"] = name
+              print("Manifest name set to: " + name)
+          if desc:
+              manifest["description"] = desc
+              print("Manifest description synced from infoAppVer.php")
+          if ver and "version" in manifest:
+              manifest["version"] = ver
+              print("Manifest version synced: " + ver)
+          with open(path, "w", encoding="utf-8") as f:
+              json.dump(manifest, f, ensure_ascii=False, indent=4)
+              f.write("\n")
+          PY
           fi
 
       # -- Install lftp for SFTP mirroring --
@@ -680,7 +1049,15 @@ jobs:
           # Derive data_share remote path from the deploy target path
           # e.g., /home/user/public_html/ → /home/user/data_share/
           DATA_SHARE_PATH=$(dirname "$REMOTE_PATH")/data_share/
-          echo "Deploying data_share to: $DATA_SHARE_PATH"
+          # Tell the runner to hide this value everywhere it might be printed.
+          # GitHub only hides a value that EXACTLY matches a stored secret. A path
+          # BUILT from one is not covered — which is why the server folder layout
+          # had been appearing in the public build log in plain sight.
+          echo "::add-mask::$DATA_SHARE_PATH"
+          # Also the same path without its trailing slash, which is how a tool
+          # such as lftp may print it in an error message (#2111 review).
+          echo "::add-mask::${DATA_SHARE_PATH%/}"
+          echo "Deploying data_share (shared files that survive a redeploy)"
           cat > /tmp/lftp_datashare.txt <<LFTP_EOF
           set sftp:connect-program "ssh -o StrictHostKeyChecking=no -i $HOME/.ssh/deploy_key -p ${SFTP_PORT}"
           open sftp://${SFTP_USER}@${SFTP_HOST}:${SFTP_PORT}
@@ -701,7 +1078,15 @@ jobs:
           REMOTE_PATH: ${{ steps.target.outputs.remote_path }}
         run: |
           DATA_SHARE_PATH=$(dirname "$REMOTE_PATH")/data_share/
-          echo "Deploying data_share to: $DATA_SHARE_PATH"
+          # Tell the runner to hide this value everywhere it might be printed.
+          # GitHub only hides a value that EXACTLY matches a stored secret. A path
+          # BUILT from one is not covered — which is why the server folder layout
+          # had been appearing in the public build log in plain sight.
+          echo "::add-mask::$DATA_SHARE_PATH"
+          # Also the same path without its trailing slash, which is how a tool
+          # such as lftp may print it in an error message (#2111 review).
+          echo "::add-mask::${DATA_SHARE_PATH%/}"
+          echo "Deploying data_share (shared files that survive a redeploy)"
           lftp -u "${SFTP_USER},${SFTP_PASS}" \
             -e "set sftp:auto-confirm yes; set ssl:verify-certificate no; \
             mirror --reverse --verbose ${{ steps.changes.outputs.mirror_newer_flag }} --no-empty-dirs \
@@ -729,7 +1114,15 @@ jobs:
           REMOTE_PATH: ${{ steps.target.outputs.remote_path }}
         run: |
           SQL_PATH=$(dirname "$REMOTE_PATH")/.sql/
-          echo "Deploying .sql to: $SQL_PATH"
+          # Tell the runner to hide this value everywhere it might be printed.
+          # GitHub only hides a value that EXACTLY matches a stored secret. A path
+          # BUILT from one is not covered — which is why the server folder layout
+          # had been appearing in the public build log in plain sight.
+          echo "::add-mask::$SQL_PATH"
+          # Also the same path without its trailing slash, which is how a tool
+          # such as lftp may print it in an error message (#2111 review).
+          echo "::add-mask::${SQL_PATH%/}"
+          echo "Deploying .sql (database scripts, stored outside the web root)"
           cat > /tmp/lftp_sql.txt <<LFTP_EOF
           set sftp:connect-program "ssh -o StrictHostKeyChecking=no -i $HOME/.ssh/deploy_key -p ${SFTP_PORT}"
           open sftp://${SFTP_USER}@${SFTP_HOST}:${SFTP_PORT}
@@ -750,7 +1143,15 @@ jobs:
           REMOTE_PATH: ${{ steps.target.outputs.remote_path }}
         run: |
           SQL_PATH=$(dirname "$REMOTE_PATH")/.sql/
-          echo "Deploying .sql to: $SQL_PATH"
+          # Tell the runner to hide this value everywhere it might be printed.
+          # GitHub only hides a value that EXACTLY matches a stored secret. A path
+          # BUILT from one is not covered — which is why the server folder layout
+          # had been appearing in the public build log in plain sight.
+          echo "::add-mask::$SQL_PATH"
+          # Also the same path without its trailing slash, which is how a tool
+          # such as lftp may print it in an error message (#2111 review).
+          echo "::add-mask::${SQL_PATH%/}"
+          echo "Deploying .sql (database scripts, stored outside the web root)"
           lftp -u "${SFTP_USER},${SFTP_PASS}" \
             -e "set sftp:auto-confirm yes; set ssl:verify-certificate no; \
             mirror --reverse --delete --verbose ${{ steps.changes.outputs.mirror_newer_flag }} --no-empty-dirs \
@@ -765,7 +1166,7 @@ jobs:
       # deploy even with opcache.validate_timestamps=on, so freshly-uploaded
       # PHP doesn't run until the cache is reset (this caused the songs_json
       # 's.SongbookName' flood + the editor CSRF mismatch). Curl the token-
-      # guarded /opcache-bust.php so new code goes live immediately.
+      # guarded /opcache-bust (served by opcache-bust.php) so new code goes live immediately.
       # No-op (logs a notice, never fails the deploy) until OPCACHE_BUST_KEY
       # is set AND the matching ../.auth/opcache_bust_key.php exists on the host.
       # ================================================================
@@ -785,10 +1186,10 @@ jobs:
             live)  BASE="https://ihymns.app" ;;
             *)     echo "::notice::Unknown channel '$CHANNEL' — skipping OPcache bust."; exit 0 ;;
           esac
-          echo "Busting OPcache at ${BASE}/opcache-bust.php"
+          echo "Busting OPcache at ${BASE}/opcache-bust"
           HTTP=$(curl -fsS -o /tmp/opcache_resp.json -w '%{http_code}' \
             -H "X-OPcache-Key: ${OPCACHE_KEY}" \
-            --max-time 30 "${BASE}/opcache-bust.php" || true)
+            --max-time 30 "${BASE}/opcache-bust" || true)
           echo "HTTP ${HTTP}"
           cat /tmp/opcache_resp.json 2>/dev/null || true
           echo
@@ -823,7 +1224,15 @@ jobs:
           REMOTE_PATH: ${{ steps.target.outputs.remote_path }}
         run: |
           AUTH_PATH=$(dirname "$REMOTE_PATH")/.auth/
-          echo "Deploying .auth to: $AUTH_PATH (excluding db_credentials.php, secrets_master_key.php)"
+          # Tell the runner to hide this value everywhere it might be printed.
+          # GitHub only hides a value that EXACTLY matches a stored secret. A path
+          # BUILT from one is not covered — which is why the server folder layout
+          # had been appearing in the public build log in plain sight.
+          echo "::add-mask::$AUTH_PATH"
+          # Also the same path without its trailing slash, which is how a tool
+          # such as lftp may print it in an error message (#2111 review).
+          echo "::add-mask::${AUTH_PATH%/}"
+          echo "Deploying .auth (excluding db_credentials.php and secrets_master_key.php)"
           cat > /tmp/lftp_auth.txt <<LFTP_EOF
           set sftp:connect-program "ssh -o StrictHostKeyChecking=no -i $HOME/.ssh/deploy_key -p ${SFTP_PORT}"
           open sftp://${SFTP_USER}@${SFTP_HOST}:${SFTP_PORT}
@@ -844,7 +1253,15 @@ jobs:
           REMOTE_PATH: ${{ steps.target.outputs.remote_path }}
         run: |
           AUTH_PATH=$(dirname "$REMOTE_PATH")/.auth/
-          echo "Deploying .auth to: $AUTH_PATH (excluding db_credentials.php, secrets_master_key.php)"
+          # Tell the runner to hide this value everywhere it might be printed.
+          # GitHub only hides a value that EXACTLY matches a stored secret. A path
+          # BUILT from one is not covered — which is why the server folder layout
+          # had been appearing in the public build log in plain sight.
+          echo "::add-mask::$AUTH_PATH"
+          # Also the same path without its trailing slash, which is how a tool
+          # such as lftp may print it in an error message (#2111 review).
+          echo "::add-mask::${AUTH_PATH%/}"
+          echo "Deploying .auth (excluding db_credentials.php and secrets_master_key.php)"
           lftp -u "${SFTP_USER},${SFTP_PASS}" \
             -e "set sftp:auto-confirm yes; set ssl:verify-certificate no; \
             mirror --reverse --verbose ${{ steps.changes.outputs.mirror_newer_flag }} --no-empty-dirs \
@@ -887,6 +1304,14 @@ jobs:
             exit 1
           fi
           AUTH_PATH=$(dirname "$REMOTE_PATH")/.auth/
+          # Tell the runner to hide this value everywhere it might be printed.
+          # GitHub only hides a value that EXACTLY matches a stored secret. A path
+          # BUILT from one is not covered — which is why the server folder layout
+          # had been appearing in the public build log in plain sight.
+          echo "::add-mask::$AUTH_PATH"
+          # Also the same path without its trailing slash, which is how a tool
+          # such as lftp may print it in an error message (#2111 review).
+          echo "::add-mask::${AUTH_PATH%/}"
           # Residual check-then-put TOCTOU window is benign: every branch seeds
           # the SAME value from the one SECRETS_MASTER_KEY secret, so even a
           # concurrent double-seed writes byte-identical content, and a manual
@@ -946,6 +1371,14 @@ jobs:
             exit 1
           fi
           AUTH_PATH=$(dirname "$REMOTE_PATH")/.auth/
+          # Tell the runner to hide this value everywhere it might be printed.
+          # GitHub only hides a value that EXACTLY matches a stored secret. A path
+          # BUILT from one is not covered — which is why the server folder layout
+          # had been appearing in the public build log in plain sight.
+          echo "::add-mask::$AUTH_PATH"
+          # Also the same path without its trailing slash, which is how a tool
+          # such as lftp may print it in an error message (#2111 review).
+          echo "::add-mask::${AUTH_PATH%/}"
           # Residual check-then-put TOCTOU window is benign: every branch seeds
           # the SAME value from the one SECRETS_MASTER_KEY secret, so even a
           # concurrent double-seed writes byte-identical content, and a manual

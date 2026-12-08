@@ -20,17 +20,27 @@ import {
     STORAGE_NUMPAD_LIVE_SEARCH,
     STORAGE_ANALYTICS_CONSENT,
     STORAGE_CVD_MODE,
+    STORAGE_LINK_EMPHASIS,
     STORAGE_OFFLINE_INCLUDE_AUDIO,
     STORAGE_LIVE_IDLE_TIMEOUT_MINS,
     CACHE_SONGS_SAVED,
     CACHE_SONGS_RECENT,
     EVT_AUTH_CHANGED,
     EVT_OFFLINE_SETTINGS_CHANGED,
+    EVT_XSITE_SETTINGS_APPLIED,
+    EVT_PROFILE_APPLIED,
 } from '../constants.js';
 import { escapeHtml } from '../utils/html.js';
+import { bindSearchHistorySyncRow } from './search-history-sync-row.js';
+import { CROSS_SITE_KEYS } from './settings-sync-registry.js';
 /* #1031 — shared client: attaches X-Preferred-Languages + X-Requested-With
    on every same-origin request, replacing the old global fetch monkey-patch. */
 import { apiFetch } from '../utils/api-client.js';
+/* a11y audit m6 — the consent banner is revealed silently (a class toggle at
+   the end of the DOM); this is how initConsentBanner() tells a screen-reader
+   user it just appeared. */
+import { announce } from '../utils/announce.js';
+import { createPullGate } from '../utils/pull-gate.js';
 /* Offline-download behaviour is owned by offline-ui.js (CLAUDE.md rule #7) —
    Settings drives it, it does not re-implement it (#1597). */
 import {
@@ -45,29 +55,60 @@ import {
  * profile when signed in (and the sync toggle is on). Anything not
  * listed here stays device-local — that includes analytics consent,
  * the install banner state, the disclaimer flag, the per-device
- * owner ID, and the offline-downloads toggles which are tied to
- * device storage choices rather than UI preferences.
+ * owner ID, the offline-downloads toggles which are tied to
+ * device storage choices rather than UI preferences, and (#1267)
+ * `midiPedal` — a MIDI foot pedal is physically plugged into ONE
+ * specific computer, so "on" syncing to a signed-in user's phone
+ * would just mean that phone silently prompts for MIDI permission
+ * the next time it loads a song page, for hardware it can't see.
  */
-const SYNC_PREF_KEYS = Object.freeze([
-    'ihymns_theme',
-    'ihymns_fontSize',
-    'ihymns_reduceMotion',
-    'ihymns_reduceTransparency',
-    'ihymns_transition',
-    'ihymns_default_songbook',
-    'ihymns_auto_update_songs',
-    'ihymns_numpad_live_search',
-    'ihymns_search_lyrics',
-    'ihymns_display',
-    STORAGE_CVD_MODE,
-    'ihymns_keyboardShortcuts',
-    /* #1770 §4.7 — unprefixed on purpose; see the constant's own doc-comment
-       in constants.js for why it must NOT gain the ihymns_ prefix. */
-    STORAGE_LIVE_IDLE_TIMEOUT_MINS,
-]);
+const SYNC_PREF_KEYS = CROSS_SITE_KEYS;
+/* ^ #2143 — the ONE list of display settings that may travel (rule #35). It used
+   to be typed out here. The rebuilt cross-site sync (settings-sync.js) reads the
+   same list, and tests/test-settings-sync-registry.js checks it against the
+   tree. (The old cookie module, subdomain-sync.js, keeps its own shorter list
+   until the rebuilt sync replaces it.) Adding a setting means one line, and its
+   check, in settings-sync-registry.js. */
 
 /** localStorage key for the user's opt-in toggle. Default = on. */
 const SYNC_TOGGLE_KEY = 'ihymns_sync_app_settings';
+
+/**
+ * #1806 — the namespace this client's synced settings live under, in the
+ * shared `tblUsers.Settings` blob (#1671 F5's write contract, api.php
+ * `case 'user_settings'` / includes/user_settings.php).
+ *
+ * ELI5: the server keeps one small settings "box" per signed-in user, and
+ * more than one product can now share it (this web client, list-sort.js's
+ * `list_sorts` shelf, push-notifications.js's `ihymns.push` shelf, and any
+ * future feature). Writing under a namespace makes each write a pure
+ * SUBTREE replace server-side (`userSettingsMergeNamespace()`) — sibling
+ * shelves are untouched no matter what. Before this, this module POSTed
+ * the WHOLE box with no namespace, which is a whole-blob replace and would
+ * silently wipe every other feature's shelf on the next save.
+ *
+ * WHY THIS EXACT STRING: `includes/user_settings.php`'s own file header
+ * names `namespace='ihymns.web'` as "the remaining step" for this client —
+ * so this is not a new invention, it is finishing a contract the server
+ * side already documents and has been ready for since #1671 F5.
+ */
+const USER_SETTINGS_NAMESPACE = 'ihymns.web';
+
+/**
+ * #1806 — one-time legacy read-through sentinel (localStorage, device-local;
+ * deliberately NOT in SYNC_PREF_KEYS, so it never itself gets synced).
+ *
+ * ELI5: before this migration, a signed-in user's prefs were written
+ * straight onto the ROOT of the settings box (no shelf at all). Once this
+ * client starts writing/reading only its own `ihymns.web` shelf, those old
+ * root-level values would simply become invisible — nothing would ever look
+ * at the root again. So on the FIRST pull after upgrading, this client reads
+ * the legacy root once, folds any of ITS OWN keys (SYNC_PREF_KEYS) into the
+ * new namespace, and never repeats the read again. Left unset after a
+ * failed attempt (network error) so a later sign-in retries rather than
+ * losing the one-time read permanently.
+ */
+const NS_MIGRATION_DONE_KEY = 'ihymns_settings_ns_migrated';
 
 export class Settings {
     /**
@@ -79,13 +120,27 @@ export class Settings {
         /** @type {string} localStorage key prefix */
         this.storagePrefix = 'ihymns_';
 
-        /** Default settings — reduce motion is OFF by default (animations enabled) */
+        /** Default settings — reduce motion is OFF by default (animations
+         *  enabled), UNLESS the OS/browser already asks for reduced motion. */
         this.defaults = {
             theme: 'system',
-            reduceMotion: false,      /* Animations enabled by default */
+            /* a11y audit L7 (2026-08-30): was hardcoded `false` regardless of
+               the OS-level prefers-reduced-motion setting — a user who had
+               that OS preference on but had never opened this app's Settings
+               page still got every animated transition. Seeded from
+               matchMedia() so the FIRST-EVER default respects it; get()
+               (below) still returns an explicitly stored 'true'/'false' over
+               this default, so nothing changes for anyone who has already
+               used the in-app toggle either way.
+               @link https://developer.mozilla.org/en-US/docs/Web/CSS/@media/prefers-reduced-motion */
+            reduceMotion: (typeof window !== 'undefined' && typeof window.matchMedia === 'function')
+                ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+                : false,
             reduceTransparency: false,
             fontSize: 18,
             keyboardShortcuts: true,  /* '?' opens help, '/' focuses search, etc. (#406) */
+            midiPedal: false,  /* Web MIDI foot-pedal section turns — OFF by default so
+                                   nobody sees an un-asked browser permission prompt (#1267) */
             includeAudioOffline: false, /* Include audio files in offline download (#401) */
         };
 
@@ -153,17 +208,55 @@ export class Settings {
             });
         }
 
+        /* #2143 — the cross-site settings sync adopted a newer value from another
+           iHymns site (settings-sync.js): re-apply everything visual so it shows at once. */
+        document.addEventListener(EVT_XSITE_SETTINGS_APPLIED, () => this.reapplyAll());
+        /* PR 2b — the profile sync wrote values it read from the person's account: show them at once too. */
+        document.addEventListener(EVT_PROFILE_APPLIED, () => this.reapplyAll());
+
         /* Re-apply the Account section whenever auth state changes, even if
            the user is on the Settings page (no navigation triggered).
            When signing in, also pull any synced prefs from the server so
            the UI reflects choices made on other devices. */
+        /* A2 (epic #2180): the router fires this event after EVERY page change,
+           not only on a real sign-in. Pulling the account copy each time could
+           overwrite a setting changed a moment ago. So we pull only when the
+           signed-in person is different from last time, or 30 minutes have
+           passed (see utils/pull-gate.js). */
+        this._pullGate = createPullGate();
         document.addEventListener(EVT_AUTH_CHANGED, (e) => {
             this.refreshAccountSection();
             const loggedIn = !!e?.detail?.loggedIn;
-            if (loggedIn && this._isSyncEnabled()) {
-                this._pullSyncedSettings().catch(() => { /* non-fatal */ });
+            if (!loggedIn) {
+                /* Signed out: the next sign-in must always fetch. */
+                this._pullGate.reset();
+                return;
             }
+            if (!this._isSyncEnabled()) return;
+            const uid = e?.detail?.user?.id ?? this.app.userAuth?.getUser?.()?.id;
+            if (!this._pullGate.begin(uid)) return;
+            this._flushThenPull().catch(() => this._pullGate.fail());
         });
+    }
+
+    /**
+     * Send any change that is still waiting for its 1.5 second timer, THEN
+     * fetch the account copy. Pulling first would let the older account value
+     * overwrite the newer local one before it was ever sent. If the send fails
+     * (offline), skip the pull and keep the change waiting: losing it would be
+     * worse than showing slightly older settings.
+     */
+    async _flushThenPull() {
+        if (this._syncPushPending) {
+            clearTimeout(this._syncPushTimer);
+            const sent = await this._pushSyncedSettings();
+            if (!sent) {
+                this._pullGate.fail();
+                return;
+            }
+        }
+        const ok = await this._pullSyncedSettings();
+        if (!ok) this._pullGate.fail();
     }
 
     /* =====================================================================
@@ -173,8 +266,23 @@ export class Settings {
     /** Is per-user settings sync currently active? */
     _isSyncEnabled() {
         if (!this.app.userAuth?.isLoggedIn?.()) return false;
+        /* PR 2b: while the per-item profile sync is doing this job, the older whole-box upload and download stand down
+           (the server keeps the old box in step for older apps). */
+        if (this.app.profileSync?.isActive?.()) return false;
         /* Default = on; only off when the user has explicitly opted out. */
         return localStorage.getItem(SYNC_TOGGLE_KEY) !== 'false';
+    }
+
+    /**
+     * Has the #1806 one-time legacy root-settings read-through already run
+     * on this device? `true` in private-browsing / storage-blocked contexts
+     * too — there is nothing to persist the sentinel in, and repeating an
+     * extra GET on every single pull is worse than skipping a migration that
+     * can't be remembered anyway.
+     */
+    _legacySettingsMigrated() {
+        try { return localStorage.getItem(NS_MIGRATION_DONE_KEY) === '1'; }
+        catch { return true; }
     }
 
     /** Snapshot of the syncable prefs currently in localStorage. */
@@ -196,21 +304,130 @@ export class Settings {
         if (fullKey && !SYNC_PREF_KEYS.includes(fullKey)) return;
         if (!this._isSyncEnabled()) return;
         clearTimeout(this._syncPushTimer);
+        /* A2: remember that an upload is waiting, so a pull never runs ahead of it. */
+        this._syncPushPending = true;
         this._syncPushTimer = setTimeout(() => this._pushSyncedSettings(), 1500);
     }
 
+    /**
+     * Is an upload of the older whole-box settings sync still waiting? (PR 2c-3: sign-out asks before dropping it.)
+     * False while the per-item profile sync is doing this job instead (that one reports its own outbox).
+     */
+    hasUnsentChanges() {
+        return this._syncPushPending === true && this._isSyncEnabled();
+    }
+
+    /**
+     * Send a waiting settings upload now. Used by sign-out (PR 2c-3).
+     *
+     * @returns {Promise<boolean>} true when nothing is left unsent
+     */
+    async flushNow() {
+        if (!this.hasUnsentChanges()) return true;
+        clearTimeout(this._syncPushTimer);
+        return this._pushSyncedSettings();
+    }
+
     async _pushSyncedSettings() {
-        if (!this._isSyncEnabled()) return;
+        if (!this._isSyncEnabled()) return false;
+        /* The waiting upload is being sent now (A2). It stays "waiting" again
+           below if the send fails in a way that could succeed on retry (a network
+           error or a 5xx), so a later pull still sends it first. */
+        this._syncPushPending = false;
         try {
-            await apiFetch(`${this.app.config.apiUrl}?action=user_settings`, {
+            /* #1806 — namespaced write: the server replaces ONLY the
+               'ihymns.web' subtree (userSettingsMergeNamespace()), so a
+               push here can never again clobber list-sort.js's `list_sorts`
+               shelf, push-notifications.js's `ihymns.push` shelf, or any
+               future feature's namespace — structurally, not by convention. */
+            const res = await apiFetch(`${this.app.config.apiUrl}?action=user_settings`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
                     ...this.app.userAuth.authHeaders(),
                 },
-                body: JSON.stringify({ settings: this._collectSyncableSettings() }),
+                body: JSON.stringify({
+                    namespace: USER_SETTINGS_NAMESPACE,
+                    settings: this._collectSyncableSettings(),
+                }),
             });
-        } catch { /* offline / network error — non-fatal */ }
+            if (res && res.ok === false) {
+                /* Keep the change "waiting" ONLY when sending it again could work: a
+                   server hiccup (5xx). A 4xx (too big, refused, paused site...) will
+                   be refused the same way every time, and leaving it waiting would
+                   keep the pull gate shut for ever, so settings would never download
+                   again. Drop that upload (it is sent afresh the next time the person
+                   changes a setting) and let pulls resume. */
+                if (res.status === undefined || res.status >= 500) {
+                    this._syncPushPending = true;
+                    return false;
+                }
+                console.warn('[settings] the server refused the settings upload (HTTP ' + res.status + '); not retrying it.');
+                return true;
+            }
+            return true;
+        } catch {
+            /* offline / network error — non-fatal, but the change is still unsent */
+            this._syncPushPending = true;
+            return false;
+        }
+    }
+
+    /**
+     * One-time legacy read-through (#1806). Before this client namespaced
+     * its writes, its whole-blob POSTs landed these same SYNC_PREF_KEYS at
+     * the ROOT of `tblUsers.Settings`. Folds any of them NOT already present
+     * in the namespaced subtree into it, so a returning user's pre-migration
+     * prefs are not silently orphaned the first time they sign in under the
+     * new code. Runs at most once per device — see NS_MIGRATION_DONE_KEY.
+     *
+     * @param {object} nsSettings The 'ihymns.web' subtree just read (may be `{}`)
+     * @returns {Promise<object>} `nsSettings`, or the migrated superset of it
+     */
+    async _migrateLegacyRootSettings(nsSettings) {
+        try {
+            const res = await apiFetch(`${this.app.config.apiUrl}?action=user_settings`, {
+                headers: { ...this.app.userAuth.authHeaders() },
+            });
+            /* A failed/offline read is retried on the NEXT sign-in — the
+               sentinel below is only written once this branch has actually
+               had a chance to look. */
+            if (!res.ok) return nsSettings;
+
+            const payload = await res.json();
+            const legacyRoot = payload?.settings;
+            if (legacyRoot && typeof legacyRoot === 'object') {
+                const legacyOnly = {};
+                SYNC_PREF_KEYS.forEach((k) => {
+                    if (Object.prototype.hasOwnProperty.call(legacyRoot, k)
+                        && !Object.prototype.hasOwnProperty.call(nsSettings, k)) {
+                        legacyOnly[k] = legacyRoot[k];
+                    }
+                });
+                if (Object.keys(legacyOnly).length) {
+                    /* Namespace values win on conflict (there shouldn't be
+                       any the first time this runs, but this keeps the merge
+                       safe to re-run). Write once, immediately, so the
+                       backfill survives even if the user never changes a
+                       setting again this session. */
+                    const merged = { ...legacyOnly, ...nsSettings };
+                    await apiFetch(`${this.app.config.apiUrl}?action=user_settings`, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            ...this.app.userAuth.authHeaders(),
+                        },
+                        body: JSON.stringify({ namespace: USER_SETTINGS_NAMESPACE, settings: merged }),
+                    });
+                    nsSettings = merged;
+                }
+            }
+
+            try { localStorage.setItem(NS_MIGRATION_DONE_KEY, '1'); } catch { /* private mode — retried next sign-in */ }
+        } catch {
+            /* Network/parse failure — sentinel stays unset, retried next sign-in. */
+        }
+        return nsSettings;
     }
 
     /**
@@ -218,20 +435,25 @@ export class Settings {
      * then re-apply visual settings so the UI updates without a reload.
      */
     async _pullSyncedSettings() {
-        if (!this.app.userAuth?.isLoggedIn?.()) return;
-        let payload;
+        if (!this.app.userAuth?.isLoggedIn?.()) return false;
+        let remote;
         try {
-            const res = await apiFetch(`${this.app.config.apiUrl}?action=user_settings`, {
-                headers: {
-                    ...this.app.userAuth.authHeaders(),
-                },
-            });
-            if (!res.ok) return;
-            payload = await res.json();
-        } catch { return; }
+            /* #1806 — read only this client's own 'ihymns.web' subtree
+               (api.php's `?namespace=` GET branch), never the whole blob. */
+            const res = await apiFetch(
+                `${this.app.config.apiUrl}?action=user_settings&namespace=${USER_SETTINGS_NAMESPACE}`,
+                { headers: { ...this.app.userAuth.authHeaders() } }
+            );
+            if (!res.ok) return false;
+            const payload = await res.json();
+            remote = (payload?.settings && typeof payload.settings === 'object') ? payload.settings : {};
+        } catch { return false; }
 
-        const remote = payload?.settings;
-        if (!remote || typeof remote !== 'object') return;
+        if (!this._legacySettingsMigrated()) {
+            remote = await this._migrateLegacyRootSettings(remote);
+        }
+
+        if (!remote || typeof remote !== 'object') return false;
 
         let appliedTheme = false;
         SYNC_PREF_KEYS.forEach((k) => {
@@ -242,6 +464,9 @@ export class Settings {
                 } else {
                     localStorage.setItem(k, v);
                 }
+                /* #2143 — the account's value is now the newest change on this site, so tell the
+                   cross-site sync (an account wins over the cookie, as it always has). */
+                this.app.syncStorage(k);
                 if (k === 'ihymns_theme') appliedTheme = true;
             }
         });
@@ -251,6 +476,7 @@ export class Settings {
         this.applyReduceMotion(this.get('reduceMotion'));
         this.applyReduceTransparency(this.get('reduceTransparency'));
         this.applyFontSize(this.get('fontSize'));
+        return true;
     }
 
     /**
@@ -466,6 +692,12 @@ export class Settings {
             /* Force reflow before adding .show for CSS transition */
             banner.offsetHeight; // eslint-disable-line no-unused-expressions
             banner.classList.add('show');
+            /* a11y audit m6 — role="region" (index.php) has no aria-live of
+               its own, and this banner sits at the end of the DOM with no
+               focus move into it (it's a non-blocking strip, not a modal),
+               so a screen-reader user would otherwise never learn it
+               appeared at all. */
+            announce('We use analytics — choose Accept or Decline in the banner');
         });
 
         /* Accept button */
@@ -556,6 +788,18 @@ export class Settings {
     }
 
     /**
+     * Re-apply every visual setting from what is stored now (#2143). Called when
+     * the cross-site sync adopts a newer value from another site. applyTheme() also
+     * re-applies the colour-blindness filter and the link-emphasis mode.
+     */
+    reapplyAll() {
+        this.applyTheme(this.get('theme'));
+        this.applyReduceMotion(this.get('reduceMotion'));
+        this.applyReduceTransparency(this.get('reduceTransparency'));
+        this.applyFontSize(this.get('fontSize'));
+    }
+
+    /**
      * Apply a theme to the document.
      *
      * @param {string} theme Theme name: 'light', 'dark', 'high-contrast', or 'system'
@@ -592,6 +836,14 @@ export class Settings {
             html.setAttribute('data-ihymns-cvd', cvdMode);
         } else {
             html.removeAttribute('data-ihymns-cvd');
+        }
+
+        /* Apply accessible-links opt-in colour cue (#1984, S1) — independent
+           of theme, same shape as the CVD block above. */
+        if (localStorage.getItem(STORAGE_LINK_EMPHASIS) === 'on') {
+            html.setAttribute('data-ihymns-linkcue', 'on');
+        } else {
+            html.removeAttribute('data-ihymns-linkcue');
         }
 
         /* Update theme-color meta tags */
@@ -721,6 +973,34 @@ export class Settings {
             });
         }
 
+        /* Web MIDI foot-pedal toggle (#1267). Feature-detected: hidden
+           entirely (not just disabled) in a browser without
+           navigator.requestMIDIAccess — the SAME hidden-when-unsupported
+           posture audio.js's hideButtonsIfUnsupported() already uses
+           (#602) — rather than left as a dead control nobody can use.
+           Default OFF (this.defaults.midiPedal above); unlike the
+           keyboard-shortcuts toggle this one does more than flip a flag
+           app.js reads later: turning it ON must actually call
+           navigator.requestMIDIAccess() (or turning it OFF must release
+           those listeners) for the change to take effect without a page
+           reload, so this also drives this.app.midiInput directly. */
+        const midiToggle = document.getElementById('setting-midi-pedal');
+        if (midiToggle) {
+            if (typeof navigator === 'undefined' || !('requestMIDIAccess' in navigator)) {
+                midiToggle.closest('.form-check')?.classList.add('d-none');
+            } else {
+                midiToggle.checked = this.get('midiPedal') === true;
+                midiToggle.addEventListener('change', () => {
+                    const enabled = midiToggle.checked;
+                    this.set('midiPedal', enabled);
+                    if (this.app.midiInput) {
+                        if (enabled) this.app.midiInput.start();
+                        else this.app.midiInput.stop();
+                    }
+                });
+            }
+        }
+
         /* Include-audio-offline toggle (#401). Read by the offline download
            flow; when true, each songbook download fetches /api?action=bulk_audio
            and asks the SW to cache every listed audio URL. */
@@ -834,7 +1114,30 @@ export class Settings {
                     localStorage.removeItem(STORAGE_CVD_MODE);
                     document.documentElement.removeAttribute('data-ihymns-cvd');
                 }
+                this.app.syncStorage(STORAGE_CVD_MODE);   /* #2143: it never reached the shared cookie before */
                 this._maybePushSync(STORAGE_CVD_MODE);
+            });
+        }
+
+        /* Accessible links — opt-in at-rest colour cue (#1984, S1). Mirrors
+           the CVD toggle immediately above: a direct localStorage read/write
+           + live <html> attribute application, not routed through
+           get()/set()'s `ihymns_`-prefix derivation, so the raw exported key
+           stays identical to the one admin-theme-init.php's synchronous
+           mirror reads. */
+        const linkEmphasisToggle = document.getElementById('setting-link-emphasis');
+        if (linkEmphasisToggle) {
+            linkEmphasisToggle.checked = localStorage.getItem(STORAGE_LINK_EMPHASIS) === 'on';
+            linkEmphasisToggle.addEventListener('change', () => {
+                if (linkEmphasisToggle.checked) {
+                    localStorage.setItem(STORAGE_LINK_EMPHASIS, 'on');
+                    document.documentElement.setAttribute('data-ihymns-linkcue', 'on');
+                } else {
+                    localStorage.removeItem(STORAGE_LINK_EMPHASIS);
+                    document.documentElement.removeAttribute('data-ihymns-linkcue');
+                }
+                this.app.syncStorage(STORAGE_LINK_EMPHASIS);   /* #2143: it never reached the shared cookie before */
+                this._maybePushSync(STORAGE_LINK_EMPHASIS);
             });
         }
 
@@ -958,6 +1261,13 @@ export class Settings {
                     localStorage.removeItem(Settings.CONSENT_KEY);
                     /* Clear shared subdomain cookie (#133) */
                     this.app.subdomainSync?.clear();
+                    /* #2143 — record a deletion for exactly the shared settings removed above, so
+                       other iHymns sites remove them too instead of handing the old values back. */
+                    const removedKeys = [
+                        ...Object.keys(this.defaults).map((key) => this.storagePrefix + key),
+                        STORAGE_DEFAULT_SONGBOOK, STORAGE_TRANSITION, STORAGE_AUTO_UPDATE_SONGS,
+                    ].filter((key) => CROSS_SITE_KEYS.includes(key));
+                    this.app.crossSiteSync?.recordRemoval(removedKeys);
                     /* Re-apply defaults */
                     this.applyTheme(this.defaults.theme);
                     this.applyReduceMotion(this.defaults.reduceMotion);
@@ -1039,36 +1349,64 @@ export class Settings {
             if (!choice) return; /* Dismissed */
             const mode = choice === 'option1' ? 'replace' : 'merge';
 
-            if (mode === 'replace') {
-                if (data.favorites) localStorage.setItem(STORAGE_FAVORITES, JSON.stringify(data.favorites));
-                if (data.setlists) localStorage.setItem(STORAGE_SETLISTS, JSON.stringify(data.setlists));
-                if (data.history) localStorage.setItem(STORAGE_HISTORY, JSON.stringify(data.history));
-            } else {
-                /* Merge: add non-duplicate entries */
-                if (data.favorites) {
-                    const existing = JSON.parse(localStorage.getItem(STORAGE_FAVORITES) || '[]');
-                    const existingIds = new Set(existing.map(f => f.id));
-                    const merged = [...existing, ...data.favorites.filter(f => !existingIds.has(f.id))];
-                    localStorage.setItem(STORAGE_FAVORITES, JSON.stringify(merged));
+            /* Favourites and set lists go through THEIR stores (account/profile rewrite PR 2a, step 2a-5),
+               never straight into storage. Writing localStorage directly skipped the account sync, so a
+               "Replace" import quietly left the removed items on the server and they came back on the
+               next sign-in. Through the stores: each item the import removes is queued as a deliberate
+               removal (matched by id, never by position), each new item as a deliberate add, and the
+               store's own saveAll() saves and schedules the sync. History has no account sync of this
+               kind and keeps the direct write. */
+            const readList = (key) => {
+                try { const v = JSON.parse(localStorage.getItem(key) || '[]'); return Array.isArray(v) ? v : []; }
+                catch { return []; }
+            };
+            const idOf = (x) => (x && typeof x.id === 'string' && x.id) ? x.id : null;
+            const favStore = this.app.favorites;
+            const listStore = this.app.setList;
+
+            if (Array.isArray(data.favorites)) {
+                const before = favStore ? favStore.getAll() : readList(STORAGE_FAVORITES);
+                const beforeIds = new Set(before.map(idOf).filter(Boolean));
+                let next;
+                if (mode === 'replace') {
+                    next = data.favorites;
+                    const keep = new Set(next.map(idOf).filter(Boolean));
+                    favStore?._recordDelete(before.map(idOf).filter((id) => id && !keep.has(id)));
+                } else {
+                    next = [...before, ...data.favorites.filter((f) => !beforeIds.has(idOf(f)))];
                 }
-                if (data.setlists) {
-                    const existing = JSON.parse(localStorage.getItem(STORAGE_SETLISTS) || '[]');
-                    const existingIds = new Set(existing.map(l => l.id));
-                    const merged = [...existing, ...data.setlists.filter(l => !existingIds.has(l.id))];
-                    localStorage.setItem(STORAGE_SETLISTS, JSON.stringify(merged));
+                favStore?._recordAdd(next.map(idOf).filter((id) => id && !beforeIds.has(id)));
+                if (favStore) favStore.saveAll(next);
+                else { localStorage.setItem(STORAGE_FAVORITES, JSON.stringify(next)); this.app.syncStorage(STORAGE_FAVORITES); }
+            }
+            if (Array.isArray(data.setlists)) {
+                const before = listStore ? listStore.getAll() : readList(STORAGE_SETLISTS);
+                const beforeIds = new Set(before.map(idOf).filter(Boolean));
+                let next;
+                if (mode === 'replace') {
+                    next = data.setlists;
+                    const keep = new Set(next.map(idOf).filter(Boolean));
+                    for (const id of before.map(idOf)) {
+                        if (id && !keep.has(id)) listStore?._queuePendingDelete(id);
+                    }
+                } else {
+                    next = [...before, ...data.setlists.filter((l) => !beforeIds.has(idOf(l)))];
                 }
-                if (data.history) {
+                if (listStore) listStore.saveAll(next);
+                else { localStorage.setItem(STORAGE_SETLISTS, JSON.stringify(next)); this.app.syncStorage(STORAGE_SETLISTS); }
+            }
+            if (data.history) {
+                if (mode === 'replace') {
+                    localStorage.setItem(STORAGE_HISTORY, JSON.stringify(data.history));
+                } else {
                     const existing = JSON.parse(localStorage.getItem(STORAGE_HISTORY) || '[]');
                     const existingIds = new Set(existing.map(h => h.id));
                     const merged = [...existing, ...data.history.filter(h => !existingIds.has(h.id))];
                     localStorage.setItem(STORAGE_HISTORY, JSON.stringify(merged.slice(0, 20)));
                 }
+                /* Sync imported history to the cross-domain bridge (#133) */
+                this.app.syncStorage(STORAGE_HISTORY);
             }
-
-            /* Sync imported data to cross-domain bridge (#133) */
-            this.app.syncStorage(STORAGE_FAVORITES);
-            this.app.syncStorage(STORAGE_SETLISTS);
-            this.app.syncStorage(STORAGE_HISTORY);
 
             this.app.showToast(`Data imported (${mode})`, 'success', 2000);
         } catch (error) {
@@ -1731,7 +2069,8 @@ export class Settings {
 
         /* Sign Out button */
         document.getElementById('btn-auth-logout')?.addEventListener('click', async () => {
-            await auth.logout();
+            const r = await auth.logout();
+            if (!r.signedOut) return;   /* PR 2c-3: the person chose to stay signed in */
             this.app.showToast('Signed out', 'info', 2000);
             /* Refresh account section display */
             this._initAccountSection();
@@ -1744,14 +2083,21 @@ export class Settings {
             syncToggle.addEventListener('change', () => {
                 if (syncToggle.checked) {
                     localStorage.removeItem(SYNC_TOGGLE_KEY);
-                    /* Push current local prefs immediately so the server
-                       reflects this device's state once sync is on. */
-                    this._pushSyncedSettings();
+                    /* The older sync pushes this device's prefs at once. The new one never pushes everything (that would
+                       overwrite newer account values and bring back removed items): it starts again with a full read. */
+                    if (this.app.profileSync?.isActive?.()) this.app.profileSync.resumeAfterOptIn();
+                    else this._pushSyncedSettings();
                 } else {
                     localStorage.setItem(SYNC_TOGGLE_KEY, 'false');
                 }
+                /* The new sync steps aside while this person's own switch is off: tell anything that depends on it (the searches row). */
+                this.app.profileSync?.refreshActive?.();
             });
         }
+
+        /* "Keep my recent searches in my account" (#2177). Off unless switched on; the row only appears where the new
+           account sync is active for this site. The switch itself is a setting that follows the account. */
+        bindSearchHistorySyncRow(document, this.app, localStorage);
 
         /* Profile save — update display name + email */
         const profileForm = document.getElementById('profile-form');

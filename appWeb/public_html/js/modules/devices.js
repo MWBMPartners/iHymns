@@ -62,16 +62,32 @@ import { EVT_AUTH_CHANGED } from '../constants.js';
 
 const LIST_ENDPOINT    = '/api?action=devices_list';
 const SIGNOUT_ENDPOINT = '/api?action=device_signout';
+const RENAME_ENDPOINT  = '/api?action=device_rename';
+const KEYS_OFF_ENDPOINT = '/api?action=auth_enrol_keys_revoke';
+
+/** The button words, kept here ONCE. The privacy page names these buttons, and tests/php/test-privacy-page-promises.php
+ *  reads these two constants and the settings page so a promise can never point at a button that is called something else
+ *  (PR 3 H7, rule #35). */
+export const SIGN_OUT_EVERYWHERE_LABEL = 'Sign out everywhere';
+export const TURN_OFF_AUTO_SIGN_IN_LABEL = 'Turn off';
+
+/** The server's DeviceName column is VARCHAR(120); the client cleaner caps to
+ *  the same width so a name that survives here also survives the server's own
+ *  apiTokenCleanDeviceName() unchanged (rule #35 — one width, not two). */
+const DEVICE_NAME_MAX = 120;
 
 /* =========================================================================
  * PURE HELPERS
  *
  * Everything that makes a DECISION lives here, takes its inputs as arguments
- * and returns a value. `tests/test-devices-ui.js` CALLS these and asserts what
- * comes back — it does not read this file's source looking for the right words.
- * That distinction is the whole lesson of `test-transaction-fatal.php`: a
- * predicate guarded by source inspection kept its vocabulary, lost its
- * behaviour, and the suite stayed green.
+ * and returns a value. `tests/test-batch8-ui-helpers.js` CALLS these and
+ * asserts what comes back — it does not read this file's source looking for the
+ * right words. That distinction is the whole lesson of
+ * `test-transaction-fatal.php`: a predicate guarded by source inspection kept
+ * its vocabulary, lost its behaviour, and the suite stayed green.
+ *
+ * (Until #2110 this named tests/test-devices-ui.js, a file that had never
+ * existed; the test was real, the name written here was not.)
  * ========================================================================= */
 
 /**
@@ -184,14 +200,14 @@ export function signOutMessageForStatus(status, serverMessage = '') {
             /* validateCsrfRequest() refused — this is the same-origin gate, not
                a permissions problem, and telling the user "access denied" would
                send them looking for the wrong thing. */
-            return 'That request was rejected as cross-origin. Reload the page and try again.';
+            return 'That change couldn\'t be made from this page. Reload the page and try again.';
         case 404:
             return 'That device is already signed out.';
         case 429:
             return 'Too many sign-out attempts. Please wait a while and try again.';
         default:
             if (msg !== '') return msg;
-            return 'Could not sign that device out (HTTP ' + status + '). Please try again.';
+            return 'Could not sign that device out. Please try again.';
     }
 }
 
@@ -226,12 +242,158 @@ export function hasOtherDevices(devices) {
     return devices.filter((d) => d && d.isCurrent !== true).length > 0;
 }
 
+/**
+ * Normalise a typed device name the SAME way the server's
+ * apiTokenCleanDeviceName() does: trim, and cap at the column width. Empty
+ * (after trim) is returned as '' and means "clear the custom name" — the row
+ * then falls back to its platform/UA label. Kept in lock-step with the server
+ * width via DEVICE_NAME_MAX so a name accepted here is never silently truncated
+ * server-side (rule #35).
+ *
+ * @param {string} raw
+ * @returns {string} Trimmed, ≤ DEVICE_NAME_MAX chars. '' = clear.
+ */
+export function cleanDeviceNameInput(raw) {
+    const s = typeof raw === 'string' ? raw.trim() : '';
+    return s.length > DEVICE_NAME_MAX ? s.slice(0, DEVICE_NAME_MAX) : s;
+}
+
+/**
+ * Return a NEW device list with one row's name replaced, so a successful rename
+ * can update local state without a second round trip. `name` of '' clears the
+ * custom name (deviceName → null), mirroring the server. Unknown ids are a
+ * no-op. Extracted so the outcome is assertable without a DOM.
+ *
+ * @param {Array<{id?:string}>} devices
+ * @param {string} id
+ * @param {string} name  Cleaned name; '' clears.
+ * @returns {Array}
+ */
+export function applyRename(devices, id, name) {
+    if (!Array.isArray(devices)) return [];
+    return devices.map((d) =>
+        (d && d.id === id) ? { ...d, deviceName: name === '' ? null : name } : d);
+}
+
+/**
+ * What to tell the user about a failed RENAME, chosen BY HTTP STATUS (rule #35),
+ * mirroring signOutMessageForStatus. A 409 is specific to rename: the server
+ * has the device columns un-migrated, so naming genuinely isn't available here.
+ *
+ * @param {number} status
+ * @param {string} [serverMessage]
+ * @returns {string}
+ */
+export function renameMessageForStatus(status, serverMessage = '') {
+    const msg = typeof serverMessage === 'string' ? serverMessage.trim() : '';
+    switch (status) {
+        case 400:
+            return 'That name could not be used. Please try a different one.';
+        case 401:
+            return 'You are no longer signed in. Sign in again, then retry.';
+        case 403:
+            return 'That change couldn\'t be made from this page. Reload the page and try again.';
+        case 404:
+            return 'That device is no longer signed in.';
+        case 409:
+            return 'Renaming devices is not available on this server yet.';
+        case 429:
+            return 'Too many rename attempts. Please wait a while and try again.';
+        default:
+            if (msg !== '') return msg;
+            return 'Could not rename that device. Please try again.';
+    }
+}
+
+/**
+ * PR 3 H6: a short plain-English note about HOW a device's sign-in was made, or ''. PURE.
+ *
+ * The three notes only appear where device sign-in is switched on for the site (`deviceSigninOn`), because before
+ * that the claims in them are not yet true. A paired TV is true either way.
+ *  - a TV paired with a code: "Paired TV"
+ *  - made by the app for itself without the person typing anything: "Added automatically"
+ *  - the older sign-in an Apple app made before each device had its own (no install id; browsers and the admin
+ *    pages are never described this way): "Older app version, may be shared by several of your Apple devices"
+ *
+ * @param {{issuedVia?:string|null, boundToDevice?:boolean, platform?:string|null}} device a row from `devices_list`
+ * @param {boolean} deviceSigninOn whether this site has device sign-in switched on
+ * @returns {string}
+ */
+export function deviceKindNote(device, deviceSigninOn) {
+    const via = typeof device?.issuedVia === 'string' ? device.issuedVia : '';
+    if (via === 'device_code') return 'Paired TV';
+    if (deviceSigninOn !== true) return '';
+    if (via === 'enrol') return 'Added automatically';
+    const platform = typeof device?.platform === 'string' ? device.platform.trim() : '';
+    /* A sign-in made in a browser is never "an older Apple app", even when its platform was not recorded
+       (older browser sign-ins, and ones from a browser the server could not name, are stored with none).
+       Two signs say "browser": this page is itself running in a browser, so the row marked "current" is a
+       browser one; and a name the server made from a browser's own User-Agent ("Chrome on Windows"). */
+    if (device?.isCurrent === true) return '';
+    const name = typeof device?.deviceName === 'string' ? device.deviceName.trim() : '';
+    if (/^(Chrome|Safari|Firefox|Edge|Opera|Samsung Internet)\b/.test(name)) return '';
+    if (device?.boundToDevice === false && via !== 'cross_surface' && platform !== 'web' && (platform === 'apple' || platform === '')) {
+        return 'Older app version, may be shared by several of your Apple devices';
+    }
+    return '';
+}
+
+/**
+ * What to tell the person when "Sign out everywhere" did NOT happen, chosen BY HTTP STATUS (rule #35). PURE.
+ * A status of 0 means the server could not be reached at all. Whatever the reason, the person is still signed in here
+ * and the other devices were NOT signed out; the message always says so, because that is the part that matters.
+ *
+ * @param {number} status
+ * @returns {string}
+ */
+export function signOutEverywhereFailureMessage(status) {
+    const tail = ' You are still signed in, and your other devices were not signed out.';
+    switch (status) {
+        case 403:
+            return 'That change couldn\'t be made from this page. Reload the page and try again.' + tail;
+        case 429:
+            return 'Too many attempts. Please wait a while and try again.' + tail;
+        case 0:
+            return 'Could not reach the server. Check your connection and try again.' + tail;
+        default:
+            return 'Could not sign out everywhere. Please try again.' + tail;
+    }
+}
+
+/** What to tell the person when "Turn off" (automatic sign-in) did not work, by HTTP STATUS (rule #35). PURE. */
+export function keysOffFailureMessage(status) {
+    switch (status) {
+        case 401: return 'You are no longer signed in. Sign in again, then retry.';
+        case 403: return 'That change couldn\'t be made from this page. Reload the page and try again.';
+        case 429: return 'Too many attempts. Please wait a while and try again.';
+        case 0:   return 'Could not reach the server. Check your connection and try again.';
+        default:  return 'Could not turn off automatic sign-in. Please try again.';
+    }
+}
+
+/**
+ * Should the "Sign out everywhere" button and the automatic sign-in row be on the page? PURE: only where the site has
+ * switched device sign-in on (`config.deviceSignin.enabled`, the admin switch plus the database objects). Off = the
+ * card is exactly what it was.
+ *
+ * @param {{deviceSignin?:{enabled?:boolean}}|null|undefined} config
+ * @returns {boolean}
+ */
+export function deviceSigninShown(config) {
+    return config?.deviceSignin?.enabled === true;
+}
+
 /* =========================================================================
  * DOM WIRING
  * ========================================================================= */
 
 /** Cached so a re-render after a sign-out does not need a second round trip. */
 let devices = [];
+/** The person's live automatic sign-in keys (platform and dates only), from `devices_list`. */
+let enrolKeys = [];
+/** The id of the row currently in inline-rename mode, or null. Exactly one row
+ *  can be edited at a time; re-rendering keys off this. */
+let editingId = null;
 /** Guards against double-binding when the router re-mounts the settings page. */
 let boundCard = null;
 /** The live EVT_AUTH_CHANGED subscription, so a re-mount can replace it rather
@@ -264,13 +426,37 @@ export function bootDevicesCard() {
         card.querySelector('#devices-refresh-btn')?.addEventListener('click', () => {
             loadDevices({ announceResult: true });
         });
+        card.querySelector('#devices-everywhere-btn')?.addEventListener('click', (e) => { onSignOutEverywhereClick(e.currentTarget); });
+        card.querySelector('#devices-keys-off-btn')?.addEventListener('click', (e) => { onKeysOffClick(e.currentTarget); });
         /* One delegated handler on the container rather than one per row, so a
            re-render cannot leak listeners (the bug pattern setlist.js works
            around by cloning nodes). Bound to the card, which the router replaces
            wholesale, so it goes away with the fragment. */
         card.querySelector('#devices-list')?.addEventListener('click', (e) => {
-            const btn = e.target instanceof Element ? e.target.closest('[data-device-signout]') : null;
-            if (btn) { onSignOutClick(btn); }
+            if (!(e.target instanceof Element)) return;
+            const signout = e.target.closest('[data-device-signout]');
+            if (signout) { onSignOutClick(signout); return; }
+            const rename = e.target.closest('[data-device-rename]');
+            if (rename) { enterRename(rename.getAttribute('data-device-rename') || ''); return; }
+            const save = e.target.closest('[data-device-rename-save]');
+            if (save) { saveRename(save.getAttribute('data-device-rename-save') || ''); return; }
+            const cancel = e.target.closest('[data-device-rename-cancel]');
+            if (cancel) { cancelRename(); return; }
+        });
+
+        /* Keyboard: Enter saves, Escape cancels — the expected affordance for an
+           inline text field. Bound to the list (which the router discards with
+           the fragment), delegated so a re-render cannot leak listeners. */
+        card.querySelector('#devices-list')?.addEventListener('keydown', (e) => {
+            const input = e.target instanceof Element ? e.target.closest('[data-device-rename-input]') : null;
+            if (!input) return;
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                saveRename(input.getAttribute('data-device-rename-input') || '');
+            } else if (e.key === 'Escape') {
+                e.preventDefault();
+                cancelRename();
+            }
         });
 
         /* The card only makes sense signed in, and auth can flip while the page
@@ -331,6 +517,7 @@ async function loadDevices({ announceResult = false } = {}) {
             /* Token expired while the page sat open. Not an error to shout
                about — the Account card above is already telling the truth. */
             devices = [];
+            enrolKeys = [];
             renderDevices();
             return;
         }
@@ -340,6 +527,7 @@ async function loadDevices({ announceResult = false } = {}) {
         }
         const data = await res.json();
         devices = Array.isArray(data?.devices) ? data.devices : [];
+        enrolKeys = Array.isArray(data?.enrolKeys) ? data.enrolKeys : [];
         clearMessage();
         renderDevices();
         if (announceResult) {
@@ -361,6 +549,7 @@ async function loadDevices({ announceResult = false } = {}) {
 
 /** Paint the current `devices` array into #devices-list. */
 function renderDevices() {
+    renderExtras();
     const list = document.getElementById('devices-list');
     if (!list) return;
 
@@ -392,34 +581,92 @@ function renderDevices() {
 function renderRow(device, now) {
     const label     = deviceLabel(device);
     const secondary = deviceSecondaryLine(device, now);
+    const note      = deviceKindNote(device, deviceSigninShown(window.iHymnsApp?.config));
     const isCurrent = device?.isCurrent === true;
     const id        = typeof device?.id === 'string' ? device.id : '';
+
+    /* An id-less row (should not happen) can't be signed out or renamed —
+       render it as plain text so nothing dangles a broken control. */
+    if (id === '') {
+        return '<li class="list-group-item px-0"><strong>' + escapeHtml(label) + '</strong></li>';
+    }
+
+    /* ---- inline-rename mode ---------------------------------------------
+       The input is pre-filled with the CUSTOM name (deviceName), not the
+       derived label — renaming edits the stored name, and an auto/blank row
+       starts empty with the current label as its placeholder so the user sees
+       what it is called now. */
+    if (editingId === id) {
+        const custom = typeof device?.deviceName === 'string' ? device.deviceName : '';
+        return '<li class="list-group-item d-flex align-items-center gap-2 px-0"'
+             + ' data-device-row="' + escapeHtml(id) + '">'
+             + '<input type="text" class="form-control form-control-sm flex-grow-1"'
+             + ' data-device-rename-input="' + escapeHtml(id) + '"'
+             + ' value="' + escapeHtml(custom) + '"'
+             + ' maxlength="' + DEVICE_NAME_MAX + '"'
+             + ' placeholder="' + escapeHtml(label) + '"'
+             + ' aria-label="New name for ' + escapeHtml(label) + '">'
+             + '<button type="button" class="btn btn-primary btn-sm flex-shrink-0"'
+             + ' data-device-rename-save="' + escapeHtml(id) + '">Save</button>'
+             + '<button type="button" class="btn btn-outline-secondary btn-sm flex-shrink-0"'
+             + ' data-device-rename-cancel="' + escapeHtml(id) + '">Cancel</button>'
+             + '</li>';
+    }
 
     const currentBadge = isCurrent
         ? ' <span class="badge text-bg-success align-middle">This device</span>'
         : '';
 
+    /* Rename is available on EVERY row, including the current one — naming
+       "This device" is exactly what makes a mixed list legible. */
+    const renameBtn =
+        '<button type="button" class="btn btn-outline-secondary btn-sm flex-shrink-0"'
+        + ' data-device-rename="' + escapeHtml(id) + '"'
+        + ' aria-label="Rename ' + escapeHtml(label) + '">'
+        + '<i class="fa-solid fa-pen me-1" aria-hidden="true"></i>Rename</button>';
+
     /* The current device gets no sign-out button. It would work — the server
        happily revokes the caller's own token — but it is indistinguishable from
        "Sign Out" three inches up the page, and a user who does not realise that
        is left wondering why Settings logged them out. */
-    const action = (isCurrent || id === '')
+    const signOutBtn = isCurrent
         ? ''
         : '<button type="button" class="btn btn-outline-danger btn-sm flex-shrink-0"'
           + ' data-device-signout="' + escapeHtml(id) + '"'
           + ' aria-label="Sign out ' + escapeHtml(label) + '">'
           + '<i class="fa-solid fa-right-from-bracket me-1" aria-hidden="true"></i>Sign out</button>';
 
-    return '<li class="list-group-item d-flex align-items-center gap-3 px-0"'
+    return '<li class="list-group-item d-flex align-items-center gap-2 px-0"'
          + ' data-device-row="' + escapeHtml(id) + '">'
          + '<div class="flex-grow-1">'
          + '<strong>' + escapeHtml(label) + '</strong>' + currentBadge
          + (secondary !== ''
              ? '<small class="text-muted d-block">' + escapeHtml(secondary) + '</small>'
              : '')
+         + (note !== '' ? '<small class="text-muted d-block fst-italic">' + escapeHtml(note) + '</small>' : '')
          + '</div>'
-         + action
+         + renameBtn
+         + signOutBtn
          + '</li>';
+}
+
+/**
+ * The question asked before one device is signed out. PURE. Where this site has device sign-in on and the row is a device's
+ * own sign-in, it also says the automatic sign-in key is cancelled (the server does that when a device's own sign-in is
+ * ended, PR 3a review findings 3 and 4) and that the other devices are not signed out. The sentence is only said where it
+ * is true: a browser, or the shared older-app sign-in, does not cancel the key.
+ *
+ * @param {string} label
+ * @param {{boundToDevice?:boolean}|undefined} device
+ * @param {boolean} deviceSigninOn
+ * @returns {string}
+ */
+export function signOutConfirmText(label, device, deviceSigninOn) {
+    const base = 'Sign out "' + label + '"? It will need to sign in again.';
+    if (deviceSigninOn === true && device?.boundToDevice === true) {
+        return base + ' This also cancels the automatic sign-in key, so no copy of it can sign this device back in. Your other devices stay signed in.';
+    }
+    return base;
 }
 
 /**
@@ -436,7 +683,7 @@ async function onSignOutClick(btn) {
 
     /* Destructive and irreversible from the user's point of view — that device
        has to sign in again — so it asks first. */
-    if (!window.confirm('Sign out "' + label + '"? It will need to sign in again.')) {
+    if (!window.confirm(signOutConfirmText(label, device, deviceSigninShown(window.iHymnsApp?.config)))) {
         return;
     }
 
@@ -486,6 +733,187 @@ async function onSignOutClick(btn) {
         announce(text);
         btn.disabled = false;
     }
+}
+
+/**
+ * PR 3 H6: show or hide the "Sign out everywhere" area and the automatic sign-in row. Both appear only where the site
+ * has device sign-in switched on; the row also needs at least one live key to talk about.
+ */
+function renderExtras() {
+    const box = document.getElementById('devices-everywhere');
+    if (!box) return;
+    const on = deviceSigninShown(window.iHymnsApp?.config);
+    box.classList.toggle('d-none', !on);
+    const row = document.getElementById('devices-keys-row');
+    if (row) row.classList.toggle('d-none', !(on && enrolKeys.length > 0));
+}
+
+/** "Sign out everywhere": confirm, then the unsent-changes question and the server call live in UserAuth.logout(). */
+async function onSignOutEverywhereClick(btn) {
+    const auth = window.iHymnsApp?.userAuth;
+    if (!auth || typeof auth.logout !== 'function') return;
+    if (!window.confirm('Sign out everywhere? Every device signed in to your account, including this one, will need to sign in again.')) return;
+    btn.disabled = true;
+    try {
+        const r = await auth.logout({ everywhere: true });
+        if (r.failed) {
+            const text = signOutEverywhereFailureMessage(r.status ?? 0);
+            showMessage(text, 'danger');
+            announce(text);
+            return;
+        }
+        if (!r.signedOut) return;   /* the person closed the unsent-changes question: nothing was changed */
+        announce('Signed out everywhere.');
+        window.iHymnsApp?.showToast?.('Signed out everywhere', 'info', 2500);
+        window.iHymnsApp?.settings?.refreshAccountSection?.();
+    } finally {
+        btn.disabled = false;
+    }
+}
+
+/** "Turn off" (automatic sign-in for new Apple devices): cancel every key. Devices already signed in stay signed in. */
+async function onKeysOffClick(btn) {
+    if (!window.confirm('Turn off automatic sign-in? New Apple devices will need you to sign in by hand. Devices already signed in stay signed in.')) return;
+    btn.disabled = true;
+    try {
+        const res = await apiFetch(KEYS_OFF_ENDPOINT, { method: 'POST', auth: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
+        if (!res.ok) {
+            const text = keysOffFailureMessage(res.status);
+            showMessage(text, 'danger');
+            announce(text);
+            return;
+        }
+        enrolKeys = [];
+        renderExtras();
+        clearMessage();
+        announce('Automatic sign-in is off.');
+        window.iHymnsApp?.showToast?.('Automatic sign-in turned off', 'success', 2500);
+    } catch (_e) {
+        const text = keysOffFailureMessage(0);
+        showMessage(text, 'danger');
+        announce(text);
+    } finally {
+        btn.disabled = false;
+    }
+}
+
+/**
+ * Enter inline-rename mode for one row: re-render so that row becomes an input,
+ * then move focus into it and select its text (a rename usually replaces the
+ * whole name). Only one row edits at a time.
+ *
+ * @param {string} id
+ */
+function enterRename(id) {
+    if (id === '') return;
+    editingId = id;
+    clearMessage();
+    renderDevices();
+    const input = document.querySelector('[data-device-rename-input="' + cssEscape(id) + '"]');
+    if (input instanceof HTMLInputElement) { input.focus(); input.select(); }
+}
+
+/**
+ * Leave inline-rename mode without saving, and put focus back on the row's
+ * Rename button so a keyboard user is not dropped to `<body>` (the same
+ * focus-management concern as focusAfterRemoval()).
+ */
+function cancelRename() {
+    const id = editingId;
+    editingId = null;
+    renderDevices();
+    if (id) {
+        const btn = document.querySelector('[data-device-rename="' + cssEscape(id) + '"]');
+        if (btn instanceof HTMLElement) btn.focus();
+    }
+}
+
+/**
+ * Read the edited value, clean it, and POST it. On success update local state
+ * and leave edit mode; on failure keep the field open so the user can correct
+ * it (except a 404, which means the device is gone — reconcile like sign-out).
+ *
+ * @param {string} id
+ */
+async function saveRename(id) {
+    if (id === '' || editingId !== id) return;
+    const input = document.querySelector('[data-device-rename-input="' + cssEscape(id) + '"]');
+    const name  = input instanceof HTMLInputElement ? cleanDeviceNameInput(input.value) : '';
+
+    try {
+        const res = await apiFetch(RENAME_ENDPOINT, {
+            method: 'POST',
+            auth: true,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id, name }),
+        });
+
+        if (!res.ok) {
+            let serverMessage = '';
+            let stored = null;
+            try {
+                const data = await res.json();
+                if (data && typeof data.error === 'string') serverMessage = data.error;
+                if (data && typeof data.deviceName !== 'undefined') stored = data.deviceName;
+            } catch (_e) { /* no JSON body */ }
+
+            const text = renameMessageForStatus(res.status, serverMessage);
+            showMessage(text, 'danger');
+            announce(text);
+
+            if (res.status === 404) {
+                /* The token is already gone — drop the row rather than keep an
+                   edit field for a device the server does not have. */
+                devices = withoutDevice(devices, id);
+                editingId = null;
+                renderDevices();
+                focusAfterRemoval();
+            }
+            /* Any other error keeps the field open for a retry; stored is
+               ignored here because the write did not land. */
+            void stored;
+            return;
+        }
+
+        /* Trust the server's echoed value (post-trim/cap), falling back to what
+           we sent if it omitted one. */
+        let stored = name;
+        try {
+            const data = await res.json();
+            if (data && typeof data.deviceName !== 'undefined') {
+                stored = data.deviceName === null ? '' : String(data.deviceName);
+            }
+        } catch (_e) { /* keep the sent value */ }
+
+        devices = applyRename(devices, id, stored);
+        editingId = null;
+        renderDevices();
+        clearMessage();
+        const finalLabel = deviceLabel(devices.find((d) => d && d.id === id) || {});
+        announce('Renamed to ' + finalLabel + '.');
+        window.iHymnsApp?.showToast?.('Device renamed', 'success', 2000);
+        const btn = document.querySelector('[data-device-rename="' + cssEscape(id) + '"]');
+        if (btn instanceof HTMLElement) btn.focus();
+    } catch (_e) {
+        const text = 'Could not reach the server. Check your connection and try again.';
+        showMessage(text, 'danger');
+        announce(text);
+    }
+}
+
+/**
+ * Minimal CSS.escape shim for the truncated-hex device ids we build selectors
+ * from. The ids are already regex-pinned to `[a-f0-9]{16}` server-side, so this
+ * is belt-and-braces: it only ever sees lowercase hex, which needs no escaping,
+ * but going through CSS.escape (where available) keeps the selector correct if
+ * that ever changes.
+ *
+ * @param {string} id
+ * @returns {string}
+ */
+function cssEscape(id) {
+    if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') return CSS.escape(id);
+    return String(id).replace(/[^a-zA-Z0-9_-]/g, '\\$&');
 }
 
 /**

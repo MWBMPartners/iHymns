@@ -6,6 +6,8 @@
 #
 # PURPOSE:
 # Fire the SFTP deploy when a promotion PR is *merged* into `beta` or `main`.
+# That is the WHOLE job again, as of #1963 — see "RELEASE TAGGING" below for
+# where its other half went.
 #
 # WHY THIS EXISTS (#1007):
 # deploy.yml triggers on `push` to main/beta/alpha. But the push produced by
@@ -19,19 +21,55 @@
 # step), but it explicitly covers ONLY alpha PRs — "PRs targeting main, beta,
 # etc. are unaffected." This workflow is that missing bridge for beta/main.
 #
+# RELEASE TAGGING — RETIRED FROM THIS FILE (#1963, extending #1899):
+# #1899 originally cut the `v<MAJOR>.<RELEASE>.0` release tag HERE, on every
+# beta→main promotion, unconditionally — a promotion of nothing but a typo fix
+# still minted a new MINOR, because nothing here ever looked at WHAT was being
+# promoted. #1963 moves tag minting to deploy.yml, running on ALPHA, gated on
+# a Conventional-Commits classifier (`classify-bump.sh`) that reads the
+# commits since the last tag and only mints a new one when they actually
+# contain a `feat` or a breaking change. The GitHub Release dispatch and the
+# CHANGELOG "unreleased -> released" rollover moved with it — deploy.yml's own
+# "Dispatch release.yml" and "Roll released changelog entries on alpha" steps
+# are their new home. This file therefore no longer touches CHANGELOG.md,
+# pushes a tag, or dispatches release.yml — it goes back to being exactly the
+# #1007 deploy bridge it started as, for BOTH beta and main promotions alike
+# (no more `base.ref == 'main'`-only branch in its own steps; deploy.yml on
+# main still resolves + injects whatever the latest tag is, same as before).
+#
+# ⚠️ FORMER OPERATIONAL INVARIANT — NOW MOOT UNDER THE TAG-FREE MODEL (#1965).
+# Until #1965 this note warned that promotion PRs had to stay ancestry-
+# preserving (a real merge commit, never squashed/rebased) because deploy.yml
+# resolved the release anchor via `git tag -l --merged HEAD` — a SQUASH merge
+# rewrites the promoted commits onto a brand-new SHA that is not a descendant
+# of alpha's tagged history, so every tag alpha ever minted would stop being
+# `--merged` beta/main's new HEAD, and the version would silently go stale
+# (the deploy still green, the site still serving, the footer just frozen on
+# an old number — the same "identity ≠ content" trap .claude/CLAUDE.md's
+# commit/PR section warns about for judging a squash-merged branch absorbed).
+#
+# #1965 removes the tag anchor entirely: deploy.yml's "Resolve committed
+# version anchor" step reads the committed MAJOR.MINOR straight out of
+# infoAppVer.php's checked-out CONTENT, not a ref's ancestry. That content
+# travels WITH the promoted commits by construction — a squash merge changes
+# the SHA but not the file bytes it carries — so beta/main display their own
+# committed anchor automatically regardless of how the promotion PR was
+# merged. There is no reachability chain left to break here. Promotion PRs
+# may still be merged however the team prefers; this workflow no longer cares.
+#
 # HOW:
 # On a *merged* PR into beta/main, dispatch deploy.yml for the base branch via
 # `gh workflow run`. workflow_dispatch is one of the events a workflow IS
 # allowed to trigger under GITHUB_TOKEN, so the dispatched deploy run executes
 # normally (and still honours deploy.yml's own `vars.SFTP_ENABLED` kill
-# switch + change detection).
+# switch + change detection, plus its own tag-anchor resolution described
+# above).
 #
 # ACTIVATION NOTE:
 # For `pull_request` events GitHub reads the workflow file from the PR's BASE
 # branch. So this file must exist on `beta` and on `main` to fire for PRs
 # merged into them. Per repo convention this lands on `alpha` first and
-# reaches beta/main on the next promotion; to activate immediately, also
-# place it on beta and main.
+# reaches beta/main on the next promotion.
 # =============================================================================
 
 name: Promotion Deploy Bridge
@@ -46,7 +84,11 @@ on:
       - beta
       - main
 
-# Least privilege: only the actions:write scope needed to dispatch deploy.yml.
+# `contents: read` (#1963 — was `write`): this workflow no longer pushes
+# anything (the tag push, the rollover commit, both moved to deploy.yml on
+# alpha) so it never needs write access to the repo contents. `actions: write`
+# stays — the one remaining step still dispatches deploy.yml via
+# `gh workflow run`, which requires it.
 permissions:
   actions: write
   contents: read
@@ -63,6 +105,16 @@ jobs:
     # Only when the PR actually merged — a closed-without-merge is a no-op.
     if: github.event.pull_request.merged == true
     steps:
+      # -----------------------------------------------------------------------
+      # Dispatch deploy.yml for the base branch (#1007).
+      #
+      # This is now the ONLY step in this file (#1963 — see the header for
+      # where the tag/release/rollover steps that used to sit here went). No
+      # checkout is needed: dispatching by branch name doesn't require this
+      # job to have the repo content locally at all, and deploy.yml's own
+      # checkout (triggered by this dispatch) resolves its own release anchor
+      # from ITS checkout, not from anything this job could have prepared.
+      # -----------------------------------------------------------------------
       - name: Dispatch deploy.yml for the base branch
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

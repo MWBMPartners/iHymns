@@ -22,9 +22,7 @@ if (!isAuthenticated()) {
 }
 $currentUser = getCurrentUser();
 if (!$currentUser || !userHasEntitlement('manage_entitlements', $currentUser['role'] ?? null)) {
-    http_response_code(403);
-    echo '<!DOCTYPE html><html><body><h1>403 — manage_entitlements required</h1></body></html>';
-    exit;
+    adminDenyEntitlement('manage_entitlements');
 }
 
 $activePage = 'entitlements';
@@ -40,9 +38,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
        never-stale X-Requested-With + host-match route, so this long-lived matrix
        page doesn't throw a spurious CSRF error when its baked token rotates. */
     if (!validateCsrfRequest((string)($_POST['csrf_token'] ?? ''))) {
-        http_response_code(403);
-        echo 'Invalid CSRF token';
-        exit;
+        adminDenyCsrf();
     }
     $submitted = $_POST['ent'] ?? [];
     if (!is_array($submitted)) $submitted = [];
@@ -90,8 +86,8 @@ $groups = [
        the surfaces they sit beside in the admin nav. */
     'Content structure'  => ['manage_songbooks', 'manage_user_groups', 'manage_organisations', 'manage_own_organisation', 'manage_musicians', 'manage_languages', 'manage_tags', 'manage_works', 'manage_tunes', 'manage_publishers', 'manage_external_link_types', 'manage_duplicate_songs'],
     'Content gating'     => ['manage_content_restrictions', 'manage_access_tiers', 'assign_user_tier', 'manage_licence_types', 'manage_feature_gating'],
-    'Licensing'          => ['manage_org_licences', 'manage_user_licences', 'view_licence_audit', 'view_ccli_report'],
-    'API access'         => ['view_api_docs', 'request_api_keys', 'manage_api_keys'],
+    'Licensing'          => ['manage_org_licences', 'manage_user_licences', 'view_licence_audit', 'view_ccli_report', 'view_org_ccli_report'],
+    'API access'         => ['view_api_docs', 'request_api_keys', 'manage_api_keys', 'manage_webhooks'],
     'Personalisation'    => ['manage_default_card_layout', 'customise_own_card_layout'],
     'Channel access'     => ['access_alpha', 'access_beta'],
     'Meta' => ['manage_entitlements'],
@@ -192,8 +188,10 @@ $ENTITLEMENT_LABELS = [
     'manage_user_licences'      => ['Manage user licences',           'Attach or remove a licence held by an individual user'],
     'view_licence_audit'        => ['View licence audit',             'See how a user\'s effective licences were worked out'],
     'view_ccli_report'          => ['View CCLI usage report',         'Export the annual song-usage return as CSV (#317)'],
+    'view_org_ccli_report'      => ['View own organisation\'s CCLI report', 'Pull the CCLI usage return for an organisation you own or admin (#1861)'],
     'request_api_keys'          => ['Request an API key',             'Ask for a machine-to-machine key; a Global Admin approves it'],
     'manage_api_keys'           => ['Manage API keys',                'Mint, approve and revoke machine-to-machine API keys'],
+    'manage_webhooks'           => ['Manage webhooks',                'Register, verify and triage outbound partner-event webhooks (#1909)'],
 ];
 
 $entLabel = static function (string $key) use ($ENTITLEMENT_LABELS): array {
@@ -287,9 +285,9 @@ $isGlobalAdmin = ($currentUser['role'] ?? '') === 'global_admin';
                     <table class="table table-sm ent-grid mb-0 cp-sortable">
                         <thead>
                             <tr class="text-muted small">
-                                <th data-sort-key="capability" data-sort-type="text">Capability</th>
+                                <th scope="col" data-sort-key="capability" data-sort-type="text">Capability</th>
                                 <?php foreach ($ROLES as $r): ?>
-                                    <th class="role-col"><?= htmlspecialchars(roleLabel($r)) ?></th>
+                                    <th scope="col" class="role-col"><?= htmlspecialchars(roleLabel($r)) ?></th>
                                 <?php endforeach; ?>
                             </tr>
                         </thead>
@@ -330,7 +328,7 @@ $isGlobalAdmin = ($currentUser['role'] ?? '') === 'global_admin';
 
         <div class="d-flex gap-2 mt-3">
             <button type="submit" class="btn btn-amber-solid">
-                <i class="bi bi-save me-1"></i>Save Mapping
+                <i aria-hidden="true" class="bi bi-save me-1"></i>Save Mapping
             </button>
             <a href="?reset=1" class="btn btn-outline-secondary"
                onclick="return confirm('Clear admin overrides and restore defaults?')">

@@ -16,7 +16,14 @@ declare(strict_types=1);
  * and licensing information.
  *
  * This file is auto-updated by the CI/CD pipeline:
- * - Version number bumped by version-bump.yml workflow
+ * - Version.Number: the committed MARKETING version (MAJOR.MINOR.PATCH —
+ *   see the doc-block on the value below). deploy.yml deploys it verbatim
+ *   (or the alpha classifier's freshly-minted bump); on alpha a
+ *   Conventional-Commit feat/breaking — or an explicit `Release: patch`
+ *   footer — edits the committed value and pushes it back (never a tag).
+ * - Version.Build.Number: the per-commit BUILD number (git rev-list
+ *   --count HEAD), injected at deploy time — a SEPARATE field, never part
+ *   of Version.Number.
  * - Build metadata (commit SHA, date, URL) injected by deploy.yml
  *
  * STRUCTURE:
@@ -36,8 +43,13 @@ declare(strict_types=1);
  * ========================================================================= */
 if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
     http_response_code(403);
-    header('Location: ' . dirname($_SERVER['REQUEST_URI'] ?? '', 2) . '/', true, 302);
-    exit('<!DOCTYPE html><html><head><meta http-equiv="refresh" content="0;url=../"></head><body>Redirecting to <a href="../">iHymns</a>...</body></html>');
+    /* #1906 — redirect to a FIXED site-root path, never build the Location
+       header from the raw request URI. header() already rejects CR/LF, but a
+       tainted REQUEST_URI in a redirect is an open-redirect / cache-key smell;
+       for every legitimate direct hit dirname('/includes/infoAppVer.php', 2)
+       was already '/', so this is behaviour-identical for real traffic. */
+    header('Location: /', true, 302);
+    exit('<!DOCTYPE html><html><head><meta http-equiv="refresh" content="0;url=/"></head><body>Redirecting to <a href="/">iHymns</a>...</body></html>');
 }
 
 /* =========================================================================
@@ -66,8 +78,13 @@ $app["Application"]["Name"] = "iHymns";
 /* Application website URL (NULL if not yet live) */
 $app["Application"]["Website"]["URL"] = "https://ihymns.app";
 
-/* Synopsis: a brief description of the application's purpose */
-$app["Application"]["Description"]["Synopsis"] = "A multiplatform Christian lyrics application providing searchable hymn and worship song lyrics from multiple songbooks, designed to enhance worship. Features 5 songbooks with over 3,600 songs, full-text search, favourites, dark mode, colourblind-friendly mode, and offline support via PWA.";
+/* Synopsis: a brief description of the application's purpose.
+   It becomes the home page's search snippet, its link-preview text and the
+   install-dialog text (deploy copies it into manifest.json). Keep it under
+   about 160 characters so previews don't cut it off, keep it free of double
+   quotes (the deploy step stops reading at the first one), and leave out
+   song or songbook counts: they go out of date. */
+$app["Application"]["Description"]["Synopsis"] = "Search and sing from thousands of Christian hymns and worship songs across dozens of songbooks, with favourites, set lists, dark mode and offline use.";
 
 /* Keywords: comma-separated keywords for discoverability and SEO */
 $app["Application"]["Description"]["Keywords"] = "hymns, worship, lyrics, songbook, Christian, church, praise, songs, PWA, offline, search, favourites";
@@ -76,12 +93,53 @@ $app["Application"]["Description"]["Keywords"] = "hymns, worship, lyrics, songbo
  * VERSION INFORMATION
  * ========================================================================= */
 
-/* Semantic version number (MAJOR.MINOR.PATCH) */
-/* Bumped BY HAND after every large alpha batch. The version-bump GitHub Action
-   is configured for alpha+beta (#1596), but auto-merged alpha PRs push via
-   GITHUB_TOKEN, and GitHub does NOT re-trigger workflows on a GITHUB_TOKEN push
-   — so in practice the bumper never fires on alpha and the number stands still
-   until bumped manually. Do not rely on a "+1 on merge" happening here.
+/* Semantic MARKETING version (MAJOR.MINOR.PATCH) */
+/* *** VERSIONING MODEL — marketing version split from the build number,
+   plus a deliberate patch-release mechanism (refines #1965's tag-free
+   scheme; full contract: rule #46 in .claude/CLAUDE.md) ***
+   iHymns deploys DIRECT via SFTP and cuts NO git tags and NO GitHub
+   Releases. THIS committed value IS the marketing version — authoritative
+   on every branch, deployed VERBATIM (or the alpha classifier's freshly-
+   minted bump, see below). The three digits mean:
+     MAJOR — hand-edited product-identity decision (or a breaking-change
+             commit: a `!` subject marker / line-anchored BREAKING CHANGE
+             footer).
+     MINOR — a new-feature release: minted automatically when a `feat:`
+             Conventional-Commit lands on alpha.
+     PATCH — a DELIBERATE bug-fix release: minted ONLY when a merge
+             message body carries a whole line reading `Release: patch`
+             (case-insensitive). An ordinary fix:/chore:/docs: with no
+             such line moves NOTHING here — only the separate
+             Version.Build.Number below. In plain words: the web ships
+             continuously, so routine fixes don't churn the visible
+             version; a patch number exists for moments a discrete
+             "bug-fix release" is meaningful (the native app stores).
+   The commit count is NOT part of this string — pre-split deploys wrote it
+   into the patch slot (e.g. "1.1.1017"); that shape is retired. See
+   Version.Build.Number below for where the commit count actually lives.
+
+   WHO DECIDES A BUMP, AND WHEN: on alpha (never at beta→main promotion),
+   deploy.yml's "Classify and bump committed version" step reads every
+   commit since THIS line was last hand-changed — a git pickaxe search
+   (`git log -G`), not a tag — through a Conventional Commits classifier
+   (.github/workflows/scripts/classify-bump.sh,
+   https://www.conventionalcommits.org/en/v1.0.0/) and, on a major/minor/
+   patch verdict, edits THIS committed value and commits it straight back
+   to alpha `[skip ci]` (a normal branch push — never a tag). A structural
+   SAFE DEFAULT: anything else (fix/docs/chore/refactor/perf/ci/… with no
+   `Release: patch` footer) classifies "none" and moves nothing here, so a
+   routine alpha push never inflates the version.
+
+   APPLE PARITY CONSTRAINT (unchanged): appApple/Scripts/sync-version.sh
+   reads THIS committed file (never a deployed artifact) and requires three
+   plain integers "X.Y.Z" (its regex `"[0-9]+\.[0-9]+\.[0-9]+"`) — never add
+   a suffix. Keep api-docs.yaml's info.version + manifest.json's "version"
+   in lockstep on any manual edit (tests/php/test-openapi-actions-exist.php
+   guards the api-docs pair). Title PRs with a Conventional-Commit prefix or
+   the minor silently won't move.
+
+   The old auto-bumper (version-bump.yml) that ballooned the minor to 5250
+   is RETIRED — do NOT rely on a "+1 on merge" happening here.
 
    History:
    - 0.4100.0 -> 0.5050.0 for the #89/#91 consolidated batch (the 214-commit
@@ -125,11 +183,39 @@ $app["Application"]["Description"]["Keywords"] = "hymns, worship, lyrics, songbo
      with a mutation-proven CI guard and a browser-router mirror. Editor2 also
      regained its admin chrome — navbar/exit, footer, and the shared
      bottom-right toast (#1856) — and a compacted, still-accessible (buttons,
-     never drag) arrangement editor (#1857). */
+     never drag) arrangement editor (#1857).
+   - 1.0.0 -> 1.1.0, retrospective minor for the #1955 dormant-features
+     enhancement batch landed since the 2026-08-24 v1.0.0 baseline (#1963).
+     Originally shipped with a tag-free VERSIONING MODEL note nested right
+     here (#1965) — that explanation now lives at the TOP of this doc-block
+     instead (it grew a third, PATCH, level and applies to every entry
+     below, not just this one).
+   - 1.1.0 -> 1.3.0 for the marketing-version/build-number SPLIT plus the
+     deliberate `Release: patch` mechanism described at the top of this
+     doc-block — an owner-directed minor bump landed together with the
+     split itself, so the very first deploy under the new scheme already
+     carries a version-line edit in its own committed history. See rule #46
+     in .claude/CLAUDE.md for the full contract. */
 /* Note: the old "v1.x = local-JSON phase, v2.x = iLyrics dB phase" scheme is
    dead — reads went DB-direct with epic #1010 (there is no local-JSON phase to
    be in), so the major digit no longer encodes a data-source phase. */
-$app["Application"]["Version"]["Number"] = "0.5250.0";
+$app["Application"]["Version"]["Number"] = "1.6.0";
+
+/* Build number — the git commit count (`git rev-list --count HEAD`): a
+ * monotonic, NEVER-RESETTING per-commit build identifier, fully separate
+ * from the marketing Version.Number above (marketing-version/build-number
+ * split — see that value's doc-block). This is the CFBundleVersion /
+ * versionCode class of number — the cross-platform "which exact build is
+ * this?" identity — and every display surface renders it with the literal
+ * word "build" (e.g. "v1.3.0 · build 1018"), never folded into the semver
+ * (and a `Release: patch` bump never touches it — the two move
+ * independently). NULL in source; the deploy pipeline injects the real
+ * value via sed at deploy time — the same no-commit-back mechanism as the
+ * commit SHA/date below — so it is never bumped by hand and never churns
+ * git history. An un-injected checkout (local dev) reads NULL and every
+ * consumer degrades gracefully. See deploy.yml, step "Inject build info
+ * into infoAppVer.php". */
+$app["Application"]["Version"]["Build"]["Number"] = NULL;
 
 /* Version name: human-readable release name (e.g., "Hymnal", NULL if unused) */
 $app["Application"]["Version"]["Name"] = NULL;
@@ -272,3 +358,67 @@ $app["Application"]["Repo"]["URL"] = "https://github.com/MWBMPartners/iHymns";
 
 /* GitHub issues URL */
 $app["Application"]["Repo"]["Issues"]["URL"] = "https://github.com/MWBMPartners/iHymns/issues";
+
+/* =========================================================================
+ * X-POWERED-BY BRANDING (#1906)
+ *
+ * ELI5: instead of letting the header quietly announce "PHP/8.x" (which tells
+ * a scanner exactly which runtime — and which known runtime bugs — we run), we
+ * replace it with our OWN name and MARKETING app version (never the separate
+ * build number), e.g. "iHymns/1.3.0". It says who we are, not what we're
+ * built on.
+ *
+ * WHY here / WHY a function: the app version is a PHP value injected at deploy
+ * time into $app["Application"]["Version"]["Number"] (deploy.yml, #1899), so the
+ * ONLY place that knows the real version at runtime is PHP — a static .htaccess
+ * can't read it. This file is that single source of truth, so the emitter lives
+ * with it. It is a FUNCTION (not an unconditional side-effect) because
+ * infoAppVer.php is also required in header-late contexts (admin-footer),
+ * non-HTTP contexts (the setup-database CLI probe) and the service worker; those
+ * callers must be able to read $app WITHOUT emitting a header. The two
+ * scanner-facing entry points (index.php, api.php) call it explicitly right
+ * after they load this file.
+ *
+ * SECURITY: this is BRANDING, not the leak defence. The actual PHP-version
+ * fingerprint is suppressed at the source by `expose_php = Off` in the sibling
+ * .user.ini, with a mod_headers `edit ^PHP/` in .htaccess as the belt-and-braces
+ * for a mod_php host that ignores .user.ini. Advertising our own app version is
+ * a deliberate, low-sensitivity disclosure (it is already public in the footer,
+ * the PWA manifest and api-docs.yaml) — never the PHP runtime version.
+ *
+ * @see https://www.php.net/manual/en/function.header.php
+ * @see https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/X-Powered-By
+ */
+if (!function_exists('ihymns_emit_powered_by_header')) {
+    /**
+     * Emit `X-Powered-By: <Name>[/<Version>]` for the current response.
+     *
+     * @param array $app The application-metadata array built above (Name +
+     *                    Version.Number are read; both degrade gracefully).
+     */
+    function ihymns_emit_powered_by_header(array $app): void
+    {
+        /* Never over an already-flushed response (would emit a PHP warning and
+           do nothing), and never on the CLI SAPI (header() is a no-op there —
+           the setup-database probe and test harness load this file). */
+        if (PHP_SAPI === 'cli' || headers_sent()) {
+            return;
+        }
+
+        /* Name is a constant identity; Version.Number is the marketing
+           version (MAJOR.MINOR.PATCH — the build number is deliberately NOT
+           emitted here; it lives in Version.Build.Number, and this header
+           is public branding, not a build probe). If the version is somehow
+           absent, fall back to the bare app name — still branded, still no
+           runtime fingerprint. */
+        $name    = (string) ($app['Application']['Name'] ?? 'iHymns');
+        $version = $app['Application']['Version']['Number'] ?? null;
+        $value   = ($version !== null && $version !== '')
+            ? $name . '/' . (string) $version
+            : $name;
+
+        /* header() with an existing name REPLACES it, so this also overrides any
+           default X-Powered-By PHP itself set (belt-and-braces with expose_php). */
+        header('X-Powered-By: ' . $value);
+    }
+}

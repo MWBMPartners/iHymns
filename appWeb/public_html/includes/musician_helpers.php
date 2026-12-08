@@ -32,6 +32,17 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
     exit('Access denied.');
 }
 
+/* #2137 review round 7 (the sixth independent review) — songRelocateIsTransactionFatal(),
+   the ONE list of database errors that have already ended the caller's whole
+   transaction (a deadlock, a lock wait timeout, MariaDB's 1020). Every catch in
+   this file that a song save, the v2 editor, the works or songbooks admin page
+   or an importer can reach from inside its transaction starts by passing those
+   back to its caller (the full list is in DEV_NOTES.md). Loaded here, at the
+   top, so that check can always be a catch's first line. It lives in
+   transaction_fatal.php, which loads nothing else (song_relocate.php, its old
+   home, also loads the database layer). */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'transaction_fatal.php';
+
 /* Partial-date parser/formatter (the ONE place that turns a curator's
    YYYY / MM/YYYY / DD/MM/YYYY input into a normalised (date, precision)
    pair and back). The musician save + load paths below delegate to
@@ -51,6 +62,15 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'partial_date.php';
    request. Framework-free (no $_SERVER / session reads), so pulling it
    in here doesn't change this file's own dormant-safety story. */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_similarity.php';
+
+/* #1862 (epic #1863) — pdRecomputeForMusicianName(), consumed by
+   musicianMergeExecute() below: a merge can fill the target's previously-
+   empty DeathDate from the source (the COALESCE-fill a few hundred lines
+   down) and always re-points every song-credit row from source name to
+   target name, so any song crediting either spelling may need its
+   public-domain suggestion refreshed. require_once is idempotent — safe
+   even though /manage/musicians.php also requires this file explicitly. */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'pd_suggest.php';
 
 /**
  * iHymns — shared "read a form/JSON field as a trimmed string" helper (#trim).
@@ -644,6 +664,7 @@ function musicianNamePartsColumnsExist(\mysqli $db): bool
         $cached = $stmt->get_result()->fetch_row() !== null;
         $stmt->close();
     } catch (\Throwable $_e) {
+        if (songRelocateIsTransactionFatal($_e)) { throw $_e; }   /* #2137 review round 7: never swallow an error that has ended the transaction */
         $cached = false;
     }
     return $cached;
@@ -673,6 +694,7 @@ function musicianMaidenSurnameColumnExists(\mysqli $db): bool
         $cached = $stmt->get_result()->fetch_row() !== null;
         $stmt->close();
     } catch (\Throwable $_e) {
+        if (songRelocateIsTransactionFatal($_e)) { throw $_e; }   /* #2137 review round 7: never swallow an error that has ended the transaction */
         $cached = false;
     }
     return $cached;
@@ -733,6 +755,7 @@ function musicianMbidColumnExists(\mysqli $db): bool
         $cached = $stmt->get_result()->fetch_row() !== null;
         $stmt->close();
     } catch (\Throwable $_e) {
+        if (songRelocateIsTransactionFatal($_e)) { throw $_e; }   /* #2137 review round 7: never swallow an error that has ended the transaction */
         $cached = false;
     }
     return $cached;
@@ -1304,6 +1327,7 @@ function generateUniqueMusicianSlug(\mysqli $db, string $name, ?int $excludeId =
             $hasSlugCol = $probe->get_result()->fetch_row() !== null;
             $probe->close();
         } catch (\Throwable $_e) {
+            if (songRelocateIsTransactionFatal($_e)) { throw $_e; }   /* #2137 review round 7: never swallow an error that has ended the transaction */
             $hasSlugCol = false;
         }
     }
@@ -1362,6 +1386,7 @@ function registerMusicianByName(
     string  $name,
     ?array  $parts = null
 ): int {
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'ilyrics_id.php';   /* #1860 go-live — ilidStampNewRow() below */
     $name = musTrimmed($name); // #trim
     if ($name === '') return 0;
 
@@ -1407,6 +1432,9 @@ function registerMusicianByName(
     $stmt->execute();
     $newId = (int)$db->insert_id;
     $stmt->close();
+    /* #1860 go-live — mint this person's permanent IL-id (ILM…). No open
+       transaction assumed here — ilidStampNewRow() tolerates autocommit. */
+    ilidStampNewRow($db, 'musician', $newId);
     return $newId;
 }
 
@@ -2632,6 +2660,14 @@ function musicianMergeExecute(\mysqli $db, int $sourceId, int $targetId, array $
         throw $e;
     }
 
+    /* #1862 — the merge just re-pointed every song-credit row from the
+       source name to the target name AND may have filled the target's
+       DeathDate from the source (the fillSet COALESCE above); recompute the
+       PD-suggestion denorm for every song either name could touch, post-
+       commit, own failure boundary (pdRecomputeForMusicianName() never
+       throws — see pd_suggest.php's header). */
+    pdRecomputeForMusicianName($db, $targetName);
+
     return [
         'sourceName'        => $sourceName,
         'targetName'        => $targetName,
@@ -3121,7 +3157,7 @@ function musicianProfileColumnsExist(\mysqli $db): array
             $out[(string)$row['COLUMN_NAME']] = true;
         }
         $stmt->close();
-    } catch (\Throwable $_e) { /* leave every column false */ }
+    } catch (\Throwable $_e) { if (songRelocateIsTransactionFatal($_e)) { throw $_e; } /* #2137 review round 7: never swallow an error that has ended the transaction */ /* leave every column false */ }
     $cached = $out;
     return $cached;
 }
@@ -3795,4 +3831,79 @@ function musicianCitedUnregisteredNames(\mysqli $db): array
        identical $usageSql chain). */
     $rows = $db->query($sql)->fetch_all(MYSQLI_ASSOC);
     return array_map(static fn(array $r): string => (string)$r['Name'], $rows);
+}
+
+/**
+ * Run the whole "Add all remaining (N)" one-click flow (#1503 + the #1784
+ * byte-reconciliation follow-up): register every cited-but-unregistered
+ * name, then reconcile byte-variant spellings, inside ONE transaction.
+ *
+ * ELI5: this is the single button-press behind the parent /manage/musicians
+ * page's banner. It used to be a block of code written out once, inline, on
+ * that page; API-coverage batch 7 (#1741 P4a family) needed the EXACT same
+ * behaviour for the `admin_musician_bulk_register` API twin, and two copies
+ * of a transaction + loop is precisely the "same logic in two places" the
+ * modularity rule bans — so it moved here and both callers now delegate to
+ * it (rule #22). manage/musicians.php's `bulk_register_unregistered` POST
+ * handler and api.php's `admin_musician_bulk_register` action are both thin
+ * wrappers that call this and format their own success text / JSON.
+ *
+ * Idempotency (unchanged from the original inline version): (1) the
+ * candidate list itself only contains names with NOT EXISTS a matching
+ * registry row at query time (musicianCitedUnregisteredNames()), and (2)
+ * each iteration re-checks Name existence immediately before calling
+ * registerMusicianByName(), so a name registered by a concurrent editor
+ * between the query and this loop is skipped, not double-inserted or
+ * erroring on the UNIQUE constraint.
+ *
+ * Opens its own transaction (unlike musicianReconcileCreditNameBytes(),
+ * which is transaction-agnostic) because this is the ONE place both the
+ * register loop and the reconcile pass need to commit — or roll back —
+ * together; a caller must NOT already be inside a transaction of its own.
+ *
+ * @return array{bulk_run_id:string, registered:int, skipped:int,
+ *               candidates:int,
+ *               reconcile:array{scanned:int,rewritten:int,registered:int,adopted:int,ambiguous:int,names:array<int,array<string,mixed>>}}
+ */
+function musicianBulkRegisterRemaining(\mysqli $db): array
+{
+    $names = musicianCitedUnregisteredNames($db);
+
+    $bulkRunId  = bin2hex(random_bytes(6));
+    $registered = 0;
+    $skipped    = 0;
+
+    $db->begin_transaction();
+    try {
+        foreach ($names as $name) {
+            $stmt = $db->prepare('SELECT Id FROM tblMusicians WHERE Name = ? LIMIT 1');
+            $stmt->bind_param('s', $name);
+            $stmt->execute();
+            $existing = $stmt->get_result()->fetch_row();
+            $stmt->close();
+            if ($existing) { $skipped++; continue; }
+
+            $newId = registerMusicianByName($db, $name);
+            if ($newId > 0) { $registered++; } else { $skipped++; }
+        }
+
+        /* #1784 — self-heal byte-variant names the loop above "skips" (a
+           collation-matching-but-not-byte-identical registry row already
+           exists). Same shared core the migration runs (rule #22); runs
+           inside this same transaction. */
+        $reconcile = musicianReconcileCreditNameBytes($db);
+
+        $db->commit();
+    } catch (\Throwable $e) {
+        $db->rollback();
+        throw $e;
+    }
+
+    return [
+        'bulk_run_id' => $bulkRunId,
+        'registered'  => $registered,
+        'skipped'     => $skipped,
+        'candidates'  => count($names),
+        'reconcile'   => $reconcile,
+    ];
 }

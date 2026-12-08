@@ -4,8 +4,9 @@
 // watchOS, widgets) reads from, so they all agree on "which Swift version,"
 // "how strict about concurrency," and "which OS is the oldest we support."
 //
-// DETAILED: Referenced from every target in `project.yml` via
-// `configFiles:` (never copy-pasted per target) — the repo-wide modularity
+// DETAILED: Set as the project-level base configuration (Debug and Release)
+// in `appApple/iHymns.xcodeproj`, so every target inherits it (never
+// copy-pasted per target) — the repo-wide modularity
 // rule (`.claude/CLAUDE.md`) applied to build configuration itself: "when a
 // setting exists in more than one place, extract it into a shared file."
 // Mirrors `Packages/iHymnsKit/Package.swift`'s `sharedSwiftSettings` so the
@@ -19,10 +20,10 @@
 // existing PWA instead. This is what lets every shared SwiftUI view lean on
 // Liquid Glass APIs unconditionally.
 //
-// XcodeGen only lets a target/project reference ONE `.xcconfig` per build
-// configuration (see `project.yml`'s top-level `configFiles:`), so
+// Xcode lets a target or project use only ONE base `.xcconfig` per build
+// configuration, so
 // `Versioning.xcconfig` is pulled in via a plain xcconfig `#include` below
-// rather than being wired up as a second `configFiles` entry — this keeps
+// rather than being set as a base configuration itself — this keeps
 // versioning in its own reviewable file (per the task brief) while every
 // target still only needs to reference `Shared.xcconfig` once.
 #include "Versioning.xcconfig"

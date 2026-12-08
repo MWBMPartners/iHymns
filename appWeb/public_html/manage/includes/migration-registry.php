@@ -53,6 +53,12 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
 require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes'
            . DIRECTORY_SEPARATOR . 'song_relocate.php';
 
+/* B2 (account/profile rewrite, epic #2180): the ONE description of "old personal
+   links still to blank", shared by the manual migration below and its probe so
+   the two can never disagree. Declares functions and constants only. */
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes'
+           . DIRECTORY_SEPARATOR . 'privacy_legacy_blank.php';
+
 /**
  * Does a live FK constraint exist on this table, and if so is its UPDATE_RULE
  * something other than CASCADE?
@@ -100,6 +106,57 @@ function _migProbe_constraintExists(\mysqli $db, string $table, string $constrai
     $hit = $stmt->get_result()->fetch_row() !== null;
     $stmt->close();
     return $hit;
+}
+
+/**
+ * A column's current COLUMN_COMMENT text, or '' when the column/comment is
+ * absent. Used ONLY by the organisation-licences schema-reconcile probe
+ * (#2078) to detect whether the LicenceType comment has been updated to
+ * reference the tblLicenceTypes registry — none of the other probes need
+ * comment text, so this stays a one-off helper rather than a column added
+ * to every table's probe vocabulary.
+ *
+ * ELI5: "what does this column's comment say right now?"
+ */
+function _migProbe_columnComment(\mysqli $db, string $table, string $column): string
+{
+    $stmt = $db->prepare(
+        'SELECT COLUMN_COMMENT FROM INFORMATION_SCHEMA.COLUMNS
+          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ? LIMIT 1'
+    );
+    $stmt->bind_param('ss', $table, $column);
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    return $row ? (string)$row['COLUMN_COMMENT'] : '';
+}
+
+/**
+ * A column's current DEFAULT as plain text, or null when the column does not
+ * exist. Used by the 'song-language-default-und' probe (#2132).
+ *
+ * ELI5: "what does this column fill in when a row gives no value?"
+ *
+ * Detail: MariaDB (10.2.7 and later) reports a string default WITH its quotes
+ * (`'en'`) while MySQL reports it bare (`en`), so the quotes are stripped here
+ * and both answer `en`. A NULL default comes back as ''. Names are bound, never
+ * interpolated (rule #5).
+ * https://mariadb.com/kb/en/information-schema-columns-table/
+ */
+function _migProbe_columnDefaultValue(\mysqli $db, string $table, string $column): ?string
+{
+    $stmt = $db->prepare(
+        'SELECT COLUMN_DEFAULT FROM INFORMATION_SCHEMA.COLUMNS
+          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ? LIMIT 1'
+    );
+    $stmt->bind_param('ss', $table, $column);
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_row();
+    $stmt->close();
+    if ($row === null) {
+        return null;
+    }
+    return trim((string)($row[0] ?? ''), "'");
 }
 
 return [
@@ -360,6 +417,66 @@ return [
         ],
         'probe' => static fn(\mysqli $db) => !_migProbe_tableExists($db, 'tblOrganisationLicences'),
     ],
+    'organisation-licences-schema-reconcile' => [
+        'script' => 'migrate-reconcile-organisation-licences-schema.php',
+        'card' => [
+            'title'  => 'Reconcile organisation-licences schema (#2078)',
+            'body'   => 'Brings an install that already ran the'
+                      . ' &ldquo;Multiple licence types per organisation (#640)&rdquo; card'
+                      . ' into line with the shape a fresh install gets from'
+                      . ' <code>schema.sql</code> — the two had drifted apart in ways that'
+                      . ' change behaviour, not just cosmetics. The important one:'
+                      . ' <code>ExpiresAt</code> was a plain date on a migrated install'
+                      . ' and a full date-and-time on a fresh one, so a licence expiring'
+                      . ' &ldquo;today&rdquo; answered the CCLI gate&rsquo;s expiry check'
+                      . ' differently depending on which install you were on. An existing'
+                      . ' date-only expiry becomes end-of-that-day once it gains a time'
+                      . ' (an expiry has always meant &ldquo;valid through the end of this'
+                      . ' day&rdquo;). Also renames the index/constraint that had drifted'
+                      . ' apart in name only (<code>uk_OrgLicence</code> &rarr;'
+                      . ' <code>uniq_OrgLicence</code>, <code>fk_OrgLicences_Org</code>'
+                      . ' &rarr; <code>fk_OrgLicence_Org</code>), and narrows'
+                      . ' <code>LicenceNumber</code> from 255 to 100 characters ONLY when'
+                      . ' nothing currently stored is longer than that — a longer value'
+                      . ' is left exactly as it is (with a message naming the row count)'
+                      . ' rather than risk truncating it. Idempotent — every step re-checks'
+                      . ' the live schema first, so a second run (or a run against a'
+                      . ' database that is already partway there) is a clean no-op for'
+                      . ' whatever has already landed. A no-op, not a fatal, when'
+                      . ' <code>tblOrganisationLicences</code> doesn&rsquo;t exist yet.',
+            'button' => 'Reconcile Organisation-licences Schema',
+        ],
+        /* Data-derived, genuinely inspects the live schema (rule #19) — pending
+           (true) when the table is absent (mirrors the "organisation-licences"
+           card's own probe: nothing to reconcile yet) OR when ANY of the target
+           shapes isn't there yet. Some of these may stay pending forever on an
+           install where the LicenceNumber-narrow was skipped for real data-
+           safety reasons (see the migration's own WARN output) — that is the
+           honest answer, not a bug: the table genuinely isn't fully reconciled
+           until the data is trimmed and the migration re-run. Any read error
+           reports pending too (fail-safe, mirrors "consolidate-org-licences"). */
+        'probe' => static function (\mysqli $db): bool {
+            if (!_migProbe_tableExists($db, 'tblOrganisationLicences')) { return true; }
+            try {
+                if (_migProbe_columnDataType($db, 'tblOrganisationLicences', 'LicenceNumber') !== 'varchar'
+                    || _migProbe_columnCharLength($db, 'tblOrganisationLicences', 'LicenceNumber') !== 100
+                    || _migProbe_columnIsNullable($db, 'tblOrganisationLicences', 'LicenceNumber')) {
+                    return true;
+                }
+                if (_migProbe_columnDataType($db, 'tblOrganisationLicences', 'ExpiresAt') !== 'timestamp') { return true; }
+                if (_migProbe_columnDataType($db, 'tblOrganisationLicences', 'CreatedAt') !== 'timestamp') { return true; }
+                if (_migProbe_columnDataType($db, 'tblOrganisationLicences', 'UpdatedAt') !== 'timestamp') { return true; }
+                if (!_migProbe_indexExists($db, 'tblOrganisationLicences', 'uniq_OrgLicence')) { return true; }
+                if (_migProbe_indexExists($db, 'tblOrganisationLicences', 'idx_OrganisationId')) { return true; }
+                if (!_migProbe_indexExists($db, 'tblOrganisationLicences', 'idx_IsActive')) { return true; }
+                if (!_migProbe_constraintExists($db, 'tblOrganisationLicences', 'fk_OrgLicence_Org')) { return true; }
+                if (!str_contains(_migProbe_columnComment($db, 'tblOrganisationLicences', 'LicenceType'), 'tblLicenceTypes')) { return true; }
+            } catch (\Throwable $e) {
+                return true;
+            }
+            return false;
+        },
+    ],
     'songbook-affiliations' => [
         'script' => 'migrate-songbook-affiliations.php',
         'card' => [
@@ -468,67 +585,84 @@ return [
     ],
     'backfill-song-language-from-songbook' => [
         'script' => 'migrate-backfill-song-language-from-songbook.php',
+        /* #2137 reviews — MANUAL: EXCLUDED from "Apply all" (the JS bulk runner, the
+           no-JS apply-all loop, the pending counter) and from the setup wizard, and
+           FILL-ONLY. The first version ran from "Apply all" and overwrote `und`,
+           `zxx` and `mul`; the second still rewrote songs in a different ordinary
+           language (`yue` and `cmn-Hans` in a `zh` book became `zh`, `de` in an
+           `hr` book became `hr`) with no record. Now it only ever fills a song
+           with NO language, lists the rest for review, and records every fill.
+           `dryRunnable`: a web run without &confirm=1 only reports. */
+        'manual'      => true,
+        'dryRunnable' => true,
         'card' => [
-            'title'  => 'Backfill song language from songbook (audit follow-up)',
-            'body'   => 'Several bulk-import passes landed every song in a non-English songbook'
-                      . ' tagged <code>language=\'en\'</code> — HAC is the documented example: the'
-                      . ' songbook itself was correctly marked Croatian, but every member song'
-                      . ' carries the English tag. This walks every songbook that DECLARES a'
-                      . ' single primary language (<code>tblSongbooks.Language</code> non-empty)'
-                      . ' and rewrites any member song whose primary language subtag disagrees.'
-                      . ' Conservative: songbooks with no Language declared are left alone'
-                      . ' (multi-language books like Misc), and a song already carrying a more'
-                      . ' specific tag whose primary matches (<code>en-GB</code> inside an'
-                      . ' <code>en</code> songbook) is preserved. Re-runnable.'
-                      . ' Nothing to regenerate afterwards — song reads are DB-direct'
-                      . ' (WS-J #1020), so the public PWA picks up the new tags on its'
-                      . ' next fetch.',
-            'button' => 'Run Song Language Backfill',
+            'title'  => 'Fill in a missing song language from its songbook (curator\'s decision)',
+            'body'   => 'For every songbook that declares ONE language, this gives that language'
+                      . ' to member songs that have <strong>no language at all</strong> (empty) —'
+                      . ' a curator\'s decision, not a fact the site knows. It <strong>never'
+                      . ' changes a song that already has any value</strong>: a real language,'
+                      . ' <code>und</code> (not known), <code>mul</code>, <code>zxx</code>, or a'
+                      . ' malformed value. Songs whose language differs from their songbook\'s'
+                      . ' are <strong>listed</strong> (song, its language, the songbook\'s) for you'
+                      . ' to review by hand, never changed. Songbooks with no language, or with'
+                      . ' one of those codes, are skipped. Run the <strong>dry run</strong> first:'
+                      . ' it lists every song it would fill and every song it leaves for review,'
+                      . ' and changes nothing. A confirmed run records each filled song in the'
+                      . ' activity log (<code>migration.song_language_backfill</code>, with the old'
+                      . ' and new value), so any fill can be traced and undone. Not part of'
+                      . ' &ldquo;Apply all&rdquo;. Re-runnable: a filled song is not filled twice.',
+            'button' => 'Fill Missing Song Languages (dry-run unless confirmed)',
         ],
+        /* Pending while at least one song has NO language in a songbook that
+           declares one ordinary language — the only thing the script changes.
+           #2137 review round 4: decided with the card's OWN tests
+           (mediaLanguageIsBlank() for the song, the tidy-and-ordinary test
+           for the songbook), in PHP. It used to ask the database whether
+           TRIM(Language) = '', and the column's collation answered
+           differently from the card: a tab-only song was "not empty" (so the
+           card could fill it while this said "done") and a no-break-space
+           song was "empty" (so this said "pending" for ever while the card
+           rightly left it alone). The query below only narrows the rows to a
+           generous superset — NULL, or no ASCII letter or digit at all, which
+           every blank value is — and PHP makes the decision. */
         'probe' => static function (\mysqli $db): bool {
             try {
-                $colS = $db->query(
-                    "SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
-                      WHERE TABLE_SCHEMA = DATABASE()
-                        AND TABLE_NAME = 'tblSongs'
-                        AND COLUMN_NAME = 'Language' LIMIT 1"
-                );
-                if (!$colS || $colS->fetch_row() === null) {
-                    if ($colS) $colS->close();
+                if (!_migProbe_columnExists($db, 'tblSongs', 'Language')
+                    || !_migProbe_columnExists($db, 'tblSongbooks', 'Language')) {
                     return false;
                 }
-                $colS->close();
-                $colB = $db->query(
-                    "SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
-                      WHERE TABLE_SCHEMA = DATABASE()
-                        AND TABLE_NAME = 'tblSongbooks'
-                        AND COLUMN_NAME = 'Language' LIMIT 1"
-                );
-                if (!$colB || $colB->fetch_row() === null) {
-                    if ($colB) $colB->close();
-                    return false;
+                require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'media_language.php';
+                if (!mediaLanguageReady()) {
+                    return false;   // cannot tell `mul` from a language → never claim work is pending
                 }
-                $colB->close();
-                /* Detect any single-language songbook with at least one
-                   member whose primary language subtag differs. */
                 /* @deleted-visible: migration probe (#1694) — language
                    backfill is PHYSICAL; a hidden row still needs the tag.
                    @disabled-visible: same reasoning, one predicate over
                    (#1765) — a row in a disabled songbook still needs the tag. */
                 $res = $db->query(
-                    "SELECT 1
+                    "SELECT b.Language AS bookLang, s.Language AS songLang
                        FROM tblSongs s
                        JOIN tblSongbooks b ON b.Abbreviation = s.SongbookAbbr
                       WHERE b.Language IS NOT NULL AND b.Language <> ''
-                        AND (
-                              s.Language IS NULL OR s.Language = ''
-                           OR LOWER(SUBSTRING_INDEX(s.Language, '-', 1))
-                              <> LOWER(SUBSTRING_INDEX(b.Language, '-', 1))
-                        )
-                      LIMIT 1"
+                        AND (s.Language IS NULL OR s.Language NOT REGEXP '[A-Za-z0-9]')"
                 );
-                $needs = $res && $res->fetch_row() !== null;
-                if ($res) $res->close();
+                $needs = false;
+                $bookFillable = [];   /* songbook language → can the card fill from it? */
+                while ($res && ($row = $res->fetch_assoc())) {
+                    if (!mediaLanguageIsBlank($row['songLang'] === null ? null : (string)$row['songLang'])) {
+                        continue;   /* a value — the card lists it, it never fills it */
+                    }
+                    $bookLang = (string)$row['bookLang'];
+                    if (!isset($bookFillable[$bookLang])) {
+                        $bookTag = mediaLanguageTagForStorage($bookLang);
+                        $bookFillable[$bookLang] = is_string($bookTag) && mediaLanguageIsOrdinaryLanguage($bookTag);
+                    }
+                    if ($bookFillable[$bookLang]) {
+                        $needs = true;
+                        break;
+                    }
+                }
+                if ($res) $res->free();
                 return $needs;
             } catch (\Throwable $_e) {
                 return false;
@@ -2301,7 +2435,7 @@ return [
             'title'  => 'Vocal / singing parts (#1137)',
             'body'   => 'Creates <code>tblVocalParts</code> (per-version singing-part'
                       . ' registry — lead/backing/soloist/duet/named-singer, reusing'
-                      . ' <code>tblCreditPeople</code>) + <code>tblLyricLineVocalParts</code>'
+                      . ' <code>tblMusicians</code>) + <code>tblLyricLineVocalParts</code>'
                       . ' + <code>tblLyricWordVocalParts</code> (many-to-many for'
                       . ' duet/unison) — first-class queryable vocal parts vs the'
                       . ' lossless-only MetaJson today. Additive + idempotent.',
@@ -2359,16 +2493,66 @@ return [
     'search-synonyms' => [
         'script' => 'migrate-search-synonyms.php',
         'card' => [
-            'title'  => 'Search synonyms + diacritic folding (#1142)',
-            'body'   => 'Creates <code>tblSearchSynonyms</code> and adds a'
+            'title'  => 'Search synonyms + diacritic folding (#1142 / #1039)',
+            'body'   => 'Creates <code>tblSearchSynonyms</code>, adds the'
                       . ' diacritic-folded <code>tblSongs.LyricsTextFolded</code> +'
-                      . ' FULLTEXT index for accent-insensitive search'
-                      . ' (Noël↔Noel, Saviour↔Savior). Additive + idempotent.',
+                      . ' the three folded FULLTEXT indexes'
+                      . ' (<code>ft_LyricsTextFolded</code>, <code>ft_NormalizedTitle</code>,'
+                      . ' <code>ft_NormTitleLyricsFolded</code>) and backfills the folded'
+                      . ' columns for accent/apostrophe-insensitive search'
+                      . ' (Miłość↔milosc, aren’t↔arent, Noël↔Noel). Additive + idempotent.',
             'button' => 'Run Search Synonyms Migration',
         ],
+        /* #1039 Part A — OR-in the two NEW FULLTEXT indexes AND a backfill-
+           completeness data check, so an install that ran the #1142 v1 (column +
+           ft_LyricsTextFolded only) correctly RE-PENDS until the read-path
+           indexes exist and every lyrics-bearing row has been folded. Gate on
+           the INDEXES (not just the column) — a half-migrated install would
+           throw on the dual-arm MATCH(). */
         'probe' => static fn(\mysqli $db) =>
             !_migProbe_tableExists($db, 'tblSearchSynonyms')
-            || !_migProbe_columnExists($db, 'tblSongs', 'LyricsTextFolded'),
+            || !_migProbe_columnExists($db, 'tblSongs', 'LyricsTextFolded')
+            || !_migProbe_indexExists($db, 'tblSongs', 'ft_NormalizedTitle')
+            || !_migProbe_indexExists($db, 'tblSongs', 'ft_NormTitleLyricsFolded')
+            || _migProbe_hasUnfoldedLyrics($db),
+    ],
+
+    'refold-search-columns' => [
+        'script' => 'migrate-refold-search-columns.php',
+        'card' => [
+            'title'  => 'Refold search columns (fold v2, #1908)',
+            'body'   => 'Recomputes <code>tblSongs.NormalizedTitle</code> and'
+                      . ' <code>tblSongs.LyricsTextFolded</code> with the fixed,'
+                      . ' Unicode-preserving fold (#1908 Commit 1) — the old fold'
+                      . ' folded every non-Latin title/lyrics (CJK, Cyrillic, Greek,'
+                      . ' Thai, …) to an empty string, making those songs invisible to'
+                      . ' the folded FULLTEXT/LIKE search arms. Pure data recompute, no'
+                      . ' schema change. <strong>Run only after Commit 1 is deployed to'
+                      . ' all three docroots</strong> (main/beta/alpha share one DB) —'
+                      . ' an older docroot still saving with the old fold would re-stale'
+                      . ' rows it writes. Afterwards, re-run'
+                      . ' <code>includes/tools/build-song-link-suggestions.php</code> so'
+                      . ' fuzzy-duplicate suggestion scores refresh (harmless to defer).'
+                      . ' Idempotent — safe to re-run.',
+            'button' => 'Run Refold Search Columns Migration',
+        ],
+        /* Sentinel idiom (rule #19), modelled on email-login-token-hashing
+           above: pending until the migration's terminal write lands
+           tblAppSettings.search_fold_version = '2'. The migration itself
+           gates on tblSongs.NormalizedTitle existing and exits WITHOUT
+           writing the sentinel when it doesn't (§2 of the #1908 plan) — so
+           on a column-less install this probe correctly stays PENDING rather
+           than reporting a false "applied". NOT 'manual': safe for
+           "Apply all" — a fresh/empty install just walks zero rows. */
+        'probe' => static fn(\mysqli $db) => (function (\mysqli $db): bool {
+            $stmt = $db->prepare(
+                "SELECT SettingValue FROM tblAppSettings WHERE SettingKey = 'search_fold_version' LIMIT 1"
+            );
+            $stmt->execute();
+            $row = $stmt->get_result()->fetch_row();
+            $stmt->close();
+            return !($row && (string)$row[0] === '2');
+        })($db),
     ],
 
     'source-documents' => [
@@ -2482,6 +2666,85 @@ return [
                 if ($res) { $res->close(); }
                 return $needs;
             } catch (\Throwable $_e) { return false; }
+        },
+    ],
+
+    /* ---- #2063 — cleanup zero-mirrored-line tblSongComponents rows (data-only, manual + gated) ----
+       Unblocks G1 of the "Verify Lyrics-Cutover Gate": a tblSongComponents row with NO
+       mirrored tblLyricLines child is invisible to the read assembler (lyric_lines_read.php
+       is line-driven), so the source count (tblSongComponents) and the assembled count
+       permanently disagree for any song carrying this junk — e.g. Psalty-1778530312276's 4
+       mis-parsed empty sections. Registered BEFORE the C6 DROP below: cleaning up this junk
+       is a prerequisite to a clean pre-drop verify, though both cards are 'manual' so registry
+       order doesn't itself enforce anything for either. Dry-run by default; ?confirm=1 to
+       delete. Data-only — no schema.sql change. See the migration script's header for the
+       full three-clause predicate. */
+    'cleanup-zero-line-components' => [
+        'script' => 'migrate-cleanup-zero-line-components.php',
+        /* #2063 — DATA DELETE + manual-only: EXCLUDED from "Apply all" (both the JS bulk
+           runner and the no-JS apply-all loop) and the pending counter — it deletes
+           curator-visible tblSongComponents rows, so a routine bulk run must never trigger
+           it. A WEB run defaults to report-only; ?confirm=1 (CLI: --confirm) applies. */
+        'manual' => true,
+        /* Real dry-run report mode (mirrors 'backfill-canonical-songids' / 'reconcile-media-flags'):
+           renders a distinct "Dry-run (report only)" link alongside the confirm button. */
+        'dryRunnable' => true,
+        'card' => [
+            'title'  => '⚠ Cleanup zero-line tblSongComponents rows (#2063)',
+            'body'   => 'DATA DELETE — removes <code>tblSongComponents</code> rows that mirrored'
+                      . ' ZERO <code>tblLyricLines</code> children (mis-parsed empty sections),'
+                      . ' which is what makes G1 of the &ldquo;Verify Lyrics-Cutover Gate&rdquo; fail'
+                      . ' forever for the songs carrying them (the read assembler is line-driven, so a'
+                      . ' childless component is invisible to it while still counting on the source'
+                      . ' side). Deletes a row ONLY when it has no mirrored line, its song has real'
+                      . ' mirrored content elsewhere (never a blank draft&rsquo;s only sections), AND its'
+                      . ' <code>LinesJson</code> does not decode to real, non-empty lines (a genuine'
+                      . ' mirror failure is left for the gate to keep flagging, not deleted). Do NOT run'
+                      . ' via &ldquo;Apply all&rdquo;. Defaults to <strong>dry-run</strong> (reports the'
+                      . ' candidate rows + per-song counts); pass <code>&amp;confirm=1</code> to delete.'
+                      . ' Data-only — no schema change. Idempotent — a re-run finds nothing once clean.',
+            'button' => 'Cleanup Zero-Line Components (dry-run unless confirmed)',
+        ],
+        /* Real data-derived probe (rule #19) — never `=> true`. Pending while >= 1 candidate
+           row exists under the SAME three-clause predicate the migration deletes by (clause 3
+           via JSON_LENGTH, columnExists-gated below). Table-existence-gated so an un-mirrored
+           install (no tblLyricLines/tblLyrics yet) reports not-pending, not a STRICT throw. */
+        'probe' => static function (\mysqli $db): bool {
+            /* @lyrics-version-exempt: (#2076) this checks, across EVERY song
+               at once, whether one still has an 'ihymns' version with no
+               mirrored line — a set-wide existence probe, not "resolve the
+               version for song X". lyricLinesPrimaryLyricsId() answers a
+               per-song question and can't be called from inside a
+               correlated subquery, so the Source = 'ihymns' filter is
+               spelled out by hand here — kept byte-identical on purpose. */
+            if (!_migProbe_tableExists($db, 'tblSongComponents')) return false;
+            if (!_migProbe_tableExists($db, 'tblLyricLines'))     return false;
+            if (!_migProbe_tableExists($db, 'tblLyrics'))         return false;
+            try {
+                $hasLinesJson = _migProbe_columnExists($db, 'tblSongComponents', 'LinesJson');
+                $jsonClause   = $hasLinesJson
+                    ? ' AND (sc.LinesJson IS NULL OR JSON_LENGTH(sc.LinesJson) = 0)'
+                    : '';   /* fixed PHP-source constant, never user input */
+                $res = $db->query(
+                    "SELECT 1
+                       FROM tblSongComponents sc
+                       LEFT JOIN tblLyricLines ll ON ll.ComponentId = sc.Id
+                      WHERE ll.Id IS NULL
+                        AND EXISTS (
+                              SELECT 1
+                                FROM tblLyricLines ll2
+                                JOIN tblLyrics ly2 ON ly2.Id = ll2.LyricsId
+                               WHERE ly2.SongId = sc.SongId AND ly2.Source = 'ihymns'
+                            )
+                        {$jsonClause}
+                      LIMIT 1"
+                );
+                $pending = ($res && $res->fetch_row() !== null);
+                if ($res) { $res->close(); }
+                return $pending;
+            } catch (\Throwable $_e) {
+                return false;
+            }
         },
     ],
 
@@ -3066,44 +3329,46 @@ return [
     ],
 
     /* ----------------------------------------------------------------------
-     * X6 / #1685 — reword the captcha_* / ads_* seed descriptions as RESERVED.
-     * Six tblAppSettings rows described providers/toggles that no code in
-     * this repo has ever read (orphan inventory §6.2) — the same species of
-     * doc-vs-code lie #1668 fixed for ccli_validation_enabled, except these
-     * six describe plausible FUTURE features rather than an actively
-     * misleading security switch, so the remediation plan's default is
-     * REWORD, not delete. schema.sql's INSERT IGNORE seed already carries
-     * the corrected text for fresh installs; only a migration reaches the
-     * Description column on an existing row. Never touches SettingValue —
-     * no operator-set value changes, nothing here can alter behaviour (the
-     * six keys have no reader either way). Not `manual`: safe inside
-     * "Apply all pending".
+     * X6 / #1685 — reword the ads_* seed descriptions as RESERVED.
+     * These tblAppSettings rows described toggles that no code in this repo
+     * has ever read (orphan inventory §6.2) — the same species of doc-vs-code
+     * lie #1668 fixed for ccli_validation_enabled, except these describe a
+     * plausible FUTURE feature rather than an actively misleading security
+     * switch, so the remediation plan's default is REWORD, not delete.
+     * schema.sql's INSERT IGNORE seed already carries the corrected text for
+     * fresh installs; only a migration reaches the Description column on an
+     * existing row. Never touches SettingValue — nothing here can alter
+     * behaviour. Not `manual`: safe inside "Apply all pending".
+     *
+     * NARROWED (#947/#340): this card ORIGINALLY covered six rows, including
+     * the three captcha_* rows. Those are now a REAL, server-verified control
+     * (includes/captcha.php) and are un-reserved by the separate
+     * 'wire-captcha-settings' card below — so this one keeps only the three
+     * ads_* rows. The two never touch the same rows.
      * -------------------------------------------------------------------- */
     'fix-captcha-ads-descriptions' => [
         'script' => 'migrate-fix-captcha-ads-descriptions.php',
         'card' => [
-            'title'  => 'Reword captcha/ads seed descriptions (#1685)',
-            'body'   => 'Rewords the <code>Description</code> of six'
-                      . ' <code>tblAppSettings</code> rows — <code>captcha_provider</code>,'
-                      . ' <code>captcha_site_key</code>, <code>captcha_secret_key</code>,'
-                      . ' <code>ads_enabled</code>, <code>ads_provider</code>,'
-                      . ' <code>ads_publisher_id</code> — to say plainly that nothing reads'
-                      . ' them yet, instead of describing bot-protection / advertisement'
-                      . ' features that do not exist in this codebase. Only the description'
-                      . ' text changes; operator-set values are untouched. Idempotent.',
-            'button' => 'Reword Captcha/Ads Descriptions',
+            'title'  => 'Reword ads seed descriptions (#1685)',
+            'body'   => 'Rewords the <code>Description</code> of three'
+                      . ' <code>tblAppSettings</code> rows — <code>ads_enabled</code>,'
+                      . ' <code>ads_provider</code>, <code>ads_publisher_id</code> — to say'
+                      . ' plainly that nothing reads them yet, instead of describing an'
+                      . ' advertisement feature that does not exist in this codebase. Only'
+                      . ' the description text changes; operator-set values are untouched.'
+                      . ' Idempotent. (The captcha_* rows this card once also covered are'
+                      . ' now wired — see "Wire CAPTCHA settings" below.)',
+            'button' => 'Reword Ads Descriptions',
         ],
         /* Multi-row probe (rule #19 discipline applied to a data migration —
-           not just DDL): pending while ANY of the six rows still carries text
-           that is not the reworded RESERVED text, so a partial run (e.g. the
-           connection dropped after row 3 of 6) never shows the card green. A
-           fresh install passes trivially because schema.sql already seeds the
-           corrected text; a very old install missing one of the six rows
-           entirely also can't block "applied" — a missing row has nothing
-           misleading to reword. */
+           not just DDL): pending while ANY of the three rows still carries
+           text that is not the reworded RESERVED text, so a partial run never
+           shows the card green. A fresh install passes trivially because
+           schema.sql already seeds the corrected text; a very old install
+           missing one of the rows entirely also can't block "applied" — a
+           missing row has nothing misleading to reword. */
         'probe' => static fn(\mysqli $db) => (function (\mysqli $db): bool {
-            $keys = ['captcha_provider', 'captcha_site_key', 'captcha_secret_key',
-                     'ads_enabled', 'ads_provider', 'ads_publisher_id'];
+            $keys = ['ads_enabled', 'ads_provider', 'ads_publisher_id'];
             $placeholders = implode(',', array_fill(0, count($keys), '?'));
             $stmt = $db->prepare(
                 "SELECT COUNT(*) AS c FROM tblAppSettings"
@@ -3115,6 +3380,105 @@ return [
             $row = $stmt->get_result()->fetch_assoc();
             $stmt->close();
             return ((int)($row['c'] ?? 0)) > 0;   /* any non-reworded row → still pending */
+        })($db),
+    ],
+
+    /* ----------------------------------------------------------------------
+     * #947/#340 — wire the CAPTCHA settings. The three captcha_* rows became a
+     * REAL, server-verified control (includes/captcha.php, the account-security
+     * pack), so this migration:
+     *   (a) INSERT IGNOREs the new captcha_enabled_forms CSV row (seed '' =
+     *       nothing gated — a growable vocabulary as a CSV, no ENUM/SET, no DDL
+     *       — rule #20), and
+     *   (b) un-reserves the three captcha_* descriptions (from the old
+     *       "RESERVED — not wired yet (#1685)" text to describe the real
+     *       wiring). The sibling 'fix-captcha-ads-descriptions' above was
+     *       narrowed to ads_* in the same change, so the two never fight.
+     * Purely additive + a description reword — dormant end to end (no form is
+     * gated until an admin configures a provider AND ticks a form). Never
+     * touches an operator-set SettingValue. Not `manual`: safe inside "Apply
+     * all pending".
+     * -------------------------------------------------------------------- */
+    'wire-captcha-settings' => [
+        'script' => 'migrate-wire-captcha-settings.php',
+        'card' => [
+            'title'  => 'Wire CAPTCHA settings (#947/#340)',
+            'body'   => 'Adds the <code>captcha_enabled_forms</code> setting (CSV of forms'
+                      . ' the human-check guards; empty = none) and un-reserves the'
+                      . ' <code>captcha_provider</code> / <code>captcha_site_key</code> /'
+                      . ' <code>captcha_secret_key</code> descriptions now that the CAPTCHA'
+                      . ' control is real (includes/captcha.php — Turnstile / hCaptcha /'
+                      . ' reCAPTCHA v2). Additive + a description reword; the feature stays'
+                      . ' fully dormant until a provider + both keys are configured and a'
+                      . ' form is ticked on /manage/configuration. Idempotent.',
+            'button' => 'Wire CAPTCHA Settings',
+        ],
+        /* Multi-object OR-probe (rule #19): pending while EITHER the new row is
+           absent OR captcha_provider still carries the old RESERVED text — so a
+           partial apply (row inserted but the reword failed, or vice versa)
+           never shows the card green. A fresh install passes trivially
+           (schema.sql seeds both the row and the wired text). */
+        'probe' => static fn(\mysqli $db) => (function (\mysqli $db): bool {
+            $rowMissing = (function (\mysqli $db): bool {
+                $stmt = $db->prepare(
+                    "SELECT COUNT(*) AS c FROM tblAppSettings WHERE SettingKey = 'captcha_enabled_forms'"
+                );
+                $stmt->execute();
+                $r = $stmt->get_result()->fetch_assoc();
+                $stmt->close();
+                return ((int)($r['c'] ?? 0)) === 0;
+            })($db);
+            $stillReserved = (function (\mysqli $db): bool {
+                $stmt = $db->prepare(
+                    "SELECT COUNT(*) AS c FROM tblAppSettings"
+                    . " WHERE SettingKey = 'captcha_provider'"
+                    . " AND Description LIKE 'RESERVED —%'"
+                );
+                $stmt->execute();
+                $r = $stmt->get_result()->fetch_assoc();
+                $stmt->close();
+                return ((int)($r['c'] ?? 0)) > 0;
+            })($db);
+            return $rowMissing || $stillReserved;   /* either half incomplete → still pending */
+        })($db),
+    ],
+
+    /* ----------------------------------------------------------------------
+     * #947/#340 outage fallback — the two settings rows behind the CAPTCHA
+     * provider-outage grace window. ZERO DDL (rule #20: a growable form
+     * vocabulary is a CSV in a settings row, never an ENUM column), and the
+     * code reads both with safe getAppSetting() defaults, so this card is
+     * HYGIENE — description text + schema.sql parity — not correctness. An
+     * install that never runs it behaves identically.
+     * -------------------------------------------------------------------- */
+    'captcha-outage-settings' => [
+        'script' => 'migrate-captcha-outage-settings.php',
+        'card' => [
+            'title'  => 'CAPTCHA outage fallback settings (#947/#340)',
+            'body'   => 'Seeds two <code>tblAppSettings</code> rows used by the CAPTCHA'
+                      . ' provider-outage grace window: <code>captcha_outage_strict_forms</code>'
+                      . ' (CSV of forms that must keep failing closed even during a'
+                      . ' server-verified outage — seeded <em>empty</em>, so every gated form'
+                      . ' instead falls back to the ordinary rate-limit / honeypot floor rather'
+                      . ' than locking users out) and <code>captcha_health_state</code> (the'
+                      . ' machine-written JSON record of what this server last observed about'
+                      . ' the provider). Additive, idempotent, no schema change; the feature'
+                      . ' stays dormant until a provider is configured.',
+            'button' => 'Seed CAPTCHA Outage Settings',
+        ],
+        /* Multi-object AND-probe (rule #19): pending while EITHER row is
+           missing, so a partial apply never shows the card green. Reads the
+           live table — never a `=> true` stub, which would make the pending
+           counter impossible to drive to zero. */
+        'probe' => static fn(\mysqli $db) => (function (\mysqli $db): bool {
+            $stmt = $db->prepare(
+                "SELECT COUNT(*) AS c FROM tblAppSettings"
+                . " WHERE SettingKey IN ('captcha_outage_strict_forms', 'captcha_health_state')"
+            );
+            $stmt->execute();
+            $r = $stmt->get_result()->fetch_assoc();
+            $stmt->close();
+            return ((int)($r['c'] ?? 0)) < 2;   /* fewer than both → still pending */
         })($db),
     ],
 
@@ -3459,9 +3823,17 @@ return [
     /* ----------------------------------------------------------------------
      * Epic #1741 D5 — comprehensive external/catalogue ID storage foundation
      * (media-identifiers-spec.md §4b taxonomy, §4c decisions A=c / B=yes).
-     * Two additive/idempotent/dormant cards; nothing reads or writes either
-     * new object yet — the P3 alias-URL resolver is what starts consuming
-     * them, and is explicitly out of scope for this storage-layer batch.
+     * Two additive/idempotent cards.
+     *
+     * (Corrected 2026-09-08: this said "nothing reads or writes either new
+     * object yet — the P3 alias-URL resolver is what starts consuming
+     * them". That was true when written and is not now — the P3 resolver
+     * has since landed: includes/song_external_ids.php reads via
+     * SELECT (lines 191, 220), writes via INSERT IGNORE (line 408) and
+     * DELETE (line 385), used by identifier_resolve.php, api.php's
+     * song_by_identifier and the lyrics-ingest song matcher. Left as a
+     * correction rather than a silent reword, because this table now
+     * holds real per-song identifiers, not an empty shell.)
      * -------------------------------------------------------------------- */
     'song-external-ids' => [
         'script' => 'migrate-song-external-ids.php',
@@ -3474,9 +3846,15 @@ return [
                       . ' provider IDs (ISRC, Spotify, Apple Music, MusicBrainz,'
                       . ' Discogs, ICPN, …) at zero further ALTER cost per new'
                       . ' provider. The 4 existing <code>tblSongIdentityMap</code>'
-                      . ' columns are untouched (grandfathered reads). Entirely'
-                      . ' dormant until the P3 alias-URL resolver lands.'
-                      . ' Idempotent — safe to re-run.',
+                      . ' columns are untouched (grandfathered reads).'
+                      . ' Idempotent — safe to re-run. (Corrected 2026-09-08: this'
+                      . ' card used to say &ldquo;entirely dormant until the P3'
+                      . ' alias-URL resolver lands&rdquo;. That was true when'
+                      . ' written and is not now &mdash; that resolver has since'
+                      . ' landed and this table holds real per-song identifiers,'
+                      . ' read and written by <code>includes/song_external_ids.php</code>.'
+                      . ' Left as a correction rather than a silent reword, because'
+                      . ' this is no longer an empty table.)',
             'button' => 'Create Song External IDs Table',
         ],
         /* Single-object probe (one CREATE TABLE + its keys, all created in
@@ -3783,12 +4161,19 @@ return [
                       . ' pair on <code>tblSongArrangements</code> (#1768 Q2),'
                       . ' and <code>tblGatingCapabilities.EnforceJson</code>;'
                       . ' seeds <code>feature_gating_rules_enabled=0</code>'
-                      . ' (deferred from P0). Everything is DORMANT — nothing'
-                      . ' reads any of it until #1769 P2 — and idempotent;'
+                      . ' (deferred from P0). Idempotent;'
                       . ' INSERT IGNORE seeds never clobber curator edits. Safe'
                       . ' to re-run. Prerequisites: the #1066 iLyricsDB-alignment'
                       . ' card (tblSongArrangements) and the #1481 gating-registry'
-                      . ' card (tblGatingCapabilities).',
+                      . ' card (tblGatingCapabilities). (Corrected 2026-09-08: this'
+                      . ' card used to say &ldquo;everything is DORMANT &mdash; nothing'
+                      . ' reads any of it until #1769 P2&rdquo;. That was true when'
+                      . ' written and is not now — #1769 P2 has since landed, and'
+                      . ' <code>includes/licence_registry.php</code> reads'
+                      . ' <code>tblLicenceTypes</code> for every licence-aware page'
+                      . ' load. Left as a correction rather than a silent reword,'
+                      . ' because a reviewer told this table is dormant would'
+                      . ' underestimate the impact of changing it.)',
             'button' => 'Run Gating Facts + Licence Types Migration',
         ],
         /* Multi-object OR-probe (rule #19/#20): pending until EVERY schema
@@ -3929,6 +4314,39 @@ return [
             || !_migProbe_tableExists($db, 'tblSongbookPublishers')
             || !_migProbe_tableExists($db, 'tblPublisherAliases')
             || !_migProbe_tableExists($db, 'tblPublisherExternalLinks'),
+    ],
+
+    'copyright-holder-registry' => [
+        'script' => 'migrate-copyright-holder-registry.php',
+        'card' => [
+            'title'  => 'Copyright Holder registry link (#1864)',
+            'body'   => 'Adds <code>tblWorks.CopyrightHolderId</code> (+ <code>idx_CopyrightHolderId</code>'
+                      . ' and the trailing <code>fk_Works_CopyrightHolder</code> FK) so the Works Copyright'
+                      . ' Holder picker can link to a real <code>tblPublishers</code> row, plus the DORMANT'
+                      . ' <code>tblSongs.CopyrightHolderId</code> sibling (+ index + FK) for the future'
+                      . ' Editor2 song-level field (#1862) — one-pass batch, rule #20. Both'
+                      . ' <code>CopyrightHolder</code> free-text columns are UNCHANGED and stay the'
+                      . ' JOIN-free denorm display mirror. The FKs need <code>tblPublishers</code> to exist'
+                      . ' first (run &ldquo;Publishers registry&rdquo; above if this card warns about it);'
+                      . ' both columns apply regardless. No backfill — existing free-text holders resolve'
+                      . ' lazily on next save. Additive, idempotent, dormant on tblSongs — safe to re-run.',
+            'button' => 'Run Copyright Holder Registry Migration',
+        ],
+        /* Multi-object OR-probe (rule #19 — a partial apply never shows
+           green). The FK clauses are conditioned on tblPublishers existing
+           (the 'publication-metadata' idiom) so this card doesn't stay
+           permanently pending on an install that deliberately hasn't run
+           'publishers-entity' yet — the registry ORDER (this entry right
+           after 'publishers-entity') is what resolves that for "Apply all
+           pending". */
+        'probe' => static fn(\mysqli $db) =>
+               !_migProbe_columnExists($db, 'tblWorks', 'CopyrightHolderId')
+            || !_migProbe_columnExists($db, 'tblSongs', 'CopyrightHolderId')
+            || !_migProbe_indexExists($db, 'tblWorks', 'idx_CopyrightHolderId')
+            || !_migProbe_indexExists($db, 'tblSongs', 'idx_CopyrightHolderId')
+            || (_migProbe_tableExists($db, 'tblPublishers')
+                && (!_migProbe_constraintExists($db, 'tblWorks', 'fk_Works_CopyrightHolder')
+                 || !_migProbe_constraintExists($db, 'tblSongs', 'fk_Songs_CopyrightHolder'))),
     ],
 
     'consolidate-org-licences' => [
@@ -4099,8 +4517,13 @@ return [
             'body'   => 'Adds leader-idle auto-close columns to <code>tblLiveFollowSessions</code>, '
                       . 'org idle-timeout override columns to <code>tblOrganisations</code>, and the '
                       . '<code>tblServiceDriverKeys</code> table for ProPresenter-class external drivers. '
-                      . 'Additive, idempotent, DORMANT — nothing reads or writes any of it until the '
-                      . '#1770 server/client lands. Safe to re-run.',
+                      . 'Additive, idempotent. Safe to re-run. (Corrected 2026-09-08: this card used '
+                      . 'to say &ldquo;DORMANT &mdash; nothing reads or writes any of it until the '
+                      . '#1770 server/client lands&rdquo;. That was true when written and is not now '
+                      . '&mdash; that server/client has since landed, and <code>includes/service_driver_keys.php</code> '
+                      . 'mints, looks up, touches, revokes and lists real driver keys. Left as a '
+                      . 'correction rather than a silent reword, because an administrator now sees '
+                      . 'live keys behind this card, not an empty table.)',
             'button' => 'Run Live Follow Capability Migration',
         ],
         /* Multi-object OR-probe: PENDING until the new table AND all four
@@ -4176,5 +4599,696 @@ return [
         ],
         /* Single-object existence probe (real, never `=> true`) — rule #19. */
         'probe' => static fn(\mysqli $db) => !_migProbe_tableExists($db, 'tblOrganisationLogos'),
+    ],
+
+    'ilyrics-internal-ids' => [
+        'script' => 'migrate-ilyrics-internal-ids.php',
+        'card' => [
+            'title'  => 'iLyrics Internal IDs (#1860)',
+            'body'   => 'Creates <code>tblIlyricsIdSequence</code> (the per-entity-type'
+                      . ' allocator for the sequential <code>IL*</code> internal ids,'
+                      . ' seeded one row per entity family) and adds the'
+                      . ' <code>IlId VARCHAR(16) NULL</code> column +'
+                      . ' <code>uq_IlId</code> UNIQUE key to <code>tblSongs</code>,'
+                      . ' <code>tblWorks</code>, <code>tblMusicians</code>,'
+                      . ' <code>tblTunes</code>, <code>tblPublishers</code>,'
+                      . ' <code>tblCatalogues</code>, <code>tblSongbooks</code> and'
+                      . ' <code>tblSongMedia</code> (format <code>ILS0000012345</code> —'
+                      . ' no separator, provably disjoint from the public'
+                      . ' <code>MP-1008</code> SongId grammar). Additive, idempotent.'
+                      . ' Safe to re-run. (Corrected 2026-09-08: this card used to say'
+                      . ' &ldquo;DORMANT &mdash; nothing reads or mints any of it until'
+                      . ' the Phase-2 backfill/mint lands&rdquo;. That was true when'
+                      . ' written and is not now &mdash; that backfill/mint has since'
+                      . ' landed, and every new songbook, publisher, musician and'
+                      . ' imported song is minted a real <code>IL*</code> id on create.'
+                      . ' Left as a correction rather than a silent reword, because these'
+                      . ' columns now carry live ids, not empty placeholders.)',
+            'button' => 'Run iLyrics Internal IDs Migration',
+        ],
+        /* Multi-object OR-probe (rule #19) — never `=> true`. PENDING until the
+           allocator table AND every one of the eight IlId columns exist; the
+           migration creates+seeds the table BEFORE the ALTERs, so any partial
+           apply (including a failed seed) leaves at least one column absent and
+           the card correctly stays pending. */
+        'probe' => static fn(\mysqli $db) =>
+               !_migProbe_tableExists($db, 'tblIlyricsIdSequence')
+            || !_migProbe_columnExists($db, 'tblSongs', 'IlId')
+            || !_migProbe_columnExists($db, 'tblWorks', 'IlId')
+            || !_migProbe_columnExists($db, 'tblMusicians', 'IlId')
+            || !_migProbe_columnExists($db, 'tblTunes', 'IlId')
+            || !_migProbe_columnExists($db, 'tblPublishers', 'IlId')
+            || !_migProbe_columnExists($db, 'tblCatalogues', 'IlId')
+            || !_migProbe_columnExists($db, 'tblSongbooks', 'IlId')
+            || !_migProbe_columnExists($db, 'tblSongMedia', 'IlId'),
+    ],
+
+    'work-identity-model' => [
+        'script' => 'migrate-work-identity-model.php',
+        'card' => [
+            'title'  => 'Work identity model (#1860 Phase 3)',
+            'body'   => 'Creates <code>tblWorkExternalIds</code> (extensible work-grain'
+                      . ' external-ID overflow, table-wide <code>(IdType, IdValue)</code>'
+                      . ' UNIQUE) and <code>tblWorkComponents</code> (medley composition'
+                      . ' — a Work with its own CCLI CONTAINS independent constituent'
+                      . ' Works, M:N, distinct from the <code>ParentWorkId</code> variant'
+                      . ' hierarchy), and adds <code>tblSongComponents.SourceWorkId</code>'
+                      . ' (nullable FK — per-section medley source provenance,'
+                      . ' <code>ON DELETE SET NULL</code>). Requires <code>tblWorks</code>'
+                      . ' — run &ldquo;Works&rdquo; above first if this card warns about'
+                      . ' it. Additive, idempotent, safe to re-run. (Corrected 2026-09-08:'
+                      . ' this card used to say &ldquo;DORMANT &mdash; nothing reads or'
+                      . ' writes any of it&rdquo;. That was true when written and is not'
+                      . ' now — the medley editor on /manage/works reads and writes'
+                      . ' <code>tblWorkComponents</code> on every medley save. Left as a'
+                      . ' correction rather than a silent reword, because this table now'
+                      . ' holds real curator data and an administrator deciding whether to'
+                      . ' run a destructive change here needs to know that.)',
+            'button' => 'Run Work Identity Model Migration',
+        ],
+        /* Multi-object OR-probe (rule #19) — never `=> true`. Every object this
+           script creates must exist before the card shows green; a partial apply
+           (e.g. tables created but the SourceWorkId FK step failed) correctly
+           stays pending. All FKs need tblWorks, so — like 'works-identity' — this
+           stays pending on an install that hasn't run 'works' yet; registry ORDER
+           resolves that for "Apply all pending". */
+        'probe' => static fn(\mysqli $db) =>
+               !_migProbe_tableExists($db, 'tblWorkExternalIds')
+            || !_migProbe_tableExists($db, 'tblWorkComponents')
+            || !_migProbe_columnExists($db, 'tblSongComponents', 'SourceWorkId')
+            || !_migProbe_indexExists($db, 'tblSongComponents', 'idx_SourceWork')
+            || !_migProbe_constraintExists($db, 'tblSongComponents', 'fk_Component_SourceWork'),
+    ],
+
+    'song-pd-from-year' => [
+        'script' => 'migrate-song-pd-from-year.php',
+        'card' => [
+            'title'  => 'Public-domain suggestion (#1862)',
+            'body'   => 'Adds <code>tblSongs.LyricsPdFromYear</code> / <code>MusicPdFromYear</code>'
+                      . ' (the &ldquo;first year this part is suggested public domain under life+70&rdquo;'
+                      . ' denorm the Editor2 metadata tab hints from) and backfills every existing song'
+                      . ' via the shared <code>pdRecomputeForSong()</code> fold. NEVER auto-sets the'
+                      . ' <code>LyricsPublicDomain</code> / <code>MusicPublicDomain</code> checkboxes — a'
+                      . ' suggestion only, always adopted by an explicit curator click. Additive,'
+                      . ' idempotent (the backfill is write-if-changed) — safe to re-run.',
+            'button' => 'Run PD-From-Year Migration',
+        ],
+        /* Schema-completion probe (rule #19) — never `=> true`. The backfill itself
+           is idempotent-by-recompute (the 'publication-metadata' idiom) and has no
+           schema signal of its own, so this measures column presence only. */
+        'probe' => static fn(\mysqli $db) =>
+               !_migProbe_columnExists($db, 'tblSongs', 'LyricsPdFromYear')
+            || !_migProbe_columnExists($db, 'tblSongs', 'MusicPdFromYear'),
+    ],
+
+    /* ---- #1862 — the RECONCILE (data-only, manual + docroot-sensitive) --------
+       The static-file half of the HasAudio/HasSheetMusic union (includes/
+       song_media_flags.php) depends on the EXECUTING docroot's filesystem, and
+       alpha/beta/production share ONE database — so this is a single in-place
+       reconcile run ONCE BY HAND, from the production docroot (the only one with
+       the full /data/audio + /data/music corpus), never per-env and never via
+       "Apply all". Defaults to a dry-run report; ?confirm=1 applies. */
+    'reconcile-media-flags' => [
+        'script' => 'migrate-reconcile-media-flags.php',
+        /* #1862 — DATA-ONLY reconcile, docroot-sensitive: EXCLUDED from "Apply
+           all" (both the JS bulk runner and the no-JS apply-all loop) and the
+           pending counter — the same posture as 'backfill-canonical-songids'.
+           A web run WITHOUT &confirm=1 only REPORTS a dry-run diff. */
+        'manual' => true,
+        /* #1862 — real dry-run report mode (mirrors 'backfill-canonical-songids'):
+           renders a distinct "Dry-run (report only)" link alongside the confirm
+           button rather than the drop-only single button the JSON-column DROP
+           card uses. */
+        'dryRunnable' => true,
+        'card' => [
+            'title'  => 'Reconcile HasAudio/HasSheetMusic (#1862)',
+            'body'   => 'DATA REWRITE — recomputes <code>tblSongs.HasAudio</code> /'
+                      . ' <code>HasSheetMusic</code> as the UNION of a hosted'
+                      . ' <code>tblSongMedia</code> row and the legacy static'
+                      . ' <code>/data/audio/*.mid|.mp3</code> / <code>/data/music/*.pdf</code> files —'
+                      . ' run ONLY from the production docroot (the only one with the full media'
+                      . ' corpus on disk); alpha/beta share the same database, so running this from'
+                      . ' a docroot missing the static files would wrongly clear flags for songs whose'
+                      . ' audio/sheet-music is genuinely only a static file elsewhere. Do NOT run via'
+                      . ' &ldquo;Apply all&rdquo;. Defaults to <strong>dry-run</strong> (reports counts'
+                      . ' + a sample of songs whose flags would flip, each direction); pass'
+                      . ' <code>&amp;confirm=1</code> to apply. Data-only — no schema change. Writes a'
+                      . ' <code>media_flags_reconciled_at</code> sentinel in <code>tblAppSettings</code>'
+                      . ' on apply. Idempotent — safe to re-run.',
+            'button' => 'Reconcile Media Flags (dry-run unless confirmed)',
+        ],
+        /* Sentinel-row probe (rule #19) — a data-only pass has no schema signal of
+           its own (the 'publishers-entity' backfill idiom), so completion is a
+           tblAppSettings row the migration writes only on a confirmed apply. */
+        'probe' => static function (\mysqli $db): bool {
+            try {
+                $r = $db->query(
+                    "SELECT 1 FROM tblAppSettings WHERE SettingKey = 'media_flags_reconciled_at' LIMIT 1"
+                );
+                $applied = $r && $r->fetch_row() !== null;
+                if ($r) { $r->close(); }
+                return !$applied;
+            } catch (\Throwable $_e) {
+                return false;   /* tblAppSettings absent on a fresh pre-install DB → not pending. */
+            }
+        },
+    ],
+
+    'component-label' => [
+        'script' => 'migrate-add-component-label.php',
+        'card' => [
+            'title'  => 'Custom component labels (#1860 Phase 5)',
+            'body'   => 'Adds <code>tblSongComponents.Label</code> — an optional custom DISPLAY'
+                      . ' name for one section ("Kyrie", "isiZulu"), overriding the derived'
+                      . ' "Verse 1" heading. Display-only: <code>Type</code> stays authoritative'
+                      . ' for styling, arrangement and machine exports. Additive, idempotent,'
+                      . ' dormant until a curator sets a label. Safe to re-run.',
+            'button' => 'Run Component Label Migration',
+        ],
+        /* Single-object probe (rule #19) — never `=> true`. */
+        'probe' => static fn(\mysqli $db) => !_migProbe_columnExists($db, 'tblSongComponents', 'Label'),
+    ],
+
+    'bulk-import-dryrun' => [
+        'script' => 'migrate-bulk-import-dryrun.php',
+        'card' => [
+            'title'  => 'ZIP bulk-import dry-run (#1911)',
+            'body'   => 'Adds <code>tblBulkImportJobs.DryRun</code> — lets the async ZIP import'
+                      . ' worker (and its status-poll endpoint) know a job was started as a'
+                      . ' preview, since the static per-request flag single-file import uses'
+                      . ' cannot survive past <code>fastcgi_finish_request()</code>. Additive,'
+                      . ' idempotent, dormant until a curator ticks "Dry run" on a ZIP import.'
+                      . ' Safe to re-run.',
+            'button' => 'Run ZIP Dry-Run Migration',
+        ],
+        /* Single-object probe (rule #19) — never `=> true`. */
+        'probe' => static fn(\mysqli $db) => !_migProbe_columnExists($db, 'tblBulkImportJobs', 'DryRun'),
+    ],
+
+    'song-copyright-holders' => [
+        'script' => 'migrate-song-copyright-holders.php',
+        'card' => [
+            'title'  => 'Multi-holder song copyright (#1900)',
+            'body'   => 'Adds <code>tblSongCopyrightHolders</code> — a song&lt;-&gt;publisher'
+                      . ' many-to-many (mirrors <code>tblSongbookPublishers</code>, #93) so a song'
+                      . ' can carry an ORDERED LIST of copyright holders instead of just one.'
+                      . ' Requires the Publishers registry migration to have run first (its'
+                      . ' <code>PublisherId</code> foreign key references <code>tblPublishers</code>).'
+                      . ' Additive, idempotent, dormant until Wave 4 Commit C8 wires the picker'
+                      . ' + API. Safe to re-run.',
+            'button' => 'Run Multi-Holder Copyright Migration',
+        ],
+        /* Single-object probe (rule #19) — never `=> true`. Placed at the END of
+           the registry (array-key order IS apply order) because this table's
+           PublisherId FK depends on 'publishers-entity' having already run. */
+        'probe' => static fn(\mysqli $db) => !_migProbe_tableExists($db, 'tblSongCopyrightHolders'),
+    ],
+
+    'qr-cache' => [
+        'script' => 'migrate-add-qr-cache.php',
+        'card' => [
+            'title'  => 'QR image cache (#1920)',
+            'body'   => 'Creates <code>tblQrCache</code> — a server-side cache of CueRCode-generated'
+                      . ' QR images keyed by a payload+options hash, so <code>/qr</code> and the'
+                      . ' server PDF renderer stop round-tripping the CueRCode service for a picture'
+                      . ' that never changes. Fail-open: absent table = today\'s behaviour.'
+                      . ' Additive, idempotent, dormant. Safe to re-run.',
+            'button' => 'Run QR Cache Migration',
+        ],
+        /* Single-object probe (rule #19) — never `=> true`. */
+        'probe' => static fn(\mysqli $db) => !_migProbe_tableExists($db, 'tblQrCache'),
+    ],
+
+    'org-brand-colour' => [
+        'script' => 'migrate-org-brand-colour.php',
+        'card' => [
+            'title'  => 'Organisation brand colour (#1840)',
+            'body'   => 'Adds <code>tblOrganisations.BrandColor</code> (+ a dormant'
+                      . ' <code>BrandJson</code> token bag) so a church can set its brand'
+                      . ' colour for branded share-preview cards. Additive, idempotent,'
+                      . ' dormant until an org sets a colour. Safe to re-run.',
+            'button' => 'Run Brand Colour Migration',
+        ],
+        /* Multi-object OR-probe (rule #19) — a partial apply never shows the
+           card green. */
+        'probe' => static fn(\mysqli $db) => !_migProbe_columnExists($db, 'tblOrganisations', 'BrandColor')
+                                           || !_migProbe_columnExists($db, 'tblOrganisations', 'BrandJson'),
+    ],
+
+    'webhooks' => [
+        'script' => 'migrate-add-webhooks.php',
+        'card' => [
+            'title'  => 'Partner webhooks platform (#1909)',
+            'body'   => 'Creates the three dormant tables that back outbound partner'
+                      . ' webhooks: <code>tblWebhookSubscriptions</code> (partner endpoints +'
+                      . ' signing secret + event selectors), <code>tblWebhookEvents</code> (the'
+                      . ' durable event ledger / outbox — ONE frozen payload per event) and'
+                      . ' <code>tblWebhookDeliveries</code> (per-subscription delivery queue,'
+                      . ' retry state and dead-letter surface). External systems subscribe to'
+                      . ' events (song/songbook changed, set-list shared, service live) and'
+                      . ' receive signed HTTP POST callbacks with retry + dead-lettering.'
+                      . ' <strong>Entirely dormant</strong> until'
+                      . ' <code>webhooks_enabled_channels</code> names a channel — until then a'
+                      . ' clean no-op. Additive, idempotent — safe to re-run.',
+            'button' => 'Run Partner Webhooks Migration',
+        ],
+        /* Multi-object OR-probe (rule #19): pending until ALL THREE tables exist,
+           so a partial apply never shows the card green. Detects real completion. */
+        'probe' => static fn(\mysqli $db) =>
+            !_migProbe_tableExists($db, 'tblWebhookSubscriptions')
+            || !_migProbe_tableExists($db, 'tblWebhookEvents')
+            || !_migProbe_tableExists($db, 'tblWebhookDeliveries'),
+    ],
+
+    'scribd-link' => [
+        'script' => 'migrate-scribd-link.php',
+        'card' => [
+            'title'  => 'Scribd external-link provider',
+            'body'   => 'Adds Scribd (scribd.com — a document/sheet-music hosting service)'
+                      . ' to <code>tblExternalLinkTypes</code> (#833), filed under the'
+                      . ' <code>sheet-music</code> category alongside IMSLP, with a host'
+                      . ' pattern in <code>tblExternalLinkPatterns</code> (#845) so pasting'
+                      . ' a <code>scribd.com/document/…</code>, <code>/doc/…</code> or'
+                      . ' <code>/presentation/…</code> URL auto-detects to Scribd in the'
+                      . ' songs / songbooks external-links editors. Idempotent — the link'
+                      . ' type upserts by Slug, the pattern guards on'
+                      . ' (LinkTypeId, Host, PathPrefix) before inserting.',
+            'button' => 'Run Scribd Link Migration',
+        ],
+        /* Single-sentinel probe (rule #19), same shape as
+           'musicbrainz-style-links' / 'media-database-providers' /
+           'extra-streaming-platforms' above: pending until the prerequisite
+           registry tables exist AND the 'scribd' slug has been seeded. */
+        'probe' => static function (\mysqli $db): bool {
+            if (!_migProbe_tableExists($db, 'tblExternalLinkTypes')
+                || !_migProbe_tableExists($db, 'tblExternalLinkPatterns')) {
+                return false;
+            }
+            $stmt = $db->prepare(
+                'SELECT 1 FROM tblExternalLinkTypes WHERE Slug = ? LIMIT 1'
+            );
+            $sentinel = 'scribd';
+            $stmt->bind_param('s', $sentinel);
+            $stmt->execute();
+            $present = $stmt->get_result()->fetch_row() !== null;
+            $stmt->close();
+            return !$present;
+        },
+    ],
+
+    /* #1968 P4 — the per-row media publish-state column. Additive + dormant:
+       DEFAULT 'public' stamps every existing row, so the serving gate the P4
+       read-path adds (commit 3) is a verified no-op for all current content
+       until ingest lands AND the owner flips pp7_media_ingest_enabled. Safe to
+       run early on any env — the column alone changes nothing. */
+    'song-media-visibility' => [
+        'script' => 'migrate-song-media-visibility.php',
+        'card' => [
+            'title'  => 'Song media visibility (#1968 P4)',
+            'body'   => 'Adds <code>tblSongMedia.Visibility</code>'
+                      . ' (<code>VARCHAR(20) NOT NULL DEFAULT &lsquo;public&rsquo;</code>)'
+                      . ' — the per-row publish state ProPresenter media ingest'
+                      . ' needs so imported bundle media can land curator-only'
+                      . ' (<code>admin</code>) and be served publicly only when a'
+                      . ' curator publishes it (owner decision D1). Growable,'
+                      . ' app-validated vocabulary (VARCHAR not ENUM, rule #20 —'
+                      . ' <code>org</code>/<code>pending</code> are reserved).'
+                      . ' Additive, idempotent, a verified no-op for all existing'
+                      . ' rows (every one is stamped <code>public</code>).',
+            'button' => 'Run Song Media Visibility Migration',
+        ],
+        /* Single-column probe (rule #19): pending until the column exists. */
+        'probe' => static fn(\mysqli $db) =>
+            !_migProbe_columnExists($db, 'tblSongMedia', 'Visibility'),
+    ],
+
+    /* #1968 — ProPresenter auto-advance timeline capture: DORMANT groundwork.
+       Owner steer: build the schema now, keep usage OFF by default with a
+       toggle, flesh out playback later. Additive-only: a new table nothing
+       yet writes to, plus a settings row defaulting '0' that nothing yet
+       reads a non-default value from — a verified no-op for every existing
+       install until BOTH the capture code and the toggle are flipped. */
+    'pp7-timeline-groundwork' => [
+        'script' => 'migrate-pp7-timeline-groundwork.php',
+        'card' => [
+            'title'  => 'ProPresenter timeline groundwork (#1968)',
+            'body'   => 'Creates <code>tblSongPresentationCues</code> — one row per'
+                      . ' captured (song, arrangement, position) auto-advance cue'
+                      . ' decoded from an imported ProPresenter'
+                      . ' <code>Presentation.timeline</code> — and seeds the dormant'
+                      . ' <code>tblAppSettings.pp7_timeline_import_enabled</code>'
+                      . ' toggle at <code>&lsquo;0&rsquo;</code> (off). No playback'
+                      . ' or auto-advance UI exists yet — this migration only adds'
+                      . ' the storage + toggle for that later work. Additive,'
+                      . ' idempotent, a verified no-op until the toggle is flipped'
+                      . ' AND the capture code path is wired in (both land in this'
+                      . ' same PR, but stay inert without the toggle).',
+            'button' => 'Run ProPresenter Timeline Groundwork Migration',
+        ],
+        /* Single-table probe (rule #19): pending until the table exists. */
+        'probe' => static fn(\mysqli $db) =>
+            !_migProbe_tableExists($db, 'tblSongPresentationCues'),
+    ],
+
+    /* API-coverage plan 2026-08-28, C1/X2 — Android/FireOS push registration.
+       Owner-approved Q2 default: a provider-column design (fcm | adm) so ONE
+       table serves both Google FCM and Amazon ADM (Fire OS has no Google Play
+       Services). Additive, idempotent, a verified no-op until includes/fcm.php
+       is keyed AND a live trigger calls fcmSend() — neither is true yet. */
+    'push-tokens' => [
+        'script' => 'migrate-add-push-tokens.php',
+        'card' => [
+            'title'  => 'Android/FireOS push token registry (API-coverage C1)',
+            'body'   => 'Creates <code>tblPushTokens</code> — the registration'
+                      . ' store for Android/FireOS push notifications, keyed'
+                      . ' by a <code>Provider</code> discriminator'
+                      . ' (<code>fcm</code> = Google Firebase Cloud Messaging,'
+                      . ' <code>adm</code> = Amazon Device Messaging for Fire'
+                      . ' OS tablets) so one table serves both rather than'
+                      . ' forking a near-identical second one. Distinct from'
+                      . ' <code>tblApnsTokens</code> (Apple) and'
+                      . ' <code>tblPushSubscriptions</code> (Web Push).'
+                      . ' <strong>Entirely dormant</strong> — the'
+                      . ' <code>fcm_register</code>/<code>fcm_unregister</code>'
+                      . ' API actions only store/remove tokens; nothing sends a'
+                      . ' push yet, and <code>includes/fcm.php</code>\'s sender'
+                      . ' is an inert skeleton until an owner provisions real'
+                      . ' FCM/ADM credentials. Additive, idempotent — safe to'
+                      . ' re-run.',
+            'button' => 'Run Push Token Registry Migration',
+        ],
+        /* Single-object probe (rule #19) — never `=> true`. */
+        'probe' => static fn(\mysqli $db) => !_migProbe_tableExists($db, 'tblPushTokens'),
+    ],
+
+    /* #1266 Phase 1 — per-user song markup / notes: DORMANT backend groundwork.
+       One new table (tblUserSongMarkup), a validators module
+       (includes/user_markup.php) and three api.php actions
+       (user_markup_list/_upsert/_delete) that nothing calls yet — Phase 2 (a
+       SEPARATE later commit) wires the client. Additive, idempotent, a
+       verified no-op until that client exists. */
+    'user-song-markup' => [
+        'script' => 'migrate-user-song-markup.php',
+        'card' => [
+            'title'  => 'Per-user song markup / notes (#1266 Phase 1)',
+            'body'   => 'Creates <code>tblUserSongMarkup</code> — a signed-in'
+                      . ' user&rsquo;s PRIVATE per-song markup: a note anchored'
+                      . ' to a lyric line (or the whole song) and/or a'
+                      . ' highlight span. Sibling in shape to'
+                      . ' <code>tblLyricLineTranslations</code>/'
+                      . ' <code>tblLyricLineAnnotations</code> (#1088) but'
+                      . ' scoped to ONE user, never published. Both line'
+                      . ' anchors are <code>SET NULL</code> on line death'
+                      . ' (never CASCADE) so a note degrades to song-level'
+                      . ' rather than being silently deleted.'
+                      . ' <strong>Entirely dormant</strong> — the three new'
+                      . ' <code>api.php</code> actions this ships alongside'
+                      . ' have no client caller until Phase 2 lands. Additive,'
+                      . ' idempotent — safe to re-run.',
+            'button' => 'Run Per-User Song Markup Migration',
+        ],
+        /* Single-table probe (rule #19): pending until the table exists. */
+        'probe' => static fn(\mysqli $db) =>
+            !_migProbe_tableExists($db, 'tblUserSongMarkup'),
+    ],
+
+    /* #1929 — action-scope the shared login-attempts counter so an unrelated
+       action (registration, email-verify, Apple sign-in, account deletion,
+       the Service Mode congregant join code, …) can no longer inflate the
+       LOGIN brute-force lockout. Additive, idempotent, never-weaker: every
+       pre-existing row DEFAULTs to Action='login' (the conservative choice —
+       it stays counted by the login lockout, never silently drops out of
+       it), and the new column is dormant read-side until the paired code
+       change (includes/rate_limit.php's loginAttemptsInsert()/
+       authLoginIpFailureCount()) ships alongside it. */
+    'login-attempts-action' => [
+        'script' => 'migrate-add-login-attempts-action.php',
+        'card' => [
+            'title'  => 'Login-attempts action namespace (#1929)',
+            'body'   => 'Adds <code>tblLoginAttempts.Action</code> — a real'
+                      . ' action name (<code>login</code>,'
+                      . ' <code>auth_register</code>, <code>email_verify</code>,'
+                      . ' <code>auth_apple</code>, <code>account_delete</code>,'
+                      . ' <code>service_join</code>, …) stamped on every row of'
+                      . ' the app&rsquo;s shared per-IP attempts counter, so the'
+                      . ' LOGIN brute-force lockout can finally count'
+                      . ' <code>Action = &#39;login&#39;</code> rows only instead'
+                      . ' of every failed attempt from an IP regardless of what'
+                      . ' caused it. Pre-existing rows default to'
+                      . ' <code>&#39;login&#39;</code> (never-weaker — they stay'
+                      . ' counted, never silently drop out of the lockout).'
+                      . ' Additive, idempotent. Safe to re-run.',
+            'button' => 'Run Login Attempts Action Migration',
+        ],
+        /* Single-object probe (rule #19) — never `=> true`. */
+        'probe' => static fn(\mysqli $db) => !_migProbe_columnExists($db, 'tblLoginAttempts', 'Action'),
+    ],
+
+    /* #2073 commit 2 — voice parts: echo spans, rounds/canon, review queue.
+       Four dormant, additive tables extending the #1137 vocal-parts trio
+       (ZERO ALTERs to that trio — it is sufficient as-is). Appended at the
+       END of $MIGRATIONS (per the plan of record's "Design pass 7" §2,
+       which is authoritative over an earlier draft's "insert directly
+       after 'vocal-parts'" placement) — array order IS execution order,
+       and every FK target these four tables need (tblVocalParts,
+       tblLyricLines, tblLyrics, tblSongs, tblMusicians) already precedes
+       this entry regardless of exactly where after them it sits, so the
+       END is a safe, simple place for it.
+
+       (Corrected 2026-09-08: this said "nothing in the app calls any of
+       these tables yet". That was true when written and is not now —
+       includes/lyric_rounds.php:997 inserts into tblLyricRounds and
+       includes/vocal_parts.php:1154 selects from tblLyricLineVocalSpans;
+       both are called from the editor and the public read path. Left as a
+       correction rather than a silent reword, because these tables now
+       hold real data, not an empty dormant shell.) */
+    'vocal-parts-rounds' => [
+        'script' => 'migrate-vocal-parts-rounds.php',
+        'card' => [
+            'title'  => 'Vocal parts: echo spans, rounds/canon, review queue (#2073)',
+            'body'   => 'Creates <code>tblLyricLineVocalSpans</code> (sub-line echo /'
+                      . ' mid-line voice-switch spans, code-point anchored),'
+                      . ' <code>tblLyricRounds</code> + <code>tblLyricRoundVoices</code>'
+                      . ' (round / canon / partner-song definitions with per-voice entry'
+                      . ' offsets in lines, beats or ms — drives a future staggered'
+                      . ' projection view) and <code>tblVocalPartSuggestions</code> (the'
+                      . ' curator review queue a future voice-marker backfill batch will'
+                      . ' write into). Requires the <code>Vocal / singing parts (#1137)</code>'
+                      . ' card to have run first. Additive + idempotent. (Corrected'
+                      . ' 2026-09-08: this used to say the tables &ldquo;ship empty &mdash;'
+                      . ' nothing reads or writes them yet&rdquo;. That was true when'
+                      . ' written and is not now &mdash; the editor writes rounds and the'
+                      . ' song page reads voice spans from these tables. Left as a'
+                      . ' correction rather than a silent reword, because these tables now'
+                      . ' hold real data.)',
+            'button' => 'Run Voice Parts (Rounds) Migration',
+        ],
+        /* Multi-object OR-probe (rule #19): pending until ALL FOUR objects
+           exist, so a partial apply (the migration dying between its four
+           independently-guarded CREATE TABLEs) never shows this card
+           green while one or more tables are still missing. */
+        'probe' => static fn(\mysqli $db): bool =>
+               !_migProbe_tableExists($db, 'tblLyricLineVocalSpans')
+            || !_migProbe_tableExists($db, 'tblLyricRounds')
+            || !_migProbe_tableExists($db, 'tblLyricRoundVoices')
+            || !_migProbe_tableExists($db, 'tblVocalPartSuggestions'),
+    ],
+
+    /* #2073 commit 14 (D4) — the backfill BATCH that scans every song's
+       lyrics for old-style plain-text voice markers ("WOMEN", "MEN: You
+       are holy,", "(echo)") and writes each one into the
+       tblVocalPartSuggestions review queue commit 2's migration created —
+       NEVER applying anything to a song's real lyrics itself (that only
+       happens once a curator clicks Accept on /manage/vocal-parts-review,
+       #2073 commit 15). DATA WRITE across the WHOLE catalogue, so — unlike
+       the schema-only 'vocal-parts-rounds' card right above — this one is
+       'manual' + 'dryRunnable', mirroring 'cleanup-zero-line-components'
+       (#2063) and 'reconcile-media-flags' (#1862): EXCLUDED from "Apply
+       all" and the pending counter, defaults to a REPORT-ONLY dry run, and
+       needs an explicit &confirm=1 to actually write a single row. */
+    'vocal-parts-backfill' => [
+        'script' => 'migrate-backfill-vocal-part-suggestions.php',
+        'manual' => true,
+        'dryRunnable' => true,
+        'card' => [
+            'title'  => 'Detect voice markers into a review queue (#2073)',
+            'body'   => 'DATA WRITE — scans every song&rsquo;s lyrics for old-style'
+                      . ' plain-text voice markers ("WOMEN", "MEN: You are holy,",'
+                      . ' "(echo)") and queues each one as a suggestion in'
+                      . ' <code>tblVocalPartSuggestions</code> for a curator to Accept,'
+                      . ' Dismiss or Undo on <code>/manage/vocal-parts-review</code>.'
+                      . ' NEVER changes a song&rsquo;s actual lyrics by itself — only a'
+                      . ' curator&rsquo;s Accept does that. Requires the'
+                      . ' <code>Vocal / singing parts (#1137)</code> and'
+                      . ' <code>Vocal parts: echo spans, rounds/canon, review queue'
+                      . ' (#2073)</code> cards to have run first. Do NOT run via'
+                      . ' &ldquo;Apply all&rdquo;. Defaults to <strong>dry-run</strong>'
+                      . ' (reports counts per form and per songbook); pass'
+                      . ' <code>&amp;confirm=1</code> to write the suggestions.'
+                      . ' Idempotent — a re-run refreshes still-open suggestions and'
+                      . ' never touches one a curator already reviewed.',
+            'button' => 'Detect Voice Markers (dry-run unless confirmed)',
+        ],
+        /* Sentinel-row probe (rule #19) — a data-only pass over pre-existing
+           lyrics has no schema signal of its own (the 'reconcile-media-flags'
+           / 'publishers-entity' idiom), so completion is a tblAppSettings row
+           the migration writes only on a CONFIRMED apply. Deliberately NOT a
+           "does >= 1 pending suggestion row exist" probe: a healthy, fully
+           reviewed queue would then show this card as pending forever, which
+           would invite someone to "fix" that by running it again — the
+           sentinel instead answers "has this backfill ever been run", which
+           only ever needs answering once. */
+        'probe' => static function (\mysqli $db): bool {
+            try {
+                $r = $db->query(
+                    "SELECT 1 FROM tblAppSettings WHERE SettingKey = 'vocal_parts_backfill_ran' LIMIT 1"
+                );
+                $applied = $r && $r->fetch_row() !== null;
+                if ($r) {
+                    $r->close();
+                }
+                return !$applied;
+            } catch (\Throwable $_e) {
+                return false;   /* tblAppSettings absent on a fresh pre-install DB → not pending. */
+            }
+        },
+    ],
+    /* #2132 (part of #2137, the shared language policy) — a song whose
+       language nobody gave is "not known" (und), never English. Changes ONLY
+       the column default; no existing song is rewritten (a stored 'en' cannot
+       be told apart from a real English song — policy COMPAT-040). Schema-only,
+       additive in effect, idempotent: safe in "Apply all". */
+    'song-language-default-und' => [
+        'script' => 'migrate-song-language-default-und.php',
+        'card' => [
+            'title'  => 'Song language: default to &ldquo;not known&rdquo; (und), not English (#2132)',
+            'body'   => 'Changes the default of <code>tblSongs.Language</code> from'
+                      . ' <code>en</code> to <code>und</code> (the standard code for'
+                      . ' &ldquo;language not known&rdquo;), as the shared language policy'
+                      . ' requires. A song saved without a language is no longer recorded'
+                      . ' as English. <strong>No existing song is changed:</strong> a song'
+                      . ' stored as <code>en</code> by the old default looks exactly like a'
+                      . ' real English song, so rewriting them would be a guess. Only the'
+                      . ' column&rsquo;s description changes, not its data. Idempotent &mdash;'
+                      . ' safe to re-run.',
+            'button' => 'Run Song Language Default Migration',
+        ],
+        /* Single-object probe (rule #19), read from the live schema — never
+           `=> true`. Pending while the column exists and still defaults to
+           anything other than 'und'. */
+        'probe' => static function (\mysqli $db): bool {
+            $default = _migProbe_columnDefaultValue($db, 'tblSongs', 'Language');
+            return $default !== null && $default !== 'und';
+        },
+    ],
+    /* #2131 (part of #2137, the shared language policy) — whole-song
+       translations may use regional and script languages (pt-BR, zh-Hans).
+       Drops the one hard link from tblSongTranslations.TargetLanguage to
+       tblLanguages (bare codes only) plus the index MariaDB/MySQL created for
+       it, so a migrated database matches a fresh schema.sql install. No data
+       is changed; uq_Translation stays. Idempotent: safe in "Apply all". */
+    'drop-song-translations-language-fk' => [
+        'script' => 'migrate-drop-song-translations-language-fk.php',
+        'card' => [
+            'title'  => 'Translations: allow regional and script languages (#2131)',
+            'body'   => 'Removes the <code>fk_Trans_Lang</code> link from'
+                      . ' <code>tblSongTranslations.TargetLanguage</code> to'
+                      . ' <code>tblLanguages</code>, which holds bare language codes only.'
+                      . ' Until this runs, a whole-song translation in a regional or script'
+                      . ' form (<code>pt-BR</code>, <code>zh-Hans</code>) cannot be linked; the'
+                      . ' song editor skips it with a warning that points here. Also removes'
+                      . ' the index the database created for that link, so this server matches'
+                      . ' a fresh install. No data is changed, and the one-translation-per-language'
+                      . ' rule stays. Idempotent &mdash; safe to re-run.',
+            'button' => 'Run Translation Languages Migration',
+        ],
+        /* Multi-object OR-probe (rule #19): pending while EITHER the link or
+           its leftover index still exists, so a partial apply never shows the
+           card as done. Read from the live schema — never `=> true`. */
+        'probe' => static fn(\mysqli $db): bool =>
+               _migProbe_constraintExists($db, 'tblSongTranslations', 'fk_Trans_Lang')
+            || _migProbe_indexExists($db, 'tblSongTranslations', 'fk_Trans_Lang'),
+    ],
+
+    /* Account/profile rewrite, epic #2180, step B1 - ONE migration for the whole
+       feature family (rule #20): three dormant tables plus a few additive
+       columns, designed in one pass. Everything is empty and unused until later
+       steps read or write it, so applying it is a verified no-op for every
+       existing page. Normal (non-manual) card: purely additive, so safe in
+       "Apply all". OWNER ACTION: check the MySQL version, take a backup, run it
+       once from alpha (the database is shared). */
+    'account-profile-foundation' => [
+        'script' => 'migrate-account-profile-foundation.php',
+        'card' => [
+            'title'  => 'Account and profile foundation (#2180)',
+            'body'   => 'Creates three empty tables &mdash; <code>tblUserProfileItems</code>'
+                      . ' (small per-person settings with a change counter and delete markers),'
+                      . ' <code>tblUserSyncTombstones</code> (delete markers for favourites and'
+                      . ' custom tags) and <code>tblAccountEnrolKeys</code> (keys a phone app can'
+                      . ' swap only for its own sign-in) &mdash; and adds a few optional columns:'
+                      . ' <code>tblApiTokens.DeviceInstallId</code>/<code>IssuedVia</code>,'
+                      . ' <code>tblApnsTokens.ApiTokenHash</code>,'
+                      . ' <code>tblPushSubscriptions.Channel</code> and'
+                      . ' <code>tblSongHistory.Source</code>/<code>Channel</code>/<code>Platform</code>.'
+                      . ' <strong>Nothing uses them yet</strong>, so nothing changes for anyone.'
+                      . ' <strong>Before running:</strong> check the MySQL version (8.0.12 or later adds'
+                      . ' the columns almost instantly; an older server copies'
+                      . ' <code>tblSongHistory</code>, which can be slow) and take a backup. The'
+                      . ' history columns are added last. Idempotent &mdash; an interrupted run is'
+                      . ' finished by running it again.',
+            'button' => 'Run Account and Profile Foundation Migration',
+        ],
+        /* Multi-object OR-probe (rule #19): pending while ANY table, column or
+           index is missing, so a partial apply never shows the card as done.
+           Read from the live schema - never `=> true`. */
+        'probe' => static fn(\mysqli $db): bool =>
+               !_migProbe_tableExists($db, 'tblUserProfileItems')
+            || !_migProbe_tableExists($db, 'tblUserSyncTombstones')
+            || !_migProbe_tableExists($db, 'tblAccountEnrolKeys')
+            || !_migProbe_columnExists($db, 'tblApiTokens', 'DeviceInstallId')
+            || !_migProbe_columnExists($db, 'tblApiTokens', 'IssuedVia')
+            || !_migProbe_indexExists($db, 'tblApiTokens', 'idx_UserInstall')
+            || !_migProbe_columnExists($db, 'tblApnsTokens', 'ApiTokenHash')
+            || !_migProbe_indexExists($db, 'tblApnsTokens', 'idx_ApiToken')
+            || !_migProbe_columnExists($db, 'tblPushSubscriptions', 'Channel')
+            || !_migProbe_columnExists($db, 'tblSongHistory', 'Source')
+            || !_migProbe_columnExists($db, 'tblSongHistory', 'Channel')
+            || !_migProbe_columnExists($db, 'tblSongHistory', 'Platform'),
+    ],
+
+    /* Account/profile rewrite, epic #2180, step B2 - DESTRUCTIVE, run once.
+       Blanks old personal links: it unlinks every old search row from the
+       person who made it, and, for accounts already erased, blanks the address,
+       browser, referrer, country and proxy details in the audit log and removes
+       username/email from its details. 'manual' => true: EXCLUDED from "Apply
+       all" and the pending counter; dry-run by default, ?confirm=1 to change a
+       row. No schema change, so no schema.sql edit. OWNER ACTION: run only
+       after step A4 is live on PRODUCTION (so no new links appear) and after a
+       backup. UNDO: only from the backup. */
+    'privacy-blank-legacy-links' => [
+        'script' => 'migrate-privacy-blank-legacy-links.php',
+        'manual' => true,
+        'dryRunnable' => true,
+        'card' => [
+            'title'  => '&#9888; Blank old personal links in searches and the audit log (#2180)',
+            'body'   => 'DATA CHANGE, run once &mdash; unlinks every old search in'
+                      . ' <code>tblSearchQueries</code> from the person who made it (the search'
+                      . ' text stays), and for accounts that are already erased blanks the internet'
+                      . ' address, browser, referrer, country and proxy details in'
+                      . ' <code>tblActivityLog</code> and removes <code>username</code>/'
+                      . '<code>email</code> from its details (the rows stay, so what happened is'
+                      . ' still recorded, just not who). Works in batches of 5,000.'
+                      . ' <strong>Run it only after the &ldquo;stop recording who searched&rdquo;'
+                      . ' change is live on production, and after a backup.</strong> It cannot be'
+                      . ' undone except from the backup. Do NOT run via &ldquo;Apply all&rdquo;.'
+                      . ' Defaults to <strong>dry-run</strong> (reports how many rows it would'
+                      . ' change); pass <code>&amp;confirm=1</code> to apply. Idempotent &mdash; a'
+                      . ' re-run finds nothing once done.',
+            'button' => 'Blank Old Personal Links (dry-run unless confirmed)',
+        ],
+        /* Real data-derived probe (rule #19), never `=> true`: pending while any
+           search row still names a person, or an erased account's audit row still
+           holds personal details. Uses the SAME functions the run uses. */
+        'probe' => static fn(\mysqli $db): bool => privacyLegacyPending($db),
     ],
 ];

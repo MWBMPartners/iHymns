@@ -68,6 +68,79 @@
     --accent-end: #8b5cf6;      /* Violet 500 */
     --accent-solid: #6366f1;
 
+    /* Accessible-links opt-in colour cue (#1984, S1; underlined for AA —
+       a11y audit M5/D1, 2026-08-30). Within the opt-in
+       [data-ihymns-linkcue="on"] mode ONLY, prose links now get BOTH an
+       accent colour AND an underline (see Section 2.5 below) — adding the
+       underline is what lets a colour choice satisfy WCAG 1.4.3's 4.5:1
+       TEXT-contrast floor, not just G183's weaker 3:1 non-text floor
+       #1984 originally verified (colour alone can satisfy G183's 3:1-vs-
+       adjacent-text rule on SOME surfaces here, but no single colour
+       clears 4.5:1 on every surface AND stays ≥3:1 against body text at
+       the same time — the underline sidesteps that impossible maths by
+       giving the mode a non-colour indicator, so only the plain 4.5:1
+       text-contrast rule needs satisfying now). #4f46e5 (Indigo 600 — one
+       step darker than the plain --accent-solid, #2000's .btn-amber fix
+       already uses this exact shade) measures 6.29:1 on the light card
+       background (#ffffff) and 5.65:1 on the page background (#f8fafc) —
+       comfortably over 4.5:1 on both surfaces a naked <a> or
+       .song-meta-link can sit on. Plain --accent-solid (#6366f1) measured
+       4.47:1 / 4.27:1 there — a hair under the floor in both places.
+       @link https://www.w3.org/WAI/WCAG21/Understanding/contrast-minimum.html (1.4.3)
+       @link https://www.w3.org/WAI/WCAG21/Understanding/use-of-color.html (1.4.1) */
+    --link-emphasis-color: #4f46e5;
+
+    /* --accent-text (L5, a11y audit 2026-08-30) — a TEXT-safe sibling of
+       --accent-solid for the handful of consumers that paint --accent-solid
+       as literal small text rather than a border/background/focus-ring.
+       Plain --accent-solid (#6366f1) measures 4.27–4.47:1 against this
+       theme's near-white surfaces — under the 4.5:1 text floor by a hair.
+       #4f46e5 (Indigo 600, the SAME shade #2000's .btn-amber fix and the
+       --link-emphasis-color token above both already use) clears it.
+       Deliberately NOT a re-point of --accent-solid itself: that token
+       also drives ~50 other rules (borders, focus outlines, gradients)
+       that already pass at the 3:1 non-text floor those uses need — only
+       the consumers that render it as readable TEXT switch to this one. */
+    --accent-text: #4f46e5;
+
+    /* ---- Brand "primary" tokens (UI polish pass, 2026-10) ----
+       ELI5: Bootstrap paints "primary" things (blue buttons, the active
+       tab pill, the on/off switches, the primary badges) its own blue
+       (#0d6efd). The rest of iHymns is indigo, so those parts looked like
+       they belonged to a different app. These tokens give every "primary"
+       control the brand indigo instead; section 2.6 below wires them into
+       Bootstrap's components.
+       Detail: Bootstrap's compiled CSS bakes the blue into several
+       components as literal colours, so overriding --bs-primary alone does
+       not recolour them — each component's own variables are set in 2.6.
+       --accent-fill is the colour of a SOLID primary surface (a filled
+       button); --accent-on-fill is the text/tick drawn on top of it. In
+       light that is Indigo 600 (--accent-text) with white text: 6.29:1 on
+       white, so it passes the 4.5:1 text floor. Hover gets darker, pressed
+       darker still. The -rgb twins exist because Bootstrap (and our own
+       tints) need a bare "r, g, b" triplet for rgba(var(--x), 0.1). */
+    --accent-solid-rgb: 99, 102, 241;
+    --accent-fill: var(--accent-text);
+    --accent-fill-rgb: 79, 70, 229;
+    --accent-fill-hover: #4338ca;       /* Indigo 700 — white on it 7.9:1 */
+    --accent-fill-hover-rgb: 67, 56, 202;
+    --accent-fill-active: #3730a3;      /* Indigo 800 — white on it 9.9:1 */
+    --accent-on-fill: #ffffff;
+
+    /* Point Bootstrap's own tokens at the brand (utilities such as
+       .bg-primary / .text-primary / .border-primary / .link-primary and the
+       alert/list-group "primary" variants read these). */
+    --bs-primary: var(--accent-fill);
+    --bs-primary-rgb: var(--accent-fill-rgb);
+    --bs-primary-text-emphasis: #312e81;    /* Indigo 900 */
+    --bs-primary-bg-subtle: #e0e7ff;        /* Indigo 100 */
+    --bs-primary-border-subtle: #c7d2fe;    /* Indigo 200 */
+    --bs-link-color: var(--accent-fill);
+    --bs-link-color-rgb: var(--accent-fill-rgb);
+    --bs-link-hover-color: var(--accent-fill-hover);
+    --bs-link-hover-color-rgb: var(--accent-fill-hover-rgb);
+    --bs-focus-ring-color: rgba(var(--accent-solid-rgb), 0.25);
+
     /* Surfaces */
     --surface-bg: #f8fafc;          /* Slate 50 */
     --surface-card: #ffffff;
@@ -81,7 +154,15 @@
     /* Text */
     --text-primary: #1e293b;        /* Slate 800 */
     --text-secondary: #64748b;      /* Slate 500 */
-    --text-muted: #94a3b8;          /* Slate 400 */
+    --text-muted: #64748b;          /* Slate 500 — WCAG 1.4.3/1.4.11 (a11y audit S2, 2026-08-28):
+                                        Slate 400 (#94a3b8) computed to 2.56:1 on the footer's
+                                        near-white glass background, failing both the 4.5:1 text
+                                        floor (.footer-nav-item/.footer-info/.footer-link,
+                                        app.css) and the 3:1 non-text floor (the footer icons) —
+                                        and the same token feeds 11 muted-copy uses in admin.css.
+                                        Slate 500 is 4.76:1 on white; reusing it here (matching
+                                        --text-secondary) is the token-level fix that clears every
+                                        consumer at once instead of re-pointing each call site. */
 
     /* Header & footer */
     --header-bg: var(--glass-bg);
@@ -126,12 +207,19 @@
     --songbook-SDAH-shadow: 245, 158, 11;
     --songbook-CH-shadow: 239, 68, 68;
     --songbook-Misc-shadow: 139, 92, 246;
-    /* Badge text colours — WCAG contrast-safe per songbook (#152) */
+    /* Badge text colours — WCAG contrast-safe per songbook (#152).
+       a11y audit M9 (2026-08-28): white text on the JP/MP/CH light-theme
+       gradients computed below the 4.5:1 floor at their LIGHTER gradient
+       stop (JP #f472b6 ~2.65:1, MP #2dd4bf ~1.86:1, CH #f87171 ~2.77:1) —
+       badges are aria-hidden and the number also lives in the row's
+       accessible name, so this is a 1.4.3 visual-only fix, same as SDAH's
+       existing dark-text token. #1a1a1a clears 4.5:1 against BOTH stops
+       of all three (worst case CH's darker #ef4444 stop, ~4.63:1). */
     --songbook-CP-text: #ffffff;
-    --songbook-JP-text: #ffffff;
-    --songbook-MP-text: #ffffff;
+    --songbook-JP-text: #1a1a1a;
+    --songbook-MP-text: #1a1a1a;
     --songbook-SDAH-text: #1a1a1a;
-    --songbook-CH-text: #ffffff;
+    --songbook-CH-text: #1a1a1a;
     --songbook-Misc-text: #ffffff;
 }
 
@@ -143,6 +231,56 @@
     --accent-start: #818cf8;
     --accent-end: #a78bfa;
     --accent-solid: #818cf8;
+
+    /* Accessible-links opt-in colour cue (#1984, S1; underlined for AA —
+       a11y audit M5/D1, 2026-08-30). PRE-D1 this was a literal #6366f1,
+       chosen only to clear G183's weaker 3:1-vs-adjacent-text floor
+       (2.72:1 was --accent-solid's own dark value here, Indigo 400,
+       brightened for legibility against the dark surface but too close to
+       --text-primary to read as a distinct colour on its own). Now that
+       the opt-in mode also underlines (Section 2.5 below), the governing
+       rule is WCAG 1.4.3's 4.5:1 TEXT-contrast floor instead — and
+       #6366f1 only measured 3.27:1 on the dark card (#1e293b) / 4.00:1 on
+       the page background (#0f172a), short of 4.5:1 on the card. #818cf8
+       — the SAME value as this theme's own --accent-solid — measures
+       4.90:1 on the card / 5.98:1 on the page background, clearing 4.5:1
+       on both. Kept as its own literal (not var(--accent-solid)) so a
+       future change to --accent-solid can't silently move this token
+       without its contrast being re-checked against these two specific
+       surfaces.
+       @link https://www.w3.org/WAI/WCAG21/Understanding/contrast-minimum.html
+       See css/app.css Section 2.5 + .song-meta-link for the consumers. */
+    --link-emphasis-color: #818cf8;
+
+    /* --accent-text (L5, a11y audit 2026-08-30) — dark theme's own
+       --accent-solid (#818cf8) already measures 4.90:1 against
+       --surface-card (a11y audit #2000 verified this), clearing the
+       4.5:1 text floor with no divergence needed — unlike the light
+       theme's --accent-text above, this can simply mirror the shared
+       token rather than needing its own darker literal. */
+    --accent-text: var(--accent-solid);
+
+    /* Brand "primary" tokens — dark values (see the light block for the why).
+       The dark accent is bright (#818cf8), so white text on it is only ~2.9:1
+       and fails. Filled primary controls therefore carry DARK text here
+       (#0f172a on #818cf8 = ~6:1), the same fix the dark songbook badges
+       already use. Hover gets lighter, pressed lighter still, because on a
+       dark page "lighter" reads as "more active". */
+    --accent-solid-rgb: 129, 140, 248;
+    --accent-fill: var(--accent-solid);
+    --accent-fill-rgb: 129, 140, 248;
+    --accent-fill-hover: #a5b4fc;       /* Indigo 300 */
+    --accent-fill-hover-rgb: 165, 180, 252;
+    --accent-fill-active: #c7d2fe;      /* Indigo 200 */
+    --accent-on-fill: #0f172a;          /* Slate 900 */
+
+    /* Bootstrap's own dark block sets these to blue; our light block above
+       already points --bs-primary / --bs-link-* at the accent tokens (which
+       resolve to the dark values here), so only the literal ones need
+       repeating. */
+    --bs-primary-text-emphasis: #a5b4fc;    /* Indigo 300 */
+    --bs-primary-bg-subtle: #1e1b4b;        /* Indigo 950 */
+    --bs-primary-border-subtle: #3730a3;    /* Indigo 800 */
 
     /* Surfaces */
     --surface-bg: #0f172a;          /* Slate 900 */
@@ -157,7 +295,11 @@
     /* Text */
     --text-primary: #f1f5f9;
     --text-secondary: #94a3b8;
-    --text-muted: #64748b;
+    --text-muted: #94a3b8;          /* WCAG 1.4.3/1.4.11 (a11y audit S2): Slate 500 (#64748b) was
+                                        only 3.75:1 on the dark surface bg (#0f172a) — fails the
+                                        4.5:1 text floor. Slate 400 is 6.96:1; matches
+                                        --text-secondary, same token-level fix as the light theme
+                                        above. */
 
     /* Header & footer */
     --header-bg: var(--glass-bg);
@@ -196,13 +338,20 @@
     --songbook-SDAH-solid: #fbbf24;
     --songbook-CH-solid: #f87171;
     --songbook-Misc-solid: #a78bfa;
-    /* Badge text colours — brighter dark-mode backgrounds need dark text */
-    --songbook-CP-text: #ffffff;
-    --songbook-JP-text: #ffffff;
+    /* Badge text colours — brighter dark-mode backgrounds need dark text.
+       CP/JP/CH/Misc CHANGED white -> #1a1a1a here (a11y audit follow-up,
+       2026-08-30, found while building the G4 contrast-registry guard):
+       white measured only 1.81-2.98:1 against these gradients' stops —
+       badges are aria-hidden decorative (the number is duplicated in the
+       row's accessible name, so this was a 1.4.3 "visual polish" gap, not
+       a live WCAG blocker) but #1a1a1a clears 4.5:1 against EVERY dark-
+       theme songbook gradient's both stops, same as MP/SDAH already did. */
+    --songbook-CP-text: #1a1a1a;
+    --songbook-JP-text: #1a1a1a;
     --songbook-MP-text: #1a1a1a;
     --songbook-SDAH-text: #1a1a1a;
-    --songbook-CH-text: #ffffff;
-    --songbook-Misc-text: #ffffff;
+    --songbook-CH-text: #1a1a1a;
+    --songbook-Misc-text: #1a1a1a;
 }
 
 /* ---------------------------------------------------------------------------
@@ -214,6 +363,19 @@
     --accent-start: #0000cc;
     --accent-end: #0000cc;
     --accent-solid: #0000cc;
+
+    /* Brand "primary" tokens for high contrast — deep blue with white text
+       (white on #0000cc is 11.2:1). See the light block. */
+    --accent-solid-rgb: 0, 0, 204;
+    --accent-fill: var(--accent-solid);
+    --accent-fill-rgb: 0, 0, 204;
+    --accent-fill-hover: #000099;
+    --accent-fill-hover-rgb: 0, 0, 153;
+    --accent-fill-active: #000066;
+    --accent-on-fill: #ffffff;
+    --bs-primary-text-emphasis: #000066;
+    --bs-primary-bg-subtle: #e6e6ff;
+    --bs-primary-border-subtle: #9999ff;
 
     --surface-bg: #ffffff;
     --surface-card: #ffffff;
@@ -393,7 +555,7 @@ body {
 
 /* Selection colour */
 ::selection {
-    background-color: rgba(99, 102, 241, 0.25);
+    background-color: rgba(var(--accent-solid-rgb), 0.25);
     color: inherit;
 }
 
@@ -452,6 +614,242 @@ a.link-bare:hover {
     border-bottom: none;
 }
 
+/* -----------------------------------------------------------------------
+   ACCESSIBLE LINKS — opt-in at-rest colour + underline cue (#1984, S1;
+   underline added by a11y audit M5, owner decision D1, 2026-08-30)
+
+   OFF by default (attribute absent): the understated no-at-rest-cue
+   default above is untouched — rule #18's DEFAULT treatment (no underline
+   for everyone who hasn't opted in) is unchanged. When the user opts in
+   via Settings → Appearance → "Emphasise Links" (settings.js sets
+   `<html data-ihymns-linkcue="on">`, mirroring the CVD mode attribute — see
+   js/constants.js STORAGE_LINK_EMPHASIS + manage/includes/admin-theme-
+   init.php), naked `<a>` tags now gain BOTH an at-rest ACCENT COLOUR AND
+   an UNDERLINE.
+
+   WHY THE UNDERLINE WAS ADDED (M5): the colour-only version (#1984)
+   satisfied WCAG 1.4.1 "Use of Colour" (technique G183: ≥3:1 against
+   adjacent body text) but was never checked against 1.4.3's separate
+   4.5:1 TEXT-contrast floor — and on the card surfaces this mode actually
+   renders on, NO single colour can satisfy both at once (the luminance
+   window that would clear 4.5:1 against the card and stay ≤ the ceiling
+   G183 needs against the text colour is empty in both themes — see #1907
+   git history / the audit for the maths). Adding a non-colour indicator
+   (the underline) removes the G183 obligation entirely, leaving only the
+   plain 4.5:1 text-contrast rule to satisfy — which the retuned
+   --link-emphasis-color values above do (light 6.29:1, dark 4.90:1,
+   against their card surfaces).
+
+   :where() wraps the attribute selector so it contributes ZERO
+   specificity, keeping this rule at the exact same (0,0,1) specificity as
+   the bare `a { color: inherit }` rule above it — Bootstrap component
+   classes (`.btn`, `.nav-link`, `.dropdown-item`, …) still win by
+   specificity and are correctly UNAFFECTED, same "naked <a> only" scope
+   documented at the top of this section.
+
+   Does not fight [data-ihymns-theme="high-contrast"]'s forced underline
+   (a different property, and that mode already provides its own colour
+   cue via its own --accent-solid) — the two opt-ins layer harmlessly if
+   both happen to be on at once.
+   @link https://www.w3.org/WAI/WCAG21/Understanding/contrast-minimum.html
+   @link https://www.w3.org/WAI/WCAG21/Understanding/use-of-color.html
+   ----------------------------------------------------------------------- */
+:where([data-ihymns-linkcue="on"]) a {
+    color: var(--link-emphasis-color, var(--accent-solid));
+    text-decoration: underline;
+}
+
+/* Keep the underline through :hover too. `a:hover` (Section 2.5 above)
+   sets `text-decoration: none` at (0,1,1) specificity — a PLAIN
+   `:where([data-ihymns-linkcue="on"]) a` rule sits at (0,0,1) and would
+   lose that tie-break, so the underline would flicker off on hover and
+   back on when the pointer leaves: an odd, non-obvious behaviour for the
+   very users who opted into a PERSISTENT visual cue. Repeating the
+   `:hover` pseudo-class here raises this rule to the SAME (0,1,1)
+   specificity as the base `a:hover` rule, so source order decides — this
+   rule is declared after it and wins. */
+:where([data-ihymns-linkcue="on"]) a:hover {
+    text-decoration: underline;
+}
+
+/* ==========================================================================
+   2.6  BRAND PRIMARY — Bootstrap blue replaced by the iHymns indigo
+
+   ELI5: every "primary" Bootstrap control (the blue button, the active tab
+   pill, the on/off switch, the primary badge, the blue focus glow) now uses
+   the app's indigo instead of Bootstrap's blue, in light, dark and high
+   contrast. The colours themselves come from the --accent-fill* tokens in
+   the theme blocks at the top of this file; this section only plugs them
+   into Bootstrap's components.
+
+   Detail: Bootstrap 5.3 compiles several components with the blue written
+   in as a literal (.btn-primary sets --bs-btn-bg:#0d6efd,
+   .form-check-input:checked sets background-color:#0d6efd, …), so changing
+   --bs-primary alone does not reach them. Each rule below sets that
+   component's OWN variables. Specificity matches Bootstrap's, and this file
+   loads after Bootstrap, so source order lets these win without
+   !important (except where Bootstrap itself uses !important).
+   Loaded on admin pages too (app.css is shared), so admin primary buttons
+   and badges pick up the brand colour as well.
+   Text on a filled surface is always --accent-on-fill, never a hard-coded
+   white: in dark theme the fill is bright and needs dark text to stay
+   readable (AA, 4.5:1).
+   https://getbootstrap.com/docs/5.3/customize/css-variables/
+   ========================================================================== */
+
+/* Solid + outline primary buttons. */
+.btn-primary {
+    --bs-btn-color: var(--accent-on-fill);
+    --bs-btn-bg: var(--accent-fill);
+    --bs-btn-border-color: var(--accent-fill);
+    --bs-btn-hover-color: var(--accent-on-fill);
+    --bs-btn-hover-bg: var(--accent-fill-hover);
+    --bs-btn-hover-border-color: var(--accent-fill-hover);
+    --bs-btn-focus-shadow-rgb: var(--accent-solid-rgb);
+    --bs-btn-active-color: var(--accent-on-fill);
+    --bs-btn-active-bg: var(--accent-fill-active);
+    --bs-btn-active-border-color: var(--accent-fill-active);
+    --bs-btn-disabled-color: var(--accent-on-fill);
+    --bs-btn-disabled-bg: var(--accent-fill);
+    --bs-btn-disabled-border-color: var(--accent-fill);
+}
+
+.btn-outline-primary {
+    --bs-btn-color: var(--accent-fill);
+    --bs-btn-border-color: var(--accent-fill);
+    --bs-btn-hover-color: var(--accent-on-fill);
+    --bs-btn-hover-bg: var(--accent-fill);
+    --bs-btn-hover-border-color: var(--accent-fill);
+    --bs-btn-focus-shadow-rgb: var(--accent-solid-rgb);
+    --bs-btn-active-color: var(--accent-on-fill);
+    --bs-btn-active-bg: var(--accent-fill-active);
+    --bs-btn-active-border-color: var(--accent-fill-active);
+    --bs-btn-disabled-color: var(--accent-fill);
+    --bs-btn-disabled-border-color: var(--accent-fill);
+}
+
+/* Active tab / pill, dropdown choice, list row and page number. */
+.nav-pills {
+    --bs-nav-pills-link-active-color: var(--accent-on-fill);
+    --bs-nav-pills-link-active-bg: var(--accent-fill);
+}
+
+.dropdown-menu {
+    --bs-dropdown-link-active-color: var(--accent-on-fill);
+    --bs-dropdown-link-active-bg: var(--accent-fill);
+}
+
+.list-group {
+    --bs-list-group-active-color: var(--accent-on-fill);
+    --bs-list-group-active-bg: var(--accent-fill);
+    --bs-list-group-active-border-color: var(--accent-fill);
+}
+
+.pagination {
+    --bs-pagination-active-color: var(--accent-on-fill);
+    --bs-pagination-active-bg: var(--accent-fill);
+    --bs-pagination-active-border-color: var(--accent-fill);
+    --bs-pagination-focus-box-shadow: 0 0 0 0.25rem rgba(var(--accent-solid-rgb), 0.25);
+}
+
+.progress,
+.progress-stacked {
+    --bs-progress-bar-color: var(--accent-on-fill);
+    --bs-progress-bar-bg: var(--accent-fill);
+}
+
+/* Focus glow. Bootstrap hard-codes a blue ring on these; keep the same
+   shape and strength but in the brand colour. */
+.nav-link:focus-visible {
+    box-shadow: 0 0 0 0.25rem rgba(var(--accent-solid-rgb), 0.25);
+}
+
+.btn-close {
+    --bs-btn-close-focus-shadow: 0 0 0 0.25rem rgba(var(--accent-solid-rgb), 0.25);
+}
+
+.form-control:focus,
+.form-select:focus,
+.form-check-input:focus {
+    border-color: var(--accent-solid);
+    box-shadow: 0 0 0 0.25rem rgba(var(--accent-solid-rgb), 0.25);
+}
+
+/* Checkboxes, radios and switches when ticked. */
+.form-check-input:checked,
+.form-check-input[type="checkbox"]:indeterminate {
+    background-color: var(--accent-fill);
+    border-color: var(--accent-fill);
+}
+
+/* The little round knob of a focused (not yet ticked) switch is pale blue in
+   Bootstrap; pale indigo here. The ticked knob is restated straight after so
+   it stays white when a switch is both ticked and focused (same specificity,
+   so source order decides). */
+.form-switch .form-check-input:focus {
+    --bs-form-switch-bg: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='%23a5b4fc'/%3e%3c/svg%3e");
+}
+.form-switch .form-check-input:checked {
+    --bs-form-switch-bg: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='%23fff'/%3e%3c/svg%3e");
+}
+
+/* Dark theme (and high contrast, which is the same idea: a bright fill):
+   the tick / dot / knob must be DARK, not white, or it fades into the bright
+   fill (white on #818cf8 is only ~2.9:1; the 3:1 minimum for UI graphics is
+   WCAG 1.4.11). The SVG colour cannot use a CSS variable, so it is written
+   out here: %230f172a is #0f172a, the same --accent-on-fill as dark theme. */
+[data-bs-theme="dark"] .form-check-input:checked[type="checkbox"] {
+    --bs-form-check-bg-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3e%3cpath fill='none' stroke='%230f172a' stroke-linecap='round' stroke-linejoin='round' stroke-width='3' d='m6 10 3 3 6-6'/%3e%3c/svg%3e");
+}
+[data-bs-theme="dark"] .form-check-input:checked[type="radio"] {
+    --bs-form-check-bg-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='2' fill='%230f172a'/%3e%3c/svg%3e");
+}
+[data-bs-theme="dark"] .form-check-input[type="checkbox"]:indeterminate {
+    --bs-form-check-bg-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3e%3cpath fill='none' stroke='%230f172a' stroke-linecap='round' stroke-linejoin='round' stroke-width='3' d='M6 10h8'/%3e%3c/svg%3e");
+}
+[data-bs-theme="dark"] .form-switch .form-check-input:checked {
+    --bs-form-switch-bg: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='%230f172a'/%3e%3c/svg%3e");
+}
+
+/* Slider thumb (Settings → text size). */
+.form-range::-webkit-slider-thumb {
+    background-color: var(--accent-fill);
+}
+.form-range::-moz-range-thumb {
+    background-color: var(--accent-fill);
+}
+.form-range:focus::-webkit-slider-thumb {
+    box-shadow: 0 0 0 1px var(--surface-bg), 0 0 0 0.25rem rgba(var(--accent-solid-rgb), 0.25);
+}
+.form-range:focus::-moz-range-thumb {
+    box-shadow: 0 0 0 1px var(--surface-bg), 0 0 0 0.25rem rgba(var(--accent-solid-rgb), 0.25);
+}
+
+/* Utilities. .bg-primary / .text-primary / .border-primary / .focus-ring-
+   primary already follow --bs-primary-rgb. Two things do not: the text colour
+   Bootstrap puts on a primary badge / "text-bg" pair (hard-coded white), and
+   the hover colour of .link-primary (hard-coded dark blue). */
+.badge.bg-primary {
+    --bs-badge-color: var(--accent-on-fill);
+}
+
+.text-bg-primary {
+    color: var(--accent-on-fill) !important;
+}
+
+/* The skip-to-content link is `bg-primary text-white`; `.text-white` is
+   !important, so in dark theme (bright fill) it needs this to keep dark text. */
+.bg-primary.text-white {
+    color: var(--accent-on-fill) !important;
+}
+
+.link-primary:hover,
+.link-primary:focus {
+    color: RGBA(var(--accent-fill-hover-rgb), var(--bs-link-opacity, 1)) !important;
+    -webkit-text-decoration-color: RGBA(var(--accent-fill-hover-rgb), var(--bs-link-underline-opacity, 1)) !important;
+    text-decoration-color: RGBA(var(--accent-fill-hover-rgb), var(--bs-link-underline-opacity, 1)) !important;
+}
+
 /* ==========================================================================
    3. LAYOUT — Header, Footer, Main Content
    ========================================================================== */
@@ -492,6 +890,30 @@ a.link-bare:hover {
 .app-header .navbar-brand:hover {
     opacity: 0.8;
     text-decoration: none;
+}
+
+/* #1840 — org emblem co-brand (App Header Option A). Injected by
+   js/modules/header-branding.js into #logo-nav-btn, BEFORE the existing
+   fa-music icon/wordmark, split by a hairline divider. Zero layout
+   reservation when absent — a signed-out visitor / no org / no resolvable
+   logo renders the header exactly as before this feature. */
+.header-org-emblem {
+    max-height: 28px;
+    max-width: 44px;
+    object-fit: contain;
+}
+
+.header-brand-divider {
+    width: 1px;
+    align-self: stretch;
+    margin: 2px 0;
+    /* currentColor follows the navbar's own foreground in both themes —
+       no separate light/dark token needed (rule #16's "one theme signal"
+       is already applied upstream, by header-branding.js choosing WHICH
+       image to show; this divider just inherits whatever colour the
+       surrounding button text already uses). */
+    background: currentColor;
+    opacity: 0.3;
 }
 
 /* Header icon buttons */
@@ -535,7 +957,7 @@ a.link-bare:hover {
     letter-spacing: 0.04em;
     padding: 0.22em 0.55em;
     line-height: 1.05;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     transition: padding 0.15s ease;
 }
 @media (max-width: 359.98px) {
@@ -549,7 +971,7 @@ a.link-bare:hover {
 }
 
 .btn-header-icon:hover {
-    background-color: rgba(99, 102, 241, 0.1);
+    background-color: rgba(var(--accent-solid-rgb), 0.1);
     color: var(--accent-solid);
 }
 
@@ -592,6 +1014,10 @@ a.link-bare:hover {
     padding-top: calc(var(--header-height) + 8px);
     padding-bottom: calc(var(--footer-total-height) + 8px);
     min-height: 100vh;
+    /* 100vh is the tall "toolbar hidden" height on phones, so the page could
+       scroll a little even when empty. 100dvh follows the real visible
+       height; browsers that do not know dvh keep the line above. */
+    min-height: 100dvh;
 }
 
 /* Adjust when install banner is visible */
@@ -1015,7 +1441,7 @@ body[data-page-transition="blur"] ::view-transition-new(root) {
     border-radius: var(--radius-md);
     text-decoration: none;
     color: var(--text-muted);
-    font-size: 0.6rem;
+    font-size: 0.65rem;   /* 10.4px — the readable floor for these labels */
     font-weight: 600;
     letter-spacing: 0.02em;
     text-transform: uppercase;
@@ -1033,7 +1459,7 @@ body[data-page-transition="blur"] ::view-transition-new(root) {
 
 .footer-nav-item:hover {
     color: var(--accent-solid);
-    background-color: rgba(99, 102, 241, 0.08);
+    background-color: rgba(var(--accent-solid-rgb), 0.08);
 }
 
 .footer-nav-item:active {
@@ -1041,7 +1467,12 @@ body[data-page-transition="blur"] ::view-transition-new(root) {
 }
 
 .footer-nav-item.active {
-    color: var(--accent-solid);
+    /* L5 (a11y audit 2026-08-30): this 0.6rem active-tab label is real
+       TEXT, not a border/background — --accent-solid measured 4.47:1 on
+       the footer's near-white glass background, under the 4.5:1 floor.
+       --accent-text is the same darker shade #2000's .btn-amber fix
+       already introduced for this exact class of consumer. */
+    color: var(--accent-text, var(--accent-solid));
     background: linear-gradient(135deg, rgba(99, 102, 241, 0.12), rgba(139, 92, 246, 0.08));
 }
 
@@ -1166,7 +1597,7 @@ body[data-page-transition="blur"] ::view-transition-new(root) {
     color: #ffffff;
     font-size: 1.2rem;
     background: var(--songbook-CP);
-    box-shadow: 0 2px 8px rgba(99, 102, 241, 0.3);
+    box-shadow: 0 2px 8px rgba(var(--accent-solid-rgb), 0.3);
 }
 
 /* Songbook ID-based colour classes + contrast-safe text (#98, #152) */
@@ -1225,11 +1656,43 @@ body[data-page-transition="blur"] ::view-transition-new(root) {
 }
 
 .song-list-item:hover {
-    background-color: rgba(99, 102, 241, 0.04);
+    background-color: rgba(var(--accent-solid-rgb), 0.04);
 }
 
 .song-list-item:active {
     transform: scale(0.99);
+}
+
+/* Long titles and unbroken words must wrap inside their box, never push the
+   page sideways.
+   ELI5: a song with a very long title (or one long word with no spaces) made
+   its row wider than the phone, so the whole page scrolled left-right and the
+   right-hand arrow was lost off screen.
+   Detail: two things cause it. (1) A flex item will not shrink below its
+   content width unless it has min-width: 0, so the text column inside a
+   .song-list-item (and the title column on the song / songbook header cards)
+   stretched the row. (2) Even with room to shrink, a word with no break
+   points cannot wrap, so overflow-wrap: anywhere lets it break at any letter
+   (the plain `break-word` line is the fallback for browsers that do not know
+   `anywhere` yet).
+   https://developer.mozilla.org/en-US/docs/Web/CSS/overflow-wrap */
+.song-info,
+.song-list-item .flex-grow-1,
+.card-song-header .flex-grow-1 {
+    min-width: 0;
+}
+
+.song-info,
+.song-title,
+.page-content h1,
+.page-content h2,
+.page-content h3,
+.page-content h4,
+.page-content .card-title,
+.breadcrumb-item,
+.lyric-line {
+    overflow-wrap: break-word;
+    overflow-wrap: anywhere;
 }
 
 .song-number-badge {
@@ -1281,7 +1744,7 @@ body[data-page-transition="blur"] ::view-transition-new(root) {
     font-weight: 700;
     font-size: 1.1rem;
     flex-shrink: 0;
-    box-shadow: 0 2px 8px rgba(99, 102, 241, 0.3);
+    box-shadow: 0 2px 8px rgba(var(--accent-solid-rgb), 0.3);
     text-shadow: 0 1px 2px rgba(0,0,0,0.5); /* #263 — improve contrast in dark mode */
 }
 
@@ -1423,7 +1886,7 @@ body[data-page-transition="blur"] ::view-transition-new(root) {
     color: var(--text-primary);
     background-color: var(--surface-elevated);
     padding: 0.15em 0.55em;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     margin-bottom: 0.4rem;
     border: 1px solid var(--card-border);
     opacity: 0.9;
@@ -1431,6 +1894,436 @@ body[data-page-transition="blur"] ::view-transition-new(root) {
 
 .lyric-line {
     margin-bottom: 0.15rem;
+}
+
+/* ==========================================================================
+   PER-USER SONG MARKUP — highlights + notes (#1266 Phase 2)
+
+   ELI5: your own private highlighter + sticky notes on a song, visible only
+   to you. Nothing here is baked into the shared-cache song fragment (rule #6
+   in .claude/CLAUDE.md) — includes/pages/song.php never renders a highlight
+   or a note body; js/modules/song-markup.js applies these classes/elements
+   client-side once it has fetched the signed-in user's own rows.
+
+   Colour tokens (.markup-hl-<token>) are named to match
+   includes/user_markup.php's USER_MARKUP_COLOURS EXACTLY (rule #35) — that
+   PHP array is the one place the colour vocabulary is decided; this file
+   only supplies each token's rendering, mirrored via the JS config bridge
+   (index.php's $iHymnsConfig → window.iHymnsConfig.markupColours) rather
+   than a second hand-typed list. Bootstrap 5.3 ships ready-made theme-aware
+   "-bg-subtle"/"-border-subtle" pairs for warning (yellow), success (green)
+   and info (blue) — reused here rather than reinvented, same convention as
+   .songbook-unofficial-badge below. Pink and orange have no Bootstrap
+   THEME-colour family (only the raw --bs-pink/--bs-orange hue variables), so
+   those two get a small hand-rolled light/dark rgba pair instead.
+   ========================================================================== */
+
+/* Markup ("add/edit") mode — toggled by #btn-my-markup. Every anchorable
+   line becomes a clickable/keyboard-operable target (song-markup.js adds
+   role="button" + tabindex="0" while this class is present) that opens the
+   line's highlight+note popover. */
+.song-lyrics.markup-mode-active .lyric-line[data-line-id] {
+    cursor: pointer;
+    border-radius: var(--radius-sm);
+    transition: background-color var(--transition-fast);
+}
+.song-lyrics.markup-mode-active .lyric-line[data-line-id]:hover {
+    background-color: var(--surface-elevated);
+}
+.song-lyrics.markup-mode-active .lyric-line[data-line-id]:focus-visible {
+    outline: 2px solid var(--accent-solid);
+    outline-offset: 2px;
+}
+
+/* A whole-LINE highlight (v1 scope — no sub-line offsets; StartOffset/
+   EndOffset stay dormant per includes/user_markup.php's doc-block). The
+   negative margin lets the tint bleed slightly past the text so it reads as
+   a highlighter stroke rather than a tight text-selection box; box-shadow
+   (not border) draws the left accent stripe so it never shifts line height. */
+.lyric-line.markup-highlighted {
+    padding: 0.1rem 0.4rem;
+    margin-left: -0.4rem;
+    margin-right: -0.4rem;
+    border-radius: var(--radius-sm);
+}
+.markup-hl-yellow {
+    background-color: var(--bs-warning-bg-subtle, #fff3cd);
+    box-shadow: inset 3px 0 0 var(--bs-warning-border-subtle, #ffe69c);
+}
+.markup-hl-green {
+    background-color: var(--bs-success-bg-subtle, #d1e7dd);
+    box-shadow: inset 3px 0 0 var(--bs-success-border-subtle, #a3cfbb);
+}
+.markup-hl-blue {
+    background-color: var(--bs-info-bg-subtle, #cff4fc);
+    box-shadow: inset 3px 0 0 var(--bs-info-border-subtle, #9eeaf9);
+}
+.markup-hl-pink {
+    background-color: rgba(214, 51, 132, 0.16);
+    box-shadow: inset 3px 0 0 rgba(214, 51, 132, 0.55);
+}
+.markup-hl-orange {
+    background-color: rgba(253, 126, 20, 0.18);
+    box-shadow: inset 3px 0 0 rgba(253, 126, 20, 0.6);
+}
+[data-bs-theme="dark"] .markup-hl-pink   { background-color: rgba(214, 51, 132, 0.30); }
+[data-bs-theme="dark"] .markup-hl-orange { background-color: rgba(253, 126, 20, 0.32); }
+
+/* Per-line translation / transliteration row — includes/pages/song.php
+   (#1089/#1100 P1/#320). The base look (small, muted, hidden until the
+   "Show translation" toolbar button reveals it) comes entirely from the
+   Bootstrap utility classes song.php already puts on the element
+   (`small text-muted mb-1 d-none`) — nothing to add here for that part.
+   song-translations.js toggles the `d-none` on every row carrying THIS
+   class, regardless of kind — ONE toggle for both, see that file's own
+   doc-block for why. A TRANSLATION (a different meaning in another
+   language) keeps the long-standing `.fst-italic` Bootstrap utility
+   class alongside this one — italic is this app's established "this is
+   an added translation" cue, unchanged here.
+
+   A TRANSLITERATION is a different thing from a translation — the SAME
+   words, spelled out in a different alphabet so someone who can't read
+   the original script can still sing along (Korean 사랑 written as
+   "sarang"), not a different meaning. Reusing the italic "translation"
+   look for it would tell a reader the wrong thing, so this row gets its
+   OWN look instead of `.fst-italic`: upright (never italic), letters
+   spaced slightly further apart (the loose tracking used by phonetic /
+   pronunciation guides, e.g. dictionary respellings, to read as "sound
+   this out" rather than "read this sentence"), and a thin left rule —
+   the same visual device `.lyric-component` already uses for a
+   structural block, at half the width, so it reads as "a formatting
+   add-on" rather than "translated meaning". `--card-border` is the same
+   theme-aware token used there, so this stays legible in light, dark
+   and high-contrast without a separate override
+   (https://developer.mozilla.org/docs/Web/CSS/letter-spacing). The
+   element also carries a visually-hidden "Romanized:" lead-in (song.php)
+   so this same distinction reaches screen-reader users, not just
+   sighted ones. */
+.lyric-line-transliteration {
+    font-style: normal;
+    letter-spacing: 0.03em;
+    padding-left: 0.5rem;
+    border-left: 2px solid var(--card-border);
+}
+
+/* Per-line note — a collapsible <details> sibling of .lyric-line-translation
+   (song-markup.js inserts it immediately after any translation/
+   transliteration rows for the same line, so reading order stays
+   lyric → translation/transliteration → note). Keeps the browser's
+   native disclosure triangle — already keyboard-operable with no extra
+   ARIA needed. */
+.lyric-line-note {
+    font-size: 0.85em;
+    margin: 0.15rem 0 0.5rem;
+}
+.lyric-line-note-summary {
+    cursor: pointer;
+    color: var(--text-secondary);
+}
+.lyric-line-note-summary:hover,
+.lyric-line-note-summary:focus-visible {
+    color: var(--accent-text, var(--accent-solid));
+}
+.lyric-line-note-body {
+    white-space: pre-wrap;
+    color: var(--text-secondary);
+    background: var(--surface-elevated);
+    border-left: 3px solid var(--accent-solid);
+    padding: 0.35rem 0.6rem;
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+    margin-top: 0.2rem;
+}
+
+/* ---------------------------------------------------------------------------
+   VOICE PARTS / ECHO (#2073 commit 8) — "who sings this line".
+   Rendered by includes/voice_parts_render.php (server) and
+   js/modules/voice-parts-render.js (browser JSON re-render, held byte-
+   identical to the server version by tests/test-voice-render-lockstep.js).
+
+   🔴 STRUCTURE: `.lyric-voice-run` is a SIBLING WRAPPER around one or more
+   `.lyric-line` elements — it is never a descendant of a `.lyric-line`, and
+   `.lyric-voice-chips` (the visible badge row) is its FIRST CHILD, not
+   nested inside any `.lyric-line`. See includes/voice_parts_render.php's
+   file header for the full "why" (five other modules read a `.lyric-line`'s
+   textContent and must never see a chip's text mixed into it).
+
+   ACCESSIBILITY (WCAG 2.1, https://www.w3.org/TR/WCAG21/):
+     - 1.3.1 Info and Relationships — the run wrapper carries role="group" +
+       aria-label (in the markup, not here); `.lyric-voice-chips` is
+       aria-hidden so the group's own name is announced once, not twice.
+     - 1.4.1 Use of Colour — deliberately NO hue is used anywhere below to
+       distinguish "who sings this" from "this is an echo". The cue is the
+       chip's WORDS ("Women", "Backing (echo)"), the reply-arrow ICON on an
+       echo chip, and — for a whole-line echo — italics + a dashed left rule
+       + extra indent on `.lyric-line--bg`. A colour-blind reader, or this
+       same page printed on a black-and-white photocopier, loses nothing.
+     - Colours: NONE. Every value below is one of this file's own EXISTING,
+       already-contrast-audited theme tokens (--surface-elevated,
+       --text-primary, --text-secondary, --card-border — the same ones
+       `.lyric-label` already uses, a few lines above) — not a new
+       "--voice-*" palette that would need its own separate light/dark/
+       high-contrast overrides. Because [data-bs-theme="dark"] and
+       [data-ihymns-theme="high-contrast"] already redefine those FOUR
+       tokens elsewhere in this file, this whole section needs NO theme-
+       specific override block of its own to work correctly in light, dark
+       AND high-contrast — reusing an audited token is doing the "theme-
+       aware" job, not re-deriving it. */
+.lyric-voice-run {
+    border-left: 2px solid var(--card-border);
+    padding-left: 0.6rem;
+    margin: 0.35rem 0 0.5rem;
+}
+.lyric-voice-run--bg {
+    border-left-style: dashed;
+}
+.lyric-voice-chips {
+    display: block;
+    margin-bottom: 0.2rem;
+}
+.lyric-voice-chip {
+    display: inline-block;
+    font-size: 0.7rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--text-primary);
+    background: var(--surface-elevated);
+    border: 1px solid var(--card-border);
+    padding: 0.1em 0.55em;
+    border-radius: var(--radius-pill);
+    margin-right: 0.3rem;
+}
+/* A background/echo chip: dashed border + italics carry the SAME "this is
+   an echo" meaning the reply icon does, in TEXT-independent form (so it
+   still reads correctly if a future change ever drops the icon font). */
+.lyric-voice-chip--bg {
+    border-style: dashed;
+    font-style: italic;
+    text-transform: none;
+}
+.lyric-voice-chip--bg .fa-reply {
+    margin-right: 0.3em;
+}
+/* A whole-line echo (every part on the run is background) — italic,
+   indented and coloured with the muted text token, mirroring how this
+   codebase already treats a chorus/refrain as visually distinct
+   (app.css's `.lyric-chorus,.lyric-refrain { font-style: italic }`, #1337)
+   rather than inventing a new visual language for "this is different". */
+.lyric-line--bg {
+    font-style: italic;
+    padding-left: 1.25rem;
+    color: var(--text-secondary);
+}
+/* A sub-line echo/voice-switch span — underlined (dotted, so it never reads
+   as a hyperlink) in addition to the italic a `--bg` span gets from its
+   surrounding rules; a NON-bg span (a different lead voice takes over
+   mid-line) still gets the dotted underline as its own, independent cue. */
+.lyric-voice-span {
+    text-decoration: underline dotted;
+    text-underline-offset: 0.2em;
+}
+.lyric-voice-span--bg {
+    font-style: italic;
+}
+/* A small "return arrow" glyph before an echoed sub-line span — CSS
+   generated content is NEVER part of an element's textContent/innerText
+   (https://developer.mozilla.org/en-US/docs/Web/CSS/content), so this
+   cannot pollute the five modules that read `.lyric-line`'s text (rule
+   #22's "chip is a sibling" guarantee only had to protect textContent in
+   the first place because ::before content does NOT count as a risk here). */
+.lyric-voice-span--bg::before {
+    content: "\21A9";  /* ↩ — a return arrow, purely decorative */
+    font-size: 0.8em;
+    margin-right: 0.15em;
+}
+/* The small note above a round's first line ("Round · 2 voices · Voice 2
+   enters after 2 lines") — a dashed card, matching `.lyric-line-note-body`'s
+   left-border-panel idiom just above but horizontal, since a round note
+   sits BEFORE a lyric line rather than after it. */
+.lyric-round-note {
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+    border: 1px dashed var(--card-border);
+    border-radius: var(--radius-sm);
+    padding: 0.25rem 0.6rem;
+    margin: 0.25rem 0 0.5rem;
+}
+/* Presentation-mode overlay (js/modules/display.js's practice-mode /
+   presentation clone, `.presentation-lyrics`) — this surface is entirely
+   FREE (no JS change in this commit): display.js clones `.lyricsEl.innerHTML`
+   wholesale, so a chip built as a sibling of `.lyric-line` rides along
+   automatically. Only the on-dark-overlay colour needs adjusting here,
+   since the clone sits on a near-black backdrop rather than a card surface. */
+.presentation-lyrics .lyric-voice-chip {
+    font-size: 0.5em;
+    color: #fff;
+    background: rgba(255, 255, 255, 0.14);
+    border-color: rgba(255, 255, 255, 0.35);
+}
+.presentation-lyrics .lyric-line--bg {
+    color: inherit;
+    opacity: 0.85;
+}
+/* CVD mode (protanopia/deuteranopia/tritanopia/achromatopsia, set via
+   [data-ihymns-cvd] on <html> — see css/accessibility.css's own header for
+   the full mechanism) — nothing above uses colour as its ONLY cue to begin
+   with (WCAG 1.4.1 is already satisfied by the chip's TEXT + the echo
+   chip's ICON + `.lyric-line--bg`'s italics/indent/dashed rule), so there is
+   no colour-dependent meaning to compensate for. This still thickens the
+   border a touch, purely to raise the shapes' contrast for a low-vision
+   viewer — the SAME small, additive touch [data-ihymns-cvd] .songbook-badge
+   already gets in css/accessibility.css. */
+[data-ihymns-cvd] .lyric-voice-chip,
+[data-ihymns-cvd] .lyric-voice-run {
+    border-width: 2px;
+}
+
+/* Song-level note(s) — rendered as a small panel immediately above
+   .song-lyrics (song-markup.js inserts it via insertAdjacentElement, no
+   server markup for it — this is entirely per-user data). */
+.song-markup-note-panel {
+    margin-bottom: 1rem;
+}
+.song-markup-note-item {
+    background: var(--surface-elevated);
+    border: 1px solid var(--card-border);
+    border-left: 4px solid var(--accent-solid);
+    border-radius: var(--radius-sm);
+    padding: 0.6rem 0.9rem;
+    margin-bottom: 0.5rem;
+    font-size: 0.9rem;
+}
+.song-markup-note-item > summary {
+    cursor: pointer;
+    font-weight: 600;
+}
+.song-markup-note-body {
+    white-space: pre-wrap;
+    margin-top: 0.4rem;
+    color: var(--text-secondary);
+}
+.song-markup-edit-song-note {
+    margin-top: 0.35rem;
+}
+
+/* Toolbar toggle — same "pressed accent" convention as the other
+   .song-toolbar-btn states above (favourite / cached-download, #3676). */
+.song-toolbar-btn#btn-my-markup[aria-pressed="true"] {
+    color: var(--accent-text, var(--accent-solid));
+    border-color: var(--accent-solid);
+}
+
+/* ---------------------------------------------------------------------------
+   Markup popover — a small modal dialog (js/utils/dialog-a11y.js's
+   openModalDialog(), the shared focus-trap/inert/Escape recipe, modularity
+   rule #6) anchored near the clicked line. `position: fixed` + appended
+   straight to <body>, never nested inside .page-song — #page-content carries
+   a CSS transform for the page-transition animation (see the
+   .reading-progress-bar comment further below), and a transformed ancestor
+   breaks position:fixed for any descendant. Because it lives outside the
+   SPA's swapped page content, router.js tears it down on EVERY navigation
+   (rule #32), the same shape as the reading-progress bar / set-list bar /
+   Live-Follow host bar.
+   --------------------------------------------------------------------------- */
+.song-markup-popover {
+    position: fixed;
+    inset: 0;
+    z-index: 1070; /* Bootstrap 5.3's own --bs-popover-zindex */
+}
+.song-markup-popover-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.35);
+}
+[data-bs-theme="dark"] .song-markup-popover-backdrop {
+    background: rgba(0, 0, 0, 0.55);
+}
+.song-markup-popover-box {
+    position: absolute;
+    width: 320px;
+    max-width: calc(100vw - 1rem);
+    max-height: min(420px, calc(100vh - 1rem));
+    overflow-y: auto;
+    background: var(--surface-card);
+    border: 1px solid var(--card-border);
+    border-radius: var(--radius-md);
+    box-shadow: var(--glass-shadow, 0 4px 24px rgba(0, 0, 0, 0.08));
+    padding: 0.85rem;
+}
+/* Narrow viewports: ignore the JS-computed near-the-line position and just
+   centre the box — there is rarely enough room to anchor it sensibly next
+   to a line on a phone-width screen. */
+@media (max-width: 575.98px) {
+    .song-markup-popover-box {
+        top: 50% !important;
+        left: 50% !important;
+        width: min(340px, calc(100vw - 1.5rem)) !important;
+        transform: translate(-50%, -50%);
+    }
+}
+.song-markup-popover-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 0.5rem;
+}
+.song-markup-popover-title {
+    font-weight: 600;
+    font-size: 0.9rem;
+}
+.song-markup-popover-close {
+    background: none;
+    border: none;
+    font-size: 1.25rem;
+    line-height: 1;
+    color: var(--text-secondary);
+    cursor: pointer;
+    padding: 0 0.25rem;
+}
+.song-markup-popover-close:hover,
+.song-markup-popover-close:focus-visible {
+    color: var(--text-primary);
+}
+.song-markup-popover-label {
+    display: block;
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-secondary);
+    margin-bottom: 0.3rem;
+}
+.song-markup-colours-section {
+    margin-bottom: 0.75rem;
+}
+.song-markup-swatches {
+    display: flex;
+    gap: 0.4rem;
+}
+.song-markup-swatch {
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: 50%;
+    border: 2px solid var(--card-border);
+    cursor: pointer;
+    padding: 0;
+}
+.song-markup-swatch[aria-pressed="true"] {
+    border-color: var(--accent-solid);
+    box-shadow: 0 0 0 2px var(--surface-card), 0 0 0 4px var(--accent-solid);
+}
+.song-markup-swatch:focus-visible {
+    outline: 2px solid var(--accent-solid);
+    outline-offset: 2px;
+}
+.song-markup-popover-section {
+    margin-bottom: 0.75rem;
+}
+.song-markup-popover-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.4rem;
+    margin-bottom: 0.4rem;
 }
 
 /* Inline chord charts (#299). The chord row sits above its lyric line and is
@@ -1456,6 +2349,27 @@ body[data-page-transition="blur"] ::view-transition-new(root) {
    runs (plain text nodes) preserve horizontal position. */
 .lyric-chords [data-chord] {
     display: inline;
+}
+
+/* Two-column chord-chart layout (#1270). Opt-in via the `#btn-chord-columns`
+   toggle (transpose.js), which adds `.chord-columns` to `.page-song`. Scoped
+   to `.song-lyrics` ONLY — the header card, meta row and credits footer stay
+   full-width — and gated on `.chords-visible` so the layout never reflows
+   into two columns for a lyrics-only read (that would just be an odd,
+   unexplained column split with nothing chord-related to justify it).
+   `min-width: 992px` (Bootstrap `lg`) matches the toggle button's own
+   `d-none d-lg-inline-block` gate in song.php — the control never offers a
+   layout the viewport is too narrow to render sensibly. `break-inside: avoid`
+   on `.lyric-component` stops a verse/chorus block splitting mid-way across
+   the column gap. https://developer.mozilla.org/docs/Web/CSS/break-inside */
+@media (min-width: 992px) {
+    .page-song.chords-visible.chord-columns .song-lyrics {
+        column-count: 2;
+        column-gap: 3rem;
+    }
+    .page-song.chords-visible.chord-columns .lyric-component {
+        break-inside: avoid;
+    }
 }
 
 /* Verse styling — neutral border so it reads as the "default" block. */
@@ -1662,7 +2576,7 @@ body[data-page-transition="blur"] ::view-transition-new(root) {
 }
 
 .numpad-results .list-group-item:hover {
-    background-color: rgba(99, 102, 241, 0.06);
+    background-color: rgba(var(--accent-solid-rgb), 0.06);
 }
 
 /* ---------------------------------------------------------------------------
@@ -1683,7 +2597,7 @@ body[data-page-transition="blur"] ::view-transition-new(root) {
 
 .btn-shuffle-option:hover {
     border-color: var(--accent-solid);
-    background: rgba(99, 102, 241, 0.04);
+    background: rgba(var(--accent-solid-rgb), 0.04);
     color: var(--accent-solid);
 }
 
@@ -1824,6 +2738,114 @@ body.reduce-transparency .pwa-install-banner {
 }
 
 /* ==========================================================================
+   LIGHT-THEME BOOTSTRAP-TOKEN CONTRAST — WCAG 1.4.3 Contrast (Minimum)
+   (a11y audit A3/A4/A5, GitHub #2000, 2026-08-30)
+
+   ELI5: Bootstrap's raw warning-yellow (#ffc107) and info-cyan (#0dcaf0) are
+   bright enough to read on a DARK background but almost invisible as TEXT
+   on a light/white one — like writing in pale yellow chalk on a white
+   board. This app's admin area defaults to dark theme, so nobody noticed
+   until Light/System-light was picked.
+
+   THE DETAILS: measured against this app's light `--surface-card`
+   (#ffffff), plain `.text-warning`/`.text-info` and the at-rest state of
+   `.btn-outline-warning`/`.btn-outline-info` (same colour, used as both
+   text AND border) all land under half of the 4.5:1 text floor:
+     .text-warning        #ffc107 on #fff  ≈ 1.63:1  (fail)
+     .text-info            #0dcaf0 on #fff  ≈ 1.55:1  (fail)
+     .btn-outline-warning  same colour, at rest        (fail)
+     .btn-outline-info     same colour, at rest        (fail)
+   Bootstrap 5.3 already ships a themed "text-emphasis" pair built for
+   exactly this — a darker shade of the SAME hue meant for text on a light
+   card (https://getbootstrap.com/docs/5.3/customize/color/#color-sass-maps):
+     --bs-warning-text-emphasis  (light: #664d03 ≈ 8.0:1 on #fff — pass)
+     --bs-info-text-emphasis     (light: #055160 ≈ 8.9:1 on #fff — pass)
+   Bootstrap's OWN [data-bs-theme="dark"] block already swaps these same
+   variable NAMES for a lighter tint that reads fine on dark — so we only
+   repoint the colour on LIGHT here; dark keeps Bootstrap's original
+   #ffc107/#0dcaf0, which already passes there (audit measured ≈8.7:1 /
+   ≈7.3:1 against the dark `--surface-card` #1e293b) and this rule set
+   never touches it.
+
+   The two outline buttons are fixed via Bootstrap's own per-component
+   CSS-variable API (`--bs-btn-color` / `--bs-btn-border-color`) rather
+   than a bespoke class override, so every OTHER state Bootstrap already
+   computes from those variables (disabled, focus ring colour) inherits
+   the fix for free. Their HOVER/ACTIVE fill state is untouched on
+   purpose: Bootstrap already swaps to BLACK text on the bright fill
+   (#000 on #ffc107 ≈ 12.9:1, #000 on #0dcaf0 ≈ 10.7:1) — already AA, so
+   only the at-rest colour needed pinning.
+
+   Placed in app.css (not admin.css) because BOTH surfaces need it: the
+   public settings/home pages use `.btn-outline-warning`/`.btn-outline-info`
+   directly (card-layout edit/reset buttons, the language-filter toggle
+   pills, the set-list "Arrange" button), and every /manage/* admin page
+   already loads app.css BEFORE admin.css (manage/includes/head-libs.php
+   and every bespoke-<head> admin page) — one rule here reaches both
+   surfaces instead of two copies that could drift out of sync (rule #35).
+   ========================================================================== */
+[data-bs-theme="light"] .text-warning {
+    /* Fallback hex matches the established convention already used for
+       this exact token elsewhere in this file (.offline-banner-offline) —
+       keeps every consumer safe even if Bootstrap's CSS somehow fails to
+       load (CDN outage, SRI mismatch) and the variable is never defined. */
+    color: var(--bs-warning-text-emphasis, #664d03);
+}
+[data-bs-theme="light"] .text-info {
+    color: var(--bs-info-text-emphasis, #055160);
+}
+[data-bs-theme="light"] .btn-outline-warning {
+    --bs-btn-color: var(--bs-warning-text-emphasis, #664d03);
+    --bs-btn-border-color: var(--bs-warning-text-emphasis, #664d03);
+}
+[data-bs-theme="light"] .btn-outline-info {
+    --bs-btn-color: var(--bs-info-text-emphasis, #055160);
+    --bs-btn-border-color: var(--bs-info-text-emphasis, #055160);
+}
+
+/* ---------------------------------------------------------------------------
+   .btn-amber — the admin/editor "primary action" button (#2000). Its text
+   AND border are `var(--accent-solid)`, and on hover/focus/active that
+   same colour becomes the FILLED background with white text — so it's
+   really only one colour value at risk. On the light theme that value is
+   Indigo-500 (#6366f1), which measures 4.47:1 on white — a hair under the
+   4.5:1 floor (both as at-rest text-on-white AND as the hover state's
+   white-on-fill, since contrast is symmetric either way round).
+
+   Fix: pin `.btn-amber` in light theme to Indigo-600 (#4f46e5) — one
+   Tailwind step darker, already used elsewhere in this file as the
+   `.btn-amber-solid` gradient's start colour, so no new colour enters the
+   palette. #4f46e5 measures 6.29:1 on white, comfortably clearing 4.5:1 in
+   both the at-rest (text+border) and hover/focus (fill+white-text) states.
+
+   Deliberately does NOT touch `--accent-solid` itself: that token also
+   drives ~50 other rules across this file (link colours, focus outlines,
+   card borders, …) that the a11y audit did not flag — re-pointing the
+   whole token would re-theme the entire light-mode accent colour as a
+   side effect of fixing one button. Dark theme is untouched: its own
+   --accent-solid (#818cf8) already measures 4.90:1 there (a11y audit
+   #2000) and this rule set never applies under [data-bs-theme="dark"].
+
+   :not([data-ihymns-theme="high-contrast"]) is LOAD-BEARING, not decoration:
+   admin-theme-init.php's applyTheme() stamps data-bs-theme="light" for
+   high-contrast TOO (it "uses light Bootstrap base + the overrides in
+   accessibility.css" — see that file's own comment), so a plain
+   `[data-bs-theme="light"] .btn-amber` selector would also fire there and
+   stomp high-contrast's own deliberate --accent-solid: #0000cc (11.2:1 on
+   white — already comfortably passing) with this indigo. Excluding it
+   here leaves high-contrast's existing `color: var(--accent-solid)` from
+   the base .btn-amber rule above untouched. */
+[data-bs-theme="light"]:not([data-ihymns-theme="high-contrast"]) .btn-amber {
+    color: #4f46e5;
+    border-color: #4f46e5;
+}
+[data-bs-theme="light"]:not([data-ihymns-theme="high-contrast"]) .btn-amber:hover,
+[data-bs-theme="light"]:not([data-ihymns-theme="high-contrast"]) .btn-amber:focus {
+    background-color: #4f46e5;
+    border-color: #4f46e5;
+}
+
+/* ==========================================================================
    8. RESPONSIVE BREAKPOINTS
    ========================================================================== */
 
@@ -1848,10 +2870,15 @@ body.reduce-transparency .pwa-install-banner {
         font-size: 1rem;
     }
 
+    /* Footer tabs on phones: tighter side padding only. The size floors now
+       live on the base .footer-nav-item rule (every tab at least 44px wide,
+       the touch-target size iOS and Android both recommend, and a label of
+       0.65rem or bigger) — this block used to shrink them to 38px and
+       0.55rem (about 9px, hard to read). Six tabs share the width and the
+       widest label ("Favourites") sets the budget, which is why the
+       narrower step below trims padding rather than text. */
     .footer-nav-item {
         padding: 4px 6px;
-        font-size: 0.55rem;
-        min-width: 38px;
     }
 
     .footer-nav-item i {
@@ -1870,6 +2897,33 @@ body.reduce-transparency .pwa-install-banner {
 
     .btn-numpad {
         font-size: 1.2rem;
+    }
+
+    /* Song page buttons are btn-sm (about 31px tall) — a bit small for a
+       thumb. Lift them to 40px on phones only; the extra padding keeps the
+       label centred without turning every button into a flex box. Covers the
+       action buttons, the font-size +/- pair and the spacing select. Inline
+       text links styled as buttons (.btn-link, e.g. "Edit note") are left
+       alone so they don't stretch the rows they sit in. */
+    .page-song .btn-sm:not(.btn-link),
+    .page-song .btn-group-sm > .btn:not(.btn-link),
+    .page-song .form-select-sm {
+        --bs-btn-padding-y: 0.5rem;
+        min-height: 40px;
+    }
+}
+
+/* Very narrow phones (about 375px and under): with six tabs at 0.65rem the
+   normal side padding no longer fits, so trim the padding and letter gap
+   instead of shrinking the text again. */
+@media (max-width: 399.98px) {
+    .footer-nav-items {
+        padding: 0;
+    }
+
+    .footer-nav-item {
+        padding: 4px 2px;
+        letter-spacing: 0;
     }
 }
 
@@ -2075,15 +3129,15 @@ body.reduce-motion .btn-autoscroll-fab {
 /* Chorus highlighting — enhanced distinction (refrain = chorus alias) */
 .song-lyrics.chorus-highlight .lyric-chorus,
 .song-lyrics.chorus-highlight .lyric-refrain {
-    border-left: 4px solid var(--bs-primary, #6366f1);
+    border-left: 4px solid var(--accent-solid);
     padding-left: 1rem;
-    background: rgba(99, 102, 241, 0.05);
+    background: rgba(var(--accent-solid-rgb), 0.05);
     border-radius: 0 0.25rem 0.25rem 0;
 }
 
 [data-bs-theme="dark"] .song-lyrics.chorus-highlight .lyric-chorus,
 [data-bs-theme="dark"] .song-lyrics.chorus-highlight .lyric-refrain {
-    background: rgba(99, 102, 241, 0.1);
+    background: rgba(var(--accent-solid-rgb), 0.1);
 }
 
 /* Chorus plain — no distinction */
@@ -2131,8 +3185,8 @@ body.reduce-motion .btn-autoscroll-fab {
 }
 
 .presentation-number {
-    background: var(--bs-primary, #6366f1);
-    color: #fff;
+    background: var(--accent-fill);
+    color: var(--accent-on-fill);
     border-radius: 0.5rem;
     padding: 0.25rem 0.75rem;
     font-size: 1.5rem;
@@ -2166,7 +3220,7 @@ body.reduce-motion .btn-autoscroll-fab {
     color: #fff;
     background-color: rgba(255, 255, 255, 0.12);
     padding: 0.2em 0.75em;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     margin-bottom: 0.7rem;
     opacity: 0.85;
 }
@@ -2257,8 +3311,8 @@ body.presentation-active .scroll-to-top-btn {
     top: 80px;
     right: 20px;
     z-index: 1080;
-    background: var(--bs-primary, #6366f1);
-    color: #fff;
+    background: var(--accent-fill);
+    color: var(--accent-on-fill);
     border-radius: 0.75rem;
     padding: 0.75rem 1.25rem;
     text-align: center;
@@ -2606,7 +3660,7 @@ body.reduce-motion .shortcuts-overlay {
     left: 0;
     width: 0;
     height: 3px;
-    background: var(--bs-primary, #6366f1);
+    background: var(--accent-solid);
     /* z-index above .app-header (1030) so the bar paints on top of the
        header's blurred composite layer regardless of DOM order. Stays
        below the modal / overlay band (1100). #899 */
@@ -2667,9 +3721,9 @@ body.reduce-motion .reading-progress-bar {
 }
 
 .alphabet-letter:hover:not(.disabled) {
-    background: var(--bs-primary, #6366f1);
-    color: #fff;
-    border-color: var(--bs-primary, #6366f1);
+    background: var(--accent-fill);
+    color: var(--accent-on-fill);
+    border-color: var(--accent-fill);
 }
 
 .alphabet-letter.disabled {
@@ -2699,6 +3753,62 @@ body.reduce-motion .reading-progress-bar {
 body.reduce-motion .song-list-item.alphabet-highlight {
     animation: none;
     background: var(--bs-warning-bg-subtle, #fff3cd);
+}
+
+/* ==========================================================================
+   NEUTRAL GREY BADGES — readable text in every theme
+   ========================================================================== */
+
+/* ELI5: the small grey labels (a songbook's short code such as "CP", a
+   recent-search chip, the font-size readout in Settings) were white text on
+   a pale grey background in the light theme — almost invisible.
+
+   DETAILED: Bootstrap's `.badge` paints its text white
+   (`--bs-badge-color: #fff`), and `.bg-body-secondary` only sets the
+   BACKGROUND, to the theme's secondary surface colour. In the dark theme
+   that surface is dark grey (#343a40), so white text works; in the light
+   theme it is #e9ecef, and white on #e9ecef is about 1.2:1 against the
+   4.5:1 that WCAG 1.4.3 asks for. About two dozen places across the public
+   site and the admin pages use this pairing, so it is fixed once here
+   rather than in each template. Using the theme's own body text colour keeps
+   it right in both themes: #212529 on #e9ecef (light) and #dee2e6 on
+   #343a40 (dark). High-contrast mode gets its own rule in accessibility.css,
+   because that mode changes the page colours but not the variable this
+   background is built from.
+   https://getbootstrap.com/docs/5.3/components/badge/#background-colors
+   https://www.w3.org/WAI/WCAG21/Understanding/contrast-minimum.html */
+.badge.bg-body-secondary {
+    color: var(--bs-body-color);
+}
+
+/* ==========================================================================
+   WHAT'S NEW RELEASE NOTES (/whats-new)
+   ========================================================================== */
+
+/* ELI5: each release's heading ("1.3.0 — 30 August 2026") was printed
+   bigger than the page's own "What's New" title above it.
+
+   DETAILED: includes/markdown_lite.php turns "## …" into a plain <h2>,
+   which Bootstrap sizes at 2rem, while the page <h1> is deliberately
+   `.h4` (1.5rem), like every other page title in the app. These rules
+   bring the release headings under the page title, in step with the
+   other in-card headings, without giving the shared renderer any
+   page-specific classes. The first heading drops its top margin so the
+   card does not open with a gap. */
+.whats-new-notes h2 {
+    font-size: 1.25rem;
+    margin-top: 1.75rem;
+    margin-bottom: 0.75rem;
+}
+.whats-new-notes h3 {
+    font-size: 1.05rem;
+    margin-top: 1.25rem;
+}
+.whats-new-notes > :first-child {
+    margin-top: 0;
+}
+.whats-new-notes li + li {
+    margin-top: 0.5rem;
 }
 
 /* ==========================================================================
@@ -2757,7 +3867,7 @@ body.reduce-motion .song-list-item.alphabet-highlight {
 }
 
 .card-song-of-the-day .card-title:hover {
-    color: var(--bs-primary, #6366f1);
+    color: var(--accent-text);
 }
 
 /* #1841 — the Song-of-the-Day lyric preview is a single-line "complete thought"
@@ -2836,9 +3946,18 @@ body.reduce-motion .offline-banner {
  * OFFLINE SONGBOOK LIST — Settings page grid layout (#356, #357)
  * ========================================================================= */
 
+/* #2203 — each row holds SIX things (badge, name, size, status, download,
+   and the remove button that only appears once something is saved). The old
+   grid had five columns, so when the remove button appeared it dropped onto
+   a line of its own at every width. Named areas give each thing a fixed
+   place: badge on the left, name above size + status, and the two buttons
+   side by side on the right, whether or not the remove button is showing. */
 .offline-songbook-row {
     display: grid;
-    grid-template-columns: 52px 1fr auto auto 36px;
+    grid-template-columns: 44px minmax(0, 1fr) auto auto auto;
+    grid-template-areas:
+        "badge info info dl ev"
+        "badge size status dl ev";
     align-items: center;
     gap: 0.375rem;
     padding: 0.4rem 0;
@@ -2846,12 +3965,14 @@ body.reduce-motion .offline-banner {
 }
 
 .offline-songbook-row .songbook-badge {
+    grid-area: badge;
     justify-self: center;
     min-width: 40px;
     text-align: center;
 }
 
 .offline-songbook-info {
+    grid-area: info;
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
@@ -2861,24 +3982,59 @@ body.reduce-motion .offline-banner {
 }
 
 .offline-songbook-size {
+    grid-area: size;
     white-space: nowrap;
 }
 
 .offline-songbook-status {
+    grid-area: status;
     white-space: nowrap;
     min-width: 50px;
     text-align: right;
+}
+
+.offline-songbook-row .btn-download-songbook {
+    grid-area: dl;
+}
+
+.offline-songbook-row .btn-evict-songbook {
+    grid-area: ev;
+}
+
+/* #2203 — the four theme buttons (Light / Dark / High contrast / System)
+   wrapped 2-1-1 on a phone. Below 576px they become a tidy two-by-two grid
+   of equal buttons. */
+@media (max-width: 575.98px) {
+    .theme-option-group {
+        display: grid !important;
+        grid-template-columns: 1fr 1fr;
+    }
+}
+
+/* =========================================================================
+ * SECTION TOGGLE BUTTON — a real <button> living inside an <h2> so a
+ * collapsible section header stays keyboard-operable and keeps its heading
+ * semantics (a11y audit M1, 2026-08-28; replaces the old <h2 role="button">
+ * with no tabindex, which Bootstrap's collapse data-API — click-only — never
+ * made reachable or operable from a keyboard). Strips the browser's native
+ * button chrome so it reads as plain heading text; layout (flex row, icon
+ * gap) comes from the h6/d-flex/gap-2 utility classes alongside it in the
+ * markup, not from this class. Used by .song-translations and .related-songs
+ * below, and by any future collapsible section header. */
+.section-toggle-btn {
+    background: none;
+    border: 0;
+    padding: 0;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
 }
 
 /* =========================================================================
  * SONG TRANSLATIONS — Collapsible section on song pages (#352)
  * ========================================================================= */
 
-.song-translations h2 {
-    cursor: pointer;
-}
-
-.song-translations h2[aria-expanded="false"] i.fa-chevron-down {
+.song-translations .section-toggle-btn[aria-expanded="false"] i.fa-chevron-down {
     transform: rotate(-90deg);
 }
 
@@ -2894,11 +4050,7 @@ body.reduce-motion .song-translations i.fa-chevron-down {
  * RELATED SONGS — Collapsible section on song pages (#118)
  * ========================================================================= */
 
-.related-songs h2 {
-    cursor: pointer;
-}
-
-.related-songs h2[aria-expanded="false"] .related-songs-chevron {
+.related-songs .section-toggle-btn[aria-expanded="false"] .related-songs-chevron {
     transform: rotate(-90deg);
 }
 
@@ -2921,7 +4073,7 @@ body.reduce-motion .related-songs-chevron {
 }
 
 #favorites-list .song-list-item.active {
-    background-color: var(--bs-primary-bg-subtle, #cfe2ff);
+    background-color: var(--bs-primary-bg-subtle, #e0e7ff);
 }
 
 .fav-tag-badge {
@@ -2944,6 +4096,11 @@ body.reduce-motion .related-songs-chevron {
     background: none;
     cursor: pointer;
     padding: 0;
+    /* The menu button was only as tall as its text (about 28px), too small to
+       tap reliably. 44px is the standard touch-target size and still fits
+       inside the 56px header, so the header does not grow. */
+    min-height: 44px;
+    min-width: 44px;
 }
 
 #logo-nav-btn::after {
@@ -2970,7 +4127,7 @@ body.reduce-motion .related-songs-chevron {
 
 .stats-bar {
     height: 100%;
-    background: var(--bs-primary, #0d6efd);
+    background: var(--accent-solid);
     border-radius: 4px;
     min-width: 4px;
 }
@@ -3027,6 +4184,26 @@ body.reduce-motion .related-songs-chevron {
     border-radius: 2px;
 }
 
+/* Accessible links opt-in (#1984, S1; underlined for AA — M5/D1,
+   2026-08-30) — see Section 2.5's full doc-comment for the mechanism +
+   contrast maths; this is the SAME at-rest colour+underline cue applied
+   to catalogue prose links tagged with the explicit class instead of a
+   naked <a>. :where() keeps this at .song-meta-link's own (0,1,0)
+   specificity, matching the base rule above (source order — this comes
+   after it — decides the tie), so :focus-visible above still wins. */
+:where([data-ihymns-linkcue="on"]) .song-meta-link {
+    color: var(--link-emphasis-color, var(--accent-solid));
+    text-decoration: underline;
+}
+
+/* Keep the underline through :hover too — same reasoning as the naked <a>
+   companion rule in Section 2.5 above (.song-meta-link:hover sets
+   text-decoration: none at a matching specificity; repeating :hover here
+   ties it and source order — declared after — wins). */
+:where([data-ihymns-linkcue="on"]) .song-meta-link:hover {
+    text-decoration: underline;
+}
+
 /* =========================================================================
  * GESTURE PEEK INDICATORS — Swipe edge feedback (#143)
  * ========================================================================= */
@@ -3045,14 +4222,14 @@ body.reduce-motion .related-songs-chevron {
 .gesture-peek--left {
     left: 0;
     background: linear-gradient(to right,
-        var(--bs-primary, #0d6efd),
+        var(--accent-solid),
         transparent);
 }
 
 .gesture-peek--right {
     right: 0;
     background: linear-gradient(to left,
-        var(--bs-primary, #0d6efd),
+        var(--accent-solid),
         transparent);
 }
 
@@ -3193,7 +4370,15 @@ body.reduce-motion .related-songs-chevron {
     gap: 1rem;
 }
 
-.presentation-overlay .present-nav button {
+/* a11y audit m5 (2026-08-28): .present-counter ("2 / 7") is now a <span>, not
+   a <button> — it never did anything but read out the position (click just
+   stopPropagation()s so it doesn't also trigger the lyrics-area advance
+   behind it), so a focusable control with no operable purpose was in the Tab
+   order for no reason. Shares this base rule with the two real nav buttons
+   so its look is unchanged; the interactive-only :hover/:disabled states
+   below stay scoped to `button`. */
+.presentation-overlay .present-nav button,
+.presentation-overlay .present-nav .present-counter {
     background: rgba(255, 255, 255, 0.1);
     border: 1px solid rgba(255, 255, 255, 0.3);
     color: #fff;
@@ -3228,7 +4413,7 @@ body.reduce-motion .related-songs-chevron {
 }
 
 /* Responsive: smaller text on mobile */
-@media (max-width: 768px) {
+@media (max-width: 767.98px) {
     .presentation-overlay .present-lyrics {
         font-size: 1.75rem;
     }
@@ -3324,12 +4509,17 @@ body.reduce-motion .related-songs-chevron {
 }
 /* Active-state accents — applied via aria-pressed / data-state so the
    base colour stays neutral. */
+/* L5 (a11y audit 2026-08-30): these pressed/cached-state labels render
+   real TEXT next to the icon — --accent-text (a darker, text-safe
+   sibling of --accent-solid) replaces it for the `color`, while
+   `border-color` stays on --accent-solid (a border only needs the 3:1
+   non-text floor, which it already clears in both themes). */
 .song-toolbar-btn.btn-favourite[aria-pressed="true"] {
-    color: var(--accent-solid);
+    color: var(--accent-text, var(--accent-solid));
     border-color: var(--accent-solid);
 }
 .song-toolbar-btn[data-song-download][data-state="cached"] {
-    color: var(--accent-solid);
+    color: var(--accent-text, var(--accent-solid));
     border-color: var(--accent-solid);
 }
 
@@ -3349,8 +4539,10 @@ body.reduce-motion .related-songs-chevron {
     opacity: 0.55;
     cursor: not-allowed;
 }
+/* L5 (a11y audit 2026-08-30) — same text/border split as the song-toolbar
+   cached state above. */
 .songbook-download-btn[data-state="cached"] {
-    color: var(--accent-solid);
+    color: var(--accent-text, var(--accent-solid));
     border-color: var(--accent-solid);
 }
 
@@ -3424,6 +4616,16 @@ body.reduce-motion .related-songs-chevron {
     background: transparent;
     color: var(--text-secondary);
     border: 1px solid var(--card-border);
+    /* #2137 — the badge now shows a songbook's WHOLE language tag
+       ("ZH-HANT", "PT-BR") instead of collapsing it to a base code ("ZH"
+       could be Simplified or Traditional Chinese). A rare long tag
+       ("ZH-HANT-TW") is cut with an ellipsis rather than spreading across
+       the tile; the full language NAMES are always in the tile's tooltip
+       and accessible name, so nothing is lost. */
+    max-width: 5.5rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 /* /songbooks tiles now carry the same offline-download button as the
    home-grid tiles (#878 follow-up), so the badge no longer hugs the
@@ -3478,6 +4680,23 @@ body.reduce-motion .related-songs-chevron {
     color: var(--bs-warning-text-emphasis, #664d03);
     border: 1px solid var(--bs-warning-border-subtle, #ffe69c);
     font-weight: 600;
+}
+
+/* #1531 part 2 — writing-team credit shown next to a song's home songbook
+   in a list/search row, when that songbook is Unofficial (rule #24 /
+   js/modules/search.js, `songbookIsOfficial()` in constants.js). Sibling of
+   .songbook-unofficial-badge above: same "Unofficial books are first-class
+   but visually flagged" family, applied to the writing-team text instead of
+   the songbook name/abbreviation.
+   Deliberately JUST italic, mirroring the existing Chorus/Refrain convention
+   (`.lyric-chorus,.lyric-refrain { font-style: italic }`, #1337) rather than
+   a new colour treatment — no theme tokens needed since italic inherits
+   whatever colour the surrounding `.text-muted` line already resolved to in
+   the current theme. Presentational only: the credited names are ordinary
+   text before and after this class is applied, so nothing here is the SOLE
+   carrier of meaning (WCAG 1.4.1, matching the badge's own reasoning above). */
+.songbook-credits-unofficial {
+    font-style: italic;
 }
 
 /* Feature-detect class driven by js/modules/offline-ui.js. When
@@ -3662,6 +4881,25 @@ body.reduce-motion .theme-chip:focus-visible {
     transform: none;
 }
 
+/* #1148 — /themes A–Z index jump bar. A sticky letter strip that follows the
+   viewport as the user scrolls the (potentially long) list. JS-built + revealed
+   (the host ships `hidden`), so no-JS visitors never see an empty bar. */
+.themes-jump-bar {
+    position: sticky;
+    top: 0.5rem;
+    z-index: 2;
+    background: var(--bs-body-bg);
+    padding: 0.35rem 0;
+    margin-bottom: 0.75rem;
+    border-bottom: 1px solid var(--bs-border-color-translucent);
+}
+.themes-jump-letter {
+    min-width: 2rem;   /* keeps the >=44px tap target comfortable */
+}
+.themes-jump-letter.disabled {
+    opacity: 0.4;
+}
+
 /* ==========================================================================
  * CUSTOMISABLE HOME SECTIONS — edit-mode chrome (#448)
  * Public-home counterpart of the admin dashboard's card-layout styling
@@ -3742,7 +4980,7 @@ body.reduce-motion .theme-chip:focus-visible {
     max-width: min(680px, calc(100vw - 1.5rem));
     padding: 0.5rem 0.65rem;
     border: 1px solid var(--bs-border-color, rgba(127, 127, 127, 0.35));
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background-color: var(--bs-body-bg, #fff);
     /* Theme-aware by using Bootstrap's own tokens rather than a hardcoded
        colour — the app supports light, dark, high-contrast and CVD modes. */
@@ -3775,7 +5013,7 @@ body.reduce-motion .theme-chip:focus-visible {
 
 .playlist-bar-btn {
     flex-shrink: 0;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     white-space: nowrap;
 }
 

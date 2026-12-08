@@ -38,6 +38,17 @@ declare(strict_types=1);
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'config.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'db_mysql.php';
+/* BCP 47 registry plan §5 (M4) — the unknown/junk tag curator audit.
+   manage_languages alone gates the whole page (D4, owner decision) — the
+   remap surface below is not a second, separately-gated feature. */
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'language_tag_audit.php';
+/* API-coverage batch 4b-ii A6 — the CRUD + remap-glue shared core. This
+   page's create/update/toggle_active/delete/remap_tag POST handlers below
+   call these SAME functions the new admin_language_* API actions call —
+   one validation/persist/delete/remap-preflight core, two thin callers
+   (rule #22/#35). Pulls in language_tag_audit.php transitively (already
+   required directly above too — require_once makes the duplicate a no-op). */
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'language_admin.php';
 
 if (!isAuthenticated()) {
     header('Location: /manage/login');
@@ -45,9 +56,7 @@ if (!isAuthenticated()) {
 }
 $currentUser = getCurrentUser();
 if (!$currentUser || !userHasEntitlement('manage_languages', $currentUser['role'] ?? null)) {
-    http_response_code(403);
-    echo '<!DOCTYPE html><html><body><h1>403 — manage_languages required</h1></body></html>';
-    exit;
+    adminDenyEntitlement('manage_languages');
 }
 $activePage = 'languages';
 
@@ -68,54 +77,15 @@ $logLanguage = static function (string $action, string $code, array $details): v
 };
 
 /* ----------------------------------------------------------------------
- * Validators. Kept inline since they're short and only this page
- * uses them. The Code grammar follows BCP 47 — primary subtag is 2-3
- * lowercase letters or 4-8 lowercase letters for private-use, optionally
- * followed by hyphenated subtags (script, region, variant, etc).
+ * Validators — API-coverage batch 4b-ii A6: hoisted into the shared core
+ * includes/language_admin.php (languageAdminValidateFields() + its
+ * per-field helpers, IHYMNS_LANGUAGE_SCOPES) so admin_language_create/
+ * update reject input the exact same way this page does (rule #22/#35).
+ * $ALLOWED_SCOPES stays as a local alias to the shared const — every
+ * existing call site below ($validateScope's old callers, the filter
+ * dropdown, the modal's <option> loop) is unchanged.
  * ---------------------------------------------------------------------- */
-$validateCode = static function (string $code): ?string {
-    $code = trim($code);
-    if ($code === '')                                   return 'Code is required.';
-    if (strlen($code) > 35)                             return 'Code must be 35 characters or fewer.';
-    if (!preg_match('/^[a-zA-Z0-9-]+$/', $code))        return 'Code may contain only letters, digits, and hyphens.';
-    /* Soft-tolerant — IANA codes are lowercase primary, Title-case script,
-       UPPERCASE region, but admins sometimes paste mixed case. We compare
-       lowercase here; the picker lowercases on lookup so case differences
-       don't matter for retrieval. */
-    if (!preg_match('/^[a-z]{2,8}(-[a-z0-9]+)*$/', strtolower($code))) {
-        return 'Code must look like an IETF BCP 47 tag (e.g. en, en-GB, zh-Hans).';
-    }
-    return null;
-};
-
-$validateName = static function (string $name): ?string {
-    $name = trim($name);
-    if ($name === '')              return 'Name is required.';
-    if (strlen($name) > 250)       return 'Name must be 250 characters or fewer.';
-    return null;
-};
-
-$validateNativeName = static function (string $native): ?string {
-    /* NativeName is optional — empty is fine and explicitly meaningful
-       (the picker falls back to Name when NativeName is blank). */
-    if (strlen($native) > 250)     return 'NativeName must be 250 characters or fewer.';
-    return null;
-};
-
-$validateTextDirection = static function (string $td): ?string {
-    if (!in_array($td, ['ltr', 'rtl'], true)) {
-        return 'TextDirection must be ltr or rtl.';
-    }
-    return null;
-};
-
-$ALLOWED_SCOPES = ['individual', 'macrolanguage', 'collection', 'private-use', 'special'];
-$validateScope = static function (string $scope) use ($ALLOWED_SCOPES): ?string {
-    if (!in_array($scope, $ALLOWED_SCOPES, true)) {
-        return 'Scope must be one of: ' . implode(', ', $ALLOWED_SCOPES);
-    }
-    return null;
-};
+$ALLOWED_SCOPES = IHYMNS_LANGUAGE_SCOPES;
 
 /* ----------------------------------------------------------------------
  * POST dispatcher — JSON in / JSON out so the page's client-side
@@ -137,20 +107,14 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     try {
         switch ($action) {
             case 'create': {
-                $code       = trim((string)($_POST['code']           ?? ''));
-                $name       = trim((string)($_POST['name']           ?? ''));
-                $native     = trim((string)($_POST['native_name']    ?? ''));
-                $textDir    = trim((string)($_POST['text_direction'] ?? 'ltr'));
-                $scope      = trim((string)($_POST['scope']          ?? 'individual'));
-                $isActive   = !empty($_POST['is_active']) ? 1 : 0;
-
-                $errors = array_filter([
-                    'code'           => $validateCode($code),
-                    'name'           => $validateName($name),
-                    'native_name'    => $validateNativeName($native),
-                    'text_direction' => $validateTextDirection($textDir),
-                    'scope'          => $validateScope($scope),
-                ]);
+                [$fields, $errors] = languageAdminValidateFields(
+                    (string)($_POST['code']           ?? ''),
+                    (string)($_POST['name']           ?? ''),
+                    (string)($_POST['native_name']    ?? ''),
+                    (string)($_POST['text_direction'] ?? 'ltr'),
+                    (string)($_POST['scope']          ?? 'individual')
+                );
+                $isActive = !empty($_POST['is_active']) ? 1 : 0;
                 if ($errors) {
                     http_response_code(400);
                     echo json_encode(['error' => 'Validation failed.', 'fields' => $errors]);
@@ -159,52 +123,35 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 
                 /* Check the Code isn't already taken — friendlier than
                    waiting for the unique-key violation. */
-                $stmt = $db->prepare('SELECT 1 FROM tblLanguages WHERE Code = ? LIMIT 1');
-                $stmt->bind_param('s', $code);
-                $stmt->execute();
-                $exists = $stmt->get_result()->fetch_row() !== null;
-                $stmt->close();
-                if ($exists) {
+                if (languageAdminCodeExists($db, $fields['code'])) {
                     http_response_code(400);
                     echo json_encode(['error' => 'A language with this code already exists.', 'fields' => ['code' => 'Already in use.']]);
                     exit;
                 }
 
-                $stmt = $db->prepare(
-                    'INSERT INTO tblLanguages (Code, Name, NativeName, TextDirection, Scope, IsActive)
-                     VALUES (?, ?, ?, ?, ?, ?)'
-                );
-                $stmt->bind_param('sssssi', $code, $name, $native, $textDir, $scope, $isActive);
-                $stmt->execute();
-                $stmt->close();
+                languageAdminCreate($db, $fields['code'], $fields['name'], $fields['native'], $fields['textDir'], $fields['scope'], $isActive);
 
-                $logLanguage('create', $code, [
-                    'name'        => $name,
-                    'native_name' => $native,
-                    'scope'       => $scope,
-                    'text_dir'    => $textDir,
+                $logLanguage('create', $fields['code'], [
+                    'name'        => $fields['name'],
+                    'native_name' => $fields['native'],
+                    'scope'       => $fields['scope'],
+                    'text_dir'    => $fields['textDir'],
                     'is_active'   => $isActive,
                 ]);
 
-                echo json_encode(['success' => true, 'code' => $code]);
+                echo json_encode(['success' => true, 'code' => $fields['code']]);
                 exit;
             }
 
             case 'update': {
-                $code       = trim((string)($_POST['code']           ?? ''));
-                $name       = trim((string)($_POST['name']           ?? ''));
-                $native     = trim((string)($_POST['native_name']    ?? ''));
-                $textDir    = trim((string)($_POST['text_direction'] ?? 'ltr'));
-                $scope      = trim((string)($_POST['scope']          ?? 'individual'));
-                $isActive   = !empty($_POST['is_active']) ? 1 : 0;
-
-                $errors = array_filter([
-                    'code'           => $validateCode($code),
-                    'name'           => $validateName($name),
-                    'native_name'    => $validateNativeName($native),
-                    'text_direction' => $validateTextDirection($textDir),
-                    'scope'          => $validateScope($scope),
-                ]);
+                [$fields, $errors] = languageAdminValidateFields(
+                    (string)($_POST['code']           ?? ''),
+                    (string)($_POST['name']           ?? ''),
+                    (string)($_POST['native_name']    ?? ''),
+                    (string)($_POST['text_direction'] ?? 'ltr'),
+                    (string)($_POST['scope']          ?? 'individual')
+                );
+                $isActive = !empty($_POST['is_active']) ? 1 : 0;
                 if ($errors) {
                     http_response_code(400);
                     echo json_encode(['error' => 'Validation failed.', 'fields' => $errors]);
@@ -212,34 +159,20 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 }
 
                 /* Capture the before-state for the audit row. */
-                $stmt = $db->prepare(
-                    'SELECT Code, Name, NativeName, TextDirection, Scope, IsActive
-                       FROM tblLanguages WHERE Code = ? LIMIT 1'
-                );
-                $stmt->bind_param('s', $code);
-                $stmt->execute();
-                $before = $stmt->get_result()->fetch_assoc();
-                $stmt->close();
+                $before = languageAdminFetch($db, $fields['code']);
                 if (!$before) {
                     http_response_code(404);
                     echo json_encode(['error' => 'Language not found.']);
                     exit;
                 }
 
-                $stmt = $db->prepare(
-                    'UPDATE tblLanguages
-                        SET Name = ?, NativeName = ?, TextDirection = ?, Scope = ?, IsActive = ?
-                      WHERE Code = ?'
-                );
-                $stmt->bind_param('ssssis', $name, $native, $textDir, $scope, $isActive, $code);
-                $stmt->execute();
-                $stmt->close();
+                languageAdminUpdate($db, $fields['code'], $fields['name'], $fields['native'], $fields['textDir'], $fields['scope'], $isActive);
 
                 /* Build a compact diff so the audit row is useful. Skip
                    fields whose value didn't change. */
                 $after = [
-                    'Name' => $name, 'NativeName' => $native,
-                    'TextDirection' => $textDir, 'Scope' => $scope,
+                    'Name' => $fields['name'], 'NativeName' => $fields['native'],
+                    'TextDirection' => $fields['textDir'], 'Scope' => $fields['scope'],
                     'IsActive' => $isActive,
                 ];
                 $diff = [];
@@ -249,10 +182,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     }
                 }
                 if ($diff) {
-                    $logLanguage('edit', $code, ['diff' => $diff]);
+                    $logLanguage('edit', $fields['code'], ['diff' => $diff]);
                 }
 
-                echo json_encode(['success' => true, 'code' => $code, 'changed' => count($diff)]);
+                echo json_encode(['success' => true, 'code' => $fields['code'], 'changed' => count($diff)]);
                 exit;
             }
 
@@ -266,11 +199,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     echo json_encode(['error' => 'Missing code.']);
                     exit;
                 }
-                $stmt = $db->prepare('UPDATE tblLanguages SET IsActive = ? WHERE Code = ?');
-                $stmt->bind_param('is', $isActive, $code);
-                $stmt->execute();
-                $touched = $stmt->affected_rows;
-                $stmt->close();
+                $touched = languageAdminToggleActive($db, $code, $isActive);
 
                 if ($touched === 0) {
                     http_response_code(404);
@@ -292,49 +221,29 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     exit;
                 }
 
-                /* Pre-flight cite count across tblSongs.Language and
-                   tblSongbooks.Language. The picker normalises tags to
-                   lowercase on the BCP 47 primary subtag, so we match
-                   against that prefix as well as the exact code so a
-                   row 'en' surfaces every 'en', 'en-GB', 'en-US' that
-                   uses it. */
-                $likePrefix = $code . '-%';
-                /* @deleted-visible: refuse-on-cite integrity count (#1694) — a
-                   soft-deleted song still cites the language and would come
-                   back citing it on restore, so it must keep blocking the
-                   delete.
-                   @disabled-visible: same reasoning, one predicate over
-                   (#1765) — a song/songbook in a disabled state still cites
-                   the language and must keep blocking the delete; disabled
-                   is reversible, same as soft-delete. */
-                $stmt = $db->prepare(
-                    'SELECT
-                        (SELECT COUNT(*) FROM tblSongs     WHERE Language = ? OR Language LIKE ?) AS songs,
-                        (SELECT COUNT(*) FROM tblSongbooks WHERE Language = ? OR Language LIKE ?) AS songbooks'
-                );
-                $stmt->bind_param('ssss', $code, $likePrefix, $code, $likePrefix);
-                $stmt->execute();
-                $usage = $stmt->get_result()->fetch_assoc();
-                $stmt->close();
-                $songCount     = (int)($usage['songs']     ?? 0);
-                $songbookCount = (int)($usage['songbooks'] ?? 0);
+                /* Pre-flight cite count across tblSongs.Language,
+                   tblSongbooks.Language and (#2137 review) whole-song
+                   translation links — languageAdminUsageCounts() (#1694/
+                   #1765 @deleted-visible/@disabled-visible integrity counts,
+                   see its doc-comment). */
+                $usage            = languageAdminUsageCounts($db, $code);
+                $songCount        = $usage['songs'];
+                $songbookCount    = $usage['songbooks'];
+                $translationCount = $usage['translations'];
 
-                if (!$force && ($songCount + $songbookCount) > 0) {
+                if (!$force && ($songCount + $songbookCount + $translationCount) > 0) {
                     http_response_code(409);
                     echo json_encode([
                         'error'      => 'Language is in use.',
                         'songs'      => $songCount,
                         'songbooks'  => $songbookCount,
+                        'translations' => $translationCount,
                         'requires_force' => true,
                     ]);
                     exit;
                 }
 
-                $stmt = $db->prepare('DELETE FROM tblLanguages WHERE Code = ?');
-                $stmt->bind_param('s', $code);
-                $stmt->execute();
-                $deleted = $stmt->affected_rows;
-                $stmt->close();
+                $deleted = languageAdminDelete($db, $code);
 
                 if ($deleted === 0) {
                     http_response_code(404);
@@ -346,8 +255,67 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     'forced'         => $force ? 1 : 0,
                     'songs_at_time'  => $songCount,
                     'sbooks_at_time' => $songbookCount,
+                    'translations_at_time' => $translationCount,
                 ]);
                 echo json_encode(['success' => true, 'code' => $code]);
+                exit;
+            }
+
+            case 'remap_tag': {
+                /* BCP 47 registry plan §5.3 (M4) — remap every occurrence of
+                   $fromTag to $toTag across every derived source. Type-the-
+                   count confirm (the #1218 guard shape): the client arms the
+                   Remap button only once the curator has typed the EXACT
+                   live usage total shown on the panel; the server
+                   independently recomputes that same total right now (never
+                   trusting a client-cached number) and 409s with the real
+                   count if it has drifted — the same "surface the truth,
+                   make them re-confirm" pattern duplicate-songs.php uses for
+                   a same-official-songbook merge. */
+                $fromTag = trim((string)($_POST['from_tag'] ?? ''));
+                $toTag   = trim((string)($_POST['to_tag']   ?? ''));
+                $confirmTotal = $_POST['confirm_total'] ?? null;
+
+                /* languageAdminRemapPreflight() — the shared validate-then-
+                   confirm glue (extracted, API-coverage batch 4b-ii A6) that
+                   makes the SAME 400/404/409 decisions
+                   admin_language_remap_tag makes (rule #22/#35). Never
+                   writes — languageTagRemap() below is still the ONE remap
+                   write core (language_tag_audit.php), unchanged. */
+                $pre = languageAdminRemapPreflight($db, $fromTag, $toTag, $confirmTotal);
+                if (!$pre['ok']) {
+                    http_response_code($pre['code']);
+                    $errBody = ['error' => $pre['error']];
+                    if ($pre['code'] === 409) {
+                        $errBody['live_total']       = $pre['liveTotal'];
+                        $errBody['requires_confirm'] = true;
+                    }
+                    echo json_encode($errBody);
+                    exit;
+                }
+
+                $result = languageTagRemap($db, $fromTag, $toTag);
+                if (!$result['ok']) {
+                    http_response_code(400);
+                    echo json_encode(['error' => $result['error']]);
+                    exit;
+                }
+
+                $logLanguage('remap', $fromTag, [
+                    'to'            => $toTag,
+                    'per_source'    => $result['perSource'],
+                    'songs_touched' => $result['songsTouched'],
+                    'songs_remaining' => $result['songsRemaining'],
+                ]);
+
+                echo json_encode([
+                    'success'        => true,
+                    'from_tag'       => $fromTag,
+                    'to_tag'         => $toTag,
+                    'per_source'     => $result['perSource'],
+                    'songs_touched'  => $result['songsTouched'],
+                    'songs_remaining'=> $result['songsRemaining'],
+                ]);
                 exit;
             }
 
@@ -361,6 +329,28 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         http_response_code(500);
         echo json_encode(['error' => 'Server error — see server log for details.']);
         exit;
+    }
+}
+
+/* ----------------------------------------------------------------------
+ * BCP 47 registry plan §5.1 (M4) — `?view=unknown` renders the "Unknown
+ * language tags" panel ABOVE the existing registry table below (additive,
+ * not a replacement — the ordinary catalogue table always stays reachable
+ * via the "Back to language list" link the panel renders). Derived live
+ * every request — no new table (rule #44), so this is a genuine on-demand
+ * scan (a handful of GROUP BY queries), never cached / never persisted.
+ * Un-migrated installs (a pre-#738 or pre-#1235-P4 schema) degrade to an
+ * empty scan rather than a 500 — every reader in language_tag_audit.php
+ * already schema-probes internally.
+ * ---------------------------------------------------------------------- */
+$view = ((string)($_GET['view'] ?? '')) === 'unknown' ? 'unknown' : '';
+$unknownRows = [];
+if ($view === 'unknown') {
+    try {
+        $unknownRows = languageTagAuditScan($db);
+    } catch (\Throwable $e) {
+        error_log('[manage/languages view=unknown] ' . $e->getMessage());
+        $unknownRows = [];
     }
 }
 
@@ -462,7 +452,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
     <div class="d-flex justify-content-between align-items-center mb-3">
         <div>
             <h1 class="h3 mb-1">
-                <i class="bi bi-translate me-2"></i>Languages
+                <i aria-hidden="true" class="bi bi-translate me-2"></i>Languages
             </h1>
             <p class="text-secondary small mb-0">
                 The list of languages iHymns knows about. These power the language picker and the
@@ -471,17 +461,146 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                 how a language's own name is written, or hide one you no longer want to offer.
             </p>
         </div>
-        <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#languageModal" data-mode="create">
-            <i class="bi bi-plus-lg me-1"></i>Add language
-        </button>
+        <div class="d-flex gap-2">
+            <?php if ($view === 'unknown'): ?>
+                <a href="/manage/languages" class="btn btn-outline-light">
+                    <i aria-hidden="true" class="bi bi-arrow-left me-1"></i>Back to language list
+                </a>
+            <?php else: ?>
+                <a href="/manage/languages?view=unknown" class="btn btn-outline-warning">
+                    <i aria-hidden="true" class="bi bi-exclamation-triangle me-1"></i>Unknown tags
+                </a>
+            <?php endif; ?>
+            <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#languageModal" data-mode="create">
+                <i aria-hidden="true" class="bi bi-plus-lg me-1"></i>Add language
+            </button>
+        </div>
     </div>
+
+    <?php if ($view === 'unknown'): ?>
+    <!-- ===========================
+         UNKNOWN LANGUAGE TAGS PANEL (BCP 47 registry plan §5, M4)
+         =========================== -->
+    <div class="card bg-body-tertiary border-warning mb-4" id="unknown-tags-panel">
+        <div class="card-header">
+            <h2 class="h5 mb-0"><i aria-hidden="true" class="bi bi-exclamation-triangle me-2"></i>Unknown language tags</h2>
+        </div>
+        <div class="card-body">
+            <p class="text-secondary small mb-3">
+                Every DISTINCT language tag actually stored on a song, songbook, lyric line, translation, or
+                request that either isn't grammatically valid BCP 47, isn't yet in the registry above, is in
+                the registry but retired (inactive), or is stored in a non-standard form (such as
+                <code>en-gb</code> for <code>en-GB</code>). Derived live from the catalogue on every visit to this page
+                — nothing here is cached or stored. Free-text tags always stay saveable elsewhere (a script
+                subtag must never fail import) — this panel is where a curator reviews and cleans them up.
+            </p>
+            <?php if (empty($unknownRows)): ?>
+                <div class="alert alert-success mb-0" role="status">
+                    <i aria-hidden="true" class="bi bi-check-circle me-1"></i>No unknown, malformed, or retired language tags found in the catalogue.
+                </div>
+            <?php else: ?>
+            <div class="table-responsive">
+                <table class="table table-dark table-striped align-middle admin-table-responsive" id="unknown-tags-table">
+                    <thead>
+                        <tr>
+                            <th scope="col" data-col-priority="primary">Tag</th>
+                            <th scope="col" data-col-priority="primary">Issue</th>
+                            <th scope="col" data-col-priority="secondary" class="text-end">Uses</th>
+                            <th scope="col" data-col-priority="tertiary">Where</th>
+                            <th scope="col" data-col-priority="primary" class="text-end">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                    <?php foreach ($unknownRows as $row):
+                        $tag = $row['tag']; $class = $row['class']; $total = $row['total'];
+                        $primarySubtag = strtolower((string)strtok($tag, '-'));
+                        /* #2137 — 'noncanonical': a valid tag stored in a form other than
+                           its standard one (`en-gb` for `en-GB`, `iw` for `he`). Saves now
+                           always store the standard form; older rows are reported here,
+                           never rewritten behind anyone's back (policy COMPAT-040). */
+                        $badgeClass = match ($class) {
+                            'malformed'    => 'bg-danger',
+                            'unregistered' => 'bg-warning text-dark',
+                            'noncanonical' => 'bg-info text-dark',
+                            default        => 'bg-secondary',
+                        };
+                        $badgeLabel = match ($class) {
+                            'malformed'    => 'Malformed',
+                            'unregistered' => 'Unregistered',
+                            'noncanonical' => 'Not in standard form',
+                            default        => 'Retired subtag',
+                        };
+                        $standardForm = ($class === 'noncanonical') ? (string)($row['canonical'] ?? '') : '';
+                    ?>
+                        <tr data-tag="<?= htmlspecialchars($tag, ENT_QUOTES, 'UTF-8') ?>" data-total="<?= (int)$total ?>" data-class="<?= htmlspecialchars($class, ENT_QUOTES, 'UTF-8') ?>">
+                            <td><code><?= htmlspecialchars($tag, ENT_QUOTES, 'UTF-8') ?></code></td>
+                            <td><span class="badge <?= $badgeClass ?>"><?= $badgeLabel ?></span></td>
+                            <td class="text-end"><?= number_format($total) ?></td>
+                            <td class="small text-secondary">
+                                <?php
+                                $bits = [];
+                                foreach ($row['bySource'] as $label => $c) { $bits[] = htmlspecialchars($label, ENT_QUOTES, 'UTF-8') . ' (' . (int)$c . ')'; }
+                                echo implode(', ', $bits);
+                                ?>
+                            </td>
+                            <td class="text-end">
+                                <?php if ($class === 'inactive'): ?>
+                                    <a class="btn btn-sm btn-outline-info" href="/manage/languages?q=<?= urlencode($primarySubtag) ?>">
+                                        <i aria-hidden="true" class="bi bi-toggle-on me-1"></i>Find &amp; activate
+                                    </a>
+                                <?php elseif ($class === 'noncanonical'): ?>
+                                    <?php /* #2137 — nothing to add to the registry: the tag is already
+                                             known, just written in a non-standard form. Offer the remap
+                                             only, with the standard form pre-filled below. */ ?>
+                                    <button type="button" class="btn btn-sm btn-outline-warning unk-remap-btn"
+                                            aria-label="Remap <?= htmlspecialchars($tag, ENT_QUOTES, 'UTF-8') ?> to its standard form <?= htmlspecialchars($standardForm, ENT_QUOTES, 'UTF-8') ?>">
+                                        <i aria-hidden="true" class="bi bi-arrow-left-right me-1"></i>Remap to <?= htmlspecialchars($standardForm, ENT_QUOTES, 'UTF-8') ?>
+                                    </button>
+                                <?php else: ?>
+                                    <a class="btn btn-sm btn-outline-secondary unk-add-registry-btn"
+                                       href="/manage/languages?prefill_code=<?= urlencode($primarySubtag) ?>" data-bs-toggle="modal" data-bs-target="#languageModal" data-mode="create" data-prefill-code="<?= htmlspecialchars($primarySubtag, ENT_QUOTES, 'UTF-8') ?>">
+                                        <i aria-hidden="true" class="bi bi-plus-lg me-1"></i>Add to registry
+                                    </a>
+                                    <button type="button" class="btn btn-sm btn-outline-warning unk-remap-btn">
+                                        <i aria-hidden="true" class="bi bi-arrow-left-right me-1"></i>Remap
+                                    </button>
+                                <?php endif; ?>
+                            </td>
+                        </tr>
+                        <?php $rowIdSuffix = preg_replace('/[^A-Za-z0-9]/', '-', $tag); ?>
+                        <tr class="unk-remap-row d-none">
+                            <td colspan="5">
+                                <div class="d-flex flex-wrap align-items-end gap-2 bg-body-secondary p-2 rounded">
+                                    <div>
+                                        <label class="form-label small text-muted mb-1" for="unk-to-tag-<?= htmlspecialchars($rowIdSuffix, ENT_QUOTES, 'UTF-8') ?>">Remap to (BCP 47 tag)</label>
+                                        <input type="text" class="form-control form-control-sm unk-to-tag" id="unk-to-tag-<?= htmlspecialchars($rowIdSuffix, ENT_QUOTES, 'UTF-8') ?>" placeholder="e.g. en-GB" style="max-width:12rem"<?php if ($standardForm !== ''): ?> value="<?= htmlspecialchars($standardForm, ENT_QUOTES, 'UTF-8') ?>"<?php endif; ?>>
+                                    </div>
+                                    <div>
+                                        <label class="form-label small text-muted mb-1" for="unk-confirm-<?= htmlspecialchars($rowIdSuffix, ENT_QUOTES, 'UTF-8') ?>">Type <strong><?= (int)$total ?></strong> to confirm</label>
+                                        <input type="text" class="form-control form-control-sm unk-confirm" id="unk-confirm-<?= htmlspecialchars($rowIdSuffix, ENT_QUOTES, 'UTF-8') ?>" placeholder="<?= (int)$total ?>" style="max-width:8rem" autocomplete="off">
+                                    </div>
+                                    <button type="button" class="btn btn-sm btn-warning unk-remap-submit" disabled>
+                                        <i aria-hidden="true" class="bi bi-arrow-left-right me-1"></i>Remap now
+                                    </button>
+                                    <span class="small text-secondary unk-remap-status"></span>
+                                </div>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+            <?php endif; ?>
+        </div>
+    </div>
+    <?php endif; ?>
 
     <!-- Summary chips: total / active / native-filled / rtl. Cheap aggregate
          tied to the unfiltered catalogue so curators see baseline health
          without losing their current filter. -->
     <div class="row g-2 mb-3">
         <div class="col-6 col-md-3">
-            <div class="card bg-dark border-secondary">
+            <div class="card bg-body-tertiary border-secondary">
                 <div class="card-body p-3">
                     <div class="text-secondary small">Total</div>
                     <div class="h5 mb-0"><?= number_format((int)$summary['total']) ?></div>
@@ -489,7 +608,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             </div>
         </div>
         <div class="col-6 col-md-3">
-            <div class="card bg-dark border-secondary">
+            <div class="card bg-body-tertiary border-secondary">
                 <div class="card-body p-3">
                     <div class="text-secondary small">Active</div>
                     <div class="h5 mb-0"><?= number_format((int)$summary['active']) ?></div>
@@ -497,7 +616,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             </div>
         </div>
         <div class="col-6 col-md-3">
-            <div class="card bg-dark border-secondary">
+            <div class="card bg-body-tertiary border-secondary">
                 <div class="card-body p-3">
                     <div class="text-secondary small">NativeName filled</div>
                     <div class="h5 mb-0"><?= number_format((int)$summary['native_filled']) ?></div>
@@ -505,7 +624,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             </div>
         </div>
         <div class="col-6 col-md-3">
-            <div class="card bg-dark border-secondary">
+            <div class="card bg-body-tertiary border-secondary">
                 <div class="card-body p-3">
                     <div class="text-secondary small">RTL languages</div>
                     <div class="h5 mb-0"><?= number_format((int)$summary['rtl']) ?></div>
@@ -552,7 +671,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
         </div>
         <div class="col-md-2 d-flex align-items-end">
             <button type="submit" class="btn btn-secondary btn-sm w-100">
-                <i class="bi bi-funnel me-1"></i>Filter
+                <i aria-hidden="true" class="bi bi-funnel me-1"></i>Filter
             </button>
         </div>
     </form>
@@ -612,12 +731,12 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                                 data-td="<?= htmlspecialchars($r['TextDirection'], ENT_QUOTES, 'UTF-8') ?>"
                                 data-scope="<?= htmlspecialchars($r['Scope'], ENT_QUOTES, 'UTF-8') ?>"
                                 data-active="<?= (int)$r['IsActive'] ?>">
-                            <i class="bi bi-pencil"></i>
+                            <i aria-hidden="true" class="bi bi-pencil"></i>
                         </button>
                         <button type="button" class="btn btn-sm btn-outline-danger lang-delete-btn"
                                 data-code="<?= htmlspecialchars($r['Code'], ENT_QUOTES, 'UTF-8') ?>"
                                 data-name="<?= htmlspecialchars($r['Name'], ENT_QUOTES, 'UTF-8') ?>">
-                            <i class="bi bi-trash"></i>
+                            <i aria-hidden="true" class="bi bi-trash"></i>
                         </button>
                     </td>
                 </tr>
@@ -663,15 +782,16 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
 </main>
 
 <!-- Add / Edit modal — one form, mode-switched on open via data-mode. -->
-<div class="modal fade" id="languageModal" tabindex="-1" aria-hidden="true">
+<!-- a11y audit G2 follow-up (2026-08-30, M6 pattern): the heading already had an id — it just wasn't wired to the dialog. -->
+<div class="modal fade" id="languageModal" tabindex="-1" aria-hidden="true" aria-labelledby="languageModalTitle">
     <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content bg-dark text-light">
+        <div class="modal-content">
             <form id="languageForm">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
                 <input type="hidden" name="action" id="lm-action" value="create">
                 <div class="modal-header">
                     <h5 class="modal-title" id="languageModalTitle">Add language</h5>
-                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
                     <div class="mb-3">
@@ -736,12 +856,13 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
 
 <!-- Delete confirmation modal — supports the "row is in use" → "force"
      two-step. -->
-<div class="modal fade" id="languageDeleteModal" tabindex="-1" aria-hidden="true">
+<!-- a11y audit G2 follow-up (2026-08-30) — see the languageModal comment above. -->
+<div class="modal fade" id="languageDeleteModal" tabindex="-1" aria-hidden="true" aria-labelledby="languageDeleteModal-label">
     <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content bg-dark text-light">
+        <div class="modal-content">
             <div class="modal-header">
-                <h5 class="modal-title">Delete language</h5>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                <h5 class="modal-title" id="languageDeleteModal-label">Delete language</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
                 <p>Permanently remove <code id="ldm-code">…</code> (<span id="ldm-name">…</span>) from <code>tblLanguages</code>?</p>
@@ -817,6 +938,14 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             tdSel.value     = 'ltr';
             scopeSel.value  = 'individual';
             activeInp.checked = true;
+            /* BCP 47 registry plan §5.3 — "Add to registry" from the Unknown
+               tags panel pre-fills the Code field with the tag's primary
+               subtag (data-prefill-code, set via the trigger element Bootstrap
+               hands us as event.relatedTarget for ANY data-bs-toggle="modal"
+               element, including our <a> link — no second wiring needed). */
+            if (trigger?.dataset?.prefillCode) {
+                codeInp.value = trigger.dataset.prefillCode;
+            }
         }
     });
 
@@ -951,7 +1080,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                    "force delete" red+warning state. */
                 pendingDelete.force = true;
                 dmDetailEl.textContent =
-                    ` ${d.songs ?? 0} song(s) and ${d.songbooks ?? 0} songbook(s) cite this language. ` +
+                    ` ${d.songs ?? 0} song(s), ${d.songbooks ?? 0} songbook(s) and ${d.translations ?? 0} translation link(s) use this language. ` +
                     'Click again to delete anyway.';
                 dmWarnEl.classList.remove('d-none');
                 dmConfirm.textContent = 'Delete anyway';
@@ -970,6 +1099,91 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             dmConfirm.disabled = false;
         }
     });
+
+    /* ---- Unknown tags panel: remap flow (BCP 47 registry plan §5.3) --- */
+    document.querySelectorAll('.unk-remap-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const row = btn.closest('tr');
+            const remapRow = row?.nextElementSibling;
+            if (remapRow?.classList.contains('unk-remap-row')) {
+                remapRow.classList.toggle('d-none');
+            }
+        });
+    });
+
+    document.querySelectorAll('.unk-remap-row').forEach((remapRow) => {
+        const dataRow  = remapRow.previousElementSibling;
+        const fromTag  = dataRow?.dataset?.tag || '';
+        const total    = dataRow?.dataset?.total || '0';
+        const toInput  = remapRow.querySelector('.unk-to-tag');
+        const confirmInput = remapRow.querySelector('.unk-confirm');
+        const submitBtn = remapRow.querySelector('.unk-remap-submit');
+        const statusEl  = remapRow.querySelector('.unk-remap-status');
+
+        /* Type-the-count confirm (#1218 shape) — arms Remap only once the
+           curator has typed the EXACT live total shown next to the field. */
+        const syncArm = () => {
+            const typed = (confirmInput.value || '').trim();
+            submitBtn.disabled = !(toInput.value.trim() !== '' && typed === total);
+        };
+        toInput.addEventListener('input', syncArm);
+        confirmInput.addEventListener('input', syncArm);
+
+        submitBtn.addEventListener('click', async () => {
+            const toTag = toInput.value.trim();
+            if (!toTag) return;
+            submitBtn.disabled = true;
+            statusEl.textContent = 'Remapping…';
+            try {
+                const body = new URLSearchParams({
+                    csrf_token: CSRF,
+                    action: 'remap_tag',
+                    from_tag: fromTag,
+                    to_tag: toTag,
+                    confirm_total: confirmInput.value.trim(),
+                });
+                const r = await fetch(ACTION_URL, {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                    body,
+                });
+                const d = await r.json().catch(() => ({}));
+                /* A 409 means the live count drifted since the panel rendered
+                   (d.live_total carries the fresh number) — handled uniformly
+                   by the !r.ok branch below, which shows it and lets the
+                   curator retype the confirm field to match. */
+                if (!r.ok) {
+                    statusEl.textContent = d?.error
+                        ? (d.live_total !== undefined ? `Count changed — it's now ${d.live_total}. Re-check and retype to confirm.` : d.error)
+                        : 'Remap failed.';
+                    submitBtn.disabled = false;
+                    return;
+                }
+                statusEl.textContent = `Done — ${JSON.stringify(d.per_source)}`;
+                window.location.reload();
+            } catch (err) {
+                console.error('[languages] remap failed:', err);
+                statusEl.textContent = 'Remap failed — see console.';
+                submitBtn.disabled = false;
+            }
+        });
+    });
+
+    /* ---- Deep-link: ?prefill_code=… opens the Add modal pre-filled, for
+       any caller that links here directly rather than via the panel's own
+       <a data-bs-toggle="modal"> (rule #33 — a URL param another page
+       emits is a contract). ---- */
+    (() => {
+        const params = new URLSearchParams(window.location.search);
+        const prefill = params.get('prefill_code');
+        if (prefill) {
+            codeInp.value = prefill;
+            modalTitle.textContent = 'Add language';
+            actionInp.value = 'create';
+            bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        }
+    })();
 })();
 </script>
 </body>

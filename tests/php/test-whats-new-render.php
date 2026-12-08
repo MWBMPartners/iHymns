@@ -119,6 +119,47 @@ ok(
     'a heading between two bullet runs starts a fresh <ul> rather than merging them',
     markdownLiteRender("- a\n## Mid\n- b") === "<ul>\n<li>a</li>\n</ul>\n<h2>Mid</h2>\n<ul>\n<li>b</li>\n</ul>\n"
 );
+/* #1583 What's New line-break bug — WHATS-NEW.md wraps its bullets at ~80
+   columns with 2-space-indented continuation lines. A wrapped continuation
+   must FOLD into the same <li> (space-joined), never flush the list and emit
+   the remainder as a stray de-indented <p>. Two continuation lines exercise
+   the "append to last item" path repeatedly. */
+ok(
+    "a wrapped bullet's continuation lines fold into the same <li> (no stray <p>)",
+    markdownLiteRender("- **Title** — start of a long\n  wrapped bullet that continues\n  over three lines")
+        === "<ul>\n<li><strong>Title</strong> — start of a long wrapped bullet that continues over three lines</li>\n</ul>\n"
+);
+ok(
+    'a wrapped multi-item list keeps each item whole and separate',
+    markdownLiteRender("- one line A\n  cont A\n- two line B\n  cont B")
+        === "<ul>\n<li>one line A cont A</li>\n<li>two line B cont B</li>\n</ul>\n"
+);
+ok(
+    'a blank line after a wrapped bullet still starts a real new paragraph',
+    markdownLiteRender("- bullet\n  wrapped\n\nA real paragraph.")
+        === "<ul>\n<li>bullet wrapped</li>\n</ul>\n<p>A real paragraph.</p>\n"
+);
+/* Loose lists — WHATS-NEW.md puts a blank line between every bullet. That is
+   still ONE list in CommonMark (https://spec.commonmark.org/0.31.2/#loose);
+   before this was handled, each bullet became its own one-item <ul> on the
+   live What's New page. A wrapped bullet followed by a blank line and another
+   bullet must also stay one list, and the line after a blank must never be
+   swallowed into the previous bullet as a "continuation". */
+ok(
+    'bullets separated by blank lines stay ONE <ul> (loose list)',
+    markdownLiteRender("- first\n\n- second\n\n- third")
+        === "<ul>\n<li>first</li>\n<li>second</li>\n<li>third</li>\n</ul>\n"
+);
+ok(
+    'a wrapped bullet, a blank line, then another bullet is still one <ul>',
+    markdownLiteRender("- one\n  wrapped\n\n- two")
+        === "<ul>\n<li>one wrapped</li>\n<li>two</li>\n</ul>\n"
+);
+ok(
+    'a paragraph after a blank line still closes a loose list (not merged into the last bullet)',
+    markdownLiteRender("- a\n\n- b\n\nAfter.")
+        === "<ul>\n<li>a</li>\n<li>b</li>\n</ul>\n<p>After.</p>\n"
+);
 ok('an empty string renders as empty output', markdownLiteRender('') === '');
 ok('whitespace-only input renders as empty output', markdownLiteRender("   \n\t\n  ") === '');
 

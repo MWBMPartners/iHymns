@@ -9,8 +9,10 @@ declare(strict_types=1);
  * tool honest — its URL-building is proven safe against a truth table (not
  * just eyeballed), it never re-invents the shared duplicate-scoring maths,
  * it never writes a byte of song content, its outbound client is reachable
- * from nowhere but the one admin page (+ tests), and its OCR segmenter
- * behaves exactly as pinned against a hand-built fixture.
+ * from nowhere but the one admin page and its API twin (+ tests — API-
+ * coverage batch 6b added api.php's admin_ia_reconcile_run as a SECOND
+ * deliberate entry point, delegating to the identical pure pipeline), and
+ * its OCR segmenter behaves exactly as pinned against a hand-built fixture.
  *
  * DERIVATION (rule #34 — tree-derived, not a hand-typed list): the
  * "read-only" scan (§4) walks the THREE new files by name (there are only
@@ -281,7 +283,17 @@ function requiringFiles(array $files, string $needle, string $selfPath): array
 $clientRequirers    = requiringFiles($allPublicPhp, 'ia_client.php', $clientFile);
 $reconcileRequirers = requiringFiles($allPublicPhp, 'ia_reconcile.php', $reconcileFile);
 
-$allowedRel = ['manage/ia-reconcile.php', 'includes/ia_reconcile.php'];
+/* API-coverage batch 6b (.claude/api-coverage-2026-08-28.md §4.3 A17,
+   owner-confirmed native-curator surface) added a SECOND first-party
+   consumer: api.php's admin_ia_reconcile_run delegates to the SAME pure
+   pipeline manage/ia-reconcile.php calls (never a forked fetch/segment/
+   score — tests/php/test-api-coverage-batch6b.php proves the delegation),
+   so both files are now legitimately in the allow-list. Phase 1's
+   "reachable from nowhere else" property still holds in spirit — it is
+   still exactly the two DELIBERATE entry points into this feature (one
+   session-auth web page, one Bearer-auth API twin of the SAME page), not
+   an uncontrolled sprawl. */
+$allowedRel = ['manage/ia-reconcile.php', 'includes/ia_reconcile.php', 'api.php'];
 function relPath(string $repoRoot, string $abs): string
 {
     return ltrim(str_replace($repoRoot . '/appWeb/public_html/', '', $abs), '/');
@@ -292,15 +304,15 @@ foreach ($clientRequirers as $f) {
     $rel = relPath($repoRoot, $f);
     if (!in_array($rel, $allowedRel, true)) { $clientBad[] = $rel; }
 }
-check('ia_client.php is required ONLY from manage/ia-reconcile.php and includes/ia_reconcile.php within public_html', $clientBad === []);
+check('ia_client.php is required ONLY from manage/ia-reconcile.php, includes/ia_reconcile.php and api.php within public_html', $clientBad === []);
 if ($clientBad) { echo "       unexpected requirer(s): " . implode(', ', $clientBad) . "\n"; }
 
 $reconcileBad = [];
 foreach ($reconcileRequirers as $f) {
     $rel = relPath($repoRoot, $f);
-    if ($rel !== 'manage/ia-reconcile.php') { $reconcileBad[] = $rel; }
+    if (!in_array($rel, ['manage/ia-reconcile.php', 'api.php'], true)) { $reconcileBad[] = $rel; }
 }
-check('ia_reconcile.php is required ONLY from manage/ia-reconcile.php within public_html', $reconcileBad === []);
+check('ia_reconcile.php is required ONLY from manage/ia-reconcile.php and api.php within public_html', $reconcileBad === []);
 if ($reconcileBad) { echo "       unexpected requirer(s): " . implode(', ', $reconcileBad) . "\n"; }
 
 /* Also check the tests/ tree itself doesn't smuggle a requirer in from
@@ -353,23 +365,33 @@ check('the six real numbered candidates carry exactly headingNumber 1..6 (page n
 $amazingGrace = $byTitle['Amazing Grace'] ?? null;
 check('fixture carries an "Amazing Grace" candidate to drive the exact-match scoring test', $amazingGrace !== null);
 
-/* One synthetic Greek-script candidate, hand-built (not from the fixture
-   blob) to exercise the unscorable path — a non-Latin title/first-line pair
-   that ihymns_sim_normalise()'s iconv TRANSLIT step folds to ''. */
-$greekCandidate = [
+/* One synthetic SYMBOLS-ONLY candidate, hand-built (not from the fixture
+   blob) to exercise the unscorable path. #1908 rewired ihymns_sim_fold()'s
+   diacritic step onto the same Unicode-preserving Normalizer::FORM_KD
+   mechanism as ihymns_normalize_title() (title_normalize.php), so a
+   non-Latin SCRIPT like Greek no longer folds to '' — see the dedicated
+   "Greek-script candidate is now SCORABLE" check just below, which used to
+   be exactly this fixture's sanity check before #1908. The genuinely
+   unscorable case now is text with NO letters/digits at all: \p{So}
+   musical dingbats (♪ ♫ ♬), which ihymns_sim_fold()'s
+   `[^\p{L}\p{N}\s] → ' '` step still turns into whitespace and the
+   subsequent collapse/trim reduces to ''. */
+$symbolsCandidate = [
     'index'         => 99,
     'headingNumber' => null,
     'pageGuess'     => null,
-    'rawTitle'      => 'Χριστός Ανέστη',
-    'firstLine'     => 'Χριστός ανέστη εκ νεκρών',
-    'bodyExcerpt'   => 'Χριστός ανέστη εκ νεκρών',
+    'rawTitle'      => '♪ ♫ ♬',
+    'firstLine'     => '♪♪♪♪',
+    'bodyExcerpt'   => '♪♪♪♪',
     'lineStart'     => 0,
     'lineEnd'       => 1,
 ];
-check('sanity: the Greek fixture title really does fold to empty via ihymns_sim_normalise() (proves the unscorable path is genuinely exercised)',
-    ihymns_sim_normalise($greekCandidate['rawTitle']) === '' && ihymns_sim_normalise($greekCandidate['firstLine']) === '');
+check('sanity: the symbols-only fixture title really does fold to empty via ihymns_sim_normalise() (proves the unscorable path is genuinely exercised)',
+    ihymns_sim_normalise($symbolsCandidate['rawTitle']) === '' && ihymns_sim_normalise($symbolsCandidate['firstLine']) === '');
+check('#1908: a Greek-script candidate is now SCORABLE (the Unicode-preserving fold no longer erases non-Latin scripts to \'\')',
+    ihymns_sim_normalise('Χριστός Ανέστη') === 'χριστος ανεστη');
 
-$scoringCandidates = $amazingGrace !== null ? [$amazingGrace, $byTitle['All Hail the Power'] ?? [], $greekCandidate] : [$greekCandidate];
+$scoringCandidates = $amazingGrace !== null ? [$amazingGrace, $byTitle['All Hail the Power'] ?? [], $symbolsCandidate] : [$symbolsCandidate];
 
 $songFeatures = [];
 if ($amazingGrace !== null) {
@@ -407,8 +429,8 @@ check('scoring: exact match carries bestScore 1.000',
         })());
 check('scoring: "All Hail the Power" candidate verdict is gap (nothing remotely similar in the tiny feature set)',
     ($verdictByTitle['All Hail the Power'] ?? null) === 'gap');
-check('scoring: the Greek-script candidate verdict is unscorable',
-    ($verdictByTitle['Χριστός Ανέστη'] ?? null) === 'unscorable');
+check('scoring: the symbols-only candidate verdict is unscorable',
+    ($verdictByTitle['♪ ♫ ♬'] ?? null) === 'unscorable');
 
 check('scoring: exactly one exact / one gap / one unscorable in this run',
     ($result['summary']['counts']['exact'] ?? 0) === 1

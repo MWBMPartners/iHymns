@@ -1,11 +1,26 @@
 # Apple CI — native app build + quality gates (#1395)
 #
 # Runs on the Apple branch + PRs that touch appApple/. Proves the skeleton
-# stays green: quality gates -> SwiftLint -> package tests -> generate + build.
+# stays green: quality gates -> SwiftLint -> package tests -> check project + build.
 # No signing (build only). Deploy to TestFlight/App Store is a SEPARATE workflow
 # (apple-deploy.yml, #1400) triggered on alpha/beta/main.
 name: Apple CI
 
+# ⚠️ NOTE 2026-09-07 — the `push:` trigger below is DEAD. `feat/apple-universal`
+# was squash-merged and deleted; `git ls-remote --heads origin` now returns only
+# alpha, archive/alpha, beta and main. So the push half of this trigger can never
+# fire on any branch, and Apple CI runs on exactly one event: a pull request that
+# touches `appApple/**`.
+#
+# Combined with the Apple build not being a required check, that means a red
+# appApple PR can auto-merge and then NOTHING re-runs the build — the breakage
+# stays invisible until the next unrelated appApple pull request, which may be
+# weeks later.
+#
+# Deliberately NOT changed here: pointing this at [alpha, beta, main] is the
+# obvious repair, but it interacts with the branch-protection decision the owner
+# still has to make, and `apple-deploy.yml` triggers on those same three branches.
+# Both halves are tracked together in #1526.
 on:
   push:
     branches: [feat/apple-universal]
@@ -25,7 +40,7 @@ on:
       - '!appApple/**/*.md'
   workflow_dispatch:
 
-# This workflow only reads the repository; without this block its token gets the repository default (#2223).
+# This job only reads the repository; without this block its token gets the repository default (#2223).
 permissions:
   contents: read
 
@@ -35,6 +50,18 @@ concurrency:
 
 jobs:
   build:
+    # Owner decision 2026-11-24: run the Apple build on GitHub only while it is
+    # FREE, and make it a local run when GitHub would charge for it.
+    #   * Public repository  -> macOS minutes are not billed, so it runs on every
+    #     appApple pull request as before.
+    #   * Private repository -> macOS minutes cost 10 times as much, so the job is
+    #     skipped on pull requests; the owner's local check
+    #     (.claude/apple-local-builds-plan.md) is the gate instead.
+    #   * Starting it by hand (workflow_dispatch) always works either way.
+    # `github.event.repository.private` is GitHub's own answer, read at run time,
+    # so nothing needs editing if the repository's visibility ever changes.
+    # A skipped job reports as skipped, and this check is not a required check.
+    if: ${{ github.event.repository.private == false || github.event_name == 'workflow_dispatch' }}
     runs-on: macos-26
     timeout-minutes: 40
     steps:
@@ -48,7 +75,7 @@ jobs:
           swift --version
 
       - name: Install tooling
-        run: brew install xcodegen swiftlint
+        run: brew install swiftlint
 
       - name: Quality gates (LOC budget + no-secrets + privacy manifest)
         run: |
@@ -97,9 +124,9 @@ jobs:
         working-directory: appApple/Packages/iHymnsKit
         run: swift test --no-parallel
 
-      - name: Generate Xcode project
+      - name: Validate tracked native Xcode project
         working-directory: appApple
-        run: xcodegen generate
+        run: bash Scripts/bootstrap.sh
 
       - name: Build (macOS destination — proves the skeleton)
         working-directory: appApple
@@ -116,8 +143,8 @@ jobs:
       # compile for watchOS too (the embedded `iHymnsWatch` app links it).
       # We verify BOTH with fast PACKAGE cross-compiles against the iOS- and
       # watchOS-Simulator SDKs — deliberately NOT the full `iHymns` app scheme.
-      # That scheme embeds `iHymnsWatch` (`project.yml` `embed: true,
-      # destinationFilters: [iOS]`), so an iOS-Simulator app build REQUIRES the
+      # That scheme embeds `iHymnsWatch` (the Xcode project's "Embed Watch
+      # Content" phase, filtered to iOS), so an iOS-Simulator app build REQUIRES the
       # watchOS *platform runtime* installed on the runner (not just the SDK) —
       # "watchOS 26.0 must be installed in order to run the scheme" — i.e. a
       # ~15 GB `xcodebuild -downloadPlatform` on top of iOS's, for a check that

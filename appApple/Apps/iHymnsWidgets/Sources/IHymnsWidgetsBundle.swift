@@ -12,9 +12,10 @@
 // normal app lifecycle (see Apple's WidgetKit overview:
 // https://developer.apple.com/documentation/widgetkit). Bundle id
 // `app.ihymns.widgets` (the second Apple-forced derivative id, strategy
-// §1.7), embedded into `iHymns` via `project.yml`'s dependency list with
-// `destinationFilters: [iOS]` — this Phase-0 skeleton widget only declares
-// iOS as its `supportedDestinations`, so it's only meaningful embedded in
+// §1.7), embedded into `iHymns` via its "Embed Foundation Extensions" build
+// phase, filtered to iOS in `appApple/iHymns.xcodeproj` — this Phase-0
+// skeleton widget target is built for iOS only (`SDKROOT = iphoneos`), so
+// it's only meaningful embedded in
 // the iOS variant of the multiplatform host app for now; Phase 1.5 widens
 // this alongside the real widget set strategy §2.3 describes for macOS/
 // visionOS too.
@@ -33,8 +34,7 @@
 // Live Activity/Dynamic Island widget, `IHLiveActivity.NowSingingLiveActivityWidget`
 // (`#if os(iOS) && canImport(ActivityKit)`-guarded inside that target
 // itself, so importing it here is safe even though this shell's own
-// `supportedDestinations` is iOS-only already — `project.yml`'s own
-// comment on the `iHymnsWidgets` target). `PhaseZeroWidget` stays exactly
+// target in `appApple/iHymns.xcodeproj` is iOS-only already). `PhaseZeroWidget` stays exactly
 // as it was; this is additive, not a replacement.
 import IHDesign
 import IHLiveActivity

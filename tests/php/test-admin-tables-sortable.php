@@ -77,6 +77,7 @@ $PAGE_EXCLUSIONS = [
     'gating-noop-verify.php' => 'gating no-op verification report',
     'analytics.php'          => 'summary / leaderboard stat tables (top songs, top queries), not editable record lists',
     'duplicate-songs.php'    => "its only table is a 2-4 row per-cluster merge-picker (radio/checkbox survivor picker) rendered once per duplicate cluster card, not an independent sortable list — musician-duplicates.php's identical picker shape at line ~572 needs no exclusion because that page ALSO has a real cp-sortable table (the fuzzy-match list) satisfying page-level coverage",
+    'gating.php'              => "the guided content-gating wizard's step-6 'test a song' result (#2006) is a fixed 5-row visitor-kind comparison, built client-side in JS for ONE song per test run — not a curated, independently sortable record list",
 ];
 
 /* ---------------------------------------------------------------------
@@ -94,6 +95,13 @@ $COLUMN_EXCEPTIONS = [
     ],
     'songbooks.php' => [
         'Order' => 'holds a live numeric <input> feeding the drag-to-reorder mechanism (rule #6 card-layout reorder) — the cell has no sortable text content, and click-to-sort would fight the manual reorder UI',
+    ],
+    'webhooks.php' => [
+        'Details' => 'holds an expandable <details> element wrapping the pretty-printed per-attempt AttemptLogJson blob (#1909) — it has no single sortable value, and it is not the trailing column (Actions is), so it needs an explicit exception',
+    ],
+    'vocal-parts-review.php' => [
+        'Line in context' => 'renders several lines of surrounding lyric text (marker + context + target run) inside one cell — a multi-line preview, not one sortable value, and not the trailing column (Actions is)',
+        'Proposal'         => 'holds LIVE <select>/<input>/checkbox controls a curator uses to correct the guessed part/label/echo flag before Accept — the same "cell holds an editable control, not a static value" shape as songbooks.php\'s Order column',
     ],
 ];
 

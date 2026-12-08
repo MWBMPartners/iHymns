@@ -21,6 +21,7 @@ declare(strict_types=1);
  */
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'slug-field.php';   /* #1870 — ihymns_slug_advanced_field() */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'db_mysql.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_soft_delete.php';   /* #1694 */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'external_link_helpers.php';
@@ -41,6 +42,19 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEP
    need. Neither existed before P4b. */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'media_identifiers.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'tune_helpers.php';
+/* #1864 — the shared publisher search core (publisherSearchRows()) and the
+   picked-id-or-name resolver (publisherResolvePickedOrCreate()) the new
+   Copyright Holder picker below needs; neither belongs on this page a
+   second time (rule #22 — one core, reused by manage/publishers.php and
+   manage/songbooks.php too). */
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'publisher_helpers.php';
+/* #1860 Phase 3 — $slugFor below delegates to workSlugify() (the exact
+   $validateIswc -> ihymns_canonical_iswc() precedent a few lines up, rule
+   #22) so a Work minted by the auto-linker (includes/work_admin.php) and a
+   Work created by hand through this page land on byte-identical slugs for
+   identical titles. */
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'work_admin.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'ilyrics_id.php';   /* #1860 go-live — ilidStampNewRow() for the manual create below */
 
 if (!isAuthenticated()) {
     header('Location: /manage/login');
@@ -48,9 +62,7 @@ if (!isAuthenticated()) {
 }
 $currentUser = getCurrentUser();
 if (!$currentUser || !userHasEntitlement('manage_works', $currentUser['role'] ?? null)) {
-    http_response_code(403);
-    echo '<!DOCTYPE html><html><body><h1>403 — manage_works required</h1></body></html>';
-    exit;
+    adminDenyEntitlement('manage_works');
 }
 $activePage = 'works';
 
@@ -65,10 +77,14 @@ $csrf    = csrfToken();
  * URL-safe lowercase slug from a free-text title. ASCII-only —
  * non-ASCII characters drop. Multiple separators collapse to one
  * hyphen; leading/trailing hyphens are stripped.
+ *
+ * #1860 Phase 3 — delegates to the shared workSlugify() (includes/
+ * work_admin.php) rather than owning its own copy (rule #22 — one fold,
+ * not two; the exact $validateIswc -> ihymns_canonical_iswc() precedent
+ * above). Behaviour is byte-identical to the closure this replaces.
  */
 $slugFor = static function (string $name): string {
-    $ascii = (string)preg_replace('/[^A-Za-z0-9]+/u', '-', $name);
-    return trim(strtolower($ascii), '-');
+    return workSlugify($name);
 };
 
 /**
@@ -112,31 +128,12 @@ try {
    is genuinely independent: an install can have one without the other,
    and every call site below checks `isset($worksExtraCols['Bowi'])` on
    its own merits, never assumes "P1 landed ⇒ Bowi landed". */
-$worksExtraCols = [];
-if ($hasSchema) {
-    try {
-        $extraColNames = [
-            'Subtitle', 'Disambiguation', 'Ccli', 'Bowi', 'TuneName', 'TuneId',
-            'FirstPublishedYear', 'CopyrightYears', 'CopyrightHolder', 'MusicBrainzWorkMBID',
-        ];
-        $ph    = implode(',', array_fill(0, count($extraColNames), '?'));
-        $stmt  = $db->prepare(
-            "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
-              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblWorks'
-                AND COLUMN_NAME IN ($ph)"
-        );
-        $types = str_repeat('s', count($extraColNames));
-        $stmt->bind_param($types, ...$extraColNames);
-        $stmt->execute();
-        $res = $stmt->get_result();
-        while ($row = $res->fetch_assoc()) {
-            $worksExtraCols[(string)$row['COLUMN_NAME']] = true;
-        }
-        $stmt->close();
-    } catch (\Throwable $e) {
-        error_log('[works] extra-cols probe failed: ' . $e->getMessage());
-    }
-}
+/* #1988 — extracted into the shared workExtraColumnsPresent() (includes/
+   work_admin.php, rule #22) so the new admin_work_create/_update API
+   actions probe the SAME 11 columns rather than re-typing this list. The
+   $hasSchema gate stays here (page-byte-identical behaviour — skip the
+   probe entirely when tblWorks itself hasn't been created yet). */
+$worksExtraCols = $hasSchema ? workExtraColumnsPresent($db) : [];
 
 /**
  * #1741 P4b — extract + validate the 9 extra tblWorks fields (+ the
@@ -155,47 +152,14 @@ if ($hasSchema) {
  * @param array<string,mixed> $post
  * @return array{0: array<string,mixed>, 1: ?string} [$fields, $error] —
  *         $error is null on success; $fields is [] (unusable) on failure.
+ *
+ * #1988 — delegates to the shared workParseExtraFields() (includes/
+ * work_admin.php) rather than owning its own copy (rule #22 — the exact
+ * $slugFor -> workSlugify() precedent above), so admin_work_create/_update
+ * (api.php) validate every field the SAME way, in the SAME place.
  */
 $parseWorkExtraFields = static function (array $post): array {
-    $subtitle        = mb_substr(trim((string)($post['subtitle'] ?? '')), 0, 255);
-    $disambiguation  = mb_substr(trim((string)($post['disambiguation'] ?? '')), 0, 255);
-    $ccliIn          = trim((string)($post['ccli'] ?? ''));
-    $bowiIn          = mb_substr(trim((string)($post['bowi'] ?? '')), 0, 30);
-    $tuneNameIn      = mb_substr(trim((string)($post['tune_name'] ?? '')), 0, 120);
-    $firstPubIn      = trim((string)($post['first_published_year'] ?? ''));
-    $copyrightYears  = mb_substr(trim((string)($post['copyright_years'] ?? '')), 0, 100);
-    $copyrightHolder = mb_substr(trim((string)($post['copyright_holder'] ?? '')), 0, 255);
-    $mbWorkIn        = trim((string)($post['musicbrainz_work_mbid'] ?? ''));
-
-    if ($ccliIn !== '' && !mediaIdentifierWorkValidate('ccli', $ccliIn)) {
-        return [[], 'CCLI Work Number must be numeric.'];
-    }
-    if ($mbWorkIn !== '' && !mediaIdentifierWorkValidate('musicbrainz-work', $mbWorkIn)) {
-        return [[], 'MusicBrainz Work MBID must look like a UUID (8-4-4-4-12 hex digits).'];
-    }
-    $firstPublishedYear = null;
-    if ($firstPubIn !== '') {
-        /* SMALLINT UNSIGNED on the schema side (schema.sql:3049) —
-           500..2100 keeps the same generous historical floor the column's
-           own comment documents ("hymn works predate" MySQL YEAR's 1901
-           floor) while still rejecting obvious typos. */
-        if (!ctype_digit($firstPubIn) || (int)$firstPubIn < 500 || (int)$firstPubIn > 2100) {
-            return [[], 'First published year must be a year between 500 and 2100.'];
-        }
-        $firstPublishedYear = (int)$firstPubIn;
-    }
-
-    return [[
-        'subtitle'            => $subtitle,
-        'disambiguation'      => $disambiguation,
-        'ccli'                => $ccliIn,
-        'bowi'                => $bowiIn,
-        'tuneName'            => $tuneNameIn,
-        'firstPublishedYear'  => $firstPublishedYear,
-        'copyrightYears'      => $copyrightYears,
-        'copyrightHolder'     => $copyrightHolder,
-        'musicBrainzWorkMbid' => $mbWorkIn,
-    ], null];
+    return workParseExtraFields($post);
 };
 
 /**
@@ -209,35 +173,13 @@ $parseWorkExtraFields = static function (array $post): array {
  * @param array<string,true>  $worksExtraCols
  * @param array<string,mixed> $fields
  * @return string|null a user-facing error, or null when clear.
+ *
+ * #1988 — delegates to the shared workCheckExtraUniqueness() (includes/
+ * work_admin.php, rule #22) so admin_work_create/_update (api.php) check
+ * the SAME three unique-keyed columns this page does.
  */
 $checkWorkExtraUniqueness = static function (\mysqli $db, array $worksExtraCols, array $fields, ?int $excludeId): ?string {
-    /* Hardcoded (col,val,label) triples from fixed PHP source — the
-       ONLY interpolated identifier below (`{$col}`) is drawn from this
-       literal array, never from request input (rule #5's carve-out). */
-    $checks = [
-        ['col' => 'Ccli', 'val' => (string)$fields['ccli'], 'label' => 'CCLI Work Number'],
-        ['col' => 'Bowi', 'val' => (string)$fields['bowi'], 'label' => 'BOWI'],
-        ['col' => 'MusicBrainzWorkMBID', 'val' => (string)$fields['musicBrainzWorkMbid'], 'label' => 'MusicBrainz Work MBID'],
-    ];
-    foreach ($checks as $check) {
-        $col = $check['col'];
-        $val = $check['val'];
-        if ($val === '' || !isset($worksExtraCols[$col])) continue;
-        if ($excludeId !== null) {
-            $stmt = $db->prepare("SELECT Id FROM tblWorks WHERE {$col} = ? AND Id <> ?");
-            $stmt->bind_param('si', $val, $excludeId);
-        } else {
-            $stmt = $db->prepare("SELECT Id FROM tblWorks WHERE {$col} = ?");
-            $stmt->bind_param('s', $val);
-        }
-        $stmt->execute();
-        $used = $stmt->get_result()->fetch_row() !== null;
-        $stmt->close();
-        if ($used) {
-            return "{$check['label']} '{$val}' is already on another Work.";
-        }
-    }
-    return null;
+    return workCheckExtraUniqueness($db, $worksExtraCols, $fields, $excludeId);
 };
 
 /**
@@ -266,60 +208,14 @@ $checkWorkExtraUniqueness = static function (\mysqli $db, array $worksExtraCols,
  *
  * @param array<string,true>  $worksExtraCols
  * @param array<string,mixed> $fields
+ *
+ * #1988 — delegates to the shared workPersistExtraFields() (includes/
+ * work_admin.php, rule #22) so admin_work_create/_update (api.php) persist
+ * the SAME column-gated SET list, incl. the TuneName<->TuneId and
+ * CopyrightHolder<->CopyrightHolderId lockstep writes, that this page uses.
  */
 $persistWorkExtraFields = static function (\mysqli $db, array $worksExtraCols, int $workId, array $fields): void {
-    $sets  = [];
-    $types = '';
-    $vals  = [];
-
-    if (isset($worksExtraCols['Subtitle'])) {
-        $sets[] = 'Subtitle = ?'; $types .= 's';
-        $vals[] = $fields['subtitle'] !== '' ? $fields['subtitle'] : null;
-    }
-    if (isset($worksExtraCols['Disambiguation'])) {
-        $sets[] = 'Disambiguation = ?'; $types .= 's';
-        $vals[] = $fields['disambiguation'];
-    }
-    if (isset($worksExtraCols['Ccli'])) {
-        $sets[] = 'Ccli = ?'; $types .= 's';
-        $vals[] = $fields['ccli'] !== '' ? $fields['ccli'] : null;
-    }
-    if (isset($worksExtraCols['Bowi'])) {
-        $sets[] = 'Bowi = ?'; $types .= 's';
-        $vals[] = $fields['bowi'] !== '' ? $fields['bowi'] : null;
-    }
-    if (isset($worksExtraCols['FirstPublishedYear'])) {
-        $sets[] = 'FirstPublishedYear = ?'; $types .= 'i';
-        $vals[] = $fields['firstPublishedYear'];
-    }
-    if (isset($worksExtraCols['CopyrightYears'])) {
-        $sets[] = 'CopyrightYears = ?'; $types .= 's';
-        $vals[] = $fields['copyrightYears'];
-    }
-    if (isset($worksExtraCols['CopyrightHolder'])) {
-        $sets[] = 'CopyrightHolder = ?'; $types .= 's';
-        $vals[] = $fields['copyrightHolder'];
-    }
-    if (isset($worksExtraCols['MusicBrainzWorkMBID'])) {
-        $sets[] = 'MusicBrainzWorkMBID = ?'; $types .= 's';
-        $vals[] = $fields['musicBrainzWorkMbid'] !== '' ? $fields['musicBrainzWorkMbid'] : null;
-    }
-    if (isset($worksExtraCols['TuneName'])) {
-        $sets[] = 'TuneName = ?'; $types .= 's';
-        $vals[] = $fields['tuneName'] !== '' ? $fields['tuneName'] : null;
-        if (isset($worksExtraCols['TuneId'])) {
-            $sets[] = 'TuneId = ?'; $types .= 'i';
-            $vals[] = tuneFindOrCreateByName($db, $fields['tuneName']);
-        }
-    }
-
-    if (!$sets) return;
-    $stmt = $db->prepare('UPDATE tblWorks SET ' . implode(', ', $sets) . ' WHERE Id = ?');
-    $types .= 'i';
-    $vals[] = $workId;
-    $stmt->bind_param($types, ...$vals);
-    $stmt->execute();
-    $stmt->close();
+    workPersistExtraFields($db, $worksExtraCols, $workId, $fields);
 };
 
 /* External-links registry (#833) — probe + load applicable types. */
@@ -397,38 +293,109 @@ if ($hasSchema
     exit;
 }
 
+/* ---- GET ?action=publisher_search&q= — typeahead for the Copyright
+   Holder picker (#1864). Delegates to the ONE shared core (rule #22);
+   pre-migration safe — [] when tblPublishers hasn't been created. ---- */
+if ($hasSchema
+    && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET'
+    && ($_GET['action'] ?? '') === 'publisher_search'
+) {
+    header('Content-Type: application/json; charset=UTF-8');
+    header('Cache-Control: no-store');
+    $q     = trim((string)($_GET['q'] ?? ''));
+    $limit = max(1, min(50, (int)($_GET['limit'] ?? 10)));
+    try {
+        echo json_encode(['suggestions' => publisherSearchRows($db, $q, $limit)], JSON_UNESCAPED_UNICODE);
+    } catch (\Throwable $e) {
+        error_log('[works publisher_search] ' . $e->getMessage());
+        http_response_code(500);
+        echo json_encode(['error' => 'Search failed.']);
+    }
+    exit;
+}
+
+/* ---- GET ?action=work_search&q=&exclude= — typeahead for the
+   constituent-works (medley) picker (#1860 Phase 5 Commit 6, SD8).
+   Mirrors song_search (:380-435) in posture: read-only GET, no CSRF
+   (rule #29's write gate is for STATE-CHANGING requests only — this
+   never writes). `exclude` is the work currently being edited, so a
+   work is never offered as a constituent of itself (the DB-level
+   self-link guard lives in workMedleyAttach(), includes/work_admin.php
+   — this is only the UI-level "don't even suggest it" courtesy). */
+if ($hasSchema
+    && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET'
+    && ($_GET['action'] ?? '') === 'work_search'
+) {
+    header('Content-Type: application/json; charset=UTF-8');
+    header('Cache-Control: no-store');
+    $q       = trim((string)($_GET['q'] ?? ''));
+    $limit   = max(1, min(50, (int)($_GET['limit'] ?? 20)));
+    $exclude = (int)($_GET['exclude'] ?? 0);
+    try {
+        /* `usage` = direct tblWorkSongs membership count, the exact
+           column api2.php's own work_search emits (:3611-3641) — kept
+           for label-building parity even though this local handler's
+           response shape ({results:…}) is otherwise independent of
+           that endpoint (SD8: this is a LOCAL handler, not a reuse of
+           api2's, because works.php has no access to api2.php's
+           private ed2_* probes). */
+        $like = '%' . $q . '%';
+        $sql = 'SELECT w.Id, w.Title, w.Slug, w.Iswc,
+                       COUNT(DISTINCT ws.SongId) AS UsageCount
+                  FROM tblWorks w
+                  LEFT JOIN tblWorkSongs ws ON ws.WorkId = w.Id
+                 WHERE w.Title LIKE ? AND w.Id <> ?
+                 GROUP BY w.Id, w.Title, w.Slug, w.Iswc
+                 ORDER BY UsageCount DESC, w.Title ASC
+                 LIMIT ?';
+        $stmt = $db->prepare($sql);
+        $stmt->bind_param('sii', $like, $exclude, $limit);
+        $stmt->execute();
+        $res = $stmt->get_result();
+        $out = [];
+        while ($row = $res->fetch_assoc()) {
+            $out[] = [
+                'id'    => (int)$row['Id'],
+                'title' => (string)$row['Title'],
+                'slug'  => (string)$row['Slug'],
+                'iswc'  => $row['Iswc'] !== null ? (string)$row['Iswc'] : null,
+                'usage' => (int)$row['UsageCount'],
+            ];
+        }
+        $stmt->close();
+        echo json_encode(['results' => $out], JSON_UNESCAPED_UNICODE);
+    } catch (\Throwable $e) {
+        error_log('[works work_search] ' . $e->getMessage());
+        http_response_code(500);
+        echo json_encode(['error' => 'Search failed.']);
+    }
+    exit;
+}
+
 /* ---- POST actions ---- */
 if ($hasSchema && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
-    if (!validateCsrf((string)($_POST['csrf_token'] ?? ''))) {
-        http_response_code(403);
-        echo 'Invalid CSRF token';
-        exit;
+    /* #1864 — validateCsrfRequest() (rule #29): a strict superset of the
+       old validateCsrf() check (arm (a) still accepts the form's baked
+       session token; arm (b) same-origin X-Requested-With/Origin check
+       fixes the stale-token class of "CSRF error" on a long-lived page).
+       manage/publishers.php:142 is the precedent. */
+    if (!validateCsrfRequest((string)($_POST['csrf_token'] ?? ''))) {
+        adminDenyCsrf();
     }
     $action = (string)($_POST['action'] ?? '');
 
     /**
      * Verify $candidateParent isn't a descendant of $workId — prevents
      * cycle creation when re-parenting (a → b → c, then re-parenting
-     * a under c would loop). Walks the parent chain until null,
-     * giving up after MAX_DEPTH iterations as a hard stop in case the
-     * table has somehow already become inconsistent.
+     * a under c would loop).
+     *
+     * #1988 — delegates to the shared workParentCycleSafe() (includes/
+     * work_admin.php, rule #22): this closure and api.php's own
+     * $workCycleSafe closure had independently grown the exact same walk;
+     * both now call the ONE consolidated core instead.
      */
     $cycleSafe = static function (int $workId, ?int $candidateParent) use ($db): bool {
-        if ($candidateParent === null) return true;
-        if ($candidateParent === $workId) return false;
-        $cur = $candidateParent;
-        $maxDepth = 64;
-        while ($cur !== null && $maxDepth-- > 0) {
-            if ($cur === $workId) return false;
-            $stmt = $db->prepare('SELECT ParentWorkId FROM tblWorks WHERE Id = ?');
-            $stmt->bind_param('i', $cur);
-            $stmt->execute();
-            $row = $stmt->get_result()->fetch_assoc();
-            $stmt->close();
-            if (!$row) return true;
-            $cur = $row['ParentWorkId'] !== null ? (int)$row['ParentWorkId'] : null;
-        }
-        return false;
+        return workParentCycleSafe($db, $workId, $candidateParent);
     };
 
     try {
@@ -489,17 +456,17 @@ if ($hasSchema && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 $newId = (int)$db->insert_id;
                 $stmt->close();
 
-                /* Place columns — schema-tolerant separate UPDATE. */
-                if (placeColumnExists($db, 'tblWorks', 'OriginCityId')) {
-                    $stmt = $db->prepare(
-                        'UPDATE tblWorks
-                            SET OriginCity = ?, OriginCityId = ?
-                          WHERE Id = ?'
-                    );
-                    $stmt->bind_param('sii', $originCity, $originCityId, $newId);
-                    $stmt->execute();
-                    $stmt->close();
-                }
+                /* #1860 go-live — mint this Work's permanent IL-id (ILW…).
+                   No open transaction here (matches the rest of this create
+                   action) — ilidStampNewRow() tolerates autocommit; see its
+                   own doc-block point 6. */
+                ilidStampNewRow($db, 'work', $newId);
+
+                /* Place columns — schema-tolerant separate UPDATE. #1988 —
+                   delegates to the shared workPersistOriginCity() (includes/
+                   work_admin.php, rule #22), extracted verbatim from this
+                   exact block. */
+                workPersistOriginCity($db, $newId, $originCity, $originCityId);
 
                 /* #1741 P4b — extra fields, ONE separate column-gated
                    UPDATE (§0.3.3 pattern). */
@@ -587,6 +554,35 @@ if ($hasSchema && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     $postedSongs
                 ))));
 
+                /* Constituent works (medley) reconciliation — #1860 Phase 5
+                   Commit 6. Mirrors the member_* shape immediately above:
+                   sort/note are keyed by the constituent's OWN work id, not
+                   by array index (the exact "member sort/note are keyed by
+                   id" precedent this spec calls out). Built into $rows here;
+                   the actual DELETE-then-reinsert happens via the ONE shared
+                   medley write core (workMedleyReplace(), includes/
+                   work_admin.php — rule #22, never re-forked here). */
+                $postedConstituents = $_POST['constituent_work_ids'] ?? [];
+                $postedConstSort    = $_POST['constituent_sort']     ?? [];
+                $postedConstNote    = $_POST['constituent_note']     ?? [];
+                if (!is_array($postedConstituents)) $postedConstituents = [];
+                if (!is_array($postedConstSort))    $postedConstSort    = [];
+                if (!is_array($postedConstNote))    $postedConstNote    = [];
+                $cleanConstituents = array_values(array_unique(array_filter(array_map(
+                    static fn($w) => (int)$w,
+                    $postedConstituents
+                ), static fn($w) => $w > 0)));
+                $constituentRows = [];
+                foreach ($cleanConstituents as $cwid) {
+                    $constituentRows[] = [
+                        'workId'    => $cwid,
+                        'sortOrder' => isset($postedConstSort[$cwid]) ? max(0, min(65535, (int)$postedConstSort[$cwid])) : 0,
+                        'note'      => isset($postedConstNote[$cwid]) && trim((string)$postedConstNote[$cwid]) !== ''
+                                        ? mb_substr(trim((string)$postedConstNote[$cwid]), 0, 255)
+                                        : null,
+                    ];
+                }
+
                 $db->begin_transaction();
                 try {
                     $stmt = $db->prepare(
@@ -600,17 +596,11 @@ if ($hasSchema && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     $stmt->close();
 
                     /* Place columns — separate UPDATE so the main bind
-                       stays untouched. Skipped on pre-adoption installs. */
-                    if (placeColumnExists($db, 'tblWorks', 'OriginCityId')) {
-                        $stmt = $db->prepare(
-                            'UPDATE tblWorks
-                                SET OriginCity = ?, OriginCityId = ?
-                              WHERE Id = ?'
-                        );
-                        $stmt->bind_param('sii', $originCity, $originCityId, $id);
-                        $stmt->execute();
-                        $stmt->close();
-                    }
+                       stays untouched. Skipped on pre-adoption installs.
+                       #1988 — delegates to the shared workPersistOriginCity()
+                       (includes/work_admin.php, rule #22), extracted
+                       verbatim from this exact block. */
+                    workPersistOriginCity($db, $id, $originCity, $originCityId);
 
                     /* #1741 P4b — extra fields, ONE separate column-gated
                        UPDATE (§0.3.3 pattern), inside the same transaction
@@ -620,26 +610,36 @@ if ($hasSchema && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 
                     /* Membership: delete-then-insert so SortOrder /
                        IsCanonical / Note all reset cleanly. Cheap on
-                       small membership lists. */
-                    $stmt = $db->prepare('DELETE FROM tblWorkSongs WHERE WorkId = ?');
-                    $stmt->bind_param('i', $id);
-                    $stmt->execute();
-                    $stmt->close();
+                       small membership lists. #1988 — the DELETE+INSERT SQL
+                       shape is extracted into the shared workSongsReplace()
+                       (includes/work_admin.php, rule #22) so the new
+                       admin_work_members_replace API action reuses it; the
+                       parse/clamp above (trim/cap-20/dedupe/sort-default/
+                       note-cap) stays HERE, page-local, unchanged. */
+                    $memberRows = [];
+                    foreach ($cleanSongs as $idx => $sid) {
+                        $memberRows[] = [
+                            'songId'      => $sid,
+                            'isCanonical' => in_array($sid, (array)$postedCanon, true),
+                            'sortOrder'   => isset($postedSort[$sid]) ? max(0, min(65535, (int)$postedSort[$sid])) : ($idx * 10),
+                            'note'        => mb_substr((string)($postedNote[$sid] ?? ''), 0, 255),
+                        ];
+                    }
+                    workSongsReplace($db, $id, $memberRows);
 
-                    if ($cleanSongs) {
-                        $stmt = $db->prepare(
-                            'INSERT INTO tblWorkSongs
-                                (WorkId, SongId, IsCanonical, SortOrder, Note)
-                             VALUES (?, ?, ?, ?, NULLIF(?, ""))'
-                        );
-                        foreach ($cleanSongs as $idx => $sid) {
-                            $isCanon = in_array($sid, (array)$postedCanon, true) ? 1 : 0;
-                            $sort    = isset($postedSort[$sid]) ? max(0, min(65535, (int)$postedSort[$sid])) : ($idx * 10);
-                            $note    = mb_substr((string)($postedNote[$sid] ?? ''), 0, 255);
-                            $stmt->bind_param('isiis', $id, $sid, $isCanon, $sort, $note);
-                            $stmt->execute();
-                        }
-                        $stmt->close();
+                    /* Constituent works (medley) — gated on workMedleyReady()
+                       (rule #19: an un-migrated install has no
+                       tblWorkComponents to write to). workMedleyReplace()
+                       itself is a no-op when !workMedleyReady() too, but the
+                       explicit gate here avoids building/passing $rows on an
+                       install that can never use them, and keeps this call
+                       site self-documenting about the dependency. Runs in
+                       the SAME transaction as the rest of this save (§5.2's
+                       write core is caller's-transaction, framework-free —
+                       rule #22) so a mid-way failure rolls the medley
+                       reconcile back together with everything else. */
+                    if (workMedleyReady($db)) {
+                        workMedleyReplace($db, $id, $constituentRows);
                     }
 
                     /* External links — delegated to the shared saver. */
@@ -726,6 +726,7 @@ $parentMap      = [];
 $worksByIdShort = [];
 $workMembersMap = [];
 $workLinksMap   = [];
+$workConstituentsMap = [];   /* #1860 Phase 5 Commit 6 — keyed by MedleyWorkId, see below */
 
 if ($hasSchema) {
     try {
@@ -747,6 +748,7 @@ if ($hasSchema) {
         $extraColNames = [
             'Subtitle', 'Disambiguation', 'Ccli', 'Bowi', 'TuneName', 'TuneId',
             'FirstPublishedYear', 'CopyrightYears', 'CopyrightHolder', 'MusicBrainzWorkMBID',
+            'CopyrightHolderId', /* #1864 — registry FK; column-gated everywhere TuneId is */
         ];
         $extraSelectParts = [];
         foreach ($extraColNames as $extraCol) {
@@ -826,6 +828,19 @@ if ($hasSchema) {
                 }
                 $stmt->close();
             }
+
+            /* Constituent works (medley) per work — #1860 Phase 5 Commit 6.
+               ONE bulk read via the shared medley core's bulk variant
+               (workMedleyConstituentsMap(), includes/work_admin.php —
+               rule #22: never a per-row query loop here, the exact N+1
+               that function's own doc-block calls out avoiding). Gated on
+               workMedleyReady() so an un-migrated install (tblWorkComponents
+               absent) never attempts the query — the function itself
+               already no-ops in that case, but the explicit gate keeps this
+               call site self-documenting like the medley reconcile above. */
+            if (workMedleyReady($db)) {
+                $workConstituentsMap = workMedleyConstituentsMap($db, array_column($rows, 'Id'));
+            }
         }
     } catch (\Throwable $e) {
         error_log('[works read] ' . $e->getMessage());
@@ -849,7 +864,7 @@ if ($hasSchema) {
     <?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-nav.php'; ?>
 
     <div class="container-admin py-4">
-        <h1 class="h4 mb-3"><i class="bi bi-diagram-3 me-2"></i>Works</h1>
+        <h1 class="h4 mb-3"><i aria-hidden="true" class="bi bi-diagram-3 me-2"></i>Works</h1>
         <p class="text-secondary small mb-4">
             A <strong>Work</strong> groups songs that are really the same underlying composition —
             the same hymn or tune appearing across different songbooks, arrangements or translations.
@@ -875,23 +890,24 @@ if ($hasSchema) {
                     <code>tblWorkExternalLinks</code> tables haven't been created on this database yet (#840).
                 </p>
                 <a href="/manage/setup-database" class="btn btn-amber btn-sm">
-                    <i class="bi bi-database-gear me-1"></i>Run /manage/setup-database
+                    <i aria-hidden="true" class="bi bi-database-gear me-1"></i>Run /manage/setup-database
                 </a>
             </div>
         <?php else: ?>
 
         <!-- Works list -->
         <div class="card-admin p-3 mb-4">
-            <h2 class="h6 mb-3"><i class="bi bi-list-ul me-2"></i>Existing works</h2>
+            <h2 class="h6 mb-3"><i aria-hidden="true" class="bi bi-list-ul me-2"></i>Existing works</h2>
             <table class="table table-sm align-middle cp-sortable mb-0 admin-table-responsive">
                 <thead>
                     <tr class="text-muted small">
-                        <th data-col-priority="primary"   data-sort-key="title"     data-sort-type="text">Title</th>
-                        <th data-col-priority="secondary" data-sort-key="iswc"      data-sort-type="text">ISWC</th>
-                        <th data-col-priority="primary"   data-sort-key="members"   data-sort-type="number" class="text-center">Members</th>
-                        <th data-col-priority="tertiary"  data-sort-key="children"  data-sort-type="number" class="text-center">Children</th>
-                        <th data-col-priority="tertiary"  data-sort-key="parent"    data-sort-type="text">Parent</th>
-                        <th data-col-priority="primary"   class="text-end">Actions</th>
+                        <th scope="col" data-col-priority="primary"   data-sort-key="title"     data-sort-type="text">Title</th>
+                        <th scope="col" data-col-priority="secondary" data-sort-key="iswc"      data-sort-type="text">ISWC</th>
+                        <th scope="col" data-col-priority="primary"   data-sort-key="members"   data-sort-type="number" class="text-center">Members</th>
+                        <th scope="col" data-col-priority="tertiary"  data-sort-key="children"  data-sort-type="number" class="text-center">Children</th>
+                        <th scope="col" data-col-priority="tertiary"  data-sort-key="medley"    data-sort-type="number" class="text-center">Medley</th>
+                        <th scope="col" data-col-priority="tertiary"  data-sort-key="parent"    data-sort-type="text">Parent</th>
+                        <th scope="col" data-col-priority="primary"   class="text-end">Actions</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -916,12 +932,27 @@ if ($hasSchema) {
                                 'ccli'                  => (string)($r['Ccli'] ?? ''),
                                 'bowi'                  => (string)($r['Bowi'] ?? ''),
                                 'tune_name'             => (string)($r['TuneName'] ?? ''),
+                                /* #1864 — TuneId was already in the gated
+                                   SELECT (it drives fk_Works_Tune) but never
+                                   reached the edit modal until now; the
+                                   picker's `change`-dispatch pre-fill needs
+                                   it to show the "confirmed" checkmark. */
+                                'tune_id'               => isset($r['TuneId']) && $r['TuneId'] !== null ? (int)$r['TuneId'] : null,
                                 'first_published_year'  => isset($r['FirstPublishedYear']) && $r['FirstPublishedYear'] !== null ? (int)$r['FirstPublishedYear'] : null,
                                 'copyright_years'       => (string)($r['CopyrightYears'] ?? ''),
                                 'copyright_holder'      => (string)($r['CopyrightHolder'] ?? ''),
+                                'copyright_holder_id'   => isset($r['CopyrightHolderId']) && $r['CopyrightHolderId'] !== null ? (int)$r['CopyrightHolderId'] : null,
                                 'musicbrainz_work_mbid' => (string)($r['MusicBrainzWorkMBID'] ?? ''),
                                 'members'    => $workMembersMap[$wid] ?? [],
                                 'links'      => $workLinksMap[$wid]   ?? [],
+                                /* #1860 Phase 5 Commit 6 — this work's OWN
+                                   constituent list (what it is a medley OF),
+                                   read via the shared bulk helper above.
+                                   DISTINCT from 'members' (other songs that
+                                   ARE this work) and from 'parent_id' (the
+                                   variant/arrangement hierarchy) — see the
+                                   help text in the edit-form section below. */
+                                'constituents' => $workConstituentsMap[$wid] ?? [],
                             ];
                             $rowJson = json_encode($rowPayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
                             $deleteJson = json_encode(['id' => $wid, 'title' => (string)$r['Title']],
@@ -955,6 +986,17 @@ if ($hasSchema) {
                             <td data-col-priority="tertiary" class="text-center">
                                 <?= (int)$r['ChildCount'] > 0 ? (int)$r['ChildCount'] : '<span class="text-muted">—</span>' ?>
                             </td>
+                            <td data-col-priority="tertiary" class="text-center">
+                                <?php $constituentCount = count($rowPayload['constituents']); ?>
+                                <?php if ($constituentCount > 0): ?>
+                                    <span class="badge bg-info-subtle text-info-emphasis"
+                                          title="Medley of <?= (int)$constituentCount ?> constituent work<?= $constituentCount === 1 ? '' : 's' ?>">
+                                        Medley (<?= (int)$constituentCount ?>)
+                                    </span>
+                                <?php else: ?>
+                                    <span class="text-muted">—</span>
+                                <?php endif; ?>
+                            </td>
                             <td data-col-priority="tertiary">
                                 <?php if ($parentTitle !== ''): ?>
                                     <small class="text-muted"><?= htmlspecialchars($parentTitle) ?></small>
@@ -966,18 +1008,18 @@ if ($hasSchema) {
                                 <button type="button" class="btn btn-sm btn-outline-info"
                                         onclick="openWorkEditModal(<?= htmlspecialchars((string)$rowJson, ENT_QUOTES, 'UTF-8') ?>)"
                                         title="Edit work + members + links">
-                                    <i class="bi bi-pencil"></i>
+                                    <i aria-hidden="true" class="bi bi-pencil"></i>
                                 </button>
                                 <button type="button" class="btn btn-sm btn-outline-danger"
                                         onclick="openWorkDeleteModal(<?= htmlspecialchars((string)$deleteJson, ENT_QUOTES, 'UTF-8') ?>)"
                                         title="Delete work (memberships + links cascade; child works orphan)">
-                                    <i class="bi bi-trash"></i>
+                                    <i aria-hidden="true" class="bi bi-trash"></i>
                                 </button>
                             </td>
                         </tr>
                     <?php endforeach; ?>
                     <?php if (!$rows): ?>
-                        <tr><td colspan="6" class="text-muted text-center py-4">No works yet. Add one below.</td></tr>
+                        <tr><td colspan="7" class="text-muted text-center py-4">No works yet. Add one below.</td></tr>
                     <?php endif; ?>
                 </tbody>
             </table>
@@ -987,27 +1029,29 @@ if ($hasSchema) {
         <form method="POST" class="card-admin p-3 mb-4">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
             <input type="hidden" name="action" value="create">
-            <h2 class="h6 mb-3"><i class="bi bi-plus-circle me-2"></i>Add a work</h2>
+            <h2 class="h6 mb-3"><i aria-hidden="true" class="bi bi-plus-circle me-2"></i>Add a work</h2>
             <div class="row g-2">
                 <div class="col-sm-5">
-                    <label class="form-label small">Title</label>
+                    <label class="form-label small" for="create-title">Title</label>
                     <input type="text" name="title" id="create-title"
                            class="form-control form-control-sm"
                            maxlength="255" required
                            placeholder="e.g. Amazing Grace">
                 </div>
                 <div class="col-sm-3">
-                    <label class="form-label small">Slug
-                        <small class="text-muted">(auto)</small>
-                    </label>
-                    <input type="text" name="slug" id="create-slug"
-                           class="form-control form-control-sm"
-                           maxlength="80" pattern="[a-z0-9-]+"
-                           placeholder="amazing-grace">
+                    <?= ihymns_slug_advanced_field([
+                        'rowLabelClass' => 'form-label small',
+                        'id'          => 'create-slug',
+                        'value'       => '',
+                        'maxlength'   => 80,
+                        'pattern'     => '[a-z0-9-]+',
+                        'placeholder' => 'amazing-grace',
+                        'small'       => true,
+                    ]) ?>
                 </div>
                 <div class="col-sm-4">
-                    <label class="form-label small">ISWC <small class="text-muted">(optional)</small></label>
-                    <input type="text" name="iswc"
+                    <label class="form-label small" for="create-iswc">ISWC <small class="text-muted">(optional)</small></label>
+                    <input type="text" name="iswc" id="create-iswc"
                            class="form-control form-control-sm"
                            maxlength="15"
                            placeholder="T-345.246.800-1">
@@ -1015,8 +1059,8 @@ if ($hasSchema) {
             </div>
             <div class="row g-2 mt-2">
                 <div class="col-sm-6">
-                    <label class="form-label small">Parent work <small class="text-muted">(optional — for nesting)</small></label>
-                    <select name="parent_id" class="form-select form-select-sm">
+                    <label class="form-label small" for="create-parent">Parent work <small class="text-muted">(optional — for nesting)</small></label>
+                    <select name="parent_id" id="create-parent" class="form-select form-select-sm">
                         <option value="">— top-level work —</option>
                         <?php foreach ($rows as $r): ?>
                             <option value="<?= (int)$r['Id'] ?>"><?= htmlspecialchars((string)$r['Title']) ?></option>
@@ -1024,8 +1068,8 @@ if ($hasSchema) {
                     </select>
                 </div>
                 <div class="col-sm-6">
-                    <label class="form-label small">Notes <small class="text-muted">(optional)</small></label>
-                    <input type="text" name="notes"
+                    <label class="form-label small" for="create-notes">Notes <small class="text-muted">(optional)</small></label>
+                    <input type="text" name="notes" id="create-notes"
                            class="form-control form-control-sm"
                            maxlength="500"
                            placeholder="Brief context for curators">
@@ -1033,7 +1077,7 @@ if ($hasSchema) {
             </div>
             <div class="row g-2 mt-2">
                 <div class="col-sm-6">
-                    <label class="form-label small">Composition origin <small class="text-muted">(optional)</small></label>
+                    <label class="form-label small" for="create-work-origin-city">Composition origin <small class="text-muted">(optional)</small></label>
                     <input type="text" id="create-work-origin-city" name="origin_city"
                            class="form-control form-control-sm js-place-search"
                            maxlength="255"
@@ -1049,15 +1093,15 @@ if ($hasSchema) {
                  just not persisted until the migration lands. -->
             <div class="row g-2 mt-2">
                 <div class="col-sm-6">
-                    <label class="form-label small">Subtitle <small class="text-muted">(optional)</small></label>
-                    <input type="text" name="subtitle"
+                    <label class="form-label small" for="create-subtitle">Subtitle <small class="text-muted">(optional)</small></label>
+                    <input type="text" name="subtitle" id="create-subtitle"
                            class="form-control form-control-sm"
                            maxlength="255"
                            placeholder="e.g. A Hymn for the Nativity">
                 </div>
                 <div class="col-sm-6">
-                    <label class="form-label small">Disambiguation <small class="text-muted">(optional)</small></label>
-                    <input type="text" name="disambiguation"
+                    <label class="form-label small" for="create-disambiguation">Disambiguation <small class="text-muted">(optional)</small></label>
+                    <input type="text" name="disambiguation" id="create-disambiguation"
                            class="form-control form-control-sm"
                            maxlength="255"
                            placeholder="Short parenthetical distinguishing same-named works">
@@ -1065,28 +1109,34 @@ if ($hasSchema) {
             </div>
             <div class="row g-2 mt-2">
                 <div class="col-sm-3">
-                    <label class="form-label small">CCLI Work # <small class="text-muted">(optional)</small></label>
-                    <input type="text" name="ccli" inputmode="numeric"
+                    <label class="form-label small" for="create-ccli">CCLI Work # <small class="text-muted">(optional)</small></label>
+                    <input type="text" name="ccli" id="create-ccli" inputmode="numeric"
                            class="form-control form-control-sm"
                            maxlength="50"
                            placeholder="1234567">
                 </div>
                 <div class="col-sm-3">
-                    <label class="form-label small">BOWI <small class="text-muted">(optional)</small></label>
-                    <input type="text" name="bowi"
+                    <label class="form-label small" for="create-bowi">BOWI <small class="text-muted">(optional)</small></label>
+                    <input type="text" name="bowi" id="create-bowi"
                            class="form-control form-control-sm"
                            maxlength="30">
                 </div>
                 <div class="col-sm-3">
-                    <label class="form-label small">Tune name <small class="text-muted">(optional)</small></label>
-                    <input type="text" name="tune_name"
+                    <label class="form-label small" for="create-work-tune-name">Tune name <small class="text-muted">(optional)</small></label>
+                    <input type="text" name="tune_name" id="create-work-tune-name"
                            class="form-control form-control-sm"
                            maxlength="120"
                            placeholder="e.g. HYFRYDOL">
+                    <!-- #1864 — UI-state only, deliberately no name=: the
+                         pick is never submitted as an id — tblTunes.Name is
+                         UNIQUE, so the server's tuneFindOrCreateByName()
+                         funnel resolves the typed name deterministically on
+                         save (rule #43's "commit is the form POST"). -->
+                    <input type="hidden" id="create-work-tune-id" value="">
                 </div>
                 <div class="col-sm-3">
-                    <label class="form-label small">First published <small class="text-muted">(year, optional)</small></label>
-                    <input type="number" name="first_published_year"
+                    <label class="form-label small" for="create-first-published-year">First published <small class="text-muted">(year, optional)</small></label>
+                    <input type="number" name="first_published_year" id="create-first-published-year"
                            class="form-control form-control-sm"
                            min="500" max="2100"
                            placeholder="1978">
@@ -1094,17 +1144,23 @@ if ($hasSchema) {
             </div>
             <div class="row g-2 mt-2">
                 <div class="col-sm-6">
-                    <label class="form-label small">Copyright years <small class="text-muted">(as printed, optional)</small></label>
-                    <input type="text" name="copyright_years"
+                    <label class="form-label small" for="create-copyright-years">Copyright years <small class="text-muted">(as printed, optional)</small></label>
+                    <input type="text" name="copyright_years" id="create-copyright-years"
                            class="form-control form-control-sm"
                            maxlength="100"
                            placeholder="e.g. 1978, 1987, 2011">
                 </div>
                 <div class="col-sm-6">
-                    <label class="form-label small">Copyright holder <small class="text-muted">(optional)</small></label>
-                    <input type="text" name="copyright_holder"
+                    <label class="form-label small" for="create-work-copyright-holder">Copyright holder <small class="text-muted">(optional)</small></label>
+                    <input type="text" name="copyright_holder" id="create-work-copyright-holder"
                            class="form-control form-control-sm"
                            maxlength="255">
+                    <!-- #1864 — submitted alongside the typed name: rule #37,
+                         tblPublishers has no uq_Name, so the server needs
+                         the picker's claimed Id to disambiguate two
+                         same-named publishers. publisherResolvePickedOrCreate()
+                         verifies it server-side before trusting it. -->
+                    <input type="hidden" id="create-work-copyright-holder-id" name="copyright_holder_id" value="">
                 </div>
             </div>
             <div class="row g-2 mt-2">
@@ -1112,15 +1168,15 @@ if ($hasSchema) {
                     <!-- #1741 P4b §2.4.5 rider — the pre-existing #1066
                          MusicBrainzWorkMBID column has never had an editor
                          field before this. -->
-                    <label class="form-label small">MusicBrainz Work MBID <small class="text-muted">(optional)</small></label>
-                    <input type="text" name="musicbrainz_work_mbid"
+                    <label class="form-label small" for="create-musicbrainz-work-mbid">MusicBrainz Work MBID <small class="text-muted">(optional)</small></label>
+                    <input type="text" name="musicbrainz_work_mbid" id="create-musicbrainz-work-mbid"
                            class="form-control form-control-sm"
                            maxlength="50"
                            placeholder="e.g. 0a1b2c3d-...">
                 </div>
             </div>
             <button type="submit" class="btn btn-amber btn-sm mt-3">
-                <i class="bi bi-plus me-1"></i>Create work
+                <i aria-hidden="true" class="bi bi-plus me-1"></i>Create work
             </button>
             <p class="form-text small mt-2 mb-0">
                 Add member songs + external links via the <em>Edit</em> button after creating.
@@ -1128,7 +1184,8 @@ if ($hasSchema) {
         </form>
 
         <!-- Edit Modal -->
-        <div class="modal fade" id="workEditModal" tabindex="-1">
+        <!-- a11y audit G2 follow-up (2026-08-30, M6 pattern): wire the modal-title heading to the dialog. -->
+        <div class="modal fade" id="workEditModal" tabindex="-1" aria-labelledby="workEditModal-label">
             <div class="modal-dialog modal-xl">
                 <div class="modal-content" style="background: var(--ih-surface); color: var(--ih-text); border-color: var(--ih-border);">
                     <form method="POST">
@@ -1136,26 +1193,30 @@ if ($hasSchema) {
                         <input type="hidden" name="action" value="update">
                         <input type="hidden" name="id" id="edit-work-id">
                         <div class="modal-header" style="border-color: var(--ih-border);">
-                            <h5 class="modal-title">
-                                <i class="bi bi-pencil me-2"></i>Edit work — <span id="edit-work-title-label"></span>
+                            <h5 class="modal-title" id="workEditModal-label">
+                                <i aria-hidden="true" class="bi bi-pencil me-2"></i>Edit work — <span id="edit-work-title-label"></span>
                             </h5>
-                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                         </div>
                         <div class="modal-body">
                             <div class="row g-2 mb-3">
                                 <div class="col-md-6">
-                                    <label class="form-label">Title</label>
+                                    <label class="form-label" for="edit-work-title">Title</label>
                                     <input type="text" name="title" id="edit-work-title"
                                            class="form-control" maxlength="255" required>
                                 </div>
                                 <div class="col-md-3">
-                                    <label class="form-label">Slug</label>
-                                    <input type="text" name="slug" id="edit-work-slug"
-                                           class="form-control" maxlength="80"
-                                           pattern="[a-z0-9-]+">
+                                    <?= ihymns_slug_advanced_field([
+                                        'rowLabelClass' => 'form-label',
+                                        'id'        => 'edit-work-slug',
+                                        'value'     => '',
+                                        'maxlength' => 80,
+                                        'pattern'   => '[a-z0-9-]+',
+                                        'small'     => false,
+                                    ]) ?>
                                 </div>
                                 <div class="col-md-3">
-                                    <label class="form-label">ISWC <small class="text-muted">(opt.)</small></label>
+                                    <label class="form-label" for="edit-work-iswc">ISWC <small class="text-muted">(opt.)</small></label>
                                     <input type="text" name="iswc" id="edit-work-iswc"
                                            class="form-control" maxlength="15"
                                            placeholder="T-345.246.800-1">
@@ -1163,7 +1224,7 @@ if ($hasSchema) {
                             </div>
                             <div class="row g-2 mb-3">
                                 <div class="col-md-6">
-                                    <label class="form-label">Parent work</label>
+                                    <label class="form-label" for="edit-work-parent">Parent work</label>
                                     <select name="parent_id" id="edit-work-parent" class="form-select">
                                         <option value="">— top-level work —</option>
                                         <?php foreach ($rows as $r): ?>
@@ -1173,14 +1234,14 @@ if ($hasSchema) {
                                     <div class="form-text small">Cycles are blocked server-side.</div>
                                 </div>
                                 <div class="col-md-6">
-                                    <label class="form-label">Notes</label>
+                                    <label class="form-label" for="edit-work-notes">Notes</label>
                                     <input type="text" name="notes" id="edit-work-notes"
                                            class="form-control" maxlength="500">
                                 </div>
                             </div>
                             <div class="row g-2 mb-3">
                                 <div class="col-md-6">
-                                    <label class="form-label">Composition origin</label>
+                                    <label class="form-label" for="edit-work-origin-city">Composition origin</label>
                                     <input type="text" name="origin_city" id="edit-work-origin-city"
                                            class="form-control js-place-search" maxlength="255"
                                            placeholder="Start typing — e.g. Cardiff, Wales">
@@ -1193,54 +1254,58 @@ if ($hasSchema) {
                                  form above. -->
                             <div class="row g-2 mb-3">
                                 <div class="col-md-6">
-                                    <label class="form-label">Subtitle <small class="text-muted">(opt.)</small></label>
+                                    <label class="form-label" for="edit-work-subtitle">Subtitle <small class="text-muted">(opt.)</small></label>
                                     <input type="text" name="subtitle" id="edit-work-subtitle"
                                            class="form-control" maxlength="255">
                                 </div>
                                 <div class="col-md-6">
-                                    <label class="form-label">Disambiguation <small class="text-muted">(opt.)</small></label>
+                                    <label class="form-label" for="edit-work-disambiguation">Disambiguation <small class="text-muted">(opt.)</small></label>
                                     <input type="text" name="disambiguation" id="edit-work-disambiguation"
                                            class="form-control" maxlength="255">
                                 </div>
                             </div>
                             <div class="row g-2 mb-3">
                                 <div class="col-md-3">
-                                    <label class="form-label">CCLI Work # <small class="text-muted">(opt.)</small></label>
+                                    <label class="form-label" for="edit-work-ccli">CCLI Work # <small class="text-muted">(opt.)</small></label>
                                     <input type="text" name="ccli" id="edit-work-ccli" inputmode="numeric"
                                            class="form-control" maxlength="50">
                                 </div>
                                 <div class="col-md-3">
-                                    <label class="form-label">BOWI <small class="text-muted">(opt.)</small></label>
+                                    <label class="form-label" for="edit-work-bowi">BOWI <small class="text-muted">(opt.)</small></label>
                                     <input type="text" name="bowi" id="edit-work-bowi"
                                            class="form-control" maxlength="30">
                                 </div>
                                 <div class="col-md-3">
-                                    <label class="form-label">Tune name <small class="text-muted">(opt.)</small></label>
+                                    <label class="form-label" for="edit-work-tune-name">Tune name <small class="text-muted">(opt.)</small></label>
                                     <input type="text" name="tune_name" id="edit-work-tune-name"
                                            class="form-control" maxlength="120" placeholder="e.g. HYFRYDOL">
+                                    <!-- #1864 — UI-state only, no name= (see the create-form twin above). -->
+                                    <input type="hidden" id="edit-work-tune-id" value="">
                                 </div>
                                 <div class="col-md-3">
-                                    <label class="form-label">First published <small class="text-muted">(year, opt.)</small></label>
+                                    <label class="form-label" for="edit-work-first-published-year">First published <small class="text-muted">(year, opt.)</small></label>
                                     <input type="number" name="first_published_year" id="edit-work-first-published-year"
                                            class="form-control" min="500" max="2100">
                                 </div>
                             </div>
                             <div class="row g-2 mb-3">
                                 <div class="col-md-6">
-                                    <label class="form-label">Copyright years <small class="text-muted">(as printed, opt.)</small></label>
+                                    <label class="form-label" for="edit-work-copyright-years">Copyright years <small class="text-muted">(as printed, opt.)</small></label>
                                     <input type="text" name="copyright_years" id="edit-work-copyright-years"
                                            class="form-control" maxlength="100" placeholder="e.g. 1978, 1987, 2011">
                                 </div>
                                 <div class="col-md-6">
-                                    <label class="form-label">Copyright holder <small class="text-muted">(opt.)</small></label>
+                                    <label class="form-label" for="edit-work-copyright-holder">Copyright holder <small class="text-muted">(opt.)</small></label>
                                     <input type="text" name="copyright_holder" id="edit-work-copyright-holder"
                                            class="form-control" maxlength="255">
+                                    <!-- #1864 — see the create-form twin above for why the id is submitted. -->
+                                    <input type="hidden" id="edit-work-copyright-holder-id" name="copyright_holder_id" value="">
                                 </div>
                             </div>
                             <div class="row g-2 mb-3">
                                 <div class="col-md-6">
                                     <!-- #1741 P4b §2.4.5 rider. -->
-                                    <label class="form-label">MusicBrainz Work MBID <small class="text-muted">(opt.)</small></label>
+                                    <label class="form-label" for="edit-work-musicbrainz-work-mbid">MusicBrainz Work MBID <small class="text-muted">(opt.)</small></label>
                                     <input type="text" name="musicbrainz_work_mbid" id="edit-work-musicbrainz-work-mbid"
                                            class="form-control" maxlength="50" placeholder="e.g. 0a1b2c3d-...">
                                 </div>
@@ -1248,7 +1313,7 @@ if ($hasSchema) {
 
                             <hr>
 
-                            <h6 class="mb-2"><i class="bi bi-music-note-list me-2"></i>Member songs</h6>
+                            <h6 class="mb-2"><i aria-hidden="true" class="bi bi-music-note-list me-2"></i>Member songs</h6>
                             <p class="form-text small mt-0 mb-2">
                                 Each row is a song that's a version of this work. Mark one as
                                 <em>canonical</em> (typically the most-cited / earliest published).
@@ -1256,29 +1321,85 @@ if ($hasSchema) {
                                 that's the whole point.
                             </p>
 
+                            <div class="table-responsive">
                             <table class="table table-sm align-middle mb-2">
                                 <thead>
                                     <tr class="text-muted small">
-                                        <th style="width:6rem">Sort</th>
-                                        <th style="width:5rem" class="text-center">Canon</th>
-                                        <th>Song</th>
-                                        <th>Note</th>
-                                        <th class="text-end" style="width:3rem"></th>
+                                        <th scope="col" style="width:6rem">Sort</th>
+                                        <th scope="col" style="width:5rem" class="text-center">Canon</th>
+                                        <th scope="col">Song</th>
+                                        <th scope="col">Note</th>
+                                        <th scope="col" class="text-end" style="width:3rem"></th>
                                     </tr>
                                 </thead>
                                 <tbody id="edit-work-members-tbody">
                                     <!-- populated by openWorkEditModal -->
                                 </tbody>
                             </table>
+                            </div>
 
                             <div class="d-flex gap-2 align-items-end mb-3">
                                 <div class="flex-grow-1">
-                                    <label class="form-label small mb-1">Add a song to this work</label>
+                                    <label class="form-label small mb-1" for="edit-work-add-search">Add a song to this work</label>
                                     <input type="text" id="edit-work-add-search"
                                            class="form-control form-control-sm"
                                            autocomplete="off"
                                            placeholder="Type to search by title, song id, or songbook…">
                                     <div id="edit-work-add-suggestions" class="list-group small mt-1" style="display:none; max-height: 220px; overflow-y: auto;"></div>
+                                </div>
+                            </div>
+
+                            <hr>
+
+                            <!-- #1860 Phase 5 Commit 6 — constituent works
+                                 (medley) editor. tblWorkComponents is a plain
+                                 M:N "contains" join, deliberately separate
+                                 from BOTH of the other two work-to-work
+                                 relationships already on this page:
+                                   - Parent work (above) = ParentWorkId, an
+                                     is-a-VARIANT-of hierarchy (arrangement /
+                                     translation of the SAME underlying work);
+                                   - Member songs (above) = tblWorkSongs, the
+                                     tblSongs ROWS that ARE renditions of THIS
+                                     work;
+                                   - Constituent works (here) = tblWorkComponents,
+                                     OTHER WHOLE WORKS this one is stitched
+                                     together FROM (a medley), each keeping its
+                                     own separate identity, members and page. -->
+                            <h6 class="mb-2"><i aria-hidden="true" class="bi bi-collection-play me-2"></i>Constituent works (medley)</h6>
+                            <p class="form-text small mt-0 mb-2">
+                                Use this when this Work is a <strong>medley</strong> stitched together from other,
+                                separately-identified works (e.g. a "Christmas Medley" containing "Joy to the World"
+                                and "O Come, All Ye Faithful" as two of its constituents). This is different from
+                                <strong>Parent work</strong> above (a variant/arrangement of the <em>same</em> work)
+                                and from <strong>Member songs</strong> above (song rows that <em>are</em> this work) —
+                                a constituent work stays its own separate Work with its own members and page.
+                            </p>
+
+                            <div class="table-responsive">
+                            <table class="table table-sm align-middle mb-2">
+                                <thead>
+                                    <tr class="text-muted small">
+                                        <th scope="col" style="width:6rem">Sort</th>
+                                        <th scope="col">Work</th>
+                                        <th scope="col">Note</th>
+                                        <th scope="col" class="text-end" style="width:3rem"></th>
+                                    </tr>
+                                </thead>
+                                <tbody id="edit-work-constituents-tbody">
+                                    <!-- populated by openWorkEditModal -->
+                                </tbody>
+                            </table>
+                            </div>
+
+                            <div class="d-flex gap-2 align-items-end mb-3">
+                                <div class="flex-grow-1">
+                                    <label class="form-label small mb-1" for="edit-work-constituent-add-search">Add a constituent work</label>
+                                    <input type="text" id="edit-work-constituent-add-search"
+                                           class="form-control form-control-sm"
+                                           autocomplete="off"
+                                           placeholder="Type to search by work title…">
+                                    <div id="edit-work-constituent-add-suggestions" class="list-group small mt-1" style="display:none; max-height: 220px; overflow-y: auto;"></div>
                                 </div>
                             </div>
 
@@ -1304,7 +1425,8 @@ if ($hasSchema) {
         </div>
 
         <!-- Delete Modal -->
-        <div class="modal fade" id="workDeleteModal" tabindex="-1">
+        <!-- a11y audit G2 follow-up (2026-08-30) — see the workEditModal comment above. -->
+        <div class="modal fade" id="workDeleteModal" tabindex="-1" aria-labelledby="workDeleteModal-label">
             <div class="modal-dialog">
                 <div class="modal-content" style="background: var(--ih-surface); color: var(--ih-text); border-color: var(--ih-border);">
                     <form method="POST">
@@ -1312,10 +1434,10 @@ if ($hasSchema) {
                         <input type="hidden" name="action" value="delete">
                         <input type="hidden" name="id" id="delete-work-id">
                         <div class="modal-header" style="border-color: var(--ih-border);">
-                            <h5 class="modal-title">
-                                <i class="bi bi-trash me-2"></i>Delete work — <span id="delete-work-name-label"></span>
+                            <h5 class="modal-title" id="workDeleteModal-label">
+                                <i aria-hidden="true" class="bi bi-trash me-2"></i>Delete work — <span id="delete-work-name-label"></span>
                             </h5>
-                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                         </div>
                         <div class="modal-body">
                             <p class="text-warning mb-2">
@@ -1382,6 +1504,11 @@ if ($hasSchema) {
         const addLinkBtn = document.getElementById('edit-work-ext-link-add-btn');
         const search = document.getElementById('edit-work-add-search');
         const sugBox = document.getElementById('edit-work-add-suggestions');
+        /* #1860 Phase 5 Commit 6 — constituent-works (medley) editor. Same
+           element shape as the member-songs trio immediately above. */
+        const constTbody = document.getElementById('edit-work-constituents-tbody');
+        const constSearch = document.getElementById('edit-work-constituent-add-search');
+        const constSugBox = document.getElementById('edit-work-constituent-add-suggestions');
 
         function escapeHtml(s) {
             return String(s)
@@ -1414,6 +1541,34 @@ if ($hasSchema) {
 
         function rebindRemoveButtons() {
             tbody.querySelectorAll('[data-action="remove-member"]').forEach(btn => {
+                btn.onclick = () => btn.closest('tr')?.remove();
+            });
+        }
+
+        /* #1860 Phase 5 Commit 6 — constituent-works (medley) row builder.
+           Mirrors memberRowHtml()/rebindRemoveButtons() immediately above
+           verbatim in shape (row remove is the same "capture a closure over
+           the row, drop it on click" pattern) — the only differences are the
+           field names (constituent_* vs member_*) and that a constituent row
+           has no canonical checkbox (a medley's constituents aren't ranked
+           "most canonical", only ordered). */
+        function constituentRowHtml(c) {
+            const wid  = String(c.workId || '');
+            const sort = (c.sortOrder !== undefined && c.sortOrder !== null) ? c.sortOrder : 0;
+            const note = String(c.note || '');
+            const workLabel = escapeHtml(c.title || wid);
+            const rowNote = workLabel;
+            return '' +
+              '<tr data-work-id="' + escapeHtml(wid) + '">' +
+                '<td><input type="number" class="form-control form-control-sm" name="constituent_sort[' + escapeHtml(wid) + ']" value="' + Number(sort) + '" min="0" max="65535" style="width:6rem" aria-label="Sort order for ' + rowNote + '"></td>' +
+                '<td><input type="hidden" name="constituent_work_ids[]" value="' + escapeHtml(wid) + '">' + workLabel + '</td>' +
+                '<td><input type="text" class="form-control form-control-sm" name="constituent_note[' + escapeHtml(wid) + ']" maxlength="255" value="' + escapeHtml(note) + '" placeholder="e.g. \'second half\'" aria-label="Note for ' + rowNote + '"></td>' +
+                '<td class="text-end"><button type="button" class="btn btn-sm btn-outline-danger" data-action="remove-constituent" title="Remove" aria-label="Remove ' + rowNote + ' from this medley"><i class="bi bi-x-lg" aria-hidden="true"></i></button></td>' +
+              '</tr>';
+        }
+
+        function rebindRemoveButtonsConstituents() {
+            constTbody.querySelectorAll('[data-action="remove-constituent"]').forEach(btn => {
                 btn.onclick = () => btn.closest('tr')?.remove();
             });
         }
@@ -1552,6 +1707,116 @@ if ($hasSchema) {
             });
         }
 
+        /* === Constituent-work typeahead ===
+           #1860 Phase 5 Commit 6 — mirrors the song typeahead immediately
+           above verbatim in shape (same abort-controller debounce, same
+           iHymnsComboboxA11y wiring), hitting the LOCAL ?action=work_search
+           handler (SD8) instead of ?action=song_search. That handler's
+           response shape is {results:[...]}, NOT {suggestions:[...]} — its
+           own contract, documented on the PHP handler above — so this is
+           its own parse, not a call into runSongSearch(). */
+        let constSearchAbortController = null;
+        let constSuggestionItems = []; // last-fetched raw {id,title,slug,iswc,usage}[]
+        let constSuggestActiveIndex = -1;
+        async function runConstituentSearch(q) {
+            try {
+                if (constSearchAbortController) constSearchAbortController.abort();
+                constSearchAbortController = new AbortController();
+                const excludeId = document.getElementById('edit-work-id').value || '0';
+                const res = await fetch('/manage/works?action=work_search&exclude=' + encodeURIComponent(excludeId)
+                        + '&q=' + encodeURIComponent(q),
+                    { signal: constSearchAbortController.signal });
+                if (!res.ok) return;
+                const data = await res.json();
+                const items = (data && data.results) || [];
+                constSuggestionItems = items;
+                constSuggestActiveIndex = items.length ? 0 : -1;
+                renderConstituentSuggestionRows();
+            } catch (e) { /* aborted */ }
+        }
+        function isConstSuggestPanelOpen() { return constSugBox.style.display !== 'none' && constSugBox.style.display !== ''; }
+        function constSuggestOptionEls() { return Array.from(constSugBox.querySelectorAll('a[data-payload]')); }
+        function pickConstituentSuggestion(payload) {
+            /* Skip if already in the list. The server already excludes the
+               current work id from results (?exclude=), so this dedupe is
+               only against a work already added to the medley, not
+               belt-and-braces against self-linking. */
+            if (constTbody.querySelector('tr[data-work-id="' + String(payload.workId || '').replace(/"/g, '\\"') + '"]')) {
+                constSugBox.style.display = 'none';
+                constSearch.value = '';
+                return;
+            }
+            constTbody.insertAdjacentHTML('beforeend', constituentRowHtml({
+                workId: payload.workId, title: payload.title,
+                sortOrder: constTbody.children.length * 10, note: '',
+            }));
+            rebindRemoveButtonsConstituents();
+            constSugBox.style.display = 'none';
+            constSearch.value = '';
+        }
+        function renderConstituentSuggestionRows() {
+            const items = constSuggestionItems;
+            if (!items.length) {
+                constSugBox.style.display = 'none';
+                constSugBox.innerHTML = '';
+                if (window.iHymnsComboboxA11y) {
+                    window.iHymnsComboboxA11y.applyComboboxAria({ input: constSearch, panel: constSugBox, items: [], activeIndex: -1, idPrefix: 'edit-work-constituent-add-suggestions', expanded: false });
+                }
+                return;
+            }
+            constSugBox.style.display = '';
+            constSugBox.innerHTML = items.map(it => {
+                const bits = [it.title || ('Work #' + it.id)];
+                if (it.iswc) bits.push(it.iswc);
+                if (it.usage) bits.push(it.usage + ' song' + (it.usage === 1 ? '' : 's'));
+                const label = bits.join(' — ');
+                const json = JSON.stringify({ workId: it.id, title: it.title });
+                return '<a href="#" class="list-group-item list-group-item-action small" data-payload=\'' + escapeHtml(json) + '\'>' +
+                    escapeHtml(label) + '</a>';
+            }).join('');
+            const optionEls = constSuggestOptionEls();
+            optionEls.forEach((a, i) => {
+                a.classList.toggle('active', i === constSuggestActiveIndex);
+                a.onclick = (ev) => {
+                    ev.preventDefault();
+                    let payload;
+                    try { payload = JSON.parse(a.getAttribute('data-payload')); } catch (_e) { return; }
+                    pickConstituentSuggestion(payload);
+                };
+            });
+            if (window.iHymnsComboboxA11y) {
+                window.iHymnsComboboxA11y.applyComboboxAria({
+                    input: constSearch, panel: constSugBox, items: optionEls,
+                    activeIndex: constSuggestActiveIndex, idPrefix: 'edit-work-constituent-add-suggestions',
+                });
+            }
+        }
+        if (constSearch) {
+            let ct = null;
+            constSearch.addEventListener('input', () => {
+                clearTimeout(ct);
+                const q = constSearch.value.trim();
+                ct = setTimeout(() => runConstituentSearch(q), 180);
+            });
+            constSearch.addEventListener('keydown', (e) => {
+                if (!window.iHymnsComboboxA11y) return;
+                window.iHymnsComboboxA11y.handleComboboxKeydown(e, {
+                    isOpen: isConstSuggestPanelOpen,
+                    getItems: constSuggestOptionEls,
+                    getActiveIndex: () => constSuggestActiveIndex,
+                    setActiveIndex: (i) => { constSuggestActiveIndex = i; },
+                    render: renderConstituentSuggestionRows,
+                    onCommit: (i, el) => el.click(),
+                    onClose: () => { constSugBox.style.display = 'none'; },
+                });
+            });
+            document.addEventListener('click', (e) => {
+                if (!constSugBox.contains(e.target) && e.target !== constSearch) {
+                    constSugBox.style.display = 'none';
+                }
+            });
+        }
+
         /* === Public openers === */
         window.openWorkEditModal = function (row) {
             document.getElementById('edit-work-id').value           = row.id;
@@ -1568,9 +1833,19 @@ if ($hasSchema) {
             document.getElementById('edit-work-ccli').value                 = row.ccli || '';
             document.getElementById('edit-work-bowi').value                 = row.bowi || '';
             document.getElementById('edit-work-tune-name').value            = row.tune_name || '';
+            /* #1864 — seed the pickers' hidden ids from the row payload and
+               dispatch 'change' so place-search.js's #1507 confirmed-state
+               checkmark reflects a pre-existing link, exactly as its own
+               doc-block documents for an external pre-fill. */
+            const tuneIdEl = document.getElementById('edit-work-tune-id');
+            tuneIdEl.value = row.tune_id ? String(row.tune_id) : '';
+            tuneIdEl.dispatchEvent(new Event('change', { bubbles: true }));
             document.getElementById('edit-work-first-published-year').value = row.first_published_year ? String(row.first_published_year) : '';
             document.getElementById('edit-work-copyright-years').value      = row.copyright_years || '';
             document.getElementById('edit-work-copyright-holder').value     = row.copyright_holder || '';
+            const chIdEl = document.getElementById('edit-work-copyright-holder-id');
+            chIdEl.value = row.copyright_holder_id ? String(row.copyright_holder_id) : '';
+            chIdEl.dispatchEvent(new Event('change', { bubbles: true }));
             document.getElementById('edit-work-musicbrainz-work-mbid').value = row.musicbrainz_work_mbid || '';
             const psel = document.getElementById('edit-work-parent');
             psel.value = row.parent_id ? String(row.parent_id) : '';
@@ -1583,6 +1858,13 @@ if ($hasSchema) {
             tbody.innerHTML = (row.members || []).map(m => memberRowHtml(m)).join('');
             rebindRemoveButtons();
 
+            /* #1860 Phase 5 Commit 6 — constituent works (medley), hydrated
+               from row.constituents the exact same way as row.members above. */
+            if (constTbody) {
+                constTbody.innerHTML = (row.constituents || []).map(c => constituentRowHtml(c)).join('');
+                rebindRemoveButtonsConstituents();
+            }
+
             if (workLinksEditor) {
                 workLinksEditor.setRows((row.links || []).map(l => ({
                     typeId: l.typeId, url: l.url, note: l.note, verified: l.verified,
@@ -1591,6 +1873,8 @@ if ($hasSchema) {
 
             if (sugBox) { sugBox.style.display = 'none'; sugBox.innerHTML = ''; }
             if (search) search.value = '';
+            if (constSugBox) { constSugBox.style.display = 'none'; constSugBox.innerHTML = ''; }
+            if (constSearch) constSearch.value = '';
 
             const inst = ensureModal(modalEl, 'edit');
             if (inst) inst.show();
@@ -1619,6 +1903,58 @@ if ($hasSchema) {
                 if (visible && hidden) {
                     window.iHymnsPlaceSearch.attach(visible, { hiddenIdInput: hidden });
                 }
+            });
+
+            /* #1864 — Tune + Copyright Holder pickers (rule #43). Both use
+               pickMode:'value': the pick fills the input + hidden id and
+               does NO network call of its own — the form's own POST is the
+               ONE commit, and the server's find-or-create funnels
+               (tuneFindOrCreateByName() / publisherResolvePickedOrCreate())
+               run there, never from the client (the #1679 anti-pattern —
+               a side-effectful mint on a typing pause — is impossible by
+               construction: nothing here writes to the database). */
+            const tuneOpts = (hiddenId) => ({
+                hiddenIdInput: document.getElementById(hiddenId),
+                minChars: 2,
+                pickMode: 'value',
+                noun: { singular: 'tune', plural: 'tunes' },
+                /* Reuses the EXISTING api2 tune_search action (rule #22) —
+                   no local `FROM tblTunes` search is ever added here. Mirrors
+                   manage/editor/v2/metadata-tab.js's own attach() call minus
+                   the meter-filter leg (the Works form has no metre context). */
+                searchUrl: (q) => '/manage/editor/api2?action=tune_search&q=' + encodeURIComponent(q) + '&limit=10',
+                parseResults: (d) => (d.suggestions || []).map((s) => ({
+                    id: s.id,
+                    display_name: s.name,
+                    hint: [
+                        s.meterCode ? 'Metre ' + s.meterCode : '',
+                        s.matchedAlias ? 'aka ' + s.matchedAlias : '',
+                        s.usage ? s.usage + ' song' + (s.usage === 1 ? '' : 's') : '',
+                    ].filter(Boolean).join(' · '),
+                })),
+            });
+            const pubOpts = (hiddenId) => ({
+                hiddenIdInput: document.getElementById(hiddenId),
+                minChars: 2,
+                pickMode: 'value',
+                noun: { singular: 'publisher', plural: 'publishers' },
+                /* This page's own ?action=publisher_search (delegates to the
+                   shared publisherSearchRows() core, rule #22). */
+                searchUrl: (q) => '/manage/works?action=publisher_search&q=' + encodeURIComponent(q) + '&limit=10',
+                parseResults: (d) => (d.suggestions || []).map((s) => ({
+                    id: s.id,
+                    display_name: s.name,
+                    hint: s.kind || '',
+                })),
+            });
+            [
+                ['create-work-tune-name', 'create-work-tune-id', tuneOpts],
+                ['edit-work-tune-name',   'edit-work-tune-id',   tuneOpts],
+                ['create-work-copyright-holder', 'create-work-copyright-holder-id', pubOpts],
+                ['edit-work-copyright-holder',   'edit-work-copyright-holder-id',   pubOpts],
+            ].forEach(([inputId, hiddenId, mk]) => {
+                const el = document.getElementById(inputId);
+                if (el) window.iHymnsPlaceSearch.attach(el, mk(hiddenId));
             });
         })();
     </script>

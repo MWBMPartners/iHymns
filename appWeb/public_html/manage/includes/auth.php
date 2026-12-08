@@ -26,6 +26,17 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
     exit('Access denied.');
 }
 
+/* #2137 review round 7 (the sixth independent review) — songRelocateIsTransactionFatal(),
+   the ONE list of database errors that have already ended the caller's whole
+   transaction (a deadlock, a lock wait timeout, MariaDB's 1020). Every catch in
+   this file that a song save, the v2 editor, the works or songbooks admin page
+   or an importer can reach from inside its transaction starts by passing those
+   back to its caller (the full list is in DEV_NOTES.md). Loaded here, at the
+   top, so that check can always be a catch's first line. It lives in
+   transaction_fatal.php, which loads nothing else (song_relocate.php, its old
+   home, also loads the database layer). */
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'transaction_fatal.php';
+
 /* App configuration constants — defines APP_CONFIG used by head-libs.php
    and other shared partials. Loaded FIRST in the admin bootstrap so
    every /manage/* page has APP_CONFIG available transitively without
@@ -74,11 +85,35 @@ require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes'
 require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes'
           . DIRECTORY_SEPARATOR . 'entitlements.php';
 
+/* Themed admin error screens (permission refused / form timed out). Loaded here
+   for the same reason as entitlements.php above: every admin page requires
+   this bootstrap first, so adminDeny() / adminDenyEntitlement() /
+   adminDenyCsrf() are available everywhere without each page having to
+   remember its own require. Replaces the bare "403 — <key> required" and
+   "Invalid CSRF token" echoes the pages used to print. Presentation only —
+   every page still makes its own allow/deny decision. */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'admin-error.php';
+
 /* Activity log helper (#535) — every auth event below writes one row
    via logActivity(). Loaded here so the helper is available as soon
    as anything in the /manage/ stack runs. Best-effort, never throws. */
 require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes'
           . DIRECTORY_SEPARATOR . 'activity_log.php';
+
+/* Shared rate-limit helpers (#1027) — attemptLogin() below shares the
+   per-account login bucket with api.php's auth_login via authLoginAcctKey()
+   + checkRateLimit()/recordRateLimitHit(). require_once dedupes (api.php
+   already pulls this file into API requests; a /manage page load is a
+   separate request that needs it loaded here). Pure function defs + a
+   direct-access guard, so loading it in the bootstrap is side-effect-free. */
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes'
+          . DIRECTORY_SEPARATOR . 'rate_limit.php';
+/* The ONE sign-in token maker (C3, epic #2180). mintCrossSurfaceAuthToken() and
+   _completeEmailLoginTxn() below both make tokens through apiTokenMint(), so it
+   must be loaded whenever this bootstrap is. Pure function and constant
+   definitions, so loading it here is side-effect-free. */
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes'
+          . DIRECTORY_SEPARATOR . 'api_tokens.php';
 /* Mirror every uncaught \Throwable + PHP fatal across the entire
    /manage/* admin surface into tblActivityLog. Every admin page
    requires this auth bootstrap first, so installing the global
@@ -86,6 +121,29 @@ require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes'
    musicians, songbooks, setup-database, etc. — without each
    page having to remember to register its own. */
 installGlobalActivityLogHandlers('manage');
+
+/* Content-Security-Policy for the /manage/* admin area (#1906). The enforcing
+   nonce CSP lives only in index.php, which never serves /manage/* — so admin
+   pages shipped ZERO CSP. This emits a GENUINE, ZERO-BREAKAGE policy from the
+   one shared admin bootstrap every page requires before output (incl. the
+   bespoke-head editor pages).
+
+   Deliberately only the directives that constrain NOTHING the browser loads by
+   default — no `default-src`, `script-src` or `style-src` — because the admin
+   surface is inline-heavy (86 inline <script>, 61 inline handlers, 241 inline
+   style= attrs) and has NO client error monitor (rule #1587), so a mis-scoped
+   fetch directive would break a page SILENTLY. These four have no inline or
+   asset-load dependency and cannot break any admin resource:
+     - object-src 'none'      blocks legacy plugin (<object>/<embed>) XSS
+     - base-uri 'self'        blocks a <base> tag redirecting relative URLs
+     - form-action 'self'     blocks form-hijack POSTing admin creds off-site
+     - frame-ancestors 'self' blocks click-jacking the admin UI in an iframe
+   Tightening script-src/style-src needs the nonce refactor (rewrite the 61
+   inline handlers + nonce the 86 scripts) — tracked separately on #1906.
+   Guarded on !headers_sent() so an unusual early-output caller can't fatal. */
+if (!headers_sent()) {
+    header("Content-Security-Policy: object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'");
+}
 
 /* =========================================================================
  * SESSION CONFIGURATION
@@ -213,12 +271,26 @@ function adoptApiTokenSession(): bool
         $row = $stmt->get_result()->fetch_assoc();
         $stmt->close();
     } catch (\Throwable $e) {
+        if (songRelocateIsTransactionFatal($e)) { throw $e; }   /* #2137 review round 7: never swallow an error that has ended the transaction */
         error_log('[manage/auth] adoptApiTokenSession failed: ' . $e->getMessage());
         return false;
     }
 
     if (!$row) {
         return false;
+    }
+
+    /* SECURITY (#1906) — session-fixation defence on the cross-surface promotion.
+       An anonymous /manage PHP session is about to become an AUTHENTICATED one
+       purely on the strength of the cross-subdomain ihymns_auth cookie, so rotate
+       the session id BEFORE seeding the identity — a PHPSESSID fixed on the victim
+       before promotion must not survive into the now-authenticated session. Every
+       OTHER identity-seeding path in this file already does this (the login POST
+       handler + the idle-refresh paths); adoptApiTokenSession() was the one that
+       didn't. Fires once per promotion (isAuthenticated() short-circuits after),
+       not per request. Guarded on an active session. */
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        session_regenerate_id(true);
     }
 
     /* Promote the token into $_SESSION exactly as /manage/login.php's
@@ -241,16 +313,23 @@ function adoptApiTokenSession(): bool
             $nowTs    = time();
             $newCapTs = $nowTs + 30 * 86400;
             if ($capTs && ($newCapTs - $capTs) >= 86400) {
+                /* Security review finding 2: only a sign-in that is STILL live may be renewed. Without
+                   `ExpiresAt > now`, a renewal that was already under way when the person signed out
+                   (a sign-out sets the expiry to a second ago) would write a fresh 30 days over the
+                   ended row and bring the sign-in back to life. The check is part of the same UPDATE,
+                   so there is no gap between "is it live?" and "renew it". */
                 $stmt = $db->prepare(
-                    'UPDATE tblApiTokens SET ExpiresAt = ? WHERE Token = ? AND ExpiresAt < ?'
+                    'UPDATE tblApiTokens SET ExpiresAt = ? WHERE Token = ? AND ExpiresAt < ? AND ExpiresAt > ?'
                 );
                 $newCap = gmdate('Y-m-d H:i:s', $newCapTs);
-                $stmt->bind_param('sss', $newCap, $hashedToken, $newCap);
+                $nowStr = gmdate('Y-m-d H:i:s', $nowTs);
+                $stmt->bind_param('ssss', $newCap, $hashedToken, $newCap, $nowStr);
                 $stmt->execute();
                 $stmt->close();
             }
         }
     } catch (\Throwable $e) {
+        if (songRelocateIsTransactionFatal($e)) { throw $e; }   /* #2137 review round 7: never swallow an error that has ended the transaction */
         error_log('[manage/auth] sliding-expiry failed: ' . $e->getMessage());
     }
 
@@ -483,8 +562,7 @@ function requireAdmin(): void
     requireAuth();
     $user = getCurrentUser();
     if ($user === null || !hasRole($user['role'], 'admin')) {
-        http_response_code(403);
-        exit('Access denied. Admin role required.');
+        adminDenyRole('admin');
     }
 }
 
@@ -496,8 +574,7 @@ function requireEditor(): void
     requireAuth();
     $user = getCurrentUser();
     if ($user === null || !hasRole($user['role'], 'editor')) {
-        http_response_code(403);
-        exit('Access denied. Curator/Editor role required.');
+        adminDenyRole('editor');
     }
 }
 
@@ -509,8 +586,7 @@ function requireGlobalAdmin(): void
     requireAuth();
     $user = getCurrentUser();
     if ($user === null || $user['role'] !== 'global_admin') {
-        http_response_code(403);
-        exit('Access denied. Global Admin role required.');
+        adminDenyRole('global_admin');
     }
 }
 
@@ -534,20 +610,38 @@ function attemptLogin(string $username, string $password): ?array
        REMOTE_ADDR (not a spoofable forwarded header) is the rate-limit key. */
     $clientIp = (string)($_SERVER['REMOTE_ADDR'] ?? '');
     if ($clientIp !== '') {
-        $bf = $db->prepare(
-            'SELECT COUNT(*) FROM tblLoginAttempts
-             WHERE IpAddress = ? AND Success = 0
-               AND AttemptedAt > DATE_SUB(NOW(), INTERVAL 15 MINUTE)'
-        );
-        $bf->bind_param('s', $clientIp);
-        $bf->execute();
-        $recentFailures = (int)($bf->get_result()->fetch_row()[0] ?? 0);
-        $bf->close();
-        if ($recentFailures >= 10) {
+        /* #1929 — action-scoped via the ONE shared helper (includes/rate_limit.php)
+           so an unrelated action writing into the same generic tblLoginAttempts
+           table can no longer inflate THIS lockout. De-duplicates what used to be
+           a byte-for-byte copy of this same query in api.php's auth_login case. */
+        $recentFailures = authLoginIpFailureCount($clientIp);
+        if ($recentFailures >= IHYMNS_AUTH_IP_MAX) {
             logActivity('auth.login', 'user', $normalised,
                 ['reason' => 'rate_limited', 'recent_failures' => $recentFailures], 'failure');
             return null;
         }
+    }
+
+    /* SECURITY (#1027 — the /manage half) — per-ACCOUNT lockout, sharing the
+       SAME action name + SAME key derivation as api.php's auth_login. The
+       per-IP block above only stops ONE address; this bucket counts bad
+       guesses aimed at one account from ANY address, so a botnet giving each
+       node fewer than 10 tries can no longer grind an admin password forever
+       through /manage — the surface #1386's own comment calls "the
+       highest-value accounts: admin / global_admin". Because it is the SAME
+       'auth_login_acct' bucket the public API fills, an attacker splitting
+       guesses across /api and /manage draws down ONE 20/15-min allowance, not
+       two. Checked BEFORE the user fetch + password_verify() so a hammered
+       account is refused without spending a bcrypt. FAIL-OPEN via the shared
+       limiter (a counter-table blip degrades to today's behaviour, never a
+       Sunday-morning lockout). Uses $username (the raw submission) not
+       $normalised: the fold lives inside authLoginAcctKey() so both surfaces
+       bucket identically (see includes/rate_limit.php). */
+    $acctKey = authLoginAcctKey($username);
+    if (!checkRateLimit(IHYMNS_AUTH_ACCT_ACTION, $acctKey, IHYMNS_AUTH_ACCT_MAX, IHYMNS_AUTH_ACCT_WINDOW, false)) {
+        logActivity('auth.login', 'user', $normalised,
+            ['reason' => 'rate_limited_account'], 'failure');
+        return null;   /* caller shows the same generic invalid-credentials error */
     }
 
     $stmt = $db->prepare('SELECT * FROM tblUsers WHERE Username = ? AND IsActive = 1');
@@ -558,13 +652,20 @@ function attemptLogin(string $username, string $password): ?array
 
     if (!$user || !password_verify($password, $user['PasswordHash'])) {
         /* SECURITY: record the failed attempt in tblLoginAttempts so the
-           brute-force counter above can see it (mirrors api.php auth_login). */
+           brute-force counter above can see it (mirrors api.php auth_login).
+           #1929 — Action='login' via the shared primitive
+           (includes/rate_limit.php). */
         if ($clientIp !== '') {
-            $fa = $db->prepare('INSERT INTO tblLoginAttempts (IpAddress, Username, Success) VALUES (?, ?, 0)');
-            $fa->bind_param('ss', $clientIp, $normalised);
-            $fa->execute();
-            $fa->close();
+            loginAttemptsInsert($db, $clientIp, $normalised, false, 'login');
         }
+        /* #1027 — the SAME failure also fills the per-account bucket checked at
+           the top of this function, written through the shared helper so the
+           read and the write stay one pair (includes/rate_limit.php). This
+           line sits INSIDE the shared "unknown user OR wrong password" branch,
+           so the counter advances identically for a real and an imaginary
+           account — keeping the lockout from becoming a username-existence
+           oracle, exactly as api.php's auth_login does. */
+        recordRateLimitHit(IHYMNS_AUTH_ACCT_ACTION, $acctKey, false);
         /* Failed login (#535) — record reason without leaking whether
            the username existed (the `reason` distinguishes "no such
            user" from "wrong password" only at the row level, never
@@ -645,17 +746,13 @@ function mintCrossSurfaceAuthToken(int $userId): void
         /* Same generation as api.php: 32 random bytes → 64 hex chars. The
            RAW token goes in the cookie; the DB stores only its sha256 hash so
            a DB dump can't be replayed as a live bearer token. */
-        $rawToken    = bin2hex(random_bytes(32));
-        $tokenHash   = hash('sha256', $rawToken);
-        $expiresAtTs = time() + 30 * 86400;            /* 30 days — see docblock. */
-        $expiresAt   = gmdate('Y-m-d H:i:s', $expiresAtTs);
-
-        /* Bound INSERT — UserId is an int, Token/ExpiresAt are strings, mirroring
-           the 'sis' bind api.php uses for the same statement. */
-        $stmt = $db->prepare('INSERT INTO tblApiTokens (Token, UserId, ExpiresAt) VALUES (?, ?, ?)');
-        $stmt->bind_param('sis', $tokenHash, $userId, $expiresAt);
-        $stmt->execute();
-        $stmt->close();
+        /* C3 (epic #2180): through the ONE token maker (30 days, see docblock).
+           #1975 no-device-meta: internal admin↔public cross-surface BRIDGE token,
+           not a user sign-in — the user's real sign-in already produced a named
+           device row, and naming this internal token would list a confusing
+           duplicate. Deliberately carries no device metadata (`null`; guarded by
+           tests/php/test-api-token-device-meta.php's mint-coverage check). */
+        $rawToken = apiTokenMint($db, $userId, null, 'cross_surface', $expiresAtTs);
 
         /* Set the cross-subdomain cookie with the RAW token + the shared cookie
            options (domain `.ihymns.app`, path `/`, HttpOnly, SameSite=Lax,
@@ -1043,11 +1140,10 @@ function resetPassword(string $token, string $newPassword): bool
     $stmt->execute();
     $stmt->close();
 
-    /* Invalidate all API tokens for this user (force re-login) */
-    $stmt = $db->prepare('DELETE FROM tblApiTokens WHERE UserId = ?');
-    $stmt->bind_param('i', $resetUserId);
-    $stmt->execute();
-    $stmt->close();
+    /* Invalidate all API tokens for this user (force re-login). PR 3 H4: through the ONE door, which
+       also cancels their automatic sign-in keys and Apple push registrations. */
+    require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'api_tokens.php';
+    apiTokenRevokeAllForUser($db, $resetUserId, null, 'password_reset');
 
     /* Audit (#535). Note PasswordHash itself never goes into Details
        per the privacy contract in project-rules.md §10. */
@@ -1335,11 +1431,9 @@ function changeUserPassword(int $userId, string $newPassword): bool
     $stmt->execute();
     $stmt->close();
 
-    /* Invalidate all API tokens (force re-login) */
-    $stmt = $db->prepare('DELETE FROM tblApiTokens WHERE UserId = ?');
-    $stmt->bind_param('i', $userId);
-    $stmt->execute();
-    $stmt->close();
+    /* Invalidate all API tokens (force re-login). PR 3 H4: the ONE door (also cancels automatic sign-in keys + push). */
+    require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'api_tokens.php';
+    apiTokenRevokeAllForUser($db, $userId, null, 'password_change_admin');
 
     /* Session-fixation defence (#531) — if the password change applies
        to the current /manage/ session, rotate the PHP session ID
@@ -1565,10 +1659,9 @@ function setUserActive(int $userId, bool $isActive): bool
 
     /* If deactivating, invalidate all their tokens */
     if (!$isActive) {
-        $stmt = $db->prepare('DELETE FROM tblApiTokens WHERE UserId = ?');
-        $stmt->bind_param('i', $userId);
-        $stmt->execute();
-        $stmt->close();
+        /* PR 3 H4: the ONE door (also cancels automatic sign-in keys + push). */
+        require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'api_tokens.php';
+        apiTokenRevokeAllForUser($db, $userId, null, 'deactivated');
 
         /* #1698 — end any Live Follow session this user is HOSTING. The auth
            lock already stops them broadcasting further, but a session left
@@ -2014,9 +2107,11 @@ function verifyEmailLoginCode(string $email, string $code): ?array
  *                                 null).
  * @param string|null $platform    #1409 OPTIONAL 'apple'|'android'|'web'.
  * @param string|null $appVersion  #1409 OPTIONAL client app version string.
+ * @param string|null $installId   PR 3 step H1: OPTIONAL install id; mints inside the login transaction so
+ *                                 the same install's older sign-in is replaced atomically.
  * @return array{token: string, user: array} Bearer token and user info
  */
-function completeEmailLogin(string $email, ?int $userId, ?string $deviceName = null, ?string $platform = null, ?string $appVersion = null): array
+function completeEmailLogin(string $email, ?int $userId, ?string $deviceName = null, ?string $platform = null, ?string $appVersion = null, ?string $installId = null): array
 {
     $db = getDbMysqli();
 
@@ -2030,7 +2125,7 @@ function completeEmailLogin(string $email, ?int $userId, ?string $deviceName = n
        no-ops but the explicit null-guard still prevents the crash.) */
     $db->begin_transaction();
     try {
-        $result = _completeEmailLoginTxn($db, $email, $userId);
+        $result = _completeEmailLoginTxn($db, $email, $userId, $installId);
         $db->commit();
     } catch (\Throwable $e) {
         try { $db->rollback(); } catch (\Throwable $_ignore) { /* best-effort */ }
@@ -2059,7 +2154,7 @@ function completeEmailLogin(string $email, ?int $userId, ?string $deviceName = n
  *
  * @return array{token: string, user: array}
  */
-function _completeEmailLoginTxn(\mysqli $db, string $email, ?int $userId): array
+function _completeEmailLoginTxn(\mysqli $db, string $email, ?int $userId, ?string $installId = null): array
 {
     if ($userId === null) {
         /* Create a new user from the email address */
@@ -2153,14 +2248,16 @@ function _completeEmailLoginTxn(\mysqli $db, string $email, ?int $userId): array
         );
     }
 
-    /* Generate API bearer token (30-day expiry) */
-    $token = bin2hex(random_bytes(32));
-    $expiresAt = gmdate('Y-m-d H:i:s', time() + 30 * 86400);
-    $tokenHash = hash('sha256', $token);
-    $stmt = $db->prepare('INSERT INTO tblApiTokens (Token, UserId, ExpiresAt) VALUES (?, ?, ?)');
-    $stmt->bind_param('sis', $tokenHash, $userId, $expiresAt);
-    $stmt->execute();
-    $stmt->close();
+    /* Generate API bearer token (30-day expiry).
+       #1975 device-meta: applied by the CALLER completeEmailLogin() via
+       apiTokenDeviceMetaStore() once this txn returns the token (see the
+       apiTokenDeviceMetaStore call above), so this inner mint intentionally
+       does not write it itself. */
+    /* C3 (epic #2180): through the ONE token maker; `null` meta because the caller
+       writes the device details after this transaction (see above). */
+    /* H1: the install id (when the app sent one) is recorded here, inside this transaction; a named
+       argument skips the by-reference expiry. */
+    $token = apiTokenMint($db, (int)$userId, null, 'email', installId: $installId);
 
     return [
         'token' => $token,
