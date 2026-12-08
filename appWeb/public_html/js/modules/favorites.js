@@ -10,12 +10,14 @@
 
 import { toTitleCase } from '../utils/text.js';
 import { escapeHtml, verifiedBadge } from '../utils/html.js';
-import { STORAGE_FAVORITES, STORAGE_CUSTOM_TAGS, songbookLabel } from '../constants.js';
+import { STORAGE_FAVORITES, STORAGE_CUSTOM_TAGS, STORAGE_FAVORITES_ADDED, STORAGE_FAVORITES_DELETED, STORAGE_FAVORITES_UNSENT, STORAGE_CUSTOM_TAGS_UNSENT, songbookLabel } from '../constants.js';
 /* #1786 Option B — favourites is an ARRAY-mode list-sort surface: it is
    JS-rendered from an in-memory array (localStorage), not server-rendered
    DOM, so there is nothing for list-sort.js's DOM-reorder mode to grab hold
    of. wireListSortControl() + getListSort() are the array-mode contract;
    the actual comparator is the SAME shared core admin tables use (C1). */
+import { readUnsent, markUnsent, clearUnsentIf } from './unsent-edits.js';
+import { offlineQueue } from './offline-queue.js';
 import { wireListSortControl, getListSort } from './list-sort.js';
 import { multiKeyCompareMissingLast, titleSortKey } from '../utils/sort-compare.js';
 
@@ -77,7 +79,102 @@ export class Favorites {
     saveAll(favorites, { sync = true } = {}) {
         localStorage.setItem(this.storageKey, JSON.stringify(favorites));
         this.app.syncStorage(this.storageKey);
-        if (sync) this._scheduleSync();
+        if (sync) {
+            this._markUnsent();   /* PR 2c review: see setlist.js saveAll() */
+            this._scheduleSync();
+        }
+    }
+
+    /** PR 2c review: note a local change (adds, removals and tag edits alike) the account has not heard about. Only when signed in. */
+    _markUnsent() {
+        if (this.app?.userAuth?.isLoggedIn?.()) markUnsent(localStorage, STORAGE_FAVORITES_UNSENT);
+    }
+
+    /** @returns {?string} stamp of the still-unsent favourites edits (null = all have reached the account) */
+    getUnsentStamp() { return readUnsent(localStorage, STORAGE_FAVORITES_UNSENT); }
+
+    /** Take the favourites "unsent" mark down, unless an edit happened after `stamp` was read. */
+    clearUnsent(stamp) { return clearUnsentIf(localStorage, STORAGE_FAVORITES_UNSENT, stamp); }
+
+    /** @returns {?string} stamp of the still-unsent custom-tag edits */
+    getTagsUnsentStamp() { return readUnsent(localStorage, STORAGE_CUSTOM_TAGS_UNSENT); }
+
+    /** Take the custom-tags "unsent" mark down, unless a tag was added after `stamp` was read. */
+    clearTagsUnsent(stamp) { return clearUnsentIf(localStorage, STORAGE_CUSTOM_TAGS_UNSENT, stamp); }
+
+    /* =====================================================================
+     * WHAT THE PERSON ADDED / REMOVED ON PURPOSE (account/profile rewrite PR 2a, 2a-4)
+     *
+     * ELI5: besides "this is my list", the app tells the server "I removed these on
+     * purpose" and "I added these on purpose". That is what lets a removed favourite
+     * STAY removed on the person's other devices. The two lists below are kept in
+     * storage (so a removal made offline is not forgotten), recorded even when signed
+     * out, capped at 500 each (the newest are kept), and an id is only ever in ONE of
+     * them: adding it takes it off the removed list and the other way round.
+     * A sync clears only the ids it actually sent (see clearPendingSent()).
+     * ===================================================================== */
+
+    /** @returns {string[]} ids added on purpose and not yet acknowledged */
+    getPendingAdds() { return this._readIdList(STORAGE_FAVORITES_ADDED); }
+
+    /** @returns {string[]} ids removed on purpose and not yet acknowledged */
+    getPendingDeletes() { return this._readIdList(STORAGE_FAVORITES_DELETED); }
+
+    _readIdList(key) {
+        try {
+            const v = JSON.parse(localStorage.getItem(key)) || [];
+            return Array.isArray(v) ? v.filter(id => typeof id === 'string' && id) : [];
+        } catch {
+            /* A corrupt list must not wedge every future sync; the worst case is one removal the
+               person has to repeat. */
+            return [];
+        }
+    }
+
+    _writeIdList(key, ids) {
+        const unique = [...new Set(ids)];
+        const kept = unique.length > 500 ? unique.slice(unique.length - 500) : unique; /* newest 500 */
+        try {
+            if (kept.length === 0) localStorage.removeItem(key);
+            else localStorage.setItem(key, JSON.stringify(kept));
+        } catch { /* quota: the favourite change itself still applied locally */ }
+    }
+
+    /** Note that the person added these on purpose. */
+    _recordAdd(ids) {
+        const list = (ids || []).filter(id => typeof id === 'string' && id);
+        if (list.length === 0) return;
+        const gone = new Set(list);
+        this._writeIdList(STORAGE_FAVORITES_DELETED, this.getPendingDeletes().filter(id => !gone.has(id)));
+        this._writeIdList(STORAGE_FAVORITES_ADDED, [...this.getPendingAdds().filter(id => !gone.has(id)), ...list]);
+    }
+
+    /** Note that the person removed these on purpose. */
+    _recordDelete(ids) {
+        const list = (ids || []).filter(id => typeof id === 'string' && id);
+        if (list.length === 0) return;
+        const gone = new Set(list);
+        this._writeIdList(STORAGE_FAVORITES_ADDED, this.getPendingAdds().filter(id => !gone.has(id)));
+        this._writeIdList(STORAGE_FAVORITES_DELETED, [...this.getPendingDeletes().filter(id => !gone.has(id)), ...list]);
+    }
+
+    /**
+     * Drop the ids a sync has just had accepted, and ONLY those: a change made while the
+     * request was in flight is still pending and must survive to the next one.
+     *
+     * Each list is cleared only of what was sent in THAT list. An id sent as "added" that the
+     * person removed again while the request was on its way is now waiting in "removed" - it
+     * must stay there (an earlier version cleared it as a side effect of having sent it as
+     * "added", which lost the removal).
+     *
+     * @param {?{added?: string[], deleted?: string[]}} sent what the request carried
+     */
+    clearPendingSent(sent) {
+        if (!sent) return;
+        const sentAdded = new Set(sent.added || []);
+        const sentDeleted = new Set(sent.deleted || []);
+        if (sentAdded.size) this._writeIdList(STORAGE_FAVORITES_ADDED, this.getPendingAdds().filter(id => !sentAdded.has(id)));
+        if (sentDeleted.size) this._writeIdList(STORAGE_FAVORITES_DELETED, this.getPendingDeletes().filter(id => !sentDeleted.has(id)));
     }
 
     /**
@@ -105,6 +202,7 @@ export class Favorites {
         if (index >= 0) {
             /* Remove from favourites */
             favorites.splice(index, 1);
+            this._recordDelete([songId]); /* PR 2a: tell the server this was removed on purpose */
             this.saveAll(favorites);
             added = false;
         } else {
@@ -117,6 +215,7 @@ export class Favorites {
                 tags: [],
                 addedAt: new Date().toISOString(),
             });
+            this._recordAdd([songId]); /* PR 2a: ...and this was added on purpose */
             this.saveAll(favorites);
             added = true;
         }
@@ -140,17 +239,61 @@ export class Favorites {
            unions any edits made meanwhile and then flushes this. */
         if (!this._syncReady) return;
         clearTimeout(this._syncTimer);
-        this._syncTimer = setTimeout(async () => {
-            const all = this.getAll();
-            if (this._loadError) return; /* corrupt cache — never replace (review #2) */
-            const favs = all.map(f => ({ id: f.id, tags: f.tags || [] }));
-            /* #1649 — absorb rather than discard: the server may have kept
-               favourites this push didn't mention (another device's newer
-               additions, or the tail beyond the cap). The absorb helper merges
-               them back and advances the sync watermark. */
-            const res = await this.app.userAuth.syncFavorites(favs, 'replace');
-            this.app.userAuth._absorbFavoritesSync(res);
+        /* PR 2c-3: remember that a push is waiting for its timer, so sign-out can send it first (flushNow). */
+        this._syncTimerPending = true;
+        this._syncTimer = setTimeout(() => {
+            this._syncTimerPending = false;
+            this._pushNow().catch(() => { /* retried by the offline queue; flushNow() reports it */ });
         }, 1500);
+    }
+
+    /**
+     * Send the current favourites to the server now (the body of the debounced push).
+     *
+     * @returns {Promise<boolean>} true when the server's reply was absorbed (nothing is left to send)
+     */
+    async _pushNow() {
+        const all = this.getAll();
+        if (this._loadError) return false; /* corrupt cache — never replace (review #2) */
+        const favs = all.map(f => ({ id: f.id, tags: f.tags || [] }));
+        /* #1649 — absorb rather than discard: the server may have kept
+           favourites this push didn't mention (another device's newer
+           additions, or the tail beyond the cap). The absorb helper merges
+           them back and advances the sync watermark. */
+        const res = await this.app.userAuth.syncFavorites(favs, 'replace');
+        return this.app.userAuth._absorbFavoritesSync(res) === true && res?.readOnly !== true;   /* a paused site changed nothing: not sent */
+    }
+
+    /**
+     * Send anything still waiting for its 1.5 second timer (and the tag pool's), without waiting, and say whether
+     * everything has reached the account. Used by sign-out (PR 2c-3) so a change made a moment ago is not lost.
+     * A paused site answers a read only, so removals still waiting are NOT reported as sent.
+     *
+     * @returns {Promise<boolean>} true when nothing is left unsent
+     */
+    async flushNow() {
+        if (!this.app?.userAuth?.isLoggedIn?.()) return true;
+        const waiting = () => this.getPendingAdds().length + this.getPendingDeletes().length;
+        const marker = async (type) => { try { return (Number(await offlineQueue.count(type)) || 0) > 0; } catch { return false; } };
+        /* PR 2c review: besides the timers and the add/remove lists, the "unsent edits" marks and the offline "sync wanted"
+           markers count as waiting (a tag edit, or a push that already failed, used to be reported as sent). */
+        const tagWaiting = !!this._tagSyncTimerPending || this.getTagsUnsentStamp() !== null || await marker('custom-tags-sync');
+        const pushWaiting = !!this._syncTimerPending || waiting() > 0 || this.getUnsentStamp() !== null || await marker('favorites-sync');
+        if (!pushWaiting && !tagWaiting) return true;
+        let ok = true;
+        if (pushWaiting) {
+            clearTimeout(this._syncTimer);
+            this._syncTimerPending = false;
+            /* Until the first reconcile has run a replace is not safe (review #1): nothing can be sent yet. */
+            if (!this._syncReady) return false;
+            try { ok = (await this._pushNow()) && waiting() === 0 && this.getUnsentStamp() === null; } catch { ok = false; }
+        }
+        if (tagWaiting) {
+            clearTimeout(this._tagSyncTimer);
+            this._tagSyncTimerPending = false;
+            try { if (!((await this._pushTagsNow()) && this.getTagsUnsentStamp() === null)) ok = false; } catch { ok = false; }
+        }
+        return ok;
     }
 
     /* =====================================================================
@@ -247,6 +390,7 @@ export class Favorites {
             custom.sort();
             localStorage.setItem(STORAGE_CUSTOM_TAGS, JSON.stringify(custom));
             this.app.syncStorage?.(STORAGE_CUSTOM_TAGS);
+            if (this.app?.userAuth?.isLoggedIn?.()) markUnsent(localStorage, STORAGE_CUSTOM_TAGS_UNSENT);   /* PR 2c review */
             this._scheduleTagSync();
         }
     }
@@ -262,9 +406,21 @@ export class Favorites {
     _scheduleTagSync() {
         if (!this.app?.userAuth?.isLoggedIn?.()) return;
         clearTimeout(this._tagSyncTimer);
+        this._tagSyncTimerPending = true;   /* PR 2c-3: so sign-out can send it first (flushNow) */
         this._tagSyncTimer = setTimeout(() => {
-            this.app.userAuth.syncCustomTags(this.getCustomTags(), 'merge');
+            this._tagSyncTimerPending = false;
+            this._pushTagsNow().catch(() => { /* retried by the offline queue; flushNow() reports it */ });
         }, 1500);
+    }
+
+    /**
+     * Send the custom-tag pool now.
+     * @returns {Promise<boolean>} true only when the account took it (not offline, not failed, not a paused site's read-only answer)
+     */
+    async _pushTagsNow() {
+        const auth = this.app.userAuth;
+        const res = await auth.syncCustomTagsDetailed(this.getCustomTags(), 'merge');
+        return auth._absorbCustomTagsSync(res) === true && res?.readOnly !== true;
     }
 
     /**
@@ -276,13 +432,31 @@ export class Favorites {
         const currentTags = this.getTags(songId);
         const allTags = [...new Set([...Favorites.COMMON_TAGS, ...this.getAllTags()])].sort();
 
-        /* Build tag picker content */
+        /* A6 fix (a11y audit 2026-08-30, WCAG 2.1.1 Keyboard / 4.1.2
+           Name-Role-Value): each pill used to be
+           `<label><input type="checkbox" class="d-none">…</label>` —
+           `d-none` is `display:none`, which pulls an element out of BOTH
+           the tab order and the accessibility tree. Keyboard users could
+           never reach these checkboxes at all, and a screen reader saw
+           plain unlabelled text with no role or state. The fix is
+           Bootstrap's own "checkbox toggle button" recipe (already used
+           elsewhere in this codebase, e.g. settings-language-filter.js):
+           a REAL sibling `<input class="btn-check">` (hidden only via
+           `clip:rect(0,0,0,0)`, so it stays focusable/tabbable) plus a
+           `<label for>` that native browser behaviour already wires up
+           for both mouse and keyboard (Tab to it, Space/Enter toggles it,
+           just like any other checkbox). See:
+           https://getbootstrap.com/docs/5.3/forms/checks-radios/#checkbox-toggle-buttons
+           `tagIdSeq` gives each pill — including ones added later via the
+           custom-tag box below — a unique id to pair with its label,
+           since tag TEXT isn't guaranteed unique-as-an-id (spaces, etc). */
+        let tagIdSeq = 0;
         const tagHtml = allTags.map(tag => {
             const checked = currentTags.includes(tag) ? 'checked' : '';
             const escaped = escapeHtml(tag);
-            return `<label class="btn btn-sm ${checked ? 'btn-primary' : 'btn-outline-secondary'} rounded-pill tag-toggle-btn">
-                        <input type="checkbox" class="d-none tag-checkbox" value="${escaped}" ${checked}> ${escaped}
-                    </label>`;
+            const id = `tag-toggle-${tagIdSeq++}`;
+            return `<input type="checkbox" class="btn-check tag-checkbox" id="${id}" value="${escaped}" autocomplete="off" ${checked}>
+                    <label class="btn btn-sm ${checked ? 'btn-primary' : 'btn-outline-secondary'} rounded-pill tag-toggle-btn" for="${id}">${escaped}</label>`;
         }).join('');
 
         /* Create modal */
@@ -306,8 +480,10 @@ export class Favorites {
                         <div class="d-flex flex-wrap gap-2 mb-3">${tagHtml}</div>
                         <div class="input-group input-group-sm">
                             <input type="text" class="form-control" id="tag-custom-input"
-                                   placeholder="Add custom tag..." maxlength="30">
-                            <button type="button" class="btn btn-outline-primary" id="tag-custom-add">
+                                   placeholder="Add custom tag..." maxlength="30"
+                                   aria-label="Add custom tag">
+                            <button type="button" class="btn btn-outline-primary" id="tag-custom-add"
+                                    aria-label="Add tag">
                                 <i class="fa-solid fa-plus" aria-hidden="true"></i>
                             </button>
                         </div>
@@ -318,17 +494,25 @@ export class Favorites {
                     </div>
                 </div>
             </div>`;
+        /* ^ A13 fix: #tag-custom-add's only content is an aria-hidden icon
+           (no visible text) — aria-label names it for screen readers.
+           A19 fix: #tag-custom-input's only name was its placeholder,
+           which most screen readers announce weakly (or not as a real
+           accessible name at all) — aria-label gives it a proper one. */
 
         document.body.appendChild(modal);
         const bsModal = new bootstrap.Modal(modal);
 
-        /* Toggle button styling on checkbox change */
-        modal.querySelectorAll('.tag-toggle-btn').forEach(btn => {
-            btn.addEventListener('click', (e) => {
-                e.preventDefault();
-                const cb = btn.querySelector('.tag-checkbox');
-                cb.checked = !cb.checked;
-                btn.className = `btn btn-sm ${cb.checked ? 'btn-primary' : 'btn-outline-secondary'} rounded-pill tag-toggle-btn`;
+        /* A6 fix, continued — the checkbox is now a real sibling input, so
+           the native `<label for>` association already forwards both
+           clicks and keyboard activation (Space/Enter while focused) to
+           it; we just need to keep the pill's visible colour (primary vs
+           outline) in sync whenever the checkbox's state changes, from
+           WHATEVER caused it (mouse OR keyboard). */
+        modal.querySelectorAll('.tag-checkbox').forEach(cb => {
+            cb.addEventListener('change', () => {
+                const lbl = modal.querySelector(`label[for="${cb.id}"]`);
+                if (lbl) lbl.className = `btn btn-sm ${cb.checked ? 'btn-primary' : 'btn-outline-secondary'} rounded-pill tag-toggle-btn`;
             });
         });
 
@@ -337,33 +521,56 @@ export class Favorites {
             const input = modal.querySelector('#tag-custom-input');
             const tag = input.value.trim();
             if (!tag) return;
-            /* Check if already exists */
-            const existing = modal.querySelector(`.tag-checkbox[value="${escapeHtml(tag)}"]`);
+            /* Check if already exists.
+               F-3 fix (2026-08-30 correctness review): this used to splice
+               `escapeHtml(tag)` into a CSS attribute-selector string —
+               `escapeHtml` turns a `"` into the HTML entity `&quot;`, which
+               is the RIGHT escaping for putting text inside markup but the
+               WRONG escaping for putting text inside a CSS selector (which
+               instead wants a `"` backslash-escaped as `\"`). So a custom
+               tag containing a literal `"` never matched the pill already
+               rendered for it and silently got re-added as a visible
+               duplicate. Comparing the raw `.value` DOM property directly
+               (over the live NodeList) sidesteps the mismatch entirely —
+               a property read is never re-parsed as markup OR as selector
+               syntax, so there is no escaping rule to get wrong. Mirrors
+               this same file's existing preference for DOM-API construction
+               over selector string-building (see the comment a few lines
+               below, at the custom-tag <input> creation). */
+            const existing = [...modal.querySelectorAll('.tag-checkbox')].find(cb => cb.value === tag);
             if (existing) {
                 existing.checked = true;
-                existing.closest('.tag-toggle-btn').className = 'btn btn-sm btn-primary rounded-pill tag-toggle-btn';
+                const existingLbl = modal.querySelector(`label[for="${existing.id}"]`);
+                if (existingLbl) existingLbl.className = 'btn btn-sm btn-primary rounded-pill tag-toggle-btn';
             } else {
                 const container = modal.querySelector('.d-flex.flex-wrap');
-                const newBtn = document.createElement('label');
-                newBtn.className = 'btn btn-sm btn-primary rounded-pill tag-toggle-btn';
+                /* A6 fix — same btn-check pattern as the initial render
+                   above: a real sibling input + a `label[for]`, not a
+                   `d-none` checkbox wrapped by its label. */
+                const id = `tag-toggle-${tagIdSeq++}`;
                 /* DOM-API construction rather than innerHTML-with-
                    escape, so CodeQL has nothing to trace and a future
                    edit can't accidentally drop the escapeHtml call
                    (#504). */
                 const tagCheckbox = document.createElement('input');
                 tagCheckbox.type = 'checkbox';
-                tagCheckbox.className = 'd-none tag-checkbox';
+                tagCheckbox.className = 'btn-check tag-checkbox';
+                tagCheckbox.id = id;
+                tagCheckbox.autocomplete = 'off';
                 tagCheckbox.value = tag;
                 tagCheckbox.checked = true;
-                newBtn.appendChild(tagCheckbox);
-                newBtn.appendChild(document.createTextNode(' ' + tag));
-                newBtn.addEventListener('click', (e) => {
-                    e.preventDefault();
-                    const cb = newBtn.querySelector('.tag-checkbox');
-                    cb.checked = !cb.checked;
-                    newBtn.className = `btn btn-sm ${cb.checked ? 'btn-primary' : 'btn-outline-secondary'} rounded-pill tag-toggle-btn`;
+
+                const newLabel = document.createElement('label');
+                newLabel.className = 'btn btn-sm btn-primary rounded-pill tag-toggle-btn';
+                newLabel.setAttribute('for', id);
+                newLabel.appendChild(document.createTextNode(tag));
+
+                tagCheckbox.addEventListener('change', () => {
+                    newLabel.className = `btn btn-sm ${tagCheckbox.checked ? 'btn-primary' : 'btn-outline-secondary'} rounded-pill tag-toggle-btn`;
                 });
-                container.appendChild(newBtn);
+
+                container.appendChild(tagCheckbox);
+                container.appendChild(newLabel);
                 this.saveCustomTag(tag);
             }
             input.value = '';
@@ -394,8 +601,11 @@ export class Favorites {
 
     /** Clear all favourites (and propagate the clear to the server). */
     clearAll() {
+        /* PR 2a: every favourite being cleared is a removal on purpose. Read BEFORE removing. */
+        if (!this._loadError) this._recordDelete(this.getAll().map(f => f.id));
         localStorage.removeItem(this.storageKey);
         this.app.syncStorage?.(this.storageKey);
+        this._markUnsent();
         /* Authoritative empty push so the cleared state reaches the other
            devices (WS-G #1019) — a local-only clear would just repopulate
            from the server on the next pull. getAll() now returns [] so
@@ -563,7 +773,17 @@ export class Favorites {
             });
         }
 
-        /* Render favourite items */
+        /* Render favourite items.
+           A20 fix (a11y audit 2026-08-30): this row used to carry
+           role="listitem", which demoted the <a>'s native "link" role for
+           screen readers (an explicit ARIA role always wins over the
+           element's own). The container in favorites.php was switched from
+           role="list" to role="group" for the matching reason — see the
+           long comment there for why a per-row wrapper element (the other
+           textbook fix) isn't safe here (it would break this list's
+           Bootstrap border/radius CSS and app.css's nth-child stagger
+           animation, both of which need these <a> rows to stay DIRECT
+           children of #favorites-list). */
         if (listEl) {
             listEl.innerHTML = favorites.map(fav => {
                 const tags = (fav.tags || []);
@@ -576,12 +796,10 @@ export class Favorites {
                    class="list-group-item list-group-item-action song-list-item"
                    data-navigate="song"
                    data-song-id="${escapeHtml(fav.id)}"
-                   data-tags="${tagsData}"
-                   role="listitem">
+                   data-tags="${tagsData}">
                     <input type="checkbox" class="form-check-input fav-select-check d-none me-2"
                            data-song-id="${escapeHtml(fav.id)}"
-                           aria-label="Select ${escapeHtml(toTitleCase(fav.title))}"
-                           onclick="event.stopPropagation()">
+                           aria-label="Select ${escapeHtml(toTitleCase(fav.title))}">
                     <span class="song-number-badge" data-songbook="${escapeHtml(fav.songbook)}">${escapeHtml(String(fav.number ?? ''))}</span>
                     <div class="song-info flex-grow-1">
                         <span class="song-title">${escapeHtml(toTitleCase(fav.title))}${verifiedBadge(fav)}</span>
@@ -590,8 +808,7 @@ export class Favorites {
                     <button type="button" class="btn btn-sm btn-link text-muted fav-edit-tags p-0 me-2"
                             data-song-id="${escapeHtml(fav.id)}"
                             data-song-title="${escapeHtml(fav.title)}"
-                            aria-label="Edit tags"
-                            onclick="event.preventDefault(); event.stopPropagation();">
+                            aria-label="Edit tags">
                         <i class="fa-solid fa-tags" aria-hidden="true"></i>
                     </button>
                     <i class="fa-solid fa-heart text-danger me-2 fav-heart-icon" aria-hidden="true"></i>
@@ -599,9 +816,21 @@ export class Favorites {
                 </a>`;
             }).join('');
 
+            /* The select checkbox sits inside the row's link: a click on it
+               must not bubble up and open the song. (Wired here, not as an
+               inline onclick — the site's Content-Security-Policy blocks
+               inline handlers silently.) */
+            listEl.querySelectorAll('.fav-select-check').forEach(box => {
+                box.addEventListener('click', (e) => e.stopPropagation());
+            });
+
             /* Bind tag edit buttons */
             listEl.querySelectorAll('.fav-edit-tags').forEach(btn => {
-                btn.addEventListener('click', async () => {
+                btn.addEventListener('click', async (e) => {
+                    /* The button also sits inside the row's link: stop the
+                       click following the link or reaching the router. */
+                    e.preventDefault();
+                    e.stopPropagation();
                     await this.editTags(btn.dataset.songId, btn.dataset.songTitle);
                     this.loadFavoritesList();
                 });
@@ -852,6 +1081,7 @@ export class Favorites {
 
         let favorites = this.getAll();
         favorites = favorites.filter(f => !this.selectedIds.has(f.id));
+        this._recordDelete([...this.selectedIds]); /* PR 2a: bulk removal on purpose */
         this.saveAll(favorites);
 
         this.app.showToast(`Removed ${count} favourite${count !== 1 ? 's' : ''}`, 'info');

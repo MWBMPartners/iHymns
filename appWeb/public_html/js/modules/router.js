@@ -23,6 +23,7 @@ import { userHasEntitlement } from './entitlements.js';
    exactly the requests that need the language filter applied. */
 import { apiFetch } from '../utils/api-client.js';
 import { shouldRenderErrorBody } from '../utils/error-response.js';
+import { prefersReducedMotion } from '../utils/motion.js';
 import {
     STORAGE_FAVORITES,
     STORAGE_SETLISTS,
@@ -30,7 +31,51 @@ import {
     STORAGE_SEARCH_HISTORY,
     STORAGE_RECENT_SONGBOOKS,
     EVT_AUTH_CHANGED,
+    WEB_DEVICE_DETAILS,
 } from '../constants.js';
+
+/**
+ * a11y audit M1 / G5 (owner decision D4, 2026-08-30) — the "one specific
+ * record" pages whose document title is re-derived from the rendered
+ * fragment's own <h1> once it lands (applyDynamicRecordTitle() below),
+ * rather than staying on updateTitle()'s generic per-page-TYPE title
+ * forever. tests/test-router-title-coverage.js (G5) asserts every page
+ * fragment under includes/pages/*.php is covered by EITHER a
+ * updateTitle() map entry OR membership here — so a future page that is
+ * neither (like publisher/tune/work were before this fix) fails the
+ * build instead of shipping with a permanently generic tab title.
+ * @type {Set<string>}
+ */
+const DYNAMIC_TITLE_PAGES = new Set([
+    'song', 'songbook', 'tag', 'musician', 'publisher', 'tune', 'work', 'setlist-shared',
+]);
+
+/**
+ * Build the `.catch()` handler for a page-module import that failed.
+ *
+ * ELI5: if one of a page's helper scripts fails to load, we still want the
+ * error log to hear about it — not just the browser console where nobody
+ * looks.
+ *
+ * Detail: these imports used to end in `.catch(err => console.error(…))`,
+ * which swallowed the failure — the page looked fine, only that one feature
+ * was dead, and the error monitor (js/modules/error-monitor.js, which
+ * listens for window "error" events) never heard about it. Logging and then
+ * re-throwing on the next tick (outside the promise chain, so nothing else
+ * is disturbed) gets it reported.
+ *
+ * @param {string} name Short module name for the log line
+ * @returns {(err: unknown) => void}
+ */
+function reportInitFailure(name) {
+    return (err) => {
+        console.error(`[Router] ${name} init failed:`, err);
+        /* Offline, a page script that isn't cached yet simply can't load;
+           that's expected, not a bug, so don't trigger the error popup. */
+        if (navigator.onLine === false) { return; }
+        setTimeout(() => { throw err; });
+    };
+}
 
 export class Router {
     /**
@@ -245,6 +290,13 @@ export class Router {
         const heading = document.querySelector('#page-content h1');
         announce((heading?.textContent || '').trim() || toTitleCase(String(page || 'page')));
 
+        /* a11y audit M1 (WCAG 2.4.2, owner decision D4): re-title the tab
+           with the actual record's name now that its fragment (and heading)
+           have landed — see applyDynamicRecordTitle()'s own doc-comment.
+           Reuses the SAME heading element the announcement above just read,
+           rather than querying the DOM a second time. */
+        this.applyDynamicRecordTitle(page, heading);
+
         /* Scroll handling. On popstate-back / forward to a previously-
            seen path, restore the saved scroll position with a smooth
            scroll. On forward navigation (or when no saved position
@@ -260,7 +312,10 @@ export class Router {
                     window.scrollTo({
                         top: saved,
                         left: 0,
-                        behavior: document.body.classList.contains('reduce-motion') ? 'auto' : 'smooth',
+                        /* a11y audit L7 (2026-08-30): was reduce-motion-class-only —
+                           now also honours the OS-level prefers-reduced-motion
+                           media query. @see js/utils/motion.js */
+                        behavior: prefersReducedMotion() ? 'auto' : 'smooth',
                     });
                 });
             });
@@ -343,6 +398,14 @@ export class Router {
                    slug renders the page's own "no songs for this theme"
                    state (includes/pages/tag.php), same as work/tune/iswc. */
                 return { page: 'tag', params: { slug: segments[1] || '' } };
+            case 'themes':
+            case 'tags':
+                /* #1148 — the searchable /themes A–Z index (the follow-on to
+                   the home Top-8 strip). `/tags` is a forgiving alias (the
+                   people/person, work/works convention); api.php folds it to
+                   `themes` BEFORE the cache key so the two never double-cache
+                   identical content. */
+                return { page: 'themes', params: {} };
             case 'tune':
                 /* #940 — /tune/<slug> lists every song that uses the
                    named tune. Slugified upstream (lowercase + hyphen-
@@ -491,6 +554,9 @@ export class Router {
         }
         this.abortController = new AbortController();
 
+        /** HTTP status of a failed answer (0 = none, e.g. no connection). */
+        let failedStatus = 0;
+
         try {
             /* #864 — fetch FIRST, animate the swap second, so old and
                new content animate simultaneously via the View
@@ -543,6 +609,9 @@ export class Router {
                     /* Nothing usable came back — fall through to the generic
                        alert, which for a genuine network or empty-body failure
                        is the honest answer. */
+                    /* Remember the status so the failure card below can pick
+                       its wording by status, never by message text (rule #35). */
+                    failedStatus = response.status;
                     throw new Error(`HTTP ${response.status}`);
                 }
                 this.app.transitions.completeLoading();
@@ -608,13 +677,62 @@ export class Router {
 
             console.error('[Router] Failed to load page:', error);
             this.app.transitions.completeLoading();
-            content.innerHTML = `
-                <div class="alert alert-danger mt-4" role="alert">
-                    <i class="fa-solid fa-triangle-exclamation me-2" aria-hidden="true"></i>
-                    Failed to load page. Please check your connection and try again.
-                </div>`;
+            this._renderLoadFailure(content, failedStatus);
             this.app.transitions.pageIn(content);
         }
+    }
+
+    /**
+     * Show the "this page would not load" card, with plain wording for the
+     * kind of failure and two ways out.
+     *
+     * ELI5: tells you what went wrong in everyday words, lets you try again,
+     * or takes you home.
+     *
+     * Detail: the wording depends on what we know — no connection, the server
+     * saying "slow down" (429), a server fault (5xx), or anything else. The
+     * HTTP status is passed in by loadPage(); a network failure has none (0). "Try again" re-runs the whole load for the current
+     * address; "Go to Home" is an ordinary `data-navigate` link handled by
+     * app.js. Both are wired without inline handlers (the site's
+     * Content-Security-Policy blocks those).
+     *
+     * @param {HTMLElement} content The `#page-content` element
+     * @param {number} status HTTP status of the failed answer, or 0 if none arrived
+     */
+    _renderLoadFailure(content, status) {
+        let message;
+        if (navigator.onLine === false) {
+            message = "You're offline right now. Check your connection and try again.";
+        } else if (status === 429) {
+            message = "You're going a bit fast — wait a moment and try again.";
+        } else if (status >= 500) {
+            message = 'Something went wrong on our side. Please try again.';
+        } else if (status >= 400) {
+            /* The server answered, so the connection is fine; don't blame it. */
+            message = "We couldn't load this page. Please try again, or go back to the home page.";
+        } else {
+            message = "We couldn't load this page. Check your connection and try again.";
+        }
+
+        content.innerHTML = `
+            <div class="alert alert-danger mt-4" role="alert">
+                <h1 class="h5 alert-heading">
+                    <i class="fa-solid fa-triangle-exclamation me-2" aria-hidden="true"></i>This page didn't load
+                </h1>
+                <p class="mb-3">${message}</p>
+                <div class="d-flex flex-wrap gap-2">
+                    <button type="button" class="btn btn-primary btn-sm" id="page-load-retry">
+                        <i class="fa-solid fa-rotate-right me-1" aria-hidden="true"></i>Try again
+                    </button>
+                    <a href="/" class="btn btn-outline-secondary btn-sm" data-navigate="home">
+                        <i class="fa-solid fa-house me-1" aria-hidden="true"></i>Go to Home
+                    </a>
+                </div>
+            </div>`;
+
+        content.querySelector('#page-load-retry')?.addEventListener('click', () => {
+            this.refresh();
+        }, { once: true });
     }
 
     /**
@@ -634,7 +752,27 @@ export class Router {
     /**
      * Update the document title based on the current page.
      *
-     * @param {string} page Page name
+     * a11y audit M1 (WCAG 2.4.2 Page Titled, 2026-08-30): this map is the
+     * FIRST title a page gets — called before the fragment has even been
+     * fetched (handleCurrentRoute() calls it right after parseRoute(), well
+     * before loadPage()) — so every entry here is a reasonable GENERIC
+     * title for its page shape. For the "one specific record" pages
+     * (song/songbook/tag/musician/publisher/tune/work/setlist-shared),
+     * `applyDynamicRecordTitle()` below OVERWRITES this generic title with
+     * the actual record's name once its fragment has landed — matching the
+     * `"<record name> — iHymns"` shape index.php already computes
+     * server-side pre-boot ($ogTitle) for the very first page load, so a
+     * fresh visit and a client-side navigation end up with the SAME title
+     * shape either way (owner decision D4).
+     *
+     * Before this fix `publisher`/`tune`/`work` had NO entry at all here
+     * (falling through to the bare app name) and EVERY song/songbook/tag/
+     * musician page kept this generic placeholder forever — a screen-reader
+     * user tabbing through browser history heard "Song — iHymns" for every
+     * one of ~14,000 different songs.
+     * @link https://www.w3.org/WAI/WCAG21/Understanding/page-titled.html
+     *
+     * @param {string} page Current page name
      * @param {object} params Route parameters
      */
     updateTitle(page, params) {
@@ -653,6 +791,11 @@ export class Router {
             'stats': 'Usage Statistics — ' + appName,
             'writer': 'Writer — ' + appName,
             'musician': 'Musician — ' + appName,
+            /* #1148 — the theme surfaces. `tag` had NO entry before this (its
+               per-theme pages titled as the bare app name since #1637); added
+               here alongside the new `themes` index it belongs to. */
+            'themes': 'Themes — ' + appName,
+            'tag': 'Theme — ' + appName,
             /* #1741 P3 — the six external-identifier alias pages (iswc had
                no title entry before this either; added here for
                consistency with its five new siblings). */
@@ -667,8 +810,59 @@ export class Router {
             'terms': 'Terms of Use — ' + appName,
             'privacy': 'Privacy Policy — ' + appName,
             'request': 'Request a Song — ' + appName,
+            /* a11y audit M1 (2026-08-30) — the three missing entries: */
+            'publisher': 'Publisher — ' + appName,
+            'tune': 'Tune — ' + appName,
+            'work': 'Work — ' + appName,
+            'not-found': 'Page Not Found — ' + appName,
         };
         document.title = titles[page] || appName;
+    }
+
+    /**
+     * a11y audit M1 (WCAG 2.4.2, owner decision D4, 2026-08-30) — the
+     * "record name" pages, where the generic updateTitle() title above is
+     * never good enough on its own: read the fragment's own <h1> (the SAME
+     * element handleCurrentRoute() already reads for its SPA-navigation
+     * announcement, just below where this is called from — DOM-first, per
+     * the rule-#30 pattern) and re-title the tab as
+     * `"<record name> — iHymns"`, matching what index.php computes
+     * server-side pre-boot for a fresh (non-SPA) load of the same page.
+     *
+     * Deliberately does nothing when the heading is empty (e.g. the
+     * setlist-shared fragment's title span is filled in async by its own
+     * fetch, after this runs — the generic "Shared Set List — iHymns"
+     * title from updateTitle() above stays until that later re-render, if
+     * any, chooses to update it) rather than stamping a blank/dash title.
+     *
+     * @param {string} page Current page name
+     * @param {Element|null} heading the `#page-content h1` element, if any.
+     */
+    applyDynamicRecordTitle(page, heading) {
+        if (!DYNAMIC_TITLE_PAGES.has(page)) { return; }
+
+        /* First choice: a title the page spells out itself, in a
+           `data-doc-title` attribute (on the <h1>). It is used exactly as
+           written, so a song can read "Title — Songbook #12" the same way
+           index.php titles it on a fresh load. */
+        const marked = document.querySelector('#page-content [data-doc-title]');
+        const explicit = (marked?.getAttribute('data-doc-title') || '').replace(/\s+/g, ' ').trim();
+        if (explicit) {
+            document.title = explicit;
+            return;
+        }
+
+        /* Otherwise read the heading — but without its decoration. A heading
+           can hold badge text ("Unofficial", a musician's type and dates),
+           icons and screen-reader-only words, none of which belong in a tab
+           title. */
+        if (!heading) { return; }
+        const clone = heading.cloneNode(true);
+        clone.querySelectorAll('.badge, small, .visually-hidden, svg, i').forEach((el) => el.remove());
+        const name = (clone.textContent || '').replace(/\s+/g, ' ').trim();
+        if (!name) { return; }
+        const appName = this.config.appName || 'iHymns';
+        document.title = `${name} — ${appName}`;
     }
 
     /**
@@ -693,7 +887,7 @@ export class Router {
            is skipped by construction — those modules wire themselves via
            wireListSortControl(). */
         import('./list-sort.js').then(m => m.initListSort())
-            .catch(err => console.error('[Router] list-sort init failed:', err));
+            .catch(reportInitFailure('list-sort'));
 
         /* Reading-progress bar on every scrollable page (#751). Was
            song-only originally (#109); the module's short-page
@@ -722,6 +916,27 @@ export class Router {
            idempotent remove-then-conditionally-add shape as
            `renderSongNavigation()` immediately above. */
         this.app.liveFollow?.renderHostBar();
+
+        /* #1266 Phase 2 — the per-line/song markup "add or edit" popover is
+           `position:fixed` and appended straight to `<body>` (never nested
+           inside `.page-song`), for the SAME reason reading-progress-bar and
+           the #1533/#1770 fixed bars above live there: `#page-content` carries
+           a CSS transform for the page-transition animation, and a transformed
+           ancestor breaks `position:fixed` for any descendant (app.css, the
+           `.reading-progress-bar` comment). A body-level fixed element does
+           NOT get swept away by the router's `content.innerHTML = html` swap
+           (rule #32), so — exactly like `renderSongNavigation()` /
+           `renderHostBar()` immediately above — its teardown runs
+           UNCONDITIONALLY on EVERY navigation, not only when leaving a song
+           page, and as the very first thing this call does (before any early
+           return inside the module). Dynamic-imported here (not statically,
+           unlike the two `this.app.*` calls above) because song-markup.js is
+           not part of the `iHymnsApp` singleton — same "import once, cache
+           forever" cost as the unconditional `offline-ui.js` import at the
+           top of this function; a module with nothing open just returns. */
+        import('./song-markup.js')
+            .then(m => m.teardownSongMarkup())
+            .catch(() => {});
 
         /* #1741 P4a-3 — a legacy /writer/<name-slug> (or a name-slug /musician/
            credit link, or a /person|/people alias path) whose fragment resolved to
@@ -808,18 +1023,31 @@ export class Router {
             const exportSongId = document.querySelector('.page-song')?.dataset.songId || params.id || '';
             import('./export-ui.js')
                 .then(m => m.initSongExport(exportSongId))
-                .catch(err => console.error('[Router] export-ui init failed:', err));
+                .catch(reportInitFailure('export-ui'));
             import('./present-mode.js')
                 .then(m => m.initPresentMode())
-                .catch(err => console.error('[Router] present-mode init failed:', err));
+                .catch(reportInitFailure('present-mode'));
             /* #1089/#1100 P1 — per-line translation "Show translation" toggle.
                Same CSP/shared-cache-fragment reasoning as Export/Present above:
                song.php only emits the button (and the hidden translation rows
                it controls) when the song actually has approved per-line
                translations, so this is a cheap no-op on every other song. */
+            /* #2137 — the same module also puts the reader's own languages
+               first in the "Also in…" translation picker (the fragment is
+               shared and cached, so only the browser knows who is reading). */
             import('./song-translations.js')
-                .then(m => m.initLineTranslations())
-                .catch(err => console.error('[Router] song-translations init failed:', err));
+                .then(m => { m.initLineTranslations(); m.orderTranslationPicker(); })
+                .catch(reportInitFailure('song-translations'));
+            /* #1266 Phase 2 — per-user song highlights & notes. DOM-first
+               (rule #33): the module reads SongId from `.page-song[data-song-id]`
+               and lines from `[data-line-id]` itself rather than taking them as
+               arguments, so no params are passed here (mirrors
+               initLineTranslations() above, not the exportSongId-taking calls
+               below). Signed-in-only: the module itself checks
+               window.iHymnsApp.userAuth.getUser() and no-ops for a guest. */
+            import('./song-markup.js')
+                .then(m => m.initSongMarkup())
+                .catch(reportInitFailure('song-markup'));
             /* Musical key / tempo / time signature (#298, wired #1671 F3).
                Runs AFTER this.app.transpose.initSongPage() above deliberately:
                transpose.js reads `dataset.key` once at init, and `data-key` has
@@ -831,7 +1059,7 @@ export class Router {
                treats as "nothing to show" rather than as an error. */
             import('./song-key.js')
                 .then(m => m.initSongKey(exportSongId))
-                .catch(err => console.error('[Router] song-key init failed:', err));
+                .catch(reportInitFailure('song-key'));
             /* readingProgress.initOnAnyPage() already ran at the top
                of afterPageLoad — covers every page including song.
                Removing the song-specific re-call avoids a redundant
@@ -892,7 +1120,7 @@ export class Router {
                     apiFetch(`${this.apiUrl}?action=song_view`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ song_id: songId })
+                        body: JSON.stringify({ song_id: songId, platform: 'web' }) /* PR 2a: say which kind of app recorded it */
                     }).catch(() => {}); // fire-and-forget
                 }
 
@@ -919,7 +1147,16 @@ export class Router {
                whenever the home page is shown. */
             import('./home-page.js')
                 .then(m => m.initHomePage())
-                .catch(err => console.error('[Router] home-page init failed:', err));
+                .catch(reportInitFailure('home-page'));
+        }
+
+        /* #1148 — the /themes A–Z index: filter + letter jump bar, wired as a
+           real ES module (the shared-cache fragment carries no inline script,
+           rule #30). Reads its inputs DOM-first from the fragment's data-*. */
+        if (page === 'themes') {
+            import('./themes-page.js')
+                .then(m => m.initThemesPage())
+                .catch(reportInitFailure('themes-page'));
         }
 
         /* Songbook language filter (#679). Booted on both /home and
@@ -933,7 +1170,7 @@ export class Router {
         if (page === 'home' || page === 'songbooks') {
             import('./songbook-language-filter.js')
                 .then(m => m.bootSongbookLanguageFilter())
-                .catch(err => console.error('[Router] songbook-language-filter init failed:', err));
+                .catch(reportInitFailure('songbook-language-filter'));
         }
 
         /* Per-tile "Export songbook ▾" dropdowns on the /songbooks LIST
@@ -949,7 +1186,7 @@ export class Router {
         if (page === 'songbooks') {
             import('./export-ui.js')
                 .then(m => m.initSongbookListExport())
-                .catch(err => console.error('[Router] export-ui init failed:', err));
+                .catch(reportInitFailure('export-ui'));
         }
 
         /* Settings page — language preferences picker (#736). The
@@ -960,7 +1197,7 @@ export class Router {
         if (page === 'settings') {
             import('./settings-language-filter.js')
                 .then(m => m.bootSettingsLanguageFilter())
-                .catch(err => console.error('[Router] settings-language-filter init failed:', err));
+                .catch(reportInitFailure('settings-language-filter'));
             /* Also boot the songbook-filter module so the global
                fetch-header patch + saved subtag list propagation
                applies even when the home grid isn't on screen. */
@@ -977,7 +1214,7 @@ export class Router {
            renders nothing if there's no in-flight import. */
         import('./bulk-import-progress.js')
             .then(m => m.bootBulkImportProgressWidget())
-            .catch(err => console.error('[Router] bulk-import-progress init failed:', err));
+            .catch(reportInitFailure('bulk-import-progress'));
 
         /* Initialise favourites list on favorites page */
         if (page === 'favorites') {
@@ -1002,18 +1239,23 @@ export class Router {
                and no hardcoded copy of the kind list. */
             import('./push-notifications.js')
                 .then(m => m.bootPushCard())
-                .catch(err => console.error('[Router] push-notifications init failed:', err));
+                .catch(reportInitFailure('push-notifications'));
 
             import('./devices.js')
                 .then(m => m.bootDevicesCard())
-                .catch(err => console.error('[Router] devices init failed:', err));
+                .catch(reportInitFailure('devices'));
+
+            /* "Your data" card (PR 2c, #2180): download everything we hold. Same rule-#30 wiring and DOM-first hook. */
+            import('./account-data.js')
+                .then(m => m.bootAccountDataCard())
+                .catch(reportInitFailure('account-data'));
         }
 
         /* Device-code pairing "Link a device" page (#1407). */
         if (page === 'link') {
             import('./device-link.js')
                 .then(m => m.bootDeviceLinkPage())
-                .catch(err => console.error('[Router] device-link init failed:', err));
+                .catch(reportInitFailure('device-link'));
         }
 
         /* ELI5: hook up the Request-a-Song form (fetch submit, offline
@@ -1038,7 +1280,7 @@ export class Router {
         if (page === 'request') {
             import('./request-a-song.js')
                 .then(m => m.initRequestASong(params))
-                .catch(err => console.error('[Router] request-a-song init failed:', err));
+                .catch(reportInitFailure('request-a-song'));
 
             /* "Your requests" (#1671 F2) — the outcome side of the form above.
                Same rule-#30 wiring, and for the same reason: `request` is in
@@ -1048,7 +1290,7 @@ export class Router {
                [data-my-requests] and no-ops when it is absent. */
             import('./my-song-requests.js')
                 .then(m => m.initMySongRequests())
-                .catch(err => console.error('[Router] my-song-requests init failed:', err));
+                .catch(reportInitFailure('my-song-requests'));
         }
 
         /* After the new page HTML is in the DOM, broadcast the current auth
@@ -1082,7 +1324,7 @@ export class Router {
                again be visible without something behind it. */
             import('./setlist-templates.js')
                 .then(m => m.bootSetlistTemplates(this.app.setList))
-                .catch(err => console.error('[Router] setlist-templates init failed:', err));
+                .catch(reportInitFailure('setlist-templates'));
         }
 
         /* Initialise shared set list page (#147) */
@@ -1105,7 +1347,7 @@ export class Router {
             const sbAbbr = document.querySelector('.page-songbook')?.dataset.songbookAbbr || params.id || '';
             import('./export-ui.js')
                 .then(m => m.initSongbookExport(sbAbbr))
-                .catch(err => console.error('[Router] export-ui init failed:', err));
+                .catch(reportInitFailure('export-ui'));
         }
 
         /* Initialise search page controls */
@@ -1165,7 +1407,7 @@ export class Router {
                     'Content-Type': 'application/json',
                     'X-Requested-With': 'XMLHttpRequest',
                 },
-                body: JSON.stringify({ token }),
+                body: JSON.stringify({ token, ...WEB_DEVICE_DETAILS }),
             });
 
             const data = await res.json();
@@ -1407,8 +1649,16 @@ export class Router {
                     <span class="song-number-badge">${tr.number || '?'}</span>
                     <div class="song-info flex-grow-1">
                         <span class="song-title">${escapeHtml(toTitleCase(tr.title))}${tr.verified ? ' <i class="fa-solid fa-circle-check text-success small" aria-hidden="true" title="Verified"></i>' : ''}</span>
+                        <!-- a11y audit m3 (2026-08-28): lang on the endonym so a screen
+                             reader pronounces it with the right language's rules rather
+                             than the page's own (mirrors songbook-language-filter.php's
+                             matching fix).
+                             #2137 — the language's name in the site's language comes first
+                             ("Portuguese (Brazil)"), its own name second: the shared
+                             policy's UI-011 rules out the own name as the ONLY label. The
+                             server sends the list already ordered for this reader. -->
                         <small class="text-muted d-block">
-                            <i class="fa-solid fa-language me-1" aria-hidden="true"></i>${escapeHtml(tr.languageNativeName || tr.languageName || tr.language)}${tr.translator ? ` — ${escapeHtml(tr.translator)}` : ''}
+                            <i class="fa-solid fa-language me-1" aria-hidden="true"></i><span>${escapeHtml(tr.languageName || tr.language || '')}</span>${(tr.languageNativeName && tr.languageNativeName !== tr.languageName) ? ` · <span lang="${escapeHtml(tr.language || '')}" dir="${tr.textDirection === 'rtl' ? 'rtl' : 'ltr'}">${escapeHtml(tr.languageNativeName)}</span>` : ''}${tr.isOriginal ? ' (original)' : ''}${tr.translator ? ` — ${escapeHtml(tr.translator)}` : ''}
                         </small>
                     </div>
                     <i class="fa-solid fa-chevron-right text-muted" aria-hidden="true"></i>
@@ -1498,6 +1748,8 @@ export class Router {
         recent = recent.slice(0, 5);
 
         localStorage.setItem(key, JSON.stringify(recent));
+        /* #2177 / PR 2b: the songbooks opened lately follow the account (never the shared cookie): tell the sync. */
+        this.app?.syncStorage?.(key);
     }
 
     /**

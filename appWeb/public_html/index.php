@@ -44,6 +44,12 @@ declare(strict_types=1);
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'debug_mode.php';
 enableDebugModeIfRequested();
 
+/* Remove HTML comments (developer notes) from everything this page sends.
+   Whole-page buffer, so a comment can never be split between two chunks.
+   See includes/html_comment_strip.php for what is left alone and why. */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'html_comment_strip.php';
+ob_start('ihymnsStripHtmlComments');
+
 /* Themed error-page renderer — loaded BEFORE the bootstrap safety net below so
    it's available even if a later require fails. Self-contained, no deps. */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'error_page.php';
@@ -106,9 +112,20 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 
 /* #1676 — ihymns_bootstrap_icons_css_link(), the shared emitter for the bi-* font. */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'bootstrap_assets.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'infoAppVer.php';
+/* #1906 — brand X-Powered-By as "iHymns/<version>" (our identity, never the PHP
+   runtime version). Called here, at the top of the primary scanner-facing
+   surface (the SPA catch-all answers every unmatched path), before any output. */
+ihymns_emit_powered_by_header($app);
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'db_mysql.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'SongData.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'activity_log.php';
+/* #1266 Phase 2 — pulls in USER_MARKUP_KINDS / USER_MARKUP_COLOURS, the ONE
+   server-side allow-lists for the per-user song markup vocabulary, so the
+   $iHymnsConfig block below can hand the SAME arrays to the client (rule
+   #35 — one registry, never a second hand-typed JS copy). Lazy/cheap: like
+   db_mysql.php above, requiring this opens no connection and defines no
+   output. */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'user_markup.php';
 /* Mirror every uncaught \Throwable + PHP fatal into tblActivityLog so
    curators reading /manage/activity-log see every public-site error
    alongside admin events. Chains to the 503-emitting bootstrap
@@ -132,6 +149,30 @@ enforceChannelGate($app["Application"]["Version"]["Development"]["Status"] ?? nu
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'maintenance.php';
 enforceMaintenanceForPublicSite();
 
+/* Per-channel search-engine visibility (#2024/#2025) — an admin can switch
+   a whole copy of the site (production/beta/alpha) off from search
+   engines. When THIS channel is hidden, every response carries
+   `X-Robots-Tag: noindex` (emitted now, alongside the other bootstrap
+   gates, so it is set well before any other header/output point) and the
+   SPA shell ALSO carries the matching <meta name="robots" content=
+   "noindex"> further down in <head> (the one endpoint that gets BOTH forms
+   — the meta tag survives a saved/proxied copy of the HTML). The flag is
+   computed once here and reused by the <head> block below so the two can
+   never disagree with each other. */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'search_visibility.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'cross_site_sync.php'; /* #2143 — per-channel switch for the settings sync */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'profile_sync.php'; /* account/profile rewrite PR 2a — the new-account-behaviour switch + "table exists" check */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'device_signin_gate.php'; /* PR 3 H2 — the one-sign-in-per-device switch (deviceSigninActiveHere() loads its helpers only when ticked) */
+$searchEngineHidden = !searchEngineVisibleHere();
+searchVisibilityEmitNoindexHeader();
+
+/* #947/#340 — the dormant CAPTCHA core, loaded before the CSP block below so
+   captchaCspOrigins() can conditionally widen script-src/frame-src for the
+   active provider ONLY when configured (byte-identical CSP when dormant). The
+   origins come from the provider registry alone — no hostname literal appears
+   in index.php (guard-enforced). Side-effect-free to require. */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'captcha.php';
+
 /* =========================================================================
  * APPLICATION METADATA — accessed directly via $app array
  * ========================================================================= */
@@ -154,19 +195,36 @@ $iosApp     = verifyAppStoreApp('ios', $nativeAppIosVal);
 $androidApp = verifyAppStoreApp('android', $nativeAppAndroidVal);
 $amazonApp  = verifyAppStoreApp('amazon', $nativeAppAmazonVal);
 
-/** Build a display version string (e.g., "0.1.5 Beta") */
-$versionDisplay = $app["Application"]["Version"]["Number"];
+/** Build the display version string per the owner display contract:
+ *  "iHymns v<MAJOR.MINOR.PATCH> · build <commit-count>[ · Alpha|Beta]".
+ *  The build number is ALWAYS labelled with the word "build" (never a bare
+ *  .z / +z suffix); the channel suffix appears only off-production; the old
+ *  raw 14-digit commit-date stamp is gone from the footer (it lives on,
+ *  formatted, as Settings → About's "Date" row — see includes/pages/
+ *  settings.php). Degrades gracefully on an un-injected local checkout
+ *  (Build.Number NULL → no build segment).
+ *  @see .claude/CLAUDE.md rule #46 (the full versioning contract) */
+$versionDisplay = 'iHymns v' . $app["Application"]["Version"]["Number"];
+if (!empty($app["Application"]["Version"]["Build"]["Number"])) {
+    $versionDisplay .= ' · build ' . $app["Application"]["Version"]["Build"]["Number"];
+}
 if ($app["Application"]["Version"]["Development"]["Status"] !== null) {
-    $versionDisplay .= ' ' . $app["Application"]["Version"]["Development"]["Status"];
+    $versionDisplay .= ' · ' . $app["Application"]["Version"]["Development"]["Status"];
 }
 
-/** On alpha: append build timestamp (yyyymmddhhmmss) for tracking deploys */
-$commitDate = $app["Application"]["Version"]["Repo"]["Commit"]["Date"] ?? null;
-if ($app["Application"]["Version"]["Development"]["Status"] === 'Alpha' && $commitDate !== null) {
-    $buildStamp = preg_replace('/[^0-9]/', '', $commitDate);
-    if (strlen($buildStamp) >= 12) {
-        $versionDisplay .= ' · ' . substr($buildStamp, 0, 14);
-    }
+/** Per-deploy asset cache-buster: the marketing version above no longer
+ *  changes on every deploy (only on a real feat/major/patch release), so
+ *  the CSS `?v=` busters below (and the app.js bundle) fold in the
+ *  injected build number (monotonic per commit — strictly fresher than the
+ *  old commit-date stamp, and one shared mechanism instead of two) so
+ *  every deploy still produces a fresh URL and .htaccess' max-age can
+ *  never serve stale CSS/JS after a build-only deploy. Bare version on an
+ *  un-injected local checkout — exactly the pre-split local behaviour.
+ *  URL-only, not a display string, so the "always label with the word
+ *  build" rule above does not apply here. */
+$assetVersion = $app["Application"]["Version"]["Number"];
+if (!empty($app["Application"]["Version"]["Build"]["Number"])) {
+    $assetVersion .= '-' . $app["Application"]["Version"]["Build"]["Number"];
 }
 
 /**
@@ -208,18 +266,64 @@ if (!empty(APP_CONFIG['analytics']['matomo_url'])) {
     $cspMatomoUrl = ' ' . rtrim(APP_CONFIG['analytics']['matomo_url'], '/');
 }
 
+/* #947/#340 — widen script-src/frame-src/connect-src for the ACTIVE CAPTCHA
+   provider only when configured (the same conditional-append shape as
+   $cspMatomoUrl above). All THREE strings are '' when dormant, so the CSP
+   header is byte-identical to today on every unconfigured install. Origins come
+   from the provider registry (captchaCspOrigins()) — index.php never names a
+   captcha hostname (guard §6.2).
+
+   THE THIRD (connect-src) IS A MECHANISM, NOT A BELIEF. The original design
+   appended only two directives, on the reading that a widget's own network
+   traffic happens inside the provider's iframe and is therefore governed by
+   that frame's CSP rather than ours. That reading was never verified against a
+   live widget, and it is contradicted outright by hCaptcha's published CSP
+   guidance. The failure it risks is the nastiest shape available here: a
+   blocked XHR means the widget never mints a token, so every gated form refuses
+   every real user — indistinguishable, from the outside, from the provider
+   outage the grace window now exists to survive, and diagnosable only from a
+   browser console nobody is watching. So each registry entry declares its own
+   connect-src origins and this file consumes whatever they are. Every origin
+   currently declared is one the same entry already trusts for script-src, so
+   this widens nothing an active provider had not already been granted.
+   (See .claude/captcha-native-and-outage-plan.md §0-2 / §3.4-F. Confirming the
+   real per-provider requirement with DevTools once live keys exist is a
+   required activation-runbook step; correcting it is then a registry-data edit,
+   not a hunt through this file.) */
+$cspCaptchaScript  = '';
+$cspCaptchaFrame   = '';
+$cspCaptchaConnect = '';
+$captchaCsp = captchaCspOrigins();
+if (!empty($captchaCsp['script'])) {
+    $cspCaptchaScript = ' ' . implode(' ', $captchaCsp['script']);
+}
+if (!empty($captchaCsp['frame'])) {
+    $cspCaptchaFrame = ' ' . implode(' ', $captchaCsp['frame']);
+}
+if (!empty($captchaCsp['connect'])) {
+    $cspCaptchaConnect = ' ' . implode(' ', $captchaCsp['connect']);
+}
+
 $cspDirectives = [
     "default-src 'self'",
     /* appleid.cdn-apple.com serves the "Sign in with Apple JS" SDK for web SIWA (#1470 W2,
        #1484). The popup is a window.open to appleid.apple.com (not an iframe → no frame-src),
        and the token exchange is server-side (no connect-src needed). Harmless while web SIWA
        is dormant; required the moment an admin enables it. */
-    "script-src 'self' 'nonce-{$cspNonce}' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://www.googletagmanager.com https://plausible.io https://www.clarity.ms https://cdn.usefathom.com https://appleid.cdn-apple.com{$cspMatomoUrl}",
+    "script-src 'self' 'nonce-{$cspNonce}' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://www.googletagmanager.com https://plausible.io https://www.clarity.ms https://cdn.usefathom.com https://appleid.cdn-apple.com{$cspMatomoUrl}{$cspCaptchaScript}",
     "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com",
     "img-src 'self' data: https:",
+    /* #1906 — no plugin content exists anywhere in the app (grep: zero real
+       <object>/<embed>/<applet>). default-src 'self' already implied this; the
+       explicit 'none' is the strict, self-documenting form that blocks the
+       legacy plugin XSS vector. (base-uri/form-action/frame-ancestors are
+       already set below; style-src 'unsafe-inline' is retained deliberately —
+       inline styles are pervasive across fragments + JS + Bootstrap runtime, and
+       CSP nonces/hashes don't cover the style ATTRIBUTE.) */
+    "object-src 'none'",
     "font-src 'self' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com",
-    "connect-src 'self' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://www.google-analytics.com https://plausible.io https://www.clarity.ms https://*.usefathom.com{$cspMatomoUrl}",
-    "frame-src 'self' " . APP_CONFIG['storage_bridge']['origin'] . " https://*.ihymns.app",
+    "connect-src 'self' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://www.google-analytics.com https://plausible.io https://www.clarity.ms https://*.usefathom.com{$cspMatomoUrl}{$cspCaptchaConnect}",
+    "frame-src 'self'{$cspCaptchaFrame}",   /* #2143: the hidden settings frame (and its *.ihymns.app allowance) is gone; only the CAPTCHA frame remains */
     "worker-src 'self' https://cdn.jsdelivr.net blob:",
     "manifest-src 'self'",
     "base-uri 'self'",
@@ -255,7 +359,11 @@ $requestPath = getRequestPath();
 $canonicalUrl = getCanonicalUrl();
 
 /* Default OG values (used for generic pages) */
+/* $ogTitle / $ogDescription hold PLAIN text. They are escaped once, where
+   they are printed into the <head> below. Escaping them here as well made
+   share previews show "I&#039;ll Fly Away" instead of "I'll Fly Away". */
 $ogTitle       = $app["Application"]["Name"] . ' — Christian Hymns & Worship Songs';
+$ogNoindex     = false; /* set for personal pages (favourites, settings…) below */
 $ogDescription = $app["Application"]["Description"]["Synopsis"];
 $ogType        = 'website';
 $ogImage       = getCanonicalUrl('/og-image');
@@ -278,6 +386,18 @@ try {
     /* Song page: /song/CP-0001 OR /song/<PublicId> (#1343-B — widen-only; getSongById resolves either). */
     if (preg_match('#^/song/([A-Za-z0-9_-]{1,32})$#', $requestPath, $matches)) {
         $ogSong = $songData->getSongById($matches[1]);
+        if ($ogSong === null) {
+            /* Unknown song: answer with an honest status so search engines and
+               link checkers don't treat it as a real page. A merged or renamed
+               song is still a working link (the page forwards the visitor), so
+               it keeps 200; a removed one is "gone" (410), anything else 404.
+               Same redirect lookup the song page itself uses. */
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_redirects.php';
+            $_ogRd = songRedirectResolve(getDbMysqli(), (string)$matches[1]);
+            if (!$_ogRd['redirected']) {
+                http_response_code(!empty($_ogRd['tombstone']) ? 410 : 404);
+            }
+        }
         if ($ogSong !== null) {
             $pageType = 'song';
 
@@ -292,6 +412,12 @@ try {
                other-language versions. Self + each alternate (+ x-default in the
                head). Shares SongData::getSongTranslations() with the picker. */
             $hreflangSongLang = trim((string)($ogSong['language'] ?? ''));
+            /* #2132 — `und` ("language not known") is not a language a search
+               engine can act on, so it never becomes an hreflang value; nor,
+               since the #2137 review, do `mul`, `zxx`, private-use tags or a
+               malformed value — the same test as the song page's picker. */
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'media_language.php';
+            if (!mediaLanguageIsOrdinaryLanguage($hreflangSongLang)) { $hreflangSongLang = ''; }
             $_cluster = $songData->getSongTranslations($matches[1]);
             if (!empty($_cluster)) {
                 $_seen = [];
@@ -302,7 +428,7 @@ try {
                 foreach ($_cluster as $_c) {
                     $_lang = trim((string)($_c['target_language'] ?? ''));
                     $_sid  = (string)($_c['song_id'] ?? '');
-                    if ($_lang === '' || $_sid === '' || isset($_seen[strtolower($_lang)])) { continue; }
+                    if (!mediaLanguageIsOrdinaryLanguage($_lang) || $_sid === '' || isset($_seen[strtolower($_lang)])) { continue; }
                     $hreflangLinks[$_lang] = getCanonicalUrl('/song/' . rawurlencode($_sid));
                     $_seen[strtolower($_lang)] = true;
                 }
@@ -310,8 +436,13 @@ try {
             /* #85 — a song with no number must NOT read "#0" in the share title:
                (int)null === 0, so only append "#N" when there is a real number. */
             $_ogNum  = (int)($ogSong['number'] ?? 0);
-            $ogTitle = htmlspecialchars($ogSong['title']) . ' — '
-                     . htmlspecialchars($ogSong['songbookName'])
+            /* Same shape and capitalisation as the song page's own tab title
+               (includes/pages/song.php, $songDocTitle), so the title doesn't
+               change once the page has loaded; no " — " when there is no
+               songbook name. */
+            $_ogBook = (string)($ogSong['songbookName'] ?? '');
+            $ogTitle = toTitleCase((string)$ogSong['title'])
+                     . ($_ogBook !== '' ? ' — ' . $_ogBook : '')
                      . ($_ogNum > 0 ? ' #' . $_ogNum : '');
             $ogDescription = 'View lyrics for "' . $ogSong['title']
                            . '" from ' . $ogSong['songbookName']
@@ -331,18 +462,22 @@ try {
             /* JSON-LD: MusicComposition. #858 — inLanguage is the
                union of the song's primary language and every per-
                component override, so a Spanish-chorus / English-verse
-               medley is correctly indexed as multilingual. Falls back
-               to a single-string $locale when no per-component data
-               is attached (pre-migration / no overrides). */
+               medley is correctly indexed as multilingual.
+               #2132 — when the song's language is not known (empty or
+               `und`), inLanguage is LEFT OUT. It used to fall back to the
+               page's interface language ($locale), which told search engines
+               a guess as if it were fact — an English label on a Zulu hymn
+               (policy LANG-003 / TEXT-070: export the tag that was stored,
+               never a stand-in). `und` sections are skipped for the same
+               reason. */
             $jsonLdLanguages = [];
-            if (!empty($ogSong['language'])) {
-                $jsonLdLanguages[] = (string)$ogSong['language'];
-            } elseif ($locale !== '') {
-                $jsonLdLanguages[] = $locale;
+            $_songLang = trim((string)($ogSong['language'] ?? ''));
+            if ($_songLang !== '' && strtolower($_songLang) !== 'und') {
+                $jsonLdLanguages[] = $_songLang;
             }
             foreach (($ogSong['components'] ?? []) as $cmp) {
                 $cl = trim((string)($cmp['language'] ?? ''));
-                if ($cl !== '' && !in_array($cl, $jsonLdLanguages, true)) {
+                if ($cl !== '' && strtolower($cl) !== 'und' && !in_array($cl, $jsonLdLanguages, true)) {
                     $jsonLdLanguages[] = $cl;
                 }
             }
@@ -350,14 +485,16 @@ try {
                 '@context' => 'https://schema.org',
                 '@type'    => 'MusicComposition',
                 'name'     => $ogSong['title'],
-                /* Single-value when only one language; array when the
-                   song carries per-component overrides. Both shapes
-                   are valid schema.org per the Web Schemas
-                   recommendation. */
-                'inLanguage' => count($jsonLdLanguages) > 1
-                    ? $jsonLdLanguages
-                    : ($jsonLdLanguages[0] ?? $locale),
             ];
+            /* inLanguage: single-value when only one language; array when the
+               song carries per-component overrides. Both shapes are valid
+               schema.org per the Web Schemas recommendation.
+               #2132 — only when a language is actually known (see above). */
+            if ($jsonLdLanguages !== []) {
+                $musicComposition['inLanguage'] = count($jsonLdLanguages) > 1
+                    ? $jsonLdLanguages
+                    : $jsonLdLanguages[0];
+            }
             /* #832 — alternateName for SEO. Search engines pick this up
                so a query for the original title / common misspelling /
                vernacular name still surfaces this song. Empty array on
@@ -451,13 +588,18 @@ try {
         }
     }
     /* Songbook page: /songbook/CP */
-    elseif (preg_match('#^/songbook/([A-Za-z]+)$#', $requestPath, $matches)) {
+    elseif (preg_match('#^/songbook/([A-Za-z0-9]{1,10})$#', $requestPath, $matches)) {
+        /* Abbreviations may contain digits (letters and digits, up to 10). */
         $ogBook = $songData->getSongbook($matches[1]);
+        if ($ogBook === null) {
+            http_response_code(404); /* unknown songbook — see the song branch above */
+        }
         if ($ogBook !== null) {
             $pageType = 'songbook';
-            $ogTitle = htmlspecialchars($ogBook['name']) . ' — ' . $app["Application"]["Name"];
+            $ogTitle = $ogBook['name'] . ' — ' . $app["Application"]["Name"];
             $ogDescription = 'Browse ' . number_format($ogBook['songCount'])
-                           . ' songs from ' . $ogBook['name'] . ' on ' . $app["Application"]["Name"];
+                           . ((int)$ogBook['songCount'] === 1 ? ' song' : ' songs')
+                           . ' from ' . $ogBook['name'] . ' on ' . $app["Application"]["Name"];
             /* #832 — append "Also known as: …" to social previews when
                alt names are present, so a Twitter/Facebook share card
                surfaces vernacular names too. Capped at 3 alts to keep
@@ -598,6 +740,9 @@ try {
             $personRow = $stmt->get_result()->fetch_assoc();
             $stmt->close();
             if ($personRow) {
+                $ogTitle       = (string)$personRow['Name'] . ' — ' . $app["Application"]["Name"];
+                $ogDescription = 'Hymns and worship songs by ' . (string)$personRow['Name']
+                               . ' on ' . $app["Application"]["Name"] . '.';
                 $personJsonLd = [
                     '@context' => 'https://schema.org',
                     '@type'    => 'Person',
@@ -669,9 +814,9 @@ try {
                 $workRow = $stmt->get_result()->fetch_assoc();
                 $stmt->close();
                 if ($workRow) {
-                    $ogTitle       = htmlspecialchars((string)$workRow['Title']) . ' — Work — ' . $app["Application"]["Name"];
+                    $ogTitle       = (string)$workRow['Title'] . ' — Work — ' . $app["Application"]["Name"];
                     $ogDescription = 'Work record on ' . $app["Application"]["Name"]
-                                   . (!empty($workRow['Iswc']) ? ' — ISWC ' . htmlspecialchars((string)$workRow['Iswc']) : '');
+                                   . (!empty($workRow['Iswc']) ? ' — ISWC ' . (string)$workRow['Iswc'] : '');
                     $breadcrumbItems = [
                         ['name' => 'Home',  'url' => getCanonicalUrl('/')],
                         ['name' => 'Works', 'url' => getCanonicalUrl('/works')],
@@ -731,7 +876,7 @@ try {
         if (is_array($shareData) && empty($shareData['unavailable'])) {
             $setlistName = $shareData['name'] ?? 'Shared Set List';
             $setlistSongCount = count($shareData['songs'] ?? []);
-            $ogTitle = htmlspecialchars($setlistName) . ' — Shared Set List — ' . $app["Application"]["Name"];
+            $ogTitle = $setlistName . ' — Shared Set List — ' . $app["Application"]["Name"];
             $ogDescription = 'A curated set list with ' . $setlistSongCount
                            . ' ' . ($setlistSongCount === 1 ? 'song' : 'songs')
                            . ' on ' . $app["Application"]["Name"];
@@ -745,6 +890,67 @@ try {
             ['name' => 'Set List', 'url' => getCanonicalUrl('/setlist')],
             ['name' => 'Shared',   'url' => $canonicalUrl],
         ];
+    }
+    /* #1148 — the /themes A–Z index. Static OG (no DB read). */
+    elseif ($requestPath === '/themes') {
+        $pageType = 'other';
+        $ogTitle = 'Browse songs by theme — ' . $app["Application"]["Name"];
+        $ogDescription = 'Browse the full catalogue of worship songs and hymns by theme on '
+                       . $app["Application"]["Name"] . '.';
+        $breadcrumbItems = [
+            ['name' => 'Home',   'url' => getCanonicalUrl('/')],
+            ['name' => 'Themes', 'url' => $canonicalUrl],
+        ];
+    }
+    /* #1148 — a per-theme page: the OG description carries the ALIGNED
+       visible-song count (themeIndexOne — the SAME number the page lists), so
+       the crawler card can never disagree with the page. Unknown slug falls
+       through to the generic block (the writer matcher's posture). */
+    elseif (preg_match('#^/tag/([a-z0-9\-]{1,50})$#', $requestPath, $matches)) {
+        $pageType = 'other';
+        $ogTag = null;
+        try {
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'theme_index.php';
+            $ogTag = themeIndexOne(getDbMysqli(), $matches[1]);
+        } catch (\Throwable $_e) { /* pre-#1152 / outage — generic OG */ }
+        if ($ogTag) {
+            $ogTitle = $ogTag['name'] . ' — songs by theme — ' . $app["Application"]["Name"];
+            $ogDescription = number_format($ogTag['useCount']) . ' '
+                           . ($ogTag['useCount'] === 1 ? 'song' : 'songs')
+                           . ' tagged "' . $ogTag['name'] . '" on '
+                           . $app["Application"]["Name"] . '.';
+            $breadcrumbItems = [
+                ['name' => 'Home',            'url' => getCanonicalUrl('/')],
+                ['name' => 'Themes',          'url' => getCanonicalUrl('/themes')],
+                ['name' => $ogTag['name'],    'url' => $canonicalUrl],
+            ];
+        }
+    }
+    /* Publisher and tune pages: their own name in the tab and in link previews.
+       Only an exact address match is looked up here. Any other spelling keeps
+       the generic title (the page itself still finds it through its aliases),
+       and a miss never changes the status code, for the same reason. */
+    elseif (preg_match('#^/(publisher|tune)/([A-Za-z0-9\-]{1,140})$#', $requestPath, $matches)) {
+        $pageType = 'other';
+        try {
+            $_ogTable = $matches[1] === 'publisher' ? 'tblPublishers' : 'tblTunes'; /* fixed table names, never user input */
+            /* Inactive publishers are "not found" on their own page, so they
+               don't get a title here either. */
+            $_ogActive = $matches[1] === 'publisher' ? ' AND IsActive = 1' : '';
+            $stmt = getDbMysqli()->prepare('SELECT Name FROM ' . $_ogTable . ' WHERE Slug = ?' . $_ogActive . ' LIMIT 1');
+            $_ogSlug = strtolower($matches[2]);
+            $stmt->bind_param('s', $_ogSlug);
+            $stmt->execute();
+            $_ogRow = $stmt->get_result()->fetch_assoc();
+            $stmt->close();
+            if ($_ogRow) {
+                $_ogName       = (string)$_ogRow['Name'];
+                $ogTitle       = $_ogName . ' — ' . $app["Application"]["Name"];
+                $ogDescription = $matches[1] === 'publisher'
+                    ? 'Songbooks published by ' . $_ogName . ' on ' . $app["Application"]["Name"] . '.'
+                    : 'Hymns sung to the tune ' . $_ogName . ' on ' . $app["Application"]["Name"] . '.';
+            }
+        } catch (\Throwable $_e) { /* registry not migrated yet — keep the generic title */ }
     }
     /* Songbooks listing page */
     elseif ($requestPath === '/songbooks') {
@@ -761,6 +967,7 @@ try {
     else {
         $pageType = 'other';
     }
+
 } catch (\Throwable $e) {
     /* If song data isn't available, use defaults — no fatal error.
        Widened from \RuntimeException → \Throwable (#811) so a fresh
@@ -768,6 +975,65 @@ try {
        run still renders the page; the metadata block falls back to
        the static defaults rather than blanking the site. */
     error_log('[index.php] OG/route detection failed: ' . $e->getMessage());
+}
+
+/* Fixed pages get their own title and description, so a shared link or a
+   search result says what the page is instead of repeating the home page.
+   The titles match the ones router.js sets after the page loads
+   (Router.updateTitle) — tests/test-polish-guard.js checks the two agree.
+   Outside the database try/catch above on purpose: these need no database,
+   so they still apply when it is down. */
+$_ogStaticPages = [
+    '/songbooks' => ['Songbooks',        'Browse every hymnal and worship songbook on ' . $app["Application"]["Name"] . '.'],
+    '/search'    => ['Search',           'Search hymns and worship songs by title, first line, words, number or writer.'],
+    '/help'      => ['Help',             'How to find songs, save favourites, build set lists and use ' . $app["Application"]["Name"] . ' offline.'],
+    '/whats-new' => ["What's New",       'The latest improvements to ' . $app["Application"]["Name"] . '.'],
+    '/terms'     => ['Terms of Use',     'The terms for using ' . $app["Application"]["Name"] . '.'],
+    '/privacy'   => ['Privacy Policy',   'How ' . $app["Application"]["Name"] . ' looks after your information.'],
+    '/request'   => ['Request a Song',   "Can't find a song? Ask for it to be added to " . $app["Application"]["Name"] . '.'],
+];
+/* Pages that only make sense for the person using them (their own
+   favourites, set lists, settings…): titled, and kept out of search results. */
+$_ogPrivatePages = [
+    '/favorites'  => 'Favourites',
+    '/favourites' => 'Favourites',
+    '/setlist'    => 'Set Lists',
+    '/setlists'   => 'Set Lists',
+    '/settings'   => 'Settings',
+    '/link'       => 'Link a Device',
+    '/stats'      => 'Usage Statistics',
+    '/statistics' => 'Usage Statistics',
+];
+if (isset($_ogStaticPages[$requestPath])) {
+    [$_ogT, $_ogD] = $_ogStaticPages[$requestPath];
+    $ogTitle       = $_ogT . ' — ' . $app["Application"]["Name"];
+    $ogDescription = $_ogD;
+} elseif (isset($_ogPrivatePages[$requestPath])) {
+    $ogTitle   = $_ogPrivatePages[$requestPath] . ' — ' . $app["Application"]["Name"];
+    $ogNoindex = true;
+}
+
+/* #1905 — HARD 404 for an unknown top-level route. The .htaccess SPA catch-all
+   rewrites EVERY non-file path here, and this file used to render the shell with
+   HTTP 200 no matter what — a soft-404 that told scanners /wp-admin/ was "valid",
+   logged probe hits as request.success, and looked to search engines like a real
+   page. The shell STILL renders below (the client router shows the themed
+   "not found" card for an unknown route); only the STATUS becomes honest.
+
+   The valid-segment set is DERIVED (includes/spa_routes.php: page fragments +
+   identifier schemes + router aliases), so a new page never needs an edit here —
+   CI (tests/php/test-route-allowlist-coverage.php) keeps it in lockstep with
+   router.js. Case-sensitive, mirroring router.js's literal switch (/Song already
+   renders not-found client-side, so the server agrees). $pageType is deliberately
+   NOT used as the discriminator — known non-OG routes (/search, /settings, …) all
+   set pageType='other', identical to a genuinely unknown path.
+
+   Placed here — after the OG try/catch, before the first byte of body output
+   (the `?>` at the end of this PHP block) so headers are not yet sent — and after
+   the channel_gate/maintenance early-exits above, so their 503/403 are untouched. */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'spa_routes.php';
+if (!spaIsKnownRoute($requestPath)) {
+    http_response_code(404);
 }
 
 /* JSON-LD: WebSite schema with SearchAction (home page only) */
@@ -806,7 +1072,7 @@ if (!empty($breadcrumbItems)) {
 
 ?>
 <!DOCTYPE html>
-<html lang="<?= htmlspecialchars($locale) ?>" dir="<?= htmlspecialchars($textDir) ?>" data-bs-theme="light" data-ihymns-theme="light">
+<html lang="<?= htmlspecialchars($locale) ?>" dir="<?= htmlspecialchars($textDir) ?>">
 <head>
     <!-- ================================================================
          META TAGS — Character encoding, viewport, and compatibility
@@ -818,9 +1084,19 @@ if (!empty($breadcrumbItems)) {
     <!-- ================================================================
          SEO & SOCIAL META TAGS — Dynamic per-page for share previews
          ================================================================ -->
-    <title><?= $ogTitle ?></title>
+    <title><?= htmlspecialchars($ogTitle) ?></title>
     <meta name="description" content="<?= htmlspecialchars($ogDescription) ?>">
     <meta name="keywords" content="<?= htmlspecialchars($app["Application"]["Description"]["Keywords"]) ?>">
+    <?php /* #2024/#2025 — mirrors the X-Robots-Tag header set earlier in this
+             file (same $searchEngineHidden flag, so the two can never
+             disagree): this channel has been switched off from search
+             engines by an admin. Absent entirely on a visible channel —
+             never an empty/false-y meta tag. */ ?>
+    <?php /* Also on personal pages (favourites, set lists, settings…),
+             which have nothing for a search engine to show anyone else. */ ?>
+    <?php if ($searchEngineHidden || $ogNoindex): ?>
+    <meta name="robots" content="noindex">
+    <?php endif; ?>
     <meta name="author" content="<?= htmlspecialchars($app["Application"]["Vendor"]["Name"]) ?>">
     <meta name="application-name" content="<?= htmlspecialchars($app["Application"]["Name"]) ?>">
     <meta name="generator" content="<?= htmlspecialchars($app["Application"]["Name"]) ?> PWA">
@@ -889,6 +1165,33 @@ if (!empty($breadcrumbItems)) {
     <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
 
     <!-- ================================================================
+         THEME — apply the reader's saved appearance choice to <html>
+         BEFORE any stylesheet loads (the same fix #955 made for
+         /manage/*, reused here). Without this, <html> carried a
+         hardcoded light theme until js/app.js finished loading, so
+         anyone using dark mode, high contrast, or a colour-blind-
+         friendly palette saw a flash of the wrong (light) theme on
+         every cold start and every PWA launch — the first thing such a
+         reader notices, every time.
+
+         admin-theme-init.php already reads the reader's choice
+         synchronously and stamps the matching attributes; it just
+         needed a way to run under THIS page's strict nonce-based CSP
+         (#117), which /manage/* doesn't send at all (see
+         manage/includes/auth.php) and so never needed. Setting
+         $ihymnsThemeInitNonce here (read by the partial itself) is that
+         hand-off — see admin-theme-init.php's own doc-block for the
+         contract. The storage keys it reads are kept in step with
+         js/modules/settings.js by
+         tests/php/test-public-theme-init-flash.php (CLAUDE.md rule #35
+         — two files that must agree need a mechanism, not a comment).
+         ================================================================ -->
+    <?php
+    $ihymnsThemeInitNonce = $cspNonce;
+    require __DIR__ . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-theme-init.php';
+    ?>
+
+    <!-- ================================================================
          STYLESHEETS — CDN with local fallback
          ================================================================ -->
 
@@ -914,29 +1217,24 @@ if (!empty($breadcrumbItems)) {
          song / person / work external-link buttons. CDN (jsdelivr is in the CSP style-src
          + font-src); decorative, so it degrades to text-only labels if the CDN is offline.
          #1676 — was the ONE external load in this shell not sourced from APP_CONFIG,
-         and the only one with no `integrity`. Its neighbours (Font Awesome above,
-         Animate.css below) were already pinned + hashed + fallback-backed, which is
+         and the only one with no `integrity`. Its neighbour (Font Awesome above)
+         was already pinned + hashed + fallback-backed, which is
          exactly why nobody spotted this line: it sits in a block that looks handled.
          Now emitted by the shared helper, same registry. #1832 — passes false so
          the helper does NOT emit its inline onerror= fallback (the enforcing nonce
          CSP would refuse it); the nonce'd script below covers #bootstrap-icons-css. -->
     <?= ihymns_bootstrap_icons_css_link(false) ?>
 
-    <!-- Animate.css — CDN with local fallback (see the nonce'd script below, #1832) -->
-    <link rel="stylesheet"
-          href="<?= $libs['animatecss']['css_cdn'] ?>"
-          integrity="<?= $libs['animatecss']['css_sri'] ?>"
-          crossorigin="anonymous"
-          id="animatecss">
+    <noscript><style>.page-loader { display: none !important; }</style></noscript>
 
     <!-- iHymns Application Stylesheet -->
-    <link rel="stylesheet" href="/css/app.css?v=<?= urlencode($app["Application"]["Version"]["Number"]) ?>">
+    <link rel="stylesheet" href="/css/app.css?v=<?= urlencode($assetVersion) ?>">
 
     <!-- Accessibility Stylesheet (high contrast, colour blind modes, RTL) -->
-    <link rel="stylesheet" href="/css/accessibility.css?v=<?= urlencode($app["Application"]["Version"]["Number"]) ?>">
+    <link rel="stylesheet" href="/css/accessibility.css?v=<?= urlencode($assetVersion) ?>">
 
     <!-- Print Stylesheet -->
-    <link rel="stylesheet" href="/css/print.css?v=<?= urlencode($app["Application"]["Version"]["Number"]) ?>" media="print">
+    <link rel="stylesheet" href="/css/print.css?v=<?= urlencode($assetVersion) ?>" media="print">
 
     <!-- ================================================================
          #1832 — CSP-SAFE CDN → /vendor STYLESHEET FALLBACK
@@ -945,11 +1243,17 @@ if (!empty($breadcrumbItems)) {
          the old per-<link> onerror fallback silently never fired when a CDN was
          down — the /vendor copy never loaded. A render-blocking
          <link rel="stylesheet"> blocks the following <script> until it has
-         loaded or failed, so by the time THIS runs each CDN sheet is resolved:
-         link.sheet is a CSSStyleSheet on success and null on failure (404 /
-         network / SRI mismatch). This mirrors the jQuery / Bootstrap-JS
-         `typeof … === 'undefined'` fallback already used lower in this file.
+         loaded or failed, so by the time THIS runs each CDN sheet is resolved.
+         A FAILED load is NOT always `link.sheet === null`: Chromium keeps an
+         empty stylesheet object whose cssRules throw a SecurityError, so a
+         `!link.sheet` test alone never fired there and, with the CDN
+         unreachable, Bootstrap and Font Awesome never loaded at all. Because
+         every one of these <link>s is crossorigin="anonymous", a sheet that
+         really loaded always has READABLE rules, so "no sheet, unreadable
+         rules, or zero rules" is the failure test. This mirrors the
+         Bootstrap-JS `typeof … === 'undefined'` fallback lower in this file.
          https://developer.mozilla.org/docs/Web/API/HTMLLinkElement/sheet
+         https://developer.mozilla.org/docs/Web/API/CSSStyleSheet/cssRules
          ================================================================ -->
     <script nonce="<?= $cspNonce ?>">
         (function () {
@@ -959,14 +1263,19 @@ if (!empty($breadcrumbItems)) {
             var fb = [
                 { id: 'bootstrap-css',       local: '/<?= $libs['bootstrap']['css_local'] ?>' },
                 { id: 'fontawesome-css',     local: '/<?= $libs['fontawesome']['css_local'] ?>' },
-                { id: 'bootstrap-icons-css', local: '/<?= $libs['bootstrap_icons']['css_local'] ?? '' ?>' },
-                { id: 'animatecss',          local: '/<?= $libs['animatecss']['css_local'] ?>' }
+                { id: 'bootstrap-icons-css', local: '/<?= $libs['bootstrap_icons']['css_local'] ?? '' ?>' }
             ];
             for (var i = 0; i < fb.length; i++) {
                 var el = document.getElementById(fb[i].id);
-                /* Skip when the <link> is absent, no vendored copy is configured
-                   (local resolves to a bare '/'), or the CDN sheet loaded fine. */
-                if (!el || fb[i].local === '/' || el.sheet) { continue; }
+                /* Skip when the <link> is absent or no vendored copy is
+                   configured (local resolves to a bare '/'). */
+                if (!el || fb[i].local === '/') { continue; }
+                /* Skip when the CDN sheet really loaded: it exists AND its rules
+                   can be read and are not empty (see the comment above for why
+                   a non-null sheet is not enough on its own). */
+                var cdnLoaded = false;
+                try { cdnLoaded = !!el.sheet && el.sheet.cssRules.length > 0; } catch (e) { cdnLoaded = false; }
+                if (cdnLoaded) { continue; }
                 /* The same-origin copy has no CORS headers and a different
                    byte-for-byte build, so its own hash would fail — strip both
                    before re-pointing (same as the old onerror did). */
@@ -1149,9 +1458,13 @@ if (!empty($breadcrumbItems)) {
          Offers to install the app or redirects to native app stores.
          Dismissible by user; remembers dismissal in localStorage.
          ================================================================ -->
+    <?php /* a11y audit m1 (2026-08-28): role="banner" here creates a SECOND
+             banner landmark — the real page header below is already the one
+             banner landmark a page should have. role="region" is the correct
+             landmark for a named, non-banner chunk of UI like this. */ ?>
     <div id="pwa-install-banner"
          class="pwa-install-banner d-none"
-         role="banner"
+         role="region"
          aria-label="Install application">
         <div class="container-fluid d-flex align-items-center justify-content-between py-2 px-3">
             <div class="d-flex align-items-center gap-2 flex-grow-1">
@@ -1212,6 +1525,9 @@ if (!empty($breadcrumbItems)) {
                         </a></li>
                         <li><a class="dropdown-item" href="/songbooks" data-navigate="songbooks">
                             <i class="fa-solid fa-book-open me-2" aria-hidden="true"></i> Songbooks
+                        </a></li>
+                        <li><a class="dropdown-item" href="/themes" data-navigate="themes">
+                            <i class="fa-solid fa-tags me-2" aria-hidden="true"></i> Themes
                         </a></li>
                         <li><a class="dropdown-item" href="/favorites" data-navigate="favorites">
                             <i class="fa-solid fa-heart me-2" aria-hidden="true"></i> Favourites
@@ -1460,6 +1776,16 @@ if (!empty($breadcrumbItems)) {
           role="main"
           tabindex="-1">
 
+        <?php /* Without JavaScript the page would spin on "Loading…" forever,
+                 so say plainly what's needed instead (the spinner is hidden by
+                 the matching <noscript> rule in the <head>). */ ?>
+        <noscript>
+            <div class="container py-5 text-center">
+                <h1 class="h4"><?= htmlspecialchars($app["Application"]["Name"]) ?> needs JavaScript</h1>
+                <p class="text-muted mb-0">Please turn JavaScript on in your browser's settings, or try a different browser, to search and read the songs.</p>
+            </div>
+        </noscript>
+
         <!-- Loading spinner — shown during initial load and transitions -->
         <div id="page-loader" class="page-loader" role="status" aria-label="Loading content">
             <div class="spinner-container">
@@ -1546,7 +1872,7 @@ if (!empty($breadcrumbItems)) {
                        it doubles as the What's New affordance instead of
                        adding a separate footer link. */
                 ?>
-                <a href="/whats-new" data-navigate="whats-new" class="footer-link" aria-label="What's new — v<?= htmlspecialchars($versionDisplay) ?>">v<?= htmlspecialchars($versionDisplay) ?></a>
+                <a href="/whats-new" data-navigate="whats-new" class="footer-link" aria-label="What's new — <?= htmlspecialchars($versionDisplay) ?>"><?= htmlspecialchars($versionDisplay) ?></a>
                 &nbsp;|&nbsp;
                 <a href="/terms" data-navigate="terms" class="footer-link">Terms</a>
                 &nbsp;|&nbsp;
@@ -1560,7 +1886,9 @@ if (!empty($breadcrumbItems)) {
          Provides a touch-friendly number pad on all devices.
          ================================================================ -->
     <div class="modal fade" id="numpad-modal" tabindex="-1" role="dialog" aria-labelledby="numpad-modal-label" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered modal-sm">
+        <?php /* modal-dialog-scrollable: on a phone turned sideways the keypad is taller
+                 than the window; this keeps every key reachable. */ ?>
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-sm">
             <div class="modal-content numpad-modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title" id="numpad-modal-label">
@@ -1765,9 +2093,16 @@ if (!empty($breadcrumbItems)) {
 
     <!-- ================================================================
          TOAST NOTIFICATIONS — For non-intrusive user feedback
+         a11y audit m7 (2026-08-28): this container used to carry its own
+         aria-live="polite" aria-atomic="true" WHILE app.js's showToast()
+         also stamps aria-live on each individual toast it appends —
+         aria-atomic="true" on the ANCESTOR makes assistive tech re-read
+         every currently-open toast whenever a new one lands, on top of
+         each toast's own live-region announcement. Per-toast is the
+         correct grain (a toast is itself a discrete status message), so
+         only the container-level pair is dropped here.
          ================================================================ -->
-    <div class="toast-container position-fixed bottom-0 end-0 p-3" id="toast-container"
-         aria-live="polite" aria-atomic="true">
+    <div class="toast-container position-fixed bottom-0 end-0 p-3" id="toast-container">
     </div>
 
     <!-- ================================================================
@@ -1783,7 +2118,14 @@ if (!empty($breadcrumbItems)) {
         $needsConsent = ($hasGa4 || $hasClarity) && !USER_DNT;
     ?>
     <?php if ($needsConsent): ?>
-    <div id="analytics-consent-banner" class="analytics-consent-banner d-none" role="dialog"
+    <?php /* a11y audit m6 (2026-08-28): this is revealed via a class toggle (no
+             focus management, nothing traps Tab, nothing prevents interacting
+             with the page behind it) — role="dialog" claimed a modal contract
+             it never implemented. role="region" matches what this actually is:
+             a non-blocking, dismissible strip. settings.js now announces its
+             appearance since it's revealed silently, at the end of the DOM,
+             with no other signal that it exists. */ ?>
+    <div id="analytics-consent-banner" class="analytics-consent-banner d-none" role="region"
          aria-label="Analytics consent"
          data-has-ga4="<?= $hasGa4 ? '1' : '0' ?>"
          data-has-clarity="<?= $hasClarity ? '1' : '0' ?>"
@@ -1805,21 +2147,6 @@ if (!empty($breadcrumbItems)) {
     <!-- ================================================================
          SCRIPTS — CDN with local fallback
          ================================================================ -->
-
-    <!-- jQuery -->
-    <script src="<?= $libs['jquery']['js_cdn'] ?>"
-            integrity="<?= $libs['jquery']['js_sri'] ?>"
-            crossorigin="anonymous"
-            id="jquery-js"></script>
-    <script nonce="<?= $cspNonce ?>">
-        /* Fallback: load jQuery locally if CDN fails or SRI check fails (#117) */
-        if (typeof jQuery === 'undefined') {
-            var s = document.createElement('script');
-            s.src = '/<?= $libs['jquery']['js_local'] ?>';
-            s.async = false;
-            document.head.appendChild(s);
-        }
-    </script>
 
     <!-- Bootstrap Bundle (includes Popper.js) -->
     <script src="<?= $libs['bootstrap']['js_cdn'] ?>"
@@ -1894,12 +2221,26 @@ if (!empty($breadcrumbItems)) {
             'locale'          => $locale,
             'initialPath'     => $requestPath,
             'songbooks'       => $iHymnsConfigSongbooks,
-            'storageBridgeUrl'=> APP_CONFIG['storage_bridge']['url'],
+            /* #2143 — the cross-site settings sync switch for THIS channel. Off by default; the old
+               `storageBridgeUrl` (a hidden frame that never connected) is gone. */
+            'crossSiteSync'   => ['enabled' => crossSiteSyncEnabledHere(), 'channel' => ihymns_environment()],
+            /* Account/profile rewrite PR 2a: true only when this channel's switch is ticked AND the
+               new table exists. Off by default, so nothing changes until an admin ticks a channel. */
+            'profileSync'     => ['enabled' => profileSyncActiveHere()],
+            /* PR 3 H2: true only when this channel's switch is ticked AND the database objects exist. Off by default. */
+            'deviceSignin'    => ['enabled' => deviceSigninActiveHere()],
             'analytics'       => [
                 'hasGa4'       => !empty(APP_CONFIG['analytics']['google_analytics_id']),
                 'hasClarity'   => !empty(APP_CONFIG['analytics']['clarity_id']),
                 'hasPlausible' => !empty(APP_CONFIG['analytics']['plausible_domain']),
             ],
+            /* #1266 Phase 2 — the per-user song markup vocabulary, straight
+               from includes/user_markup.php's USER_MARKUP_KINDS / _COLOURS
+               constants (rule #35: ONE registry — js/modules/song-markup.js
+               reads these rather than carrying its own hand-typed colour
+               list that could silently drift from the server's allow-list). */
+            'markupKinds'     => USER_MARKUP_KINDS,
+            'markupColours'   => USER_MARKUP_COLOURS,
         ];
 
         /* Encode once. If encoding itself fails (e.g. invalid UTF-8 in a
@@ -1936,18 +2277,13 @@ if (!empty($breadcrumbItems)) {
 
     <!-- iHymns Application Scripts (ES Modules)
 
-         Cache-buster combines the semver with the deploy-time commit-date
-         stamp (injected by the GH Actions pipeline into infoAppVer.php)
-         so every deploy produces a new URL even when the semver hasn't
-         bumped. Without the commit stamp, .htaccess' max-age=3600 holds
-         onto user-auth.js and peers for up to an hour after a deploy. -->
-    <?php
-        $_appJsStamp = preg_replace('/[^0-9]/', '',
-            (string)($app['Application']['Version']['Repo']['Commit']['Date'] ?? ''));
-        $_appJsVersion = $app['Application']['Version']['Number']
-            . ($_appJsStamp !== '' ? '-' . $_appJsStamp : '');
-    ?>
-    <script src="/js/app.js?v=<?= urlencode($_appJsVersion) ?>" type="module"></script>
+         Cache-buster reuses $assetVersion (marketing version + the
+         deploy-injected build number, defined above) so every deploy
+         produces a new URL even when the marketing version hasn't bumped —
+         one shared mechanism instead of a second commit-date-stamp copy.
+         Without it, .htaccess' max-age=3600 holds onto user-auth.js and
+         peers for up to an hour after a build-only deploy. -->
+    <script src="/js/app.js?v=<?= urlencode($assetVersion) ?>" type="module"></script>
 
     <!-- Colour Vision Deficiency (CVD) SVG correction filters (#319) -->
     <?php readfile(__DIR__ . DIRECTORY_SEPARATOR . 'assets' . DIRECTORY_SEPARATOR . 'cvd-filters.svg'); ?>

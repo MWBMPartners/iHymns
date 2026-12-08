@@ -20,6 +20,22 @@
 RewriteEngine On
 RewriteBase /manage/
 
+# ---- Keep the admin area out of search results ----
+# Nothing under /manage/ is meant for the public, but the sign-in page could
+# still be found and listed by a search engine. This header asks them not to.
+<IfModule mod_headers.c>
+    Header always set X-Robots-Tag "noindex, nofollow"
+</IfModule>
+
+# ---- Don't serve build-only source files ----
+# The ProPresenter format definitions (manage/editor/protos/proto-7.16/*.proto,
+# about 600 KB) are only read when the bundle is rebuilt at development time;
+# the editor loads the compiled protos/proto-bundle.json instead. Refuse them
+# rather than hand them to anyone who asks.
+<FilesMatch "\.proto$">
+    Require all denied
+</FilesMatch>
+
 # ---- DirectoryIndex for /manage/ and /manage/editor/ ----
 DirectoryIndex index.php
 
@@ -29,6 +45,18 @@ DirectoryIndex index.php
 
 # /manage/editor/api → /manage/editor/api.php (preserve query string)
 RewriteRule ^editor/api$ editor/api.php [QSA,L]
+
+# ==========================================================================
+# DIRECTORY-LISTING KILL (#1906) — same rule as the docroot .htaccess; see
+# that file's "DIRECTORY-LISTING KILL" comment for the full rationale (why
+# mod_rewrite and not `Options -Indexes`, why not ServerSignature). The
+# `index.php !-f` exclusion keeps /manage/ and /manage/editor/ (both have an
+# index.php) working; /manage/includes/, /manage/editor/protos/ etc. 404.
+# The docroot's ErrorDocument 404 is inherited, so the body stays themed.
+# ==========================================================================
+RewriteCond %{REQUEST_FILENAME} -d
+RewriteCond %{REQUEST_FILENAME}/index.php !-f
+RewriteRule ^.+ - [R=404,L]
 
 # ==========================================================================
 # Generic clean-URL rewrite:

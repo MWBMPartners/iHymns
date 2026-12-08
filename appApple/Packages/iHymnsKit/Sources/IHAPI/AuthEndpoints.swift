@@ -45,14 +45,34 @@ extension Endpoint {
     /// `?action=auth_login` — POST username/password, returns a 30-day
     /// bearer token + the signed-in user's public profile (`AuthSession`).
     ///
+    /// - Parameter captchaToken: The solved CAPTCHA token, when the `login`
+    ///   form is gated (#947/#340 native scaffold,
+    ///   `.claude/captcha-native-and-outage-plan.md` §2.3-4) — `nil` on
+    ///   every dormant/ungated install, the default, so every EXISTING call
+    ///   site keeps compiling and (per `Encodable`'s `encodeIfPresent` for
+    ///   `Optional` stored properties, `AuthLoginRequestBody`'s own doc
+    ///   comment below) sends a request body BYTE-IDENTICAL to before this
+    ///   parameter existed.
+    /// - Parameter device: This install's details (install id, `"apple"`, a
+    ///   generic device name, the app version), added in PR 3b (I2b, #2180)
+    ///   so the server can give this device its own sign-in row. `nil` by
+    ///   default: the four keys are then left out and the body is
+    ///   byte-identical to before.
     /// - Throws: Only if `JSONEncoder` itself somehow fails encoding two
     ///   plain `String` fields (practically unreachable — no dates, no
     ///   non-conforming floats — but `Endpoint`'s factory surfaces `throws`
     ///   rather than force-trying, matching this package's general "no
     ///   silent force-unwraps of anything except developer-authored
     ///   literals" posture).
-    static func authLogin(username: String, password: String) throws -> Endpoint {
-        let body = try JSONEncoder().encode(AuthLoginRequestBody(username: username, password: password))
+    static func authLogin(
+        username: String,
+        password: String,
+        captchaToken: String? = nil,
+        device: DeviceSignInDetails? = nil
+    ) throws -> Endpoint {
+        let body = try JSONEncoder().encode(
+            AuthLoginRequestBody(username: username, password: password, captchaToken: captchaToken, device: device)
+        )
         return Endpoint(action: "auth_login", httpMethod: "POST", httpBody: body)
     }
 
@@ -73,20 +93,28 @@ extension Endpoint {
     /// email enumeration — see this file's header). No auth required (the
     /// whole point is signing in without one yet).
     ///
+    /// - Parameter captchaToken: The solved CAPTCHA token, when the
+    ///   `email_login` form is gated — see `authLogin(username:password:captchaToken:)`'s
+    ///   matching doc comment above for the full "nil default, byte-identical
+    ///   body when omitted" contract. NEVER plumbed onto
+    ///   `authEmailLoginVerify` below — that endpoint is not a
+    ///   `captchaFormKeys()` entry (the code was already spent requesting
+    ///   it), so no `captchaToken` parameter exists on either of its two
+    ///   overloads.
     /// - Throws: Only if `JSONEncoder` fails (see `authLogin` above).
-    static func authEmailLoginRequest(email: String) throws -> Endpoint {
-        let body = try JSONEncoder().encode(AuthEmailLoginRequestBody(email: email))
+    static func authEmailLoginRequest(email: String, captchaToken: String? = nil) throws -> Endpoint {
+        let body = try JSONEncoder().encode(AuthEmailLoginRequestBody(email: email, captchaToken: captchaToken))
         return Endpoint(action: "auth_email_login_request", httpMethod: "POST", httpBody: body)
     }
 
     /// `?action=auth_email_login_verify` (email + 6-digit code mode) —
     /// exchanges the code emailed by `authEmailLoginRequest(email:)` for a
     /// bearer token, same `AuthResponse` shape `auth_login` returns. No auth
-    /// required.
+    /// required. `device`: see `authLogin`'s matching parameter (PR 3b, I2b).
     ///
     /// - Throws: Only if `JSONEncoder` fails (see `authLogin` above).
-    static func authEmailLoginVerify(email: String, code: String) throws -> Endpoint {
-        let body = try JSONEncoder().encode(AuthEmailLoginVerifyRequestBody(email: email, code: code, token: nil))
+    static func authEmailLoginVerify(email: String, code: String, device: DeviceSignInDetails? = nil) throws -> Endpoint {
+        let body = try JSONEncoder().encode(AuthEmailLoginVerifyRequestBody(email: email, code: code, token: nil, device: device))
         return Endpoint(action: "auth_email_login_verify", httpMethod: "POST", httpBody: body)
     }
 
@@ -104,7 +132,7 @@ extension Endpoint {
     ///
     /// - Throws: Only if `JSONEncoder` fails (see `authLogin` above).
     static func authEmailLoginVerify(token: String) throws -> Endpoint {
-        let body = try JSONEncoder().encode(AuthEmailLoginVerifyRequestBody(email: nil, code: nil, token: token))
+        let body = try JSONEncoder().encode(AuthEmailLoginVerifyRequestBody(email: nil, code: nil, token: token, device: nil))
         return Endpoint(action: "auth_email_login_verify", httpMethod: "POST", httpBody: body)
     }
 
@@ -161,17 +189,59 @@ private struct AccountDeleteRequestBody: Encodable {
 }
 
 /// The exact wire shape `auth_login`'s JSON body expects — a private
-/// implementation detail of `Endpoint.authLogin(username:password:)` above,
-/// never constructed anywhere else.
+/// implementation detail of `Endpoint.authLogin(username:password:captchaToken:)`
+/// above, never constructed anywhere else. `captchaToken` maps to
+/// `captcha_token` — `IHYMNS_CAPTCHA_BODY_KEY` (`includes/captcha.php:81`),
+/// the SAME body key `js/modules/captcha-widget.js`'s `CAPTCHA_BODY_KEY`
+/// mirrors client-side. `Optional` + `JSONEncoder`'s default
+/// `encodeIfPresent` behaviour means a `nil` token is OMITTED from the JSON
+/// entirely (never encoded as a literal `null`) — the established
+/// "absent key, never a literal null" convention this file's header
+/// documents for `AuthEmailLoginVerifyRequestBody` below, applied here too.
 private struct AuthLoginRequestBody: Encodable {
     let username: String
     let password: String
+    let captchaToken: String?
+    // The four device keys (PR 3b, I2b): all `nil` when no `device` was given,
+    // so they are then left out of the JSON entirely.
+    let deviceInstallId: String?
+    let platform: String?
+    let deviceName: String?
+    let appVersion: String?
+
+    init(username: String, password: String, captchaToken: String?, device: DeviceSignInDetails?) {
+        self.username = username
+        self.password = password
+        self.captchaToken = captchaToken
+        self.deviceInstallId = device?.installId
+        self.platform = device?.platform
+        self.deviceName = device?.deviceName
+        self.appVersion = device?.appVersion
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case username
+        case password
+        case captchaToken = "captcha_token"
+        case deviceInstallId
+        case platform
+        case deviceName
+        case appVersion
+    }
 }
 
 /// The exact wire shape `auth_email_login_request`'s JSON body expects
-/// (`{"email": "…"}`).
+/// (`{"email": "…", "captcha_token": "…"}` when gated). `captchaToken`:
+/// same `captcha_token` key + `nil`-omits-the-key contract as
+/// `AuthLoginRequestBody` above.
 private struct AuthEmailLoginRequestBody: Encodable {
     let email: String
+    let captchaToken: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case email
+        case captchaToken = "captcha_token"
+    }
 }
 
 /// The exact wire shape `auth_email_login_verify`'s JSON body expects — one
@@ -184,4 +254,19 @@ private struct AuthEmailLoginVerifyRequestBody: Encodable {
     let email: String?
     let code: String?
     let token: String?
+    // The four device keys (PR 3b, I2b): left out when no `device` was given.
+    let deviceInstallId: String?
+    let platform: String?
+    let deviceName: String?
+    let appVersion: String?
+
+    init(email: String?, code: String?, token: String?, device: DeviceSignInDetails?) {
+        self.email = email
+        self.code = code
+        self.token = token
+        self.deviceInstallId = device?.installId
+        self.platform = device?.platform
+        self.deviceName = device?.deviceName
+        self.appVersion = device?.appVersion
+    }
 }

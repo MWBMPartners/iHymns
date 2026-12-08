@@ -19,6 +19,18 @@
  * ========================================================================== */
 
 import { apiFetch } from '../utils/api-client.js';
+import { fetchMyOrgs } from './org-logo.js';   /* #1840 — the shared my_organisations fetch */
+/* #2073 commit 8 — "who sings this line" (voice parts + echo) in print/PDF
+   output. renderLyrics() below already interleaves a per-line CHORD row and
+   uses `<div class="print-line">` rather than `<p>`, so — unlike
+   js/modules/setlist.js's two simple re-renders — it calls these smaller
+   PRIMITIVES directly inside its own existing loop instead of routing
+   through the composite `renderComponentLinesHtml()`. Both paths share the
+   SAME underlying pieces (run detection, chip HTML, span-aware line HTML,
+   held byte-identical to the PHP renderer by
+   tests/test-voice-render-lockstep.js) — only the outer assembly differs,
+   because print's own line shape genuinely differs from song.php's. */
+import { voiceRunsByLineIndex, voiceSpansByLineIndex, voiceRunOpenTag, voiceChipsHtml, voiceLineHtml } from './voice-parts-render.js';
 
 /* Block-type registry — drives BOTH the renderer (below) and the editor's palette.
    `label` = editor display; `options` = editable per-block option keys + defaults. */
@@ -34,8 +46,8 @@ export const PRINT_BLOCK_TYPES = {
     themes:      { label: 'Themes / tags',   options: {} },                        /* #1767 P — song.tags (#1152 theme vocab), already in payload */
     text:        { label: 'Custom text',     options: { content: '' } },
     permalink:   { label: 'Permalink (URL)', options: {} },
-    qr:          { label: 'QR code',         options: { size: 'md' } },            /* #1767 R — QR of the permalink, rendered as an <img> to the CueRCode-backed /qr.php */
-    logo:        { label: 'Organisation logo', options: { kind: 'auto', size: 'md', align: 'center' } },  /* #1830 — the org's uploaded branding, rendered as an <img> to /org-logo.php */
+    qr:          { label: 'QR code',         options: { size: 'md' } },            /* #1767 R — QR of the permalink, rendered as an <img> to the CueRCode-backed /qr */
+    logo:        { label: 'Organisation logo', options: { kind: 'auto', size: 'md', align: 'center' } },  /* #1830 — the org's uploaded branding, rendered as an <img> to /org-logo */
     spacer:      { label: 'Spacer',          options: { size: 'md' } },
     pagebreak:   { label: 'Page break',      options: {} },
 };
@@ -195,7 +207,17 @@ function esc(s) {
         .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
+/* #1860 Phase 5 Commit 8 — custom-first (rule #33): a curator-set
+   `comp.label` replaces the derived "Verse 1" heading, mirroring
+   song.php's `includes/pages/song.php:1236-1248` derivation. `typeClass`
+   below (:234, unchanged) still keys off `comp.type`, so styling stays
+   structural even when the printed heading is custom text. The caller
+   (renderLyrics, :236) already routes this through esc() before
+   interpolating into the assembled HTML string, so no separate escaping
+   is needed here. */
 function componentLabel(comp) {
+    const custom = (comp.label != null) ? String(comp.label).trim() : '';
+    if (custom !== '') return custom;
     const type = String(comp.type || 'verse');
     const cap = type.charAt(0).toUpperCase() + type.slice(1);
     const n = comp.number;
@@ -228,18 +250,38 @@ function renderLyrics(song, block) {
        set in printCss). Defaults (left / md=1em) preserve the prior rendering. */
     const align = (block.align === 'center' || block.align === 'right') ? block.align : 'left';
     const scale = block.size === 'lg' ? '1.15em' : block.size === 'sm' ? '0.9em' : '1em';
+    /* #2073 commit 8 — chip/span option names for THIS surface (print/PDF):
+       no ARIA (a printed page has no screen reader) and no data-* attributes
+       (nothing here is ever queried back out of the DOM) — the chip text and
+       the italic/dashed CSS in css/print.css (`.print-line--bg`) carry the
+       "this is an echo" meaning on their own, same as the on-screen version. */
+    const printVoiceOpts = {
+        chipClass: 'print-voice-chip', rowClass: 'print-voice-chips',
+        runClass: 'print-voice-run', spanClass: 'print-voice-span',
+        a11y: false, dataAttrs: false,
+    };
     const body = order.map((comp) => {
         const lines = Array.isArray(comp.lines) ? comp.lines : [];
         const chords = Array.isArray(comp.chords) ? comp.chords : [];
         const typeClass = 'lyric-' + esc(String(comp.type || 'verse'));
         const label = (block.showLabels !== false)
             ? `<div class="print-label">${esc(componentLabel(comp))}</div>` : '';
+        const voiceRuns = voiceRunsByLineIndex(comp);
+        const spansByLine = voiceSpansByLineIndex(comp);
         const linesHtml = lines.map((line, i) => {
             const chord = (block.showChords && chords[i])
                 ? String(Array.isArray(chords[i]) ? chords[i].join(' ') : chords[i]).trim() : '';
             const chordHtml = chord ? `<div class="print-chord">${esc(chord)}</div>` : '';
-            const text = (line && String(line).trim()) ? esc(line) : '&nbsp;';
-            return `${chordHtml}<div class="print-line">${text}</div>`;
+            /* #2073 commit 8 — a run wrapper here is a plain <div>, a SIBLING
+               of each line's own <div class="print-line">, exactly the same
+               "chip never nests inside the line" shape song.php uses (rule
+               #22's ONE renderer, applied to a different outer skeleton). */
+            const run = voiceRuns[i] || null;
+            const openHtml = (run && run.start) ? voiceRunOpenTag(run.parts, printVoiceOpts) + voiceChipsHtml(run.parts, printVoiceOpts) : '';
+            const closeHtml = (run && run.end) ? '</div>' : '';
+            const bgClass = (run && run.allBg) ? ' print-line--bg' : '';
+            const text = (line && String(line).trim()) ? voiceLineHtml(line, spansByLine[i] || [], printVoiceOpts) : '&nbsp;';
+            return `${openHtml}${chordHtml}<div class="print-line${bgClass}">${text}</div>${closeHtml}`;
         }).join('');
         return `<div class="print-component ${typeClass}">${label}${linesHtml}</div>`;
     }).join('');
@@ -355,26 +397,32 @@ function renderBlock(song, block) {
         case 'qr': {
             /* #1767 R — a scannable QR of the public permalink. The QR image is
                generated by the CueRCode API server-side and served by the
-               same-origin /qr.php endpoint (owner directive 2026-08-05 — QR via
+               same-origin /qr endpoint (owner directive 2026-08-05 — QR via
                CueRCode; the secret key never reaches the browser). So this stays
                a PURE synchronous <img> emit: no client library, no async pre-pass.
-               The URL caption is ALWAYS shown, so if /qr.php can't produce a code
+               The URL caption is ALWAYS shown, so if /qr can't produce a code
                (CueRCode not yet configured / unreachable → 503 → the <img> fails)
                the reader still has the link (the "typed fallback always shows"
-               principle). onerror hides the broken-image glyph in the print
-               window (which carries no CSP); if a page's CSP blocks the handler
-               it degrades harmlessly to a hidden-by-nothing image beside the URL. */
+               principle). A broken-image glyph is hidden by hideBrokenPrintImages()
+               below, which the print windows call — NOT by an inline onerror
+               attribute: a window opened from the app inherits its
+               Content-Security-Policy, which blocks inline handlers silently.
+               ELI5: the picture's address is "/qr", not "/qr.php" — the trailing
+               ".php" would make the server refuse the request outright before
+               qr.php's own PHP code ever runs (the .htaccess "block direct PHP
+               access" rule matches on the RAW request text, which never sees a
+               later rewrite), a routing bug that made every printed QR block
+               dead until the /qr alias was added (see .htaccess, rules #33/#38). */
             const origin = (typeof window !== 'undefined' && window.location) ? window.location.origin : '';
             const pid = song.publicId || song.id || '';
             if (!pid) { return ''; }
             const url = origin + '/song/' + encodeURIComponent(pid);
             const px = block.size === 'lg' ? 170 : block.size === 'sm' ? 90 : 128;
             /* SVG scales, so a fixed 512 canvas prints crisply at any px. */
-            const src = origin + '/qr.php?data=' + encodeURIComponent(url) + '&format=svg&size=512';
+            const src = origin + '/qr?data=' + encodeURIComponent(url) + '&format=svg&size=512';
             return `<div class="print-qr">`
                 + `<img class="print-qr-img" src="${esc(src)}" alt="QR code linking to this song online"`
-                + ` width="${px}" height="${px}" style="width:${px}px;height:${px}px"`
-                + ` onerror="this.style.display='none'">`
+                + ` width="${px}" height="${px}" style="width:${px}px;height:${px}px">`
                 + `<div class="print-qr-caption">${esc(url)}</div></div>`;
         }
         case 'logo': {
@@ -408,14 +456,17 @@ function renderBlock(song, block) {
             const meta  = stash.byKind[kind];
             const align = (block.align === 'left' || block.align === 'right') ? block.align : 'center';
             const px    = block.size === 'lg' ? 220 : block.size === 'sm' ? 90 : 150;
+            /* ELI5/WHY: "/org-logo", not "/org-logo.php" — same routing-bug
+               fix as the QR block above (rules #33/#42): the .htaccess block
+               rule fires on the raw request text before any rewrite runs, so
+               a literal ".php" in this src has never been reachable. */
             const origin = (typeof window !== 'undefined' && window.location) ? window.location.origin : '';
-            const src = origin + '/org-logo.php?org=' + encodeURIComponent(stash.orgId)
+            const src = origin + '/org-logo?org=' + encodeURIComponent(stash.orgId)
                 + '&kind=' + encodeURIComponent(kind) + '&v=' + encodeURIComponent(meta.v || '');
             const alt = meta.alt || (stash.name ? stash.name + ' logo' : 'Organisation logo');
             return `<div class="print-logo" style="text-align:${align}">`
                 + `<img class="print-logo-img" src="${esc(src)}" alt="${esc(alt)}"`
-                + ` style="max-height:${px}px;max-width:100%"`
-                + ` onerror="this.style.display='none'"></div>`;
+                + ` style="max-height:${px}px;max-width:100%"></div>`;
         }
         case 'spacer': {
             const h = block.size === 'lg' ? '2.5em' : block.size === 'sm' ? '0.6em' : '1.2em';
@@ -471,6 +522,32 @@ export function printCss(pageOptions) {
     .lyric-chorus .print-line, .lyric-refrain .print-line { font-style: italic; }
     .print-line { margin: 0.05em 0; }
     .print-chord { font-family: 'Courier New', monospace; font-weight: bold; color: ${cMuted}; white-space: pre-wrap; margin: 0.15em 0 0; }
+    /* #2073 commit 8 — "who sings this line" (voice parts + echo). Reuses
+       the SAME muted-grey variables the rules above already collapse to
+       pure black under ink-saver/high-contrast mode, so these inherit that
+       mono-friendly behaviour automatically, with no separate flag of their
+       own; the chip's WORDS + the reply icon + italics/dashes carry the
+       "echo" meaning, never colour alone (WCAG 1.4.1) — matching
+       css/app.css's on-screen .lyric-voice-* rules this template mirrors.
+       .print-voice-run is a plain block wrapper (a SIBLING of each
+       .print-line, never wrapped around it — see
+       includes/voice_parts_render.php's file header for why that matters).
+       NOTE FOR ANYONE EDITING THIS COMMENT: it lives inside a template string,
+       so it must contain NO BACKTICKS. A backtick here ends the string early
+       and everything after it is read as JavaScript instead of stylesheet text.
+       That is not hypothetical — it happened, twice: once in the original
+       comment, and once again in the note written to warn about it, which
+       quoted the three variable names in backticks and so recreated the exact
+       fault it was describing. Name things plainly here, without quoting. */
+    .print-voice-run { margin: 0.15em 0; }
+    .print-voice-chips { display: block; margin-bottom: 0.1em; }
+    .print-voice-chip { display: inline-block; font-size: ${Math.max(7, fontPt - 5)}pt; font-weight: bold;
+        text-transform: uppercase; letter-spacing: 0.04em; border: 1px solid ${cMuted2};
+        border-radius: 3px; padding: 0.05em 0.4em; margin-right: 0.3em; }
+    .print-voice-chip--bg { border-style: dashed; font-style: italic; text-transform: none; }
+    .print-line--bg { font-style: italic; padding-left: 0.8em; color: ${cMuted}; }
+    .print-voice-span { text-decoration: underline dotted; }
+    .print-voice-span--bg { font-style: italic; }
     .print-text { margin: 0 0 0.8em; }
     .print-permalink { margin: 0.8em 0; font-size: ${fontPt - 2}pt; color: ${cMuted2}; }
     .print-permalink-url { font-family: 'Courier New', monospace; font-weight: bold; }
@@ -518,7 +595,7 @@ export function buildPrintDoc(song, template, opts = {}) {
         ? applyCustomLayout(template.layoutHtml, song, contentHtml)
         : contentHtml;
     return `<!DOCTYPE html>
-<html lang="${esc(song.language || 'en')}">
+<html lang="${esc(song.language || 'und')}">
 <head>
 <meta charset="utf-8">
 <title>${esc(title)}${book ? ' — ' + esc(book) : ''}</title>
@@ -530,60 +607,79 @@ ${bodyHtml}${noticeHtml}
 </html>`;
 }
 
+/**
+ * Hide a QR code or organisation logo that fails to load, inside a print
+ * window.
+ *
+ * ELI5: if the QR picture can't be fetched, don't print an ugly "broken
+ * picture" icon — the web address printed beside it still tells the reader
+ * where to go.
+ *
+ * Detail: this replaces an inline `onerror="…"` attribute, which the site's
+ * Content-Security-Policy blocks (a window opened from the app inherits that
+ * policy). Image "error" events do not bubble, but a listener in the CAPTURE
+ * phase on the document still sees them. Call it once per print window,
+ * right after the document has been written.
+ *
+ * @param {Document} doc The print window's document
+ */
+export function hideBrokenPrintImages(doc) {
+    if (!doc || typeof doc.addEventListener !== 'function') { return; }
+    doc.addEventListener('error', (e) => {
+        const el = e && e.target;
+        if (el && el.tagName === 'IMG' && el.classList
+            && (el.classList.contains('print-qr-img') || el.classList.contains('print-logo-img'))) {
+            el.style.display = 'none';
+        }
+    }, true);
+}
+
 function printDoc(html) {
     const w = window.open('', '_blank');
     if (!w) { return false; }
     w.document.open();
     w.document.write(html);
     w.document.close();
+    hideBrokenPrintImages(w.document);
     w.onload = () => { try { w.focus(); w.print(); } catch (_e) { /* user can print manually */ } };
     return true;
 }
 
-/* #1830 §6.3 — session-cached my_organisations lookup feeding the print
-   `logo` block. Resolves the FIRST org (my_organisations' own `ORDER BY
-   Name ASC`) that has at least one ACTIVE logo, shaped exactly as
-   renderBlock('logo') reads it: `{ orgId, name, byKind: { <kind>: {kind,
-   variant, v, alt, width, height} } }`. A single in-flight/settled promise
-   is shared across every song a print session fetches (single-song print,
-   or a whole set-list/songbook batch) — my_organisations is a small,
-   rarely-changing list, the SAME "effectively static per session" treatment
-   printUsageContextFor() already gives its own per-song lookups (there,
-   keyed per song; here, there is only ever ONE relevant answer per session,
-   so a single shared promise is simpler and cheaper than a Map). Anonymous
-   user / no org / no org with an active logo / a failed fetch all resolve
-   to `null` — renderBlock('logo') then renders nothing (§6.3), never a
-   broken image. NOT reset between print sessions on purpose: the org list a
-   signed-in user belongs to does not change mid-session in any way stale
-   data here could meaningfully harm (worst case: one stale/missing logo
-   until the next full page load, mirroring printUsageContextFor()'s
-   identical trade-off note). */
-let _printOrgLogosPromise = null;
-async function fetchPrintOrgLogos(app) {
-    if (_printOrgLogosPromise) { return _printOrgLogosPromise; }
-    _printOrgLogosPromise = (async () => {
-        try {
-            const base = (app && app.config && app.config.apiUrl) ? app.config.apiUrl : '/api';
-            const res = await apiFetch(`${base}?action=my_organisations`,
-                { headers: { 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin', auth: true });
-            if (!res.ok) { return null; }
-            const json = await res.json();
-            const orgs = Array.isArray(json.organisations) ? json.organisations : [];
-            for (const org of orgs) {
-                const logos = Array.isArray(org.logos) ? org.logos : [];
-                if (!logos.length) { continue; }
-                const byKind = {};
-                logos.forEach((l) => { if (l && l.kind) { byKind[l.kind] = l; } });
-                if (Object.keys(byKind).length) {
-                    return { orgId: org.id, name: org.name || '', byKind };
-                }
-            }
-            return null; // signed in, but no org (or no org with an active logo)
-        } catch (_e) {
-            return null; // anonymous (401) or any network/parse failure — fail to "no logo"
+/* #1830 §6.3 / #1840 §3.3-3.4 — the print `logo` block's org-logo lookup.
+   Resolves the FIRST org (my_organisations' own `ORDER BY Name ASC`) that
+   has at least one ACTIVE logo, shaped exactly as renderBlock('logo') reads
+   it: `{ orgId, name, byKind: { <kind>: {kind, variant, v, alt, width,
+   height} } }`.
+   The NETWORK CALL itself now delegates to the shared `fetchMyOrgs()`
+   (js/modules/org-logo.js) — extracted the moment a second consumer (the
+   #1840 header co-brand module) needed the same session-cached
+   `my_organisations` lookup, so print and the header now share ONE
+   in-flight request instead of two (modularity rule).
+   The FOLD stays print-specific and is now VARIANT-FILTERED: `byKind[l.kind]
+   = l` used to take whichever row happened to sort last for a given kind —
+   harmless while only 'default' rows existed, but the moment #1840's admin
+   UI can create 'light'/'dark' rows too, `orgLogoListForOrg()`'s `ORDER BY
+   FIELD(Kind,…), Variant` makes 'light' (alphabetically after 'dark' and
+   'default') win, silently re-branding every existing print template with
+   whatever theme variant happened to be uploaded. Filtering to
+   `variant === 'default'` keeps print byte-identical to before variant
+   activation — paper is the 'default' rendition's home ground; a future
+   "prefer a variant on paper" enhancement is a deliberate one-line change,
+   not an accident (#1840 §3.4). This fix landing BEFORE any variant-upload
+   UI exists (commit 3) is load-bearing, not incidental ordering. */
+async function fetchPrintOrgLogos() {
+    const orgs = await fetchMyOrgs();
+    if (!Array.isArray(orgs)) { return null; } // anonymous / no orgs / fetch failure
+    for (const org of orgs) {
+        const logos = Array.isArray(org.logos) ? org.logos : [];
+        if (!logos.length) { continue; }
+        const byKind = {};
+        logos.forEach((l) => { if (l && l.kind && l.variant === 'default') { byKind[l.kind] = l; } });
+        if (Object.keys(byKind).length) {
+            return { orgId: org.id, name: org.name || '', byKind };
         }
-    })();
-    return _printOrgLogosPromise;
+    }
+    return null; // signed in, but no org (or no org with an active DEFAULT-variant logo)
 }
 
 export async function fetchSong(app, songId) {
@@ -601,14 +697,14 @@ export async function fetchSong(app, songId) {
         if (song) {
             /* #1830 — stash for renderBlock('logo'); absent when the lookup
                resolves to null (see fetchPrintOrgLogos()'s doc-block). */
-            song._printOrgLogos = await fetchPrintOrgLogos(app);
+            song._printOrgLogos = await fetchPrintOrgLogos();
         }
         return song;
     } catch (_e) { return null; }
 }
 
 /* #1767 R / owner directive 2026-08-05 — QR is now generated by the CueRCode API
-   server-side and served by the same-origin /qr.php endpoint; renderBlock('qr')
+   server-side and served by the same-origin /qr endpoint; renderBlock('qr')
    emits a plain <img> to it. There is deliberately NO client-side QR library or
    async pre-pass here any more (the old vendored `qrcode-generator` approach was
    removed — the secret CueRCode key must never reach the browser). */
@@ -867,14 +963,14 @@ function triggerBlobDownload(blob, filename) {
  * in a PDF-bound document's bodyHtml.
  *
  * WHY: the print `logo` block (and the #1767 R `qr` block) emit an ABSOLUTE
- * same-origin src (`window.location.origin + '/org-logo.php?…'`) because the
+ * same-origin src (`window.location.origin + '/org-logo?…'`) because the
  * browser-Print path writes into an `about:blank` popup that has no base URL
  * for a root-relative path to resolve against. The server-PDF path, though,
  * re-sanitises the POSTed bodyHtml with `includes/html_sanitizer.php`'s
- * 'layout' profile, whose `img_src` allow-list admits ONLY root-relative
- * `#^/qr\.php\?#` / `#^/org-logo\.php\?#` (an absolute URL matches neither and
- * is dropped) — and `pdf_renderer.php`'s `_pdfInlineQrImage()` /
- * `_pdfInlineOrgLogo()` key on those same `^/…\.php\?` prefixes. So an
+ * 'layout' profile, whose `img_src` allow-list admits ONLY the root-relative
+ * `#^/qr\?#` / `#^/org-logo\?#` shape (an absolute URL matches neither and is
+ * dropped) — and `pdf_renderer.php`'s `_pdfInlineQrImage()` /
+ * `_pdfInlineOrgLogo()` key on those same `^/…\?` prefixes. So an
  * absolute-src block image is stripped BEFORE the inliners ever run, and the
  * `logo`/`qr` block silently vanishes from the downloaded PDF (it renders only
  * in browser Print). Rewriting just these two endpoints' same-origin absolute
@@ -887,6 +983,13 @@ function triggerBlobDownload(blob, filename) {
  * must stay untouched — so the match is anchored on `src="` + the exact origin
  * + one of the two endpoint paths only.
  *
+ * The `\.php` extension is deliberately ABSENT from the endpoint group: both
+ * endpoints are reached only via their extensionless `.htaccess` alias
+ * (`^qr$`/`^org-logo$` → `qr.php`/`org-logo.php`, the /og-image precedent,
+ * rules #33/#38/#42) — a literal `.php` in the raw request line 404s at the
+ * "block direct PHP access" rule before any PHP ever runs, so this function
+ * (and the sanitiser/inliner it exists to feed) must never reintroduce it.
+ *
  * Pure + exported for `tests/test-print-pdf-img-src.js` (rule #34 — a mutation-
  * proven guard, not a comment). Browser Print keeps absolute URLs; only the
  * PDF payload is rewritten (in `downloadPrintPdf()` below, the single choke
@@ -894,14 +997,14 @@ function triggerBlobDownload(blob, filename) {
  *
  * @param {string} html    A document's bodyHtml (as the browser rendered it).
  * @param {string} origin  `window.location.origin` for this session.
- * @returns {string} The bodyHtml with same-origin /qr.php + /org-logo.php img
+ * @returns {string} The bodyHtml with same-origin /qr + /org-logo img
  *          srcs relativised; unchanged when `html`/`origin` is empty.
  */
 export function pdfRelativiseServerImgSrc(html, origin) {
     if (typeof html !== 'string' || !origin) { return html; }
     const escOrigin = origin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     return html.replace(
-        new RegExp('(src=")' + escOrigin + '(/(?:qr|org-logo)\\.php\\?)', 'g'),
+        new RegExp('(src=")' + escOrigin + '(/(?:qr|org-logo)\\?)', 'g'),
         '$1$2'
     );
 }
@@ -1007,7 +1110,7 @@ async function downloadSongPdf(app, song, tpl, copies) {
     const meta = {
         songId: song.publicId || song.id || '',
         title:  song.title || 'Untitled',
-        lang:   song.language || 'en',
+        lang:   song.language || 'und',   /* #2132 — not known, never a guessed 'en' */
         dir:    'ltr',
         book:   song.songbookName || song.songbook || '',
     };
@@ -1082,7 +1185,7 @@ export async function printUsageContextFor(app, songId) {
  * failure gets its own toast asking the user to retry rather than
  * disappearing silently.
  */
-async function logPrintUsage(app, songId, copies, surface, templateId) {
+async function logPrintUsage(app, songId, copies, surface, templateId, setlistId) {
     try {
         const base = (app && app.config && app.config.apiUrl) ? app.config.apiUrl : '/api';
         const res = await apiFetch(`${base}?action=print_usage_log`, {
@@ -1093,6 +1196,12 @@ async function logPrintUsage(app, songId, copies, surface, templateId) {
             body: JSON.stringify({
                 song_id: songId, copies, surface,
                 ...(templateId != null ? { template_id: templateId } : {}),
+                // #1897 W3 — dormant slot (rule #20): a single-song browser
+                // print has no set-list context (correctly absent), but a future
+                // set-list browser-print caller passes list.id here and the
+                // api.php?action=print_usage_log `setlist_id` param finally has
+                // its consumer. `api.php` already accepts + stores it.
+                ...(setlistId ? { setlist_id: setlistId } : {}),
             }),
         });
         if (!res.ok) { throw new Error('print_usage_log failed: ' + res.status); }
@@ -1220,7 +1329,7 @@ export async function openSongPrintDialog(app) {
         return;
     }
 
-    /* #1767 R — a `qr` block renders as an <img> to the same-origin /qr.php
+    /* #1767 R — a `qr` block renders as an <img> to the same-origin /qr
        (CueRCode-backed) endpoint; no pre-pass needed. */
     const docOpts = usageCtx.licenceKey ? { ccliLicenceKey: usageCtx.licenceKey } : {};
     if (!printDoc(buildPrintDoc(song, tpl, docOpts))) {

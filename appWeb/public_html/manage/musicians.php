@@ -48,6 +48,12 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEP
    admin_musician_* API endpoints in /api.php so a tweak to the
    link-type set or the row-shape rules lands on both surfaces. */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'musician_helpers.php';
+/* #1862 (epic #1863) — pdRecomputeForMusicianName(): a DeathDate change here
+   (create/update/rename) can change the public-domain suggestion for every
+   song this person is credited on. Required explicitly (rule #22 — never
+   rely on an implicit transitive load, even though musician_helpers.php
+   also pulls this in). */
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pd_suggest.php';
 /* #1785 §7/§8 — the registry-duplicate scan helper (the cheap Bucket-A-
    only CTA-badge count below) + the shared disambiguation payload
    builder the merge-target typeahead/Merge-modal preview consume
@@ -59,6 +65,7 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEP
    legacy BirthPlace / DeathPlace display strings. Schema-tolerant —
    no-ops on installs that haven't run migrate-places.php yet. */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'places.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'ilyrics_id.php';   /* #1860 go-live — ilidStampNewRow() for the add-person create below */
 
 if (!isAuthenticated()) {
     header('Location: /manage/login');
@@ -66,9 +73,7 @@ if (!isAuthenticated()) {
 }
 $currentUser = getCurrentUser();
 if (!$currentUser || !userHasEntitlement('manage_musicians', $currentUser['role'] ?? null)) {
-    http_response_code(403);
-    echo '<!DOCTYPE html><html><body><h1>403 — manage_musicians required</h1></body></html>';
-    exit;
+    adminDenyEntitlement('manage_musicians');
 }
 $activePage = 'musicians';
 
@@ -633,66 +638,39 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') ==
  * ---------------------------------------------------------------------- */
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') === 'bulk_register_unregistered') {
     if (!validateCsrfRequest((string)($_POST['csrf_token'] ?? ''))) {
-        http_response_code(403);
-        echo 'Invalid CSRF token';
-        exit;
+        adminDenyCsrf();
     }
 
     try {
-        $db    = getDbMysqli();
-        $names = musicianCitedUnregisteredNames($db);
+        $db  = getDbMysqli();
+        /* API-coverage batch 7 — the register-loop + #1784 byte-reconcile
+           transaction now lives in the ONE shared core both this page and
+           api.php's admin_musician_bulk_register action call (rule #22);
+           see includes/musician_helpers.php::musicianBulkRegisterRemaining()
+           for the full behaviour this used to inline. */
+        $run = musicianBulkRegisterRemaining($db);
 
-        $bulkRunId  = bin2hex(random_bytes(6));
-        $registered = 0;
-        $skipped    = 0;
+        $bulkRunId  = $run['bulk_run_id'];
+        $registered = $run['registered'];
+        $skipped    = $run['skipped'];
+        $reconcile  = $run['reconcile'];
 
-        $db->begin_transaction();
-        try {
-            foreach ($names as $name) {
-                $stmt = $db->prepare('SELECT Id FROM tblMusicians WHERE Name = ? LIMIT 1');
-                $stmt->bind_param('s', $name);
-                $stmt->execute();
-                $existing = $stmt->get_result()->fetch_row();
-                $stmt->close();
-                if ($existing) { $skipped++; continue; }
-
-                $newId = registerMusicianByName($db, $name);
-                if ($newId > 0) { $registered++; } else { $skipped++; }
-            }
-
-            /* #1784 — self-heal the byte-variant names the register loop above
-               "skips". A candidate like "Eddie James " (trailing space) already
-               has a collation-matching registry row ("Eddie James"), so the loop
-               finds it and skips — but the credit rows keep their stray bytes and
-               the counter never clears. Reconciliation rewrites those credit rows
-               to the registry's exact spelling (and auto-registers any name with
-               no registry row at all), so pressing "Add all now" actually drives
-               the counter to zero. Same shared core the migration runs (rule #22);
-               runs inside this same transaction. */
-            $reconcile = musicianReconcileCreditNameBytes($db);
-
-            $db->commit();
-
-            $logMusician('bulk_register_remaining', '', [
-                'bulk_run_id' => $bulkRunId,
-                'registered'  => $registered,
-                'skipped'     => $skipped,
-                'candidates'  => count($names),
-                'reconciled_rewritten' => $reconcile['rewritten'],
-                'reconciled_adopted'   => $reconcile['adopted'],
-                'reconciled_new'       => $reconcile['registered'],
-                'reconciled_ambiguous' => $reconcile['ambiguous'],
-            ]);
-            $reconFixed = $reconcile['rewritten'] + $reconcile['registered'];
-            $success = "Bulk run {$bulkRunId} done: {$registered} name" . ($registered === 1 ? '' : 's')
-                     . ' registered'
-                     . ($reconFixed > 0 ? ", {$reconcile['adopted']} matched an existing registry spelling and {$reconcile['rewritten']} credit row(s) tidied" : '')
-                     . ($reconcile['ambiguous'] > 0 ? ", {$reconcile['ambiguous']} left for duplicate review (registry has two matching rows)" : '')
-                     . '.';
-        } catch (\Throwable $tx) {
-            $db->rollback();
-            throw $tx;
-        }
+        $logMusician('bulk_register_remaining', '', [
+            'bulk_run_id' => $bulkRunId,
+            'registered'  => $registered,
+            'skipped'     => $skipped,
+            'candidates'  => $run['candidates'],
+            'reconciled_rewritten' => $reconcile['rewritten'],
+            'reconciled_adopted'   => $reconcile['adopted'],
+            'reconciled_new'       => $reconcile['registered'],
+            'reconciled_ambiguous' => $reconcile['ambiguous'],
+        ]);
+        $reconFixed = $reconcile['rewritten'] + $reconcile['registered'];
+        $success = "Bulk run {$bulkRunId} done: {$registered} name" . ($registered === 1 ? '' : 's')
+                 . ' registered'
+                 . ($reconFixed > 0 ? ", {$reconcile['adopted']} matched an existing registry spelling and {$reconcile['rewritten']} credit row(s) tidied" : '')
+                 . ($reconcile['ambiguous'] > 0 ? ", {$reconcile['ambiguous']} left for duplicate review (registry has two matching rows)" : '')
+                 . '.';
     } catch (\Throwable $e) {
         error_log('[manage/musicians.php] bulk_register_unregistered failed: ' . $e->getMessage());
         $error = 'Bulk register failed: ' . $e->getMessage();
@@ -719,9 +697,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') ==
  * ---------------------------------------------------------------------- */
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') !== 'bulk_register_unregistered') {
     if (!validateCsrf((string)($_POST['csrf_token'] ?? ''))) {
-        http_response_code(403);
-        echo 'Invalid CSRF token';
-        exit;
+        adminDenyCsrf();
     }
 
     $action = (string)($_POST['action'] ?? '');
@@ -917,6 +893,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') !=
                     $stmt->execute();
                     $newId = (int)$db->insert_id;
                     $stmt->close();
+                    /* #1860 go-live — mint this person's permanent IL-id
+                       (ILM…). One stamp covers all four INSERT shapes above
+                       since they share the same $newId. */
+                    ilidStampNewRow($db, 'musician', $newId);
 
                     /* #1741 P4a — THE ONE flags/Type write funnel (rule
                        guard: tests/php/test-musician-profile-fields.php's
@@ -1018,6 +998,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') !=
                         replaceMusicianAliases($db, $newId, $aliases);
                     }
                     $db->commit();
+
+                    /* #1862 — a brand-new registry row can already have a
+                       DeathDate AND already be referenced by existing song
+                       credits (a curator registering a row for a name
+                       already credited on songs) — recompute the
+                       PD-suggestion denorm for every song this name touches,
+                       post-commit, own failure boundary. */
+                    pdRecomputeForMusicianName($db, $name);
 
                     $logMusician('add', (string)$newId, [
                         'name'        => $name,
@@ -1314,6 +1302,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') !=
                             $changed[] = $k;
                         }
                     }
+
+                    /* #1862 — only when DeathDate actually changed (the one
+                       field the PD-suggestion fold reads); recompute every
+                       song this name touches, post-commit, own failure
+                       boundary. Cheap either way, but the guard keeps a
+                       routine notes-only edit from paying for a scan. */
+                    if (in_array('DeathDate', $changed, true)) {
+                        pdRecomputeForMusicianName($db, $name);
+                    }
+
                     $logMusician('update_person', (string)$id, [
                         'name'       => $name,
                         'type'       => $musicianType, // #1741 P4a
@@ -1422,6 +1420,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') !=
                     $stmt->close();
 
                     $db->commit();
+
+                    /* #1862 — every song-credit row was just re-pointed to
+                       $newName; recompute the PD-suggestion denorm for every
+                       song that name touches (the death date itself didn't
+                       change, but the OLD name's songs now resolve under a
+                       different — identical — registry row, so this is a
+                       cheap no-op unless something else was ALSO mid-flight;
+                       correctness over skipping a rare edge). Post-commit,
+                       own failure boundary. */
+                    pdRecomputeForMusicianName($db, $newName);
 
                     $logMusician('rename', (string)$id, [
                         'before'   => ['name' => $oldName],
@@ -2124,7 +2132,7 @@ try {
 
     <div class="container-admin py-4">
 
-        <h1 class="h4 mb-2"><i class="bi bi-person-badge me-2"></i>Musicians</h1>
+        <h1 class="h4 mb-2"><i aria-hidden="true" class="bi bi-person-badge me-2"></i>Musicians</h1>
         <p class="text-secondary small mb-3">
             Everyone credited on your songs as a writer, composer, arranger,
             adaptor or translator, plus any names added ahead of time. Use this
@@ -2162,14 +2170,14 @@ try {
                      (bulk_register_unregistered) internally; only the user-facing
                      wording changed so non-technical admins understand it. -->
                 <a href="/manage/musicians-bulk-promote" class="btn btn-sm btn-amber-solid ms-auto">
-                    <i class="bi bi-magic me-1"></i>Review &amp; add (checks for duplicates)
+                    <i aria-hidden="true" class="bi bi-magic me-1"></i>Review &amp; add (checks for duplicates)
                 </a>
                 <form method="POST" class="d-inline"
                       onsubmit="return confirm('Add all <?= (int)$totalInUseUnregistered ?> credited <?= $totalInUseUnregistered === 1 ? 'person' : 'people' ?> to your Musicians list?\n\nThis adds them straight away, without checking for possible duplicates first. Use &quot;Review &amp; add&quot; instead if you want to check for near-duplicates.');">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                     <input type="hidden" name="action" value="bulk_register_unregistered">
                     <button type="submit" class="btn btn-sm btn-outline-info">
-                        <i class="bi bi-person-plus me-1"></i>Add all <?= number_format($totalInUseUnregistered) ?> now
+                        <i aria-hidden="true" class="bi bi-person-plus me-1"></i>Add all <?= number_format($totalInUseUnregistered) ?> now
                     </button>
                 </form>
             </div>
@@ -2192,7 +2200,7 @@ try {
                     the same person spelled two different ways.
                 </span>
                 <a href="/manage/musician-duplicates" class="btn btn-sm btn-outline-warning ms-auto">
-                    <i class="bi bi-git-compare me-1"></i>Review duplicates
+                    <i aria-hidden="true" class="bi bi-git-compare me-1"></i>Review duplicates
                 </a>
             </div>
         <?php endif; ?>
@@ -2200,25 +2208,25 @@ try {
         <!-- Summary tiles -->
         <div class="row g-2 mb-3">
             <div class="col-6 col-md-3">
-                <div class="card bg-dark border-secondary p-2">
+                <div class="card bg-body-tertiary border-secondary p-2">
                     <div class="small text-secondary">Total distinct names</div>
                     <div class="h5 mb-0"><?= number_format($totalNames) ?></div>
                 </div>
             </div>
             <div class="col-6 col-md-3">
-                <div class="card bg-dark border-secondary p-2">
+                <div class="card bg-body-tertiary border-secondary p-2">
                     <div class="small text-secondary">Cited by &ge; 1 song</div>
                     <div class="h5 mb-0"><?= number_format($totalInUse) ?></div>
                 </div>
             </div>
             <div class="col-6 col-md-3">
-                <div class="card bg-dark border-secondary p-2">
+                <div class="card bg-body-tertiary border-secondary p-2">
                     <div class="small text-secondary">In registry</div>
                     <div class="h5 mb-0"><?= number_format($totalInRegistry) ?></div>
                 </div>
             </div>
             <div class="col-6 col-md-3">
-                <div class="card bg-dark border-secondary p-2">
+                <div class="card bg-body-tertiary border-secondary p-2">
                     <div class="small text-secondary">Registry-only (not yet used)</div>
                     <div class="h5 mb-0"><?= number_format($totalRegistryOnly) ?></div>
                 </div>
@@ -2226,12 +2234,12 @@ try {
         </div>
 
         <!-- Search + filters -->
-        <div class="card bg-dark border-secondary p-3 mb-3">
+        <div class="card bg-body-tertiary border-secondary p-3 mb-3">
             <div class="row g-2 align-items-center">
                 <div class="col-md-5">
                     <label for="mus-search" class="visually-hidden">Search names</label>
                     <div class="input-group input-group-sm">
-                        <span class="input-group-text"><i class="bi bi-search"></i></span>
+                        <span class="input-group-text"><i aria-hidden="true" class="bi bi-search"></i></span>
                         <input type="search" class="form-control" id="mus-search"
                                placeholder="Filter by name, lifespan, notes…" autocomplete="off">
                         <button class="btn btn-outline-secondary" type="button" id="mus-search-clear" title="Clear" aria-label="Clear search">
@@ -2264,14 +2272,14 @@ try {
                 </div>
                 <div class="col-md-1 text-md-end">
                     <button type="button" class="btn btn-amber-solid btn-sm" id="mus-add-btn">
-                        <i class="bi bi-plus-circle me-1"></i>Add person
+                        <i aria-hidden="true" class="bi bi-plus-circle me-1"></i>Add person
                     </button>
                 </div>
             </div>
         </div>
 
         <!-- People table -->
-        <div class="card bg-dark border-secondary p-2 mb-3">
+        <div class="card bg-body-tertiary border-secondary p-2 mb-3">
             <div class="table-responsive">
                 <table class="table table-sm table-hover align-middle mb-0 cp-sortable admin-table-responsive">
                     <thead class="text-muted small">
@@ -2389,10 +2397,16 @@ try {
                                 data-country="<?= htmlspecialchars((string)($p['birth_country'] ?? '')) ?>"
                                 data-person='<?= htmlspecialchars($personJson, ENT_QUOTES) ?>'>
                                 <td data-col-priority="primary" class="person-name <?= $isSpecial ? 'fst-italic' : '' ?>">
+                                    <?php /* A17 fix (a11y audit 2026-08-30): aria-hidden ALWAYS wins over
+                                       aria-label on the same element, so pairing them made this icon's
+                                       meaning invisible to screen readers (icon-only — nothing else in the
+                                       row repeats "group" / "special case"). role="img" is the codebase's
+                                       own established icon-only-meaning pattern (song.php's verified-badge
+                                       / canonical-star / verified-check icons). */ ?>
                                     <?php if ($isGroup): ?>
-                                        <i class="bi bi-people-fill text-info me-1" title="Group / band / collective" aria-label="Group"></i>
+                                        <i class="bi bi-people-fill text-info me-1" role="img" title="Group / band / collective" aria-label="Group"></i>
                                     <?php elseif ($isSpecial): ?>
-                                        <i class="bi bi-question-circle text-warning me-1" title="Special-case attribution" aria-label="Special case"></i>
+                                        <i class="bi bi-question-circle text-warning me-1" role="img" title="Special-case attribution" aria-label="Special case"></i>
                                     <?php endif; ?>
                                     <?= htmlspecialchars($p['name']) ?>
                                     <?php if ($isSpecial): ?>
@@ -2408,8 +2422,8 @@ try {
                                         </div>
                                     <?php endif; ?>
                                     <?php if ($p['notes']): ?>
-                                        <span class="text-secondary small ms-2" title="<?= htmlspecialchars($p['notes']) ?>">
-                                            <i class="bi bi-sticky"></i>
+                                        <span class="text-secondary small ms-2" title="<?= htmlspecialchars($p['notes']) ?>" role="img" aria-label="Has curator notes">
+                                            <i class="bi bi-sticky" aria-hidden="true"></i>
                                         </span>
                                     <?php endif; ?>
                                 </td>
@@ -2431,7 +2445,7 @@ try {
                                     <?php if ($p['link_count'] > 0): ?>
                                         <span class="badge bg-secondary-subtle text-secondary-emphasis badge-icon-count"
                                               title="<?= (int)$p['link_count'] ?> external link(s)">
-                                            <i class="bi bi-link-45deg"></i> <?= (int)$p['link_count'] ?>
+                                            <i aria-hidden="true" class="bi bi-link-45deg"></i> <?= (int)$p['link_count'] ?>
                                         </span>
                                     <?php endif; ?>
                                     <?php if ($p['ipi_count'] > 0): ?>
@@ -2516,16 +2530,16 @@ try {
          ========================================================================= -->
     <div class="modal fade" id="musDeleteModal" tabindex="-1" aria-labelledby="musDeleteLabel" aria-hidden="true">
         <div class="modal-dialog">
-            <div class="modal-content bg-dark border-secondary">
+            <div class="modal-content border-secondary">
                 <form method="POST">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                     <input type="hidden" name="action" value="delete_from_registry">
                     <input type="hidden" name="id" id="mus-delete-id" value="">
                     <div class="modal-header border-secondary">
                         <h5 class="modal-title" id="musDeleteLabel">
-                            <i class="bi bi-trash me-2"></i>Remove from registry
+                            <i aria-hidden="true" class="bi bi-trash me-2"></i>Remove from registry
                         </h5>
-                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                     </div>
                     <div class="modal-body">
                         <p class="mb-3">
@@ -2534,7 +2548,7 @@ try {
                         </p>
 
                         <div id="mus-delete-in-use" class="d-none alert alert-warning py-2 small mb-3">
-                            <i class="bi bi-exclamation-triangle me-1"></i>
+                            <i aria-hidden="true" class="bi bi-exclamation-triangle me-1"></i>
                             This person is still cited by
                             <strong id="mus-delete-usage-count"></strong>
                             song-credit row(s). The song credits stay either way —
@@ -2557,7 +2571,7 @@ try {
                     <div class="modal-footer border-secondary">
                         <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
                         <button type="submit" class="btn btn-danger btn-sm" id="mus-delete-submit">
-                            <i class="bi bi-trash me-1"></i>Remove
+                            <i aria-hidden="true" class="bi bi-trash me-1"></i>Remove
                         </button>
                     </div>
                 </form>
@@ -2572,13 +2586,13 @@ try {
          ========================================================================= -->
     <div class="modal fade" id="musViewSongsModal" tabindex="-1" aria-labelledby="musViewSongsLabel" aria-hidden="true">
         <div class="modal-dialog modal-lg modal-dialog-scrollable">
-            <div class="modal-content bg-dark border-secondary">
+            <div class="modal-content border-secondary">
                 <div class="modal-header border-secondary">
                     <h5 class="modal-title" id="musViewSongsLabel">
-                        <i class="bi bi-music-note-list me-2"></i>
+                        <i aria-hidden="true" class="bi bi-music-note-list me-2"></i>
                         Songs citing <strong id="mus-view-songs-name"></strong>
                     </h5>
-                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
                     <div id="mus-view-songs-loading" class="text-center py-3 text-secondary small d-none">
@@ -2605,7 +2619,7 @@ try {
          ========================================================================= -->
     <div class="modal fade" id="musRenameModal" tabindex="-1" aria-labelledby="musRenameLabel" aria-hidden="true">
         <div class="modal-dialog">
-            <div class="modal-content bg-dark border-secondary">
+            <div class="modal-content border-secondary">
                 <form method="POST">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                     <input type="hidden" name="action" value="rename">
@@ -2615,13 +2629,13 @@ try {
                     <input type="hidden" name="source_name" id="mus-rename-source-name" value="">
                     <div class="modal-header border-secondary">
                         <h5 class="modal-title" id="musRenameLabel">
-                            <i class="bi bi-pencil-square me-2"></i>Rename person
+                            <i aria-hidden="true" class="bi bi-pencil-square me-2"></i>Rename person
                         </h5>
-                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                     </div>
                     <div class="modal-body">
                         <div class="mb-2">
-                            <label class="form-label small">Current name</label>
+                            <label class="form-label small" for="mus-rename-current">Current name</label>
                             <input type="text" class="form-control form-control-sm" id="mus-rename-current" readonly>
                         </div>
                         <div class="mb-2">
@@ -2635,7 +2649,7 @@ try {
                     <div class="modal-footer border-secondary">
                         <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
                         <button type="submit" class="btn btn-warning btn-sm">
-                            <i class="bi bi-pencil-square me-1"></i>Rename and cascade
+                            <i aria-hidden="true" class="bi bi-pencil-square me-1"></i>Rename and cascade
                         </button>
                     </div>
                 </form>
@@ -2651,7 +2665,7 @@ try {
          ========================================================================= -->
     <div class="modal fade" id="musMergeModal" tabindex="-1" aria-labelledby="musMergeLabel" aria-hidden="true">
         <div class="modal-dialog modal-lg">
-            <div class="modal-content bg-dark border-secondary">
+            <div class="modal-content border-secondary">
                 <form method="POST">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                     <input type="hidden" name="action" value="merge">
@@ -2666,14 +2680,14 @@ try {
                     <input type="hidden" name="target_name" id="mus-merge-target-name-hidden" value="">
                     <div class="modal-header border-secondary">
                         <h5 class="modal-title" id="musMergeLabel">
-                            <i class="bi bi-union me-2"></i>Merge person into another
+                            <i aria-hidden="true" class="bi bi-union me-2"></i>Merge person into another
                         </h5>
-                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                     </div>
                     <div class="modal-body">
                         <div class="row g-2 mb-3">
                             <div class="col-6">
-                                <label class="form-label small">Source (will be removed)</label>
+                                <label class="form-label small" for="mus-merge-source-name">Source (will be removed)</label>
                                 <input type="text" class="form-control form-control-sm" id="mus-merge-source-name" readonly>
                             </div>
                             <div class="col-6">
@@ -2788,7 +2802,7 @@ try {
                     <div class="modal-footer border-secondary">
                         <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
                         <button type="submit" class="btn btn-warning btn-sm" id="mus-merge-submit" disabled>
-                            <i class="bi bi-union me-1"></i>Merge
+                            <i aria-hidden="true" class="bi bi-union me-1"></i>Merge
                         </button>
                     </div>
                 </form>
@@ -2806,10 +2820,10 @@ try {
     <div class="offcanvas offcanvas-end" tabindex="-1" id="musDrawer" aria-labelledby="musDrawerLabel" style="width: min(560px, 95vw);">
         <div class="offcanvas-header border-bottom border-secondary">
             <h5 class="offcanvas-title" id="musDrawerLabel">
-                <i class="bi bi-person-badge me-2"></i>
+                <i aria-hidden="true" class="bi bi-person-badge me-2"></i>
                 <span id="mus-drawer-title">Add person</span>
             </h5>
-            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
         </div>
         <form method="POST" id="mus-drawer-form" class="offcanvas-body d-flex flex-column gap-3">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
@@ -2962,11 +2976,11 @@ try {
             </div>
 
             <!-- External links — repeating sub-form -->
-            <div>
+            <div role="group" aria-labelledby="mus-links-label">
                 <div class="d-flex justify-content-between align-items-center mb-1">
-                    <label class="form-label small mb-0">External links</label>
+                    <label class="form-label small mb-0" id="mus-links-label">External links</label>
                     <button type="button" class="btn btn-sm btn-outline-secondary" id="mus-add-link-btn">
-                        <i class="bi bi-plus me-1"></i>Add link
+                        <i aria-hidden="true" class="bi bi-plus me-1"></i>Add link
                     </button>
                 </div>
                 <div id="mus-links-container" class="d-flex flex-column gap-2"></div>
@@ -2974,11 +2988,11 @@ try {
             </div>
 
             <!-- IPI numbers — repeating sub-form -->
-            <div data-flag-section="ipi">
+            <div data-flag-section="ipi" role="group" aria-labelledby="mus-ipi-label">
                 <div class="d-flex justify-content-between align-items-center mb-1">
-                    <label class="form-label small mb-0">IPI Name Numbers</label>
+                    <label class="form-label small mb-0" id="mus-ipi-label">IPI Name Numbers</label>
                     <button type="button" class="btn btn-sm btn-outline-secondary" id="mus-add-ipi-btn">
-                        <i class="bi bi-plus me-1"></i>Add IPI
+                        <i aria-hidden="true" class="bi bi-plus me-1"></i>Add IPI
                     </button>
                 </div>
                 <div id="mus-ipi-container" class="d-flex flex-column gap-2"></div>
@@ -2994,11 +3008,11 @@ try {
                  IdentifierType discriminator. Most people will have one
                  ISNI, but the schema mirrors IPI's "multiple rows allowed"
                  shape so we never have to migrate again. -->
-            <div data-flag-section="isni">
+            <div data-flag-section="isni" role="group" aria-labelledby="mus-isni-label">
                 <div class="d-flex justify-content-between align-items-center mb-1">
-                    <label class="form-label small mb-0">ISNI</label>
+                    <label class="form-label small mb-0" id="mus-isni-label">ISNI</label>
                     <button type="button" class="btn btn-sm btn-outline-secondary" id="mus-add-isni-btn">
-                        <i class="bi bi-plus me-1"></i>Add ISNI
+                        <i aria-hidden="true" class="bi bi-plus me-1"></i>Add ISNI
                     </button>
                 </div>
                 <div id="mus-isni-container" class="d-flex flex-column gap-2"></div>
@@ -3011,11 +3025,11 @@ try {
                  unchanged). Each row stores its IdentifierType discriminator
                  in tblMusicianIdentifiers alongside IPI/ISNI; the type
                  is allow-list-validated server-side ($normaliseOtherId). -->
-            <div>
+            <div role="group" aria-labelledby="mus-otherid-label">
                 <div class="d-flex justify-content-between align-items-center mb-1">
-                    <label class="form-label small mb-0">Other identifiers</label>
+                    <label class="form-label small mb-0" id="mus-otherid-label">Other identifiers</label>
                     <button type="button" class="btn btn-sm btn-outline-secondary" id="mus-add-otherid-btn">
-                        <i class="bi bi-plus me-1"></i>Add identifier
+                        <i aria-hidden="true" class="bi bi-plus me-1"></i>Add identifier
                     </button>
                 </div>
                 <div id="mus-otherid-container" class="d-flex flex-column gap-2"></div>
@@ -3030,11 +3044,11 @@ try {
                  (ja, ru-Latn, …). Surfaced as JSON-LD alternateName on
                  /people/<slug> and searched alongside the canonical
                  Name in editor typeahead + the admin filter. -->
-            <div>
+            <div role="group" aria-labelledby="mus-aliases-label">
                 <div class="d-flex justify-content-between align-items-center mb-1">
-                    <label class="form-label small mb-0">AKA / Aliases</label>
+                    <label class="form-label small mb-0" id="mus-aliases-label">AKA / Aliases</label>
                     <button type="button" class="btn btn-sm btn-outline-secondary" id="mus-add-alias-btn">
-                        <i class="bi bi-plus me-1"></i>Add alias
+                        <i aria-hidden="true" class="bi bi-plus me-1"></i>Add alias
                     </button>
                 </div>
                 <div id="mus-aliases-container" class="d-flex flex-column gap-2"></div>
@@ -3056,8 +3070,8 @@ try {
                  already have a real Id (i.e. Edit mode, not Add) since
                  SubjectMusicianId is a NOT NULL FK — the "unsaved" note
                  below covers that case. -->
-            <div data-flag-section="group-members" class="d-none">
-                <label class="form-label small mb-1">Members</label>
+            <div data-flag-section="group-members" class="d-none" role="group" aria-labelledby="mus-members-label">
+                <label class="form-label small mb-1" id="mus-members-label">Members</label>
                 <div id="mus-members-unsaved" class="alert alert-secondary py-2 small mb-2 d-none">
                     <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
                     Save this person first — members can only be added once the group itself has been registered.
@@ -3065,10 +3079,10 @@ try {
                 <div id="mus-members-container" class="d-flex flex-column gap-1 mb-2"></div>
                 <div class="input-group input-group-sm" id="mus-members-add-row">
                     <input type="text" class="form-control" id="mus-member-search" list="mus-member-datalist"
-                           autocomplete="off" placeholder="Type a registered person's name…">
+                           autocomplete="off" aria-label="Search for a person to add as a member" placeholder="Type a registered person's name…">
                     <datalist id="mus-member-datalist"></datalist>
                     <button type="button" class="btn btn-outline-secondary" id="mus-add-member-btn">
-                        <i class="bi bi-plus me-1"></i>Add
+                        <i aria-hidden="true" class="bi bi-plus me-1"></i>Add
                     </button>
                 </div>
                 <?php if ($relationColsExist['RelationType']): ?>
@@ -3109,8 +3123,8 @@ try {
                  when RelationType exists — a 'portrays' relation cannot
                  be represented on an un-migrated install. -->
             <?php if ($relationColsExist['RelationType']): ?>
-                <div data-flag-section="portrayed-by" class="d-none">
-                    <label class="form-label small mb-1">
+                <div data-flag-section="portrayed-by" class="d-none" role="group" aria-labelledby="mus-portrayedby-label">
+                    <label class="form-label small mb-1" id="mus-portrayedby-label">
                         <i class="bi bi-person-video2 me-1" aria-hidden="true"></i>Portrayed by
                     </label>
                     <div id="mus-portrayedby-unsaved" class="alert alert-secondary py-2 small mb-2 d-none">
@@ -3120,10 +3134,10 @@ try {
                     <div id="mus-portrayedby-container" class="d-flex flex-column gap-1 mb-2"></div>
                     <div class="input-group input-group-sm" id="mus-portrayedby-add-row">
                         <input type="text" class="form-control" id="mus-portrayedby-search" list="mus-portrayedby-datalist"
-                               autocomplete="off" placeholder="Type a registered person's name…">
+                               autocomplete="off" aria-label="Search for a person to add as a portrayer" placeholder="Type a registered person's name…">
                         <datalist id="mus-portrayedby-datalist"></datalist>
                         <button type="button" class="btn btn-outline-secondary" id="mus-add-portrayedby-btn">
-                            <i class="bi bi-plus me-1"></i>Add
+                            <i aria-hidden="true" class="bi bi-plus me-1"></i>Add
                         </button>
                     </div>
                     <div class="row g-2 mt-1">
@@ -3171,7 +3185,7 @@ try {
             <div class="d-flex justify-content-end gap-2 mt-auto pt-3 border-top border-secondary">
                 <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="offcanvas">Cancel</button>
                 <button type="submit" class="btn btn-amber-solid btn-sm">
-                    <i class="bi bi-save me-1"></i>Save
+                    <i aria-hidden="true" class="bi bi-save me-1"></i>Save
                 </button>
             </div>
         </form>
@@ -3209,7 +3223,7 @@ try {
         $linkCatOrder = ['official','information','read','sheet-music','listen','watch','purchase','authority','social','other'];
     ?>
     <template id="mus-link-row-template">
-        <div class="card bg-dark border-secondary mus-link-row" data-row-kind="link">
+        <div class="card bg-body-tertiary border-secondary mus-link-row" data-row-kind="link">
             <div class="card-body py-2">
                 <div class="d-flex align-items-start gap-2">
                     <div class="flex-grow-1">
@@ -3280,7 +3294,7 @@ try {
         window._musIdentifierConfig = <?= json_encode(creditIdentifierClientConfig(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
     </script>
     <template id="mus-ipi-row-template">
-        <div class="card bg-dark border-secondary mus-ipi-row" data-row-kind="ipi">
+        <div class="card bg-body-tertiary border-secondary mus-ipi-row" data-row-kind="ipi">
             <div class="card-body py-2">
                 <div class="d-flex align-items-start gap-2">
                     <div class="flex-grow-1">
@@ -3310,7 +3324,7 @@ try {
         </div>
     </template>
     <template id="mus-isni-row-template">
-        <div class="card bg-dark border-secondary mus-isni-row" data-row-kind="isni">
+        <div class="card bg-body-tertiary border-secondary mus-isni-row" data-row-kind="isni">
             <div class="card-body py-2">
                 <div class="d-flex align-items-start gap-2">
                     <div class="flex-grow-1">
@@ -3347,7 +3361,7 @@ try {
          <select> is constrained to the same allow-list the server validates
          against ($normaliseOtherId): viaf / wikidata / orcid. -->
     <template id="mus-otherid-row-template">
-        <div class="card bg-dark border-secondary mus-otherid-row" data-row-kind="otherid">
+        <div class="card bg-body-tertiary border-secondary mus-otherid-row" data-row-kind="otherid">
             <div class="card-body py-2">
                 <div class="d-flex align-items-start gap-2">
                     <div class="flex-grow-1">
@@ -3423,7 +3437,7 @@ try {
         </div>
     </template>
     <template id="mus-alias-row-template">
-        <div class="card bg-dark border-secondary mus-alias-row" data-row-kind="alias">
+        <div class="card bg-body-tertiary border-secondary mus-alias-row" data-row-kind="alias">
             <div class="card-body py-2">
                 <div class="d-flex align-items-start gap-2">
                     <div class="flex-grow-1">
@@ -5203,12 +5217,12 @@ try {
                     notInUseEl.classList.add('d-none');
                     usageCnt.textContent = usage.toLocaleString();
                     submitBtn.disabled = true;
-                    submitBtn.innerHTML = '<i class="bi bi-trash me-1"></i>Force remove';
+                    submitBtn.innerHTML = '<i aria-hidden="true" class="bi bi-trash me-1"></i>Force remove';
                 } else {
                     inUseEl.classList.add('d-none');
                     notInUseEl.classList.remove('d-none');
                     submitBtn.disabled = false;
-                    submitBtn.innerHTML = '<i class="bi bi-trash me-1"></i>Remove';
+                    submitBtn.innerHTML = '<i aria-hidden="true" class="bi bi-trash me-1"></i>Remove';
                 }
                 modal.show();
             });

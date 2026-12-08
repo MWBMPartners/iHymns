@@ -94,6 +94,40 @@ $db = getDbMysqli();
  * @see includes/musician_helpers.php musicianResolveLegacySlugDb()
  * @link .claude/catalogue-1741-P4a3-plan.md §1.2 the ladder's design
  */
+/* #1860 Phase 4 — dual-addressing pre-step, ahead of the legacy-slug ladder
+   below: an IL internal id ('ILM…') resolves to the registry's real Slug
+   and $personSlug is replaced with it, so every rung after this one (incl.
+   the legacy-slug ladder and the name-based fallback) sees a canonical
+   value exactly as if the curator had typed the real slug. A miss (not an
+   IL id, or the column doesn't exist yet) leaves $personSlug UNCHANGED —
+   never rejects, never errors. try/catch-swallowed + column-probe-gated so
+   this page can never white-screen on an un-migrated install (the #1228
+   lesson). */
+try {
+    require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'ilyrics_id.php';
+    $_ilParsed = ilidParse((string)($personSlug ?? ''));
+    if ($_ilParsed !== null && $_ilParsed['entityType'] === 'musician') {
+        $_ilColProbe = $db->query(
+            "SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
+              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblMusicians' AND COLUMN_NAME = 'IlId' LIMIT 1"
+        );
+        $_ilColExists = $_ilColProbe && $_ilColProbe->fetch_row() !== null;
+        if ($_ilColProbe) { $_ilColProbe->free(); }
+        if ($_ilColExists) {
+            $_ilStmt = $db->prepare('SELECT Slug FROM tblMusicians WHERE IlId = ? LIMIT 1');
+            $_ilStmt->bind_param('s', $_ilParsed['canonical']);
+            $_ilStmt->execute();
+            $_ilRow = $_ilStmt->get_result()->fetch_assoc();
+            $_ilStmt->close();
+            if ($_ilRow !== null && (string)($_ilRow['Slug'] ?? '') !== '') {
+                $personSlug = (string)$_ilRow['Slug'];
+            }
+        }
+    }
+} catch (\Throwable $_ilE) {
+    // dormant-by-design — fall through to the legacy-slug ladder unchanged
+}
+
 if (!function_exists('musicianResolveLegacySlugDb')) {
     require_once dirname(__DIR__) . '/musician_helpers.php';
 }
@@ -334,10 +368,18 @@ $matchedSongIds = [];
 foreach ($roleTables as $roleKey => $cfg) {
     require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'song_soft_delete.php';
     require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'songbook_visibility.php';   /* #1765 */
+    require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'songbook_display.php';       /* #1531 — ihymns_songbook_name_label() */
     $creditPh = implode(',', array_fill(0, count($creditNames), '?'));
-    $sql = "SELECT s.SongId, s.Title, s.SongbookAbbr, s.Number
+    /* #1531 — pull the songbook full NAME (tblSongbooks.Name) alongside the
+       abbreviation so the discography sub-line can show "Seventh-day Adventist
+       Hymnal" instead of the bare "SDAH" code, via the shared
+       ihymns_songbook_name_label() helper (server twin of JS songbookLabel()).
+       LEFT JOIN so a song whose songbook row is missing still lists (name
+       degrades to the abbr in the helper). */
+    $sql = "SELECT s.SongId, s.Title, s.SongbookAbbr, s.Number, sb.Name AS SongbookName
               FROM {$cfg['table']} c
               JOIN tblSongs s ON s.SongId = c.SongId
+              LEFT JOIN tblSongbooks sb ON sb.Abbreviation = s.SongbookAbbr
              WHERE c.Name IN ($creditPh) AND " . songVisibleSql($db, 's') . "
                AND " . songServableSql($db, 's') . "
              ORDER BY s.SongbookAbbr, s.Number";   /* #1694/#1765 — visible songs only, in a non-disabled songbook */
@@ -632,7 +674,8 @@ $personDisambiguation = trim((string)($person['Disambiguation'] ?? ''));
                  the language badge before it) — so a screen reader's
                  accessible name for the heading includes e.g. "Hillsong
                  United Group", not just the bare name. -->
-            <h1 class="h4 mb-1 d-flex flex-wrap align-items-center gap-2">
+            <?php /* data-doc-title = the browser-tab title (read by the router; same text index.php uses). */ ?>
+            <h1 class="h4 mb-1 d-flex flex-wrap align-items-center gap-2" data-doc-title="<?= htmlspecialchars((string)$personName . ' — ' . ($app["Application"]["Name"] ?? 'iHymns')) ?>">
                 <i class="fa-solid <?= htmlspecialchars($personTypePresentation['icon']) ?><?= $personTypePresentation['badge'] === null && $personType === 'person' ? '' : ' text-info' ?>" aria-hidden="true" title="<?= htmlspecialchars(MUSICIAN_TYPES[$personType] ?? 'Person') ?>"></i>
                 <span class="<?= $personTypePresentation['italic'] ? 'fst-italic' : '' ?>"><?= htmlspecialchars($personName) ?></span>
                 <?php if ($personDisambiguation !== ''): ?>
@@ -978,7 +1021,7 @@ $personDisambiguation = trim((string)($person['Disambiguation'] ?? ''));
                                 <small class="text-muted"><?= htmlspecialchars($b['note']) ?></small>
                             <?php endif; ?>
                         </div>
-                        <small class="text-muted"><?= number_format((int)$b['songCount']) ?> songs</small>
+                        <small class="text-muted"><?= number_format((int)$b['songCount']) ?> <?= (int)$b['songCount'] === 1 ? 'song' : 'songs' ?></small>
                         <i class="fa-solid fa-chevron-right text-muted" aria-hidden="true"></i>
                     </a>
                 <?php endforeach; ?>
@@ -1027,10 +1070,18 @@ $personDisambiguation = trim((string)($person['Disambiguation'] ?? ''));
                            so the shared `.song-number-badge:empty::before` book glyph shows
                            instead of a literal "0" (matches history.js:376). */ ?>
                         <span class="song-number-badge" data-songbook="<?= htmlspecialchars($s['SongbookAbbr']) ?>" aria-hidden="true"><?= ((int)$s['Number'] > 0) ? (int)$s['Number'] : '' ?></span>
+                        <?php /* a11y audit M2 (2026-08-28) — the badge above is aria-hidden with no
+                                 other visible number, so without this the song number never reached
+                                 screen readers at all. */ ?>
+                        <?php if ((int)$s['Number'] > 0): ?>
+                            <span class="visually-hidden">Song <?= (int)$s['Number'] ?>: </span>
+                        <?php endif; ?>
                         <div class="song-info flex-grow-1">
                             <span class="song-title"><?= htmlspecialchars(toTitleCase((string)$s['Title'])) ?></span>
                             <small class="text-muted d-block">
-                                <?= htmlspecialchars($s['SongbookAbbr']) ?>
+                                <?php /* #1531 — full songbook NAME (registry twin of JS songbookLabel);
+                                         self-escaping helper, degrades to the abbr when no name. */ ?>
+                                <?= ihymns_songbook_name_label((string)$s['SongbookAbbr'], (string)($s['SongbookName'] ?? '')) ?>
                             </small>
                         </div>
                         <i class="fa-solid fa-chevron-right text-muted" aria-hidden="true"></i>

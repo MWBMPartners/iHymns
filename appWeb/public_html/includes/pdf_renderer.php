@@ -103,6 +103,38 @@ function _pdfVendorAutoloadPath(): string
 }
 
 /**
+ * Make sure `mb_regex_encoding()` exists before the PDF engine loads.
+ *
+ * ELI5: the PDF library asks PHP "which text encoding do your regex
+ * functions use?" on every PDF. PHP 8.6 is moving that "mbregex" part of
+ * the mbstring add-on out of the default build, so on a PHP built without
+ * it the question would crash and every PDF would fall back to browser
+ * print. This gives the library a tiny stand-in answer ONLY when the real
+ * function is missing; where it exists (every 8.4/8.5 build today) nothing
+ * is defined and the real one is used.
+ *
+ * DETAIL: mPDF 8.3.x calls only this one mbregex function (Mpdf.php, three
+ * places, found by reading the vendored source). With no argument it reads
+ * the encoding, so we say 'UTF-8' (what mPDF sets it to anyway); with an
+ * argument it sets it, so we say "done" (true). We check that the function
+ * EXISTS, not the PHP version, because whether mbregex is present depends
+ * on how that PHP was built, not on its version.
+ * @see https://www.php.net/manual/en/function.mb-regex-encoding.php
+ * @see .claude/php86-readiness-plan.md  A4
+ */
+function _pdfEnsureMbRegexStandIn(): void
+{
+    if (function_exists('mb_regex_encoding')) {
+        return;
+    }
+    /* Declared here (inside the check) so it only exists when needed. */
+    function mb_regex_encoding(?string $encoding = null): string|bool
+    {
+        return $encoding === null ? 'UTF-8' : true;
+    }
+}
+
+/**
  * Is the mPDF engine usable on THIS install?
  *
  * ELI5: "do we even have the PDF toolbox here?" — the ONE question
@@ -130,6 +162,7 @@ function ihymnsPdfEngineAvailable(): bool
         return $cached = false;
     }
     try {
+        _pdfEnsureMbRegexStandIn();
         require_once $autoload;
     } catch (\Throwable $e) {
         error_log('[pdf_renderer] vendored autoload failed to load: ' . $e->getMessage());
@@ -248,26 +281,37 @@ function _pdfAdaptCss(string $css): string
 function _pdfMpdfFormatForPageSize($pageSize): string
 {
     $map = ['A4' => 'A4', 'Letter' => 'LETTER', 'Legal' => 'LEGAL'];
-    return $map[$pageSize] ?? 'A4';
+    /* PHP 8.6 deprecates using null as an array key (an absent page size is
+       null), so only a string is ever looked up; anything else is the A4 default. */
+    return is_string($pageSize) ? ($map[$pageSize] ?? 'A4') : 'A4';
 }
 
 /**
- * Resolve ONE `/qr.php?...` image src (the ONLY `<img src>` shape the
+ * Resolve ONE `/qr?...` image src (the ONLY `<img src>` shape the
  * `print` sanitiser profile ever admits, `includes/html_sanitizer.php`) to
- * an inlined `data:` URI, by calling the SAME CueRCode client `/qr.php`
+ * an inlined `data:` URI, by calling the SAME CueRCode client `/qr`
  * itself uses (`cuercodeGenerate()`, rule #38) — DIRECTLY, never by mPDF
  * self-requesting the host over HTTP (slow, fragile on shared hosting, and
  * a needless SSRF-shaped surface this file's own security posture would
  * then have to re-justify).
  *
  * ELI5: the printed HTML says "put the QR code picture here, fetched from
- * our own /qr.php address" — but mPDF isn't a web browser sitting on that
+ * our own /qr address" — but mPDF isn't a web browser sitting on that
  * address, so instead of asking it to go fetch the picture over the
- * network, we generate the SAME picture directly (the same code /qr.php
+ * network, we generate the SAME picture directly (the same code /qr
  * itself would run) and hand mPDF the finished bytes baked right into the
  * HTML.
  *
- * @param  string $src The sanitised `<img src>` value (must already match `^/qr\.php\?`).
+ * `.php` is deliberately optional in the match below (a routing-bug fix,
+ * rules #33/#38): the endpoint's ONLY browser-reachable address is the
+ * extensionless `.htaccess` alias `/qr` — `qr.php`'s.htaccess-blocked twin
+ * `/qr.php` has never been requestable from a real page, so no HTML this
+ * function receives should ever legitimately carry it — but accepting it
+ * here too costs nothing and means a future accidental re-introduction of
+ * the `.php` form degrades to "logo inlines correctly" instead of "logo
+ * silently vanishes from the PDF", which is the more forgiving failure.
+ *
+ * @param  string $src The sanitised `<img src>` value (must already match `^/qr(?:\.php)?\?`).
  * @return string|null A `data:<mime>;base64,<bytes>` URI, or null on ANY failure
  *                       (dormant CueRCode, malformed query, oversized/failed fetch) —
  *                       the caller then DROPS the `<img>` entirely (§4.5 — the
@@ -276,7 +320,7 @@ function _pdfMpdfFormatForPageSize($pageSize): string
  */
 function _pdfInlineQrImage(string $src): ?string
 {
-    if (preg_match('#^/qr\.php\?#', $src) !== 1) {
+    if (preg_match('#^/qr(?:\.php)?\?#', $src) !== 1) {
         /* Reached today ONLY via a data:image/… src, which the caller
            (_pdfAdaptHtml()) already intercepts and skips before ever
            calling this function (#1767 remainder P7 — the 'layout'
@@ -286,7 +330,7 @@ function _pdfInlineQrImage(string $src): ?string
            refused, never passed through. */
         return null;
     }
-    if (!function_exists('cuercodeGenerate')) {
+    if (!function_exists('cuercodeGenerateCached')) {
         return null; // should be unreachable — required at the top of this file
     }
     $query = parse_url($src, PHP_URL_QUERY);
@@ -303,7 +347,11 @@ function _pdfInlineQrImage(string $src): ?string
         'size'   => isset($params['size']) ? (int)$params['size'] : 512,
         'ecc'    => isset($params['ecc']) ? (string)$params['ecc'] : 'M',
     ];
-    $qr = cuercodeGenerate($data, $opts);
+    /* #1920 — cached read-through: same call shape as before, but a repeat
+       render of the SAME QR (a set-list PDF re-printed, a template preview
+       re-generated) now hits tblQrCache instead of round-tripping CueRCode
+       every single time mPDF needs this picture inlined. */
+    $qr = cuercodeGenerateCached($data, $opts);
     if ($qr === null || empty($qr['bytes']) || empty($qr['mime'])) {
         return null; // CueRCode dormant/unreachable — caller drops the <img>
     }
@@ -311,7 +359,7 @@ function _pdfInlineQrImage(string $src): ?string
 }
 
 /**
- * §6.4 of the plan — inline an `/org-logo.php?org=…&kind=…[&variant=…]`
+ * §6.4 of the plan — inline an `/org-logo?org=…&kind=…[&variant=…]`
  * `<img src>` (the print `logo` block's own emission) as a `data:` URI,
  * mirroring `_pdfInlineQrImage()`'s "never mPDF self-requesting over HTTP"
  * doctrine exactly: this calls `orgLogoFetchServeRow()` DIRECTLY rather than
@@ -325,7 +373,13 @@ function _pdfInlineQrImage(string $src): ?string
  * HTML was POSTed (§6.3) — this function only resolves BYTES for a src the
  * client already decided on.
  *
- * @param  string $src The sanitised `<img src>` value (must already match `^/org-logo\.php\?`).
+ * `.php` is deliberately optional in the match below — see
+ * `_pdfInlineQrImage()`'s identical note: `/org-logo` (no extension) is the
+ * only address this endpoint has ever actually been reachable at through a
+ * browser (rules #33/#38/#42), but accepting the `.php` form too is a free,
+ * strictly-more-forgiving defensive floor.
+ *
+ * @param  string $src The sanitised `<img src>` value (must already match `^/org-logo(?:\.php)?\?`).
  * @return string|null A `data:<mime>;base64,<bytes>` URI, or null on ANY failure
  *                       (pre-migration install, no active logo, DB unreachable,
  *                       malformed query) — the caller then DROPS the `<img>`
@@ -334,7 +388,7 @@ function _pdfInlineQrImage(string $src): ?string
  */
 function _pdfInlineOrgLogo(string $src): ?string
 {
-    if (preg_match('#^/org-logo\.php\?#', $src) !== 1) {
+    if (preg_match('#^/org-logo(?:\.php)?\?#', $src) !== 1) {
         return null; // defensive floor — see _pdfInlineQrImage()'s identical comment
     }
     $query = parse_url($src, PHP_URL_QUERY);
@@ -379,11 +433,11 @@ function _pdfInlineOrgLogo(string $src): ?string
  *      message). A 1-column template never carries `columns:2` at all, so
  *      the cheap `str_contains()` pre-check below skips the whole DOM
  *      parse for the common case.
- *   2. Every `/qr.php?…`-sourced `<img>` — the ONE src shape BOTH sanitiser
+ *   2. Every `/qr?…`-sourced `<img>` — the ONE src shape BOTH sanitiser
  *      profiles admit that isn't self-contained (`includes/html_sanitizer.php`)
  *      — is either inlined via `_pdfInlineQrImage()` or REMOVED outright. An
  *      `<img>` is NEVER passed through to mPDF with its original
- *      (relative, unreachable-by-mPDF) `/qr.php?…` src: mPDF has no base
+ *      (relative, unreachable-by-mPDF) `/qr?…` src: mPDF has no base
  *      URL configured for this render, so it would not resolve anyway, and
  *      removing it outright — rather than leaving a broken-image glyph —
  *      matches the "the caption text is the fallback" principle §4.5
@@ -394,7 +448,7 @@ function _pdfInlineOrgLogo(string $src): ?string
  *      layout upload — is left COMPLETELY UNTOUCHED. mPDF resolves a
  *      `data:` URI directly (no network fetch, nothing to adapt), so
  *      routing it through `_pdfInlineQrImage()` (which only recognises
- *      `/qr.php?…` and returns null for anything else) would have silently
+ *      `/qr?…` and returns null for anything else) would have silently
  *      DELETED every embedded image a custom layout carries — caught
  *      before it shipped by re-reading this function against the widened
  *      profile, not by a failing test (a `data:` `<img>` with no
@@ -479,12 +533,12 @@ function _pdfAdaptHtml(string $html): string
                'layout' sanitiser profile, a custom layout's own embedded
                image) is left ALONE: mPDF resolves it directly, and running
                it through _pdfInlineQrImage() below would misread it as
-               "not /qr.php?, so drop it" and silently delete it (see this
+               "not /qr?, so drop it" and silently delete it (see this
                function's own doc-block, point 3). */
             if (str_starts_with($src, 'data:image/')) {
                 continue;
             }
-            /* #1830 §6.4 — /org-logo.php?… srcs go through the org-logo
+            /* #1830 §6.4 — /org-logo?… srcs go through the org-logo
                resolver BEFORE the QR resolver (the two prefixes are
                mutually exclusive, so order is not load-bearing for
                correctness — kept in the plan's stated order for
@@ -683,6 +737,57 @@ function ihymnsPdfRender(array $docs, string $css, array $pageOptions, array $op
         $mpdf = new \Mpdf\Mpdf([
             'tempDir' => _pdfTempDir(),
             'format'  => _pdfMpdfFormatForPageSize($pageOptions['pageSize'] ?? null),
+
+            /* #1908 Commit 7 — mPDF non-Latin AUTOFONT.
+               ELI5: without these two flags, mPDF draws EVERY character with
+               ONE font (DejaVu), and DejaVu simply has no glyphs for CJK,
+               Arabic, Hebrew, Thai, or most other non-Latin scripts — those
+               songs render as blank space where the lyrics should be. These
+               two flags tell mPDF "look at each run of text, work out what
+               SCRIPT it's actually written in, and pick one of your OWN
+               already-shipped fonts for that script automatically".
+               DETAIL:
+               - `autoScriptToLang` — per text run, detect the Unicode SCRIPT
+                 (Han, Hebrew, Arabic, Thai, …) and map it to a language code.
+               - `autoLangToFont`   — map that language code to one of mPDF's
+                 own vendored fonts (see `ttfonts/`): Sun-ExtA/B for CJK,
+                 Garuda for Thai, KhmerOS for Khmer, Padauk for Burmese,
+                 XB Riyaz / LateefRegOT for Arabic, TaameyDavidCLM for Hebrew,
+                 UnBatang for Korean. NO new font files and NO custom
+                 `fontDir` are added by this change — every one of those
+                 fonts already ships inside the vendored
+                 `private_html/lib/pdf/vendor/mpdf/mpdf/ttfonts/` tree; these
+                 two flags only turn ON mPDF's own built-in resolver that
+                 picks among them per script. The existing 2-entry DejaVu
+                 family map in `_pdfAdaptCss()` above is untouched and still
+                 applies first for the two Latin font substitutions it
+                 handles (Georgia/Times → DejaVu Serif, Courier New → DejaVu
+                 Sans Mono) — autofont only engages for scripts that map
+                 doesn't already cover.
+               ⚠️ INTERACTS WITH THE `@page`-STRIP WORKAROUND ABOVE
+               (`_pdfAdaptCss()` — see its own doc-block at roughly :196-221):
+               that `preg_replace` removes `printCss()`'s `@page { size: … }`
+               rule because combining it with FONT SUBSTITUTION previously
+               sent this vendored mPDF into a page-metrics runaway (a
+               1-line snippet inflating to 104-111 pages). Turning on
+               per-script font substitution here is the SAME class of change
+               (font resolution), so that strip MUST stay in place — do NOT
+               remove or relax it without re-running the exact before/after
+               page-count check that workaround's doc-block describes.
+               ONE-TIME CACHE COST: the FIRST render that actually uses a
+               non-Latin script (in a given `tempDir`, `_pdfTempDir()` above)
+               makes mPDF generate and cache that font's `ttfontdata` cache
+               file — Sun-ExtA (CJK) is the largest of the vendored fonts, so
+               that specific first render is measurably slower/heavier than
+               steady-state; every later render in the same tempDir reuses
+               the cache.
+               @see #1908 (epic: full non-Latin Unicode support)
+               @see .claude/unicode-nonlatin-1908-plan.md §7 (Commit 7 — this exact change)
+               @link https://mpdf.github.io/reference/mpdf-functions/construct.html            mPDF constructor options (autoScriptToLang / autoLangToFont)
+               @link https://mpdf.github.io/multi-language-support/language-support.html        mPDF's per-script automatic font selection */
+            'autoScriptToLang' => true,
+            'autoLangToFont'   => true,
+
             /* Everything else stays mPDF's own upstream default — its
                shipped DejaVu/Free* font set (vendor/mpdf/mpdf/ttfonts/) is
                used as-is; no custom fontDir is needed for the font map

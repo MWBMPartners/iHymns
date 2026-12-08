@@ -11,8 +11,13 @@ declare(strict_types=1);
  * shared `/iswc|/ccli|/bowi` resolver, #1741 P3), subtitle/
  * disambiguation, tune, first-published/copyright line, aggregated
  * writer/composer/arranger credits, parent / child / sibling Works
- * (unlimited nesting), every member song grouped by songbook, and the
- * categorised external-links panel (shared partial, #1741 P4b §0.4).
+ * (unlimited nesting), every member song grouped by songbook, the
+ * categorised external-links panel (shared partial, #1741 P4b §0.4), and
+ * (#1860 Phase 5 Commit 7) a "Contains (medley)" list when this Work is
+ * itself a medley (`$work['constituents']`, attached by `getWork()` and
+ * gated on `workMedleyReady()` — `[]`/hidden on a non-medley Work or an
+ * un-migrated `tblWorkComponents`). The inverse ("part of these
+ * medleys") is a tracked follow-up, not v1.
  *
  * Loaded via api.php?page=work&slug=amazing-grace.
  * Expects $workSlug to be set by api.php before inclusion.
@@ -56,6 +61,7 @@ if ($work === null) {
             'fa'      => 'fa-layer-group',
             'actions' => [
                 ['label' => 'Go Home',   'href' => '/',          'navigate' => 'home',      'primary' => true, 'fa' => 'fa-house'],
+                ['label' => 'Search',    'href' => '/search',    'navigate' => 'search',    'fa' => 'fa-magnifying-glass'],
                 ['label' => 'Songbooks', 'href' => '/songbooks', 'navigate' => 'songbooks', 'fa' => 'fa-book-open'],
             ],
         ]);
@@ -139,7 +145,8 @@ foreach ($workCreditGroups as $workCreditGroup) {
     </nav>
 
     <header class="mb-3">
-        <h1 class="h3 mb-1">
+        <?php /* data-doc-title = the browser-tab title (read by the router; same text index.php uses). */ ?>
+        <h1 class="h3 mb-1" data-doc-title="<?= htmlspecialchars((string)$work['title'] . ' — Work — ' . ($app["Application"]["Name"] ?? 'iHymns')) ?>">
             <?= htmlspecialchars($work['title']) ?>
             <?php if (!empty($work['disambiguation'])): ?>
                 <small class="text-muted fw-normal">(<?= htmlspecialchars($work['disambiguation']) ?>)</small>
@@ -286,6 +293,36 @@ foreach ($workCreditGroups as $workCreditGroup) {
         </section>
     <?php endif; ?>
 
+    <!-- "Contains (medley)" (#1860 Phase 5 Commit 7) — this Work's own
+         medley constituents, attached by SongData::getWork() (gated on
+         workMedleyReady()/tblWorkComponents, includes/work_admin.php,
+         rule #22). Same list markup as the Derivative-works block above,
+         swapping the icon + heading. The INVERSE listing ("part of
+         medleys") is a tracked follow-up, not v1 (plan §7 item 3). -->
+    <?php if (!empty($work['constituents'])): ?>
+        <section class="mb-4">
+            <h2 class="h6 mb-2 text-muted">
+                <i class="fa-solid fa-layer-group me-1" aria-hidden="true"></i>
+                Contains (medley) (<?= count($work['constituents']) ?>)
+            </h2>
+            <div class="list-group" role="list">
+                <?php foreach ($work['constituents'] as $cw): ?>
+                    <a href="/work/<?= htmlspecialchars($cw['slug']) ?>"
+                       class="list-group-item list-group-item-action d-flex align-items-center gap-2"
+                       data-navigate="work"
+                       data-work-slug="<?= htmlspecialchars($cw['slug']) ?>"
+                       role="listitem">
+                        <i class="fa-solid fa-music text-muted" aria-hidden="true"></i>
+                        <div class="flex-grow-1">
+                            <?= htmlspecialchars($cw['title']) ?>
+                        </div>
+                        <i class="fa-solid fa-chevron-right text-muted" aria-hidden="true"></i>
+                    </a>
+                <?php endforeach; ?>
+            </div>
+        </section>
+    <?php endif; ?>
+
     <section class="mb-4">
         <h2 class="h6 mb-2 text-muted">
             <i class="fa-solid fa-music me-1" aria-hidden="true"></i>
@@ -338,7 +375,7 @@ foreach ($workCreditGroups as $workCreditGroup) {
                                     <small class="text-muted">— <?= htmlspecialchars($m['memberNote']) ?></small>
                                 <?php endif; ?>
                                 <?php if (!empty($m['isCanonical'])): ?>
-                                    <i class="fa-solid fa-star text-warning" aria-label="Canonical version" title="Canonical version"></i>
+                                    <i class="fa-solid fa-star text-warning" role="img" aria-label="Canonical version" title="Canonical version"></i>
                                 <?php endif; ?>
                                 <i class="fa-solid fa-chevron-right text-muted small" aria-hidden="true"></i>
                             </a>

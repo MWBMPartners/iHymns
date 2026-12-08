@@ -55,6 +55,13 @@ require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_
 require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_relocate.php';
 require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_soft_delete.php';   /* #1694 — songVisibleSql() for the SongCount recomputes */
 require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'songbook_count.php';   /* #1742 — songbookRecomputeSongCount(), the ONE shared recompute */
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'ilyrics_id.php';   /* #1860 go-live — ilidStampNewRow(), called unconditionally after the UPSERT below */
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'work_admin.php';   /* #1860 go-live — workAutolinkSafe(), replaces the pre-#1860 inline ISWC-only Works fork */
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pd_suggest.php';   /* #1862 — pdRecomputeForSong(), called post-commit below (the credits loop just replaced the contributor set) */
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'media_language.php';
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_translations_schema.php';   /* #2131 — songTranslationsLanguageFkPresent() */
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_translations_sync.php';     /* #2137 reviews — songTranslationsSaveLinks(): the translation links' save steps */   /* #2137 — the shared language rules: plain refusal messages + the per-section/per-line check */
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'webhooks.php';   /* #1909 — webhookEmitSongEvent(), fired beside the song.create/edit logActivity (dormant no-op until enabled) */
 
 /**
  * Cached check for the tblSongArtists table (#587). The table arrives
@@ -222,17 +229,25 @@ function editorSaveSongCore(): array
 
         $title        = (string)$song['title'];
         $songbookName = (string)($song['songbookName'] ?? '');
-        /* IETF BCP 47 validation (#681). Empty string normalises to
-           'en' for tblSongs.Language NOT NULL DEFAULT 'en'; a malformed
-           tag (variants, extensions, anything past the v1 grammar) is
-           rejected up-front so the rest of the save runs against a
-           well-formed value. */
-        $rawLang = (string)($song['language'] ?? 'en');
+        /* IETF BCP 47 check (#681, #2137). The ONE shared rule tidies the tag
+           (`pt-br` is saved as `pt-BR`) and refuses a value that is not a
+           language code, with a plain sentence, BEFORE anything is written.
+           The same check runs on every section's and every line's language
+           (mediaLanguageFirstRefusalInComponents()), so a curator is told
+           which box is wrong instead of the value quietly vanishing.
+           #2132 — an empty or missing language is stored as `und` ("not
+           known"), never as English: a guessed `en` cannot later be told apart
+           from a real English song (policy LANG-003). */
+        $rawLang = (string)($song['language'] ?? '');
         $valid   = _ietfBcp47Validate($rawLang);
         if ($valid === false) {
-            return ['status' => 400, 'body' => ['error' => 'Invalid IETF BCP 47 language tag: ' . $rawLang]];
+            return ['status' => 400, 'body' => ['error' => mediaLanguageRefusalMessage($rawLang, 'the song')]];
         }
-        $language     = $valid ?? 'en';
+        $componentLanguageRefusal = mediaLanguageFirstRefusalInComponents($song['components'] ?? null);
+        if ($componentLanguageRefusal !== null) {
+            return ['status' => 400, 'body' => ['error' => $componentLanguageRefusal]];
+        }
+        $language     = mediaLanguageOrUnknown($valid);
         $copyright    = (string)($song['copyright']   ?? '');
         /* Places adoption — composition / first-performance origin.
            VARCHAR mirror persists either way; the FK is set only
@@ -254,8 +269,17 @@ function editorSaveSongCore(): array
         $verified     = (int)($song['verified']           ?? 0);
         $lyricsPD     = (int)($song['lyricsPublicDomain'] ?? 0);
         $musicPD      = (int)($song['musicPublicDomain']  ?? 0);
-        $hasAudio     = (int)($song['hasAudio']           ?? 0);
-        $hasSheet     = (int)($song['hasSheetMusic']      ?? 0);
+        /* #1862 — HasAudio/HasSheetMusic are DERIVED, never curator-set (the
+           manual checkboxes were removed from the editor entirely — rule #44).
+           Coerced to 0 here regardless of whatever a stale cached client still
+           sends: a brand-new song (the only case this INSERT value is ever
+           actually used for — see the ON DUPLICATE KEY UPDATE tail below,
+           which no longer touches either column on an UPDATE) has no media or
+           static files yet, so 0 is always correct at creation time; live
+           truth is established by songMediaRecomputeFlags() the moment media
+           is actually attached. */
+        $hasAudio     = 0;
+        $hasSheet     = 0;
 
         /* Build lyrics_text for FULLTEXT index */
         $lyricsLines = [];
@@ -576,6 +600,16 @@ function editorSaveSongCore(): array
                #1679 — the test is $mintedNewId, NOT `$assignedId !== null`: a songbook
                move ALSO sets $assignedId (it shares the client-relabel contract) but
                its row already exists, so it needs the UPDATE tail, not a plain INSERT. */
+            /* #1862 — HasAudio/HasSheetMusic are DELIBERATELY ABSENT from this
+               UPDATE tail (they used to be here). The two flags are now
+               DERIVED-only (songMediaRecomputeFlags(), rule #44); an UPDATE
+               that overwrote them with $hasAudio/$hasSheet (unconditionally
+               coerced to 0 above, since the client can no longer edit them)
+               would CLOBBER live media truth on every ordinary re-save of an
+               existing song — the exact regression this omission prevents.
+               The INSERT column list a few lines down still binds
+               $hasAudio/$hasSheet — needed only for the brand-new-song path
+               (see that variable's own comment above). */
             $upsertDuplicateClause = $mintedNewId
                 ? ''
                 : ' ON DUPLICATE KEY UPDATE
@@ -587,7 +621,6 @@ function editorSaveSongCore(): array
                         Verified = VALUES(Verified),
                         LyricsPublicDomain = VALUES(LyricsPublicDomain),
                         MusicPublicDomain = VALUES(MusicPublicDomain),
-                        HasAudio = VALUES(HasAudio), HasSheetMusic = VALUES(HasSheetMusic),
                         LyricsText = VALUES(LyricsText)';
 
             /* UPSERT tblSongs — now carries TuneName + Iswc (#497) and
@@ -639,6 +672,55 @@ function editorSaveSongCore(): array
             $upsert->execute();
             $upsert->close();
 
+            /* #1860 go-live — mint this song's permanent IL-id (ILS…) right
+               after the row is safely committed-to. Called UNCONDITIONALLY
+               on both create AND edit — ilidStampNewRow()'s own idempotency
+               (a non-NULL IlId is returned as-is, no allocation) is what
+               makes that safe, and it self-heals a pre-#1860 row's missing
+               IlId the next time a curator saves it. Fail-safe: swallows
+               everything except a transaction-fatal deadlock/lock-timeout,
+               which it re-throws so this save's own catch below rolls back
+               honestly instead of committing a partially-written row. */
+            ilidStampNewRow($db, 'song', $songId, 'SongId');
+
+            /* #1744 Rev-2 — mint the opaque PublicId permalink for a song
+               created through THIS shared save core, the same way the v2
+               create paths already do (api2.php:2155/2244,
+               songPublicId_mintUnique()). Before this, a song created via the
+               legacy whole-song save (or an importer) landed with PublicId
+               NULL — no /s/<publicid> permalink — while a v2-created song got
+               one: a v1↔v2 parity gap surfaced by the #1737 write-set audit.
+               ELI5: whichever path just wrote this song, make sure it also has
+               its short public link — the newer editor already did, the older
+               one forgot.
+               Self-healing + idempotent, exactly like ilidStampNewRow() above:
+               called on create AND edit, but the actual mint only runs when the
+               row still LACKS a PublicId (a cheap SELECT first), so an ordinary
+               re-save is a no-op and a pre-fix NULL row is backfilled on its
+               next save — never re-minted / overwritten (the UPDATE's own
+               `PublicId IS NULL` guard is a second belt). Gated on
+               songPublicId_columnReady() so it is a byte-identical no-op on an
+               un-migrated install (rule #28 fail-open). Inside the same
+               transaction as the UPSERT, so a later failure rolls the mint back
+               honestly. */
+            require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_public_id.php';
+            if (songPublicId_columnReady($db)) {
+                $pubChk = $db->prepare('SELECT PublicId FROM tblSongs WHERE SongId = ?');
+                $pubChk->bind_param('s', $songId);
+                $pubChk->execute();
+                $pubCur = $pubChk->get_result()->fetch_row();
+                $pubChk->close();
+                if ($pubCur && ($pubCur[0] === null || $pubCur[0] === '')) {
+                    $newPublicId = songPublicId_mintUnique($db);
+                    $pubSet = $db->prepare(
+                        'UPDATE tblSongs SET PublicId = ? WHERE SongId = ? AND (PublicId IS NULL OR PublicId = \'\')'
+                    );
+                    $pubSet->bind_param('ss', $newPublicId, $songId);
+                    $pubSet->execute();
+                    $pubSet->close();
+                }
+            }
+
             /* Places adoption — write the composition-origin
                columns in a separate small UPDATE so the carefully-
                tuned 16/17-param UPSERT above stays untouched.
@@ -679,10 +761,21 @@ function editorSaveSongCore(): array
              * that probe's doc-block; this file already has places.php
              * loaded, so reusing it here is the ONE-probe path, not a
              * second fork). tuneFindOrCreateByName() (tune_helpers.php,
-             * P4b) already degrades to null when tblTunes itself is
-             * absent — this block runs unguarded inside the transaction (no
-             * try/catch of its own) so a genuine DB fault still rolls the
-             * whole save back honestly, matching the places-UPDATE posture
+             * P4b) answers null when tblTunes itself is absent, and also when
+             * its own lookup or insert fails in an ordinary way (logged): the
+             * song is then saved with no TuneId this time, NOT rolled back —
+             * an earlier version of this comment said a genuine database fault
+             * here "still rolls the whole save back", which was never true of
+             * the tune lookup itself. What does stop the whole save: an error
+             * that has already ended the transaction (a deadlock, a lock wait
+             * timeout, MariaDB's 1020) — tuneFindOrCreateByName() passes that
+             * back as itself (#2137 review round 7; until then it logged it and
+             * returned null, so the save carried on with no transaction and
+             * committed a half-saved song — proven in
+             * tests/php/test-song-save-whole-rollback.php, case B1) — and any
+             * failure of the UPDATE just below, which has no try/catch of its
+             * own. Either reaches this function's outer handler, which rolls
+             * the whole save back, matching the places-UPDATE posture
              * immediately above. */
             if (placeColumnExists($db, 'tblSongs', 'TuneId')) {
                 require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'tune_helpers.php';
@@ -693,24 +786,70 @@ function editorSaveSongCore(): array
                 $tuneStmt->close();
             }
 
+            /* #1039 Part A — maintain the diacritic-folded search mirror
+               (LyricsTextFolded) + repair NormalizedTitle in the SAME
+               transaction as the UPSERT above, via the ONE shared write helper.
+               Dormant + fail-open: a no-op on an un-migrated install (the gate
+               is column+index existence), so this is byte-identical there. The
+               UPSERT wrote $lyricsText and $title a few lines up; both fold
+               with the exact fold the query side uses. */
+            require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'search_fold.php';
+            searchFoldSyncSong($db, $songId, $title, $lyricsText);
+
             /* #1235 PF1 / R1 — carry-forward (data-loss guard) + write-path selection.
                A STALE client (a Service-Worker-cached pre-#1094 / pre-P3 editor.js)
-               POSTs components WITHOUT `chords` / `languages`, so a naive recreate
-               would NULL them song-wide. BEFORE the write we snapshot the existing
-               per-component arrays keyed by Type | Number | line-count as a FIFO queue
-               (repeated identical parts — a refrain reprised after each verse — pair
-               1:1); a component whose POST OMITS the key reclaims its carried value, a
+               POSTs components WITHOUT `languages`, so a naive recreate would NULL it
+               song-wide. BEFORE the write we snapshot the existing per-component
+               arrays keyed by Type | Number | line-count as a FIFO queue (repeated
+               identical parts — a refrain reprised after each verse — pair 1:1); a
+               component whose POST OMITS the key reclaims its carried value, a
                component that SENDS the key (even empty) stays authoritative.
 
                #1235 P4/C5 — on a MIRRORED install the carry SOURCE is the AUTHORITATIVE
                tblLyricLines (assembled editor shape), NOT the doomed LinesJson/
-               ChordsJson/LanguagesJson columns, and the save uses the inverted write
-               path below (lines authoritative; JSON shadow) — so it survives the C6
-               drop. On an un-migrated install (no mirror) the carry is the pre-delete
-               JSON-column snapshot, reattached as raw JSON in the legacy path. */
+               LanguagesJson columns, and the save uses the inverted write path below
+               (lines authoritative; JSON shadow) — so it survives the C6 drop. On an
+               un-migrated install (no mirror) the carry is the pre-delete JSON-column
+               snapshot, reattached as raw JSON in the legacy path.
+
+               #2087 — `$carryChords` USED to work the same way as `$carryLangs`
+               below, on BOTH branches. It is now consumed ONLY by the un-migrated
+               (`else`) legacy branch further down (search "PF1 / R1 carry-forward"
+               near `$updChords`): that branch has no `tblLyricLines` at all, so — unlike
+               the mirrored branch — it has no identity-based mechanism to fall back on,
+               and this positional FIFO (imperfect as it is) is the only thing standing
+               between an omitted `chords` key and a silent wipe there. The MIRRORED
+               branch's own use of this carry is gone (see the dedicated comment further
+               down, search "chords: KEY-PRESENT-ONLY") because `lyricLinesWriteComponents()`
+               gives it something strictly better: an IDENTITY-based reclaim. */
             $ll_syncReady = lyricLinesSyncReady($db);
-            $carryChords  = [];   // "type\x1fnumber\x1flineCount" => FIFO list (arrays when mirrored; JSON strings legacy)
+            $carryChords  = [];   // "type\x1fnumber\x1flineCount" => FIFO list, legacy (un-migrated) branch ONLY — see #2087 note above
             $carryLangs   = [];
+            /* #2072 — deliberately NO $carryNotes FIFO here (an independent review
+               caught this before ship). A FIFO keyed by (type, number, lineCount)
+               is a POSITIONAL/key-based guess — adding a line to a component
+               changes its lineCount and misses the lookup entirely (silently
+               NULLing a surviving line's note), and two components sharing a key
+               can hand the SECOND one the FIRST's old note. Both are worse than
+               the bug being fixed: a note attached to the wrong lyric is
+               plausible-looking corruption, not an absence anyone would notice.
+               `lyricLinesWriteComponents()` already has an IDENTITY-based
+               preserve (`lyricLinesMergePreserved()`, keyed off the content-diff-
+               matched line Id, not position) — so the correct fix here is simply
+               to OMIT the `notes` key on $writeComps[] below when this funnel has
+               nothing to say about it, and let the writer's own per-line merge
+               reclaim the right value for the right line. See the `notes` handling
+               a little further down (search for "array_key_exists('notes'"). */
+            /* #1860 Phase 5 §3.4 — the same FIFO carry, for the two new thin-metadata
+               columns. This whole-song save REBUILDS a fixed component shape below
+               ($writeComps[] / the legacy re-INSERT), so without a carry a save from a
+               client that never learned about Label/SourceWorkId (a stale-cached
+               editor, or simply not touching the Structure tab) would silently wipe
+               every custom label + work link on the song — layer 2 of §3's
+               three-layer silent-wipe defence (this funnel's own carry, distinct from
+               the generic writer-level preserve in lyricLinesUpsertComponents()). */
+            $carryLabels      = [];
+            $carrySourceWorks = [];
             $pf1HasChords = false;
             $pf1HasLangs  = false;
             /* Clean a component's per-line `chords` (array OR space-separated string per
@@ -738,12 +877,31 @@ function editorSaveSongCore(): array
                 require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'lyric_lines_read.php';
                 foreach (lyricLinesEditableComponents($db, $songId) as $pc) {
                     $key = (string)$pc['type'] . "\x1f" . (string)(int)$pc['number'] . "\x1f" . count($pc['lines']);
-                    $carryChords[$key][] = $pc['chords'];      // prior parallel chords array, or null
+                    /* #2087 — no `$carryChords[$key][] = $pc['chords']` line here any
+                       more: the mirrored branch below no longer consumes this carry
+                       (it gets an identity-based reclaim from lyricLinesWriteComponents()
+                       instead), so populating it here would just be unused work. See the
+                       $carryChords declaration comment above for the full picture. */
                     $carryLangs[$key][]  = $pc['languages'];   // prior per-line override array, or null
+                    /* #1860 Phase 5 §3.4 — lyricLinesEditableComponents() ALWAYS emits
+                       both keys (§2.3, null default), so no isset/array_key_exists guard
+                       is needed here — mirrors the languages line above. */
+                    $carryLabels[$key][]      = $pc['label'];
+                    $carrySourceWorks[$key][] = $pc['sourceWorkId'];
                 }
             } else {
                 /* lines-json-fallback (#1235 P4): un-migrated install (no mirror).
-                   Column names are hardcoded constants (rule #5). */
+                   Column names are hardcoded constants (rule #5).
+                   #2072 note: `notes` is deliberately never carried here (or on the
+                   mirrored branch above) — see the doc-comment on `$carryChords`'s
+                   declaration above for why a hand-carry is the wrong fix for this
+                   field. An install old enough to be on this legacy branch has no
+                   `tblLyricLines.Note` column to preserve from either way (it ships
+                   in the same migration as the mirror this branch works around).
+                   `NotesJson` (the older shadow column on tblSongComponents) has
+                   its own separate, pre-existing gap — this legacy re-INSERT never
+                   wrote it even before this fix — and fixing that is out of scope
+                   here. */
                 try {
                     $pf1Probe = $db->prepare(
                         "SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
@@ -759,10 +917,22 @@ function editorSaveSongCore(): array
                     /* default false */
                 }
                 $pf1HasLangs = lyricLinesComponentsLangReady($db);
-                if ($pf1HasChords || $pf1HasLangs) {
+                /* #1860 Phase 5 §3.4 — Label/SourceWorkId are independent of the
+                   mirror AND of ChordsJson/LanguagesJson (each ships in its own
+                   migration), so they need their own gate via the ONE shared probe
+                   (rule #35). lyric_lines_read.php is only required on the mirrored
+                   branch above (:790) — this legacy branch needs its own require. */
+                require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'lyric_lines_read.php';
+                $pf1Extras = lyricLinesComponentExtrasPresent($db);
+                if ($pf1HasChords || $pf1HasLangs || $pf1Extras['Label'] || $pf1Extras['SourceWorkId']) {
                     $snapCols = 'Type, Number, LinesJson';
                     if ($pf1HasChords) { $snapCols .= ', ChordsJson'; }
                     if ($pf1HasLangs)  { $snapCols .= ', LanguagesJson'; }
+                    if ($pf1Extras['Label'])        { $snapCols .= ', Label'; }
+                    if ($pf1Extras['SourceWorkId']) { $snapCols .= ', SourceWorkId'; }
+                    /* lines-json-fallback (#1235 P4) continued from above —
+                       LinesJson/ChordsJson/LanguagesJson below are the SAME
+                       un-migrated-install columns the probes above gated on. */
                     $snap = $db->prepare(
                         "SELECT {$snapCols} FROM tblSongComponents WHERE SongId = ? ORDER BY SortOrder, Id"
                     );
@@ -775,6 +945,8 @@ function editorSaveSongCore(): array
                         $key     = (string)$snapRow['Type'] . "\x1f" . (string)(int)$snapRow['Number'] . "\x1f" . $lc;
                         if ($pf1HasChords) { $carryChords[$key][] = $snapRow['ChordsJson']; }
                         if ($pf1HasLangs)  { $carryLangs[$key][]  = $snapRow['LanguagesJson']; }
+                        if ($pf1Extras['Label'])        { $carryLabels[$key][]      = $snapRow['Label']; }
+                        if ($pf1Extras['SourceWorkId']) { $carrySourceWorks[$key][] = $snapRow['SourceWorkId']; }
                     }
                     $snap->close();
                 }
@@ -894,46 +1066,114 @@ function editorSaveSongCore(): array
 
             if ($ll_syncReady) {
                 /* #1235 P4/C5 — inverted write path. Build the components payload from
-                   the POST (clean per-line chords; reattach the PF1-carried
-                   chords/languages a stale client omitted), then hand it to the shared
-                   writer: tblLyricLines becomes the source of truth and the JSON columns
-                   are shadow-written from the SAME payload while they exist. Id-stable —
-                   no component DELETE (so ComponentId no longer churns every save). */
+                   the POST (clean per-line chords; reattach the PF1-carried languages a
+                   stale client omitted — #2087: chords USED to get the same treatment,
+                   see the dedicated comment below for why that carry is gone), then hand
+                   it to the shared writer: tblLyricLines becomes the source of truth and
+                   the JSON columns are shadow-written from the SAME payload while they
+                   exist. Id-stable — no component DELETE (so ComponentId no longer
+                   churns every save). */
                 $writeComps = [];
                 foreach ($song['components'] ?? [] as $comp) {
                     /* Normalise type/number EXACTLY as lyricLinesWriteComponents stores them
                        (trim + 20-char cap; non-negative int) so the PF1 carry key matches the
                        snapshot key (built above from the STORED, normalised values via
                        lyricLinesEditableComponents) — a raw-vs-normalised mismatch would
-                       silently fail the chords/languages carry-forward (the C5 review finding). */
+                       silently fail the languages carry-forward (the C5 review finding). */
                     $cType  = function_exists('mb_substr')
                         ? (mb_substr(trim((string)($comp['type'] ?? 'verse')), 0, 20) ?: 'verse')
                         : (substr(trim((string)($comp['type'] ?? 'verse')), 0, 20) ?: 'verse');
                     $cNum   = max(0, (int)($comp['number'] ?? 0));
                     $cLines = is_array($comp['lines'] ?? null) ? array_values($comp['lines']) : [];
                     $pf1Key = $cType . "\x1f" . (string)$cNum . "\x1f" . count($cLines);
-                    /* chords: explicit (even empty) wins; omitted reclaims the carried prior array. */
-                    if (array_key_exists('chords', $comp)) {
-                        $cChords = $saveSongCleanChords($comp['chords'] ?? null, count($cLines));
-                    } else {
-                        $carried = !empty($carryChords[$pf1Key]) ? array_shift($carryChords[$pf1Key]) : null;
-                        $cChords = is_array($carried) ? $carried : null;
-                    }
-                    /* languages (per-line override): same explicit-vs-carry rule. */
+                    /* languages (per-line override): explicit (even empty) wins; omitted
+                       reclaims the carried prior array. */
                     if (array_key_exists('languages', $comp)) {
                         $cLangs = is_array($comp['languages'] ?? null) ? $comp['languages'] : null;
                     } else {
                         $carriedL = !empty($carryLangs[$pf1Key]) ? array_shift($carryLangs[$pf1Key]) : null;
                         $cLangs = is_array($carriedL) ? $carriedL : null;
                     }
-                    $writeComps[] = [
+                    /* #1860 Phase 5 §3.4 — label/sourceWorkId: same explicit-vs-carry
+                       rule as languages above (array_key_exists — even an explicit
+                       `null` counts as "the client addressed this field"). The
+                       resolved value is handed to lyricLinesWriteComponents() WITH
+                       the key always present, so its own labelProvided/
+                       sourceWorkIdProvided flags read true and it simply stores what
+                       this funnel already carried forward — the writer-level
+                       preserve (§3.1) only has work left to do for OTHER funnels that
+                       omit the key entirely. */
+                    if (array_key_exists('label', $comp)) {
+                        $cLabel = $comp['label'];
+                    } else {
+                        $cLabel = !empty($carryLabels[$pf1Key]) ? array_shift($carryLabels[$pf1Key]) : null;
+                    }
+                    if (array_key_exists('sourceWorkId', $comp)) {
+                        $cSourceWorkId = $comp['sourceWorkId'];
+                    } else {
+                        $cSourceWorkId = !empty($carrySourceWorks[$pf1Key]) ? array_shift($carrySourceWorks[$pf1Key]) : null;
+                    }
+                    $writeCompEntry = [
                         'type'      => $cType,
                         'number'    => $cNum,
                         'language'  => (isset($comp['language']) && trim((string)$comp['language']) !== '') ? trim((string)$comp['language']) : null,
                         'lines'     => $cLines,
-                        'chords'    => $cChords,
                         'languages' => $cLangs,
+                        'label'         => $cLabel,
+                        'sourceWorkId'  => $cSourceWorkId,
                     ];
+                    /* #2072 — notes: KEY-PRESENT-ONLY, no hand-carry (an independent
+                       review caught the carried version before ship — see the
+                       doc-comment on $carryChords's declaration above for the full
+                       reasoning). This editor never sent `notes` at all before
+                       #2072, so every save omits the key here — which is exactly
+                       right: `lyricLinesWriteComponents()`'s own IDENTITY-based
+                       preserve (`lyricLinesMergePreserved()`, matched by content-
+                       diffed line Id, not position) reclaims each surviving line's
+                       stored note for free, correctly, even across an added/
+                       removed/reordered line. Only set the key when THIS payload
+                       actually carries one (a future notes-aware editor UI), so an
+                       explicit `null` still reaches the writer as null and clears. */
+                    if (array_key_exists('notes', $comp)) {
+                        $writeCompEntry['notes'] = is_array($comp['notes'] ?? null) ? array_values($comp['notes']) : null;
+                    }
+                    /* #2087 — chords: KEY-PRESENT-ONLY, no hand-carry — exactly the
+                       `notes` treatment immediately above (#2072), now applied to the
+                       field the issue actually reported. The removed `else` branch
+                       reclaimed a chords array from $carryChords keyed on
+                       (type, number, lineCount): adding or removing a line changes
+                       that key and misses the lookup (an omission silently became an
+                       explicit null and wiped the chords), and two components
+                       sharing a key could hand the SECOND one the FIRST's chords.
+                       Omitting the key instead lets lyricLinesWriteComponents()'s own
+                       IDENTITY-based preserve (lyricLinesMergePreserved(), matched by
+                       content-diffed line Id, not position) reclaim each surviving
+                       line's own chords correctly, even across an added/removed/
+                       reordered line. An explicit `chords: null` still reaches the
+                       writer as null and genuinely clears. */
+                    if (array_key_exists('chords', $comp)) {
+                        $writeCompEntry['chords'] = $saveSongCleanChords($comp['chords'] ?? null, count($cLines));
+                    }
+                    /* #2073 commit 5 cross-review finding F3 — voices: same KEY-
+                       PRESENT-ONLY contract as notes immediately above, and for
+                       the identical reason. Before this fix, $writeCompEntry
+                       never carried a 'voices' key AT ALL — so a save routed
+                       through this whole-song funnel could never reach
+                       lyricLinesWriteComponents() with voicesProvided true, and
+                       both an explicit "clear this section's voices" and an
+                       explicit per-line voices list were silently dropped on
+                       the floor before vocal_parts.php ever saw them. Only set
+                       the key when THIS payload actually carries one, so an
+                       explicit `null`/`[]` still reaches the writer and CLEARS
+                       (vocalPartsVoiceCellAction()'s tri-state fix), while an
+                       editor that has never heard of voices at all (today's
+                       ordinary case) keeps leaving the key out entirely —
+                       voicesProvided stays false and every existing voice mark
+                       is preserved untouched. */
+                    if (array_key_exists('voices', $comp)) {
+                        $writeCompEntry['voices'] = is_array($comp['voices'] ?? null) ? array_values($comp['voices']) : null;
+                    }
+                    $writeComps[] = $writeCompEntry;
                 }
                 lyricLinesWriteComponents($db, $songId, $writeComps);
             } else {
@@ -995,38 +1235,71 @@ function editorSaveSongCore(): array
                 ? $db->prepare('UPDATE tblSongComponents SET LanguagesJson = ? WHERE Id = ?')
                 : null;
 
-            if ($hasComponentLanguage) {
-                $insComp = $db->prepare(
-                    'INSERT INTO tblSongComponents
-                        (SongId, Type, Number, SortOrder, LinesJson, Language)
-                     VALUES (?, ?, ?, ?, ?, ?)'
-                );
-            } else {
-                $insComp = $db->prepare(
-                    'INSERT INTO tblSongComponents
-                        (SongId, Type, Number, SortOrder, LinesJson)
-                     VALUES (?, ?, ?, ?, ?)'
-                );
-            }
+            /* #1860 Phase 5 §3.4 (SD4) — Label/SourceWorkId are appended to the legacy
+               re-INSERT the SAME way Language already is: gated on the column
+               actually existing, via the ONE shared probe ($pf1Extras, already
+               fetched above for the carry-snapshot — memoised, so re-touching it here
+               costs nothing — rule #35). Built as a dynamic column/placeholder/type
+               list (mirroring lyricLinesUpsertComponents()'s $insCols/$insTypes shape
+               in lyric_lines_sync.php) so the two-variant $hasComponentLanguage
+               if/else above still degrades correctly when Label/SourceWorkId are
+               ALSO absent — byte-identical to the pre-#1860 SQL on that install. */
+            $insColsLegacy  = ['SongId', 'Type', 'Number', 'SortOrder', 'LinesJson'];
+            $insTypesLegacy = 'ssiis';
+            if ($hasComponentLanguage)      { $insColsLegacy[] = 'Language';     $insTypesLegacy .= 's'; }
+            if ($pf1Extras['Label'])        { $insColsLegacy[] = 'Label';        $insTypesLegacy .= 's'; }
+            if ($pf1Extras['SourceWorkId']) { $insColsLegacy[] = 'SourceWorkId'; $insTypesLegacy .= 'i'; }
+            $insPlaceLegacy = implode(',', array_fill(0, count($insColsLegacy), '?'));
+            $insComp = $db->prepare(
+                'INSERT INTO tblSongComponents (' . implode(',', $insColsLegacy) . ") VALUES ({$insPlaceLegacy})"
+            );
             $order = 0;
             foreach ($song['components'] ?? [] as $comp) {
                 $type   = (string)($comp['type'] ?? 'verse');
                 $cNum   = isset($comp['number']) ? (int)$comp['number'] : 0;
                 $lines  = json_encode($comp['lines'] ?? [], JSON_UNESCAPED_UNICODE);
+                $bindValsLegacy = [$songId, $type, $cNum, $order, $lines];
                 if ($hasComponentLanguage) {
-                    /* Trim + cap to 35 chars (the BCP 47 column width).
-                       Empty / null = inherit from the song; only persist
-                       a value that's plausibly a tag. */
-                    $lang = trim((string)($comp['language'] ?? ''));
-                    if ($lang === '' || !preg_match('/^[A-Za-z]{2,3}([-_][A-Za-z0-9]{1,8})*$/', $lang)) {
-                        $lang = null;
-                    } else {
-                        $lang = function_exists('mb_substr') ? mb_substr($lang, 0, 35) : substr($lang, 0, 35);
-                    }
-                    $insComp->bind_param('ssiiss', $songId, $type, $cNum, $order, $lines, $lang);
-                } else {
-                    $insComp->bind_param('ssiis', $songId, $type, $cNum, $order, $lines);
+                    /* #2137 — the ONE shared rule tidies the section's language
+                       (`pt-br` → `pt-BR`). Empty / null = inherit from the song.
+                       A value that is not a language code never reaches here:
+                       it was refused with a message before the transaction
+                       (mediaLanguageFirstRefusalInComponents() above). This
+                       used to accept an underscore (`pt_BR`) and cut long
+                       values to 35 characters, which changes a tag's meaning. */
+                    $lang = mediaLanguageTagForStorage((string)($comp['language'] ?? ''));
+                    $bindValsLegacy[] = is_string($lang) ? $lang : null;
                 }
+                /* #1860 Phase 5 §3.4 — Label/SourceWorkId, gated + PF1-carried exactly
+                   like chords/languages below: explicit (even empty/null) wins,
+                   omitted reclaims the pre-delete value for the position-matched part
+                   (FIFO by Type|Number|line-count — the same key shape the chords/
+                   languages carries use, computed fresh here since it's needed before
+                   $newCompId exists). */
+                if ($pf1Extras['Label'] || $pf1Extras['SourceWorkId']) {
+                    $pf1KeyExtra = $type . "\x1f" . (string)$cNum . "\x1f"
+                                 . (is_array($comp['lines'] ?? null) ? count($comp['lines']) : 0);
+                    if ($pf1Extras['Label']) {
+                        if (array_key_exists('label', $comp)) {
+                            $labelVal = (isset($comp['label']) && trim((string)$comp['label']) !== '')
+                                ? (function_exists('mb_substr') ? mb_substr(trim((string)$comp['label']), 0, 100)
+                                                                : substr(trim((string)$comp['label']), 0, 100))
+                                : null;
+                        } else {
+                            $labelVal = !empty($carryLabels[$pf1KeyExtra]) ? array_shift($carryLabels[$pf1KeyExtra]) : null;
+                        }
+                        $bindValsLegacy[] = $labelVal;
+                    }
+                    if ($pf1Extras['SourceWorkId']) {
+                        if (array_key_exists('sourceWorkId', $comp)) {
+                            $srcWorkVal = (isset($comp['sourceWorkId']) && (int)$comp['sourceWorkId'] > 0) ? (int)$comp['sourceWorkId'] : null;
+                        } else {
+                            $srcWorkVal = !empty($carrySourceWorks[$pf1KeyExtra]) ? array_shift($carrySourceWorks[$pf1KeyExtra]) : null;
+                        }
+                        $bindValsLegacy[] = $srcWorkVal;
+                    }
+                }
+                $insComp->bind_param($insTypesLegacy, ...$bindValsLegacy);
                 $insComp->execute();
                 /* Capture the new component Id ONCE — the chords UPDATE below
                    would zero $db->insert_id, so the per-line-language write that
@@ -1063,7 +1336,19 @@ function editorSaveSongCore(): array
                        this component, so don't let the reinsert leave ChordsJson NULL:
                        reclaim the pre-delete array for the position-matched part
                        (same Type | Number | line-count), FIFO so duplicate parts pair
-                       1:1. An explicit (even empty) `chords` above stays authoritative. */
+                       1:1. An explicit (even empty) `chords` above stays authoritative.
+
+                       #2087 — this positional FIFO has the SAME (type, number,
+                       lineCount) hazard the issue reported (a changed line count
+                       misses the key; two parts sharing a key can cross-contaminate),
+                       and it is DELIBERATELY KEPT here, unlike the mirrored branch's
+                       matching carry (removed — search "chords: KEY-PRESENT-ONLY" in
+                       this file). The reason is that this branch runs only on an
+                       un-migrated install that has no `tblLyricLines` at all, so there
+                       is no identity-based diff to reclaim a chord by — this imperfect
+                       positional guess is the ONLY protection available here against a
+                       silent wipe. Do not delete this to "match" the other two fixes;
+                       there is nothing better to fall back on in this branch. */
                     $pf1Key = $type . "\x1f" . (string)$cNum . "\x1f"
                             . (is_array($comp['lines'] ?? null) ? count($comp['lines']) : 0);
                     if (!empty($carryChords[$pf1Key])) {
@@ -1255,121 +1540,28 @@ function editorSaveSongCore(): array
                 );
             }
 
-            /* ISWC auto-link to tblWorks (admin audit follow-up).
-               When this song carries an ISWC the editor expects a
-               matching Work row to exist so the public /song page
-               can show the "Part of work X" panel and so the Works
-               admin reflects every catalogued composition. The
-               batch backfill-works-from-iswc migration handles
-               existing rows; this block keeps the invariant on
-               every NEW save. Schema-tolerant: silently skips when
-               tblWorks isn't present yet (pre-migration installs). */
-            if ($iswc !== null && $iswc !== '') {
-                try {
-                    /* Probe schema once per request. */
-                    static $hasWorksSchema = null;
-                    if ($hasWorksSchema === null) {
-                        $probe = $db->prepare(
-                            "SELECT 1 FROM INFORMATION_SCHEMA.TABLES
-                              WHERE TABLE_SCHEMA = DATABASE()
-                                AND TABLE_NAME   IN ('tblWorks', 'tblWorkSongs')"
-                        );
-                        $probe->execute();
-                        $hasWorksSchema = count($probe->get_result()->fetch_all()) === 2;
-                        $probe->close();
-                    }
-                    if ($hasWorksSchema) {
-                        /* Look for an existing Work keyed on this ISWC. */
-                        $wStmt = $db->prepare('SELECT Id FROM tblWorks WHERE Iswc = ? LIMIT 1');
-                        $wStmt->bind_param('s', $iswc);
-                        $wStmt->execute();
-                        $wRow = $wStmt->get_result()->fetch_row();
-                        $wStmt->close();
-
-                        if ($wRow) {
-                            $workId = (int)$wRow[0];
-                        } else {
-                            /* Create a new Work — Title mirrors this song's
-                               title; Slug derived from Title with
-                               collision suffix to satisfy uq_slug. */
-                            $slugBase = mb_strtolower(trim((string)$title));
-                            if (class_exists('Normalizer')) {
-                                $slugBase = \Normalizer::normalize($slugBase, \Normalizer::FORM_KD);
-                                $slugBase = preg_replace('/\p{M}+/u', '', $slugBase) ?? '';
-                            }
-                            $slugBase = preg_replace('/[^\p{L}\p{N}]+/u', '-', $slugBase) ?? '';
-                            $slugBase = trim((string)$slugBase, '-');
-                            if ($slugBase === '') $slugBase = 'work';
-                            if (mb_strlen($slugBase) > 76) $slugBase = mb_substr($slugBase, 0, 76);
-
-                            $slug      = $slugBase;
-                            $slugCheck = $db->prepare('SELECT 1 FROM tblWorks WHERE Slug = ? LIMIT 1');
-                            $suffix    = 1;
-                            while (true) {
-                                $slugCheck->bind_param('s', $slug);
-                                $slugCheck->execute();
-                                $taken = $slugCheck->get_result()->fetch_row() !== null;
-                                if (!$taken) break;
-                                $suffix++;
-                                $slug = $slugBase . '-' . $suffix;
-                            }
-                            $slugCheck->close();
-
-                            $notes = sprintf('Auto-created from ISWC %s when song %s was saved.', $iswc, $songId);
-                            $wIns  = $db->prepare(
-                                'INSERT INTO tblWorks (Iswc, Title, Slug, Notes) VALUES (?, ?, ?, ?)'
-                            );
-                            $wIns->bind_param('ssss', $iswc, $title, $slug, $notes);
-                            $wIns->execute();
-                            $workId = (int)$db->insert_id;
-                            $wIns->close();
-
-                            if (function_exists('logActivity')) {
-                                logActivity('work.auto_create', 'work', (string)$workId, [
-                                    'iswc'      => $iswc,
-                                    'title'     => $title,
-                                    'slug'      => $slug,
-                                    'source'    => 'song_editor.save_song',
-                                    'song_id'   => $songId,
-                                ]);
-                            }
-                        }
-
-                        /* Idempotent membership. IsCanonical defaults to 0
-                           — the first member of a brand-new Work is
-                           promoted to canonical inline via a follow-up
-                           UPDATE only when no canonical member exists. */
-                        $linkStmt = $db->prepare(
-                            'INSERT IGNORE INTO tblWorkSongs (WorkId, SongId, IsCanonical, SortOrder)
-                             VALUES (?, ?, 0, 0)'
-                        );
-                        $linkStmt->bind_param('is', $workId, $songId);
-                        $linkStmt->execute();
-                        $linkStmt->close();
-
-                        $canonStmt = $db->prepare(
-                            'SELECT 1 FROM tblWorkSongs WHERE WorkId = ? AND IsCanonical = 1 LIMIT 1'
-                        );
-                        $canonStmt->bind_param('i', $workId);
-                        $canonStmt->execute();
-                        $hasCanon = $canonStmt->get_result()->fetch_row() !== null;
-                        $canonStmt->close();
-                        if (!$hasCanon) {
-                            $upd = $db->prepare(
-                                'UPDATE tblWorkSongs SET IsCanonical = 1 WHERE WorkId = ? AND SongId = ?'
-                            );
-                            $upd->bind_param('is', $workId, $songId);
-                            $upd->execute();
-                            $upd->close();
-                        }
-                    }
-                } catch (\Throwable $_e) {
-                    if (songRelocateIsTransactionFatal($_e)) { throw $_e; }   /* #1679 A1 — see the first such guard above. */
-                    /* Best-effort — Works linkage must never block the
-                       core song save. The user's edit is already
-                       captured in tblSongs + tblSongRevisions. */
-                    error_log('[editor save_song] Works auto-link failed: ' . $_e->getMessage());
-                }
+            /* Works auto-link (#1860 go-live) — delegates to the ONE shared
+               core (rule #22; this REPLACES the pre-#1860 inline ISWC-only
+               fork above — CCLI now participates too: a CCLI-only save
+               creates/links a standalone CCLI-keyed work, and ISWC+CCLI
+               together create the parent/child pair per workLinkPlan()
+               §3.3 — this is the feature, not a side effect). Inside this
+               save's own transaction (ownTransaction=false); fail-safe: a
+               link failure NEVER costs the curator their save
+               (transaction-fatal deadlock/lock-timeout rethrows via the
+               wrapper so this save's own catch below rolls back honestly;
+               everything else is logged and swallowed). Canonical-member
+               promotion is PRESERVED — it now lives in the ONE membership
+               writer, workLinkSongRow(), so every entry route gets it. */
+            $workAutolink = workAutolinkSafe($db, $songId, (string)$ccli, (string)($iswc ?? ''), false);
+            if ($workAutolink !== null && $workAutolink['linked'] && function_exists('logActivity')) {
+                logActivity('song.work_autolink', 'song', $songId, [
+                    'workId'   => $workAutolink['workId'],
+                    'created'  => $workAutolink['created'],
+                    'rehomed'  => $workAutolink['rehomed'],
+                    'conflict' => $workAutolink['conflict'],
+                    'source'   => 'save_song',
+                ]);
             }
 
             /* ------------------------------------------------------------------
@@ -1417,6 +1609,12 @@ function editorSaveSongCore(): array
              * The diff is keyed on TargetLanguage because that is what the table's
              * `uq_Translation (SourceSongId, TargetLanguage)` UNIQUE key allows to
              * exist at most once — one translation per language per source song.
+             * #2137 review — keyed on the TIDIED language on both sides, so a link
+             * stored under a retired code (`iw`) is updated in place to `he`
+             * rather than deleted and re-inserted. The steps themselves live in
+             * songTranslationsSaveLinks() and the comparison in
+             * songTranslationsPlanSync() (includes/song_translations_sync.php),
+             * which also records the clash rules settled by the second review.
              * @see https://dev.mysql.com/doc/refman/8.0/en/create-index.html
              * ------------------------------------------------------------------ */
             $translationWarnings = [];
@@ -1427,158 +1625,42 @@ function editorSaveSongCore(): array
                client is managing the collection and currently holds none, which is
                exactly how "the curator removed the last link" arrives. */
             if (is_array($song['translations'] ?? null)) {
+                $translationTableReady = false;
                 try {
-                    if (_songTranslationsTableExists($db)) {
-                        /* ---- 1. Normalise the desired set, keyed by language ----
-                           The client sends [{songId, language}, …] — the same shape
-                           SongData::_getTranslations() emits, so the round trip is
-                           symmetrical. Keyed case-insensitively because the column
-                           collation (utf8mb4_unicode_ci) makes the UNIQUE key
-                           case-insensitive too; last-one-wins on a collision
-                           mirrors the legacy endpoint's
-                           `ON DUPLICATE KEY UPDATE TranslatedSongId = VALUES(…)`. */
-                        $desired = [];
-                        foreach ($song['translations'] as $tr) {
-                            if (!is_array($tr)) { continue; }
-                            $tId   = trim((string)($tr['songId']   ?? ''));
-                            $tLang = trim((string)($tr['language'] ?? ''));
-                            if ($tId === '' || $tLang === '') { continue; }
-                            /* A song cannot be a translation of itself — the same
-                               rule the legacy add_translation endpoint enforced. */
-                            if (strcasecmp($tId, $songId) === 0) {
-                                $translationWarnings[] = 'A song cannot be a translation of itself — skipped.';
-                                continue;
-                            }
-                            $desired[mb_strtolower($tLang)] = ['songId' => $tId, 'language' => $tLang];
-                        }
-
-                        /* ---- 2. Pre-validate against both FK parents ----
-                           tblSongTranslations has FKs to tblSongs (both id columns)
-                           and to tblLanguages.Code. tblSongs.Language is a free-text
-                           BCP-47 tag (`pt-BR`, `zh-Hans-CN`) while tblLanguages.Code
-                           holds IANA SUBTAGS, so a composite tag copied off the
-                           target song WILL violate fk_Trans_Lang. Validating up front
-                           means we never issue a doomed statement — a curator's
-                           lyrics edit is never lost to an unlinkable language code. */
-                        if ($desired !== []) {
-                            $wantLangs = array_values(array_unique(array_map(
-                                static fn(array $d): string => $d['language'], $desired
-                            )));
-                            $wantIds = array_values(array_unique(array_map(
-                                static fn(array $d): string => $d['songId'], $desired
-                            )));
-
-                            /* Placeholder strings are built from a COUNT, never from
-                               user data — the one interpolation CLAUDE.md rule #5
-                               permits. Every VALUE below is bound. */
-                            $langOk = [];
-                            $lp   = implode(',', array_fill(0, count($wantLangs), '?'));
-                            $lStm = $db->prepare("SELECT Code FROM tblLanguages WHERE Code IN ($lp)");
-                            $lStm->bind_param(str_repeat('s', count($wantLangs)), ...$wantLangs);
-                            $lStm->execute();
-                            $lRes = $lStm->get_result();
-                            /* Key on the lowercased tag but keep the table's CANONICAL
-                               casing as the value, so we store `en`, not `EN`. */
-                            while ($lRow = $lRes->fetch_assoc()) { $langOk[mb_strtolower($lRow['Code'])] = $lRow['Code']; }
-                            $lStm->close();
-
-                            $idOk = [];
-                            /* @deleted-visible: write-path FK pre-check (#1694)
-                               — a translation link naming a hidden song must
-                               SURVIVE the save (dropping it would silently
-                               destroy data that comes back on restore). */
-                            $ip   = implode(',', array_fill(0, count($wantIds), '?'));
-                            $iStm = $db->prepare("SELECT SongId FROM tblSongs WHERE SongId IN ($ip)");
-                            $iStm->bind_param(str_repeat('s', count($wantIds)), ...$wantIds);
-                            $iStm->execute();
-                            $iRes = $iStm->get_result();
-                            while ($iRow = $iRes->fetch_assoc()) { $idOk[mb_strtolower($iRow['SongId'])] = $iRow['SongId']; }
-                            $iStm->close();
-
-                            foreach ($desired as $key => $d) {
-                                if (!isset($langOk[mb_strtolower($d['language'])])) {
-                                    $translationWarnings[] = 'Language "' . $d['language']
-                                        . '" is not in the languages table — translation link to '
-                                        . $d['songId'] . ' skipped.';
-                                    unset($desired[$key]);
-                                    continue;
-                                }
-                                if (!isset($idOk[mb_strtolower($d['songId'])])) {
-                                    $translationWarnings[] = 'Song "' . $d['songId']
-                                        . '" no longer exists — translation link skipped.';
-                                    unset($desired[$key]);
-                                    continue;
-                                }
-                                /* Adopt the canonical stored spellings. */
-                                $desired[$key]['language'] = $langOk[mb_strtolower($d['language'])];
-                                $desired[$key]['songId']   = $idOk[mb_strtolower($d['songId'])];
-                            }
-                        }
-
-                        /* ---- 3. Read what is already stored (idx_Source) ---- */
-                        $exStm = $db->prepare(
-                            'SELECT Id, TranslatedSongId, TargetLanguage
-                               FROM tblSongTranslations WHERE SourceSongId = ?'
-                        );
-                        $exStm->bind_param('s', $songId);
-                        $exStm->execute();
-                        $exRes = $exStm->get_result();
-                        $existing = [];
-                        while ($exRow = $exRes->fetch_assoc()) {
-                            $existing[mb_strtolower((string)$exRow['TargetLanguage'])] = [
-                                'id'     => (int)$exRow['Id'],
-                                'songId' => (string)$exRow['TranslatedSongId'],
-                            ];
-                        }
-                        $exStm->close();
-
-                        /* ---- 4. Apply the diff ----
-                           A song with no translation links (the overwhelmingly common
-                           case) reaches here with both sides empty and performs ZERO
-                           writes — the save path stays behaviourally identical to
-                           before #1626 for every song that has never used the panel. */
-                        foreach ($existing as $langKey => $ex) {
-                            if (isset($desired[$langKey])) { continue; }
-                            $dStm = $db->prepare('DELETE FROM tblSongTranslations WHERE Id = ?');
-                            $dStm->bind_param('i', $ex['id']);
-                            $dStm->execute();
-                            $dStm->close();
-                        }
-                        foreach ($desired as $langKey => $d) {
-                            if (isset($existing[$langKey])) {
-                                /* Re-pointed to a different song: UPDATE in place so
-                                   the row's Translator / Verified / CreatedAt survive. */
-                                if (strcasecmp($existing[$langKey]['songId'], $d['songId']) !== 0) {
-                                    $uStm = $db->prepare(
-                                        'UPDATE tblSongTranslations SET TranslatedSongId = ? WHERE Id = ?'
-                                    );
-                                    $uStm->bind_param('si', $d['songId'], $existing[$langKey]['id']);
-                                    $uStm->execute();
-                                    $uStm->close();
-                                }
-                                continue; /* unchanged ⇒ no write at all */
-                            }
-                            /* New link. Translator defaults to '' and Verified to 0 —
-                               neither is modelled by the editor payload, and both are
-                               curator-maintained elsewhere. */
-                            $nStm = $db->prepare(
-                                'INSERT INTO tblSongTranslations (SourceSongId, TranslatedSongId, TargetLanguage)
-                                 VALUES (?, ?, ?)'
-                            );
-                            $nStm->bind_param('sss', $songId, $d['songId'], $d['language']);
-                            $nStm->execute();
-                            $nStm->close();
-                        }
-                    }
+                    $translationTableReady = _songTranslationsTableExists($db);
                 } catch (\Throwable $_e) {
                     if (songRelocateIsTransactionFatal($_e)) { throw $_e; }   /* #1679 A1 — see the first such guard above. */
                     /* Best-effort, exactly like the Works auto-link above: a
                        translation-link problem must never cost the curator the
                        lyrics/credits edit they actually came here to make. The
                        warning is surfaced to the client so the failure is VISIBLE
-                       (the whole point of #1626 was a silent no-op). */
+                       (the whole point of #1626 was a silent no-op). Nothing has
+                       been written to the links yet, so they ARE unchanged. */
                     error_log('[editor save_song] translation links failed: ' . $_e->getMessage());
-                    $translationWarnings[] = 'Translation links could not be saved — see server logs.';
+                    $translationWarnings[] = 'The translation links were left unchanged because the server could not check its translations table — see server logs.';
+                }
+                if ($translationTableReady) {
+                    /* Steps 1–4 (normalise, check the FK parents, read what is
+                       stored, apply the difference) live in
+                       songTranslationsSaveLinks() — includes/song_translations_sync.php
+                       — so they can be tested against a real database (#2137
+                       review). #2137 review round 5 (L2): they run ALL OR
+                       NOTHING, inside a savepoint —
+                       songTranslationsSaveLinksAllOrNothing() undoes every link
+                       write with ROLLBACK TO SAVEPOINT if any of them fails, and
+                       returns "the translation links were left unchanged
+                       because …". It used to be called inside the catch above,
+                       which logged the error and then COMMITTED whatever had
+                       already been written — a stored link deleted just before
+                       the failing write was lost (the fourth review reproduced
+                       it). This call is deliberately OUTSIDE any catch: the only
+                       things it lets through are an error that has already
+                       rolled back the whole transaction, and a failed undo —
+                       and in both the whole save must stop (the outer handler
+                       below rolls it back), never commit half the links. */
+                    foreach (songTranslationsSaveLinksAllOrNothing($db, $songId, $song['translations']) as $w) {
+                        $translationWarnings[] = $w;
+                    }
                 }
             }
 
@@ -1589,6 +1671,34 @@ function editorSaveSongCore(): array
                un-migrated (no-mirror) branch has no mirror to sync. */
 
             $db->commit();
+
+            /* #1862 — the credits loop above just replaced the whole
+               contributor set (and the identity block above may have changed
+               FirstPublishedYear too); recompute the PD-suggestion denorm
+               post-commit, own failure boundary (pdRecomputeForSong() never
+               throws — see pd_suggest.php's header) so a denorm hiccup can
+               never cost the curator this save. */
+            pdRecomputeForSong($db, $songId);
+
+            /* #1909 — partner webhook, fired AFTER $db->commit() (like the
+               soft-delete twin and pdRecomputeForSong above), NOT inside the
+               transaction. Rationale (design §5.1, and the #1909 adversarial
+               review): webhookEmitSongEvent is best-effort and swallows every
+               \Throwable — including a transaction-fatal deadlock/lock-timeout —
+               so if it ran pre-commit and its (webhooks-active only) SELECT hit
+               such an error, the swallow would let the code fall through to
+               commit() a transaction the engine had already rolled back: a
+               silent false-success that discards the curator's save. Post-commit
+               the save is already durable, so a swallowed webhook hiccup can cost
+               nothing. Dormant no-op until enabled; title + songbook are still in
+               scope so the shared gatherer only resolves public_id. */
+            webhookEmitSongEvent(
+                $db,
+                $action === 'create' ? 'song.created' : 'song.updated',
+                $songId,
+                ['title' => $title, 'songbook_abbr' => $songbookAbbr],
+                ['source' => 'editor_save']
+            );
 
             /* WS-J #1020: no songs.json cache to refresh — all reads are now
                live MySQL (editor sidebar via load_index, songbook export via
@@ -1644,17 +1754,28 @@ function editorSaveSongCore(): array
                compound the original error. */
             if (function_exists('logActivityError')) {
                 $mysqliCode = ($e instanceof \mysqli_sql_exception) ? $e->getCode() : null;
-                logActivityError(
-                    'song.save_failed',
-                    'song',
-                    $songId,
-                    $e,
-                    [
-                        'action'        => $action,
-                        'songbook'      => $songbookAbbr,
-                        'mysqli_code'   => $mysqliCode,
-                    ]
-                );
+                /* #2137 review round 7 — wrapped, because since round 7 the
+                   logging helpers no longer swallow a deadlock, a lock wait
+                   timeout or MariaDB's 1020: they pass it back, which is right
+                   INSIDE a transaction. Here the whole save has already been
+                   rolled back (first thing in this catch), so nothing can be
+                   half-saved any more, and such an error from the failure
+                   record must not replace the save's own error answer below. */
+                try {
+                    logActivityError(
+                        'song.save_failed',
+                        'song',
+                        $songId,
+                        $e,
+                        [
+                            'action'        => $action,
+                            'songbook'      => $songbookAbbr,
+                            'mysqli_code'   => $mysqliCode,
+                        ]
+                    );
+                } catch (\Throwable $_logErr) {
+                    error_log('[editor save_song] could not record the failed save in the activity log: ' . $_logErr->getMessage());
+                }
             }
 
             /* Surface the underlying error to admin / global_admin
@@ -1682,7 +1803,17 @@ function editorSaveSongCore(): array
                that variable is out of scope, so re-resolve the SAME value via
                getCurrentUser() — the identical call both api.php and api2.php
                use to populate their own $currentUser. Behaviour-preserving. */
-            $currentUser = getCurrentUser();
+            /* #2137 review round 7 — wrapped for the same reason as the
+               failure record above: the save is already rolled back, and a
+               failed "who is this?" lookup must not replace the save's answer.
+               If it fails, the caller simply gets the answer every non-admin
+               gets. */
+            try {
+                $currentUser = getCurrentUser();
+            } catch (\Throwable $_userErr) {
+                error_log('[editor save_song] could not look up the current user after a failed save: ' . $_userErr->getMessage());
+                $currentUser = null;
+            }
             $role    = is_array($currentUser) ? ($currentUser['role'] ?? null) : null;
             if (in_array($role, ['admin', 'global_admin'], true)) {
                 $payload['error_detail'] = $e->getMessage();

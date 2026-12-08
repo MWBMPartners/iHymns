@@ -18,6 +18,10 @@ declare(strict_types=1);
 
 /* #1328 — hide the songbook abbreviation badge when it just repeats the name. */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'songbook_display.php';
+/* #1862 — the ONE copyright display-statement fold (ihymns_copyright_statement()),
+   shared with the Editor2 metadata tab's live preview via the fixture-driven
+   PHP<->JS lockstep test. */
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'copyright_display.php';
 
 /* Fetch the full song data — UNLESS a caller already injected one.
    #1598 — the bulk_songs loop in api.php sets $song (= $bulkSong, already
@@ -108,6 +112,17 @@ $songNumber    = ($rawSongNumber === null || $rawSongNumber === '' || (int)$rawS
 $songTitle   = toTitleCase($song['title'] ?? 'Untitled');
 $songbook    = $song['songbook'] ?? '';
 $bookName    = $song['songbookName'] ?? '';
+/* Browser-tab title, read by the router (applyDynamicRecordTitle) from the
+   <h1>'s data-doc-title: "<title> — <songbook name> #<number>", the same shape
+   index.php gives a fresh load of this page. "#N" only when there is a real
+   number (never "#0"). */
+$songDocTitle = $songTitle;
+if (($bookName !== '' ? $bookName : $songbook) !== '') {
+    $songDocTitle .= ' — ' . ($bookName !== '' ? $bookName : $songbook);
+}
+if ($songNumber !== null) {
+    $songDocTitle .= ' #' . $songNumber;
+}
 /* Songbook colour for the reading-progress bar (#109). Fetched here
    instead of leaving it to a CSS variable lookup so custom songbooks
    created via /manage/songbooks (whose abbreviation isn't in the
@@ -178,9 +193,11 @@ $copyrightHolder = trim((string)($song['copyrightHolder'] ?? ''));
    (#1741 P1 contract, mirrors the CopyrightYears schema COMMENT: legacy
    Copyright is NOT auto-parsed). Web and native must render identically —
    this precedence rule is part of the #1750/#4 API contract, never
-   concatenate both. */
-$copyrightSplit   = trim($copyrightYears . ' ' . $copyrightHolder);
-$copyrightDisplay = $copyrightSplit !== '' ? $copyrightSplit : trim((string)$copyright);
+   concatenate both. #1862 — extracted to the ONE shared fold
+   (ihymns_copyright_statement(), includes/copyright_display.php) so the
+   Editor2 metadata tab's live preview can share this exact decision;
+   behaviour here is byte-identical to the inline pair this replaced. */
+$copyrightDisplay = ihymns_copyright_statement($copyrightYears, $copyrightHolder, (string)$copyright);
 
 /* #1750 — prefer the tblTunes registry slug (via the existing scoped
    include-block reader) over the name-fold, exactly as work.php does
@@ -336,15 +353,35 @@ try {
     $translations = [];
 }
 
-/* Title each translation by its native name if present, falling back
-   to the English name — lets a Spanish reader see "Español" rather
-   than "Spanish". */
+/* #2137 — names and order for a READER (the shared language policy, Part B).
+
+   Label: the language's name in the site's interface language, English today
+   ("Portuguese (Brazil)"), with the language's own name ("português") as a
+   smaller second label. This used to show ONLY the language's own name, which
+   the policy's UI-011 rules out as a menu's only label: a reader looking for
+   Korean may not recognise "한국어".
+
+   Order: the original first, then every other language alphabetically by that
+   name (UI-030, UI-040), general before specific within one language. This
+   fragment is cached and shared by every visitor (rule #6), so it cannot know
+   any one person's language preferences; song-translations.js moves the
+   reader's own languages to the top in the browser (UI-020), once, when the
+   page loads — never when something is picked (UI-050). */
+$translations = mediaLanguageSortForReader($translations, 'target_language', 'is_original', [], 'resolveLanguageName');
 foreach ($translations as &$_t) {
-    $_t['display_label'] = ($_t['native_name'] !== '' && $_t['native_name'] !== null)
-        ? (string)$_t['native_name']
-        : (string)$_t['language_name'];
+    $_name   = trim((string)($_t['language_name'] ?? ''));
+    $_native = trim((string)($_t['native_name'] ?? ''));
+    $_t['display_label'] = $_name !== ''
+        ? $_name
+        : (!empty($_t['is_original']) ? 'Original' : (string)$_t['target_language']);
+    $_t['secondary_label'] = ($_native !== '' && strcasecmp($_native, $_t['display_label']) !== 0) ? $_native : '';
+    $_t['language_group']  = mediaLanguageGroup((string)$_t['target_language']);
+    /* #2137 review — hreflang only for a real language: never `und` ("not
+       known"), `mul`, `zxx` or a private-use tag, which tell a search engine
+       nothing (index.php's <head> alternates already skip und). */
+    $_t['hreflang']        = mediaLanguageIsOrdinaryLanguage((string)$_t['target_language']) ? (string)$_t['target_language'] : '';
 }
-unset($_t);
+unset($_t, $_name, $_native);
 
 /* ===================================================================
  * Cross-book counterparts (#807) — same hymn appearing in different
@@ -412,25 +449,46 @@ try {
 }
 
 /* ===================================================================
- * Per-line translations (#1089 / #1100 P1) — the PUBLIC READER.
+ * Per-line translations AND transliterations (#1089 / #1100 P1 / #320)
+ * — the PUBLIC READER.
  *
  * #1089's write layer has been complete since it landed — curators can
- * enter per-line translations today via includes/line_enrichment.php +
- * manage/editor/api2.php's line_translation_upsert, called from
- * editor.js. What was missing was a render site: zero of
- * includes/pages/song.php or any js/modules/*.js ever read
- * tblLyricLineTranslations, so curated work was invisible — untested and
- * unused. This is a deliberately modest first cut: an optional
- * interlinear "Show translation" toggle (translation line beneath its
- * source line). The full bilingual SIDE-BY-SIDE reader is #1100 and is
- * explicitly NOT this — distinct toggles, distinct feature.
+ * enter per-line translations AND transliterations today via
+ * includes/line_enrichment.php + manage/editor/api2.php's
+ * line_translation_upsert, called from editor.js. What was missing was
+ * a render site: for a long time nothing in includes/pages/song.php or
+ * js/modules/*.js ever read tblLyricLineTranslations, so curated work
+ * was invisible — untested and unused. An interlinear "Show
+ * translation" toggle (translation line beneath its source line)
+ * shipped first (#1100 P1); this block extends that SAME reader and
+ * toggle to also surface 'transliteration' rows (#320), which had been
+ * fetched then explicitly discarded ever since (see the old comment
+ * this replaced: "romanizations ... are #1100's bilingual-reader
+ * scope, not this cut" — #1100 never came back to widen the scope, so
+ * a curator entering a romanization got a feature that looked finished
+ * and did nothing). The full bilingual SIDE-BY-SIDE reader remains a
+ * SEPARATE, unbuilt idea — this stays the interlinear (beneath-the-
+ * line) shape throughout.
+ *
+ * A transliteration is NOT a translation: it is the SAME words, spelled
+ * out in a different alphabet so someone who can't read the original
+ * script can still sing along (e.g. Korean 사랑 written as "sarang").
+ * A translation carries a DIFFERENT meaning in another language. They
+ * are kept in the SAME per-line array and behind the SAME toggle
+ * button deliberately — see the doc-block above $hasLineTranslations
+ * below for why — but each row is tagged with its `kind` so the render
+ * loop can style them differently and screen readers can tell them
+ * apart (a visually-hidden "Romanized:" lead-in on transliteration rows
+ * only — translation rows keep their existing, unlabeled treatment).
  *
  * Reuses the SAME scoped reader the song_detail API's `?include=translations`
  * already serves — SongData::getSongDetailExtras() (SongData.php:2226) reads
  * ONE song's approved rows (Status='approved') from tblLyricLineTranslations,
  * keyed by tblLyricLineTranslations.LineId = tblLyricLines.Id (rule #21).
  * Never a second reader (rule #25) — this file reads NOTHING from
- * tblLyricLineTranslations directly.
+ * tblLyricLineTranslations directly. Field names come straight off that
+ * reader's SELECT (lineId / kind / targetLanguage / text / isPrimary) —
+ * checked against SongData.php before writing this, not assumed.
  *
  * Gated on lyricLinesMirrorPresent(): translations anchor on
  * tblLyricLines.Id, and $component['lineIds'] (below, in the render loop)
@@ -442,21 +500,26 @@ try {
  * Skipping the query entirely on an un-migrated install is both cheaper
  * and more honest.
  *
- * Only the PRIMARY (`isPrimary=1`) 'translation'-kind row per line is
- * shown — Apple-Music-TTML-style 'transliteration' (romanization) rows are
- * #1100's bilingual-reader scope, not this cut. A line with primary
- * translations in two languages renders both beneath it (grouped by
+ * Only the PRIMARY (`isPrimary=1`) row per line is shown, for EACH kind —
+ * `IsPrimary` is scoped per (LineId, TargetLanguage, Kind) at the write
+ * layer (line_enrichment.php), so "the primary translation" and "the
+ * primary transliteration" for the same line are independent choices a
+ * curator makes, exactly as intended when e.g. two competing
+ * romanization schemes exist and only one has been approved as the
+ * one to show. A line with primary rows in two languages (of either
+ * kind) renders all of them beneath it (grouped by
  * tblLyricLineTranslations.Id, not deduped to one).
  *
  * No substring/offset slicing happens here — each row's `text` is rendered
  * whole, never sliced (rule #21's mb_substr/code-point requirement governs
  * annotation SPANS, a distinct, unbuilt feature; there is nothing to slice
- * for a whole-line translation).
+ * for a whole-line translation or transliteration).
  *
  * $lineTranslationsByLineId: (int) tblLyricLines.Id => list of
- *   ['language' => BCP-47/free-text tag, 'text' => translated line].
- * Left empty (mirror absent / no approved translations / a DB hiccup) —
- * the render loop below and the toolbar button both check
+ *   ['language' => BCP-47/free-text tag, 'text' => translated/
+ *   transliterated line, 'kind' => 'translation'|'transliteration'].
+ * Left empty (mirror absent / no approved rows / a DB hiccup) — the
+ * render loop below and the toolbar button both check
  * $hasLineTranslations and render NOTHING when empty: no toggle, no dead
  * control (rule from the task spec).
  * =================================================================== */
@@ -472,8 +535,14 @@ try {
         if ($lineExtraSongId !== '') {
             $lineExtras = $songData->getSongDetailExtras($lineExtraSongId, ['translations']);
             foreach (($lineExtras['translations'] ?? []) as $tr) {
-                if (($tr['kind'] ?? '') !== 'translation' || empty($tr['isPrimary'])) {
-                    continue;   /* romanizations + demoted non-primary rows — #1100 scope */
+                /* #320 — both kinds the write layer supports
+                   (line_enrichment.php's LINE_TRANSLATION_KINDS) are
+                   shown; anything else (a future third kind this page
+                   hasn't been taught about yet) is skipped rather than
+                   guessed at. */
+                $kind = (string)($tr['kind'] ?? 'translation');
+                if (($kind !== 'translation' && $kind !== 'transliteration') || empty($tr['isPrimary'])) {
+                    continue;   /* demoted non-primary rows, or an unknown future kind */
                 }
                 $lid = (int)($tr['lineId'] ?? 0);
                 $txt = (string)($tr['text'] ?? '');
@@ -483,6 +552,7 @@ try {
                 $lineTranslationsByLineId[$lid][] = [
                     'language' => (string)($tr['targetLanguage'] ?? ''),
                     'text'     => $txt,
+                    'kind'     => $kind,
                 ];
             }
         }
@@ -493,6 +563,18 @@ try {
        translations picker + songLinks blocks above). */
     $lineTranslationsByLineId = [];
 }
+/* #320 — kept as ONE flag covering both kinds, not two. The toggle
+ * button + the `.lyric-line-translation` show/hide mechanism it drives
+ * (js/modules/song-translations.js) are generic over WHAT'S in the row
+ * — they just reveal every `.lyric-line-translation` element already
+ * sitting (hidden) in the DOM. Splitting this into a second flag would
+ * need a second button + a second class the JS doesn't know to wire,
+ * i.e. inventing a second toggle mechanism where the task explicitly
+ * asked to reuse the one that already exists. The two kinds stay
+ * visually distinguishable per-row instead (see the render loop) —
+ * one control that says "show me the extra reading aids for this
+ * song", one flip reveals whichever of them a curator has actually
+ * entered. */
 $hasLineTranslations = !empty($lineTranslationsByLineId);
 
 /* #299 — inline chord charts. A song "has chords" when ANY component carries a
@@ -510,12 +592,66 @@ foreach ($components as $_c) {
     }
 }
 
+/* #2073 commit 8 — "who sings this line" (voice parts / echo) + rounds.
+ *
+ * ELI5: some songs mark which lines the men sing, which the women sing, and
+ * whether a phrase is echoed back — and some songs are meant to be sung as
+ * a round (like "Row, Row, Row Your Boat"). This block fetches whatever a
+ * curator has set up for THIS song and works out, line by line, whether it
+ * needs a little coloured group + name badge above it — the actual drawing
+ * happens in includes/voice_parts_render.php, required here.
+ *
+ * DETAILED: `vocalPartsForSong()` never throws by its own documented
+ * contract (an un-migrated install / a song with nothing assigned both
+ * degrade to the same empty shape), but this is wrapped in try/catch
+ * anyway — belt and braces, the same posture the per-line-translations
+ * block just above takes for the identical class of "optional enrichment
+ * that must never be able to blank the whole song page" risk. `$voiceRounds`
+ * is built from vocalPartsForSong()'s raw round rows via
+ * ihymnsVoiceRoundsExpand() — see that function's own doc-block for WHY an
+ * adapter step is needed here rather than reading an already-expanded shape
+ * straight off vocalPartsForSong() (a design-pass gap, flagged there rather
+ * than silently patched around). `$allLineIdsInOrder` is every line id in
+ * this SONG in render order — built from the SAME $components array the
+ * $songHasChords loop just above already walks — because a round can span
+ * more than one component (tblLyricRounds' own schema comment says so), so
+ * a single component's own lineIds are not always enough to resolve it. */
+$voiceRounds = [];
+$roundIdx    = ['noteAt' => [], 'lineRound' => []];
+try {
+    require_once __DIR__ . DIRECTORY_SEPARATOR . '..' . DIRECTORY_SEPARATOR . 'voice_parts_render.php';
+    require_once __DIR__ . DIRECTORY_SEPARATOR . '..' . DIRECTORY_SEPARATOR . 'vocal_parts.php';
+    if (!isset($voicePartsDb)) {
+        require_once __DIR__ . DIRECTORY_SEPARATOR . '..' . DIRECTORY_SEPARATOR . 'db_mysql.php';
+        $voicePartsDb = getDbMysqli();
+    }
+    $_vp = vocalPartsForSong($voicePartsDb, (string)($song['id'] ?? $songId));
+    $_rawRounds = $_vp['rounds'] ?? [];
+    if ($_rawRounds !== []) {
+        $allLineIdsInOrder = [];
+        foreach ($components as $_c) {
+            foreach ((array)($_c['lineIds'] ?? []) as $_lid) {
+                $allLineIdsInOrder[] = (int)$_lid;
+            }
+        }
+        $voiceRounds = ihymnsVoiceRoundsExpand($_rawRounds, $allLineIdsInOrder);
+        $roundIdx    = ihymnsVoiceRoundIndex($voiceRounds);
+    }
+} catch (\Throwable $_e) {
+    /* Missing tables / DB hiccup on an un-migrated install — hide voice
+       parts + rounds rather than block the page (same convention as the
+       translations + chord blocks above). */
+    error_log('[song.php] voice parts / rounds: ' . $_e->getMessage());
+    $voiceRounds = [];
+    $roundIdx    = ['noteAt' => [], 'lineRound' => []];
+}
+
 ?>
 
 <!-- ================================================================
      SONG PAGE — Full lyrics and metadata
      ================================================================ -->
-<article class="page-song" aria-label="<?= htmlspecialchars($songTitle) ?>" data-song-id="<?= htmlspecialchars($song['id']) ?>"<?php if ($songPublicId !== ''): ?> data-song-public-id="<?= htmlspecialchars($songPublicId) ?>"<?php endif; ?><?php if ($songCanonical !== ''): ?> data-song-canonical="<?= htmlspecialchars($songCanonical, ENT_QUOTES) ?>"<?php endif; ?> data-songbook="<?= htmlspecialchars($songbook) ?>"<?php if ($songbookColour !== ''): ?> data-songbook-color="<?= htmlspecialchars($songbookColour) ?>"<?php endif; ?><?php if ($songNumber !== null): ?> data-song-number="<?= (int)$songNumber ?>"<?php endif; ?><?php if (!empty($song['capo'])): ?> data-capo="<?= (int)$song['capo'] ?>"<?php endif; ?><?php if (!empty($song['key'])): ?> data-key="<?= htmlspecialchars($song['key']) ?>"<?php endif; ?><?php if ($hasLineTranslations): ?> data-has-line-translations="1"<?php endif; ?>>
+<article class="page-song" aria-label="<?= htmlspecialchars($songTitle) ?>" data-song-id="<?= htmlspecialchars($song['id']) ?>"<?php if ($songPublicId !== ''): ?> data-song-public-id="<?= htmlspecialchars($songPublicId) ?>"<?php endif; ?><?php if ($songCanonical !== ''): ?> data-song-canonical="<?= htmlspecialchars($songCanonical, ENT_QUOTES) ?>"<?php endif; ?> data-songbook="<?= htmlspecialchars($songbook) ?>"<?php if ($songbookColour !== ''): ?> data-songbook-color="<?= htmlspecialchars($songbookColour) ?>"<?php endif; ?><?php if ($songNumber !== null): ?> data-song-number="<?= (int)$songNumber ?>"<?php endif; ?><?php if (!empty($song['capo'])): ?> data-capo="<?= (int)$song['capo'] ?>"<?php endif; ?><?php if (!empty($song['key'])): ?> data-key="<?= htmlspecialchars($song['key']) ?>"<?php endif; ?><?php if ($hasLineTranslations): ?> data-has-line-translations="1"<?php endif; ?><?php if ($voiceRounds !== []): ?> data-voice-rounds="<?= ihymnsVoiceRoundsDataAttr($voiceRounds) ?>"<?php endif; ?>>
 
     <!-- Breadcrumb navigation with schema.org markup (#151) -->
     <nav aria-label="Breadcrumb" class="mb-3">
@@ -556,12 +692,12 @@ foreach ($components as $_c) {
             <div class="d-flex align-items-start gap-3 mb-3">
                 <?php if ($songNumber !== null): ?>
                 <span class="song-number-badge-lg" data-songbook="<?= htmlspecialchars($songbook) ?>"
-                      aria-label="Song number <?= (int)$songNumber ?>">
+                      role="img" aria-label="Song number <?= (int)$songNumber ?>">
                     <?= (int)$songNumber ?>
                 </span>
                 <?php endif; ?>
                 <div class="flex-grow-1">
-                    <h1 class="h4 mb-1"<?php if ($songPrimaryLang !== ''): ?> lang="<?= htmlspecialchars($songPrimaryLang) ?>"<?php if ($songLangDir === 'rtl'): ?> dir="rtl"<?php endif; ?><?php endif; ?>><?= htmlspecialchars($songTitle) ?><?php if (!empty($song['verified'])): ?><span class="verified-badge" role="img" title="Verified lyrics" aria-label="Verified lyrics"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="currentColor" opacity="0.15"/><circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="1.5" fill="none"/><path d="M7.5 12.5L10.5 15.5L16.5 9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><?php endif; ?><?php /* #1750 — disambiguation parenthetical (mirrors work.php:142-144); short curator string, inherits the h1's song-language lang/dir (accepted, not worth a nested lang reset — see build spec §2.2). */ ?><?php if ($songDisambig !== ''): ?><small class="text-muted fw-normal"> (<?= htmlspecialchars($songDisambig) ?>)</small><?php endif; ?></h1>
+                    <h1 class="h4 mb-1" data-doc-title="<?= htmlspecialchars($songDocTitle) ?>"<?php if ($songPrimaryLang !== ''): ?> lang="<?= htmlspecialchars($songPrimaryLang) ?>"<?php if ($songLangDir === 'rtl'): ?> dir="rtl"<?php endif; ?><?php endif; ?>><?= htmlspecialchars($songTitle) ?><?php if (!empty($song['verified'])): ?><span class="verified-badge" role="img" title="Verified lyrics" aria-label="Verified lyrics"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="currentColor" opacity="0.15"/><circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="1.5" fill="none"/><path d="M7.5 12.5L10.5 15.5L16.5 9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><?php endif; ?><?php /* #1750 — disambiguation parenthetical (mirrors work.php:142-144); short curator string, inherits the h1's song-language lang/dir (accepted, not worth a nested lang reset — see build spec §2.2). */ ?><?php if ($songDisambig !== ''): ?><small class="text-muted fw-normal"> (<?= htmlspecialchars($songDisambig) ?>)</small><?php endif; ?></h1>
                     <?php /* #1750 — subtitle, muted, directly under the title (mirrors work.php:146-148). Song-content, so it carries the song's own lang/dir like the title does (#1200 convention). */ ?>
                     <?php if ($songSubtitle !== ''): ?>
                         <p class="text-muted mb-1"<?php if ($songPrimaryLang !== ''): ?> lang="<?= htmlspecialchars($songPrimaryLang) ?>"<?php if ($songLangDir === 'rtl'): ?> dir="rtl"<?php endif; ?><?php endif; ?>><?= htmlspecialchars($songSubtitle) ?></p>
@@ -588,8 +724,10 @@ foreach ($components as $_c) {
                                            we don't want a SELECT for every page. */
                                         require_once __DIR__ . DIRECTORY_SEPARATOR . '..' . DIRECTORY_SEPARATOR . 'language_names.php';
                                     ?>
+                                    <?php /* #2137 — the name is the text a screen reader reads; the
+                                             code stays as the visible badge (UI-010). */ ?>
                                     <span class="badge bg-secondary text-light small"
-                                          title="<?= htmlspecialchars(resolveLanguageName($a['language'])) ?>"><?= htmlspecialchars($a['language']) ?></span>
+                                          title="<?= htmlspecialchars(resolveLanguageName($a['language'])) ?>"><span class="visually-hidden"><?= htmlspecialchars(resolveLanguageName($a['language'])) ?></span><span aria-hidden="true"><?= htmlspecialchars($a['language']) ?></span></span>
                                 <?php endif; ?>
                                 <?php if (!empty($a['note'])): ?>
                                     <span class="text-muted">(<?= htmlspecialchars($a['note']) ?>)</span>
@@ -606,7 +744,7 @@ foreach ($components as $_c) {
                     </p>
                     <?php if ($serviceCcliNumber !== null): /* #1335 — CCL copyright notice for a present congregant riding the org licence. */ ?>
                         <p class="small text-muted fst-italic mb-0 mt-1">
-                            <i class="bi bi-shield-check me-1" aria-hidden="true"></i>
+                            <i class="fa-solid fa-shield-halved me-1" aria-hidden="true"></i>
                             Shown under your church’s CCLI Copyright Licence<?= $serviceCcliNumber !== '' ? ' #' . htmlspecialchars($serviceCcliNumber) : '' ?> while you follow the service.
                         </p>
                     <?php endif; ?>
@@ -771,14 +909,26 @@ foreach ($components as $_c) {
                         </button>
                         <ul class="dropdown-menu">
                             <?php foreach ($translations as $t): ?>
-                                <li>
+                                <?php /* #2137 — data-language-tag / -group let song-translations.js
+                                         put the reader's own languages first (UI-020) without the
+                                         server knowing who is reading this shared fragment. The
+                                         English name is NOT marked lang= (it is English); only the
+                                         language's own name is (a11y audit m3). */ ?>
+                                <li data-language-tag="<?= htmlspecialchars($t['target_language']) ?>"
+                                    data-language-group="<?= htmlspecialchars($t['language_group']) ?>">
                                     <a class="dropdown-item"
                                        href="/song/<?= htmlspecialchars($t['song_id']) ?>"
-                                       data-navigate="song"
-                                       hreflang="<?= htmlspecialchars($t['target_language']) ?>"
-                                       lang="<?= htmlspecialchars($t['target_language']) ?>"
-                                       dir="<?= htmlspecialchars($t['text_direction'] ?: 'ltr') ?>">
+                                       data-navigate="song"<?php if ($t['hreflang'] !== ''): ?>
+                                       hreflang="<?= htmlspecialchars($t['hreflang']) ?>"<?php endif; ?>>
                                         <span class="fw-semibold"><?= htmlspecialchars($t['display_label']) ?></span>
+                                        <?php if ($t['secondary_label'] !== ''): ?>
+                                            <small class="text-muted ms-1"
+                                                   lang="<?= htmlspecialchars($t['target_language']) ?>"
+                                                   dir="<?= htmlspecialchars($t['text_direction'] ?: 'ltr') ?>"><?= htmlspecialchars($t['secondary_label']) ?></small>
+                                        <?php endif; ?>
+                                        <?php if (!empty($t['is_original'])): ?>
+                                            <small class="text-muted ms-1">(original)</small>
+                                        <?php endif; ?>
                                         <?php if (!empty($t['translator'])): ?>
                                             <small class="text-muted ms-1">— tr. <?= htmlspecialchars($t['translator']) ?></small>
                                         <?php endif; ?>
@@ -948,8 +1098,13 @@ foreach ($components as $_c) {
                 <small class="text-muted" id="song-key-info"></small>
             </div>
 
-            <!-- Action buttons row -->
-            <div class="d-flex flex-wrap gap-2">
+            <!-- Action buttons row. `song-actions` is the named mount-point
+                 contract js/modules/live-follow.js's _mountControls() looks
+                 for first (falling back to the structural
+                 `.d-flex.flex-wrap.gap-2` selector if this class is ever
+                 renamed) — see the silent-wiring sweep, rule #34. Keep this
+                 class on this row even if the utility classes change. -->
+            <div class="song-actions d-flex flex-wrap gap-2">
                 <!-- Favourite toggle -->
                 <button type="button"
                         class="btn btn-outline-secondary btn-sm song-toolbar-btn btn-favourite"
@@ -1057,7 +1212,7 @@ foreach ($components as $_c) {
                 <div class="btn-group song-toolbar-btn">
                     <button type="button"
                             class="btn btn-sm btn-outline-secondary dropdown-toggle btn-export-song"
-                            data-bs-toggle="dropdown" aria-expanded="false"
+                            data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false"
                             aria-label="Export this song to a worship-presentation format">
                         <i class="fa-solid fa-file-export me-1" aria-hidden="true"></i>
                         Export
@@ -1083,22 +1238,44 @@ foreach ($components as $_c) {
                 </button>
                 <?php endif; ?>
 
-                <?php /* Per-line translation toggle (#1089 / #1100 P1). Rendered ONLY
-                         when $hasLineTranslations is true (computed above from the
-                         scoped tblLyricLineTranslations read) — the fragment is a
-                         shared-cache response (rule #6) so this decision is baked the
-                         SAME for every visitor of this song, never per-user; the
-                         show/hide STATE itself is purely client-side (song-translations.js,
-                         wired from router.js's afterPageLoad(), toggles `.d-none` on the
-                         `.lyric-line-translation` rows already in the DOM — no re-fetch,
-                         no per-user server render). A song with none of these rows never
-                         gets the button at all, so there is no dead control to click. */ ?>
+                <!-- Two-column chord-chart layout toggle (#1270). SAME
+                     $songHasChords gate as the Chords button above — no dead
+                     control on a chordless song, and hidden below `lg` (the
+                     column layout needs the width) via `d-none d-lg-inline-block`,
+                     matching the CSS media-query gate in app.css. Wired by
+                     transpose.js's bindChordColumnsToggle(); persists a GLOBAL
+                     (not per-song) preference so once a guitarist prefers the
+                     two-column chart it applies to every song they open. -->
+                <?php if ($songHasChords): ?>
+                <button type="button" class="btn btn-sm btn-outline-secondary d-none d-lg-inline-block" id="btn-chord-columns"
+                        aria-pressed="false" title="Two-column chord chart">
+                    <i class="fa-solid fa-grip-lines-vertical me-1" aria-hidden="true"></i>Columns
+                </button>
+                <?php endif; ?>
+
+                <?php /* Per-line translation / transliteration toggle (#1089 / #1100 P1
+                         / #320). Rendered ONLY when $hasLineTranslations is true
+                         (computed above from the scoped tblLyricLineTranslations read,
+                         now covering BOTH kinds) — the fragment is a shared-cache
+                         response (rule #6) so this decision is baked the SAME for
+                         every visitor of this song, never per-user; the show/hide
+                         STATE itself is purely client-side (song-translations.js,
+                         wired from router.js's afterPageLoad(), toggles `.d-none` on
+                         the `.lyric-line-translation` rows already in the DOM — no
+                         re-fetch, no per-user server render). A song with none of
+                         these rows never gets the button at all, so there is no dead
+                         control to click. One button for both kinds, deliberately —
+                         see the doc-block above $hasLineTranslations for why; the
+                         `title` attribute (static, never rewritten by the JS toggle)
+                         says so plainly, while the visible label stays "Show
+                         translation" so it never drifts out of sync with the two
+                         words song-translations.js hardcodes on click. */ ?>
                 <?php if ($hasLineTranslations): ?>
                 <button type="button" class="btn btn-sm btn-outline-secondary song-toolbar-btn"
                         id="btn-toggle-line-translations"
                         data-line-translations-toggle="1"
                         aria-pressed="false"
-                        title="Show/hide the per-line translation">
+                        title="Show or hide this song's translation and/or romanized (transliterated) lines">
                     <i class="fa-solid fa-closed-captioning me-1" aria-hidden="true"></i>
                     <span data-line-translations-label="1">Show translation</span>
                 </button>
@@ -1114,6 +1291,23 @@ foreach ($components as $_c) {
                     <i class="fa-solid fa-pen-to-square me-1" aria-hidden="true"></i>
                     Edit
                 </a>
+
+                <!-- My notes & highlights (#1266 Phase 2). Hidden by default — same
+                     `d-none` + JS-reveal pattern as #btn-edit-song above, but the
+                     reveal condition here is simply "signed in" (every signed-in
+                     user gets a PRIVATE margin-note layer; there is no entitlement
+                     to check, unlike Edit). `aria-pressed` reflects whether markup
+                     (add/edit) mode is currently ON — wired by js/modules/
+                     song-markup.js, imported from router.js's afterPageLoad() song
+                     branch (rule #30: this fragment carries no inline script). -->
+                <button type="button" class="btn btn-sm btn-outline-secondary song-toolbar-btn d-none"
+                        id="btn-my-markup"
+                        aria-pressed="false"
+                        aria-label="My notes &amp; highlights"
+                        title="My notes &amp; highlights">
+                    <i class="fa-solid fa-highlighter me-1" aria-hidden="true"></i>
+                    My notes
+                </button>
 
                 <!-- Practice / memorisation mode (#402). Cycles through
                      Full → Dimmed → Hidden; tap an individual hidden line
@@ -1214,9 +1408,12 @@ foreach ($components as $_c) {
                 $compLang    = ($compLangRaw && trim((string)$compLangRaw) !== '')
                              ? trim((string)$compLangRaw)
                              : '';
+                /* #2132 — with no language anywhere, the section is marked
+                   `und` ("not known") rather than `en`: a wrong lang= makes a
+                   screen reader pronounce the words by English rules. */
                 $effectiveLang = $compLang !== ''
                                 ? $compLang
-                                : ($songPrimaryLang !== '' ? $songPrimaryLang : 'en');
+                                : ($songPrimaryLang !== '' ? $songPrimaryLang : 'und');
                 if ($compLang !== '' && !in_array(strtolower($compLang), $songLanguageUnion, true)) {
                     $songLanguageUnion[] = strtolower($compLang);
                 }
@@ -1226,11 +1423,26 @@ foreach ($components as $_c) {
                    The editor stores `number: 0` as a sentinel for "this is the
                    only one of its kind" (issue #795). Treat any non-positive
                    or non-numeric value as "no number" so single-component songs
-                   render as plain "Verse" / "Chorus" rather than "Verse 0". */
+                   render as plain "Verse" / "Chorus" rather than "Verse 0".
+
+                   #1860 Phase 5 Commit 8 — custom-first: a curator-set
+                   `component.label` (e.g. "Kyrie", "isiZulu") REPLACES the
+                   derived "Verse 1" heading entirely when present (D1). The
+                   derived name is still computed unconditionally because it
+                   remains the fallback AND (unchanged) the value the
+                   Structure-tab placeholder / server-side hide-when-equal
+                   fold compare against. $typeClass, the #858 language badge
+                   and the aria-label below all reuse $label as before, so
+                   they automatically inherit the custom label with no
+                   separate wiring. */
                 $displayType = ($type === 'refrain') ? 'chorus' : $type;
                 $label = ucfirst($displayType);
                 if (is_numeric($number) && (int)$number > 0) {
                     $label .= ' ' . (int)$number;
+                }
+                $custom = trim((string)($component['label'] ?? ''));
+                if ($custom !== '') {
+                    $label = $custom;
                 }
 
                 /* CSS class for styling different component types */
@@ -1253,15 +1465,27 @@ foreach ($components as $_c) {
                 <div class="lyric-label" aria-hidden="true">
                     <?= htmlspecialchars($label) ?>
                     <?php if ($showLangBadge): ?>
+                        <?php /* #2137 — the section's language by NAME ("Chinese (Traditional)"),
+                                 not its upper-cased base code: "ZH" could not tell zh-Hans from
+                                 zh-Hant. The tag stays available as the tooltip. */ ?>
                         <span class="badge bg-info text-dark ms-2"
                               style="font-size: 0.65rem; vertical-align: middle;"
-                              title="<?= htmlspecialchars(resolveLanguageName($compLang)) ?>">
-                            <?= htmlspecialchars(strtoupper(preg_replace('/-.*$/', '', $compLang) ?: $compLang)) ?>
+                              title="<?= htmlspecialchars($compLang) ?>">
+                            <?= htmlspecialchars(resolveLanguageName($compLang)) ?>
                         </span>
                     <?php endif; ?>
                 </div>
                 <!-- Lyrics lines -->
-                <?php $compChords = (array)($component['chords'] ?? []); ?>
+                <?php
+                    $compChords = (array)($component['chords'] ?? []);
+                    /* #2073 commit 8 — "who sings this line" per-component lookups.
+                       ihymnsVoiceRunsByLineIndex()/…SpansByLineIndex() are PURE and
+                       return [] whenever $component carries no `voices`/`voiceSpans`
+                       key at all (the whole un-annotated corpus today), so this adds
+                       zero behaviour change for a song nobody has assigned voices on. */
+                    $voiceRuns  = ihymnsVoiceRunsByLineIndex($component);
+                    $voiceSpans = ihymnsVoiceSpansByLineIndex($component);
+                ?>
                 <div class="lyric-lines">
                     <?php foreach ($lines as $lineIdx => $line): ?>
                         <?php
@@ -1277,14 +1501,82 @@ foreach ($components as $_c) {
                                Empty string (no chords for this line) → no chord row. The
                                whole chord layer is CSS-hidden until the user toggles it. */
                             $chordHtml = $songHasChords ? ihymns_render_chord_line_html($compChords[$lineIdx] ?? '') : '';
+                            /* #2073 commit 8 — this line's voice-run membership (null when
+                               nobody sings this line as part of a marked group) and which
+                               round (if any) it belongs to, by its stable line id. */
+                            $voiceRun = $voiceRuns[$lineIdx] ?? null;
+                            $roundId  = ($lineId > 0) ? ($roundIdx['lineRound'][$lineId] ?? 0) : 0;
                         ?>
+                        <?php /* 🔴 See includes/voice_parts_render.php's file-header note —
+                                 this wrapper <div> is a SIBLING that CONTAINS the run's <p>
+                                 lines; it is never wrapped INSIDE a <p>, and the chip row
+                                 inside it is aria-hidden (the wrapper's own aria-label already
+                                 carries the accessible name — WCAG 1.3.1 / 4.1.2). */ ?>
+                        <?php if ($voiceRun !== null && $voiceRun['start']): ?><?= ihymnsVoiceRunOpenTag($voiceRun['parts']) ?><?= ihymnsVoiceChipsHtml($voiceRun['parts']) ?><?php endif; ?>
+                        <?php if ($lineId > 0 && isset($roundIdx['noteAt'][$lineId])): ?><?= ihymnsVoiceRoundNoteHtml($roundIdx['noteAt'][$lineId]) ?><?php endif; ?>
                         <?php if ($chordHtml !== ''): ?><div class="lyric-chords" aria-hidden="true"><?= $chordHtml ?></div><?php endif; ?>
-                        <p class="lyric-line mb-1"><?= htmlspecialchars($line) ?></p>
+                        <?php /* #1266 Phase 2 — data-line-id anchors the per-user markup
+                                 (highlight/note) layer to this line's stable tblLyricLines.Id.
+                                 SONG-LEVEL FACT (the id is the same for every visitor of this
+                                 song), so it is safe on this shared-cache fragment (rule #6) —
+                                 what's PER-USER (which lines are highlighted, whose notes say
+                                 what) is fetched + rendered client-side by song-markup.js, never
+                                 baked in here. Omitted (no attribute at all, not data-line-id="0")
+                                 when $lineId is 0 — an un-migrated install or a line the
+                                 tblLyricLines mirror has no stable Id for — so js/modules/
+                                 song-markup.js's `[data-line-id]` selector only ever sees real,
+                                 anchorable lines (same "absent means unavailable, never a dead
+                                 control" shape as $hasLineTranslations gating the translation
+                                 toggle above).
+                                 #2073 commit 8 — `.lyric-line--bg` marks a WHOLE-LINE echo (every
+                                 part on this line's run is background); `data-round-id` is
+                                 stamped on every subject line of a round so present-mode.js can
+                                 later find them the same way it already finds `.lyric-line`. The
+                                 line's TEXT itself is built by ihymnsVoiceLineHtml(), which
+                                 returns the plain htmlspecialchars()'d text unchanged when this
+                                 line has no sub-line echo spans — so this stays byte-identical
+                                 to the old `htmlspecialchars($line)` for the whole un-annotated
+                                 corpus today. */ ?>
+                        <p class="lyric-line<?= ($voiceRun !== null && $voiceRun['allBg']) ? ' lyric-line--bg' : '' ?> mb-1"<?php if ($lineId > 0): ?> data-line-id="<?= (int)$lineId ?>"<?php endif; ?><?php if ($roundId > 0): ?> data-round-id="<?= $roundId ?>"<?php endif; ?>><?= ihymnsVoiceLineHtml($line, $voiceSpans[$lineIdx] ?? []) ?></p>
                         <?php foreach ($lineTr as $lt): ?>
-                            <p class="lyric-line-translation small text-muted fst-italic mb-1 d-none"
+                            <?php
+                                /* #320 — a transliteration is the SAME words in a
+                                   different alphabet (so someone who can't read the
+                                   original script can still sing along), not a
+                                   different meaning like a translation — it must not
+                                   look like one. It still shares the
+                                   `.lyric-line-translation` class and the SAME
+                                   data-line-translation-for anchor as a translation
+                                   row, on purpose and NOT just for convenience:
+                                   js/modules/song-markup.js's insertNoteAfterLine()
+                                   walks forward over exactly that class (matched
+                                   against this same data attribute) to find where a
+                                   "my note" belongs, and the ONE toggle button above
+                                   shows/hides every row carrying it — a different
+                                   class here would silently drop this row out of
+                                   both. What changes is the swap of `fst-italic` (the
+                                   "different meaning" cue every translation row
+                                   keeps) for `.lyric-line-transliteration` (app.css —
+                                   upright rather than italic, letters slightly
+                                   tracked out, a thin left rule; a "sound this out"
+                                   cue instead of a "this means" one), plus a
+                                   visually-hidden "Romanized:" lead-in so a screen
+                                   reader hears the same distinction a sighted reader
+                                   sees. Translation rows are left exactly as they
+                                   were — this only adds a marker to the NEW kind. */
+                                $isTranslit = ($lt['kind'] ?? 'translation') === 'transliteration';
+                                $ltClasses = 'lyric-line-translation small text-muted mb-1 d-none'
+                                           . ($isTranslit ? ' lyric-line-transliteration' : ' fst-italic');
+                            ?>
+                            <p class="<?= $ltClasses ?>"
                                data-line-translation-for="<?= $lineId ?>"
-                               <?php if ($lt['language'] !== ''): ?>lang="<?= htmlspecialchars($lt['language']) ?>"<?php endif; ?>><?= htmlspecialchars($lt['text']) ?></p>
+                               <?php if ($isTranslit): ?>data-line-translation-kind="transliteration"<?php endif; ?>
+                               <?php if ($lt['language'] !== ''): ?>lang="<?= htmlspecialchars($lt['language']) ?>"<?php endif; ?>><?php if ($isTranslit): ?><span class="visually-hidden">Romanized: </span><?php endif; ?><?= htmlspecialchars($lt['text']) ?></p>
                         <?php endforeach; ?>
+                        <?php /* #2073 commit 8 — close the run wrapper AFTER this line's own
+                                 translation paragraph(s), so a translation of the last line in a
+                                 run stays visually grouped inside it too. */ ?>
+                        <?php if ($voiceRun !== null && $voiceRun['end']): ?></div><?php endif; ?>
                     <?php endforeach; ?>
                 </div>
             </div>
@@ -1318,7 +1610,14 @@ foreach ($components as $_c) {
         || (!$fullyPublicDomain && $copyrightDisplay !== '')
         || $fullyPublicDomain
     ): ?>
-        <footer class="song-credits-footer text-end small text-muted mt-4 pt-3 border-top" role="contentinfo">
+        <?php /* a11y audit m1 (2026-08-28): role="contentinfo" here is an explicit
+                 landmark override on a <footer> nested inside the page's <main>/
+                 article content — an un-roled <footer> in that position already
+                 gets NO implicit landmark role (the HTML-AAM "sectioning root"
+                 rule), so this created a SECOND contentinfo landmark competing
+                 with the real page-level footer. Dropping the role lets it scope
+                 correctly on its own. */ ?>
+        <footer class="song-credits-footer text-end small text-muted mt-4 pt-3 border-top">
             <?php if ($_hasAnyCredit): ?>
                 <?php foreach ($_creditRows as $row): ?>
                     <?php [$rowId, $rowLabel, , $rowNames] = $row; ?>
@@ -1508,10 +1807,17 @@ foreach ($components as $_c) {
 
     <!-- Song translations (#352) — populated client-side from API -->
     <section id="song-translations" class="song-translations mt-4 pt-3 border-top d-none" aria-label="Translations">
-        <h2 class="h6 mb-3 d-flex align-items-center gap-2" role="button" data-bs-toggle="collapse" data-bs-target="#song-translations-list" aria-expanded="true" aria-controls="song-translations-list">
-            <i class="fa-solid fa-language me-1 text-muted" aria-hidden="true"></i>
-            Translations
-            <i class="fa-solid fa-chevron-down ms-auto small text-muted" aria-hidden="true"></i>
+        <h2 class="mb-3">
+            <?php /* a11y audit M1 (2026-08-28) — was <h2 role="button"> with no tabindex: never
+                     focusable, and Bootstrap's collapse data-API only listens for click, so
+                     Enter/Space couldn't toggle it from the keyboard. A real <button> inside the
+                     heading keeps the heading in the outline AND makes the toggle reachable/
+                     operable; the button-reset styling is `.section-toggle-btn` in app.css. */ ?>
+            <button type="button" class="section-toggle-btn h6 mb-0 d-flex align-items-center gap-2 w-100" data-bs-toggle="collapse" data-bs-target="#song-translations-list" aria-expanded="true" aria-controls="song-translations-list">
+                <i class="fa-solid fa-language me-1 text-muted" aria-hidden="true"></i>
+                Translations
+                <i class="fa-solid fa-chevron-down ms-auto small text-muted" aria-hidden="true"></i>
+            </button>
         </h2>
         <div class="collapse show" id="song-translations-list">
             <div class="list-group list-group-flush" id="song-translations-items" role="list">
@@ -1531,7 +1837,7 @@ foreach ($components as $_c) {
         $songMedia = $song['media'] ?? [];
         if (!empty($songMedia)):
             $mediaByKind = [
-                'audio' => [], 'sheet-music' => [], 'midi' => [], 'musicxml' => [],
+                'audio' => [], 'video' => [], 'image' => [], 'sheet-music' => [], 'midi' => [], 'musicxml' => [],
             ];
             foreach ($songMedia as $m) {
                 $k = (string)($m['kind'] ?? '');
@@ -1561,6 +1867,50 @@ foreach ($components as $_c) {
                             <a href="<?= htmlspecialchars($m['streamUrl']) ?>">Download <?= htmlspecialchars($m['fileName']) ?></a>.
                         </audio>
                     </div>
+                <?php endforeach; ?>
+            </div>
+        <?php endif; ?>
+
+        <?php /* #1968 P4 — video: inline HTML5 player (Range-seekable via the
+                 same 206 streaming endpoint as audio). Only PUBLIC rows reach
+                 here — SongData::_songMediaMap() strips admin-only media
+                 server-side, so publishing a row is what makes it appear
+                 (rule #33). Plain markup, no inline script (CSP untouched, #30). */ ?>
+        <?php if (!empty($mediaByKind['video'])): ?>
+            <div class="song-media-video mb-3">
+                <?php foreach ($mediaByKind['video'] as $m): ?>
+                    <div class="mb-2">
+                        <div class="small text-muted mb-1">
+                            <?= htmlspecialchars($m['fileName']) ?>
+                            <?php if (!empty($m['annotation'])): ?>
+                                — <em><?= htmlspecialchars($m['annotation']) ?></em>
+                            <?php endif; ?>
+                        </div>
+                        <video controls preload="none" class="w-100 rounded"
+                               src="<?= htmlspecialchars($m['streamUrl']) ?>">
+                            Your browser doesn't support the video element.
+                            <a href="<?= htmlspecialchars($m['streamUrl']) ?>">Download <?= htmlspecialchars($m['fileName']) ?></a>.
+                        </video>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+        <?php endif; ?>
+
+        <?php if (!empty($mediaByKind['image'])): ?>
+            <div class="song-media-image mb-3 d-flex flex-wrap gap-2">
+                <?php foreach ($mediaByKind['image'] as $m): ?>
+                    <?php /* Alt text: with a visible caption the picture is described right
+                             beside it, so alt="" (a screen reader would otherwise read the
+                             caption twice); without one, say what it is for. The file name
+                             is never a useful alt. */ ?>
+                    <figure class="mb-0">
+                        <img loading="lazy" class="rounded" style="max-width: 100%; max-height: 280px;"
+                             src="<?= htmlspecialchars($m['streamUrl']) ?>"
+                             alt="<?= ($m['annotation'] ?? '') !== '' ? '' : htmlspecialchars('Illustration for ' . $songTitle) ?>">
+                        <?php if (!empty($m['annotation'])): ?>
+                            <figcaption class="small text-muted mt-1"><?= htmlspecialchars($m['annotation']) ?></figcaption>
+                        <?php endif; ?>
+                    </figure>
                 <?php endforeach; ?>
             </div>
         <?php endif; ?>
@@ -1608,7 +1958,11 @@ foreach ($components as $_c) {
            SongData::_worksMap (#840). Lists each Work this song belongs
            to with its sibling members ("other versions of this work")
            grouped under it. Hidden when empty + when the schema isn't
-           applied. */
+           applied. #1860 Phase 5 Commit 7 adds a "Medley of: A, B, C"
+           line per Work when that Work is itself a medley
+           ($w['constituents'], gated on workMedleyReady() —
+           includes/work_admin.php — and empty/absent on a non-medley
+           Work or an un-migrated tblWorkComponents). */
         $songWorks = $song['works'] ?? [];
         if (!empty($songWorks)):
     ?>
@@ -1633,6 +1987,29 @@ foreach ($components as $_c) {
                         <span class="badge bg-success-subtle text-success-emphasis">Canonical version</span>
                     <?php endif; ?>
                 </div>
+                <?php if (!empty($w['constituents'])): ?>
+                    <?php
+                        /* #1860 Phase 5 Commit 7 — "Medley of: A, B, C".
+                           $w['constituents'] is attached by SongData::_worksMap()
+                           step 4, already SortOrder-ordered by
+                           workMedleyConstituentsMap()'s own ORDER BY — no
+                           client-side re-sort needed. Link markup mirrors
+                           the work title link two rows up (same href/
+                           data-navigate/data-work-slug shape) — PLAIN
+                           fragment markup only, no inline <script> (rule
+                           #30 — this fragment can be served through the
+                           shared-cache page=song path with no per-request
+                           CSP nonce). */
+                        $constituentCount = count($w['constituents']);
+                    ?>
+                    <div class="text-muted small mb-1">
+                        Medley of:
+                        <?php foreach ($w['constituents'] as $ci => $cw): ?><a
+                               href="/work/<?= htmlspecialchars($cw['slug']) ?>"
+                               data-navigate="work"
+                               data-work-slug="<?= htmlspecialchars($cw['slug']) ?>"><?= htmlspecialchars($cw['title']) ?></a><?php if ($ci < $constituentCount - 1): ?>,&nbsp;<?php endif; ?><?php endforeach; ?>
+                    </div>
+                <?php endif; ?>
                 <?php
                     $siblings = array_values(array_filter(
                         $w['members'] ?? [],
@@ -1653,7 +2030,7 @@ foreach ($components as $_c) {
                                 <?php endif; ?>
                                 <span class="flex-grow-1"><?= htmlspecialchars(toTitleCase((string)$m['title'])) ?></span>
                                 <?php if (!empty($m['isCanonical'])): ?>
-                                    <i class="fa-solid fa-star text-warning small" aria-label="Canonical version" title="Canonical version"></i>
+                                    <i class="fa-solid fa-star text-warning small" role="img" aria-label="Canonical version" title="Canonical version"></i>
                                 <?php endif; ?>
                                 <i class="fa-solid fa-chevron-right text-muted small" aria-hidden="true"></i>
                             </a>
@@ -1714,7 +2091,7 @@ foreach ($components as $_c) {
                                 <span class="text-muted small">— <?= htmlspecialchars($l['note']) ?></span>
                             <?php endif; ?>
                             <?php if (!empty($l['verified'])): ?>
-                                <i class="fa-solid fa-circle-check text-success small" aria-label="Verified" title="Verified"></i>
+                                <i class="fa-solid fa-circle-check text-success small" role="img" aria-label="Verified" title="Verified"></i>
                             <?php endif; ?>
                         </a>
                     <?php endforeach; ?>
@@ -1726,10 +2103,13 @@ foreach ($components as $_c) {
 
     <!-- Related songs (#118) — populated client-side from songs.json -->
     <section id="related-songs" class="related-songs mt-4 pt-3 border-top d-none" aria-label="Related songs">
-        <h2 class="h6 mb-3 d-flex align-items-center gap-2" role="button" data-bs-toggle="collapse" data-bs-target="#related-songs-list" aria-expanded="true" aria-controls="related-songs-list">
-            <i class="fa-solid fa-music me-1 text-muted" aria-hidden="true"></i>
-            Related Songs
-            <i class="fa-solid fa-chevron-down ms-auto small text-muted related-songs-chevron" aria-hidden="true"></i>
+        <h2 class="mb-3">
+            <?php /* a11y audit M1 — see the matching comment on the Translations heading above. */ ?>
+            <button type="button" class="section-toggle-btn h6 mb-0 d-flex align-items-center gap-2 w-100" data-bs-toggle="collapse" data-bs-target="#related-songs-list" aria-expanded="true" aria-controls="related-songs-list">
+                <i class="fa-solid fa-music me-1 text-muted" aria-hidden="true"></i>
+                Related Songs
+                <i class="fa-solid fa-chevron-down ms-auto small text-muted related-songs-chevron" aria-hidden="true"></i>
+            </button>
         </h2>
         <div class="collapse show" id="related-songs-list">
             <div class="list-group list-group-flush" id="related-songs-items" role="list">

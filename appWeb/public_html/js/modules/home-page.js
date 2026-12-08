@@ -24,7 +24,7 @@
 
 import { toTitleCase } from '../utils/text.js';
 import { escapeHtml } from '../utils/html.js';
-import { SONGBOOK_NAMES, STORAGE_HISTORY, STORAGE_AUTH_TOKEN } from '../constants.js';
+import { songbookLabel, STORAGE_HISTORY, STORAGE_AUTH_TOKEN, STORAGE_MOST_VIEWED_PERIOD } from '../constants.js';
 import { apiFetch } from '../utils/api-client.js';
 
 /**
@@ -36,6 +36,7 @@ import { apiFetch } from '../utils/api-client.js';
 export function initHomePage() {
     loadPopularSongs();
     loadRecentlyViewed();
+    loadMyMostViewed();
     loadTags();
 
     /* #448 — hydrate the signed-in viewer's saved home layout (reorder +
@@ -157,7 +158,6 @@ function renderPopularRow(s, opts = {}) {
        so it carries no songbook prefix; fall back to '' (the empty badge renders the
        book-glyph) rather than mis-using the whole PublicId as an abbreviation. */
     const book     = s.songbook || (id.includes('-') ? id.split('-')[0] : '') || '';
-    const bookName = s.songbookName || SONGBOOK_NAMES[book] || book;
     const number   = s.number ?? '';
     const views    = s.views ?? 0;
 
@@ -181,8 +181,14 @@ function renderPopularRow(s, opts = {}) {
                 <div class="song-info flex-grow-1">
                     <span class="song-title">${escapeHtml(title)}</span>
                     <small class="text-muted d-block">
-                        <span class="songbook-name-full">${escapeHtml(bookName)}</span>
-                        <span class="songbook-name-abbr">${escapeHtml(book)}</span>
+                        ${/* #1531 — the ONE shared abbr→full-NAME resolver (registry-
+                             backed, covers EVERY songbook not just the six SONGBOOK_NAMES
+                             fallbacks the hand-rolled version used) — matches search /
+                             favorites / history / setlist rows. songbookLabel emits the
+                             same two-span structure, so app.css's responsive width-swap
+                             still applies; a book with no resolved name degrades to the
+                             bare abbr. */''}
+                        ${songbookLabel(book, s.songbookName)}
                     </small>
                 </div>
                 ${viewsBadge}
@@ -229,6 +235,67 @@ async function loadRecentlyViewed() {
     } catch {
         /* Non-fatal — leave the section hidden. */
     }
+}
+
+/* ==================================================================
+ * YOUR MOST VIEWED (#2175, account/profile rewrite PR 2a step 2a-7)
+ *
+ * Signed-in people only, and only on a site where an admin has switched
+ * the new account behaviour on: the server answers 409 otherwise (and 401
+ * when the token is no longer good), and the section simply stays hidden.
+ * The home fragment is shared-cache, so it cannot know either fact; this
+ * module asks. The person picks a period (30d | 90d | 12m | all); the pick
+ * is remembered on this device. With no pick we send no period, and the
+ * server uses the person's saved choice, else 12 months.
+ * ================================================================== */
+const MY_MOST_VIEWED_PERIODS = ['30d', '90d', '12m', 'all'];
+
+function loadMyMostViewed() {
+    const token = localStorage.getItem(STORAGE_AUTH_TOKEN);
+    if (!token) return;
+
+    const section = document.getElementById('my-most-viewed-section');
+    const list    = document.getElementById('my-most-viewed-list');
+    const select  = document.getElementById('my-most-viewed-period');
+    const empty   = document.getElementById('my-most-viewed-empty');
+    if (!section || !list || !select) return;
+
+    let remembered = '';
+    try {
+        const v = localStorage.getItem(STORAGE_MOST_VIEWED_PERIOD) || '';
+        if (MY_MOST_VIEWED_PERIODS.includes(v)) remembered = v;
+    } catch { /* private mode: no remembered pick */ }
+
+    let latest = 0;   // a slower, older answer must never overwrite a newer one
+    const load = async (period, first) => {
+        const mine = ++latest;
+        try {
+            const url = '/api?action=my_most_viewed' + (period ? '&period=' + encodeURIComponent(period) : '');
+            const res = await apiFetch(url, { headers: { 'Authorization': 'Bearer ' + token } });
+            if (mine !== latest) return;
+            if (!res.ok) return;                 // 409 not switched on here, 401, 429, ...: stay as we are
+            const data = await res.json();
+            if (mine !== latest) return;
+            const songs = Array.isArray(data.songs) ? uniqueBySongId(data.songs) : [];
+            if (first && songs.length === 0) return;     // nothing yet: keep the card hidden
+            if (MY_MOST_VIEWED_PERIODS.includes(data.period)) select.value = data.period;
+            list.innerHTML = songs.map(s => renderPopularRow(s)).join('');
+            if (empty) empty.classList.toggle('d-none', songs.length > 0);
+            section.style.display = '';
+            window.iHymnsApp?.router?.fixBadgeContrast?.();
+        } catch {
+            /* Non-fatal: leave the section as it is. */
+        }
+    };
+
+    select.addEventListener('change', () => {
+        const picked = select.value;
+        try { localStorage.setItem(STORAGE_MOST_VIEWED_PERIOD, picked); } catch { /* quota / private mode */ }
+        /* PR 2b: the chosen period follows the account (home.mostViewedPeriod): tell the sync. */
+        try { window.iHymnsApp?.syncStorage?.(STORAGE_MOST_VIEWED_PERIOD); } catch { /* the sync is best effort */ }
+        load(picked, false);
+    });
+    load(remembered, true);
 }
 
 /* ==================================================================
@@ -285,34 +352,16 @@ async function loadTags() {
     const seen = new Set();
     el.innerHTML = tags.map(t => renderThemeChip(t, seen)).join('');
 
-    /* If we filled the popular cap there are probably more themes — offer
-       a one-click inline reveal of the remaining set. The popular chips
-       (with counts) stay; the rest append without counts. */
+    /* If we filled the popular cap there are probably more themes — link to
+       the searchable /themes A–Z index (#1148) rather than re-creating the
+       unbounded chip wall inline (the exact failure #1148 was filed about, one
+       click deep). The [data-navigate] delegation (app.js) handles the SPA
+       navigation, so this module makes no further fetch. */
     if (tags.length >= POPULAR_TAGS_LIMIT) {
-        const moreBtn = document.createElement('button');
-        moreBtn.type = 'button';
-        moreBtn.className = 'btn btn-sm btn-link theme-show-all px-1';
-        moreBtn.textContent = 'Browse all themes →';
-        el.appendChild(moreBtn);
-
-        moreBtn.addEventListener('click', async () => {
-            moreBtn.disabled = true;
-            let all = [];
-            try {
-                const res  = await apiFetch('/api?action=tags');
-                const data = await res.json();
-                all = Array.isArray(data.tags) ? data.tags : [];
-            } catch {
-                /* Network blip — leave the popular strip as-is. */
-            }
-            const extra = all.filter(t => !seen.has(t.slug || ''));
-            if (extra.length) {
-                moreBtn.insertAdjacentHTML(
-                    'beforebegin',
-                    extra.map(t => renderThemeChip(t, seen)).join('')
-                );
-            }
-            moreBtn.remove();
-        });
+        el.insertAdjacentHTML(
+            'beforeend',
+            '<a href="/themes" data-navigate="themes" class="btn btn-sm btn-link theme-show-all px-1">'
+            + 'Browse all themes <span aria-hidden="true">&rarr;</span></a>'
+        );
     }
 }

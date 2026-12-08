@@ -38,8 +38,17 @@ foreach ($_manageEntitlements as $_e) {
     if (userHasEntitlement($_e, $_role)) { $_canManage = true; break; }
 }
 if (!$_canManage) {
-    http_response_code(403);
-    exit('Access denied. A management entitlement is required.');
+    /* The dashboard opens for ANY of several entitlements, so there is no one
+       permission to name. "Back to dashboard" would point at this same page,
+       so the only way out offered is the main site. */
+    adminDeny(
+        403,
+        "You don't have permission to use the admin area. Ask an administrator if you need access.",
+        [
+            'title'   => "You don't have access",
+            'actions' => [['label' => 'Go to iHymns', 'href' => '/', 'primary' => true]],
+        ]
+    );
 }
 
 $activePage  = 'dashboard';
@@ -93,7 +102,18 @@ try {
    home tiles. */
 $totalSongbooks= $tryInt('SELECT COUNT(*) FROM tblSongbooks WHERE SongCount > 0 AND ' . songbookVisibleSql($db, ''));
 $pendingReqs   = $tryInt("SELECT COUNT(*) FROM tblSongRequests WHERE Status = 'pending'");
-$logins24h     = $tryInt('SELECT COUNT(*) FROM tblLoginAttempts WHERE Success = 1 AND AttemptedAt >= (NOW() - INTERVAL 1 DAY)');
+/* #1929 — scoped to Action='login' once the column exists, so a flood of
+   unrelated attempts (registration, service_join, …) can no longer inflate
+   this tile. Gated on loginAttemptsActionReady() so an un-migrated install
+   keeps reading exactly the query it always has ($tryInt's try/catch would
+   otherwise degrade an un-migrated install's tile to 0 on an unknown-column
+   error — this avoids that regression entirely). */
+$loginActionReady = loginAttemptsActionReady($db);
+$logins24h     = $tryInt(
+    'SELECT COUNT(*) FROM tblLoginAttempts WHERE Success = 1'
+    . ($loginActionReady ? " AND Action = 'login'" : '')
+    . ' AND AttemptedAt >= (NOW() - INTERVAL 1 DAY)'
+);
 $views24h      = $tryInt('SELECT COUNT(*) FROM tblSongHistory WHERE ViewedAt >= (NOW() - INTERVAL 1 DAY)');
 
 /* User counts by role */
@@ -123,6 +143,30 @@ try {
     $stmt->close();
 } catch (\Throwable $_e) {}
 
+/* CAPTCHA provider health (#947/#340 outage fallback) — a banner when the
+   challenge is configured but this server has observed the provider failing.
+   ⚠️ READ-ONLY AND FREE: two memoized getAppSetting() reads, no probe, no
+   outbound call. A dashboard must never be able to trigger a network request to
+   a third party, and the verdict itself comes from the SAME pure function the
+   gate uses, so this banner can never claim something enforcement disagrees
+   with (rule #35). Wrapped defensively so a dormant/blank install, or one whose
+   settings row does not exist yet, renders exactly as before. */
+$captchaHealthBanner = null;
+try {
+    require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'captcha.php';
+    if (captchaConfigured()) {
+        $_chState = captchaHealthState();
+        if ((string)($_chState['status'] ?? 'up') !== 'up') {
+            $captchaHealthBanner = [
+                'status' => (string)$_chState['status'],
+                'open'   => captchaOutageDecision($_chState, time()) === 'admit',
+            ];
+        }
+    }
+} catch (\Throwable $_e) {
+    $captchaHealthBanner = null;   /* never let a status read break the dashboard */
+}
+
 $csrf = csrfToken();
 ?>
 <!DOCTYPE html>
@@ -142,7 +186,30 @@ $csrf = csrfToken();
 
     <div class="container-admin py-4">
 
-        <h1 class="h4 mb-1"><i class="bi bi-speedometer2 me-2"></i>Admin Portal</h1>
+        <?php if ($captchaHealthBanner !== null): ?>
+            <div class="alert <?= $captchaHealthBanner['status'] === 'misconfig' ? 'alert-danger' : 'alert-warning' ?> alert-dismissible fade show" role="alert">
+                <?php if ($captchaHealthBanner['status'] === 'misconfig'): ?>
+                    <i aria-hidden="true" class="bi bi-key me-1"></i>
+                    <strong>The bot-protection provider is rejecting our secret key.</strong>
+                    This is a settings mistake, not an outage &mdash; waiting will not fix it. Guarded forms are
+                    currently letting people through on the ordinary rate limits so nobody is locked out.
+                <?php else: ?>
+                    <i aria-hidden="true" class="bi bi-exclamation-triangle me-1"></i>
+                    <strong>The bot-protection provider is not answering this server.</strong>
+                    <?php if ($captchaHealthBanner['open']): ?>
+                        Guarded forms are temporarily letting people through on the ordinary rate limits, so
+                        nobody is locked out. This clears itself as soon as the provider answers again.
+                    <?php else: ?>
+                        The last check failed, but it is now out of date &mdash; the next guarded request will
+                        re-check before deciding anything.
+                    <?php endif; ?>
+                <?php endif; ?>
+                <a href="/manage/configuration#captcha" class="alert-link">Open CAPTCHA settings</a>.
+                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+            </div>
+        <?php endif; ?>
+
+        <h1 class="h4 mb-1"><i aria-hidden="true" class="bi bi-speedometer2 me-2"></i>Admin Portal</h1>
         <p class="text-secondary small mb-4">
             Welcome back, <strong><?= htmlspecialchars($currentUser['display_name'] ?? $currentUser['username'] ?? 'admin') ?></strong>.
             Quick snapshot of the app + shortcuts to every admin surface.
@@ -209,7 +276,7 @@ $csrf = csrfToken();
         <!-- Users by Role -->
         <?php if (hasRole($currentUser['role'], 'admin')): ?>
         <div class="card-admin p-3 mb-4">
-            <h2 class="h6 mb-3"><i class="bi bi-shield-check me-2"></i>Users by Role</h2>
+            <h2 class="h6 mb-3"><i aria-hidden="true" class="bi bi-shield-check me-2"></i>Users by Role</h2>
             <div class="row g-2">
                 <?php foreach (allRoles() as $role): ?>
                 <div class="col-6 col-md-3">
@@ -336,7 +403,7 @@ $csrf = csrfToken();
                                 $tierCls   = $tier === 'global_admin' ? 'lock-chip-global-admin' : 'lock-chip-admin';
                                 $tierLabel = $tier === 'global_admin' ? 'Requires Global Admin' : 'Requires Admin';
                         ?>
-                            <i class="bi bi-lock-fill lock-chip lock-chip-corner <?= $tierCls ?>"
+                            <i aria-hidden="true" class="bi bi-lock-fill lock-chip lock-chip-corner <?= $tierCls ?>"
                                aria-label="<?= htmlspecialchars($tierLabel, ENT_QUOTES, 'UTF-8') ?>"
                                title="<?= htmlspecialchars($tierLabel, ENT_QUOTES, 'UTF-8') ?>"></i>
                         <?php endif; ?>
@@ -354,18 +421,18 @@ $csrf = csrfToken();
         <?php if (hasRole($currentUser['role'], 'admin')): ?>
         <div class="card-admin p-3 mb-4">
             <div class="d-flex align-items-center justify-content-between mb-3">
-                <h2 class="h6 mb-0"><i class="bi bi-clock-history me-2"></i>Recent Users</h2>
+                <h2 class="h6 mb-0"><i aria-hidden="true" class="bi bi-clock-history me-2"></i>Recent Users</h2>
                 <a href="/manage/users" class="btn btn-sm btn-outline-secondary">View All</a>
             </div>
             <div class="table-responsive">
                 <table class="table table-sm table-borderless mb-0">
                     <thead>
                         <tr class="text-muted small">
-                            <th>Username</th>
-                            <th>Display Name</th>
-                            <th>Role</th>
-                            <th>Status</th>
-                            <th>Created</th>
+                            <th scope="col">Username</th>
+                            <th scope="col">Display Name</th>
+                            <th scope="col">Role</th>
+                            <th scope="col">Status</th>
+                            <th scope="col">Created</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -399,7 +466,7 @@ $csrf = csrfToken();
         <?php if (($currentUser['role'] ?? '') === 'global_admin'): ?>
         <div class="card-admin p-3">
             <h2 class="h6 mb-3 d-flex align-items-center gap-2">
-                <i class="bi bi-info-circle"></i>
+                <i aria-hidden="true" class="bi bi-info-circle"></i>
                 System Info
                 <!-- Audience cue (#641) — global_admin gating is enforced
                      by the surrounding `if`; the badge makes it
@@ -420,7 +487,7 @@ $csrf = csrfToken();
         </div>
         <?php else: ?>
         <div class="card-admin p-3">
-            <h2 class="h6 mb-3"><i class="bi bi-person-badge me-2"></i>Your session</h2>
+            <h2 class="h6 mb-3"><i aria-hidden="true" class="bi bi-person-badge me-2"></i>Your session</h2>
             <table class="table table-sm table-borderless mb-0 small">
                 <tr><td class="text-muted" style="width:40%">Your Role</td><td><?= htmlspecialchars(roleLabel($currentUser['role'])) ?></td></tr>
                 <tr><td class="text-muted">Your Username</td><td><code><?= htmlspecialchars($currentUser['username']) ?></code></td></tr>

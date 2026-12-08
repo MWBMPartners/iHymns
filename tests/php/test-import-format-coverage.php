@@ -53,7 +53,12 @@ declare(strict_types=1);
  * directories from their own parser tests (test-videopsalm-parser.php,
  * fixtures/freeshow/, fixtures/opensong/) — reused here rather than
  * duplicated, per the modularity rule (CLAUDE.md: "if a shared module/asset
- * already exists, reuse it — do not duplicate").
+ * already exists, reuse it — do not duplicate"). pro7 (epic #1968 / #885)
+ * likewise reuses the golden REAL-fixture corpus at
+ * tests/fixtures/propresenter/ rather than a fabricated fixtures/single-file/
+ * fixture — that plan's owner mandate is "no more false positives", so every
+ * `.pro` byte used to prove the decoder correct must come from a genuine
+ * third-party ProPresenter export, never one typed by hand.
  *
  * pptx and easyworship are NAMED, NARROW exemptions from the
  * fixture-parses-clean check: both are path/archive-based (a .pptx is a zip
@@ -71,6 +76,12 @@ declare(strict_types=1);
  * import_file case → red; (b) adding a bogus format key to import2.php's
  * $formats dropdown → red; (c) truncating the opensong single-file
  * fixture → red; each restored → green.
+ *
+ * #1968 PR-3 ADDITION (2026-08-28): the new 'proplaylist' $formatParsers
+ * entry's own check was mutated (`count($plan) > 0` → `count($plan) > 999`,
+ * an impossible threshold for the tiny real fixture) → the "'proplaylist'
+ * fixture parses successfully via its real parser" assertion went RED,
+ * then reverted → green.
  *
  *   php tests/php/test-import-format-coverage.php
  *
@@ -404,12 +415,72 @@ $formatParsers = [
             return $parsed !== null;
         },
     ],
+    'pro7' => [
+        /* epic #1968 / #885 — reuses the golden-fixture corpus at
+           tests/fixtures/propresenter/ (modularity rule) rather than a NEW
+           fixtures/single-file/pro7.pro: the plan's "no more false
+           positives" mandate (§0) requires every .pro fixture used to prove
+           the decoder/parser correct be a REAL third-party ProPresenter
+           export, never a hand-fabricated one — that corpus, with its own
+           committed expected/*.json + dedicated tests/php/test-pp7-*.php
+           suite, IS that real corpus. Duplicating a fake one here just to
+           have a fixtures/single-file/ entry would be the exact anti-
+           pattern the plan exists to prevent. */
+        'fixture' => dirname(__DIR__) . '/fixtures/propresenter/v7-at-the-cross-mac.pro',
+        'check'   => static function (string $body): bool {
+            [$parsed] = _bulkImport_parsePro7($body);
+            return $parsed !== null;
+        },
+    ],
+    'probundle' => [
+        /* epic #1968 P2 — reuses the SAME golden-fixture corpus as 'pro7'
+           above, one level up: tests/fixtures/propresenter/synthetic-zip64.probundle
+           is a ZIP container built by tools/pp7-gen-zip64-bundle.js (to exercise
+           the real, byte-verified ZIP64-sentinel quirk real ProPresenter exports
+           carry — see includes/propresenter7_zip.php's doc-block), but its INNER
+           `.pro` entry is BYTE-IDENTICAL to the genuine third-party
+           bussnet-test.pro fixture (proven in tests/php/test-pp7-zip.php's own
+           "byte-identical to the committed bussnet-test.pro source" assertion) —
+           so the SONG CONTENT this check parses is real, only the outer ZIP
+           shell is synthesised to hit the ZIP64 code path deliberately. Checks
+           the pure entry-classifier + pure .pro parser directly (both DB-free,
+           same as every other entry here) rather than the DB-touching
+           _bulkImport_processProbundle() orchestrator, which this file's other
+           entries have no equivalent of touching either. */
+        'fixture' => dirname(__DIR__) . '/fixtures/propresenter/synthetic-zip64.probundle',
+        'check'   => static function (string $body): bool {
+            require_once dirname(__DIR__, 2) . '/appWeb/public_html/includes/propresenter7_zip.php';
+            $entries = pp7ZipListEntries($body);
+            $classified = _bulkImport_probundleClassifyEntries($entries);
+            if (count($classified['pro']) < 1) { return false; }
+            $proBytes = pp7ZipReadEntry($body, $classified['pro'][0]);
+            [$parsed] = _bulkImport_parsePro7($proBytes);
+            return $parsed !== null;
+        },
+    ],
     'freeshow' => [
         /* Reuses the existing FreeShow parser-test fixture directory. */
         'fixture' => $fixtureDir . '/freeshow/simple-song.show',
         'check'   => static function (string $body): bool {
             [$show] = _bulkImport_parseFreeShow($body);
             return $show !== null;
+        },
+    ],
+    'proplaylist' => [
+        /* epic #1968 PR-3 — reuses the SAME golden-fixture corpus as 'pro7'/
+           'probundle' above (modularity rule; the plan's "no more false
+           positives" mandate applies to a service order exactly as it does
+           to a single presentation — see those two entries' own comments).
+           Checks the pure decode + pure item-mapping core
+           (pp7ReadPlaylistBundle() + _bulkImport_proplaylistBuildPlan()),
+           both DB-free, same posture as every other entry here — never the
+           DB-touching _bulkImport_processProplaylist() orchestrator. */
+        'fixture' => dirname(__DIR__) . '/fixtures/propresenter/bussnet-sample-service.proplaylist',
+        'check'   => static function (string $body): bool {
+            require_once dirname(__DIR__, 2) . '/appWeb/public_html/includes/propresenter7_playlist.php';
+            $bundle = pp7ReadPlaylistBundle($body);
+            $plan   = _bulkImport_proplaylistBuildPlan($bundle['document'], $bundle['proEntries']);
+            return count($plan) > 0;
         },
     ],
     'proclaim' => [

@@ -6,20 +6,60 @@
  * PURPOSE:
  * In-app help and user guide. Provides instructions for using the
  * application, including accounts &amp; signing in (email, password,
- * Sign in with Apple, signed-in devices), searching, reading a song
- * (musical key/tempo/time signature, transpose/chords, sheet music,
- * audio, compare versions, Presentation mode), sharing &amp; exporting
- * songs to projection software, favourites, setlists (incl. templates
- * &amp; service plans), collections/series, Song of the Day, personal
+ * Sign in with Apple, naming &amp; signing out signed-in devices),
+ * searching, reading a song (musical key/tempo/time signature,
+ * transpose/chords, sheet music, audio, compare versions, Presentation
+ * mode), who sings each part (voice-part labels, echoes and rounds),
+ * sharing &amp; exporting songs to projection software (incl.
+ * chords travelling both ways with a ProPresenter file), favourites,
+ * setlists (incl. templates &amp; service plans, sharing by link,
+ * printing &amp; PDF), collections/series, Song of the Day, personal
  * stats, themes, PWA install, offline songs, following a live service
  * (Service Mode, for a congregant), Go Live (Live Follow — any
  * signed-in user hosting their own live session), notifications
  * (Web Push), requesting a song (incl. tracking your own requests),
- * keyboard shortcuts, and accessibility.
+ * keyboard shortcuts, accessibility, and — for a curator/admin — an
+ * overview of the admin portal (incl. bringing songs in from other
+ * worship software and an organisation's logo &amp; licences).
  *
  * Loaded via AJAX: api.php?page=help
  *
- * Last updated: 2026-08-11 (#91 final docs sweep) — added three topics
+ * Last updated: 2026-09-08 — two corrections. (a) The Esc row in the
+ * shortcut table had said &ldquo;Close search / modal&rdquo; ever since
+ * #812 removed the header search bar; Escape has closed nothing
+ * search-related since then, so it now names what Escape really does. The
+ * matching row in the keyboard-shortcuts overlay
+ * (js/modules/shortcuts.js) was wrong in the same way and was fixed in
+ * the same change. (b) Two claims in the new &ldquo;Who Sings Each
+ * Part&rdquo; topic below were checked against the code and did not hold
+ * — see the note beside that topic&rsquo;s bullet list.
+ * Previous update 2026-09-07 — added a &ldquo;Who Sings Each Part&rdquo;
+ * topic, immediately after Reading a Song. The voice-part / echo / round
+ * feature shipped with help for CURATORS only (manage/help.php's
+ * &ldquo;Voice-part Suggestions&rdquo; section, which describes the review
+ * queue) — a reader who opened a song and saw a &ldquo;Women&rdquo; label
+ * above two lines had nothing anywhere explaining what it was. Also
+ * corrected the keyboard-shortcuts overlay (js/modules/shortcuts.js) to
+ * list the B key, which this page already documents.
+ * Previous update 2026-09-05 — corrected the Presentation-mode bullet and
+ * the shortcut table: P opens the one full-screen view (one section at a
+ * time, arrow keys), and B blanks the screen while presenting.
+ * Previous update 2026-08-28 — under Account &amp; Signing In, noted that
+ * a signed-in device can now be given a name of its own (not just its
+ * platform); under Sharing &amp; Exporting Songs, that a ProPresenter
+ * export now carries a song's chords along with it; and under Admin
+ * Portal, that the Song Editor can bring songs in from other worship
+ * software (incl. whole ProPresenter bundles and service playlists,
+ * which arrive as a ready-made set list) and that an organisation can
+ * now hold more than one licence and upload its own logo.
+ * Previous update 2026-08-21 (docs-sync sweep) — noted under Searching
+ * that song / writer / composer / tune / place search now ignores
+ * accents and curly apostrophes (searching "cafe" finds "Café", "dont"
+ * finds "don't"), online and in the offline cache (#1039); and under
+ * Setlists &amp; Sharing that a shared link follows the set list's own
+ * expiry — once that passes the link stops serving and shows "no
+ * longer shared", with nothing deleted (#1699).
+ * Previous update 2026-08-11 (#91 final docs sweep) — added three topics
  * that had shipped without any in-app help: "Printing &amp; Saving as
  * PDF" (print templates, signed-in Download PDF, whole-set-list single
  * PDF, CCLI copies prompt — #1767 remainder) after Sharing &amp;
@@ -158,11 +198,19 @@ declare(strict_types=1);
                         shared church computer you forgot to sign out of. Each row shows the
                         device's name (or platform, if it never sent one) and roughly how long
                         ago it was last used; the device you're reading this on carries a
-                        <strong>This device</strong> badge and has no button of its own.
+                        <strong>This device</strong> badge.
+                    </p>
+                    <p>
+                        Platform names like &ldquo;Chrome on Windows&rdquo; aren't always easy
+                        to tell apart, so tap <strong>Rename</strong> beside any device —
+                        including this one — to give it a name of your own, such as
+                        &ldquo;Church iPad&rdquo; or &ldquo;My phone&rdquo;. Leave the name blank
+                        to go back to the platform name.
                     </p>
                     <p class="small text-muted mb-0">
                         Tap <strong>Sign out</strong> beside any other device to end its
-                        session immediately — it will need to sign in again next time. To end
+                        session immediately — it will need to sign in again next time. The
+                        device you're reading this on has no Sign out button of its own; to end
                         your <em>own</em> current session, use the ordinary Sign Out button
                         above instead.
                     </p>
@@ -229,6 +277,7 @@ declare(strict_types=1);
                 <div class="accordion-body">
                     <h3 class="h6">Text Search</h3>
                     <p>Type in the search bar to find songs by title, lyrics, writer, or composer. Results appear as you type.</p>
+                    <p>Accents and curly apostrophes don't matter &mdash; searching <em>cafe</em> finds &ldquo;Caf&eacute;&rdquo;, and <em>dont</em> finds &ldquo;don&rsquo;t&rdquo;. The same holds for songwriter, tune and place searches, whether you're online or using downloaded songs offline.</p>
                     <p>You can filter results by songbook using the dropdown menu.</p>
 
                     <h3 class="h6">Number Search</h3>
@@ -301,10 +350,102 @@ declare(strict_types=1);
                         <li><strong>Sheet music:</strong> songs that have notation can switch to a <strong>sheet-music view</strong> to read the score.</li>
                         <li><strong>Audio playback:</strong> when a recording or tune is linked, play it back from the song page.</li>
                         <li><strong>Compare versions:</strong> when the same song appears in more than one songbook, open <strong>Compare versions</strong> to view the variants side by side.</li>
-                        <li><strong>Presentation mode:</strong> tap <strong>Presentation</strong> (or press <kbd>P</kbd>) for a large, full-screen, one-stanza-at-a-time view suitable for projecting or reading at a distance. Use the arrow keys to move between sections.</li>
+                        <li><strong>Presentation mode:</strong> tap <strong>Present</strong> (or press <kbd>P</kbd>) for a large, full-screen, one-stanza-at-a-time view suitable for projecting or reading at a distance — step through with the arrow keys, a Bluetooth foot pedal, or a swipe on a touchscreen. While presenting, press <kbd>B</kbd> (or tap <strong>Blank</strong>) to black out the screen between songs, and pick a time from the countdown menu to show a &ldquo;Service begins in&hellip;&rdquo; clock before you start.</li>
                         <li><strong>Themes &amp; tags:</strong> where a curator has themed a song, its topics show as tappable chips near the top of the page (e.g. &ldquo;Grace&rdquo;, &ldquo;Communion&rdquo;). Tap one to open a theme page listing every hymn that shares it.</li>
                         <li><strong>Previous / next:</strong> step through the songbook in number order with the <kbd>&larr;</kbd> and <kbd>&rarr;</kbd> arrow keys.</li>
                     </ul>
+                </div>
+            </div>
+        </div>
+
+        <!-- Who sings each part (#2073) — voice parts, echoes and rounds.
+             The feature shipped in 8219f456 with admin-side help only
+             (manage/help.php's "Voice-part Suggestions" section, which is
+             about the curator review queue). A reader opening a song and
+             seeing a "Women" label above two lines had nothing at all
+             explaining what it meant, so this topic covers the reader's
+             half. Placed immediately after "Reading a Song" because that
+             is where the labels are seen. -->
+        <div class="accordion-item">
+            <h2 class="accordion-header">
+                <button class="accordion-button collapsed"
+                        type="button"
+                        data-bs-toggle="collapse"
+                        data-bs-target="#help-voice-parts"
+                        aria-expanded="false"
+                        aria-controls="help-voice-parts">
+                    <i class="fa-solid fa-users me-2" aria-hidden="true"></i>
+                    Who Sings Each Part
+                </button>
+            </h2>
+            <div id="help-voice-parts" class="accordion-collapse collapse" data-bs-parent="#help-accordion">
+                <div class="accordion-body">
+                    <p>
+                        Plenty of hymns and worship songs give different lines to different
+                        groups &mdash; the women sing two lines, then the men, then everybody
+                        together. Where someone has recorded that for a song, iHymns shows it
+                        rather than leaving you to guess.
+                    </p>
+                    <?php /* Corrected 2026-09-08, before this topic was ever deployed —
+                             the two bullets below were checked against the code in review
+                             and both were wrong, so no reader was ever shown them. Recorded
+                             here anyway so the mistakes are not repeated.
+
+                             (1) The first bullet offered "Everyone" as one of the labels a
+                             reader can see. It never appears. The group everybody sings in
+                             is labelled "All" on screen: see the 'all' kind in
+                             includes/vocal_parts.php, whose label is "All". "Everyone
+                             sings." is only that kind's internal description, which is never
+                             shown, and a song whose words say "EVERYONE:" is turned into a
+                             label reading "All" by the same file's marker map.
+
+                             (2) The Echoes bullet described the whole-line treatment (set in
+                             from the margin, italics, a line down the side) and then said an
+                             echo can be "a whole line, or just a few words inside a line",
+                             implying one description covered both. It does not. A whole-line
+                             echo gets css/app.css's .lyric-line--bg plus the run's dashed
+                             .lyric-voice-run--bg border. An echo of a few words inside a
+                             line is a span that gets .lyric-voice-span--bg instead: a dotted
+                             underline and a small return arrow, with no indent and no line
+                             down the side, because it sits in the middle of a sentence. */ ?>
+                    <ul>
+                        <li>
+                            <strong>A small label above the lines.</strong> You&rsquo;ll see a short
+                            label &mdash; &ldquo;Women&rdquo;, &ldquo;Men&rdquo;, &ldquo;All&rdquo;,
+                            &ldquo;Choir&rdquo;, or a named singer &mdash; sitting just above the run of
+                            lines it applies to. These labels are shown in capitals on the page, so you
+                            will see WOMEN, MEN, ALL. If several lines in a row are sung by the same
+                            group, the label appears once above the whole run, not on every line.
+                        </li>
+                        <li>
+                            <strong>Echoes.</strong> Where one group sings a short phrase and another
+                            answers it back, the answering part is shown as an echo. When the echo is a
+                            whole line, it is set slightly in from the margin, in italics, with a dashed
+                            line down its side. When only a few words inside a line are echoed, just
+                            those words are marked, with a small return arrow and a dotted underline.
+                        </li>
+                        <li>
+                            <strong>Rounds.</strong> A round (sometimes called a canon) is where several
+                            groups sing the <em>same</em> words, each starting a little later than the
+                            one before. When a song has one, Presentation mode adds an extra slide
+                            straight after the section it belongs to, showing which group comes in when,
+                            so you can step through the order in front of a congregation.
+                        </li>
+                        <li>
+                            <strong>Screen readers.</strong> Each run of lines is announced with who sings
+                            it &mdash; &ldquo;Women&rdquo;, &ldquo;Women and Men&rdquo;, or
+                            &ldquo;Women, echoed by Backing&rdquo; &mdash; so the grouping is spoken as
+                            information about the song, not read out as if it were part of the words.
+                        </li>
+                    </ul>
+                    <p class="small text-muted mb-0">
+                        Not every song has this. Many older entries still carry these markings as plain
+                        text inside the words themselves, left over from however the song was first typed
+                        in. Curators are working through those; if you&rsquo;re an editor, you set who
+                        sings what from the <strong>Who sings</strong> panel in the Song Editor, and
+                        there is a review queue of suggestions under <strong>Voice-part suggestions</strong>
+                        in the admin menu.
+                    </p>
                 </div>
             </div>
         </div>
@@ -334,6 +475,11 @@ declare(strict_types=1);
                         OpenSong, VideoPsalm, FreeShow, Proclaim, or ChordPro (a plain
                         chord-sheet file). Your browser downloads a file that you then open
                         or import in that program.
+                    </p>
+                    <p>
+                        Where a song has chords recorded, a <strong>ProPresenter</strong>
+                        export carries them along too — ready for a stage display or monitor —
+                        while the words the congregation sees stay clean and chord-free.
                     </p>
                     <p class="small text-muted mb-0">
                         If the menu opens but nothing downloads, refresh the page once — you
@@ -368,8 +514,9 @@ declare(strict_types=1);
                     <p>
                         On a song page, tap <strong>Print</strong> and pick a
                         <strong>template</strong>. Curators design these templates — they decide
-                        which blocks appear (title, lyrics, credits, copyright, chords), the page
-                        size, and more — so the printout looks the way your church likes it.
+                        which blocks appear (title, lyrics, credits, copyright, chords, and your
+                        church's own logo where one has been uploaded), the page size, and more —
+                        so the printout looks the way your church likes it.
                     </p>
                     <h3 class="h6">Download PDF</h3>
                     <p>
@@ -539,6 +686,13 @@ declare(strict_types=1);
                             needs the recipient to already have an iHymns account.
                         </li>
                     </ul>
+                    <p class="small text-muted mb-0">
+                        A shared link stays <strong>live</strong> &mdash; it always shows your current
+                        set list &mdash; so it also follows the set list's own <strong>expiry date</strong>:
+                        once that date passes the link stops working and shows &ldquo;no longer shared&rdquo;.
+                        Nothing is deleted, and you can switch a link off yourself at any time from
+                        <strong>Active links</strong>.
+                    </p>
                     <h3 class="h6">Playing through a setlist</h3>
                     <p>
                         Tap any song in a setlist — your own, or one someone has shared with you — to
@@ -825,7 +979,7 @@ declare(strict_types=1);
                         <li><strong>System:</strong> Automatically matches your device's light/dark preference</li>
                     </ul>
                     <p>Access themes via the <i class="fa-solid fa-circle-half-stroke" aria-hidden="true"></i> icon in the top bar, or in <strong>Settings</strong>.</p>
-                    <p>Additional accessibility options in Settings include adjustable font size, reduced motion, and reduced transparency.</p>
+                    <p>Additional accessibility options in Settings include adjustable font size, reduced motion, reduced transparency, and <strong>Emphasise Links</strong> (gives in-text links an accent colour and an underline, for anyone who wants links to stand out more than the site's normal muted styling).</p>
                 </div>
             </div>
         </div>
@@ -935,9 +1089,19 @@ declare(strict_types=1);
                             <tr><td><kbd>?</kbd></td><td>Show full keyboard shortcuts overlay</td></tr>
                             <tr><td><kbd>/</kbd> or <kbd>Ctrl+K</kbd></td><td>Open search</td></tr>
                             <tr><td><kbd>#</kbd></td><td>Open number pad</td></tr>
-                            <tr><td><kbd>Esc</kbd></td><td>Close search / modal</td></tr>
+                            <?php /* Corrected 2026-09-08. This row used to read
+                                     &ldquo;Close search / modal&rdquo;. Escape has not closed
+                                     anything to do with search since #812 removed the header
+                                     search bar &mdash; search is a page of its own now, and
+                                     you leave it by navigating away. What Escape actually
+                                     does today is close the keyboard-shortcuts overlay
+                                     (js/app.js), close a Bootstrap pop-up such as the number
+                                     pad, and leave Presentation mode
+                                     (js/modules/present-mode.js). */ ?>
+                            <tr><td><kbd>Esc</kbd></td><td>Close the shortcuts overlay, a pop-up window, or Presentation mode</td></tr>
                             <tr><td><kbd>F</kbd></td><td>Toggle favourite (on song page)</td></tr>
-                            <tr><td><kbd>P</kbd></td><td>Presentation mode</td></tr>
+                            <tr><td><kbd>P</kbd></td><td>Presentation mode (one section at a time, with arrow-key navigation)</td></tr>
+                            <tr><td><kbd>B</kbd></td><td>Blank the screen while presenting</td></tr>
                             <tr><td><kbd>&larr;</kbd></td><td>Previous song</td></tr>
                             <tr><td><kbd>&rarr;</kbd></td><td>Next song</td></tr>
                         </tbody>
@@ -1071,10 +1235,14 @@ declare(strict_types=1);
                         <em>Unofficial</em> badge beside their abbreviation so you can tell them apart.
                     </p>
 
-                    <h3 class="h6 mt-3">Tune, ISWC, and person pages</h3>
+                    <h3 class="h6 mt-3">Tune, identifier, and musician pages</h3>
                     <ul class="mb-0">
                         <li><strong>Tune pages</strong> (<code>/tune/&lt;slug&gt;</code>) list every hymn that shares a particular tune, so you can find different texts sung to the same melody.</li>
                         <li><strong>ISWC pages</strong> (<code>/iswc/&lt;code&gt;</code>) gather all entries that share an International Standard Musical Work Code — the same underlying composition across songbooks.</li>
+                        <li><strong>CCLI pages</strong> (<code>/ccli/&lt;number&gt;</code>) resolve a CCLI song number the same way, gathering every entry that carries it.</li>
+                        <li><strong>ISRC pages</strong> (<code>/isrc/&lt;code&gt;</code>) resolve an International Standard Recording Code. A recording can be shared across songbooks, so — like ISWC and CCLI — this can list multiple songs, grouped by songbook.</li>
+                        <li><strong>BOWI pages</strong> (<code>/bowi/&lt;id&gt;</code>) resolve a Best Open Work Identifier to its single Work record — unlike the identifiers above, there's no song list here.</li>
+                        <li><strong>IPI pages</strong> (<code>/ipi/&lt;number&gt;</code>) and <strong>ISNI pages</strong> (<code>/isni/&lt;id&gt;</code>) resolve to the musician they belong to, rather than to a song or work.</li>
                         <li><strong>Person pages</strong> show a writer's or composer's biography and every song they wrote, composed, translated, or arranged. Tap a credited name on any song to open their page.</li>
                     </ul>
                 </div>
@@ -1123,8 +1291,9 @@ declare(strict_types=1);
                 <div class="accordion-body">
                     <p>If you're a <em>Curator/Editor</em>, <em>Admin</em>, or <em>Global Admin</em>, you have access to the portal at <a href="/manage/">/manage/</a> (or the alias <a href="/admin/">/admin/</a>).</p>
                     <ul class="mb-2">
-                        <li><strong>Song Editor</strong> — edit lyrics, chords, arrangement, metadata, tags; multi-select bulk verify and tag; auto-saves as you go. A <em>Curator/Editor</em> and above can delete a song; deleting is recoverable — the song moves to a review queue and can be restored, and only an <strong>Admin</strong> can then remove it permanently.</li>
+                        <li><strong>Song Editor</strong> — edit lyrics, chords, arrangement, metadata, tags; multi-select bulk verify and tag; auto-saves as you go. You can also bring songs in from other worship software, including a whole <strong>ProPresenter</strong> bundle or a service playlist (which arrives ready-made as a set list) — a song's chords come along with it, and travel back out again the same way when you export to ProPresenter. A <em>Curator/Editor</em> and above can delete a song; deleting is recoverable — the song moves to a review queue and can be restored, and only an <strong>Admin</strong> can then remove it permanently.</li>
                         <li><strong>User Management</strong> — create, edit roles, deactivate.</li>
+                        <li><strong>Organisations</strong> — for a church or group with its own admin area: upload a logo (it can then appear on printed song sheets and PDFs, the app header for signed-in members, the live projection screen, and shared set-list preview pictures) and record one or more licences — for example a words licence and a separate music licence — each with its own number and expiry date.</li>
                         <li><strong>Analytics</strong> — top songs / searches / logins over 7, 30, 90 days; CSV export.</li>
                         <li><strong>Song Requests</strong> — triage user-submitted requests.</li>
                         <li><strong>Role Permissions</strong> — grant/revoke individual capabilities by role.</li>
@@ -1158,10 +1327,17 @@ declare(strict_types=1);
          ============================================================ -->
     <div class="card mb-3 mt-4">
         <div class="card-body">
-            <h5>
+            <?php /* a11y audit L4 (WCAG 1.3.1, 2026-08-30): was a literal <h5>
+                     — a heading-level skip (the preceding context was h3,
+                     inside the last accordion item's subsections). This card
+                     is a SIBLING of the accordion (not nested inside it), so
+                     <h2> — matching the accordion items' own level — is the
+                     correct next level; the `h5` CLASS keeps the same small
+                     visual size. */ ?>
+            <h2 class="h5">
                 <i class="fa-solid fa-paper-plane me-2" aria-hidden="true"></i>
                 Suggest a Missing Song
-            </h5>
+            </h2>
             <p class="text-muted small mb-3">
                 Can't find a song? Let us know and we'll try to add it.
                 You can also reach this from the &ldquo;Report a missing

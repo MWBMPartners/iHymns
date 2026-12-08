@@ -31,6 +31,7 @@ import { History } from './modules/history.js';
 import { SetList } from './modules/setlist.js';
 import { UserAuth } from './modules/user-auth.js';
 import { Display } from './modules/display.js';
+import { MidiInput } from './modules/midi-input.js';   /* #1267 — Web MIDI foot pedal, default OFF */
 import { LiveFollow } from './modules/live-follow.js';
 import { ServiceFollow } from './modules/service-follow.js';
 import { Compare } from './modules/compare.js';
@@ -42,11 +43,13 @@ import { SongbookIndex } from './modules/songbook-index.js';
 import { SearchHistory } from './modules/search-history.js';
 import { bootOfflineUi } from './modules/offline-ui.js';
 import { bootExternalLinkInterstitial } from './modules/external-link-interstitial.js';
+import { bootHeaderBranding } from './modules/header-branding.js';   /* #1840 — org emblem co-brand */
 import { openSongPrintDialog } from './modules/print.js';
 import { SongOfTheDay } from './modules/song-of-the-day.js';
 import { OfflineIndicator } from './modules/offline-indicator.js';
-import { StorageBridge } from './modules/storage-bridge.js';
 import { SubdomainSync } from './modules/subdomain-sync.js';
+import { CrossSiteSync } from './modules/settings-sync.js';
+import { ProfileSync } from './modules/profile-sync.js';
 import { Gestures } from './modules/gestures.js';
 import { PullToRefresh } from './modules/pull-to-refresh.js';
 import { Analytics } from './modules/analytics.js';
@@ -54,6 +57,10 @@ import { Notifications } from './modules/notifications.js';
 import { bootErrorMonitor } from './modules/error-monitor.js';
 import { escapeHtml } from './utils/html.js';
 import { setAuthHeaderProvider, apiFetch } from './utils/api-client.js';
+/* a11y audit M4 (2026-08-30): the quick-jump songbook picker had
+   role="dialog" but no aria-modal, no focus move-in, no Tab trap and no
+   focus restore — adopts the shared recipe. @see js/utils/dialog-a11y.js */
+import { openModalDialog } from './utils/dialog-a11y.js';
 import {
     STORAGE_DEFAULT_SONGBOOK,
     STORAGE_DISCLAIMER_ACCEPTED,
@@ -61,6 +68,7 @@ import {
     loadSongbookRegistry,
     EVT_REFRESH_REQUESTED,
     EVT_REFRESH_COMPLETE,
+    EVT_ACCOUNT_WRITES_OFF,
 } from './constants.js';
 
 /* #1582 — install the global error/unhandledrejection listeners BEFORE
@@ -127,6 +135,9 @@ class iHymnsApp {
         /** @type {Display} Display preferences & presentation mode (#95) */
         this.display = null;
 
+        /** @type {MidiInput} Web MIDI foot-pedal input, default OFF (#1267) */
+        this.midiInput = null;
+
         /** @type {Compare} Side-by-side song comparison (#102) */
         this.compare = null;
 
@@ -154,11 +165,14 @@ class iHymnsApp {
         /** @type {OfflineIndicator} Offline status indicator (#112) */
         this.offlineIndicator = null;
 
-        /** @type {StorageBridge} Cross-domain storage bridge (#133) */
-        this.storageBridge = null;
-
-        /** @type {SubdomainSync} Subdomain cookie sync (#133) */
+        /** @type {SubdomainSync} Subdomain cookie sync (#133) — used while the rebuilt sync is switched off */
         this.subdomainSync = null;
+
+        /** @type {CrossSiteSync|null} Rebuilt cross-site settings sync (#2143) — only when switched on for this channel */
+        this.crossSiteSync = null;
+
+        /** @type {ProfileSync|null} Per-item sync of small personal settings (PR 2b) — only when switched on for this site */
+        this.profileSync = null;
 
         /** @type {Gestures} Touch gesture navigation (#143) */
         this.gestures = null;
@@ -178,8 +192,18 @@ class iHymnsApp {
             /* Subdomain cookie sync — pull settings from other *.ihymns.app
              * subdomains BEFORE applying settings, so shared preferences
              * are available immediately (#133, Layer 1). */
-            this.subdomainSync = new SubdomainSync();
-            this.subdomainSync.init();
+            /* #2143 — when an admin has switched the rebuilt settings sync on for this
+             * channel, it replaces the old cookie sync. It must still run BEFORE
+             * `new Settings(this)` below, so a setting changed on another site is
+             * applied on the first paint. Off by default: then the old sync runs
+             * exactly as it always has. */
+            if (this.config.crossSiteSync?.enabled) {
+                this.crossSiteSync = new CrossSiteSync({ channel: this.config.crossSiteSync.channel });
+                this.crossSiteSync.init();
+            } else {
+                this.subdomainSync = new SubdomainSync();
+                this.subdomainSync.init();
+            }
 
             /* #1531 — populate the client songbook registry (abbr → full name)
                once, fire-and-forget, so every list view can show the full
@@ -192,42 +216,6 @@ class iHymnsApp {
             /* Settings must be first — it sets theme, motion prefs, etc. */
             this.settings = new Settings(this);
             this.settings.init();
-
-            /* Cross-domain storage bridge (#133) — initialise in background.
-             * Modules use localStorage directly (synchronous). The bridge
-             * syncs data across domains asynchronously without blocking.
-             *
-             * Both promise chains carry .catch() handlers so a network /
-             * iframe / postMessage failure becomes a logged warning rather
-             * than an unhandled rejection that some browsers surface as
-             * a console error or page-level event (#530). */
-            if (this.config.storageBridgeUrl) {
-                this.storageBridge = new StorageBridge(this.config.storageBridgeUrl);
-                this.storageBridge.init().then((connected) => {
-                    if (connected) {
-                        /* Pull any settings from other domains and re-apply */
-                        this.storageBridge.getAll().then((data) => {
-                            let needsRefresh = false;
-                            for (const [key, value] of Object.entries(data)) {
-                                if (localStorage.getItem(key) !== value) {
-                                    localStorage.setItem(key, value);
-                                    needsRefresh = true;
-                                }
-                            }
-                            if (needsRefresh) {
-                                /* Re-apply settings that may have been updated */
-                                this.settings.applyTheme(this.settings.get('theme'));
-                                this.settings.applyReduceMotion(this.settings.get('reduceMotion'));
-                                this.settings.applyFontSize(this.settings.get('fontSize'));
-                            }
-                        }).catch((err) => {
-                            console.warn('[iHymns] storageBridge.getAll failed (offline / cross-domain block):', err);
-                        });
-                    }
-                }).catch((err) => {
-                    console.warn('[iHymns] storageBridge.init failed (offline / iframe load):', err);
-                });
-            }
 
             /* Page transitions */
             this.transitions = new Transitions(this);
@@ -286,6 +274,14 @@ class iHymnsApp {
                see api-client.js's own doc-comment on authHeaderProvider). */
             setAuthHeaderProvider(() => this.userAuth.authHeaders());
             this.userAuth.initUserMenu();
+            /* PR 2b (epic #2180): the per-item profile sync. Created only when this site has the new account
+               behaviour switched on AND its database table exists (config.profileSync.enabled); otherwise it
+               does not exist and settings.js keeps its older whole-box sync. After setAuthHeaderProvider()
+               so its first request carries the sign-in. */
+            if (this.config.profileSync?.enabled) {
+                this.profileSync = new ProfileSync(this);
+                this.profileSync.init();
+            }
             /* Background Sync for setlists + favourites (#338). Safe to
                call even if not signed in; the drain handlers short-
                circuit and re-bind on next login. */
@@ -312,6 +308,15 @@ class iHymnsApp {
                 this.settings.refreshAccountSection();
             }
 
+            /* Org emblem co-brand on the app header (#1840, App Header
+               Option A). AFTER setAuthHeaderProvider() above — its
+               fetchMyOrgs() call needs the bearer header wired to resolve
+               anything for an already-signed-in visitor. Progressive
+               enhancement: renders nothing when signed out / no org / no
+               resolvable logo, so placement relative to purely-visual
+               modules below doesn't matter. */
+            bootHeaderBranding();
+
             /* In-app notifications bell (#289). Shows unread count from
                tblNotifications for the signed-in user; hidden when
                signed out. */
@@ -321,6 +326,23 @@ class iHymnsApp {
             /* Display preferences & presentation mode (#95) */
             this.display = new Display(this);
             this.display.init();
+
+            /* Web MIDI foot-pedal / controller input (#1267). Constructed
+               unconditionally — the constructor itself is inert, it never
+               touches navigator.requestMIDIAccess() — so the Settings →
+               Accessibility toggle can start()/stop() it live without a
+               page reload. Only actually started here when the user has
+               already opted in; requestMIDIAccess() triggers a browser
+               permission prompt, and nobody should see that without
+               asking for it first (progressive enhancement — no-ops
+               entirely in browsers without Web MIDI). Placed after
+               Display, which it depends on: MidiInput.jumpToSection()
+               calls (via this.app.display) reuse the SAME action funnel
+               PageDown/PageUp use below. */
+            this.midiInput = new MidiInput(this);
+            if (this.settings.get('midiPedal') === true) {
+                this.midiInput.start();
+            }
 
             /* Live Follow — real-time leader→followers song sync (#1268).
                After userAuth + display so isLoggedIn() + the song toolbar exist. */
@@ -420,6 +442,16 @@ class iHymnsApp {
                etc.) before / alongside the route refresh. */
             this.pullToRefresh = new PullToRefresh(this);
             this.pullToRefresh.init();
+            /* Account/profile rewrite C2 (epic #2180): when this site has been told to
+               stop saving to accounts (an admin's emergency brake), say so ONCE per page
+               load, quietly. The person's change is not lost: it stays on this device and
+               goes up when saving is switched back on. */
+            let accountWritesNoticeShown = false;
+            window.addEventListener(EVT_ACCOUNT_WRITES_OFF, () => {
+                if (accountWritesNoticeShown) return;
+                accountWritesNoticeShown = true;
+                this.showToast('Saving to your account is paused on this site. Your changes are kept on this device for now.', 'info', 6000);
+            });
             document.addEventListener(EVT_REFRESH_REQUESTED, async () => {
                 try {
                     /* Re-poll auxiliary data first so the bell / footer
@@ -571,22 +603,31 @@ class iHymnsApp {
                     this.favorites.toggleCurrentSong();
                     break;
                 case 'ArrowLeft':
-                    /* Previous song (if on song page) */
-                    this.navigateSongDirection('prev');
-                    break;
                 case 'ArrowRight':
-                    /* Next song (if on song page) */
-                    this.navigateSongDirection('next');
+                    /* #2065 — not while the presentation overlay is open. present-mode.js binds
+                       these same keys via its own document listener, and preventDefault() there
+                       cannot stop THIS earlier-registered sibling, so one press would both advance
+                       a slide AND walk the background page. Same double-fire class the
+                       PageDown/PageUp case below guards against (#1714 item 5 made this a single
+                       check again — there is now exactly one presentation overlay, not two). */
+                    if (document.querySelector('.presentation-overlay')) break;
+                    /* Previous/next song (if on song page) */
+                    this.navigateSongDirection(e.key === 'ArrowLeft' ? 'prev' : 'next');
                     break;
                 case 'p':
                 case 'P':
-                    /* Toggle presentation mode (#125) */
+                    /* Toggle presentation mode (#125) — opens/closes the ONE
+                       presentation overlay (present-mode.js, #1714 item 5). */
                     this.display.togglePresentationMode();
                     break;
                 case 'b':
                 case 'B':
                     /* Blank/black the screen while presenting (#1273). No-ops
-                       elsewhere — toggleBlankScreen checks for the overlay. */
+                       elsewhere, and no-ops on the song page too unless the
+                       presentation overlay is actually open — toggleBlankScreen()
+                       reaches into it directly rather than guessing at an id
+                       (#1714 item 5: that guess used to miss the overlay people
+                       actually use, so "B" silently did nothing). */
                     this.display.toggleBlankScreen();
                     break;
                 case 'l':
@@ -616,6 +657,32 @@ class iHymnsApp {
                     if (this.display.autoScrollActive) {
                         e.preventDefault();
                         this.display.toggleAutoScroll();
+                    }
+                    break;
+                case 'PageDown':
+                case 'PageUp':
+                    /* Hands-free section turns for a Bluetooth foot pedal
+                       that emits real PageUp/PageDown keystrokes (#1267).
+                       Web MIDI hardware (raw MIDI messages, no keystrokes
+                       at all) is handled separately by midi-input.js,
+                       which calls display.jumpToSection() directly — same
+                       funnel, different entry point (modularity rule).
+                       Scoped to song pages only ('.song-lyrics' — the same
+                       existence check the 's' auto-scroll case above
+                       uses) so native PageUp/PageDown paging is preserved
+                       everywhere else (search results, admin tables, long
+                       articles). Also skipped while the presentation
+                       overlay is open (#1714 item 5 simplified this back to
+                       one check, same as ArrowLeft/Right above — there is
+                       now exactly one overlay, and it always wires these
+                       SAME two keys to its own next()/prev() via its own
+                       document keydown listener, without removing
+                       '.song-lyrics' from the DOM behind it — without this
+                       check one keypress would fire both handlers at once). */
+                    if (document.querySelector('.song-lyrics')
+                        && !document.querySelector('.presentation-overlay')) {
+                        e.preventDefault();
+                        this.display.jumpToSection(e.key === 'PageDown' ? 1 : -1);
                     }
                     break;
             }
@@ -954,6 +1021,26 @@ class iHymnsApp {
         /* Animate in */
         requestAnimationFrame(() => picker.classList.add('visible'));
 
+        /* a11y audit M4 (WCAG 2.4.3, 2.1.1): the shared modal-dialog focus
+           recipe — moves focus to the first songbook button (the picker's
+           whole point is picking one), traps Tab, inerts the background,
+           wires Escape, and restores focus to whatever the user was
+           typing digits into before this appeared. `onClose` is the
+           picker's own teardown (just removal — this overlay has no other
+           state to unwind); every dismiss path below (choosing a
+           songbook, clicking outside, Escape) now funnels through the ONE
+           returned close() instead of each repeating `picker.remove()`
+           and its own listener cleanup. */
+        const firstBookBtn = picker.querySelector('.quick-jump-book');
+        let outsideClickHandler;
+        const closePicker = openModalDialog(picker, {
+            initialFocus: firstBookBtn || picker,
+            onClose: () => {
+                picker.remove();
+                if (outsideClickHandler) { document.removeEventListener('click', outsideClickHandler); }
+            },
+        });
+
         /* Bind songbook buttons */
         picker.querySelectorAll('.quick-jump-book').forEach(btn => {
             btn.addEventListener('click', () => {
@@ -961,30 +1048,20 @@ class iHymnsApp {
                 const remember = document.getElementById('quick-jump-remember')?.checked;
                 if (remember) {
                     localStorage.setItem(STORAGE_DEFAULT_SONGBOOK, bookId);
+                    this.syncStorage(STORAGE_DEFAULT_SONGBOOK);   /* #2143: a shared setting, so tell the sync */
                 }
-                picker.remove();
+                closePicker();
                 const padded = number.padStart(4, '0');
                 this.router.navigate(`/song/${bookId}-${padded}`);
             });
         });
 
-        /* Close on click outside */
-        const closeHandler = (e) => {
-            if (!picker.contains(e.target)) {
-                picker.remove();
-                document.removeEventListener('click', closeHandler);
-            }
+        /* Close on click outside (Escape is handled internally by
+           openModalDialog() already). */
+        outsideClickHandler = (e) => {
+            if (!picker.contains(e.target)) { closePicker(); }
         };
-        setTimeout(() => document.addEventListener('click', closeHandler), 100);
-
-        /* Close on Escape */
-        const escHandler = (e) => {
-            if (e.key === 'Escape') {
-                picker.remove();
-                document.removeEventListener('keydown', escHandler);
-            }
-        };
-        document.addEventListener('keydown', escHandler);
+        setTimeout(() => document.addEventListener('click', outsideClickHandler), 100);
     }
 
     /**
@@ -1023,14 +1100,35 @@ class iHymnsApp {
         if (!('serviceWorker' in navigator)) return;
 
         /*
-         * Reload when a new service worker takes control.
-         * The SW now calls skipWaiting() during install, so it activates
-         * immediately. This listener ensures the page reloads to pick up
-         * fresh HTML and newly cached CDN resources. The { once: true }
-         * flag prevents infinite reload loops.
+         * Reload when a NEW service worker replaces an OLD one.
+         *
+         * ELI5: when an updated version of the app takes over, reload so the
+         * page matches it. On someone's very first visit there is no older
+         * version to replace, so don't reload — the page they are looking at
+         * is already the newest one.
+         *
+         * DETAILED: on a first visit the worker calls skipWaiting() and
+         * clients.claim() (service-worker.js.php, the #354 first-install
+         * branch), which fires `controllerchange` here about a second after
+         * the page has loaded — later on a slow phone, because the worker
+         * finishes caching the app first. Reloading at that point threw away
+         * whatever the visitor had started doing: text typed into search,
+         * their scroll position, and the sign-in box that /login opens (so a
+         * "Sign in" link did nothing on a new device). It gained nothing,
+         * because a first-visit page was fetched from the network and is
+         * already current. `navigator.serviceWorker.controller` is null
+         * exactly when this page load was not controlled by any worker, so
+         * it tells the two cases apart. Updates still reload here (the page
+         * had a controller), and the "New version available — Refresh" toast
+         * below adds its own reload for the case where an update is accepted
+         * on a page that started uncontrolled.
+         * https://developer.mozilla.org/en-US/docs/Web/API/ServiceWorkerContainer/controller
+         * https://developer.mozilla.org/en-US/docs/Web/API/ServiceWorkerContainer/controllerchange_event
          */
+        const pageWasControlled = !!navigator.serviceWorker.controller;
         let refreshing = false;
         navigator.serviceWorker.addEventListener('controllerchange', () => {
+            if (!pageWasControlled) return;
             if (refreshing) return;
             refreshing = true;
             window.location.reload();
@@ -1222,20 +1320,25 @@ class iHymnsApp {
      */
 
     /**
-     * Sync a localStorage key to the cross-domain storage bridge (#133).
+     * Sync a localStorage key to the shared settings cookie (#133, #2143).
      * Call this after any direct localStorage.setItem() for ihymns_ keys.
-     * Non-blocking — failures are silent.
+     * Non-blocking — failures are silent. Only the registered display settings
+     * travel; everything else is ignored.
      *
      * @param {string} key Full localStorage key (e.g. 'ihymns_favorites')
+     * @param {{origin?: 'local'|'account'}} [opts] origin 'account' = the value came from the person's account
      */
-    syncStorage(key) {
-        const value = localStorage.getItem(key);
-        /* Layer 1: Subdomain cookie sync (*.ihymns.app) */
-        this.subdomainSync?.sync(key);
-        /* Layer 2: Iframe bridge (cross-domain / large data) */
-        if (value !== null && this.storageBridge) {
-            this.storageBridge.set(key, value);
-        }
+    syncStorage(key, opts = {}) {
+        /* The shared settings cookie (*.ihymns.app): the rebuilt sync when it is switched on for
+           this channel, otherwise the old one. Either way only registered display settings travel
+           and everything else is ignored. The hidden-frame "bridge" that used to be a second layer
+           here never connected and was removed (#2143). */
+        if (this.crossSiteSync) this.crossSiteSync.recordLocalChange(key);
+        else this.subdomainSync?.sync(key);
+        /* PR 2b: also queue it for the person's account (small personal settings only; anything else is
+           ignored). `opts.origin === 'account'` means the value came FROM the account, so it updates the
+           cookie above but is never queued (values from the account are never sent back). */
+        this.profileSync?.recordLocalChange(key, opts);
     }
 
     /**

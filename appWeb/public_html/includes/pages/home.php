@@ -70,7 +70,7 @@ $homeCard = static function (string $cardId): string {
        reach the (only-visible-in-edit-mode) strip. */
     return '<div class="card-layout-item" data-card-id="' . $id . '">'
          . '<div class="card-layout-handle">'
-         . '<i class="bi bi-grip-vertical" aria-hidden="true"></i><span class="ms-1">Drag to reorder</span>'
+         . '<i class="fa-solid fa-grip-vertical" aria-hidden="true"></i><span class="ms-1">Drag to reorder</span>'
          . '</div>';
 };
 $homeCardEnd = '</div>';
@@ -92,16 +92,27 @@ $homeCardEnd = '</div>';
             <p class="hero-subtitle">
                 Your library of Christian hymns &amp; worship songs
             </p>
+            <?php /* The count chips only appear once there is something to count — a
+                     brand-new catalogue would otherwise read "0 Songs / 0 Songbooks". */
+                $heroSongCount     = (int)($stats['totalSongs'] ?? 0);
+                $heroSongbookCount = (int)($stats['totalSongbooks'] ?? 0);
+            ?>
+            <?php if ($heroSongCount > 0 || $heroSongbookCount > 0): ?>
             <p class="hero-stats">
+                <?php if ($heroSongCount > 0): ?>
                 <span class="badge bg-primary bg-gradient rounded-pill px-3 py-2">
                     <i class="fa-solid fa-music me-1" aria-hidden="true"></i>
-                    <?= number_format($stats['totalSongs']) ?> Songs
+                    <?= number_format($heroSongCount) ?> Songs
                 </span>
-                <span class="badge bg-secondary bg-gradient rounded-pill px-3 py-2 ms-2">
+                <?php endif; ?>
+                <?php if ($heroSongbookCount > 0): ?>
+                <span class="badge bg-secondary bg-gradient rounded-pill px-3 py-2<?= $heroSongCount > 0 ? ' ms-2' : '' ?>">
                     <i class="fa-solid fa-book me-1" aria-hidden="true"></i>
-                    <?= $stats['totalSongbooks'] ?> Songbooks
+                    <?= $heroSongbookCount ?> Songbooks
                 </span>
+                <?php endif; ?>
             </p>
+            <?php endif; ?>
         </div>
     </div>
 
@@ -111,7 +122,7 @@ $homeCardEnd = '</div>';
          [data-action="join-service"] click. -->
     <div class="text-center mb-4">
         <button type="button" class="btn btn-outline-success" data-action="join-service">
-            <i class="bi bi-broadcast-pin me-1" aria-hidden="true"></i>Join a live service
+            <i class="fa-solid fa-tower-broadcast me-1" aria-hidden="true"></i>Join a live service
         </button>
         <div class="small text-muted mt-1">Enter the code shown on your church’s screen to follow along.</div>
     </div>
@@ -121,17 +132,17 @@ $homeCardEnd = '</div>';
          so the logged-out majority never sees a dead "Customise" button. -->
     <div class="d-flex align-items-center flex-wrap gap-2 mb-3 d-none" id="card-layout-toolbar">
         <button type="button" class="btn btn-sm btn-outline-info" id="btn-card-layout-edit">
-            <i class="bi bi-grid-3x3-gap me-1" aria-hidden="true"></i>Customise home
+            <i class="fa-solid fa-table-cells me-1" aria-hidden="true"></i>Customise home
         </button>
         <button type="button" class="btn btn-sm btn-outline-secondary d-none" id="btn-card-layout-done">
-            <i class="bi bi-check2 me-1" aria-hidden="true"></i>Done
+            <i class="fa-solid fa-check me-1" aria-hidden="true"></i>Done
         </button>
         <button type="button" class="btn btn-sm btn-outline-warning d-none" id="btn-card-layout-reset">
-            <i class="bi bi-arrow-counterclockwise me-1" aria-hidden="true"></i>Reset to default
+            <i class="fa-solid fa-rotate-left me-1" aria-hidden="true"></i>Reset to default
         </button>
         <button type="button" class="btn btn-sm btn-outline-danger d-none" id="btn-card-layout-save-default"
                 title="Save the current order as the home default for all users">
-            <i class="bi bi-save me-1" aria-hidden="true"></i>Save as site default
+            <i class="fa-solid fa-floppy-disk me-1" aria-hidden="true"></i>Save as site default
         </button>
         <span class="small text-muted d-none" id="card-layout-help">
             Drag a section's handle to reorder; click &times; to hide it. Hidden sections reappear from
@@ -243,6 +254,20 @@ $homeCardEnd = '</div>';
         <!-- `row-cols-*` ladders the column count with the viewport so
              cards stop stretching on xl/xxl monitors: 2 → 3 → 4 → 5 → 6
              as the breakpoints unlock. Each child is just `.col`. -->
+        <?php
+            /* Songbooks that hold songs — the only ones the grid shows. None at
+               all gets a short friendly line instead of a blank gap. */
+            $homeHasSongbooks = false;
+            foreach ($songbooks as $_homeSb) {
+                if (($_homeSb['songCount'] ?? 0) > 0) { $homeHasSongbooks = true; break; }
+            }
+        ?>
+        <?php if (!$homeHasSongbooks): ?>
+        <p class="text-muted mb-4" role="status">
+            <i class="fa-solid fa-circle-info me-1" aria-hidden="true"></i>
+            There are no songbooks here yet. Please check back soon.
+        </p>
+        <?php else: ?>
         <div class="row row-cols-2 row-cols-md-3 row-cols-lg-4 row-cols-xl-5 row-cols-xxl-6 g-3 mb-4">
             <?php foreach ($songbooks as $index => $book): ?>
                 <?php if (($book['songCount'] ?? 0) > 0): ?>
@@ -258,23 +283,21 @@ $homeCardEnd = '</div>';
                            data-songbook-languages so a book tagged
                            English but holding Afrikaans songs surfaces
                            when the user filters for Afrikaans. */
-                        $bookLang = (string)($book['language'] ?? '');
-                        $langCode = '';
-                        if ($bookLang !== '' && preg_match('/^([a-z]{2,3})/i', $bookLang, $m)) {
-                            $langCode = mb_strtoupper($m[1]);
-                        }
-                        $bookLangs    = $book['languages'] ?? [];
-                        $bookLangsCsv = !empty($bookLangs) ? implode(',', $bookLangs) : '';
-                        /* Tooltip lists every contained language by its
-                           full English name. Falls back to just the
-                           primary tag when there's only one. */
-                        $bookLangNames = [];
-                        foreach ($bookLangs as $sub) {
-                            $bookLangNames[] = resolveLanguageName($sub);
-                        }
-                        $bookLangsTitle = !empty($bookLangNames)
-                            ? implode(', ', $bookLangNames)
-                            : resolveLanguageName($bookLang);
+                        /* #2137 — the badge no longer collapses a tag to its
+                           upper-cased base code ("ZH" could be Simplified or
+                           Traditional Chinese). It shows the whole tag, and the
+                           tile's accessible name and tooltip use full language
+                           NAMES ("Chinese (Traditional)"), so a screen reader
+                           never reads out a bare code. The filter data
+                           (data-songbook-languages) stays at language-group
+                           granularity on purpose: the filter matches by group. */
+                        $tile        = songbookTileLanguage($book);
+                        $bookLang    = $tile['tag'];
+                        $langCode    = $tile['badge'];
+                        $bookLangsCsv   = $tile['groupsCsv'];
+                        $bookLangTagsCsv = $tile['tagsCsv'];   /* #2137 review — whole tags, for the filter's script check */
+                        $bookLangsTitle = $tile['title'];
+                        $bookLangName   = $tile['name'];
                         /* #1223 — unofficial-songbook flag (see
                            includes/pages/songbooks.php for full rationale).
                            A global per-book property (tblSongbooks.IsOfficial,
@@ -288,7 +311,8 @@ $homeCardEnd = '</div>';
                              data-songbook-id="<?= htmlspecialchars($book['id']) ?>"
                              data-songbook-songs="<?= (int)$book['songCount'] ?>"
                              <?php if ($langCode !== ''): ?>data-songbook-language="<?= htmlspecialchars($bookLang) ?>"<?php endif; ?>
-                             <?php if ($bookLangsCsv !== ''): ?>data-songbook-languages="<?= htmlspecialchars($bookLangsCsv) ?>"<?php endif; ?>>
+                             <?php if ($bookLangsCsv !== ''): ?>data-songbook-languages="<?= htmlspecialchars($bookLangsCsv) ?>"<?php endif; ?>
+                             <?php if ($bookLangTagsCsv !== ''): ?>data-songbook-language-tags="<?= htmlspecialchars($bookLangTagsCsv) ?>"<?php endif; ?>>
                             <!-- Stretched link covers the whole card body,
                                  keeping the download button clickable because
                                  the button's stacking context is raised by
@@ -296,7 +320,7 @@ $homeCardEnd = '</div>';
                             <a href="/songbook/<?= htmlspecialchars($book['id']) ?>"
                                class="stretched-link text-decoration-none text-reset"
                                data-navigate="songbook"
-                               aria-label="<?= htmlspecialchars($book['name']) ?><?= $isUnofficial ? ' (unofficial songbook)' : '' ?> — <?= $book['songCount'] ?> songs<?= $langCode !== '' ? ' (' . htmlspecialchars($langCode) . ')' : '' ?>"></a>
+                               aria-label="<?= htmlspecialchars($book['name']) ?><?= $isUnofficial ? ' (unofficial songbook)' : '' ?> — <?= $book['songCount'] ?> songs<?= $bookLangName !== '' ? ' (' . htmlspecialchars($bookLangName) . ')' : '' ?>"></a>
                             <?php if ($langCode !== ''): ?>
                                 <!-- Language indicator badge (#680) — small uppercase
                                      ISO 639 code in the tile's top-right corner.
@@ -335,7 +359,7 @@ $homeCardEnd = '</div>';
                                           aria-hidden="true">Unofficial</span>
                                 <?php endif; ?>
                                 <p class="card-text text-muted small mt-2 mb-0">
-                                    <?= number_format($book['songCount']) ?> songs
+                                    <?= number_format($book['songCount']) ?> <?= (int)$book['songCount'] === 1 ? 'song' : 'songs' ?>
                                 </p>
                                 <?php
                                 /* #782 phase D — "Part of: <Series>" line.
@@ -381,6 +405,7 @@ $homeCardEnd = '</div>';
                 <?php endif; ?>
             <?php endforeach; ?>
         </div>
+        <?php endif; /* $homeHasSongbooks */ ?>
     </section>
     <?= $homeCardEnd ?>
 
@@ -388,7 +413,36 @@ $homeCardEnd = '</div>';
     <!-- Recently Viewed Songs (#304) — shown for authenticated users -->
     <div class="mb-4" id="recent-songs-section" style="display:none">
         <h2 class="h5"><i class="fa-solid fa-clock-rotate-left me-2" aria-hidden="true"></i>Recently Viewed</h2>
-        <div id="recent-songs-list" class="list-group list-group-flush" aria-live="polite"></div>
+        <?php /* a11y audit M10 (2026-08-28): aria-live removed — this whole list is
+                 injected once per visit to Home, so it queued dozens of song rows for
+                 announcement on every navigation here, competing with the router's own
+                 one-line route announcement (#1645). The <h2> above already makes this
+                 section discoverable via normal heading navigation once it loads. */ ?>
+        <div id="recent-songs-list" class="list-group list-group-flush"></div>
+    </div>
+    <?= $homeCardEnd ?>
+
+    <?= $homeCard('my-most-viewed') ?>
+    <!-- Your most viewed (#2175, account/profile rewrite PR 2a step 2a-7). The home fragment is shared-cache, so
+         it cannot know who is looking or whether the new account behaviour is switched on for this site: the
+         section starts hidden and js/modules/home-page.js shows it only when a signed-in person gets a 200 from
+         ?action=my_most_viewed (a 409 means "not switched on here", so it simply stays hidden). -->
+    <div class="mb-4" id="my-most-viewed-section" style="display:none">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+            <h2 class="h5 mb-0"><i class="fa-solid fa-chart-simple me-2" aria-hidden="true"></i>Your Most Viewed</h2>
+            <div>
+                <label for="my-most-viewed-period" class="visually-hidden">Show my most viewed songs for</label>
+                <select id="my-most-viewed-period" class="form-select form-select-sm w-auto">
+                    <option value="30d">Last 30 days</option>
+                    <option value="90d">Last 90 days</option>
+                    <option value="12m">Last 12 months</option>
+                    <option value="all">All time</option>
+                </select>
+            </div>
+        </div>
+        <?php /* a11y audit M10 — see the matching comment on Recently Viewed above. */ ?>
+        <div id="my-most-viewed-list" class="list-group list-group-flush"></div>
+        <p id="my-most-viewed-empty" class="text-muted small mb-0 d-none">No songs viewed in this period yet.</p>
     </div>
     <?= $homeCardEnd ?>
 
@@ -396,7 +450,8 @@ $homeCardEnd = '</div>';
     <!-- Popular Songs (#303) -->
     <div class="mb-4" id="popular-songs-section">
         <h2 class="h5"><i class="fa-solid fa-fire me-2 text-warning" aria-hidden="true"></i>Popular Songs</h2>
-        <div id="popular-songs-list" class="list-group list-group-flush" aria-live="polite">
+        <?php /* a11y audit M10 — see the matching comment on Recently Viewed above. */ ?>
+        <div id="popular-songs-list" class="list-group list-group-flush">
             <div class="text-muted small p-2">Loading...</div>
         </div>
     </div>
@@ -410,7 +465,8 @@ $homeCardEnd = '</div>';
          inline; the dedicated searchable /themes index is the follow-on. -->
     <div class="mb-4" id="tags-section">
         <h2 class="h5"><i class="fa-solid fa-tags me-2" aria-hidden="true"></i>Popular Themes</h2>
-        <div id="tags-list" class="d-flex flex-wrap gap-2 align-items-center" aria-live="polite">
+        <?php /* a11y audit M10 — see the matching comment on Recently Viewed above. */ ?>
+        <div id="tags-list" class="d-flex flex-wrap gap-2 align-items-center">
             <span class="text-muted small">Loading...</span>
         </div>
     </div>

@@ -20,6 +20,43 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'songbook_display.php';
 /* #1786 — ihymns_title_sort_key() for the song list's Title sort key. */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'sort_helpers.php';
 
+/* #1860 Phase 4 — dual-addressing pre-step: an IL internal id ('ILB…')
+   resolves to the songbook's real Abbreviation, and $bookId is replaced
+   with it, so getSongbook() below (and the canonical-URL rendering that
+   follows) behaves exactly as if the curator had typed the real
+   abbreviation. No ambiguity with a real abbreviation: Abbreviation is
+   <=10 chars (rule #27) while an ILB id is always 13. A miss (not an IL
+   id, the column doesn't exist yet, or no row carries it) leaves $bookId
+   UNCHANGED. try/catch-swallowed + column-probe-gated so this fragment can
+   never white-screen on an un-migrated install (the #1228 lesson). The
+   canonical URL stays the Abbreviation form — this pre-step only resolves
+   the LOOKUP, it does not change what getSongbook() returns or renders. */
+try {
+    require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'ilyrics_id.php';
+    $_ilParsed = ilidParse((string)($bookId ?? ''));
+    if ($_ilParsed !== null && $_ilParsed['entityType'] === 'songbook') {
+        $_ilDb = getDbMysqli();
+        $_ilColProbe = $_ilDb->query(
+            "SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
+              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblSongbooks' AND COLUMN_NAME = 'IlId' LIMIT 1"
+        );
+        $_ilColExists = $_ilColProbe && $_ilColProbe->fetch_row() !== null;
+        if ($_ilColProbe) { $_ilColProbe->free(); }
+        if ($_ilColExists) {
+            $_ilStmt = $_ilDb->prepare('SELECT Abbreviation FROM tblSongbooks WHERE IlId = ? LIMIT 1');
+            $_ilStmt->bind_param('s', $_ilParsed['canonical']);
+            $_ilStmt->execute();
+            $_ilRow = $_ilStmt->get_result()->fetch_assoc();
+            $_ilStmt->close();
+            if ($_ilRow !== null && (string)($_ilRow['Abbreviation'] ?? '') !== '') {
+                $bookId = (string)$_ilRow['Abbreviation'];
+            }
+        }
+    }
+} catch (\Throwable $_ilE) {
+    // dormant-by-design — fall through with $bookId unchanged
+}
+
 /* Fetch songbook. */
 $book = $songData->getSongbook($bookId);
 
@@ -42,6 +79,21 @@ if ($book === null) {
     }
     return;
 }
+
+/* a11y audit m3 (2026-08-28) — $book['language'] is known here (a single
+   BCP-47 subtag) but was never attached to the rendered list, so a
+   single-language songbook's titles were announced with the page's own
+   (usually English) pronunciation rules rather than the book's actual
+   language. Only set when the songbook has exactly ONE language on record
+   (tag.php/musician.php group songs from several songbooks and can't make
+   the same single-value claim, so this fix is deliberately scoped to this
+   page). Deliberately `lang` only, not `dir`: a correct `dir` needs the
+   curated per-language TextDirection from tblLanguages (resolveLanguageMeta()
+   in language_names.php) — pulling that resolver in here would give this
+   page a NEW transitive dependency on db_mysql.php for a markup-only a11y
+   fix, which is out of proportion to a Minor finding on a catalogue that
+   is not, today, home to any RTL-language songbook. */
+$bookListLang = !empty($book['language']) ? (string)$book['language'] : '';
 
 /* #1037 — song list: SLIM projection instead of getSongs()'s full lyric +
    credit hydration. getSongs($bookId) used to assemble every song's
@@ -126,7 +178,7 @@ if (!empty($songs)) {
 <!-- ================================================================
      SONGBOOK PAGE — Song list for a specific songbook
      ================================================================ -->
-<section class="page-songbook" aria-label="<?= htmlspecialchars($book['name']) ?>" data-songbook-abbr="<?= htmlspecialchars($book['id']) ?>">
+<section class="page-songbook" aria-label="<?= htmlspecialchars($book['name']) ?>" data-songbook-abbr="<?= htmlspecialchars($book['id']) ?>" data-songbook-song-count="<?= count($songs) ?>">
 
     <!-- Breadcrumb navigation with schema.org markup (#151) -->
     <nav aria-label="Breadcrumb" class="mb-3">
@@ -147,7 +199,8 @@ if (!empty($songs)) {
     <!-- Songbook header -->
     <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
         <div>
-            <h1 class="h4 mb-1">
+            <?php /* data-doc-title = the browser-tab title (read by the router; same text index.php uses). */ ?>
+            <h1 class="h4 mb-1" data-doc-title="<?= htmlspecialchars((string)$book['name'] . ' — ' . ($app["Application"]["Name"] ?? 'iHymns')) ?>">
                 <i class="fa-solid fa-book me-2" aria-hidden="true"></i>
                 <?= htmlspecialchars($book['name']) ?>
                 <?php $sbAbbr = ihymns_songbook_abbr_label($book['id'] ?? '', $book['displayAbbr'] ?? null); ?>
@@ -164,7 +217,7 @@ if (!empty($songs)) {
                           title="Unofficial songbook">Unofficial</span>
                 <?php endif; ?>
             </h1>
-            <p class="text-muted mb-0"><?= number_format($book['songCount']) ?> songs</p>
+            <p class="text-muted mb-0"><?= number_format($book['songCount']) ?> <?= (int)$book['songCount'] === 1 ? 'song' : 'songs' ?></p>
             <?php
                 /* Feature 2 (#1765) — informational Public Domain line for
                    the songbook itself (as a published work). Gated on the
@@ -258,7 +311,7 @@ if (!empty($songs)) {
             <div class="btn-group">
                 <button type="button"
                         class="btn btn-outline-secondary btn-sm dropdown-toggle btn-export-songbook"
-                        data-bs-toggle="dropdown" aria-expanded="false"
+                        data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false"
                         aria-label="Export <?= htmlspecialchars($book['name']) ?> to a worship-presentation format">
                     <i class="fa-solid fa-file-export me-1" aria-hidden="true"></i>
                     Export
@@ -305,7 +358,7 @@ if (!empty($songs)) {
         ];
         if (!empty($links)):
     ?>
-        <div class="card bg-dark border-secondary mb-3">
+        <div class="card bg-body-tertiary border-secondary mb-3">
             <div class="card-body">
                 <h2 class="h6 mb-3 text-muted">
                     <i class="fa-solid fa-link me-1" aria-hidden="true"></i>
@@ -328,7 +381,7 @@ if (!empty($songs)) {
                                         <span class="text-muted small">— <?= htmlspecialchars($l['note']) ?></span>
                                     <?php endif; ?>
                                     <?php if (!empty($l['verified'])): ?>
-                                        <i class="fa-solid fa-circle-check text-success small" aria-label="Verified" title="Verified"></i>
+                                        <i class="fa-solid fa-circle-check text-success small" role="img" aria-label="Verified" title="Verified"></i>
                                     <?php endif; ?>
                                 </a>
                             <?php endforeach; ?>
@@ -338,6 +391,15 @@ if (!empty($songs)) {
             </div>
         </div>
     <?php endif; ?>
+
+    <?php if (empty($songs)): ?>
+        <!-- A songbook with no songs (yet, or none the visitor may see): say so
+             in a sentence rather than leaving a blank area under the header. -->
+        <p class="text-muted my-4" role="status">
+            <i class="fa-solid fa-circle-info me-1" aria-hidden="true"></i>
+            There are no songs in this songbook yet.
+        </p>
+    <?php else: ?>
 
     <!-- Sort control (#1786) — Number / Title / Writer. `number` is an
          explicit option (only an explicit level can be direction-flipped;
@@ -357,7 +419,7 @@ if (!empty($songs)) {
     ?>
 
     <!-- Song list -->
-    <div class="list-group song-list" role="list" data-list-sort-list="songbook-songs">
+    <div class="list-group song-list" role="list" data-list-sort-list="songbook-songs"<?php if ($bookListLang !== ''): ?> lang="<?= htmlspecialchars($bookListLang) ?>"<?php endif; ?>>
         <?php foreach ($songs as $song): ?>
             <?php
                 /* #1786 sort-key attributes. A missing data-sort-number
@@ -376,21 +438,30 @@ if (!empty($songs)) {
                role="listitem"
                <?php if (isset($song['number']) && $song['number'] !== null && (int)$song['number'] > 0): ?>data-sort-number="<?= (int)$song['number'] ?>"<?php endif; ?>
                data-sort-title="<?= htmlspecialchars(ihymns_title_sort_key((string)$song['title'])) ?>"
-               <?php if ($songSortWriters !== ''): ?>data-sort-writers="<?= htmlspecialchars($songSortWriters) ?>"<?php endif; ?>
-               aria-label="<?= isset($song['number']) && $song['number'] !== null ? 'Song ' . (int)$song['number'] . ': ' : '' ?><?= htmlspecialchars(toTitleCase($song['title'])) ?>">
+               <?php if ($songSortWriters !== ''): ?>data-sort-writers="<?= htmlspecialchars($songSortWriters) ?>"<?php endif; ?>>
                 <!-- Song number badge — left empty when the song has no
                      songbook position (Number IS NULL, e.g. Misc or
                      unofficial-songbook songs). The CSS rule
                      `.song-number-badge:empty::before` then renders a
-                     book glyph as the fallback (#392). -->
+                     book glyph as the fallback (#392). aria-hidden because
+                     the number is announced via the sr-only prefix below
+                     instead (a11y audit M2, 2026-08-28): an aria-label on
+                     the row <a> used to replace ALL descendant content in
+                     the accessible name, so writers/verified/audio/sheet-
+                     music never reached screen readers — dropping it and
+                     announcing the number as visually-hidden text lets the
+                     rest of the row's real content flow through. -->
                 <span class="song-number-badge" data-songbook="<?= htmlspecialchars($bookId) ?>" aria-hidden="true"><?php
                     if (isset($song['number']) && $song['number'] !== null && (int)$song['number'] > 0) {
                         echo (int)$song['number'];
                     }
                 ?></span>
+                <?php if (isset($song['number']) && $song['number'] !== null && (int)$song['number'] > 0): ?>
+                    <span class="visually-hidden">Song <?= (int)$song['number'] ?>: </span>
+                <?php endif; ?>
                 <!-- Song info -->
                 <div class="song-info flex-grow-1">
-                    <span class="song-title"><?= htmlspecialchars(toTitleCase($song['title'])) ?><?php if (!empty($verifiedMap[$song['id']])): ?><span class="verified-badge" title="Verified lyrics" aria-label="Verified lyrics"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="currentColor" opacity="0.15"/><circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="1.5" fill="none"/><path d="M7.5 12.5L10.5 15.5L16.5 9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><?php endif; ?></span>
+                    <span class="song-title"><?= htmlspecialchars(toTitleCase($song['title'])) ?><?php if (!empty($verifiedMap[$song['id']])): ?><span class="verified-badge" role="img" title="Verified lyrics" aria-label="Verified lyrics"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="currentColor" opacity="0.15"/><circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="1.5" fill="none"/><path d="M7.5 12.5L10.5 15.5L16.5 9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><?php endif; ?></span>
                     <?php if (!empty($writersMap[$song['id']])): ?>
                         <small class="song-writers text-muted d-block">
                             <?= htmlspecialchars(implode(', ', $writersMap[$song['id']])) ?>
@@ -400,15 +471,16 @@ if (!empty($songs)) {
                 <!-- Indicators -->
                 <div class="song-indicators">
                     <?php if (!empty($song['hasAudio'])): ?>
-                        <i class="fa-solid fa-headphones text-muted" aria-label="Has audio" title="Audio available"></i>
+                        <i class="fa-solid fa-headphones text-muted" role="img" aria-label="Has audio" title="Audio available"></i>
                     <?php endif; ?>
                     <?php if (!empty($song['hasSheetMusic'])): ?>
-                        <i class="fa-solid fa-file-pdf text-muted" aria-label="Has sheet music" title="Sheet music available"></i>
+                        <i class="fa-solid fa-file-pdf text-muted" role="img" aria-label="Has sheet music" title="Sheet music available"></i>
                     <?php endif; ?>
                     <i class="fa-solid fa-chevron-right text-muted" aria-hidden="true"></i>
                 </div>
             </a>
         <?php endforeach; ?>
     </div>
+    <?php endif; /* empty($songs) */ ?>
 
 </section>

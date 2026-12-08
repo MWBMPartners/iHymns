@@ -1,9 +1,8 @@
 # Apple macOS DMG — signed + notarized direct distribution (#1510)
 #
-# ELI5: The App Store is the PRIMARY way people get iHymns on a Mac (via
-# "Designed for iPad" compatibility, no separate Mac target — see
-# `appApple/project.yml`'s `iHymns` target header). This workflow builds a
-# SECOND, independent artifact from the SAME source: a signed + notarized
+# ELI5: The `iHymns` target in `appApple/iHymns.xcodeproj` builds a real Mac
+# app (no App Store lane uploads it yet; the lanes archive iOS and tvOS only).
+# This workflow builds a directly downloadable artifact from the SAME source: a signed + notarized
 # `.dmg` (containing the `.app` + an `/Applications` shortcut) that the owner
 # can hand out directly — download, drag to Applications, done — without
 # going through the App Store at all. It is published as a **GitHub Release
@@ -71,13 +70,9 @@
 # ⚠️ FLAGGED UNCERTAINTY — read before enabling (untested on a real Mac with
 # real signing assets; this pipeline cannot be exercised end-to-end in this
 # session):
-#   1. **Archive destination string.** `iHymns`'s `supportedDestinations:
-#      [iOS, macOS, visionOS]` (`project.yml`) has NO Mac Catalyst entry, so
-#      the `macOS` destination is Apple's "Designed for iPad" mode (running
-#      the multiplatform target natively on Apple Silicon — see
-#      `Provisioning-Runbook.md` §2.4.3, which confirms Xcode shows this as
-#      **"My Mac (Designed for iPad)"**, a genuinely resizable native window,
-#      not a fixed-aspect-ratio iPad-in-a-box). This workflow archives with
+#   1. **Archive destination string.** The `iHymns` target (iOS, macOS,
+#      visionOS in `iHymns.xcodeproj`) builds a native macOS app: Mac Catalyst
+#      and "Designed for iPad" are both switched OFF. This workflow archives with
 #      `-destination 'generic/platform=macOS'` (no `variant=` qualifier) —
 #      chosen because `.github/workflows/apple.yml`'s ALREADY-GREEN, already
 #      -running CI build step for this exact scheme uses the concrete form
@@ -98,7 +93,7 @@
 #      NO App-Store-style provisioning profile at all, and manual signing
 #      with an explicit identity is the well-established pattern for Mac
 #      Developer-ID CI pipelines. Whether the `iHymns` target's
-#      Associated-Domains entitlement (`project.yml`) causes any complication
+#      Associated-Domains entitlement (`iHymns.entitlements`) causes any complication
 #      signing manually outside the App Store has NOT been verified on a
 #      real Mac — if `xcodebuild archive`/`-exportArchive` complains about
 #      the entitlement needing a matching provisioning profile, this may
@@ -178,7 +173,7 @@ jobs:
           xcodebuild -version
 
       # -- Install the platform runtimes this archive needs --
-      # A macOS "Designed for iPad" archive of a multiplatform target still
+      # A macOS archive of a multiplatform target still
       # needs the iOS/tvOS/watchOS/visionOS SDKs installed on the runner —
       # the same "iOS 26.0 is not installed"-class failure apple-deploy.yml's
       # own comment documents applies here too, even though this job only
@@ -191,12 +186,9 @@ jobs:
           sudo xcodebuild -downloadPlatform watchOS
           sudo xcodebuild -downloadPlatform visionOS
 
-      - name: Install tooling
-        run: brew install xcodegen
-
-      - name: Generate Xcode project
+      - name: Validate tracked native Xcode project
         working-directory: appApple
-        run: xcodegen generate
+        run: bash Scripts/bootstrap.sh
 
       # ---------------------------------------------------------------------
       # Import the Developer ID Application certificate into a throwaway
@@ -241,11 +233,11 @@ jobs:
       # are both REQUIRED for notarization to succeed later (Apple rejects
       # notarization submissions that lack Hardened Runtime or a secure
       # signing timestamp) — set here as command-line overrides since
-      # `project.yml` doesn't declare Hardened Runtime today (it's a
+      # the Xcode project doesn't set Hardened Runtime today (it's a
       # Developer-ID/notarization-only concern, not part of the app's own
       # shape).
       # ---------------------------------------------------------------------
-      - name: Archive (macOS — Designed for iPad destination)
+      - name: Archive (macOS)
         working-directory: appApple
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
@@ -381,7 +373,7 @@ jobs:
           fi
 
       - name: Publish GitHub Release asset
-        uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3.0.2
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           tag_name: ${{ steps.tag.outputs.tag }}
           name: iHymns macOS ${{ steps.tag.outputs.tag }}

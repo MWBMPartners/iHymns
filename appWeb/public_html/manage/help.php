@@ -122,6 +122,20 @@ $sections = [
         'title' => 'Musicians',
         'group' => 'Content',
     ],
+    /* #1748 Tunes registry. Icon + placement mirror the admin-links.php nav
+       entry ('bi-music-note-beamed', manage_tunes), sitting next to
+       Musicians/Publishers — the other named-entity registries a song's
+       metadata references. */
+    [
+        'id'    => 'tunes',
+        'icon'  => 'bi-music-note-beamed',
+        'title' => 'Tunes',
+        'group' => 'Content',
+    ],
+    /* #1748 Tunes registry. Icon + placement mirror the admin-links.php nav
+       entry ('bi-music-note-beamed', manage_tunes), sitting next to
+       Musicians/Publishers — the other named-entity registries a song's
+       metadata references. */
     /* #93 Publishers registry (part of epic #1765). Icon + Catalogue placement
        mirror the admin-links.php nav entry ('bi-building', manage_publishers). */
     [
@@ -134,6 +148,19 @@ $sections = [
         'id'    => 'duplicate-songs',
         'icon'  => 'bi-files',
         'title' => 'Find Duplicates',
+        'group' => 'Content',
+    ],
+    /* #2073 commit 15 — the curator review queue for old plain-text voice
+       markers ("WOMEN" / "MEN: You are holy," / "(echo)") a one-off scan
+       found sitting in songs' lyric TEXT. Icon + Content placement mirror
+       the admin-links.php nav entry ('bi-people', edit_songs); sits right
+       after Find Duplicates — the OTHER curator review-queue page in this
+       group, and the closest sibling in shape (guess, never applied on its
+       own, until a person says yes or no). */
+    [
+        'id'    => 'vocal-parts-review',
+        'icon'  => 'bi-people',
+        'title' => 'Voice-part Suggestions',
         'group' => 'Content',
     ],
     [
@@ -226,6 +253,15 @@ $sections = [
         'title' => 'Role Permissions',
         'group' => 'People',
     ],
+    /* #1325 Venues & service times — the where/when foundation Service Mode
+       (immediately below) builds on. Icon mirrors the admin-links.php nav
+       entry ('bi-geo-alt', manage_organisations). */
+    [
+        'id'    => 'venues',
+        'icon'  => 'bi-geo-alt',
+        'title' => 'Venues & Service Times',
+        'group' => 'People',
+    ],
     [
         'id'    => 'service-mode',
         'icon'  => 'bi-broadcast-pin',
@@ -242,6 +278,16 @@ $sections = [
         'id'    => 'ccli-report',
         'icon'  => 'bi-receipt',
         'title' => 'CCLI Usage Report',
+        'group' => 'Operations',
+    ],
+    /* #1861 My CCLI Report — the org-scoped self-serve sibling. Kept right
+       next to the system-wide report above (same page family) even though
+       admin-links.php nav-groups it under People; the plain-English
+       relabel (#1822) put ccli-report's own sibling here too. */
+    [
+        'id'    => 'my-ccli-report',
+        'icon'  => 'bi-receipt-cutoff',
+        'title' => 'My CCLI Report',
         'group' => 'Operations',
     ],
     [
@@ -295,6 +341,19 @@ $sections = [
         'title' => 'Native app stores & Apple Sign-In',
         'group' => 'Operations',
     ],
+    /* ELI5: the "prove you're human" check — what it guards, and (the part
+       people actually need at 9am on a Sunday) what happens if the company
+       that provides it goes down, plus the emergency way back in.
+       DETAILED (#947/#340 + the outage fallback): documents
+       /manage/configuration's CAPTCHA card, the automatic grace window
+       driven by includes/captcha.php's server-side probes, and the
+       CAPTCHA_DISABLED break-glass file. */
+    [
+        'id'    => 'bot-protection',
+        'icon'  => 'bi-shield-check',
+        'title' => 'Bot protection (CAPTCHA)',
+        'group' => 'Operations',
+    ],
     [
         'id'    => 'native-api',
         'icon'  => 'bi-broadcast',
@@ -305,6 +364,12 @@ $sections = [
         'id'    => 'api-keys',
         'icon'  => 'bi-key-fill',
         'title' => 'API Keys',
+        'group' => 'Operations',
+    ],
+    [
+        'id'    => 'webhooks',
+        'icon'  => 'bi-broadcast',
+        'title' => 'Webhooks',
         'group' => 'Operations',
     ],
     [
@@ -444,7 +509,7 @@ foreach ($sections as $s) {
                      ==================================================================== -->
 
                 <section id="getting-started" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-rocket-takeoff me-2"></i>Getting started</h2>
+                    <h2><i aria-hidden="true" class="bi bi-rocket-takeoff me-2"></i>Getting started</h2>
                     <p>
                         The iHymns admin area lives at <code>/manage/</code> and is the
                         place where curators, editors, admins, and global admins do
@@ -490,7 +555,7 @@ foreach ($sections as $s) {
                 </section>
 
                 <section id="roles" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-person-badge me-2"></i>Roles &amp; what each one can do</h2>
+                    <h2><i aria-hidden="true" class="bi bi-person-badge me-2"></i>Roles &amp; what each one can do</h2>
                     <p>iHymns has four account roles, in order of increasing access:</p>
 
                     <dl class="actions">
@@ -538,7 +603,7 @@ foreach ($sections as $s) {
                 </section>
 
                 <section id="dashboard" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-speedometer2 me-2"></i>Dashboard</h2>
+                    <h2><i aria-hidden="true" class="bi bi-speedometer2 me-2"></i>Dashboard</h2>
                     <p class="role-badges">
                         <span class="badge bg-primary">editor</span>
                         <span class="badge bg-warning text-dark">admin</span>
@@ -586,7 +651,7 @@ foreach ($sections as $s) {
                      ==================================================================== -->
 
                 <section id="editor" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-pencil-square me-2"></i>Song Editor</h2>
+                    <h2><i aria-hidden="true" class="bi bi-pencil-square me-2"></i>Song Editor</h2>
                     <p class="role-badges">
                         <span class="badge bg-primary">editor</span>
                         <span class="badge bg-warning text-dark">admin</span>
@@ -602,7 +667,7 @@ foreach ($sections as $s) {
                         song or many at once and save straight back to MySQL.
                     </p>
                     <div class="alert alert-info small mb-3">
-                        <i class="bi bi-info-circle me-1"></i>
+                        <i aria-hidden="true" class="bi bi-info-circle me-1"></i>
                         <strong>This is the redesigned Song Editor</strong> &mdash; it's
                         now what opens by default. Every save applies the moment you make
                         it, rather than waiting for one big "Save" at the end, and this
@@ -622,7 +687,10 @@ foreach ($sections as $s) {
                             right (Metadata, Structure, Credits, Links, Tags, Media,
                             Preview).</li>
                         <li>Use <strong>Multi-select</strong> mode for bulk operations
-                            (verify, tag, move to another songbook, export, delete).
+                            (verify, tag, move to another songbook, export, delete) &mdash;
+                            each action reports a per-song result, so a batch that partly
+                            fails (e.g. moving ten songs when one is already at the target
+                            songbook) still tells you exactly which songs succeeded.
                             <br><strong>Deleting is recoverable.</strong> A deleted song
                             disappears from the app, from search and from this sidebar, but it is not
                             destroyed &mdash; it moves to <a href="#deleted-songs">Deleted Songs</a>,
@@ -630,15 +698,36 @@ foreach ($sections as $s) {
                             puts it back. Permanent removal is a separate, deliberately harder step on
                             that page. Deleting is available to editors and above.</li>
                     </ul>
+                    <h3 class="h6">Creating a new song</h3>
+                    <p>
+                        The <strong>Guided</strong> toolbar button walks you through adding a song one small step at a time — pick the songbook, check the number is free, add a title (plus any other names it's known by), start with a simple verse/chorus shape, then open it in the editor to keep going. Prefer the plain <strong>New</strong> button? It still asks for just a songbook and a title and drops you straight into an empty song.
+                    </p>
                     <h3 class="h6">The eight tabs</h3>
                     <dl class="actions">
                         <dt>Metadata</dt>
-                        <dd>Title, song number, songbook, CCLI number, Tune Name (e.g. <em>HYFRYDOL</em>), ISWC, language, region.
+                        <dd>Title, Subtitle, Disambiguation, song number, songbook, CCLI number, Tune Name (e.g. <em>HYFRYDOL</em> — a find-or-create picker into the <a href="#tunes">Tunes</a> registry, so typing a new tune name creates its registry row automatically), ISWC, ISRC, language, region, First-published year (used by the Copyright &amp; public domain hint below).
+                            <p class="mt-2 mb-0"><strong>Recording &amp; external IDs</strong> — beneath the core fields, a small card-list panel lets you record per-recording identifiers for this song (Spotify, ISRC, MusicBrainz, and so on). The provider dropdown is drawn from a central registry, so a new ID type a curator needs shows up without a code change. Add and delete rows freely; the panel's own ISRC row stays in sync two ways with the ISRC field above it — editing either one updates the other.</p>
                             <p class="mt-2 mb-0"><strong>Musical key</strong> — the original key,
                             tempo in BPM and time signature. These show as a badge on the public song
                             page and give Transpose its starting point, so a musician can see what a
                             song is actually in before they play it. Tempo accepts 20–400 BPM; the key
-                            and time-signature lists are fixed, so a typo cannot be saved.</p></dd>
+                            and time-signature lists are fixed, so a typo cannot be saved.</p>
+                            <p class="mt-2 mb-0"><strong>Copyright &amp; public domain (fills itself in)</strong> — type
+                            <em>Copyright year(s)</em> and add <em>Copyright Holders</em> as an ordered list — a
+                            find-or-create picker into the publisher registry (same as a songbook's Publisher
+                            field) lets you add, remove and reorder as many holders as the song genuinely has;
+                            the first-listed holder is the one the displayed copyright line uses. A live
+                            <em>&ldquo;Displayed as: &hellip;&rdquo;</em> line shows exactly what will print on the
+                            public page — no separate step, no free-text line to keep in sync by hand. Only if
+                            you need a genuinely custom statement does a <em>&ldquo;Custom statement
+                            (override)&rdquo;</em> disclosure let you type one directly; leaving it uses the
+                            derived line. Two <strong>Public Domain</strong> checkboxes (lyrics / music) are never
+                            auto-ticked, but when a credited writer's/composer's death date on file makes the
+                            work look public domain (or, lacking that, when the publication year is old enough
+                            — the threshold is an admin setting, see <a href="#configuration">Settings</a>) a
+                            one-click <strong>Use</strong> hint appears next to the checkbox; you still decide.
+                            Ticking both replaces the copyright line with &ldquo;Public domain&rdquo; and disables
+                            the year/holder fields.</p></dd>
                         <dt>Structure</dt>
                         <dd>
                             The actual lyrics, broken into sections: verses, choruses, bridges, and so on. Drag to reorder; auto-resizing text areas grow as you type.
@@ -652,7 +741,16 @@ foreach ($sections as $s) {
                                 <strong>Per-line language, translations &amp; annotations</strong> — expand the per-line panel under the section to attach, line by line, a <em>translation</em> or <em>transliteration</em> (romanization) of a lyric line and Genius-style <em>annotations</em> (explanation / reference / scripture / history / trivia). These attach to the individual lyric line, not the section as a whole, and are saved as you add them (save the song first so each line is ready to attach to).
                             </p>
                             <p class="mb-2">
+                                <strong>Custom section name</strong> — each section has a per-section <em>language</em> box and, beside it, a <em>Label</em> box. Type a Label to show a custom heading ("Kyrie", or a language name for a multilingual song) instead of the automatic "Verse 1 / Chorus"; the <em>Use language name</em> button fills it from the section's language in one click. It's display-only &mdash; the app still treats the section as its underlying type (verse, chorus…) for highlighting and for every export format, so nothing downstream breaks. Leave the Label empty to keep the automatic heading.
+                            </p>
+                            <p class="mb-2">
+                                <strong>Source work (medleys)</strong> — for a medley, each section can point at the <a href="#works">Work</a> it excerpts, using the per-section "Source work" search-picker. This records which part of the medley came from which work; it only links to works that already exist (manage the works themselves on the <a href="#works">Works</a> page).
+                            </p>
+                            <p class="mb-2">
                                 <strong>Arrangement</strong> — below the section list, the Arrangement panel sets the song's actual running order for playback and export: which sections play, in what sequence, and how many times each repeats (e.g. Verse 1, Chorus, Verse 2, Chorus, Bridge, Chorus). Add sections from the pool and reorder them with the move-left/move-right buttons, or start from a quick-action preset ("Verses only", "Chorus after each verse", …) and adjust from there. Leaving it empty plays the sections in the order they're listed above.
+                            </p>
+                            <p class="mb-2 small text-muted">
+                                Each section's <strong>Type</strong> dropdown (verse / chorus / bridge / &hellip;) is sourced from a live registry rather than a fixed list, so a new section kind a curator needs (e.g. <em>Vamp</em>, <em>Ad-Lib</em>) doesn't require a code change to add.
                             </p>
                             <details class="mt-2">
                                 <summary class="small text-muted" style="cursor: pointer;">Verse-1-acts-as-chorus convention (e.g. SDAH-93 "All Things Bright and Beautiful")</summary>
@@ -667,18 +765,19 @@ foreach ($sections as $s) {
                             </details>
                         </dd>
                         <dt>Credits</dt>
-                        <dd>Writer, composer, arranger, adaptor, translator, copyright holder. Names autocomplete from the <a href="#musicians">Musicians</a> registry so you don't get duplicate spellings.</dd>
+                        <dd>Writer, composer, arranger, adaptor, translator. Names autocomplete from the <a href="#musicians">Musicians</a> registry so you don't get duplicate spellings. (Copyright Holder lives on the <strong>Metadata</strong> tab, next to Copyright year(s) — see above.)</dd>
                         <dt>Links</dt>
                         <dd>External-website links for this song (Hymnary.org, Internet Archive scans, Wikipedia, YouTube performances, Spotify, etc.). Paste a URL and the provider auto-detects; see <a href="#external-links">External Links</a> for how the shared editor works.</dd>
                         <dt>Tags</dt>
                         <dd>Categorical tags (e.g. <em>Easter</em>, <em>Communion</em>) that drive Browse-by-Theme in the main app and can be used as targets for <a href="#restrictions">Content Restrictions</a>.</dd>
                         <dt>Media</dt>
-                        <dd>Accompanying files for the song — audio recordings, sheet-music PDFs, MIDI sequences and MusicXML notation. Files inherit the song's content-access rules, so a gated song gates its media automatically, and each audio file has its own protected link so it can't be reached by guessing a web address.</dd>
+                        <dd>Accompanying files for the song — audio recordings, sheet-music PDFs, MIDI sequences and MusicXML notation. Files inherit the song's content-access rules, so a gated song gates its media automatically, and each audio file has its own protected link so it can't be reached by guessing a web address.
+                            <p class="mt-2 mb-0 small text-muted">The Metadata tab's &ldquo;Audio: yes/no &middot; Sheet music: yes/no&rdquo; line is <strong>read-only</strong> and fills itself in from whatever's actually attached here — there's no separate checkbox to remember to tick or untick; attach or remove a file on this tab and the line updates itself.</p></dd>
                         <dt>Preview</dt>
                         <dd>Read-only render of the finished song as users will see it.</dd>
                         <dt>Revisions</dt>
                         <dd>
-                            Every previous edit to this song, newest first, showing what kind of change it was, when, and by whom, with a <strong>Restore</strong> button on each row. <strong>Restore puts the song back to the state that row's edit left it in</strong> (i.e. it re-applies that historical change) &mdash; if you're used to the previous editor, note this lands one step further forward than its Restore did, which undid the change instead. There is no side-by-side comparison here yet, so if you are unsure which row you want, restore the most likely one and check the song: Restore always creates a new revision rather than rewriting history, so nothing is destroyed either way and you can step again from wherever you land.
+                            Every previous edit to this song, newest first, showing what kind of change it was, when, and by whom, with a <strong>Restore</strong> button on each row. <strong>Restore puts the song back to the state that row's edit left it in</strong> (i.e. it re-applies that historical change) &mdash; if you're used to the previous editor, note this lands one step further forward than its Restore did, which undid the change instead. <strong>Click a row to see what changed</strong> &mdash; a field-by-field summary of exactly what that edit added, removed or altered (lyrics sections, credits, metadata and more), so you know what you're restoring before you commit to it. Restore always creates a new revision rather than rewriting history, so nothing is destroyed either way and you can step again from wherever you land.
                         </dd>
                     </dl>
                     <h3 class="h6">Saving, importing, exporting</h3>
@@ -701,6 +800,7 @@ foreach ($sections as $s) {
                         Both file kinds may be mixed in the same archive — the importer dispatches per entry by extension. The summary shows how many of each format landed.
                     </p>
                     <ul>
+                        <li><strong>Preview only (dry run):</strong> tick <em>"Preview only"</em> before uploading to see what the import would create or skip — songbooks, songs, matches — without saving anything, so you can sanity-check an unfamiliar bundle before committing to it.</li>
                         <li><strong>INSERT-only contract:</strong> if a songbook or song already exists, it's left untouched — never overwritten. The summary reports created vs. existing counts so you can see what landed.</li>
                         <li><strong>Live progress widget:</strong> the upload completes almost immediately; the actual import runs in the background. A small fixed-position card pinned bottom-right polls the job status, shows a progress bar, and survives navigation between admin pages and the public app. Hard-reload the page mid-import and the widget reattaches.</li>
                         <li><strong>Notification on completion:</strong> a row is written to <a href="#notifications">Notifications</a> when the worker finishes, and (if you've granted permission) a native browser notification fires.</li>
@@ -714,6 +814,7 @@ foreach ($sections as $s) {
                     <ul>
                         <li><strong>OpenLP / OpenLyrics</strong> (<code>.xml</code>, <code>.osz</code>) — import + export. OpenLyrics carries its own songbook (<code>&lt;songbook name entry&gt;</code>), so single files don't need the folder convention.</li>
                         <li><strong>ProPresenter 6</strong> (<code>.pro6</code>) — import + export. Slide text is base64 RTF; round-trips both ways.</li>
+                        <li><strong>ProPresenter 7+</strong> (<code>.pro</code>, <code>.probundle</code>, <code>.proplaylist</code>) — import + export. A bare <code>.pro</code> file is content-sniffed to tell it apart from ChordPro's own <code>.pro</code> extension automatically, so the two can sit in the same folder without sorting first. A <code>.probundle</code> is ProPresenter's own "everything in one file" export &mdash; importing one brings in every song inside it, plus any background video or image a song has attached; exporting builds one back the same way, for a single song or the whole filtered songbook. A <code>.proplaylist</code> (ProPresenter's service running order) imports as a ready-made set list rather than loose songs. Chords and the song's verse order both travel across, the same as ProPresenter 6 above.</li>
                         <li><strong>FreeShow</strong> (<code>.show</code>) — import + export.</li>
                         <li><strong>VideoPsalm</strong> (<code>.json</code>) — import + export (a whole songbook is one JSON).</li>
                         <li><strong>OpenSong</strong> (<code>.xml</code>) — import (in ZIPs) + export.</li>
@@ -721,13 +822,16 @@ foreach ($sections as $s) {
                         <li><strong>ChordPro</strong> (<code>.cho</code> / <code>.pro</code> / <code>.chopro</code> / <code>.crd</code> / <code>.chord</code>) — import + export. One ChordPro document is one song (OnSong / OpenSong / WorshipTools interop). On import it files under a "ChordPro Import" songbook unless the filename uses the <code>&lt;#&gt; (&lt;ABBR&gt;) - &lt;Title&gt;</code> shape; the lyrics-only exporter round-trips with it.</li>
                         <li><strong class="text-warning">EasyWorship</strong> (its own song database format) — import + export. <span class="badge bg-warning text-dark">beta</span>
                             <div class="alert alert-warning small mt-1 mb-1">
-                                <i class="bi bi-exclamation-triangle me-1"></i>
+                                <i aria-hidden="true" class="bi bi-exclamation-triangle me-1"></i>
                                 <strong>EasyWorship import/export is a beta, unverified feature.</strong> It reads and writes EasyWorship's own song file format and round-trips correctly within iHymns, but it has <em>not</em> been verified against a live EasyWorship install — a real EasyWorship may expect extra data when reading a file iHymns exported. Treat results as provisional and check them in EasyWorship before relying on them.
                             </div>
                         </li>
                     </ul>
                     <p>
                         <strong>Dedupe on import</strong>: tick <em>"Skip existing (by title)"</em> next to the Import button to skip any incoming song whose title already exists in the same songbook (matched ignoring case, punctuation and accents) — catches duplicates that carry a different number. Imports are always INSERT-only; existing rows are never overwritten.
+                    </p>
+                    <p>
+                        <strong>Rights &amp; identifiers carry over</strong>: whatever copyright line, CCLI number, ISWC and public-domain markings a source file supplies are now kept on import &mdash; for every format &mdash; instead of being silently dropped. Imported songs therefore show up correctly in the <a href="#ccli-report">CCLI Usage Report</a> and can match themselves to an existing <a href="#works">Work</a> by their identifier.
                     </p>
                     <p>
                         <strong>Lines per slide</strong>: the <em>"Lines/slide"</em> box next to the export dropdowns caps how many lyric lines land on each slide when exporting to the presentation formats (ProPresenter 6 / FreeShow / OpenLP / OpenSong / VideoPsalm) — useful for lower-third layouts. <code>0</code> keeps each verse whole. Your value is remembered as your default for next time.
@@ -743,10 +847,13 @@ foreach ($sections as $s) {
                         <li><strong>Region</strong> (optional) — e.g. <em>United Kingdom</em> for British English (<code>en-GB</code>) vs. <em>United States</em> for American English (<code>en-US</code>).</li>
                     </ul>
                     <p>
-                        The "IETF tag:" line below the picker shows the composed tag live as you type, with a human-readable rendering next to it (e.g. <em>"Spanish (Mexico)"</em> for <code>es-MX</code>). The full ISO 639 / ISO 15924 / ISO 3166-1 vocabulary — every IANA-registered subtag — is loaded from the same reference data the songbook editor's identical picker uses, so both stay in sync.
+                        The "IETF tag:" line below the picker shows the composed tag live as you type, with a human-readable rendering next to it (e.g. <em>"Spanish (Mexico)"</em> for <code>es-MX</code>). Each of the four fields (Language / Script / Region / Variant) is a live search against the full IANA-registered vocabulary — type a couple of characters and matching suggestions appear, same as the songbook editor's identical picker, so both stay in sync.
                     </p>
                     <p class="small text-muted mb-2">
-                        The full IANA Language Subtag Registry plus CLDR English display names ship bundled with the app. <a href="/manage/setup-database#bcp47">Database Setup → "Refresh BCP 47 reference data"</a> has a live-fetch button if you need to pull the latest IANA / CLDR updates.
+                        Typed text that doesn't match a registry entry still saves fine (a script subtag must never be blocked from a valid import) &mdash; an amber note appears under the picker naming which field wasn't recognised, and upgrades to a warning if the whole composed tag isn't even grammatically valid BCP 47 (that shape the server would reject).
+                    </p>
+                    <p class="small text-muted mb-2">
+                        The full IANA Language Subtag Registry plus CLDR English display names ship bundled with the app and refresh themselves automatically every month &mdash; nobody needs to remember to update them. <a href="/manage/setup-database#mig-iana-language-subtag-registry">Database Setup → "Refresh BCP 47 reference data"</a> also has a manual live-fetch button for an immediate pull. Tags that end up not matching anything in the catalogue (typos, retired subtags) show up on <a href="/manage/languages?view=unknown">Languages → Unknown tags</a> for review.
                     </p>
                     <div class="gotcha small">
                         <strong>Gotcha:</strong> Closing the tab while there are unsaved changes loses them — auto-save catches most things, but treat Save as the source of truth.
@@ -760,7 +867,7 @@ foreach ($sections as $s) {
                 </section>
 
                 <section id="requests" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-lightbulb me-2"></i>Song Requests</h2>
+                    <h2><i aria-hidden="true" class="bi bi-lightbulb me-2"></i>Song Requests</h2>
                     <p class="role-badges">
                         <span class="badge bg-primary">editor</span>
                         <span class="badge bg-warning text-dark">admin</span>
@@ -774,7 +881,7 @@ foreach ($sections as $s) {
                         <li><strong>Filter</strong> by status: Pending, Reviewed, Added, Declined, or All.</li>
                         <li>Change a request's status inline.</li>
                         <li>Add an admin <strong>note</strong> (e.g. "merged with #1234", "no copyright clearance").</li>
-                        <li>If the request was fulfilled by an existing song, paste its ID into <strong>Resolved Song ID</strong>.</li>
+                        <li>If the request was fulfilled by an existing song, use <strong>Resolved Song ID</strong> &mdash; a live search-select picker (type a title, pick the song) rather than a free-text box to paste an ID into, so you can't typo a SongId that doesn't exist.</li>
                         <li>Click <strong>Start editing</strong> to open the editor pre-loaded with a draft song matching the request, with a back-link to the request.</li>
                     </ul>
                     <div class="gotcha small">
@@ -783,7 +890,7 @@ foreach ($sections as $s) {
                 </section>
 
                 <section id="revisions" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-clock-history me-2"></i>Edit History</h2>
+                    <h2><i aria-hidden="true" class="bi bi-clock-history me-2"></i>Edit History</h2>
                     <p class="role-badges">
                         <span class="badge bg-warning text-dark">admin</span>
                         <span class="badge bg-danger">Global Admin</span>
@@ -795,6 +902,7 @@ foreach ($sections as $s) {
                     <ul>
                         <li>Filter by user, song ID (partial match works), action (create / edit / restore / delete), and time range (7 / 30 / 90 / 365 days).</li>
                         <li>Click <strong>Open in editor</strong> on a row to jump straight into that song with the Revisions tab already open, listing every previous edit with a Restore button on each.</li>
+                        <li>Inside the editor's Revisions tab, a <strong>Field history</strong> view sits alongside the time-ordered list: one row <em>per field</em> showing who last changed it and when, so &ldquo;who edited this copyright line?&rdquo; no longer means reading through unrelated edits. Each changed field also gets a per-field <strong>Revert</strong> that undoes just that one field &mdash; written as a normal new edit, never rewriting history &mdash; without discarding the other changes made since.</li>
                     </ul>
                     <div class="gotcha small">
                         <strong>Gotcha:</strong> Revisions are immutable. Restore creates a <em>new</em> revision rather than rewriting history, so the trail stays honest.
@@ -802,7 +910,7 @@ foreach ($sections as $s) {
                 </section>
 
                 <section id="deleted-songs" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-trash3 me-2"></i>Deleted Songs</h2>
+                    <h2><i aria-hidden="true" class="bi bi-trash3 me-2"></i>Deleted Songs</h2>
                     <p class="role-badges">
                         <span class="badge bg-primary">editor</span>
                         <span class="badge bg-warning text-dark">admin</span>
@@ -859,7 +967,7 @@ foreach ($sections as $s) {
                 </section>
 
                 <section id="missing-numbers" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-binoculars me-2"></i>Missing Numbers</h2>
+                    <h2><i aria-hidden="true" class="bi bi-binoculars me-2"></i>Missing Numbers</h2>
                     <p class="role-badges">
                         <span class="badge bg-primary">editor</span>
                         <span class="badge bg-warning text-dark">admin</span>
@@ -885,7 +993,7 @@ foreach ($sections as $s) {
                 </section>
 
                 <section id="songbooks" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-book me-2"></i>Songbooks</h2>
+                    <h2><i aria-hidden="true" class="bi bi-book me-2"></i>Songbooks</h2>
                     <p class="role-badges">
                         <span class="badge bg-warning text-dark">admin</span>
                         <span class="badge bg-danger">Global Admin</span>
@@ -906,6 +1014,10 @@ foreach ($sections as $s) {
                         <dt>Online links — Official website / Internet Archive / Wikipedia</dt><dd>Free-text URLs. Used as outbound references on the songbook detail page so users can verify the source.</dd>
                         <dt>Authority identifiers — WikiData ID, OCLC, OCN, LCP, ISBN, ARK, ISNI, VIAF, LCCN, LC Class</dt><dd>Standard cataloguing identifiers from major library and authority systems. All optional. Useful for cross-referencing and de-duplicating against external catalogues.</dd>
                     </dl>
+                    <h3 class="h6">Guided songbook creation</h3>
+                    <p>
+                        The <strong>New songbook (guided)</strong> button walks you through setting up a songbook one step at a time — name, then the short code (checked live so it can't clash with an existing one, with a friendly nudge if you pick a code that's mostly digits), then the optional extra details, ending with a review before you create it. Prefer the classic single form? It's still right there above the list.
+                    </p>
                     <h3 class="h6">Renaming an abbreviation</h3>
                     <p>
                         The abbreviation is what every song references, so renaming is opt-in: you must tick the <strong>"Also rename song references"</strong> checkbox to cascade the rename to every song that uses it. Without that checkbox, songs keep the old abbreviation and orphan from the renamed songbook.
@@ -937,14 +1049,14 @@ foreach ($sections as $s) {
                 </section>
 
                 <section id="ia-reconcile" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-archive me-2"></i>Scan Import</h2>
+                    <h2><i aria-hidden="true" class="bi bi-archive me-2"></i>Scan Import</h2>
                     <p class="role-badges">
                         <span class="badge bg-primary">editor</span>
                         <span class="badge bg-warning text-dark">admin</span>
                         <span class="badge bg-danger">Global Admin</span>
                     </p>
                     <div class="alert alert-info small">
-                        <i class="bi bi-info-circle me-1"></i>
+                        <i aria-hidden="true" class="bi bi-info-circle me-1"></i>
                         <strong>Read-only.</strong> This tool <em>never</em> adds, edits, or deletes a song. It only produces a report you read. A curator-approved import path is a separate, later phase.
                     </div>
                     <p>
@@ -963,7 +1075,7 @@ foreach ($sections as $s) {
                 </section>
 
                 <section id="songbook-series" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-collection-fill me-2"></i>Songbook Series</h2>
+                    <h2><i aria-hidden="true" class="bi bi-collection-fill me-2"></i>Songbook Series</h2>
                     <p class="role-badges">
                         <span class="badge bg-warning text-dark">admin</span>
                         <span class="badge bg-danger">Global Admin</span>
@@ -982,7 +1094,7 @@ foreach ($sections as $s) {
                 </section>
 
                 <section id="print-templates" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-printer me-2"></i>Print Templates</h2>
+                    <h2><i aria-hidden="true" class="bi bi-printer me-2"></i>Print Templates</h2>
                     <p class="role-badges">
                         <span class="badge bg-warning text-dark">admin</span>
                         <span class="badge bg-danger">Global Admin</span>
@@ -1020,7 +1132,7 @@ foreach ($sections as $s) {
                 </section>
 
                 <section id="musicians" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-person-vcard me-2"></i>Musicians</h2>
+                    <h2><i aria-hidden="true" class="bi bi-person-vcard me-2"></i>Musicians</h2>
                     <p class="role-badges">
                         <span class="badge bg-warning text-dark">admin</span>
                         <span class="badge bg-danger">Global Admin</span>
@@ -1050,8 +1162,36 @@ foreach ($sections as $s) {
                     </p>
                 </section>
 
+                <section id="tunes" class="help-section card-admin mb-4">
+                    <h2><i aria-hidden="true" class="bi bi-music-note-beamed me-2"></i>Tunes</h2>
+                    <p class="role-badges">
+                        <span class="badge bg-warning text-dark">admin</span>
+                        <span class="badge bg-danger">Global Admin</span>
+                    </p>
+                    <p>
+                        A registry of hymn <strong>tunes</strong> as first-class entities &mdash; <em>HYFRYDOL</em>, <em>OLD HUNDREDTH</em> &mdash; separate from any one song's lyrics. The same tune is often set to several different texts across hymnals, so this fixes the &ldquo;same melody, five spellings&rdquo; problem the same way the Musicians and Publishers registries do for their own kinds of entity.
+                    </p>
+                    <h3 class="h6">Per-tune fields</h3>
+                    <dl class="actions">
+                        <dt>Name, Subtitle, Disambiguation</dt><dd>The tune's canonical name, an optional subtitle, and a short disambiguator for two different tunes that happen to share a name.</dd>
+                        <dt>Meter Code</dt><dd>The hymn-metre pattern (e.g. <code>8.7.8.7 D</code>) that tells you which texts can be sung to this tune.</dd>
+                        <dt>Aliases</dt><dd>Alternate names the same tune is known by; any of them resolves to this registry row.</dd>
+                        <dt>Credits</dt><dd>Composer, arranger, harmoniser, source &mdash; each optionally linked to a <a href="#musicians">Musicians</a> registry row instead of a bare typed name.</dd>
+                        <dt>External links &amp; identifiers</dt><dd>Hymnary.org / MusicBrainz Work / other reference links, auto-detected from a pasted URL the same way every other registry's link picker works.</dd>
+                    </dl>
+                    <h3 class="h6">Key actions</h3>
+                    <dl class="actions">
+                        <dt>Create / Edit</dt><dd>The song and songbook editors' Tune field is itself a find-or-create picker into this same registry &mdash; typing a new tune name there and saving creates the registry row automatically, same as typing a new Musician name does.</dd>
+                        <dt>Merge</dt><dd>Collapse two tune rows into one; every song and Work pointing at the old row re-points to the survivor.</dd>
+                        <dt>Delete</dt><dd>Refuses by default while any song or Work still cites the tune.</dd>
+                    </dl>
+                    <div class="gotcha small">
+                        <strong>Public page:</strong> every tune has a page at <code>/tune/&lt;slug&gt;</code> listing every song that uses it &mdash; handy for finding every hymn set to a familiar melody.
+                    </div>
+                </section>
+
                 <section id="publishers" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-building me-2"></i>Publishers</h2>
+                    <h2><i aria-hidden="true" class="bi bi-building me-2"></i>Publishers</h2>
                     <p class="role-badges">
                         <span class="badge bg-warning text-dark">admin</span>
                         <span class="badge bg-danger">Global Admin</span>
@@ -1081,7 +1221,7 @@ foreach ($sections as $s) {
                 </section>
 
                 <section id="duplicate-songs" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-files me-2"></i>Find Duplicates</h2>
+                    <h2><i aria-hidden="true" class="bi bi-files me-2"></i>Find Duplicates</h2>
                     <p class="role-badges">
                         <span class="badge bg-primary">editor</span>
                         <span class="badge bg-warning text-dark">admin</span>
@@ -1105,8 +1245,30 @@ foreach ($sections as $s) {
                     </div>
                 </section>
 
+                <section id="vocal-parts-review" class="help-section card-admin mb-4">
+                    <h2><i aria-hidden="true" class="bi bi-people me-2"></i>Voice-part Suggestions</h2>
+                    <p class="role-badges">
+                        <span class="badge bg-primary">editor</span>
+                        <span class="badge bg-warning text-dark">admin</span>
+                        <span class="badge bg-danger">Global Admin</span>
+                    </p>
+                    <p>
+                        A lot of OLD lyrics have a line like <span class="font-monospace">WOMEN</span> or <span class="font-monospace">MEN: You are holy,</span> typed straight into the words, because whoever typed the song up years ago had no other way to say &ldquo;the women sing this bit&rdquo;. A one-off scan already read every song and listed each marker it found here as a <strong>suggestion</strong> &mdash; a guess, never a change made on its own. This page is where a curator looks at each guess, with the song's own lines shown alongside it, and decides.
+                    </p>
+                    <h3 class="h6">Per-action what it does</h3>
+                    <dl class="actions">
+                        <dt>Accept</dt><dd>Really assigns the voice part to the lines shown, and tidies the marker text: removes a stand-alone marker line, strips a prefix (e.g. &ldquo;MEN:&rdquo;) off the front of a line, or leaves a bracketed cue's own text untouched (it's simply marked as an echo). The <strong>Proposal</strong> column lets a curator correct the guessed part, its label, or the echo flag before clicking Accept.</dd>
+                        <dt>Dismiss</dt><dd>Throws the suggestion away. Nothing about the song changes either way &mdash; use it when the guess was wrong (e.g. &ldquo;SOLO&rdquo; was really a section heading, not a singer).</dd>
+                        <dt>Undo</dt><dd>Only shown after an Accept. Puts the marker text back and clears the voice assignment Accept made &mdash; reverses that ONE Accept exactly, using its own record of what it did.</dd>
+                        <dt>Rescan</dt><dd>Re-runs the same scan on just this one song right now &mdash; handy straight after hand-editing its lyrics elsewhere, rather than waiting for the next whole-catalogue pass.</dd>
+                    </dl>
+                    <div class="gotcha small">
+                        <strong>Why Undo lives here, not in <a href="#revisions">Edit History</a>:</strong> restoring an old revision only knows about the song's TEXT &mdash; it would put the marker line back but has no idea a voice-part assignment was ever made, so the song would end up with <em>both</em> the old marker line and the (now wrong) voice assignment. Undo on this page reverses exactly what Accept did, so the song always ends up exactly how it was before &mdash; a half-undo is worse than either change on its own.
+                    </div>
+                </section>
+
                 <section id="works" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-diagram-3 me-2"></i>Works</h2>
+                    <h2><i aria-hidden="true" class="bi bi-diagram-3 me-2"></i>Works</h2>
                     <p class="role-badges">
                         <span class="badge bg-warning text-dark">admin</span>
                         <span class="badge bg-danger">Global Admin</span>
@@ -1118,6 +1280,7 @@ foreach ($sections as $s) {
                     <dl class="actions">
                         <dt>Create</dt><dd>Title + slug (auto from title) + optional ISWC + optional parent Work + optional notes. Members are added via the Edit modal once the row exists.</dd>
                         <dt>Edit</dt><dd>Add / remove member songs (typeahead over the whole catalogue), mark one as <em>canonical</em>, set sort order, attach external links (the provider dropdown auto-detects from the URL).</dd>
+                        <dt>Constituent works (medley)</dt><dd>Define a Work as an ordered list of other Works &mdash; a medley. In the Edit modal, the <strong>Constituent works (medley)</strong> section takes a work-search typeahead; add each constituent and set its order. This is a &ldquo;contains&rdquo; relationship (distinct from the parent/variant Nesting below): the song page and public work page then show a read-only &ldquo;Medley of: A, B, C&rdquo; line, and a song's individual sections can point at the constituent they excerpt (the <a href="#editor">Song Editor</a> Structure tab's per-section &ldquo;Source work&rdquo; picker).</dd>
                         <dt>Delete</dt><dd>Memberships and external links are removed along with the Work. Child Works (if any) become independent rather than being deleted too.</dd>
                     </dl>
                     <h3 class="h6">Nesting</h3>
@@ -1134,7 +1297,7 @@ foreach ($sections as $s) {
                 </section>
 
                 <section id="tags" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-tags me-2"></i>Tags &amp; Themes</h2>
+                    <h2><i aria-hidden="true" class="bi bi-tags me-2"></i>Tags &amp; Themes</h2>
                     <p class="role-badges">
                         <span class="badge bg-warning text-dark">admin</span>
                         <span class="badge bg-danger">Global Admin</span>
@@ -1156,7 +1319,7 @@ foreach ($sections as $s) {
                 </section>
 
                 <section id="languages" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-translate me-2"></i>Languages</h2>
+                    <h2><i aria-hidden="true" class="bi bi-translate me-2"></i>Languages</h2>
                     <p class="role-badges">
                         <span class="badge bg-warning text-dark">admin</span>
                         <span class="badge bg-danger">Global Admin</span>
@@ -1170,12 +1333,23 @@ foreach ($sections as $s) {
                         <li><strong>Fix a native name</strong> the bundled CLDR data got wrong or didn't carry.</li>
                     </ul>
                     <div class="gotcha small">
-                        <strong>Gotcha:</strong> You rarely need this. The IANA seed covers nearly everything; reach for the manual editor only when a code is genuinely missing or a native name is wrong. Re-running the seed migration won't clobber your manual rows.
+                        <strong>Gotcha:</strong> You rarely need this. The IANA seed covers nearly everything and refreshes itself monthly; reach for the manual editor only when a code is genuinely missing or a native name is wrong. Re-running the refresh won't clobber your manual rows.
+                    </div>
+                    <h3 class="h6">Unknown tags</h3>
+                    <p>
+                        The <a href="/manage/languages?view=unknown">Unknown tags</a> button opens a review panel above the registry table listing every DISTINCT language tag actually stored anywhere in the catalogue (songs, songbooks, lyric lines, translations, requests, …) that either isn't grammatically valid BCP 47, isn't in the registry yet, or is in the registry but retired (inactive). It's derived live on every visit &mdash; nothing is stored or cached.
+                    </p>
+                    <ul>
+                        <li><strong>Malformed / Unregistered tags</strong> get an <strong>Add to registry</strong> shortcut (pre-fills the Add-language form) and a <strong>Remap</strong> control &mdash; type the replacement tag and the exact usage count shown to arm the button, then it rewrites every occurrence across songs, songbooks, lyric lines, and translations. Song-request text is shown for awareness but never rewritten &mdash; that's a user's own submitted text, not something to curate.</li>
+                        <li><strong>Retired (inactive) subtags</strong> get a <strong>Find &amp; activate</strong> link straight to the existing registry row's toggle.</li>
+                    </ul>
+                    <div class="gotcha small">
+                        <strong>Gotcha:</strong> A remap on a large corpus (thousands of lyric lines) may need running more than once &mdash; the panel caps how many songs one click touches and tells you when to run it again.
                     </div>
                 </section>
 
                 <section id="catalogues" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-collection me-2"></i>Collections (Catalogues)</h2>
+                    <h2><i aria-hidden="true" class="bi bi-collection me-2"></i>Collections (Catalogues)</h2>
                     <p class="role-badges">
                         <span class="badge bg-warning text-dark">admin</span>
                         <span class="badge bg-danger">Global Admin</span>
@@ -1193,7 +1367,7 @@ foreach ($sections as $s) {
                 </section>
 
                 <section id="external-links" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-link-45deg me-2"></i>External Links</h2>
+                    <h2><i aria-hidden="true" class="bi bi-link-45deg me-2"></i>External Links</h2>
                     <p class="role-badges">
                         <span class="badge bg-warning text-dark">admin</span>
                         <span class="badge bg-danger">Global Admin</span>
@@ -1212,19 +1386,23 @@ foreach ($sections as $s) {
                     <p>
                         Provider rules are curator-editable at <a href="/manage/external-link-types">Link Types</a>. Add a new provider, sub-domain or path-prefix rule (e.g. <code>musicbrainz.org/work/</code>) at any time without a code deploy. Lower priority numbers win, so put more-specific patterns first.
                     </p>
+                    <h3 class="h6">Adding a new provider</h3>
+                    <p>
+                        The <strong>Add provider (guided)</strong> button on Link Types walks you through naming a new provider, suggesting a matching web-address pattern from a sample URL and testing it live against every existing provider before you save. Prefer typing everything yourself? The collapsed <strong>Add a link type manually</strong> panel above the list offers the same fields as a plain form.
+                    </p>
                     <h3 class="h6">Categories</h3>
                     <p>Links group on the public site under: <em>Official, Information, Read, Sheet music, Listen, Watch, Purchase, Authority, Social, Other</em>. The seeded type registry decides which category each provider belongs to; curators don't pick the category &mdash; it's derived from the type.</p>
                 </section>
 
                 <section id="mobile-admin" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-phone me-2"></i>Mobile admin (responsive list views)</h2>
+                    <h2><i aria-hidden="true" class="bi bi-phone me-2"></i>Mobile admin (responsive list views)</h2>
                     <p>
                         Several admin list pages — including Musicians, Songbooks, Songbook Series and Works — automatically simplify their tables on a narrow screen: the most important columns always stay visible, and less-important ones tuck away as the screen gets smaller, so the list stays usable on a phone or tablet instead of turning into a tiny, unreadable grid.
                     </p>
                 </section>
 
                 <section id="restrictions" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-shield-lock me-2"></i>Content Restrictions</h2>
+                    <h2><i aria-hidden="true" class="bi bi-shield-lock me-2"></i>Content Restrictions</h2>
                     <p class="role-badges">
                         <span class="badge bg-warning text-dark">admin</span>
                         <span class="badge bg-danger">Global Admin</span>
@@ -1253,7 +1431,7 @@ foreach ($sections as $s) {
                 </section>
 
                 <section id="tiers" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-stars me-2"></i>Membership Tiers</h2>
+                    <h2><i aria-hidden="true" class="bi bi-stars me-2"></i>Membership Tiers</h2>
                     <p class="role-badges">
                         <span class="badge bg-danger">Global Admin</span>
                     </p>
@@ -1282,7 +1460,7 @@ foreach ($sections as $s) {
                 </section>
 
                 <section id="licence-types" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-patch-check me-2"></i>Licence Types</h2>
+                    <h2><i aria-hidden="true" class="bi bi-patch-check me-2"></i>Licence Types</h2>
                     <p class="role-badges">
                         <span class="badge bg-danger">Global Admin</span>
                     </p>
@@ -1305,20 +1483,41 @@ foreach ($sections as $s) {
                 </section>
 
                 <section id="gating" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-shield-shaded me-2"></i>Content Access</h2>
+                    <h2><i aria-hidden="true" class="bi bi-shield-shaded me-2"></i>Content Access</h2>
                     <p class="role-badges">
                         <span class="badge bg-danger">Global Admin</span>
                     </p>
                     <div class="alert alert-info small">
-                        <i class="bi bi-info-circle me-1"></i>
+                        <i aria-hidden="true" class="bi bi-info-circle me-1"></i>
                         <strong>Dormant by default.</strong> The whole content-locking program ships switched <em>off</em> and does nothing until you deliberately turn it on. Until then, the app sends full song data and each app self-limits what it shows.
                     </div>
                     <p>
-                        One page that answers &ldquo;what is locked, for whom, and is it safe to turn on?&rdquo; without visiting every separate content-access page. It gathers the family — <a href="#restrictions">Content Restrictions</a>, <a href="#tiers">Membership Tiers</a>, <a href="#licence-types">Licence Types</a>, Feature Access, <a href="#entitlements">Role Permissions</a> — behind a <strong>readiness checklist</strong> and shows whether the master switch is on or off. Available to global admins.
+                        One page that answers &ldquo;what is locked, for whom, and is it safe to turn on?&rdquo; without visiting every separate content-access page. It gathers the family — <a href="#restrictions">Content Restrictions</a>, <a href="#tiers">Membership Tiers</a>, <a href="#licence-types">Licence Types</a>, Feature Access (below), <a href="#entitlements">Role Permissions</a> — behind a <strong>readiness checklist</strong> and shows whether the master switch is on or off. Available to global admins.
+                    </p>
+                    <?php /* ELI5: this is the write-up of the friendly "wizard" that walks
+                             an admin through turning content locking on safely.
+                             DETAILED (#2006): reshaped from an unheaded <p class="small"> into
+                             the same h3+p wizard-subsection shape every other guided wizard on
+                             this page uses (see "Guided songbook creation" etc.), rather than a
+                             new <section> — keeps tests/php/test-admin-help-coverage.php green,
+                             which only requires each existing section stay documented. */ ?>
+                    <h3 class="h6">Turning on content locking (guided)</h3>
+                    <p>
+                        The <strong>Guided setup&hellip;</strong> button on this page walks you through turning the switch on safely: it previews exactly what would change first (how many songs, how much audio and sheet music), checks that a licence is actually on file, lets you optionally add extra rules, and lets you try the result on one real song before you commit &mdash; then gives you a one-click way to undo it. This is the recommended way to switch it on. Prefer the plain switch? It still lives on <a href="/manage/configuration#feature-gating">Settings &rarr; Feature Access</a> too, for a quick manual flip or an emergency rollback &mdash; both doors save the same setting, so nothing can drift between them.
+                    </p>
+
+                    <h3 class="h6 mt-3">Feature Access <span class="text-muted small fw-normal">(<code>/manage/feature-gating</code>)</span></h3>
+                    <p class="small">
+                        Where the seven built-in capabilities (view lyrics, view copyrighted lyrics, play audio, download MIDI/PDF, save offline, requires-CCLI) are fixed in code, this page lets a Global Admin define <strong>additional</strong> gateable capabilities with no code change — each one automatically grows a column on the <a href="#tiers">Membership Tiers</a> matrix the moment it's defined. A second panel, <strong>Enforcement rules</strong>, maps a defined capability to a built-in behaviour (strip certain payload fields, or drop certain media kinds) so it actually does something once a tier's matrix says no.
                     </p>
                     <div class="gotcha small">
-                        <strong>Read-only by design:</strong> this hub does <em>not</em> own the master switch. Turning enforcement on is the one action in the program that changes anything — it changes what every reader sends at once — so it stays a deliberate human act on <a href="/manage/configuration#feature-gating">Settings &rarr; Feature Access</a>, with exactly one place to make the change. The hub reads the state, runs the checklist, and links you to the switch.
+                        <strong>Gotcha:</strong> a rule can only target a capability <em>you</em> defined here — the seven built-ins are protected from being re-targeted, so this page can add gating, never quietly change how the built-in seven already behave.
                     </div>
+
+                    <h3 class="h6 mt-3">Content-Gating No-Op Verifier <span class="text-muted small fw-normal">(<code>/manage/gating-noop-verify</code>, Global Admin only)</span></h3>
+                    <p class="small">
+                        A pre-flight safety check for the master switch above. While gating is <strong>off</strong> (the live state everywhere today), this page renders a fixed sample of songs both ways — as a public page and as the API payload — hashes each result, and lets you prove nothing changed by re-running the hash later and diffing. A green &ldquo;byte-identical&rdquo; result across every sample song is what makes it safe to say the whole program is a true no-op until someone deliberately flips the switch. Refuses to run at all once gating is switched on, since the baseline is only meaningful as the OFF reference.
+                    </p>
                 </section>
 
                 <!-- ====================================================================
@@ -1326,7 +1525,7 @@ foreach ($sections as $s) {
                      ==================================================================== -->
 
                 <section id="users" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-people me-2"></i>Users</h2>
+                    <h2><i aria-hidden="true" class="bi bi-people me-2"></i>Users</h2>
                     <p class="role-badges">
                         <span class="badge bg-warning text-dark">admin</span>
                         <span class="badge bg-danger">Global Admin</span>
@@ -1358,7 +1557,7 @@ foreach ($sections as $s) {
                 </section>
 
                 <section id="groups" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-people-fill me-2"></i>User Groups</h2>
+                    <h2><i aria-hidden="true" class="bi bi-people-fill me-2"></i>User Groups</h2>
                     <p class="role-badges">
                         <span class="badge bg-warning text-dark">admin</span>
                         <span class="badge bg-danger">Global Admin</span>
@@ -1385,7 +1584,7 @@ foreach ($sections as $s) {
                 </section>
 
                 <section id="organisations" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-building me-2"></i>Organisations</h2>
+                    <h2><i aria-hidden="true" class="bi bi-building me-2"></i>Organisations</h2>
                     <p class="role-badges">
                         <span class="badge bg-warning text-dark">admin</span>
                         <span class="badge bg-danger">Global Admin</span>
@@ -1400,6 +1599,10 @@ foreach ($sections as $s) {
                         <dt>Licence type / number</dt><dd><code>none</code>, <code>ihymns_basic</code>, <code>ihymns_pro</code>, or <code>ccli</code>. CCLI requires a licence number for audit.</dd>
                         <dt>Active flag</dt><dd>Inactive orgs are kept in the database but their licence stops counting toward members.</dd>
                     </dl>
+                    <h3 class="h6">Guided organisation setup</h3>
+                    <p>
+                        The <strong>New organisation (guided)</strong> button takes you through setting one up in order — the organisation's own details first, then any licences it holds (you can add more than one, e.g. separate licences for lyrics and for musical notation), then its first members — with a review step before anything is created. Licences only appear as a step for curators allowed to manage them; everyone else can still add members. The classic form below does the same job in one screen if you prefer that.
+                    </p>
                     <h3 class="h6">Membership</h3>
                     <p>Two-pane picker, same shape as User Groups. Each member also gets a sub-role: <em>member</em> (no extra perms), <em>admin</em> (can manage other members), or <em>owner</em> (full control of the org).</p>
                     <h3 class="h6">Logo</h3>
@@ -1412,7 +1615,7 @@ foreach ($sections as $s) {
                 </section>
 
                 <section id="my-organisations" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-building-check me-2"></i>My Organisations</h2>
+                    <h2><i aria-hidden="true" class="bi bi-building-check me-2"></i>My Organisations</h2>
                     <p class="role-badges">
                         <span class="badge bg-secondary">org admin</span>
                         <span class="badge bg-secondary">org owner</span>
@@ -1456,7 +1659,7 @@ foreach ($sections as $s) {
                 </section>
 
                 <section id="entitlements" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-key me-2"></i>Role Permissions</h2>
+                    <h2><i aria-hidden="true" class="bi bi-key me-2"></i>Role Permissions</h2>
                     <p class="role-badges">
                         <span class="badge bg-danger">Global Admin</span>
                     </p>
@@ -1477,8 +1680,38 @@ foreach ($sections as $s) {
                     </div>
                 </section>
 
+                <section id="venues" class="help-section card-admin mb-4">
+                    <h2><i aria-hidden="true" class="bi bi-geo-alt me-2"></i>Venues &amp; Service Times</h2>
+                    <p class="role-badges">
+                        <span class="badge bg-secondary">org admin</span>
+                        <span class="badge bg-secondary">org owner</span>
+                        <span class="badge bg-warning text-dark">admin</span>
+                        <span class="badge bg-danger">Global Admin</span>
+                    </p>
+                    <p>
+                        Lets an organisation record the <strong>where and when</strong> of its meetings: physical venues (name, address, map pin, timezone) and each venue's recurring service times (day of week, start time, duration) or one-off occurrences. This is metadata in its own right, and it's also the foundation the <a href="#service-mode">Service Mode</a> feature below builds on &mdash; a live session anchors to a venue and an occurrence so its join code can expire when the service actually ends.
+                    </p>
+                    <h3 class="h6">Per-venue fields</h3>
+                    <dl class="actions">
+                        <dt>Name &amp; address</dt><dd>What the congregation calls the place, and its street address.</dd>
+                        <dt>Map pin &amp; radius</dt><dd>A convenience geofence for display purposes only &mdash; it is <em>not</em> how Service Mode proves someone is present. Presence proof is the venue-displayed rotating code, deliberately, because location can be spoofed or simply inaccurate indoors.</dd>
+                        <dt>Timezone</dt><dd>Used to resolve a recurring schedule's local start time into the correct UTC moment, including across daylight-saving changes.</dd>
+                    </dl>
+                    <h3 class="h6">Service times</h3>
+                    <p>
+                        Each venue can have several recurring service times (e.g. Sunday 10:00am, Wednesday 7:00pm), each with a title, day of week, start time and duration &mdash; or a one-off occurrence for a special service that doesn't repeat.
+                    </p>
+                    <h3 class="h6">Guided live-session setup</h3>
+                    <p>
+                        The <strong>Live Service setup (guided)</strong> button is the friendliest way in: it first explains the difference between a one-off <strong>Quick Live Follow</strong> session (no setup, start from any song) and a full <strong>Service Mode</strong> venue-wide join code, then walks you through the venue, its regular service time, and an optional presentation-app connection, ending with a review before anything is created. Prefer setting things up field by field yourself? The forms further down this page do exactly the same job.
+                    </p>
+                    <div class="gotcha small">
+                        <strong>Gotcha:</strong> Venues + service times are useful org metadata on their own, even if you never turn on Service Mode. Setting them up doesn't switch anything else on.
+                    </div>
+                </section>
+
                 <section id="service-mode" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-broadcast-pin me-2"></i>Service Mode (congregation Live-Follow)</h2>
+                    <h2><i aria-hidden="true" class="bi bi-broadcast-pin me-2"></i>Service Mode (congregation Live-Follow)</h2>
                     <p class="role-badges">
                         <span class="badge bg-secondary">org admin</span>
                         <span class="badge bg-secondary">org owner</span>
@@ -1486,7 +1719,7 @@ foreach ($sections as $s) {
                         <span class="badge bg-danger">Global Admin</span>
                     </p>
                     <div class="alert alert-info small">
-                        <i class="bi bi-info-circle me-1"></i>
+                        <i aria-hidden="true" class="bi bi-info-circle me-1"></i>
                         <strong>Dormant by default.</strong> The whole feature is switched off by default and additionally needs a CCLI-licence content rule set up before it does anything. Turn it on deliberately when your organisation is ready.
                     </div>
                     <p>
@@ -1494,10 +1727,13 @@ foreach ($sections as $s) {
                     </p>
                     <h3 class="h6">Setting up (org admin / owner)</h3>
                     <dl class="actions">
-                        <dt>Venues</dt><dd>Define your organisation's physical venues (name, address, timezone) and their recurring service schedules (day, start time, duration). These anchor a live session to a place and an occurrence so a join code can expire when the service ends.</dd>
+                        <dt><a href="#venues">Venues</a></dt><dd>Define your organisation's physical venues (name, address, timezone) and their recurring service schedules (day, start time, duration) &mdash; see the <a href="#venues">Venues &amp; Service Times</a> section above. These anchor a live session to a place and an occurrence so a join code can expire when the service ends.</dd>
                         <dt>Projector Screen</dt><dd>The big-screen / projector view. Displays the current song and the rotating join code (plus QR) for the congregation to scan or type. One of the two broadcaster front-ends &mdash; song-nav here sets the current song for everyone.</dd>
                         <dt>Lead a Service</dt><dd>The leader's own device: connect to a session and drive it from your phone or tablet, without needing to stand at the projector.</dd>
                     </dl>
+                    <p class="small">
+                        <strong>Finding these in the menu:</strong> organisation admins and owners now see the <strong>Projector Screen</strong> and <strong>Lead a Service</strong> links in the admin menu directly. They were always allowed to open these pages &mdash; only the menu had been hiding the links, so previously you had to reach them by their web address.
+                    </p>
                     <h3 class="h6">How a congregant follows</h3>
                     <p class="small">
                         A congregant opens the join link / scans the QR / types the code shown at the venue. The app mints an anonymous presence pass on their device, checks in for the current song, and follows along. That check-in is limited <em>per device</em>, not per network connection, so a whole congregation on one venue Wi-Fi isn't throttled as if it were a single visitor.
@@ -1524,7 +1760,7 @@ foreach ($sections as $s) {
                      ==================================================================== -->
 
                 <section id="analytics" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-graph-up me-2"></i>Analytics</h2>
+                    <h2><i aria-hidden="true" class="bi bi-graph-up me-2"></i>Analytics</h2>
                     <p class="role-badges">
                         <span class="badge bg-warning text-dark">admin</span>
                         <span class="badge bg-danger">Global Admin</span>
@@ -1540,24 +1776,50 @@ foreach ($sections as $s) {
                 </section>
 
                 <section id="ccli-report" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-receipt me-2"></i>CCLI Usage Report</h2>
+                    <h2><i aria-hidden="true" class="bi bi-receipt me-2"></i>CCLI Usage Report</h2>
                     <p class="role-badges">
                         <span class="badge bg-warning text-dark">admin</span>
                         <span class="badge bg-danger">Global Admin</span>
                     </p>
                     <p>
-                        Compliance report for CCLI licensees. Pick a date range and get a sortable table of every CCLI-numbered song with its view count and copyright info, ready to upload to your CCLI reporting portal.
+                        Compliance report for CCLI licensees, covering the <strong>whole site</strong>. Pick a date range and get a sortable table of every CCLI-numbered song with its view count and copyright info, ready to upload to your CCLI reporting portal.
                     </p>
                     <h3 class="h6">Tips</h3>
                     <ul>
                         <li>The CSV export is the column shape your CCLI portal expects (title, CCLI number, copyright, count).</li>
                         <li>Tick &ldquo;Show all&rdquo; to also include songs without a CCLI number assigned &mdash; useful for spotting gaps in the metadata.</li>
                         <li>The view-count is per occurrence: a user opening the same song twice counts as two views.</li>
+                        <li>Songs shown to a congregation during a live service (see <a href="#service-mode">Service Mode</a>) now count as uses too &mdash; including whole set-lists driven through the projector &mdash; so projected worship isn't undercounted.</li>
                     </ul>
+                    <h3 class="h6 mt-3">Filtering by organisation (#1861)</h3>
+                    <p>
+                        The <strong>Organisation</strong> dropdown narrows the report to one organisation's usage &mdash; or to <em>&ldquo;Unattributed&rdquo;</em>, the views that carry no organisation at all (a signed-in user with no org membership, or an anonymous view). Leave it on &ldquo;All organisations&rdquo; for the whole-site figure. If you're looking for one organisation's <em>own</em> admin-facing report rather than this system-wide view, see <a href="#my-ccli-report">My CCLI Report</a> below.
+                    </p>
+                    <div class="gotcha small">
+                        <strong>Gotcha (attribution):</strong> when a view could be credited to either a personal CCLI number or an organisation's licence, iHymns now prefers the <strong>organisation's</strong> licence &mdash; a signed-in user who also belongs to a licensed organisation has their usage counted under the org, not left as a personal/unattributed view. This fixed real under-counting for organisations whose members hold their own personal CCLI numbers too.
+                    </div>
+                </section>
+
+                <section id="my-ccli-report" class="help-section card-admin mb-4">
+                    <h2><i aria-hidden="true" class="bi bi-receipt-cutoff me-2"></i>My CCLI Report</h2>
+                    <p class="role-badges">
+                        <span class="badge bg-secondary">org admin</span>
+                        <span class="badge bg-secondary">org owner</span>
+                    </p>
+                    <p>
+                        The <strong>self-serve</strong> sibling of <a href="#ccli-report">CCLI Usage Report</a> above. Where that page is a system-wide view for site admins, this one shows an organisation admin exactly <strong>their own</strong> organisation's printed-copy usage for their annual CCLI return &mdash; and nothing else. If you administer more than one organisation, a selector lets you switch between the ones you actually hold an admin/owner role on.
+                    </p>
+                    <h3 class="h6">Who sees it</h3>
+                    <p>
+                        Open to every signed-in role by default, but the report itself is empty unless you hold an <strong>admin or owner</strong> role on at least one organisation (the same membership check <a href="#my-organisations">My Organisations</a> uses). A user with no such role sees a friendly &ldquo;not an organisation admin&rdquo; message instead of an empty report &mdash; with a pointer to the system-wide report if they also happen to hold that separate permission.
+                    </p>
+                    <div class="gotcha small">
+                        <strong>Gotcha:</strong> this is deliberately narrower than <a href="#my-organisations">My Organisations</a> &mdash; there is no &ldquo;see every organisation&rdquo; shortcut here even for a system admin. A system admin who wants every organisation's figures uses <a href="#ccli-report">CCLI Usage Report</a> instead; this page always scopes strictly to organisations you personally administer.
+                    </div>
                 </section>
 
                 <section id="data-health" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-activity me-2"></i>Data Health</h2>
+                    <h2><i aria-hidden="true" class="bi bi-activity me-2"></i>Data Health</h2>
                     <p class="role-badges">
                         <span class="badge bg-danger">Global Admin</span>
                     </p>
@@ -1565,7 +1827,7 @@ foreach ($sections as $s) {
                         Confirms that MySQL is the authoritative source for every kind of data, and lets you safely <em>disconnect</em> the remaining legacy fallbacks (the SQLite user database, the file-system setlist share directory) so the app stops checking them.
                     </p>
                     <div class="alert alert-info small">
-                        <i class="bi bi-info-circle me-1"></i>
+                        <i aria-hidden="true" class="bi bi-info-circle me-1"></i>
                         Song reads are now <strong>live database, full stop</strong>. There is no longer a whole-catalogue cache file to disconnect &mdash; every read pulls just what it needs, scoped to a lightweight index, a single record, or a single songbook. If the database is unreachable the app shows a themed maintenance page, <em>never</em> stale data.
                     </div>
                     <h3 class="h6">Workflow</h3>
@@ -1580,7 +1842,7 @@ foreach ($sections as $s) {
                 </section>
 
                 <section id="activity-log" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-journal-text me-2"></i>Activity Log</h2>
+                    <h2><i aria-hidden="true" class="bi bi-journal-text me-2"></i>Activity Log</h2>
                     <p class="role-badges">
                         <span class="badge bg-warning text-dark">admin</span>
                         <span class="badge bg-danger">Global Admin</span>
@@ -1615,7 +1877,7 @@ foreach ($sections as $s) {
                 </section>
 
                 <section id="notifications" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-bell me-2"></i>Notifications</h2>
+                    <h2><i aria-hidden="true" class="bi bi-bell me-2"></i>Notifications</h2>
                     <p class="role-badges">
                         <span class="badge bg-danger">Global Admin</span>
                     </p>
@@ -1637,7 +1899,7 @@ foreach ($sections as $s) {
                 </section>
 
                 <section id="schema-audit" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-clipboard2-data me-2"></i>Database Structure Check</h2>
+                    <h2><i aria-hidden="true" class="bi bi-clipboard2-data me-2"></i>Database Structure Check</h2>
                     <p class="role-badges">
                         <span class="badge bg-danger">Global Admin</span>
                     </p>
@@ -1657,7 +1919,7 @@ foreach ($sections as $s) {
                 </section>
 
                 <section id="diagnostics" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-terminal me-2"></i>Database Query Tool</h2>
+                    <h2><i aria-hidden="true" class="bi bi-terminal me-2"></i>Database Query Tool</h2>
                     <p class="role-badges">
                         <span class="badge bg-danger">Global Admin</span>
                     </p>
@@ -1676,12 +1938,22 @@ foreach ($sections as $s) {
                 </section>
 
                 <section id="setup-database" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-database-gear me-2"></i>Database Setup</h2>
+                    <h2><i aria-hidden="true" class="bi bi-database-gear me-2"></i>Database Setup</h2>
                     <p class="role-badges">
                         <span class="badge bg-danger">Global Admin</span>
                     </p>
                     <p>
                         The most powerful page in the admin area. Configures the database connection, installs the schema, runs migrations, takes backups, restores from backup. Treat with respect.
+                    </p>
+                    <?php /* ELI5: this is the plain-language write-up of the "Guided setup"
+                             button at the top of this help page's own subject page.
+                             DETAILED (#2005): matches the established wizard-subsection shape
+                             (h3 + p) used elsewhere in this file for the other guided wizards.
+                             No mention of the modal id or the shared stepper module by name —
+                             that's for developers, not this audience. */ ?>
+                    <h3 class="h6">Guided environment setup</h3>
+                    <p>
+                        The <strong>Guided setup</strong> button at the top of this page &mdash; also offered as a &ldquo;Get started&rdquo; card when the site isn't configured yet &mdash; opens a step-by-step walkthrough of the very same workflow described below: connecting the database, bringing the schema up to date, and telling you what's left to do, one step at a time in a sensible order. It presses the same buttons you'd otherwise click by hand, so nothing about the manual steps changes if you'd rather work through them yourself.
                     </p>
                     <h3 class="h6">Setup workflow on a new install</h3>
                     <ol>
@@ -1732,7 +2004,7 @@ foreach ($sections as $s) {
                          in-progress and unpublished, so this card is
                          commonly left blank. */ ?>
                 <section id="configuration" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-phone me-2"></i>Native app stores &amp; Apple Sign-In</h2>
+                    <h2><i aria-hidden="true" class="bi bi-phone me-2"></i>Native app stores &amp; Apple Sign-In</h2>
                     <p class="role-badges">
                         <span class="badge bg-danger">Global Admin</span>
                     </p>
@@ -1741,6 +2013,19 @@ foreach ($sections as $s) {
                         platform's native app is listed &mdash; Apple App Store, Google Play, and the Amazon
                         Appstore (Fire OS). It's just an address book entry: it doesn't publish anything, it only
                         tells the site what to link to once an app <em>is</em> published.
+                    </p>
+                    <?php /* ELI5: this bit tells you about the friendly "wizard" button that
+                             sits on several of the setup cards further down this same page.
+                             DETAILED (#2003/#2004): reshaped from a one-line pointer into a
+                             proper <h3> wizard subsection so it matches the shape every other
+                             guided-wizard callout on this page already uses (see "Guided
+                             songbook creation", "Adding a new provider", "Guided live-session
+                             setup" elsewhere in this file) — CLAUDE.md rule #48's API/guided-UX
+                             coverage program. Deliberately silent on the modal id / registry
+                             file behind it; that's implementation detail, not user help. */ ?>
+                    <h3 class="h6">Connect a service (guided)</h3>
+                    <p>
+                        Several of the integration cards further down this same <a href="/manage/configuration">Settings</a> page &mdash; IntAppsAPI Gateway, CueRCode QR codes, CAPTCHA, Email, Sign in with Apple, and Partner webhooks &mdash; offer a <strong>&ldquo;Set up with a guide&rdquo;</strong> button. It walks you through what that particular service needs, one question at a time, saves what you enter, and tests the connection live before you finish &mdash; so you know it's actually working before you move on. Prefer filling in the fields yourself? Each card's own fields are still right there, unchanged.
                     </p>
                     <h3 class="h6">What to paste in each field</h3>
                     <ul>
@@ -1771,10 +2056,153 @@ foreach ($sections as $s) {
                         and dormant until filled in &mdash; each has its own inline guidance and a
                         set/not-set badge.
                     </p>
+                    <h3 class="h6">Public-domain suggestion threshold (#1862)</h3>
+                    <p>
+                        One number: <strong>Publication-year fallback threshold</strong> (default <strong>1900</strong>,
+                        range 500&ndash;2100). This is the ONE knob behind the Song Editor's
+                        &ldquo;looks public domain&rdquo; hint (see <a href="#editor">Song Editor</a> above) for the
+                        case where no credited writer/composer has a death date on file: a song first published
+                        before this year is <em>suggested</em> public domain. The life-plus-70-years basis used
+                        when a death date IS on file is a fixed code constant, not configurable here. Either way
+                        it's only ever a suggestion &mdash; nothing auto-ticks the Public Domain checkbox.
+                    </p>
+                    <h3 class="h6">Language registry refresh</h3>
+                    <p>
+                        A card that keeps the <a href="#languages">Language</a> registry (IANA + CLDR reference data) current without anyone having to remember to click a button. A monthly GitHub Action pokes a keyed endpoint that re-checks IANA/CLDR and updates the shared database; this card holds the custody of that endpoint's key.
+                    </p>
+                    <ul>
+                        <li><strong>Regenerate</strong> &mdash; issues a fresh key, shown once. Paste it into the GitHub repository's <code>IHYMNS_LANG_REFRESH_KEY</code> secret.</li>
+                        <li>The card also shows whether the one-time <a href="/manage/setup-database#mig-iana-language-subtag-registry">BCP 47 reference data</a> migration has been applied yet &mdash; the scheduled refresh stays dormant until it has, on purpose: an unattended job must never be the thing that first changes the database's structure.</li>
+                    </ul>
+                    <div class="gotcha small">
+                        <strong>Gotcha:</strong> this is entirely optional. Without it configured, the registry still works exactly as it always has &mdash; the manual "Refresh from IANA + CLDR" button on Database Setup still pulls the latest data on demand.
+                    </div>
+                    <h3 class="h6">Search engine visibility</h3>
+                    <p>
+                        A card with three switches &mdash; <strong>Production</strong>, <strong>Beta</strong>, and
+                        <strong>Alpha (dev)</strong> &mdash; controlling whether each of the three iHymns sites is
+                        listed by search engines like Google. Out of the box the live site is listed and the beta
+                        preview and dev site are not, so an in-progress version of a song page can't turn up
+                        alongside the real one in a web search.
+                    </p>
+                    <p>
+                        Switching a site off tells search engines not to list any of its pages, removes its
+                        sitemap, and stops <code>robots.txt</code> pointing at it &mdash; but the site keeps
+                        working normally for everyone the whole time; only whether it shows up in search results
+                        changes. Because the three sites share one setting, this card manages all three at once
+                        from wherever you're signed in &mdash; unlike most other cards here, which only manage the
+                        one you're currently on.
+                    </p>
+                    <div class="gotcha small">
+                        <strong>Gotcha:</strong> a switch here takes days to weeks to show up in search results,
+                        not instantly &mdash; search engines only notice the change the next time they revisit a
+                        page. That cuts both ways: turning a site off doesn't scrub it from search overnight, and
+                        turning it back on doesn't relist it overnight either.
+                    </div>
+                </section>
+
+                <section id="bot-protection" class="help-section card-admin mb-4">
+                    <h2><i aria-hidden="true" class="bi bi-shield-check me-2"></i>Bot protection (CAPTCHA)</h2>
+                    <p class="role-badges">
+                        <span class="badge bg-danger">Global Admin</span>
+                    </p>
+                    <p>
+                        A card on <a href="/manage/configuration#captcha">Settings</a> that can put a
+                        &ldquo;prove you&rsquo;re human&rdquo; challenge in front of sign-up, sign-in,
+                        password reset, email login and the song-request form. You pick a provider
+                        (Cloudflare Turnstile, hCaptcha or Google reCAPTCHA v2), paste the two keys they
+                        give you, and tick the forms to guard.
+                    </p>
+                    <p class="small">
+                        It does <strong>nothing at all</strong> until all three of those are done &mdash; no
+                        provider, no keys, no ticked form means the site behaves exactly as it did before the
+                        feature existed. The ordinary protections (limits on how many attempts one address or
+                        one account can make, the hidden &ldquo;honeypot&rdquo; field on the request form,
+                        daily caps) are always on underneath, with or without a challenge.
+                    </p>
+
+                    <h3 class="h6">What happens if the provider goes down</h3>
+                    <p>
+                        This is the failure worth understanding, because the obvious behaviour is the wrong
+                        one. If the challenge provider has an outage, visitors&rsquo; browsers cannot get a
+                        &ldquo;you&rsquo;re human&rdquo; ticket &mdash; so if guarded forms simply kept
+                        refusing anyone without a ticket, <em>every real person</em> would be locked out of
+                        signing in, on a Sunday morning, with no way to tell them why.
+                    </p>
+                    <p>
+                        So the site checks for itself. Periodically &mdash; and only when a challenge has
+                        just failed &mdash; the server tries to reach the provider directly. If <em>it</em>
+                        cannot reach them either, guarded forms temporarily fall back to the ordinary rate
+                        limits instead of refusing people. When the provider answers again, normal
+                        enforcement resumes on its own. Nothing to switch, nothing to remember.
+                    </p>
+                    <ul class="small">
+                        <li><strong>You will know it happened.</strong> A banner appears on the
+                            <a href="/manage/index.php">Dashboard</a>, the CAPTCHA card shows the status and how
+                            many requests were let through, and the change is recorded in the
+                            <a href="#activity-log">Activity Log</a> &mdash; once when it starts and once when
+                            it ends, never one entry per visitor.</li>
+                        <li><strong>It is not &ldquo;protection off&rdquo;.</strong> Every limit that guarded
+                            these forms before the challenge existed is still enforced.</li>
+                        <li><strong>Only the server&rsquo;s own checks can open it.</strong> A visitor&rsquo;s
+                            browser can tell us the widget would not load, and that only makes the server go
+                            and look sooner &mdash; a browser can never talk its own way past the challenge,
+                            because otherwise so could a bot.</li>
+                        <li><strong>You can opt a form out.</strong> Each form has a &ldquo;keep strict during
+                            a provider outage&rdquo; tick-box if you would rather it fail than let anyone
+                            through. Registration is the one people most often want sealed; sign-in is the one
+                            you almost certainly do not.</li>
+                    </ul>
+                    <div class="gotcha small">
+                        <strong>Gotcha:</strong> the check answers &ldquo;can <em>our server</em> reach the
+                        provider?&rdquo; If the provider is fine for us but blocked for some visitors &mdash;
+                        an ad-blocker, a school or office filter, a regional outage &mdash; those visitors are
+                        still refused, and the status still reads healthy. The &ldquo;browsers reporting the
+                        widget would not load&rdquo; count on the card is your only clue that this is
+                        happening.
+                    </div>
+
+                    <h3 class="h6">Wrong secret key &ne; outage</h3>
+                    <p class="small">
+                        If the secret key is mistyped, the provider is perfectly healthy and simply rejects
+                        every check. That would refuse every real visitor forever with nothing obviously
+                        wrong. The site detects this specific case, says so plainly on the card and the
+                        Dashboard (&ldquo;the provider is rejecting our secret key&rdquo;), and lets people
+                        through in the meantime so the site is not bricked by a typo. Waiting will not fix
+                        it &mdash; re-paste the key.
+                    </p>
+
+                    <h3 class="h6">If you are ever locked out &mdash; the emergency switch</h3>
+                    <p>
+                        Guarding <strong>both</strong> Login and Admin login means every route into an admin
+                        session goes through the challenge. Normally that is safe, because of the fallback
+                        above. But if you have also marked those forms &ldquo;keep strict&rdquo;, or the key is
+                        wrong in a way that has not been noticed yet, nobody can sign in to undo it.
+                    </p>
+                    <p>The way back in needs no database and no working login:</p>
+                    <ol>
+                        <li>Connect over SFTP with the credentials the site is deployed with.</li>
+                        <li>Create an <strong>empty</strong> file called <code>CAPTCHA_DISABLED</code> in the
+                            private <code>includes/</code> folder (the same folder as <code>captcha.php</code>).</li>
+                        <li>The challenge switches off completely and immediately, everywhere.</li>
+                        <li>Sign in, fix the setting, then delete the file to switch it back on.</li>
+                    </ol>
+                    <p class="small text-secondary">
+                        That folder is not reachable from the web, so a visitor can neither create the file
+                        nor tell whether it exists. Its presence can only ever <em>switch the challenge
+                        off</em> &mdash; it can never enable or bypass anything else.
+                    </p>
+
+                    <div class="gotcha small">
+                        <strong>Before you tick anything:</strong> the native apps do not show a challenge
+                        yet. Guarding sign-up, sign-in, password reset or email login will break those flows
+                        in the iOS/Android apps until they do. Song requests and Admin login are web-only and
+                        safe to guard today. Each tick-box on the card spells out its own consequence.
+                    </div>
                 </section>
 
                 <section id="native-api" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-broadcast me-2"></i>Native API surface</h2>
+                    <h2><i aria-hidden="true" class="bi bi-broadcast me-2"></i>Native API surface</h2>
                     <p class="role-badges">
                         <span class="badge bg-warning text-dark">admin</span>
                         <span class="badge bg-danger">Global Admin</span>
@@ -1806,10 +2234,15 @@ foreach ($sections as $s) {
                     <div class="gotcha small">
                         <strong>Gotcha:</strong> Status codes follow REST: 400 (validation), 401, 403 (role gate or row-level refusal), 404, 405 (wrong method), 409 (duplicate key), 422 (cannot delete because dependents exist). Native UIs can render the right toast without parsing the error string.
                     </div>
+
+                    <h3 class="h6 mt-3">Connected Apps <span class="text-muted small fw-normal">(<code>/manage/intapps-status</code>)</span></h3>
+                    <p class="small">
+                        A read-only status dashboard for the (dormant by default) IntAppsAPI gateway integration &mdash; a separate MWBM platform iHymns can optionally connect to. Shows whether it's on, what it last heard from the gateway, and whether that went well, plus two buttons: <strong>test the connection now</strong> (rings the gateway and shows exactly what came back) and <strong>force a refresh</strong> of the cached feature-flag snapshot. Credentials themselves are set on <a href="#configuration">Settings</a>, not here &mdash; this page only reads status and makes on-demand calls.
+                    </p>
                 </section>
 
                 <section id="api-keys" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-key-fill me-2"></i>API Keys</h2>
+                    <h2><i aria-hidden="true" class="bi bi-key-fill me-2"></i>API Keys</h2>
                     <p class="role-badges">
                         <span class="badge bg-danger">Global Admin</span>
                     </p>
@@ -1843,12 +2276,43 @@ foreach ($sections as $s) {
                     </div>
                 </section>
 
+                <section id="webhooks" class="help-section card-admin mb-4">
+                    <h2><i aria-hidden="true" class="bi bi-broadcast me-2"></i>Webhooks</h2>
+                    <p class="role-badges">
+                        <span class="badge bg-danger">Global Admin</span>
+                    </p>
+                    <p>
+                        Let an external system be <strong>told</strong> when something changes in iHymns &mdash; a song is created, updated or deleted, a songbook changes, a set list is shared, or a live service starts or ends. Unlike an <a href="#api-keys">API key</a> (which lets a partner <em>ask</em> us for data), a webhook lets us <em>push</em> a small signed notification to a URL the partner controls, the moment the event happens.
+                    </p>
+                    <h3 class="h6">The one rule about what a webhook contains</h3>
+                    <p>
+                        A webhook payload carries <strong>identity and metadata only &mdash; never content</strong>: an id, a title, which fields changed (by name, never their values), a link. It never contains lyrics, media, a share token or a service join code. A partner that needs the actual content fetches it through the read API, where licensing and access rules still apply. This is deliberate: a webhook is a doorbell, not a delivery van.
+                    </p>
+                    <h3 class="h6">Registering an endpoint</h3>
+                    <ul>
+                        <li><strong>Add a subscription</strong> &mdash; give it a label, the partner's <code>https://</code> URL, and tick which events it wants (a single event, a whole family like <em>every song event</em>, or everything).</li>
+                        <li><strong>Verify it.</strong> A new or URL-changed subscription starts <em>pending</em> and receives nothing until it passes a one-off <strong>verification</strong>: we send a signed challenge, and the endpoint must echo it back. This proves the partner really controls that URL &mdash; so a subscription can't be pointed at some unsuspecting third party and then used to spray it with traffic.</li>
+                        <li><strong>Signing secret.</strong> Each subscription has a secret used to sign every delivery (an <code>X-iHymns-Signature</code> header the receiver checks). It is shown once &mdash; on create, and again if you <em>Rotate</em> it. There is no way to look it up again after that; lost it? <em>Rotate</em> mints a new one and keeps the old one valid for 24&nbsp;hours so the partner can roll over without downtime.</li>
+                    </ul>
+                    <h3 class="h6">Delivery, retries and dead-letters</h3>
+                    <p>
+                        The first attempt is near-instant. A failed delivery is retried on a widening schedule for about <strong>2.2 days</strong> (1&nbsp;min &rarr; 5&nbsp;min &rarr; &hellip; &rarr; 24&nbsp;hours); after that it is marked <em>dead</em> and shown in the delivery log, where you can <strong>re-drive</strong> it once the partner is healthy again. A subscription that keeps failing for days is auto-disabled with a red badge (re-enable is one click). Delivery is <em>at-least-once</em> &mdash; a receiver that occasionally sees the same event twice should de-duplicate on the event id in the header.
+                    </p>
+                    <h3 class="h6">Turning it on (and the drain job)</h3>
+                    <p>
+                        The whole feature is <strong>dormant</strong> until an admin enables it per channel on <a href="/manage/configuration">Configuration</a>. That card also holds the <strong>drain key</strong>: retries are pushed along by a tiny endpoint a scheduled job (cPanel cron or an uptime monitor) pokes every minute &mdash; <code>curl "/webhook-drain?key=&lt;drain key&gt;"</code>. Without that job, retries still make progress whenever the site has traffic, just more slowly; the Configuration card shows when the drain last ran so you can tell whether the job is wired.
+                    </p>
+                    <div class="gotcha small">
+                        <strong>Gotcha:</strong> a subscription is walled to the environment (alpha / beta / production) it was created on &mdash; the three share one database but never each other's webhook traffic. Test on alpha first; a production partner should be registered on production.
+                    </div>
+                </section>
+
                 <!-- ====================================================================
                      HELP
                      ==================================================================== -->
 
                 <section id="api-docs" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-file-earmark-code me-2"></i>API Docs (Swagger UI)</h2>
+                    <h2><i aria-hidden="true" class="bi bi-file-earmark-code me-2"></i>API Docs (Swagger UI)</h2>
                     <p class="role-badges">
                         <span class="badge bg-primary">editor</span>
                         <span class="badge bg-warning text-dark">admin</span>
@@ -1887,7 +2351,7 @@ foreach ($sections as $s) {
                      ==================================================================== -->
 
                 <section id="troubleshooting" class="help-section card-admin mb-4">
-                    <h2><i class="bi bi-life-preserver me-2"></i>Troubleshooting &amp; FAQs</h2>
+                    <h2><i aria-hidden="true" class="bi bi-life-preserver me-2"></i>Troubleshooting &amp; FAQs</h2>
 
                     <h3 class="h6">&ldquo;A page that should be in the menu isn't there.&rdquo;</h3>
                     <p class="small">
