@@ -80,9 +80,18 @@ const read = (p) => fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : '';
    raw scan would flag those legitimate comments as if the library were still in
    use. We ban USAGE, not the word. Newlines are preserved so nothing shifts. */
 function stripComments(src) {
-    src = src.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '));
-    src = src.replace(/<!--[\s\S]*?-->/g, (m) => m.replace(/[^\n]/g, ' '));
-    return src;
+    // Blank each comment but keep its newlines so line numbers do not shift.
+    const blank = (s, open, close) => {
+        let out = '', i = 0;
+        for (;;) {
+            const a = s.indexOf(open, i);
+            const b = a === -1 ? -1 : s.indexOf(close, a + open.length);
+            if (b === -1) return out + s.slice(i);
+            out += s.slice(i, a) + s.slice(a, b + close.length).replace(/[^\n]/g, ' ');
+            i = b + close.length;
+        }
+    };
+    return blank(blank(src, '/*', '*/'), '<!--', '-->');
 }
 
 const clientPhp   = read(path.join(PUB, 'includes', 'cuercode_client.php'));

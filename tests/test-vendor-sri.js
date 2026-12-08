@@ -47,6 +47,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { stripBlockComments, stripHtmlComments } from './lib/strip-source.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(__dirname, '..');
@@ -63,8 +64,8 @@ function check(label, cond) {
    placeholder-hash history and necessarily quotes the surrounding vocabulary;
    matching raw source would let prose satisfy assertions that are supposed to
    be about code. */
-const stripJs = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
-const stripPhpBlock = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '');
+const stripJs = (s) => stripBlockComments(s).replace(/(^|[^:])\/\/.*$/gm, '$1');
+const stripPhpBlock = (s) => stripBlockComments(s);
 
 const cardSrc = stripJs(readFileSync(join(PUB, 'js/modules/card-layout.js'), 'utf8'));
 const configSrc = stripPhpBlock(readFileSync(join(PUB, 'includes/config.php'), 'utf8'));
@@ -212,9 +213,7 @@ for (const file of walk(PUB)) {
     /* Strip HTML and PHP block comments first. Several of these files DISCUSS
        CDN URLs at length in their doc-blocks (this is a heavily annotated
        codebase), and a comment quoting a URL is not a load. */
-    const src = readFileSync(file, 'utf8')
-        .replace(/<!--[\s\S]*?-->/g, '')
-        .replace(/\/\*[\s\S]*?\*\//g, '');
+    const src = stripBlockComments(stripHtmlComments(readFileSync(file, 'utf8')));
 
     for (const tag of src.match(/<(?:script|link)\b[\s\S]*?>/gi) || []) {
         const url = (tag.match(/(?:src|href)\s*=\s*["'](https?:\/\/[^"']+)["']/i) || [])[1];
@@ -256,7 +255,7 @@ for (const page of [
     check(`${page} loads Bootstrap via ihymns_bootstrap_css_links(), not a hardcoded URL`,
         /ihymns_bootstrap_css_links\s*\(/.test(s)
         && !/["']https:\/\/cdn\.jsdelivr\.net\/npm\/bootstrap[@-]/.test(
-            s.replace(/<!--[\s\S]*?-->/g, '').replace(/\/\*[\s\S]*?\*\//g, '')));
+            stripBlockComments(stripHtmlComments(s))));
 }
 
 check('download-vendor.sh fetches bootstrap-icons (its CSS url()s the font files relatively, '

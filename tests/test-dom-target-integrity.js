@@ -81,6 +81,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
+import { stripBlockComments, stripHtmlComments } from './lib/strip-source.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const WEB = join(__dirname, '..', 'appWeb');
@@ -235,11 +236,9 @@ const haystackFiles = walk(WEB, /\.(php|js|html)$/);
    admin-nav route names quoted in prose). The sibling
    tests/test-song-nav-direction.js was caught by exactly this — its own
    explanatory comment satisfied the assertion the comment was describing. */
-const haystack = haystackFiles
+const haystack = (s => stripBlockComments(stripHtmlComments(s)))(haystackFiles
     .map((f) => readFileSync(f, 'utf8'))
-    .join('\n')
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/\/\*[\s\S]*?\*\//g, '');
+    .join('\n'));
 
 /* Ids emitted literally: id="x" in markup, id="x" inside a JS template string
    (where the quotes may be escaped), and the three programmatic/PHP-config
@@ -412,7 +411,7 @@ console.log('\nAssertion 3 — the "Open search" shortcut leads to the search pa
    The same mistake is recorded against test-editor-api2-contract.php (rule
    #34) — a window widened once is a window that will be too narrow again.
    Removing the comments removes the variable instead of guessing at it.       */
-const appCode = appSrc.replace(/\/\*[\s\S]*?\*\//g, '');
+const appCode = stripBlockComments(appSrc);
 /* Guard the strip itself: if it ate the code as well as the prose, every
    assertion below would fail for the wrong reason and send the next reader
    hunting a bug that is in this file. */
@@ -430,8 +429,7 @@ check('the Ctrl/Cmd+K listener calls a method on the search module', !!ctrlK,
    assertions look for `/search` and `header-search-bar` as SUBSTRINGS, and both
    appear in this module's prose. Matching against the comments would let a
    doc-block describing the fix stand in for the fix. */
-const searchSrc = readFileSync(join(PUB, 'js/modules/search.js'), 'utf8')
-    .replace(/\/\*[\s\S]*?\*\//g, '');
+const searchSrc = stripBlockComments(readFileSync(join(PUB, 'js/modules/search.js'), 'utf8'));
 check('comment-stripping left search.js class body intact', /class Search/.test(searchSrc));
 
 for (const [label, hit] of [['`/`', slashCase], ['Ctrl/Cmd+K', ctrlK]]) {
