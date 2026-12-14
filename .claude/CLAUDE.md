@@ -224,6 +224,10 @@ obligation: **if further investigation undermines your own recommendation, say s
 explain what changed** — there, machinery already existed that made the option I had argued against
 much cheaper than I claimed.
 
+## 📦 Dependency updates — ONE PR per branch (owner-stated 2026-12-14, non-negotiable)
+
+All dependency updates (Dependabot version updates, GitHub Security fixes, lockfile refreshes) aimed at one branch go into **a single pull request** — never several, because separate update PRs touch the same lockfile and race each other on merge. `.github/dependabot.yml` groups every update per ecosystem and branch (`patterns: ["*"]`, version AND security updates); if several already exist, consolidate them into one PR and close the rest with a pointer. Each branch (alpha, beta, main) is its own PR. Full text: `.claude/standing-directives.md` §15.
+
 ## 🔁 Standing consistency tasks (non-negotiable)
 
 **GitHub Issues are this project's point of truth.** After every substantive piece of work — and always before a session ends — run the full **[.claude/standing-tasks.md](standing-tasks.md)** checklist so code, docs, Wiki, Milestones, the Project board and the Claude `.claude/` docs all stay consistent with reality:
