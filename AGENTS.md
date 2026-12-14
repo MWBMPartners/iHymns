@@ -129,3 +129,12 @@ build or release is authorised. Details:
 
 One file per decision in `docs/decisions/` (index: `docs/decisions/README.md`). Search it before asking the owner
 anything; never edit a record, add a new one that names the one it replaces.
+
+## Dependency updates: one pull request per branch
+
+Owner rule (2026-12-14). All dependency updates for one branch (Dependabot version updates, GitHub
+Security fixes, lockfile refreshes) go into a **single** pull request. Separate update PRs touch the
+same lockfile, so whichever merges first leaves the others conflicted and invites a merge race. The
+Dependabot settings group everything per ecosystem and branch; if several PRs already exist, fold them
+into one and close the rest with a pointer. Each branch is its own PR. Full text:
+`.claude/standing-directives.md` section 15.

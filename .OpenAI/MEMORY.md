@@ -90,3 +90,7 @@ _Last updated: 2026-11-24._
 - **Version numbers:** the visible version sits in `appWeb/public_html/includes/infoAppVer.php`. The
   build number is added separately at deploy time. Pull request titles must start with a short
   label saying what kind of change it is (`feat:` for a new feature, `fix:` for a bug fix, and so on), because the prefix decides whether the version goes up (rule #46).
+- **Dependency updates: one pull request per branch** (owner, 2026-12-14). All updates for one branch
+  (Dependabot, GitHub Security, lockfile refreshes) go into a single PR, because separate ones touch the
+  same lockfile and race each other. If several exist, fold them into one and close the rest.
+  Text: `.claude/standing-directives.md` section 15.

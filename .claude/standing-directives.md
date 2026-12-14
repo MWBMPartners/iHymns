@@ -304,3 +304,29 @@ this way on purpose, so it does not need updating when the tools change.
 This rule also belongs in the **computer‑wide** settings, so it applies in every project, not just
 this one. `.claude/device-level-rules.md` holds that text, and `tools/install-device-rules.sh` adds it
 to `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md` on the computer where you run it.
+
+## 15. Dependency updates: ONE pull request per branch, never several (owner-stated 2026-12-14)
+
+When GitHub Security, Dependabot or anyone else brings dependency updates (version updates, security
+fixes, lockfile refreshes), **all the updates aimed at one branch go into a single pull request.**
+Do not open or leave open several separate update PRs against the same branch.
+
+**Why:** two update PRs usually touch the same lockfile. Whichever merges first leaves the other
+conflicted or stale, and a merge that races ahead of CI can land a fix that was never tested with its
+neighbours. One PR removes the race, gives one CI run and one deploy, and makes a bad update easy to
+find.
+
+**How, in practice:**
+- `.github/dependabot.yml` puts every update for an ecosystem and branch into one group
+  (`patterns: ["*"]`, version updates and security updates both). Do not add a second group, an
+  `ignore`-based split, or separate entries that would create more than one PR per ecosystem per branch.
+- If several update PRs already exist for one branch (Dependabot's, or ones you made), fold them into
+  one consolidated PR, then close the originals with a comment pointing at it. This is what was done for
+  the 2026-12-08 security batch (#2238).
+- The same applies to hand-made security work: one PR per branch, with several commits inside it.
+- A different branch is a different PR (alpha, beta and main each get their own), because a PR has one
+  target. Merge them one at a time.
+- Genuinely unrelated work (not dependency updates) may still be its own PR.
+
+This rule also belongs in the **computer-wide** settings (`.claude/device-level-rules.md`, installed by
+`tools/install-device-rules.sh`), so it applies in every project, not just this one.
