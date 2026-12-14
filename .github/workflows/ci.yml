@@ -1,0 +1,90 @@
+# =============================================================================
+# iHymns — CI (Frontend + Backend code checks)
+# =============================================================================
+#
+# Cheap, ubuntu-only, syntax-level checks that gate every pull request and every
+# push to a deployable branch. Same shape as the sister repos (Go2My.Link,
+# NetPLAYERapp) so the repository can go private and stay on free CI minutes:
+# no macOS runners, no schedules, short time limits.
+#
+# The two job names below are fixed on purpose. They are the exact status-check
+# names the "Protect main branch" ruleset requires. The one-value `os` matrix is
+# what makes GitHub print the "(ubuntu-latest)" part of the name. Until this file
+# existed nothing produced them, so no PR to main could ever be merged without
+# bypassing the ruleset (#1371, #2212). Do not rename the jobs or drop the matrix
+# without also changing the ruleset.
+#
+# The hard checks are known-good syntax checks only (JavaScript parse, JSON
+# validity, PHP lint). The deeper tests stay in test.yml / lint.yml.
+name: CI
+
+on:
+  push:
+    branches: [main, beta, alpha, release-candidate]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    name: Frontend
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: '20'
+
+      - name: JavaScript syntax check
+        run: |
+          set -euo pipefail
+          count=0
+          while IFS= read -r file; do
+            count=$((count + 1))
+            node --check "$file"
+          done < <(git ls-files 'appWeb/*.js' | grep -vE '/vendor/|\.min\.js$' || true)
+          echo "Checked $count JavaScript file(s)."
+
+      - name: JSON validity check
+        run: |
+          set -euo pipefail
+          count=0
+          while IFS= read -r file; do
+            count=$((count + 1))
+            node -e "JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8'))" "$file"
+          done < <(git ls-files 'appWeb/*.json' | grep -vE '/vendor/|package-lock' || true)
+          echo "Validated $count JSON file(s)."
+
+  backend:
+    name: Backend
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962  # v2.40.0
+        with:
+          php-version: '8.4'
+          tools: parallel-lint
+
+      - name: PHP syntax lint
+        run: parallel-lint --exclude vendor --exclude .git --exclude appWeb/private_html/lib appWeb/
