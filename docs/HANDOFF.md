@@ -1,0 +1,23 @@
+# Handoff — current state (overwritten each time; history is in `.claude/sessions/`)
+
+**Updated:** 2026-12-21 · **Main AI tool:** Claude Code · **Standards that apply:** B1–B4, B6, B7, B8, B9, B11–B14 (web, PHP, MySQL, Swift; Android/Kotlin later)
+
+## Where the work is
+- **Working branch:** `chore/llm-rules-v3.7.0` (local only, not pushed), branched from `alpha` at `ec339be2`.
+- **On it:** machine rules copied into `.llm-rules/` (v3.7.0), D-010 (tag every release), model-tier and handoff-location decisions.
+- **Local-only branches kept:** `chore/standing-rules-and-fixes` (10 commits not on alpha, e.g. #2111, #2125), `chore/native-xcode-20261022` (6 old commits), `backup/alpha-before-sync-2026-11-29`.
+
+## In progress
+- Local checks on the owner's Mac (PHP, JS/CSS, Swift, Kotlin, SQL, workflows, secrets) so GitHub checks are only a backstop.
+- Local Apple release from this Mac: DMG, TestFlight, GitHub (Android later).
+- Tags and GitHub Releases for every release (#2270, D-010): plan first, then change the workflows.
+
+## Waiting on the owner
+- Create the `release-candidate` branch on GitHub from `main` (blocked for AI tools by the settings).
+- Approval before any push, pull request, tag or upload.
+
+## Next
+1. Plan and build `tools/local-check.sh` (fast mode on pre-push, full mode on request).
+2. Plan the Apple local release flow on top of `appApple/Scripts/` (check/release exist from #2216).
+3. Plan tags and releases (#2270), including how the never-resetting build number sits with tags.
+4. Review the 10 local commits on `chore/standing-rules-and-fixes` and port what alpha still lacks.
