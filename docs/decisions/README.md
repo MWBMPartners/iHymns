@@ -52,3 +52,4 @@ machine-detectable:
 | [D-006](006-disk-cleanup.md) | 2026-11-29 | Disk cleanup A, B, C, D, H | Done |
 | [D-007](007-push-apple-branch.md) | 2026-11-29 | Push the Apple branch and open its pull request | In force |
 | [D-008](008-do-not-wait-for-codex.md) | 2026-11-29 | Keep working without waiting for Codex | In force |
+| [D-010](010-tag-every-release.md) | 2026-12-21 | Tag every release per the machine rules (replaces rule #46's tag-free design) | In force, not yet built (#2270) |
