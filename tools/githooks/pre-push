@@ -91,4 +91,18 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     fi
 done
 
+# Local checks (#2272): run the fast checks on the files you changed, so GitHub is only a backstop.
+# Off by default so a push is never slowed without you choosing it; turn on with
+#   git config ihymns.localCheckOnPush true     (and off with `false`).
+# Skip once with:  IHYMNS_SKIP_LOCAL_CHECK=1 git push
+if [ "$(git config --get ihymns.localCheckOnPush)" = "true" ] && [ -z "${IHYMNS_SKIP_LOCAL_CHECK:-}" ]; then
+    repo_root="$(git rev-parse --show-toplevel)"
+    if [ -x "$repo_root/tools/local-check.sh" ]; then
+        "$repo_root/tools/local-check.sh" fast || {
+            echo "pre-push: REFUSED — local checks failed (see above). Fix them, or skip once with IHYMNS_SKIP_LOCAL_CHECK=1." >&2
+            exit 1
+        }
+    fi
+fi
+
 exit 0
