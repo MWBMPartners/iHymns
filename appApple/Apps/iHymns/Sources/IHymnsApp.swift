@@ -120,10 +120,21 @@ struct IHymnsApp: App {
         #if os(iOS)
         PhoneWatchRelayService.shared.activate()
         #endif
+        #if DEBUG
+        // Screenshot mode (issue #2275): Debug builds only, so Release builds
+        // contain no such switch. Feeds bundled public-domain demo songs.
+        let model = ScreenshotDemo.isEnabled
+            ? ScreenshotDemo.makeViewModel()
+            : AppRootViewModel.makeLive(environment: IHSettingsStore().apiEnvironmentOverride ?? .defaultForBuild)
+        #else
         let model = AppRootViewModel.makeLive(
             environment: IHSettingsStore().apiEnvironmentOverride ?? .defaultForBuild
         )
+        #endif
         let navigation = AppNavigationState()
+        #if DEBUG
+        if ScreenshotDemo.isEnabled { ScreenshotDemo.applyLaunchRoute(model: model, navigation: navigation) }
+        #endif
         _rootViewModel = State(initialValue: model)
         _navigationState = State(initialValue: navigation)
         AppDependencyManager.shared.add(dependency: model)
