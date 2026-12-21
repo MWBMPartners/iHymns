@@ -25,13 +25,13 @@ First run on a Mac: 2026-11-29, Xcode 27.2. `doctor`, `lint`, `test` and `build`
 | `check.sh build` | Unsigned builds: macOS, iOS Simulator (with the Watch app, which CI cannot afford), tvOS Simulator, package builds. |
 | `check.sh all` | doctor, lint, test, build, then ONE line to paste into the pull request: `Apple local check passed on <commit>, Xcode <version>`. |
 | `check.sh device "<name>"` | Debug build signed with your team, installed on a connected iPhone, iPad or Apple TV. Debug talks to `dev.ihymns.app` (alpha). |
-| `check.sh release alpha\|beta\|appstore` | Build, sign and upload from this Mac (TestFlight internal, TestFlight external, App Store). |
+| `check.sh release alpha\|beta\|rc\|appstore` | Build, sign and upload from this Mac for iPhone/iPad (with Watch), Apple TV, Apple Vision and Mac. `alpha` goes to the TestFlight internal group AND the private external group (D-016); `beta` and `rc` to a public external group; `appstore` to the App Store. Each build is stamped with its channel so it talks to the right server: alpha `dev.ihymns.app`, beta `beta.ihymns.app`, rc `rc.ihymns.app`, appstore `ihymns.app` (D-015). |
 
 Logs for each step are in `appApple/build/check-<time>/`. A failed step does not stop the others.
 
 ## Where the secrets live (never in the repository)
 
-- `~/.config/ihymns/apple-release.env`, permissions 600, three lines: `APPLE_TEAM_ID=...`, `ASC_KEY_ID=...`, `ASC_ISSUER_ID=...`.
+- `~/.config/ihymns/apple-release.env`, permissions 600, three lines: `APPLE_TEAM_ID=...`, `ASC_KEY_ID=...`, `ASC_ISSUER_ID=...`, plus the TestFlight group names (not secret): `TESTFLIGHT_ALPHA_INTERNAL_GROUP`, `TESTFLIGHT_ALPHA_EXTERNAL_GROUP`, `TESTFLIGHT_BETA_GROUP`, `TESTFLIGHT_RC_GROUP`. Set the ones for the lanes you use; a lane stops before building if its group name is missing.
   The script refuses to read it if anyone else could read it.
 - `~/.appstoreconnect/private_keys/AuthKey_<ASC_KEY_ID>.p8`, permissions 600 (the App Store Connect API key).
 - The Apple Distribution certificate stays in your login keychain (Xcode > Settings > Accounts > Manage Certificates).
@@ -41,7 +41,7 @@ Logs for each step are in `appApple/build/check-<time>/`. A failed step does not
 
 ## What `release` refuses to do, and what it leaves behind
 
-- It refuses unless `HEAD` is already on `origin/<alpha|beta|main>` and the working tree is clean.
+- It refuses unless `HEAD` is already on `origin/<alpha|beta|release-candidate|main>` and the working tree is clean.
 - It uses the Fastfile's local mode (`IHYMNS_LOCAL_SIGNING=1`): no throw-away keychain, your own certificate and key file.
 - It puts the stamped `Versioning.xcconfig` back afterwards, so a release never leaves a changed file.
 - It adds one line to `appApple/dev-docs/release-log.md` (date, version, build number, lane, commit, Xcode, who). Commit that
