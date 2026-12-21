@@ -16,6 +16,12 @@
 - Create the `release-candidate` branch on GitHub from `main` (blocked for AI tools by the settings).
 - Approval before any push, pull request, tag or upload.
 
+## Apple native readiness (phase 0 survey, 2026-12-21)
+- Xcode 27.3 on macOS 27.3; all SDKs installed (iOS, tvOS, watchOS, visionOS, macOS). CoreSimulator self-updated during the survey; `xcodebuild -list` now works.
+- Targets: iHymns (iPhone/iPad/Mac/Vision families 1,2,7), iHymnsTV, iHymnsWatch, iHymnsWidgets. Bundle IDs `app.ihymns`, `.watchkitapp`, `.widgets`.
+- Gaps: no app icon anywhere in `appApple/`; no App Store Connect key or `~/.config/ihymns/apple-release.env` yet; TestFlight workflow off; `check.sh release` never run for real; one valid code-signing identity found.
+- Tracked in the Apple v1.0 milestone and board #18; see the issues after #2273.
+
 ## Next
 1. Plan and build `tools/local-check.sh` (fast mode on pre-push, full mode on request).
 2. Plan the Apple local release flow on top of `appApple/Scripts/` (check/release exist from #2216).
