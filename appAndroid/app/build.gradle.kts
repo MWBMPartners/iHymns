@@ -227,7 +227,7 @@ dependencies {
     // =========================================================================
 
     // Core KTX — Kotlin extensions for Android framework APIs
-    implementation("androidx.core:core-ktx:1.19.1")
+    implementation("androidx.core:core-ktx:1.20.0")
 
     // Activity Compose — ComponentActivity integration with Compose setContent
     implementation("androidx.activity:activity-compose:1.13.0")
