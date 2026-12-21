@@ -202,14 +202,22 @@ jobs:
       #     repository, or the master files at that commit do not match the
       #     lock. It downloads them from GitHub to check; a download that
       #     fails FAILS the step, it never passes quietly.
-      # The token only raises GitHub's rate limit for the commit lookup (the
-      # master repository is public, so nothing secret is read). Never "fix"
+      # The master repository is PRIVATE, so the checker needs a token that can
+      # read it, both for the commit lookup and for the file downloads. That is
+      # the read-only secret MEEDYASUITE_CORE_READ_TOKEN (a fine-grained token
+      # with Contents: read-only on MeedyaSuite-core only). It must exist as
+      # BOTH an Actions secret and a Dependabot secret, because Dependabot's
+      # pull requests cannot read Actions secrets. When it is missing (a pull
+      # request from a fork) the step falls back to the normal workflow token,
+      # which cannot read a private repository, so the step fails. If the token
+      # expires the failure reads "not part of ... history": renew the token.
+      # Never "fix"
       # a failure by editing a copy: change the master, then take the new
       # version with `python3 tools/media-lang/check_copies.py --update <commit>`.
       # -----------------------------------------------------------------------
       - name: Shared language-policy copies match the master (#2137)
         env:
-          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ secrets.MEEDYASUITE_CORE_READ_TOKEN || github.token }}
         run: python3 tools/media-lang/check_copies.py
 
       # -----------------------------------------------------------------------
