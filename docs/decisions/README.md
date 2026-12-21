@@ -57,3 +57,4 @@ machine-detectable:
 | [D-012](012-machine-rules-win-on-models.md) | 2026-12-21 | Machine rules decide which model builds | In force |
 | [D-013](013-apple-testflight-channels.md) | 2026-12-21 | Apple builds are local; each branch has its own TestFlight / App Store audience | In force |
 | [D-014](014-apple-icon-platforms-category.md) | 2026-12-21 | Icon from web icon; Duo = adaptive layouts; homeOS later; Music/Reference 4+ | In force |
+| [D-015](015-apple-release-choices.md) | 2026-12-21 | Apple release choices: date-time build number (exception to A18), Mac both routes, Music category, per-channel server | In force |
