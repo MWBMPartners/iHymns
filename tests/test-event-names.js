@@ -56,6 +56,7 @@
  */
 
 import fs from 'node:fs';
+import { stripHtmlComments, blankKeepingNewlines } from './lib/strip-source.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -370,8 +371,7 @@ for (const f of walk3(PUB_ROOT, /\.js$/)) {
 let inlineBlocksScanned = 0;
 for (const f of walk3(PUB_ROOT, /\.php$/)) {
     const raw = fs.readFileSync(f, 'utf8');
-    const cleanedForTags = raw
-        .replace(/<!--[\s\S]*?-->/g, (m) => m.replace(/[^\n]/g, ' '))
+    const cleanedForTags = stripHtmlComments(raw, blankKeepingNewlines)
         .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '));
     SCRIPT_TAG_RE.lastIndex = 0;
     let sm;

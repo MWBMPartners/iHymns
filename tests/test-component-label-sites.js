@@ -100,6 +100,7 @@
  */
 
 import fs from 'node:fs';
+import { stripHtmlComments, blankKeepingNewlines } from './lib/strip-source.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -125,7 +126,7 @@ const read = (p) => fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : '';
    any reported line context shifts. */
 function stripComments(src) {
     src = src.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '));
-    src = src.replace(/<!--[\s\S]*?-->/g, (m) => m.replace(/[^\n]/g, ' '));
+    src = stripHtmlComments(src, blankKeepingNewlines);
     return src;
 }
 
