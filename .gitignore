@@ -468,3 +468,5 @@ iHymns.wiki/
 iHymns.wiki/*
 iHymns.wiki.git/
 iHymns.wiki.git/*
+# local-check.sh logs (#2272)
+.local-check/
