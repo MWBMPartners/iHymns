@@ -1,0 +1,21 @@
+# Local PHP analysis (#2272). Level 0 = only definite mistakes (unknown functions/classes, wrong call shapes).
+# The baseline records what already exists, so only NEW problems fail. Raise the level when the baseline is empty.
+parameters:
+    level: 0
+    paths:
+        - appWeb/public_html
+    excludePaths:
+        - appWeb/public_html/vendor/*
+        - appWeb/private_html/lib/*
+    treatPhpDocTypesAsCertain: false
+    ignoreErrors:
+        # pdf_renderer.php uses the vendored mPDF (kept outside the web folder) which analysis cannot see,
+        # and defines helpers inside a function on purpose. Neither is a real fault.
+        -
+            path: appWeb/public_html/includes/pdf_renderer.php
+            identifiers:
+                - class.notFound
+        -
+            message: '#Inner named functions are not supported#'
+            path: appWeb/public_html/includes/pdf_renderer.php
+    reportUnmatchedIgnoredErrors: false

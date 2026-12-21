@@ -30,7 +30,7 @@
 0 survey (done) · 1 icons (#2274, committed 5ec4fed2; macOS, iOS+Watch, tvOS builds pass; visionOS build also passes; package builds NOT RUN) · 2 platform readiness audit and fixes (#2278) · 3 screenshots (#2275) · 4 store text (#2276) · 5 channel release scripts and a dry run (#2277).
 
 ## Local checks (#2272)
-`tools/local-check.sh fast|full|list` exists and is mutation-proven for PHP and JS (a deliberate syntax error turns it red). Pre-push hook support is opt-in: `git config ihymns.localCheckOnPush true` (needs `git config core.hooksPath tools/githooks`). Not yet installed on this Mac: phpstan, stylelint, ktlint, detekt, sqlfluff (disk is tight; installing needs the owner's yes). Semgrep's PHP rules need the network the first time.
+`tools/local-check.sh fast|full|list` exists and is mutation-proven for PHP and JS (a deliberate syntax error turns it red). Pre-push hook support is opt-in: `git config ihymns.localCheckOnPush true` (needs `git config core.hooksPath tools/githooks`). phpstan, stylelint, ktlint, detekt and sqlfluff were installed with Homebrew on 2026-12-21 (owner agreed). PHPStan (level 0) and Stylelint pass on the whole tree; Kotlin steps are advisory until older findings are cleaned; sqlfluff skips schema.sql (too big). Semgrep's PHP rules need the network the first time.
 
 ## Next
 1. Plan and build `tools/local-check.sh` (fast mode on pre-push, full mode on request).
