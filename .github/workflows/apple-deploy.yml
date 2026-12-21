@@ -1,3 +1,9 @@
+# ============================================================================================================
+# DO NOT USE - see D-013 and D-015 (docs/decisions/). Apple builds are signed and uploaded ONLY from the owner's
+# own Mac with `appApple/Scripts/check.sh release`. This file is kept for reference and is switched off: it has no
+# automatic trigger any more (only a manual run, which is still blocked by the kill-switch variable below).
+# Do not set the variable and do not add a push or tag trigger back (issue #2278, owner decision D6).
+# ============================================================================================================
 # Apple Deploy — TestFlight / App Store (#1400)
 #
 # Branch -> destination, per the owner's instruction (strategy §3.4/§4.4,
@@ -57,18 +63,7 @@
 name: Apple Deploy
 
 on:
-  push:
-    branches: [alpha, beta, main]
-    paths:
-      - 'appApple/**'
-      # Doc-only commits must never fire a signed build (red-X noise on
-      # every doc push) — negations MUST come after the positive
-      # 'appApple/**' include in this list; GitHub Actions path filters
-      # apply patterns in order and a negation before its positive would
-      # have no effect.
-      - '!appApple/dev-docs/**'
-      - '!appApple/**/*.md'
-      - '.github/workflows/apple-deploy.yml'
+  # The push trigger (alpha, beta, main) was removed on 2026-12-21: D-013 forbids uploading from GitHub.
   workflow_dispatch:
     inputs:
       lane:
