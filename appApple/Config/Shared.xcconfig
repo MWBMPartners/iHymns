@@ -70,3 +70,11 @@ XROS_DEPLOYMENT_TARGET = 26.0
 // reason as everything else in this file.
 ENABLE_USER_SCRIPT_SANDBOXING = YES
 SWIFT_EMIT_LOC_STRINGS = YES
+
+// MARK: - Server channel (decision D-015, issue #2278)
+// Which release channel this build is: alpha, beta, rc or main. Copied into Info.plist as `IHAPIChannel` and
+// turned into a server by `APIEnvironment.forChannel` (alpha = dev.ihymns.app, beta = beta.ihymns.app,
+// rc = rc.ihymns.app, main = ihymns.app). The release script overrides it per channel with
+// `IH_API_CHANNEL=<channel>` on the xcodebuild command line. The default is `main`, the real site, so an
+// unstamped build can never point the public at a test server. Debug builds ignore it (always dev).
+IH_API_CHANNEL = main
