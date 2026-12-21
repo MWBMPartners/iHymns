@@ -32,13 +32,24 @@ const checks = [
         const b = blocks(pbx, 'app.ihymns.watchkitapp');
         return b.length === 2 && b.every((x) => /INFOPLIST_KEY_WKCompanionAppBundleIdentifier = app\.ihymns;/.test(x));
     }],
+    /* 2. The iPad lists all four orientations; the iPhone lists three. */
+    ['main app lists screen orientations', (pbx) => {
+        const b = blocks(pbx, 'app.ihymns').filter((x) => /SDKROOT = auto;/.test(x));
+        const four = ['Portrait', 'PortraitUpsideDown', 'LandscapeLeft', 'LandscapeRight'];
+        return b.length === 2 && b.every((x) => {
+            const ipad = /UISupportedInterfaceOrientations_iPad = "([^"]*)"/.exec(x)?.[1] ?? '';
+            const phone = /UISupportedInterfaceOrientations_iPhone = "([^"]*)"/.exec(x)?.[1] ?? '';
+            return four.every((o) => ipad.includes(`UIInterfaceOrientation${o}`)) && phone.includes('Portrait') && phone.includes('LandscapeLeft');
+        });
+    }],
 ];
 
 const pbx = read('appApple/iHymns.xcodeproj/project.pbxproj');
 for (const [name, fn] of checks) check(name, fn(pbx));
 
 /* Mutation proof: damaging the text must turn each check red. */
-const damage = { 'watch names its companion': (t) => t.replaceAll('INFOPLIST_KEY_WKCompanionAppBundleIdentifier', 'X') };
+const damage = {
+    'main app lists screen orientations': (t) => t.replaceAll('UISupportedInterfaceOrientations_iPad', 'X'), 'watch names its companion': (t) => t.replaceAll('INFOPLIST_KEY_WKCompanionAppBundleIdentifier', 'X') };
 for (const [name, fn] of checks) {
     if (damage[name]) check(`mutation turns "${name}" red`, fn(damage[name](pbx)) === false);
 }
