@@ -5,6 +5,10 @@ Claude Code reads `.claude/CLAUDE.md`, which carries the same instruction plus t
 project's detailed architecture rules. **If you are Claude Code, read `.claude/CLAUDE.md`
 as well — it is the fuller document and it governs.**
 
+## LLM Standing Rules
+
+At the start of every session, read and follow `.llm-rules/00-core-rules.md`. Where it clashes with a rule in this file, do not guess: ask the owner, and until it is settled apply the stricter of the two.
+
 ## Write in plain, everyday English
 
 Write the way you would explain something to a capable colleague who does not
