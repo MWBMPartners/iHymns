@@ -23,11 +23,11 @@ getting it right.
   script) to help plan and do the work where that helps. The owner has given standing permission
   for this in this repo.
 - **Deep analysis and deep planning → Opus agents, one after another** (in sequence, *not* several
-  running at the same time). Each agent builds on the last one's result. If Opus is unavailable, use the
-  next best available model for that run (Fable, for example), then go back to Opus next time.
+  running at the same time). Each agent builds on the last one's result. If Opus is unavailable, ask the owner:
+  premium models such as Fable need the owner's consent, for one task only (D-012).
 - **Implementation → Sonnet or Haiku**, whichever fits: Haiku for mechanical, low‑thought work,
   Sonnet for ordinary implementation.
-- **Complex implementation → Opus.**
+- **Complex work is planned on Opus, then built in small steps by Sonnet or Haiku** (D-012: building is never Opus).
 - **The aim is GIRFT**: top‑quality, correct code the first time. Check it, prove the tests can
   actually fail (rule #34), and never call something "done" without checking it.
 
@@ -96,14 +96,14 @@ The moment a piece of work is complete:
 
 ## 4. Keep the Handoff live
 
-Maintain `.claude/sessions/<date>-HANDOFF.md` **continuously as work progresses**, not just at
+Maintain `docs/HANDOFF.md` (moved there 2026-12-21, D-011; older dated files in `.claude/sessions/` are history only) **continuously as work progresses**, not just at
 session end — so any session can pick up exactly where the last left off if interrupted. It
 records: what's done (with SHAs), what's in flight, what's blocked/deferred and why, open owner
 decisions, and the next steps in order.
 
 Update it **up to the minute**, not in batches. From 2026‑09‑23 it also records **which AI tool is
 doing the work** and any switch between tools (§14). A handoff that is an hour stale is what turns a
-tool switch or a restarted session into lost work. The newest `…-HANDOFF.md` should open with a
+tool switch or a restarted session into lost work. `docs/HANDOFF.md` should open with a
 "Current state" section, so a fresh session with no chat history can resume from that one file.
 
 ## 5. Autonomy

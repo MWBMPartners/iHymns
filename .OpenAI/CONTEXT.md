@@ -22,7 +22,7 @@ iPadOS, tvOS, in Swift) and an Android app (which also covers Amazon Fire device
 
 ## Read these first, in this order
 
-1. **The newest `.claude/sessions/*-HANDOFF.md`** → its "Current state" section. It covers where the
+1. **`docs/HANDOFF.md`** (older ones are history in `.claude/sessions/`) → its "Current state" section. It covers where the
    work has got to, what is waiting on the owner, and what comes next.
 2. **`AGENTS.md`** (repo root) → writing in plain English, and how the work is run.
 3. **`.claude/standing-directives.md`** → the owner's standing ways of working, in full.

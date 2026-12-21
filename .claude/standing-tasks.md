@@ -168,7 +168,7 @@ and one agent asked to "find bugs" defaults to whichever lens it thought of firs
   the session-handoff memory + `MEMORY.md` pointer; supersede stale resume points.
 - **Context** — `.claude/ProjectBrief.md` (current state) + `.claude/CLAUDE.md`
   (rules/conventions): add a dated continuation note; codify any new convention.
-- **History** — `.claude/sessions/<date>-HANDOFF.md`: what landed (commit SHAs),
+- **History** — `docs/HANDOFF.md` (history: `.claude/sessions/`): what landed (commit SHAs),
   issues touched, next steps, standing constraints.
 - `.claude/project-rules.md` for permanent expansions of conventions.
 

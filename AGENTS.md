@@ -46,7 +46,7 @@ there is no database on this machine" rather than implying it was verified.
 The owner's standing ways of working are in `.claude/standing-directives.md`. They apply to
 every AI tool working here, not only Claude. The parts you need most:
 
-- **Pick up from the handoff.** The newest `.claude/sessions/*-HANDOFF.md` opens with a "Current
+- **Pick up from the handoff.** `docs/HANDOFF.md` (older ones are history in `.claude/sessions/`) opens with a "Current
   state" section. Read it first. There is only one handoff, and both Claude and Codex use it.
 - **Your own notes are in `.OpenAI/`.** Read `.OpenAI/CONTEXT.md` and `.OpenAI/MEMORY.md` at the
   start. After each task, update them and the handoff.
