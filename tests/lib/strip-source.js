@@ -34,13 +34,20 @@ function stripSpans(s, open, close, repl) {
             if (a === -1) { out += s.slice(i); break; }
             const b = s.indexOf(close, a + open.length);
             if (b === -1) { out += s.slice(i); break; }
-            out += s.slice(i, a) + repl;
+            out += s.slice(i, a) + (typeof repl === 'function' ? repl(s.slice(a, b + close.length)) : repl);
             i = b + close.length;
         }
         s = out;
     } while (s !== prev);
     return s;
 }
+
+/**
+ * A replacement for the helpers below that blanks a removed span but keeps
+ * every newline in it, so a line number worked out on the stripped text still
+ * points at the real source line. Pass it as the `repl` argument.
+ */
+export const blankKeepingNewlines = (m) => m.replace(/[^\n]/g, ' ');
 
 /** Remove HTML comments  <!-- ... -->  */
 export const stripHtmlComments = (s, repl = '') => stripSpans(s, '<!--', '-->', repl);

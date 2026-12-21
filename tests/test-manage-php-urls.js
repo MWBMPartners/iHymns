@@ -89,6 +89,7 @@
  */
 
 import fs from 'node:fs';
+import { stripHtmlComments, blankKeepingNewlines } from './lib/strip-source.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -124,7 +125,7 @@ function blankPreservingLines(src, re) {
 
 /** HTML `<!-- -->` comments and PHP/JS star-slash block comments, newline-preserving. */
 function stripHtmlAndBlockComments(src) {
-    src = blankPreservingLines(src, /<!--[\s\S]*?-->/g);
+    src = stripHtmlComments(src, blankKeepingNewlines);
     src = blankPreservingLines(src, /\/\*[\s\S]*?\*\//g);
     return src;
 }
