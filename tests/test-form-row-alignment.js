@@ -35,6 +35,7 @@
  */
 'use strict';
 import fs from 'node:fs';
+import { stripHtmlComments, blankKeepingNewlines } from './lib/strip-source.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -55,15 +56,14 @@ function phpFiles(dir) {
 
 /* Blank out PHP and comments but keep every newline, so line numbers stay true. */
 function strip(src) {
-    return src
+    return stripHtmlComments(src
         /* the slug partial call -> a stand-in <details> that carries its rowLabelClass */
         .replace(/<\?=\s*ihymns_slug_advanced_field\([\s\S]*?\?>/g, (m) => {
             const rl = (m.match(/'rowLabelClass'\s*=>\s*'([^']*)'/) || [])[1] || '';
             return '<details class="slug-advanced" data-rowlabel="' + rl + '"></details>' + m.replace(/[^\n]/g, '');
         })
         .replace(/<\?php[\s\S]*?(\?>|$)/g, (m) => m.replace(/[^\n]/g, ' '))
-        .replace(/<\?=[\s\S]*?\?>/g, (m) => ' X' + m.replace(/[^\n]/g, ' ').slice(2))
-        .replace(/<!--[\s\S]*?-->/g, (m) => m.replace(/[^\n]/g, ' '));
+        .replace(/<\?=[\s\S]*?\?>/g, (m) => ' X' + m.replace(/[^\n]/g, ' ').slice(2)), blankKeepingNewlines);
 }
 
 const VOID = new Set(['input', 'br', 'img', 'hr', 'meta', 'link', 'source', 'wbr', 'col', 'area']);

@@ -97,6 +97,7 @@
  */
 
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { stripHtmlComments, blankKeepingNewlines } from './lib/strip-source.js';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve, normalize } from 'node:path';
 
@@ -132,7 +133,7 @@ const SCRIPT_TAG_RE = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
 
 /** HTML `<!-- -->` + block `/* *\/` comments blanked, newline-preserving. */
 function stripHtmlAndBlockComments(src) {
-    src = src.replace(/<!--[\s\S]*?-->/g, (m) => m.replace(/[^\n]/g, ' '));
+    src = stripHtmlComments(src, blankKeepingNewlines);
     src = src.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '));
     return src;
 }
