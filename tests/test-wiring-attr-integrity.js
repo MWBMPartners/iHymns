@@ -80,6 +80,7 @@
  */
 
 import { readFileSync, readdirSync } from 'node:fs';
+import { stripHtmlComments, blankKeepingNewlines } from './lib/strip-source.js';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -192,8 +193,7 @@ const haystackRaw = haystackFiles.map((f) => readFileSync(f, 'utf8')).join('\n')
    the same 23-ids-in-comments precedent, as the id guard. Non-newline-
    preserving here is fine: this haystack is used only for presence checks
    (Set membership / substring search), never for reporting a line number. */
-const haystack = haystackRaw
-    .replace(/<!--[\s\S]*?-->/g, '')
+const haystack = stripHtmlComments(haystackRaw)
     .replace(/\/\*[\s\S]*?\*\//g, '');
 
 /* ---- class emissions ---------------------------------------------------- */
@@ -266,8 +266,7 @@ let scriptBlocksScanned = 0;
 const phpFiles = walk(PUB, /\.php$/);
 for (const f of phpFiles) {
     const raw = readFileSync(f, 'utf8');
-    const cleanedForTags = raw
-        .replace(/<!--[\s\S]*?-->/g, (m) => m.replace(/[^\n]/g, ' '))
+    const cleanedForTags = stripHtmlComments(raw, blankKeepingNewlines)
         .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '));
     SCRIPT_TAG_RE.lastIndex = 0;
     let sm;

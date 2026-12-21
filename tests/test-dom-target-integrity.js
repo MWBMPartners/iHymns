@@ -81,7 +81,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
-import { stripBlockComments, stripHtmlComments } from './lib/strip-source.js';
+import { stripBlockComments, stripHtmlComments, blankKeepingNewlines } from './lib/strip-source.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const WEB = join(__dirname, '..', 'appWeb');
@@ -278,8 +278,7 @@ for (const f of phpFiles) {
        gotcha #1/#5 — a `<script>` mentioned only in a doc-comment must not be
        extracted as real, and every offset computed against the blanked text
        stays valid against `raw` because the length never changes). */
-    const cleanedForTags = raw
-        .replace(/<!--[\s\S]*?-->/g, (m) => m.replace(/[^\n]/g, ' '))
+    const cleanedForTags = stripHtmlComments(raw, blankKeepingNewlines)
         .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '));
     SCRIPT_TAG_RE.lastIndex = 0;
     let sm;

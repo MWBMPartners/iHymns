@@ -277,7 +277,7 @@ check('the SAME unnamed-button text inside a /* block */ comment is NOT flagged'
     findUnnamedIconButtons(stripComments('/* old markup: `<button type="button"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>` */\nconst x = 1;')).length === 0);
 
 check('a `//` inside a string is NOT treated as a comment start by the stripper',
-    stripComments('const url = "https://example.com/x";').includes('https://example.com/x'));
+    stripComments('const url = "https://example.com/x";') === 'const url = "https://example.com/x";');
 
 /* ------------------------------------------------------------------------
  * Assertion 1 — LIVE in-memory mutation proof against the real, currently-

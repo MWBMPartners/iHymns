@@ -75,6 +75,7 @@
  * @see appWeb/public_html/js/modules/print.js                 site 3 (print/PDF)
  */
 import fs from 'node:fs';
+import { stripHtmlComments, blankKeepingNewlines } from './lib/strip-source.js';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
@@ -105,7 +106,7 @@ const read = (p) => (fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : '');
    documentation as evidence of wiring. */
 function stripComments(src) {
     src = src.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '));
-    src = src.replace(/<!--[\s\S]*?-->/g, (m) => m.replace(/[^\n]/g, ' '));
+    src = stripHtmlComments(src, blankKeepingNewlines);
     return src;
 }
 
