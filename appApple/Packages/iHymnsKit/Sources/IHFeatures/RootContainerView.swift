@@ -177,8 +177,10 @@ public struct RootContainerView: View {
         platformRoot
             // #1441 — every descendant reads the ONE shared player;
             // `NowPlayingBar` renders nothing while idle.
-            .environment(nowPlayingViewModel)
             .safeAreaInset(edge: .bottom) { NowPlayingBar(rootViewModel: viewModel) }
+            // Applied AFTER the inset: the inset's own content does not inherit an
+            // environment value set before it, which crashed the app at launch.
+            .environment(nowPlayingViewModel)
             // #186 — a deep link lands in its own sheet regardless of which
             // platform layout is showing underneath (see this file's header
             // for why a sheet rather than a per-section `NavigationPath`).
