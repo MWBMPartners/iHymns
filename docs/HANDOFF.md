@@ -4,12 +4,12 @@
 
 ## Where the work is
 - **Working branch:** `chore/llm-rules-v3.7.0` (local only, not pushed), branched from `alpha` at `ec339be2`.
-- **On it:** machine rules copied into `.llm-rules/` (v3.7.0), D-010 (tag every release), model-tier and handoff-location decisions.
+- **On it (#2271):** machine rules copied into `.llm-rules/` (v3.7.0), D-010 (tag every release), model-tier and handoff-location decisions.
 - **Local-only branches kept:** `chore/standing-rules-and-fixes` (10 commits not on alpha, e.g. #2111, #2125), `chore/native-xcode-20261022` (6 old commits), `backup/alpha-before-sync-2026-11-29`.
 
 ## In progress
-- Local checks on the owner's Mac (PHP, JS/CSS, Swift, Kotlin, SQL, workflows, secrets) so GitHub checks are only a backstop.
-- Local Apple release from this Mac: DMG, TestFlight, GitHub (Android later).
+- Local checks on the owner's Mac (#2272) (PHP, JS/CSS, Swift, Kotlin, SQL, workflows, secrets) so GitHub checks are only a backstop.
+- Local Apple release from this Mac (#2273): DMG, TestFlight, GitHub (Android later).
 - Tags and GitHub Releases for every release (#2270, D-010): plan first, then change the workflows.
 
 ## Waiting on the owner
@@ -21,3 +21,6 @@
 2. Plan the Apple local release flow on top of `appApple/Scripts/` (check/release exist from #2216).
 3. Plan tags and releases (#2270), including how the never-resetting build number sits with tags.
 4. Review the 10 local commits on `chore/standing-rules-and-fixes` and port what alpha still lacks.
+
+## Tracker
+Issues #2270 (tags), #2271 (rules), #2272 (local checks), #2273 (Apple releases from this Mac) are in the milestones *Pre-release hardening & compliance* and *Apple v1.0*. There is no GitHub Project board for iHymns yet; ask the owner whether to create one.
