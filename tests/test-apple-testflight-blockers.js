@@ -77,6 +77,17 @@ const noPlaceholder = (src) => !/PhaseZero|skeleton widget/i.test(src);
 check('widget bundle has no placeholder widget', noPlaceholder(widgetSrc));
 check('mutation: a placeholder widget is caught', noPlaceholder(widgetSrc + '\nPhaseZeroWidget()') === false);
 
+/* 6. The server follows the release channel (D-015). */
+const channelOk = (xcconfig, plistMain, plistTv, swift) =>
+    /^IH_API_CHANNEL = main$/m.test(xcconfig)
+    && [plistMain, plistTv].every((p) => /<key>IHAPIChannel<\/key>\s*<string>\$\(IH_API_CHANNEL\)<\/string>/.test(p))
+    && /case "alpha": \.dev/.test(swift) && /case "beta": \.beta/.test(swift) && /case "rc"[^:]*: \.rc/.test(swift)
+    && /default: \.prod/.test(swift) && /rc\.ihymns\.app/.test(swift);
+const chan = ['appApple/Config/Shared.xcconfig', 'appApple/Apps/iHymns/Generated/Info.plist', 'appApple/Apps/iHymnsTV/Info.plist', 'appApple/Packages/iHymnsKit/Sources/IHAPI/APIEnvironment.swift'].map(read);
+check('server follows the release channel', channelOk(...chan));
+check('mutation: unknown channel no longer falling back to live is red', channelOk(chan[0], chan[1], chan[2], chan[3].replace('default: .prod', 'default: .dev')) === false);
+check('mutation: missing plist key is red', channelOk(chan[0], chan[1].replace('IHAPIChannel', 'X'), chan[2], chan[3]) === false);
+
 const pbx = read('appApple/iHymns.xcodeproj/project.pbxproj');
 for (const [name, fn] of checks) check(name, fn(pbx));
 
