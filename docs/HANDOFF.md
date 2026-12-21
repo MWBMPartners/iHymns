@@ -22,12 +22,16 @@
 - Gaps: no app icon anywhere in `appApple/`; no App Store Connect key or `~/.config/ihymns/apple-release.env` yet; TestFlight workflow off; `check.sh release` never run for real; one valid code-signing identity found.
 - Tracked in the Apple v1.0 milestone and board #18; see the issues after #2273.
 
+## Apple blockers fixed in phase 2 (#2278, not yet reviewed by a second AI tool)
+Watch companion key, iPad/iPhone orientations, Mac sandbox entitlements + music category + hardened runtime, privacy manifests (main + TV), placeholder widget removed, server per channel (`IH_API_CHANNEL`, alpha dev / beta / rc / main), Mac + Vision lanes and `release rc`, alpha to internal AND external group (D-016, names from `TESTFLIGHT_*_GROUP` in apple-release.env), GitHub Apple workflows manual-only. Guard: `tests/test-apple-testflight-blockers.js`. Not run: fastlane lanes (not installed), any signing or upload, Mac sandbox behaviour at runtime, `deliver` platform values `xros`/`osx`.
+
 ## Waiting on the owner (Apple)
+- Add the four `TESTFLIGHT_*_GROUP` names to `~/.config/ihymns/apple-release.env`; create `rc.ihymns.app` on the server.
 - Create the App Store Connect key, settings file, Apple Distribution certificate and TestFlight groups: `appApple/dev-docs/Apple-Credentials-Setup-Guide.md` steps A1-A7.
 - Note: `Apps/*/Assets.xcassets` do not exist yet, although the project names `AppIcon`; the icon phase (#2274) must add catalogs and wire them into the project.
 
 ## Apple phases (commit and update this file after each)
-0 survey (done) · 1 icons (#2274, committed 5ec4fed2; macOS, iOS+Watch, tvOS builds pass; visionOS build also passes; package builds NOT RUN) · 2 platform readiness audit and fixes (#2278) · 3 screenshots (#2275) · 4 store text (#2276) · 5 channel release scripts and a dry run (#2277).
+0 survey (done) · 1 icons (#2274, committed 5ec4fed2; macOS, iOS+Watch, tvOS builds pass; visionOS build also passes; package builds NOT RUN) · 2 platform readiness fixes (#2278: upload blockers fixed in commits 82e3fd92..0e058445; remaining polish items from the audit still open) · 3 screenshots (#2275) · 4 store text (#2276) · 5 channel release scripts and a dry run (#2277).
 
 ## Local checks (#2272)
 `tools/local-check.sh fast|full|list` exists and is mutation-proven for PHP and JS (a deliberate syntax error turns it red). Pre-push hook support is opt-in: `git config ihymns.localCheckOnPush true` (needs `git config core.hooksPath tools/githooks`). phpstan, stylelint, ktlint, detekt and sqlfluff were installed with Homebrew on 2026-12-21 (owner agreed). PHPStan (level 0) and Stylelint pass on the whole tree; Kotlin steps are advisory until older findings are cleaned; sqlfluff skips schema.sql (too big). Semgrep's PHP rules need the network the first time.
