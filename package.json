@@ -39,9 +39,9 @@
     "npm": ">=10.0.0"
   },
   "devDependencies": {
-    "@playwright/test": "1.66.0",
-    "eslint": "^10.16.0",
-    "jsdom": "^31.2.0",
+    "@playwright/test": "1.66.1",
+    "eslint": "^10.17.0",
+    "jsdom": "^31.3.0",
     "protobufjs": "^8.8.1",
     "protobufjs-cli": "^2.7.1"
   },
