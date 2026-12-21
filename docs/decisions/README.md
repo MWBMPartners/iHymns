@@ -60,3 +60,4 @@ machine-detectable:
 | [D-015](015-apple-release-choices.md) | 2026-12-21 | Apple release choices: date-time build number (exception to A18), Mac both routes, Music category, per-channel server | In force |
 | [D-016](016-alpha-testers-both-groups.md) | 2026-12-21 | Alpha TestFlight: internal group plus private external group | In force |
 | [D-017](017-store-apps-public-domain-only.md) | 2026-12-21 | Store apps (Apple, Google Play, Fire OS) serve only confirmed public-domain songs | In force, not yet built (#2280) |
+| [D-018](018-public-domain-scope-and-rules.md) | 2026-12-21 | Public-domain scope: signed-out and reviewer see PD only; words-only shows words; music-only shows nothing; web and API too | In force, not yet built (#2280) |
