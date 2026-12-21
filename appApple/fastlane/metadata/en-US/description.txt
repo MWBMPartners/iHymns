@@ -1,0 +1,37 @@
+iHymns is a reader for hymns and worship songs. Browse songbooks, find a song by title, number or songbook, and read the words clearly on your iPhone, iPad, Mac, Apple Vision Pro or Apple TV. The Apple Watch app works as a remote for the Apple TV app.
+
+BROWSE AND SEARCH
+• Explore songbooks and open any song in them.
+• Search by title, number or songbook, and narrow the results by language.
+• See a Song of the Day on the Home tab.
+• Look up the writers and works behind a song, and compare two songs side by side.
+
+READ
+• Read lyrics at the text size you choose, with chords shown or hidden on songs that have them.
+• Play the audio recording or open the sheet music on songs that have them.
+• Choose a light or dark theme, a color-vision mode, or a dyslexia-friendly reading style with extra spacing.
+• Copyright details are shown where the catalogue has them.
+
+SAVE AND PLAN
+• Mark favorite songs with a heart.
+• Build setlists for worship or practice, then share a setlist with your team.
+• Save songs for offline reading and manage what you have saved in Settings.
+
+LIVE TOGETHER
+• Join a live service by entering the code shown on the venue screen or given by the worship leader. No account is needed to follow along.
+• Sign in to lead a live session and share the songs you open with the people following your code.
+• On Apple TV, show songs on a big screen and control them from your iPhone or Apple Watch.
+• Use Siri and Shortcuts to open a song, hear the Song of the Day or join a service with a code.
+
+YOUR ACCOUNT, IF YOU WANT ONE
+You can browse and read without an account. If you have an account from the iHymns website, sign in to keep your favorites, setlists and some settings in step across your devices. You can delete your account inside the app.
+
+YOUR PRIVACY
+iHymns has no adverts and does not track you across other apps or websites. Anonymous usage counts are off until you switch them on in Settings.
+
+ABOUT THE SONGS
+Songs belong to their writers, publishers and copyright holders. iHymns shows copyright notices where it has them. Using songs in worship may need a licence from the rights holder, and that is for you or your church to arrange.
+
+iHymns needs iOS 26, iPadOS 26, macOS 26, visionOS 26, tvOS 26 or watchOS 26, or later. Songs and live sessions need an internet connection unless you have saved the songs for offline reading.
+
+Help and the privacy policy: ihymns.app
