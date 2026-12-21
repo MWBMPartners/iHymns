@@ -71,6 +71,12 @@ check('tv privacy manifest declares what is sent', manifestOk(tvManifest) && !/r
 check('mutation: manifest without email is red', manifestOk(tvManifest.replace('EmailAddress', 'X')) === false);
 check('mutation: manifest without UserDefaults is red', manifestOk(mainManifest.replaceAll('NSPrivacyAccessedAPICategoryUserDefaults', 'X')) === false);
 
+/* 5. No placeholder widget in the gallery. */
+const widgetSrc = read('appApple/Apps/iHymnsWidgets/Sources/IHymnsWidgetsBundle.swift').replace(/\/\/[^\n]*/g, '');
+const noPlaceholder = (src) => !/PhaseZero|skeleton widget/i.test(src);
+check('widget bundle has no placeholder widget', noPlaceholder(widgetSrc));
+check('mutation: a placeholder widget is caught', noPlaceholder(widgetSrc + '\nPhaseZeroWidget()') === false);
+
 const pbx = read('appApple/iHymns.xcodeproj/project.pbxproj');
 for (const [name, fn] of checks) check(name, fn(pbx));
 
