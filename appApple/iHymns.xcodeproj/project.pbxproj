@@ -28,6 +28,9 @@
 		DB5FCEC82427427C6CB6454B /* IHAppSupport in Frameworks */ = {isa = PBXBuildFile; productRef = 11882009FEE4D75741A70C90 /* IHAppSupport */; };
 		F5E491BD7B6EAFFF30903C46 /* IHDesign in Frameworks */ = {isa = PBXBuildFile; productRef = 0AC3168A340ED62B0AD05776 /* IHDesign */; };
 		FE3CDFE8811942062777E1F5 /* IHDesign in Frameworks */ = {isa = PBXBuildFile; productRef = 5976662C40687AE74AFF4659 /* IHDesign */; };
+		A1C0000000000000000000B1 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A1C0000000000000000000A1 /* Assets.xcassets */; };
+		A1C0000000000000000000B2 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A1C0000000000000000000A2 /* Assets.xcassets */; };
+		A1C0000000000000000000B3 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A1C0000000000000000000A3 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -88,6 +91,9 @@
 		CBB301770655A13DB6E10624 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		EBF52257C45EB0CAAE6C9BB3 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		EFA5DC3761629DCB24D5B6AA /* iHymns.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = iHymns.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A1C0000000000000000000A1 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		A1C0000000000000000000A2 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		A1C0000000000000000000A3 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -146,6 +152,7 @@
 		53A5DD02847901B7B90B17AA /* iHymns */ = {
 			isa = PBXGroup;
 			children = (
+				A1C0000000000000000000C1 /* Resources */,
 				AA164A7F1B1E4306DD7F51F9 /* Sources */,
 			);
 			path = iHymns;
@@ -164,6 +171,7 @@
 		942DE909EBC4B15F97F4ECF8 /* iHymnsTV */ = {
 			isa = PBXGroup;
 			children = (
+				A1C0000000000000000000C2 /* Resources */,
 				B42B5D87F77C467EF142BF9B /* Sources */,
 			);
 			path = iHymnsTV;
@@ -244,9 +252,34 @@
 		FCBCE0611FBC29FE9B97B872 /* iHymnsWatch */ = {
 			isa = PBXGroup;
 			children = (
+				A1C0000000000000000000C3 /* Resources */,
 				9D53393291C392195CD8A38B /* Sources */,
 			);
 			path = iHymnsWatch;
+			sourceTree = "<group>";
+		};
+		A1C0000000000000000000C1 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				A1C0000000000000000000A1 /* Assets.xcassets */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		A1C0000000000000000000C2 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				A1C0000000000000000000A2 /* Assets.xcassets */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		A1C0000000000000000000C3 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				A1C0000000000000000000A3 /* Assets.xcassets */,
+			);
+			path = Resources;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -383,6 +416,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A1C0000000000000000000B3 /* Assets.xcassets in Resources */,
 				31AF9C71DA5423F73345CC91 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -391,6 +425,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A1C0000000000000000000B1 /* Assets.xcassets in Resources */,
 				9796C0FB1DC61F3E76C7608B /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -399,6 +434,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A1C0000000000000000000B2 /* Assets.xcassets in Resources */,
 				84A9C77F04E559E21D4018D6 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
