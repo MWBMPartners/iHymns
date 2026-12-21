@@ -8,6 +8,7 @@ cd "$APP_APPLE_DIR"
 plutil -lint iHymns.xcodeproj/project.pbxproj \
   Apps/iHymns/Generated/Info.plist \
   Apps/iHymns/Generated/iHymns.entitlements \
+  Apps/iHymns/Generated/iHymns-macOS.entitlements \
   Apps/iHymnsWidgets/Generated/Info.plist \
   Apps/iHymnsTV/Info.plist
 for scheme in iHymns iHymnsTV iHymnsWatch iHymnsWidgets; do

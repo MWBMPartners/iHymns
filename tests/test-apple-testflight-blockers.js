@@ -42,6 +42,19 @@ const checks = [
             return four.every((o) => ipad.includes(`UIInterfaceOrientation${o}`)) && phone.includes('Portrait') && phone.includes('LandscapeLeft');
         });
     }],
+    /* 3. The Mac has its own sandboxed permission list, no push key, a category, and the hardened runtime. */
+    ['mac sandbox, category and hardened runtime', (pbx) => {
+        const b = blocks(pbx, 'app.ihymns').filter((x) => /SDKROOT = auto;/.test(x));
+        const ent = fs.existsSync(path.join(ROOT, 'appApple/Apps/iHymns/Generated/iHymns-macOS.entitlements'))
+            ? read('appApple/Apps/iHymns/Generated/iHymns-macOS.entitlements') : '';
+        const on = (k) => new RegExp(`<key>${k}</key>\\s*<true/>`).test(ent);
+        return b.length === 2 && b.every((x) =>
+            /"CODE_SIGN_ENTITLEMENTS\[sdk=macosx\*\]" = Apps\/iHymns\/Generated\/iHymns-macOS\.entitlements;/.test(x)
+            && /"INFOPLIST_KEY_LSApplicationCategoryType\[sdk=macosx\*\]" = "public\.app-category\.music";/.test(x)
+            && /"ENABLE_HARDENED_RUNTIME\[sdk=macosx\*\]" = YES;/.test(x))
+            && on('com.apple.security.app-sandbox') && on('com.apple.security.network.client')
+            && !/aps-environment/.test(ent.replace(/<!--[\s\S]*?-->/g, ''));
+    }],
 ];
 
 const pbx = read('appApple/iHymns.xcodeproj/project.pbxproj');
@@ -49,6 +62,7 @@ for (const [name, fn] of checks) check(name, fn(pbx));
 
 /* Mutation proof: damaging the text must turn each check red. */
 const damage = {
+    'mac sandbox, category and hardened runtime': (t) => t.replaceAll('public.app-category.music', 'public.app-category.games'),
     'main app lists screen orientations': (t) => t.replaceAll('UISupportedInterfaceOrientations_iPad', 'X'), 'watch names its companion': (t) => t.replaceAll('INFOPLIST_KEY_WKCompanionAppBundleIdentifier', 'X') };
 for (const [name, fn] of checks) {
     if (damage[name]) check(`mutation turns "${name}" red`, fn(damage[name](pbx)) === false);
