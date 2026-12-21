@@ -38,6 +38,7 @@
  */
 
 import fs from 'node:fs';
+import { stripHtmlComments } from './lib/strip-source.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -65,10 +66,9 @@ function walk(dir, re) {
 
 /** Remove PHP blocks and HTML comments, leaving the markup a visitor receives. */
 function phpTemplateMarkup(src) {
-    return src
+    return stripHtmlComments(src
         .replace(/<\?php[\s\S]*?(\?>|$)/g, ' ')
-        .replace(/<\?=[\s\S]*?\?>/g, 'X')
-        .replace(/<!--[\s\S]*?-->/g, ' ');
+        .replace(/<\?=[\s\S]*?\?>/g, 'X'), ' ');
 }
 
 /** Remove JavaScript comments (block and line), keeping strings intact enough
