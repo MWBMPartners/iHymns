@@ -29,6 +29,7 @@
  */
 'use strict';
 import fs from 'node:fs';
+import { stripHtmlComments, blankKeepingNewlines } from './lib/strip-source.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -49,10 +50,9 @@ function phpFiles(dir) {
 /* Blank PHP blocks and HTML comments but keep every newline (line numbers stay true).
    An echo <?= ... ?> becomes ' X' (a space first, so it never glues onto the class name before it). */
 function strip(src) {
-    return src
+    return stripHtmlComments(src
         .replace(/<\?php[\s\S]*?(\?>|$)/g, (m) => m.replace(/[^\n]/g, ' '))
-        .replace(/<\?=[\s\S]*?\?>/g, (m) => ' X' + m.replace(/[^\n]/g, ' ').slice(2))
-        .replace(/<!--[\s\S]*?-->/g, (m) => m.replace(/[^\n]/g, ' '));
+        .replace(/<\?=[\s\S]*?\?>/g, (m) => ' X' + m.replace(/[^\n]/g, ' ').slice(2)), blankKeepingNewlines);
 }
 
 const VOID = new Set(['input', 'br', 'img', 'hr', 'meta', 'link', 'source', 'wbr', 'col', 'area']);
