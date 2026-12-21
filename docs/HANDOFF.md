@@ -27,7 +27,7 @@
 - Note: `Apps/*/Assets.xcassets` do not exist yet, although the project names `AppIcon`; the icon phase (#2274) must add catalogs and wire them into the project.
 
 ## Apple phases (commit and update this file after each)
-0 survey (done) · 1 icons (#2274, committed 5ec4fed2; macOS, iOS+Watch, tvOS builds pass; visionOS and package builds NOT RUN, disk full) · 2 platform readiness audit and fixes (#2278) · 3 screenshots (#2275) · 4 store text (#2276) · 5 channel release scripts and a dry run (#2277).
+0 survey (done) · 1 icons (#2274, committed 5ec4fed2; macOS, iOS+Watch, tvOS builds pass; visionOS build also passes; package builds NOT RUN) · 2 platform readiness audit and fixes (#2278) · 3 screenshots (#2275) · 4 store text (#2276) · 5 channel release scripts and a dry run (#2277).
 
 ## Next
 1. Plan and build `tools/local-check.sh` (fast mode on pre-push, full mode on request).
