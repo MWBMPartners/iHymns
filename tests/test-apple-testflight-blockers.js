@@ -57,6 +57,20 @@ const checks = [
     }],
 ];
 
+/* 4. Privacy manifests: the main app and the TV app declare the data the code sends and UserDefaults. */
+const stripC = (s) => s.replace(/<!--[\s\S]*?-->/g, '');
+const manifestOk = (xml) => {
+    const m = stripC(xml);
+    return ['EmailAddress', 'OtherUserContent', 'ProductInteraction', 'DeviceID'].every((k) => m.includes(`<string>NSPrivacyCollectedDataType${k}</string>`))
+        && m.includes('NSPrivacyAccessedAPICategoryUserDefaults') && m.includes('CA92.1') && !/PhaseZeroSkeleton/.test(m);
+};
+const mainManifest = read('appApple/Apps/iHymns/Sources/PrivacyInfo.xcprivacy');
+const tvManifest = read('appApple/Apps/iHymnsTV/Sources/PrivacyInfo.xcprivacy');
+check('main privacy manifest declares what is sent', manifestOk(mainManifest));
+check('tv privacy manifest declares what is sent', manifestOk(tvManifest) && !/renders ONLY/.test(tvManifest));
+check('mutation: manifest without email is red', manifestOk(tvManifest.replace('EmailAddress', 'X')) === false);
+check('mutation: manifest without UserDefaults is red', manifestOk(mainManifest.replaceAll('NSPrivacyAccessedAPICategoryUserDefaults', 'X')) === false);
+
 const pbx = read('appApple/iHymns.xcodeproj/project.pbxproj');
 for (const [name, fn] of checks) check(name, fn(pbx));
 
