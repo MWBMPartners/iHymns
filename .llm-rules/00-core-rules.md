@@ -1,6 +1,6 @@
 # LLM Standing Rules: Core Rules (always loaded)
 
-**Version:** 3.7.0 · 21 December 2026
+**Version:** 3.8.0 · 21 December 2026
 **Owner:** Lance (MWBM Partners)
 
 This is the only file that must be loaded in every session. The standards (Part B) and the standing tasks (Part C) are in their own files, and are read whenever they're needed.
@@ -101,7 +101,7 @@ Every rule here serves one aim: **get it right first time.**
 ## A2. Working on your own (autonomy)
 
 1. **Work through all queued tasks on your own.** You may reorder tasks, and bundle related ones together, if that's more efficient.
-2. **Ask upfront.** Before starting, collect every question or decision you will need from the user and ask them all at once as Claude Questions. Don't ask them one at a time as you come across them. For each one, say in simple words what you need and why.
+2. **Ask upfront.** Before starting, collect every question or decision you will need from the user and ask them all at once as Claude Questions. Don't ask them one at a time as you come across them. For each one, say in simple words what you need and why. **Every option gets a description, and the question gives your recommendation and why you recommend it** (owner, 21 December 2026). Ask every clarification and decision this way, never as loose text, so none is missed. While an answer is pending, carry on with everything not blocked, autonomously.
 3. **Ask well: think first, ask once.** A stream of small, repeated questions confuses people, produces contradicting answers and delays work.
    - Finish the analysis, and any review that is likely to raise more points, before asking.
    - Settle what you can from the user's stated principles (never lose the only good copy; when unsure, change nothing or keep both and report; preferences become settings with the safe default; the tests under "Guiding principle"). Record each as your reading of those principles, not as the user's own decision, and list them briefly.
@@ -762,6 +762,28 @@ feature cannot be used (a missing token scope, no project board), say so plainly
 is maintained.
 
 **DEPENDENCY AND SECURITY UPDATES COME AS ONE GROUPED PULL REQUEST PER TARGET (machine-wide, every AI tool).** Set by the owner on 14 December 2026: *"when using GitHub Security or Dependabot to monitor, update and secure dependencies, single PRs should be created for all updates targetting a specific PR. this avoids/minimise risk of PR merge race conditions."* For every repository and every AI tool (Claude, Codex, Grok, Gemini, Ollama and any other): configure Dependabot (and any workflow or tool that proposes dependency or security updates) so that all updates for a branch arrive as ONE pull request, with all version updates grouped (major, minor and patch) and all security updates grouped (`groups` with `patterns: ["*"]`, `applies-to: version-updates` and `security-updates`). GitHub cannot group two ecosystems or two folders together, so the fewest possible is one pull request per ecosystem and folder; merge those one at a time, each after the last. A backport of a merged update opens one pull request per channel branch, never one per package. Nothing merges by itself and the owner approves each merge. A repository that cannot meet this records why in its own decision register. MeedyaMuxer records it as D-406.
+
+---
+
+## A22. Apple native apps: built on the owner's Mac, shipped by branch (machine-wide, every AI tool)
+
+Set by the owner on 21 December 2026, for every Apple app on this machine (iPhone including dual-screen and foldable layouts, iPad, Mac, Apple TV, Apple Watch, Apple Vision, and any other Apple platform) and every AI tool. It builds on A16, A17 and A18.
+
+1. **Apple builds are made locally.** Build, test, sign, notarise and upload from the owner's Mac, which has the Apple SDKs and Xcode. GitHub runs only checks that cannot run locally, and never the signing or the upload.
+2. **Each branch goes to its own audience:**
+
+   | Branch | Where it goes | Who can get it |
+   |---|---|---|
+   | `alpha` | TestFlight, internal | Only the specific Apple Developer accounts the owner adds by hand |
+   | `beta` | TestFlight, external public group | Open to the public, with registration |
+   | `release-candidate` | TestFlight, external public group | Open to the public, with registration |
+   | `main` | The App Store | The general public |
+
+   Never move a build to a wider audience than its branch allows. Adding testers and publishing to the public stay with the owner (A2.7).
+3. **Store listing material is prepared with every release:** icons in every required size, screenshots for every required device size, and the store text (name, subtitle, description, keywords, what's new, privacy answers, review notes). Make it comply with Apple's current App Review Guidelines, so approval is as close to certain as can be made: nothing misleading, no references to other platforms or to unfinished features, no claims you cannot show, a working demo sign-in for the reviewer where sign-in exists, and the privacy answers matching what the app really does. Check the text and assets against the guidelines before presenting them, and list anything that cannot be checked.
+4. **Every platform the app supports must be ready for TestFlight** before a release is called done, or the gap is recorded as an issue.
+5. **Work in phases.** Commit after each phase and update the handoff document in the same step (A9), so nothing is lost.
+6. **Tracker upkeep.** Issues, milestones and project boards are updated as the work goes, not afterwards (A9.6). If a repo has no project board, ask the owner whether to create one.
 
 ---
 

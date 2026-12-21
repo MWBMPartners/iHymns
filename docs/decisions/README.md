@@ -55,3 +55,4 @@ machine-detectable:
 | [D-010](010-tag-every-release.md) | 2026-12-21 | Tag every release per the machine rules (replaces rule #46's tag-free design) | In force, not yet built (#2270) |
 | [D-011](011-handoff-in-docs.md) | 2026-12-21 | Handoff lives in docs/HANDOFF.md | In force |
 | [D-012](012-machine-rules-win-on-models.md) | 2026-12-21 | Machine rules decide which model builds | In force |
+| [D-013](013-apple-testflight-channels.md) | 2026-12-21 | Apple builds are local; each branch has its own TestFlight / App Store audience | In force |
