@@ -330,3 +330,7 @@ find.
 
 This rule also belongs in the **computer-wide** settings (`.claude/device-level-rules.md`, installed by
 `tools/install-device-rules.sh`), so it applies in every project, not just this one.
+
+## 16. Apple native apps: built on the owner's Mac, shipped by branch (owner-stated 2026-12-21, D-013)
+
+The full rule is A22 in `.llm-rules/00-core-rules.md`. In short for this repo: Apple builds are made, signed and uploaded from the owner's Mac (`appApple/Scripts/check.sh`), not on GitHub. `alpha` builds go only to TestFlight accounts the owner adds by hand; `beta` and `release-candidate` go to public TestFlight groups; `main` goes to the App Store. Icons, screenshots and store text are prepared with each release and checked against App Review Guidelines. Every supported Apple platform (iPhone including dual-screen layouts, iPad, Mac, Apple TV, Watch, Vision) must be ready for TestFlight. Commit after each phase and update `docs/HANDOFF.md` in the same step. Tracker upkeep: issues, milestones and the iHymns project board (https://github.com/orgs/MWBMPartners/projects/18) are updated as the work goes.

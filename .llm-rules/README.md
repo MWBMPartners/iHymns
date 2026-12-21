@@ -118,6 +118,14 @@ Versions follow A13.1: **major** when a rule is removed or its meaning changes, 
 
 ## Changelog
 
+### 3.8.0 (21 December 2026)
+
+**Added**
+- A22: Apple native apps are built on the owner's Mac; alpha goes to hand-picked TestFlight accounts, beta and release-candidate to public TestFlight, main to the App Store; store icons, screenshots and text are prepared and checked against App Review Guidelines; commit and update the handoff after every phase.
+
+**Changed**
+- A2.2: every question option gets a description, plus a recommendation and the reason for it.
+
 ### 3.7.0 (21 December 2026)
 
 - A9.6 and the decision-register paragraph in A21: every owner decision is also recorded on each GitHub issue it relates to, in the same sitting (minor: rule made explicit; set by the owner).
