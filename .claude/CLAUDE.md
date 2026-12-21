@@ -2,6 +2,12 @@
 
 Auto-loaded by Claude Code on session start. This file codifies **how to work in this repo** — project rules, conventions, architecture guardrails. Paired with `.claude/ProjectBrief.md` (the current state snapshot) and `.claude/ProjectOverview.md` (the original scoping doc).
 
+## 📜 LLM Standing Rules (machine-wide master, copied into this repo)
+
+The owner's rules for every project and every AI tool are copied into `.llm-rules/` (version shown at the top of its `00-core-rules.md`). Read and follow them. Where they clash with a rule written in this file, do not guess: that clash is listed for the owner to settle (see the handoff), and until it is settled the stricter of the two applies.
+
+@../.llm-rules/00-core-rules.md
+
 ## 🗣 Plain-English communication (owner-stated 2026-08-29, restated and widened 2026-09-05, restated again 2026-09-23, non-negotiable)
 
 **This applies to EVERY assistant working in this repository — Claude Code, Codex, or any other — and to every kind of output.** See also `AGENTS.md` at the repo root, which carries the same instruction for tools that read that file instead of this one.
