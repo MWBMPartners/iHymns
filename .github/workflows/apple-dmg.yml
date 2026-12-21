@@ -1,3 +1,9 @@
+# ============================================================================================================
+# DO NOT USE - see D-013 and D-015 (docs/decisions/). Apple builds are signed and uploaded ONLY from the owner's
+# own Mac with `appApple/Scripts/check.sh release`. This file is kept for reference and is switched off: it has no
+# automatic trigger any more (only a manual run, which is still blocked by the kill-switch variable below).
+# Do not set the variable and do not add a push or tag trigger back (issue #2278, owner decision D6).
+# ============================================================================================================
 # Apple macOS DMG — signed + notarized direct distribution (#1510)
 #
 # ELI5: The `iHymns` target in `appApple/iHymns.xcodeproj` builds a real Mac
@@ -115,13 +121,7 @@ on:
         description: 'Release tag to attach the DMG to (e.g. v0.2500.0-macos). Ignored for tag-triggered runs (uses the pushed tag); if left blank on a manual run, a timestamped tag is generated.'
         required: false
         type: string
-  push:
-    tags:
-      - 'v*'
-    # Deliberately NO path filter on the tag trigger (unlike apple-deploy.yml's
-    # push-to-branch filter) — a tag is a deliberate "cut a release" act
-    # regardless of which files the tagged commit touches, and the
-    # `APPLE_DMG_ENABLED` kill-switch below is the real safety gate.
+  # The tag trigger (v*) was removed on 2026-12-21: D-013 forbids building releases on GitHub.
 
 permissions:
   contents: write   # required to create/update the GitHub Release + upload the asset

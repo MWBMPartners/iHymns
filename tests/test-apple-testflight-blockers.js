@@ -88,6 +88,18 @@ check('server follows the release channel', channelOk(...chan));
 check('mutation: unknown channel no longer falling back to live is red', channelOk(chan[0], chan[1], chan[2], chan[3].replace('default: .prod', 'default: .dev')) === false);
 check('mutation: missing plist key is red', channelOk(chan[0], chan[1].replace('IHAPIChannel', 'X'), chan[2], chan[3]) === false);
 
+/* 7. The GitHub upload workflows stay switched off (D-013). Only a manual run may start them. */
+const triggers = (yml) => {
+    const m = /^on:\n((?:[ \t]+.*\n|\n)*)/m.exec(yml.replace(/^[ \t]*#.*\n/gm, ''));
+    return m ? [...m[1].matchAll(/^  ([a-z_]+):/gm)].map((k) => k[1]) : null;
+};
+const offOk = (yml) => { const t = triggers(yml); return t !== null && t.length === 1 && t[0] === 'workflow_dispatch' && /DO NOT USE - see D-013/.test(yml); };
+const deployYml = read('.github/workflows/apple-deploy.yml');
+const dmgYml = read('.github/workflows/apple-dmg.yml');
+check('apple-deploy.yml is manual only and marked do-not-use', offOk(deployYml));
+check('apple-dmg.yml is manual only and marked do-not-use', offOk(dmgYml));
+check('mutation: a push trigger is caught', offOk(deployYml.replace('on:\n', 'on:\n  push:\n    branches: [alpha]\n')) === false);
+
 const pbx = read('appApple/iHymns.xcodeproj/project.pbxproj');
 for (const [name, fn] of checks) check(name, fn(pbx));
 
