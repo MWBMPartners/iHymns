@@ -143,7 +143,7 @@ check('the SAME text inside a /* block */ comment is removed',
     !stripComments('/* old markup used <span role="button"> here */\nconst x = 1;').includes('role="button"'));
 
 check('a // inside a string is NOT treated as a comment start',
-    stripComments('const url = "https://example.com/x";').includes('https://example.com/x'));
+    stripComments('const url = "https://example.com/x";') === 'const url = "https://example.com/x";');
 
 /* ========================================================================
  * Load + scope to the arrangement-editor region only, so assertions

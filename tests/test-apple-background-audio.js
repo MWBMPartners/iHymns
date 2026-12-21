@@ -15,6 +15,7 @@
  * The app targets are read from the project, never from a typed list.
  */
 import fs from 'node:fs';
+import { stripHtmlComments } from './lib/strip-source.js';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -23,7 +24,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const APPLE = path.join(ROOT, 'appApple');
 
 const blocks = (text) => new Map([...text.matchAll(/^\t\t([0-9A-F]{24})(?: \/\*[^\n]*?\*\/)? = \{\n([\s\S]*?)^\t\t\};$/gm)].map((m) => [m[1], m[2]]));
-const declaresAudio = (plist) => /<key>UIBackgroundModes<\/key>\s*<array>(?:\s*<string>[^<]*<\/string>)*?\s*<string>audio<\/string>/.test(plist.replace(/<!--[\s\S]*?-->/g, ''));
+const declaresAudio = (plist) => /<key>UIBackgroundModes<\/key>\s*<array>(?:\s*<string>[^<]*<\/string>)*?\s*<string>audio<\/string>/.test(stripHtmlComments(plist));
 
 function judge(pbx, readPlist, watchPlays) {
     const all = blocks(pbx);
