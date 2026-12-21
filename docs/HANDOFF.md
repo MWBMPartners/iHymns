@@ -22,6 +22,13 @@
 - Gaps: no app icon anywhere in `appApple/`; no App Store Connect key or `~/.config/ihymns/apple-release.env` yet; TestFlight workflow off; `check.sh release` never run for real; one valid code-signing identity found.
 - Tracked in the Apple v1.0 milestone and board #18; see the issues after #2273.
 
+## Waiting on the owner (Apple)
+- Create the App Store Connect key, settings file, Apple Distribution certificate and TestFlight groups: `appApple/dev-docs/Apple-Credentials-Setup-Guide.md` steps A1-A7.
+- Note: `Apps/*/Assets.xcassets` do not exist yet, although the project names `AppIcon`; the icon phase (#2274) must add catalogs and wire them into the project.
+
+## Apple phases (commit and update this file after each)
+0 survey (done) · 1 icons (#2274) · 2 platform readiness audit and fixes (#2278) · 3 screenshots (#2275) · 4 store text (#2276) · 5 channel release scripts and a dry run (#2277).
+
 ## Next
 1. Plan and build `tools/local-check.sh` (fast mode on pre-push, full mode on request).
 2. Plan the Apple local release flow on top of `appApple/Scripts/` (check/release exist from #2216).

@@ -56,3 +56,4 @@ machine-detectable:
 | [D-011](011-handoff-in-docs.md) | 2026-12-21 | Handoff lives in docs/HANDOFF.md | In force |
 | [D-012](012-machine-rules-win-on-models.md) | 2026-12-21 | Machine rules decide which model builds | In force |
 | [D-013](013-apple-testflight-channels.md) | 2026-12-21 | Apple builds are local; each branch has its own TestFlight / App Store audience | In force |
+| [D-014](014-apple-icon-platforms-category.md) | 2026-12-21 | Icon from web icon; Duo = adaptive layouts; homeOS later; Music/Reference 4+ | In force |
