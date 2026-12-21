@@ -174,7 +174,7 @@ function judgeRelease(raw) {
     if (loader !== null && !(/file_mode "\$RELEASE_ENV_FILE"/.test(loader) && /\[ "\$mode" = "600" \] \|\| die/.test(loader))) problems.push('the settings file is not required to be mode 600');
     if (!(/key_mode="\$\(file_mode "\$key_file"\)"/.test(release) && /\[ "\$key_mode" = "600" \] \|\| die/.test(release))) problems.push('the key file is not required to be mode 600');
     // Branch mapping.
-    for (const [t, b] of [['alpha', 'alpha'], ['beta', 'beta'], ['appstore', 'main']]) {
+    for (const [t, b] of [['alpha', 'alpha'], ['beta', 'beta'], ['rc', 'release-candidate'], ['appstore', 'main']]) {
         if (!new RegExp(t + '\\) branch="' + b + '"').test(release)) problems.push('release ' + t + ' is not tied to origin/' + b);
     }
     // Order: guard -> settings -> trap armed -> fastlane -> restore -> log line.
@@ -266,7 +266,13 @@ function judgeFastfile(raw) {
         'FileUtils.rm_f(@asc_key_file) if @asc_key_file',
         'after_all do |_lane|',
         'error do |_lane, _exception|',
-        'ios_ipa = archive_scheme(scheme: "iHymns",   destination: "generic/platform=iOS")',
+        'archive_scheme(scheme: "iHymns",   destination: "generic/platform=iOS",      channel: channel)',
+        // #2278: every platform is built, each stamped with its release channel.
+        'destination: "generic/platform=macOS",    channel: channel',
+        'destination: "generic/platform=visionOS", channel: channel',
+        'IH_API_CHANNEL=#{channel.shellescape}',
+        // D-016: group names come from the settings, never typed into the lanes.
+        'group_names("TESTFLIGHT_ALPHA_INTERNAL_GROUP", "TESTFLIGHT_ALPHA_EXTERNAL_GROUP")',
     ];
     for (const s of ci) if (!code.includes(s)) problems.push('the GitHub (CI) path changed: missing `' + s.split('\n')[0] + '`');
     return problems;
@@ -362,7 +368,7 @@ function mut(src, from, to) {
 const bad = (name, problems) => check('self-test: ' + name, problems.length > 0);
 
 bad('a deleted command is caught', judgeCommands(mut(real.check, /^ {8}device\) cmd_device "\$@" ;;\n/m, '')));
-bad('a command missing from usage is caught', judgeCommands(mut(real.check, /^ {2}release alpha\|beta\|appstore\n/m, '')));
+bad('a command missing from usage is caught', judgeCommands(mut(real.check, /^ {2}release alpha\|beta\|rc\|appstore\n/m, '')));
 bad('a missing strict mode is caught', judgeStrictMode(mut(real.check, /^set -euo pipefail$/m, 'set -eu')));
 bad('cat of the settings file is caught', judgeNoSecretLeaks(mut(real.check, 'load_release_env() {\n', 'load_release_env() {\n    cat "$RELEASE_ENV_FILE" > /dev/null\n')));
 bad('printing a setting value is caught', judgeNoSecretLeaks(mut(real.check, 'load_release_env() {\n', 'load_release_env() {\n    printf "%s\\n" "$ASC_KEY_ID"\n')));
@@ -383,6 +389,8 @@ bad('local mode not skipping the keychain is caught', judgeFastfile(mut(real.fas
 bad('the skip placed after create_keychain is caught', judgeFastfile(mut(real.fastfile, /  next if LOCAL_SIGNING\n\n  create_keychain\(([\s\S]*?)\n  \)\n/, '  create_keychain($1\n  )\n  next if LOCAL_SIGNING\n')));
 bad('a switch that is on unless unset is caught', judgeFastfile(mut(real.fastfile, 'ENV["IHYMNS_LOCAL_SIGNING"] == "1"', 'ENV["IHYMNS_LOCAL_SIGNING"] != "0"')));
 bad('the owner key being recorded for deletion is caught', judgeFastfile(mut(real.fastfile, '  path = File.expand_path(ENV.fetch("ASC_KEY_PATH"))\n', '  path = @asc_key_file = File.expand_path(ENV.fetch("ASC_KEY_PATH"))\n')));
+bad('dropping the Mac build is caught', judgeFastfile(mut(real.fastfile, 'destination: "generic/platform=macOS",    channel: channel', 'destination: "generic/platform=iOS",    channel: channel')));
+bad('a hard-coded alpha group is caught', judgeFastfile(mut(real.fastfile, 'group_names("TESTFLIGHT_ALPHA_INTERNAL_GROUP", "TESTFLIGHT_ALPHA_EXTERNAL_GROUP")', '["Team", "Guests"]')));
 bad('a changed CI keychain is caught', judgeFastfile(mut(real.fastfile, 'default_keychain: true', 'default_keychain: false')));
 bad('a changed CI key source is caught', judgeFastfile(mut(real.fastfile, 'key_content: ENV.fetch("ASC_API_KEY"),', 'key_content: ENV.fetch("ASC_API_KEY_X"),')));
 bad('a keychain delete that ignores local mode is caught', judgeFastfile(mut(real.fastfile, 'after_all do |_lane|\n  delete_keychain(name: CI_KEYCHAIN_NAME) if !LOCAL_SIGNING && File.exist?', 'after_all do |_lane|\n  delete_keychain(name: CI_KEYCHAIN_NAME) if File.exist?')));

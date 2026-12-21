@@ -50,9 +50,11 @@ Commands
   all                    doctor, lint, test (no parallel), build. Prints one summary line to paste into a PR.
   device <name>          Debug build signed with your development team, installed on a connected iPhone, iPad
                          or Apple TV with `xcrun devicectl`. Debug builds talk to dev.ihymns.app (alpha).
-  release alpha|beta|appstore
-                         Build, sign and upload from this Mac (TestFlight internal / TestFlight external /
-                         App Store). Only from a clean tree on a commit that is on origin/<branch>.
+  release alpha|beta|rc|appstore
+                         Build, sign and upload from this Mac, for iPhone/iPad (with Watch), Apple TV, Apple Vision
+                         and Mac. alpha = TestFlight internal group AND private external group (D-016); beta and rc =
+                         public external TestFlight group; appstore = App Store. Only from a clean tree on a commit
+                         that is on origin/<branch> (rc uses origin/release-candidate).
   help                   Show this text.
 
 Settings (all optional)
@@ -60,6 +62,9 @@ Settings (all optional)
 
 Release settings (only for `device` and `release`): ~/.config/ihymns/apple-release.env, mode 600, lines of
   APPLE_TEAM_ID=...   ASC_KEY_ID=...   ASC_ISSUER_ID=...
+and the TestFlight group names (not secret; set the ones for the lanes you use):
+  TESTFLIGHT_ALPHA_INTERNAL_GROUP=...   TESTFLIGHT_ALPHA_EXTERNAL_GROUP=...
+  TESTFLIGHT_BETA_GROUP=...             TESTFLIGHT_RC_GROUP=...
 and the key file ~/.appstoreconnect/private_keys/AuthKey_<ASC_KEY_ID>.p8 (mode 600).
 Full guide: appApple/dev-docs/Local-Builds.md
 EOF
@@ -362,7 +367,7 @@ cmd_all() {
 # Release settings (used by `device` and `release`)
 # ---------------------------------------------------------------------------
 
-# Reads ONLY the three known names from the settings file. It never runs the file as a script and never prints a
+# Reads ONLY the known names (three account values and four TestFlight group names) from the settings file. It never runs the file as a script and never prints a
 # value. A file that other people could read is refused, because it names the account and the key.
 load_release_env() {
     [ -f "$RELEASE_ENV_FILE" ] || die "release settings file not found: ${RELEASE_ENV_FILE} (see appApple/dev-docs/Local-Builds.md)"
@@ -390,6 +395,10 @@ load_release_env() {
             APPLE_TEAM_ID) APPLE_TEAM_ID="$val" ;;
             ASC_KEY_ID) ASC_KEY_ID="$val" ;;
             ASC_ISSUER_ID) ASC_ISSUER_ID="$val" ;;
+            TESTFLIGHT_ALPHA_INTERNAL_GROUP) TESTFLIGHT_ALPHA_INTERNAL_GROUP="$val" ;;
+            TESTFLIGHT_ALPHA_EXTERNAL_GROUP) TESTFLIGHT_ALPHA_EXTERNAL_GROUP="$val" ;;
+            TESTFLIGHT_BETA_GROUP) TESTFLIGHT_BETA_GROUP="$val" ;;
+            TESTFLIGHT_RC_GROUP) TESTFLIGHT_RC_GROUP="$val" ;;
         esac
     done < "$RELEASE_ENV_FILE"
 }
@@ -407,6 +416,11 @@ require_setting() {
 APPLE_TEAM_ID=""
 ASC_KEY_ID=""
 ASC_ISSUER_ID=""
+# TestFlight group names (D-016): read from the settings file, never typed into the lanes. Not secret.
+TESTFLIGHT_ALPHA_INTERNAL_GROUP=""
+TESTFLIGHT_ALPHA_EXTERNAL_GROUP=""
+TESTFLIGHT_BETA_GROUP=""
+TESTFLIGHT_RC_GROUP=""
 
 # ---------------------------------------------------------------------------
 # device <name>
@@ -484,7 +498,7 @@ cmd_device() {
 }
 
 # ---------------------------------------------------------------------------
-# release alpha|beta|appstore
+# release alpha|beta|rc|appstore
 # ---------------------------------------------------------------------------
 RELEASE_RESTORE_ARMED=0
 
@@ -517,8 +531,9 @@ cmd_release() {
     case "$target" in
         alpha) branch="alpha"; lane="alpha" ;;
         beta) branch="beta"; lane="beta" ;;
+        rc) branch="release-candidate"; lane="rc" ;;
         appstore) branch="main"; lane="release" ;;
-        *) die "release needs one of: alpha, beta, appstore" ;;
+        *) die "release needs one of: alpha, beta, rc, appstore" ;;
     esac
     have fastlane || die "fastlane not found (brew install fastlane)"
     have xcodebuild || die "xcodebuild not found (install Xcode 26 or newer)"
@@ -553,6 +568,7 @@ cmd_release() {
     # The three values go to fastlane through its environment only; nothing is printed.
     export IHYMNS_LOCAL_SIGNING=1
     export ASC_KEY_ID ASC_ISSUER_ID APPLE_TEAM_ID
+    export TESTFLIGHT_ALPHA_INTERNAL_GROUP TESTFLIGHT_ALPHA_EXTERNAL_GROUP TESTFLIGHT_BETA_GROUP TESTFLIGHT_RC_GROUP
     export ASC_KEY_PATH="$key_file"
     ensure_out_dir
     ( cd "$APP_DIR" && fastlane "$lane" ) 2>&1 | tee "${OUT_DIR}/release-${target}.log" \
