@@ -177,8 +177,11 @@ public struct RootContainerView: View {
     public var body: some View {
         platformRoot
             // #1441 — every descendant reads the ONE shared player;
-            // `NowPlayingBar` renders nothing while idle.
+            // `NowPlayingBar` renders nothing while idle. On iOS (#2283) the bar is hosted by the
+            // tab view's own bottom accessory in `AdaptiveTabShell`; Mac and Vision keep this inset.
+            #if !os(iOS)
             .safeAreaInset(edge: .bottom) { NowPlayingBar(rootViewModel: viewModel) }
+            #endif
             // Applied AFTER the inset: the inset's own content does not inherit an
             // environment value set before it, which crashed the app at launch.
             .environment(nowPlayingViewModel)
@@ -240,7 +243,6 @@ public struct RootContainerView: View {
         // #2283 — ONE adaptive container (tab bar when narrow, sidebar plus list-and-song
         // when wide), so opening or closing an iPhone Duo never swaps the view tree.
         AdaptiveTabShell(viewModel: viewModel, navigationState: navigationState, settingsViewModel: settingsViewModel)
-        .safeAreaInset(edge: .bottom) { liveStatusBanner }
         .task { await restoreAndSync() }
         // #182 — the whole app honours the user's chosen theme. `nil`
         // (`.system`) lets SwiftUI follow the OS; `.light`/`.dark`/
