@@ -8,7 +8,7 @@ First run on a Mac: 2026-11-29, Xcode 27.2. `doctor`, `lint`, `test` and `build`
 
 ## Set up once
 
-1. Install Xcode 26 or newer and open it once so it finishes installing (GitHub builds with 26).
+1. Install Xcode 27.1 or newer and open it once so it finishes installing (iPhone Duo support needs 27.1 or later).
 2. `brew install swiftlint fastlane` (fastlane is only for uploads) and Node 22 or newer (for the Apple guards). The
    Xcode project is kept in the repository, so no project generator is needed (see `Native-Xcode-Migration.md`).
 3. Download the simulator runtimes the build needs: `xcodebuild -downloadPlatform tvOS` and `-downloadPlatform watchOS`.

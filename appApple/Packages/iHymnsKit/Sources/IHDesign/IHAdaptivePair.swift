@@ -169,10 +169,10 @@ public struct IHAdaptivePair<Primary: View, Secondary: View>: View {
     private var fallback: some View {
         switch style {
         case .overlay:
-            ZStack(alignment: .bottom) {
-                primary
-                secondary
-            }
+            // Before iOS 27.1 there is no floating arrangement, so the second view is a strip that
+            // RESERVES its own space at the bottom (a safe-area inset): the words end above it and never
+            // sit under it, and it stacks above any bottom bar the app shell adds, not over it.
+            primary.safeAreaInset(edge: .bottom, spacing: 0) { secondary }
         case .split:
             switch IHAdaptivePairRules.fallbackLayout(
                 horizontalSizeClass: horizontalSizeClass,

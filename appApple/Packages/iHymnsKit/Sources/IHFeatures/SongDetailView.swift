@@ -114,9 +114,13 @@ public struct SongDetailView: View {
     /// own header.
     @State private var comparisonTargetId: SongID?
 
-    /// #2283 — the reading spread: shared on/off flag (nil outside the app shell, e.g. in a sheet),
-    /// the width class, and which companion page is chosen.
+    /// #2283 — the reading spread: the shared on/off state (the app shell supplies it everywhere on iPhone
+    /// and iPad, including inside sheets, so it is optional only for previews and the Mac), the section
+    /// whose song side this screen is in (nil in a sheet or a pushed deep link, where there is no list
+    /// beside it to hide, so no Spread button is offered there), the width class, and which companion
+    /// page is chosen.
     @Environment(AppNavigationState.self) var navigationState: AppNavigationState?
+    @Environment(\.songSideSection) var songSideSection
     @Environment(\.horizontalSizeClass) var horizontalSizeClass
     @State var companionKind: SongCompanionKind = .sheetMusic
 
@@ -151,8 +155,11 @@ public struct SongDetailView: View {
         }
         #if os(iOS)
         .toolbar {
-            if !companionKinds.isEmpty, horizontalSizeClass == .regular, let navigationState {
-                SongSpreadToolbar(isOn: Binding(get: { navigationState.isSpreadReading }, set: { navigationState.isSpreadReading = $0 }))
+            if !companionKinds.isEmpty, horizontalSizeClass == .regular, let navigationState, let section = songSideSection {
+                SongSpreadToolbar(isOn: Binding(
+                    get: { navigationState.isSpread(in: section) },
+                    set: { navigationState.setSpread($0, in: section) }
+                ))
             }
         }
         #endif

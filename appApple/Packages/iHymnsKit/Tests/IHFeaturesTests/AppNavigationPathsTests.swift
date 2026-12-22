@@ -62,4 +62,41 @@ struct AppNavigationPathsTests {
         #expect(state.depth(of: .search) == 0)
         #expect(state.depth(of: .home) == 1)
     }
+
+    // MARK: - Reading spread is per section and needs a song (#2283)
+
+    @Test("The spread needs a song showing: switched on with an empty song side it does not hide the list")
+    func spreadNeedsASong() {
+        let state = AppNavigationState()
+        state.setSpread(true, in: .search)
+        #expect(!state.isSpread(in: .search))
+        state.open(SongID(rawValue: "HYM-0001")!, in: .search)
+        #expect(state.isSpread(in: .search))
+    }
+
+    @Test("The spread is per section: Search's spread does not touch Favourites")
+    func spreadIsPerSection() {
+        let state = AppNavigationState()
+        state.open(SongID(rawValue: "HYM-0001")!, in: .search)
+        state.open(SongID(rawValue: "HYM-0002")!, in: .favorites)
+        state.setSpread(true, in: .search)
+        #expect(state.isSpread(in: .search))
+        #expect(!state.isSpread(in: .favorites))
+        state.selectedSection = .favorites
+        #expect(state.isSpread(in: .search))
+        state.setSpread(false, in: .search)
+        #expect(!state.isSpread(in: .search))
+    }
+
+    @Test("Popping to the root ends that section's spread, and only that section's")
+    func popEndsSpread() {
+        let state = AppNavigationState()
+        state.open(SongID(rawValue: "HYM-0001")!, in: .search)
+        state.open(SongID(rawValue: "HYM-0002")!, in: .favorites)
+        state.setSpread(true, in: .search)
+        state.setSpread(true, in: .favorites)
+        state.popToRoot(.search)
+        #expect(!state.spreadSections.contains(.search))
+        #expect(state.spreadSections.contains(.favorites))
+    }
 }

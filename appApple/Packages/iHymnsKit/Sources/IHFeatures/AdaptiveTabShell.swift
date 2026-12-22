@@ -75,7 +75,7 @@ struct AdaptiveTabShell: View {
 ///
 /// The column visibility is this view's own state, so what the system does while the phone folds
 /// never touches the reading spread. Only the song screen's "Spread" button (through
-/// `AppNavigationState.isSpreadReading`) hides the list.
+/// `AppNavigationState.spreadSections`, per section) hides the list, and only while a song is showing.
 private struct ListAndSongSplit<Root: View>: View {
     let section: RootSection
     let viewModel: AppRootViewModel
@@ -98,9 +98,16 @@ private struct ListAndSongSplit<Root: View>: View {
                 )
                 .ihSectionDestinations(rootViewModel: viewModel)
             }
+            .environment(\.songSideSection, section)
         }
-        .onChange(of: navigationState.isSpreadReading) { _, spread in
+        // The list column is hidden only for this section's own spread AND while a song is showing,
+        // so Back (or anything that empties the song side) always brings the list back.
+        .onChange(of: navigationState.isSpread(in: section), initial: true) { _, spread in
             columnVisibility = spread ? .detailOnly : .all
+        }
+        // The spread belongs to the song that asked for it: when a screen leaves the song side it ends.
+        .onChange(of: navigationState.depth(of: section)) { old, new in
+            if new < old { navigationState.setSpread(false, in: section) }
         }
     }
 }

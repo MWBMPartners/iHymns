@@ -81,7 +81,8 @@
 // `NavigationStack`s below) — defaults to `.constant(nil)` so every existing
 // `RootContainerView(viewModel:)` call site (incl. tvOS/watchOS's own
 // `#else` branch, which never receives a real deep link) keeps compiling
-// unchanged.
+// unchanged. (#2283: on iPhone and iPad the per-section stacks are now one shared saved path, and a link to
+// one song is opened in place in the song side; only other links still use this sheet.)
 //
 // #1441 UPDATE — owns the ONE `NowPlayingViewModel` (mirrors
 // `settingsViewModel` below), `.environment(_:)`-injects it, renders
@@ -178,8 +179,9 @@ public struct RootContainerView: View {
     public var body: some View {
         platformRoot
             // #1441 — every descendant reads the ONE shared player;
-            // `NowPlayingBar` renders nothing while idle. On iOS (#2283) the bar is hosted by the
-            // tab view's own bottom accessory in `AdaptiveTabShell`; Mac and Vision keep this inset.
+            // `NowPlayingBar` renders nothing while idle. On iOS (#2283) the bar is a bottom strip
+            // hosted by `AdaptiveTabShell` (the tab view's own accessory is not drawn beside the vertical tab
+            // strip); Mac and Vision keep this inset.
             #if !os(iOS)
             .safeAreaInset(edge: .bottom) { NowPlayingBar(rootViewModel: viewModel) }
             #endif
@@ -194,9 +196,8 @@ public struct RootContainerView: View {
                     NavigationStack { SongDetailView(songId: song.songId, rootViewModel: viewModel) }
                 }
             }
-            // #186 — a deep link lands in its own sheet regardless of which
-            // platform layout is showing underneath (see this file's header
-            // for why a sheet rather than a per-section `NavigationPath`).
+            // #186 — a deep link lands in its own sheet on Mac and Vision, and for every link that is not
+            // one song on iPhone and iPad (#2283: one song is opened in place, see `openInPlace`).
             .sheet(item: $presentedDeepLink) { presentation in
                 DeepLinkDestinationView(link: presentation.link, rootViewModel: viewModel)
             }
@@ -239,6 +240,12 @@ public struct RootContainerView: View {
     private func openInPlace(_ link: DeepLink) -> Bool {
         #if os(iOS)
         guard case .song(let songId) = link else { return false }
+        // A song opened while a sheet this view owns is up would land hidden behind it, so those sheets are
+        // closed first (the now-playing song page, an earlier deep-link sheet, the shortcuts help).
+        // Sheets that belong to a single screen (add to set list, a line note) close with their screen.
+        nowPlayingViewModel.isPresentingSongDetail = false
+        presentedDeepLink = nil
+        navigationState.isPresentingKeyboardShortcutsHelp = false
         let section = navigationState.selectedSection.hasListAndSongSplit ? navigationState.selectedSection : .search
         navigationState.popToRoot(section)
         navigationState.open(songId, in: section)

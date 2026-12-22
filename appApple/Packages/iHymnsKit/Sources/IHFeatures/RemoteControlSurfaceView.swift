@@ -57,27 +57,46 @@ public struct RemoteControlSurfaceView: View {
         self.serviceMirror = serviceMirror
     }
 
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
     public var body: some View {
-        // #2283 step 12: on a wide screen (open Duo, iPad) the song and line
-        // controls sit beside the display, look and mirror cards; on a narrow
-        // screen the arrangement stacks them or shows one, so nothing is lost.
-        IHAdaptivePair(style: .split) {
-            ScrollView {
-                VStack(spacing: 16) {
-                    headerCard
-                    songCard
-                    lineCard
+        // #2283 step 12: on a wide screen (open Duo, iPad) the song and line controls sit beside the
+        // display, look and mirror cards, each in its own scroll area. On a narrow screen (a normal or
+        // closed phone) ALL the cards are in ONE scroll area, one under the other: two scroll areas
+        // stacked on a phone would make the page scroll in two places at once.
+        Group {
+            if horizontalSizeClass == .compact {
+                ScrollView {
+                    VStack(spacing: 16) {
+                        headerCard
+                        songCard
+                        lineCard
+                        displayCard
+                        appearanceCard
+                        mirrorCard
+                    }
+                    .padding()
                 }
-                .padding()
-            }
-        } secondary: {
-            ScrollView {
-                VStack(spacing: 16) {
-                    displayCard
-                    appearanceCard
-                    mirrorCard
+            } else {
+                IHAdaptivePair(style: .split, axes: .horizontal) {
+                    ScrollView {
+                        VStack(spacing: 16) {
+                            headerCard
+                            songCard
+                            lineCard
+                        }
+                        .padding()
+                    }
+                } secondary: {
+                    ScrollView {
+                        VStack(spacing: 16) {
+                            displayCard
+                            appearanceCard
+                            mirrorCard
+                        }
+                        .padding()
+                    }
                 }
-                .padding()
             }
         }
         .navigationTitle(tvName)

@@ -82,10 +82,11 @@ public final class AppNavigationState {
     /// ELI5: "For each tab, the list of screens you have opened on top of it."
     public var paths: [RootSection: NavigationPath] = [:]
 
-    /// Whether the reading spread is on (#2283): the list column is hidden so the words and the
-    /// companion page (sheet music, translation or details) get the whole screen. Set by the song
-    /// screen's "Spread" button, read by the list-and-song split view in `AdaptiveTabShell`.
-    public var isSpreadReading = false
+    /// The sections whose reading spread is switched on (#2283): in those the list column is hidden so the
+    /// words and the companion page (sheet music, translation or details) get the whole screen. It is per
+    /// section, so a spread in Search never hides Favourites' list. Use `isSpread(in:)`, which also
+    /// requires that a song is actually showing, so a list is never hidden with nothing to read.
+    public var spreadSections: Set<RootSection> = []
 
     public init() {}
 }
