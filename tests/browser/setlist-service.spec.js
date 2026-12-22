@@ -239,3 +239,32 @@ test('in a service, Present shows "Next song" after the last slide and re-opens 
     /* B-2 is the last song: no title slide after its words. */
     await expect(page.locator('.present-next')).toBeDisabled();
 });
+
+// W4 — a plan's non-song step is a cue card in a running service (#2305).
+// STATUS: written alongside the change; NOT RUN in the sandbox it was written in.
+test('a cue card shows the step name, counts in "N of M" and moves on with Next', async ({ page }) => {
+    await ensureVendorStubs(page);
+    await page.route('**/api?page=song*', async (route) => {
+        const id = new URL(route.request().url()).searchParams.get('id') || 'A-1';
+        await route.fulfill({ status: 200, contentType: 'text/html', body: songFragment(id) });
+    });
+    await page.addInitScript(() => {
+        sessionStorage.setItem('ihymns_playlist_context', JSON.stringify({
+            songIds: ['A-1', 'cue:p', 'B-2'], titles: { 'A-1': 'Alpha', 'cue:p': 'Prayer', 'B-2': 'Bravo' },
+            name: 'Sunday', source: 'own', sourceId: 'x', service: true, place: 0,
+        }));
+        localStorage.setItem('ihymns_service_mode', JSON.stringify({
+            v: 1, listId: 'x', name: 'Sunday', place: 0, active: true, startedAt: Date.now(), expiresAt: Date.now() + 3600000,
+        }));
+    });
+    await page.goto('/song/A-1');
+    await page.locator('[data-playlist-cue="next"]').click();
+    await expect(page.locator('#service-cue-card .service-cue-title')).toHaveText('Prayer');
+    await expect(page.locator('.service-cue-count')).toContainText('Step 2 of 3');
+    await page.locator('[data-cue-show]').click();
+    await expect(page.locator('.present-lyrics')).toHaveText('Prayer');
+    await page.keyboard.press('Escape');
+    await page.locator('[data-cue-next]').click();
+    await expect(page).toHaveURL(/\/song\/B-2$/);
+    await expect(page.locator('#service-cue-card')).toHaveCount(0);
+});

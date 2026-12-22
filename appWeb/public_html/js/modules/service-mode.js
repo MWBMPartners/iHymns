@@ -25,7 +25,7 @@
 import { escapeHtml } from '../utils/html.js';
 
 /** Every element id this file puts on <body>. Removed together, first, on every navigation. */
-export const SERVICE_OVERLAY_IDS = ['service-top-strip', 'service-back-strip', 'service-list-sheet', 'service-end-confirm', 'service-edge-prompt'];
+export const SERVICE_OVERLAY_IDS = ['service-top-strip', 'service-back-strip', 'service-list-sheet', 'service-end-confirm', 'service-edge-prompt', 'service-cue-card'];
 
 /** Timer that hides the "press again" note; cleared with everything else. */
 let edgePromptTimer = null;
@@ -186,4 +186,75 @@ export function hideEdgePrompt() {
     clearTimeout(edgePromptTimer);
     edgePromptTimer = null;
     document.getElementById('service-edge-prompt')?.remove();
+}
+
+/**
+ * A cue card (#2305, D-037/D-038, plan phase W4): the screen for a step that
+ * is not a song (Prayer, Sermon, Offering…). The step name is large; below it
+ * are big Previous / Next buttons that say where they lead, a List button and
+ * "Show on screen" (the projector shows the step name, D-038 item 5).
+ *
+ * A full-screen layer on <body>, so — rule #32 — it is torn down first on every
+ * navigation with every other service piece. It is the screen the person is
+ * ON, so Escape does not close it (that would leave them on a page that is not
+ * their place); the buttons move them on.
+ *
+ * @param {{title:string, noun:string, position:number, total:number, index:number,
+ *          prevTitle:?string, nextTitle:?string,
+ *          onPrev:Function, onNext:Function, onList:Function, onShow:Function, onEnd:Function}} p
+ * @returns {HTMLElement}
+ */
+export function renderCueCard(p) {
+    document.getElementById('service-cue-card')?.remove();
+    const el = document.createElement('div');
+    el.id = 'service-cue-card';
+    el.className = 'service-cue';
+    el.dataset.cueIndex = String(p.index);
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-modal', 'true');
+    el.setAttribute('aria-labelledby', 'service-cue-title');
+    const side = (dir, title, handler) => (handler && title !== null
+        ? `<button type="button" class="btn btn-primary service-cue-btn" data-cue-${dir}>
+               <span class="service-cue-btn-dir">${dir === 'prev' ? 'Previous' : 'Next'}</span>
+               <span class="service-cue-btn-title">${escapeHtml(title)}</span>
+           </button>`
+        : `<button type="button" class="btn btn-outline-secondary service-cue-btn" disabled>
+               <span class="service-cue-btn-dir">${dir === 'prev' ? 'Previous' : 'Next'}</span>
+               <span class="service-cue-btn-title">${dir === 'prev' ? 'Start of the service' : 'End of the service'}</span>
+           </button>`);
+    el.innerHTML = `
+        <div class="service-cue-top">
+            <span class="service-cue-count">${escapeHtml(p.noun)} ${p.position} of ${p.total}</span>
+            <button type="button" class="btn btn-sm btn-outline-danger service-strip-btn" data-cue-end>End service</button>
+        </div>
+        <div class="service-cue-body">
+            <h2 id="service-cue-title" class="service-cue-title">${escapeHtml(p.title)}</h2>
+        </div>
+        <div class="service-cue-actions">
+            <button type="button" class="btn btn-outline-secondary service-cue-small" data-cue-list>
+                <i class="fa-solid fa-list-ol me-1" aria-hidden="true"></i>List</button>
+            <button type="button" class="btn btn-outline-secondary service-cue-small" data-cue-show>
+                <i class="fa-solid fa-display me-1" aria-hidden="true"></i>Show on screen</button>
+        </div>
+        <div class="service-cue-nav">
+            ${side('prev', p.prevTitle, p.onPrev)}
+            ${side('next', p.nextTitle, p.onNext)}
+        </div>`;
+    el.querySelector('[data-cue-prev]')?.addEventListener('click', () => p.onPrev());
+    el.querySelector('[data-cue-next]')?.addEventListener('click', () => p.onNext());
+    el.querySelector('[data-cue-list]').addEventListener('click', () => p.onList());
+    el.querySelector('[data-cue-show]').addEventListener('click', () => p.onShow());
+    el.querySelector('[data-cue-end]').addEventListener('click', () => p.onEnd());
+    /* Focus stays inside; Escape is deliberately not handled (see above). */
+    el.addEventListener('keydown', (e) => {
+        if (e.key !== 'Tab') return;
+        const btns = [...el.querySelectorAll('button:not([disabled])')];
+        if (!btns.length) return;
+        const first = btns[0], last = btns[btns.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    });
+    document.body.appendChild(el);
+    (el.querySelector('[data-cue-next]') || el.querySelector('[data-cue-list]')).focus();
+    return el;
 }

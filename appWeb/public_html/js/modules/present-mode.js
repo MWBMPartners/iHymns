@@ -449,7 +449,12 @@ export function initPresentMode() {
  * presentation button (display.js), and the "P" key (togglePresentMode()
  * above) — so there is exactly one builder, never a second copy of it.
  */
-export function openPresentMode() {
+export function openPresentMode(opts) {
+    /* #2305 plan W4 — a CUE CARD (a non-song step) is shown through the same
+       overlay: one slide with the step name large. `cue` = {label, text,
+       go (the step after, or absent at the end), back (the step before)}.
+       The B key and the Blank button work exactly as for a song. */
+    const cue = opts && opts.cue && typeof opts.cue.text === 'string' ? opts.cue : null;
     /* Never build a second overlay over the first. togglePresentMode()
        already sends an open overlay to close() instead of here, but this
        guard keeps a direct call safe too. */
@@ -465,7 +470,7 @@ export function openPresentMode() {
        auto-format would bury real history in git blame for zero
        correctness gain"), and the extra level here is cosmetic only. */
     const comps = document.querySelectorAll('.lyric-component');
-    if (comps.length === 0) return;
+    if (!cue && comps.length === 0) return;
 
         const slides = [];
         comps.forEach(comp => {
@@ -570,7 +575,12 @@ export function openPresentMode() {
         let carryOn = null;
         try { carryOn = carryOnProvider ? carryOnProvider() : null; } catch (_e) { carryOn = null; }
         if (carryOn && carryOn.title && typeof carryOn.go === 'function') {
-            slides.push({ kind: 'carry', label: 'Next song', text: carryOn.title });
+            slides.push({ kind: 'carry', label: carryOn.label || 'Next song', text: carryOn.title });
+        }
+        if (cue) {
+            slides.length = 0;
+            slides.push({ kind: 'carry', label: cue.label || '', text: cue.text, announce: `${cue.text}.` });
+            carryOn = typeof cue.go === 'function' ? { title: cue.text, go: cue.go } : null;
         }
 
         let current = 0;
@@ -593,7 +603,7 @@ export function openPresentMode() {
         /* The dialog's accessible name. Read from the page heading — the same
            source router.js uses for its route announcement — so a screen reader
            says "Presenting Amazing Grace" rather than an anonymous "dialog". */
-        const songTitle = (document.querySelector('#page-content h1')?.textContent || '').trim();
+        const songTitle = cue ? cue.text : (document.querySelector('#page-content h1')?.textContent || '').trim();
 
         /* Remember what to give focus back to on close. Restoring focus is not
            optional politeness: without it, closing the overlay drops focus to
@@ -623,7 +633,7 @@ export function openPresentMode() {
         overlay.className = 'presentation-overlay';
         overlay.setAttribute('role', 'dialog');
         overlay.setAttribute('aria-modal', 'true');
-        overlay.setAttribute('aria-label', `Presenting ${songTitle || 'song'}`);
+        overlay.setAttribute('aria-label', cue ? `Presenting ${songTitle}` : `Presenting ${songTitle || 'song'}`);
         overlay.tabIndex = -1;
         /* #1273/#1714 — the operator toolbar (pre-service countdown select
            + Blank button) and the countdown's own full-screen layer, both
@@ -685,14 +695,14 @@ export function openPresentMode() {
                counted in "N / M". */
             const songSlides = slides.filter((x) => x.kind !== 'carry').length;
             counterEl.textContent = onCarry ? '' : (current + 1) + ' / ' + songSlides;
-            prevBtn.disabled = current === 0;
-            nextBtn.disabled = current === slides.length - 1 && !onCarry;
+            prevBtn.disabled = current === 0 && !(cue && typeof cue.back === 'function');
+            nextBtn.disabled = onCarry ? !carryOn : current === slides.length - 1;
 
             if (onCarry) {
                 clearRoundStyleOverride();
                 labelEl.textContent = slide.label;
                 lyricsEl.textContent = slide.text;
-                if (announceSlide) { announce(carryOnAnnounceText(slide)); }
+                if (announceSlide) { announce(slide.announce || carryOnAnnounceText(slide)); }
                 return;
             }
 
@@ -1075,7 +1085,15 @@ export function openPresentMode() {
             }
             if (current < slides.length - 1) { current++; render(true); }
         }
-        function prev() { stopRoundPlayback(); if (current > 0) { current--; render(true); } }
+        function prev() {
+            stopRoundPlayback();
+            if (current === 0 && cue && typeof cue.back === 'function') {
+                close();
+                try { cue.back(); } catch (_e) { /* the person is left where they were */ }
+                return;
+            }
+            if (current > 0) { current--; render(true); }
+        }
 
         /* Navigation events */
         overlay.querySelector('.present-close').addEventListener('click', close);

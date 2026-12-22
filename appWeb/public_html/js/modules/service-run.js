@@ -21,8 +21,16 @@
  *         tests/test-song-direction-funnel.js (who may use it).
  */
 
+/** A cue card's id starts with this; a song id never does (a song id is `<letters>-<digits>`). */
+export const CUE_PREFIX = 'cue:';
+
+/** Is this running-order id a cue card (a non-song step) and not a song? */
+export function isCueId(id) {
+    return typeof id === 'string' && id.startsWith(CUE_PREFIX);
+}
+
 /**
- * Build the running order from a list of song ids.
+ * Build the running order from a list of song ids (and cue card ids).
  *
  * @param {string[]} songIds  Song ids in order (repeats allowed)
  * @param {Object<string,string>} [titles] id → title map (optional)
@@ -42,6 +50,7 @@ export function buildRunningOrder(songIds, titles) {
         seen.set(id, copy + 1);
         return {
             id,
+            kind: isCueId(id) ? 'cue' : 'song',
             title: (titles && typeof titles[id] === 'string' && titles[id]) ? titles[id] : null,
             index,
             copy,
@@ -267,9 +276,10 @@ export function serviceCanResume(state, setIsArmed, now) {
  */
 export function serviceStripText(p) {
     const bits = [];
+    const noun = p.noun === 'Step' ? 'Step' : 'Song';
     if (p.name) bits.push(p.name);
-    bits.push(`Song ${p.position} of ${p.total}`);
-    bits.push(p.position >= p.total ? 'Last song' : (p.nextTitle ? `Next: ${p.nextTitle}` : 'Next song'));
+    bits.push(`${noun} ${p.position} of ${p.total}`);
+    bits.push(p.position >= p.total ? `Last ${noun.toLowerCase()}` : (p.nextTitle ? `Next: ${p.nextTitle}` : `Next ${noun.toLowerCase()}`));
     return bits.join(' \u00b7 ');
 }
 
@@ -429,4 +439,91 @@ export function carryOnPending(stamp, now, windowMs) {
 /** What a screen reader hears when the title slide appears. */
 export function carryOnAnnounceText(slide) {
     return `Next song: ${slide && slide.text ? slide.text : 'next song'}. Press Next to carry on.`;
+}
+
+/* =========================================================================
+ * Cue cards (#2305, D-037, D-038 items 3 and 5, plan phase W4)
+ *
+ * ELI5: a service plan has steps that are not songs (Prayer, Sermon,
+ * Offering…). In a running service each of those becomes a "cue card": a
+ * screen of its own with the step's name in large letters, counted in "3 of 9"
+ * like a song. Songs sit in the order the plan puts them. A song that is in
+ * the set list but in no plan step is not lost: it runs after the last step,
+ * and Start service warns about it first.
+ *
+ * Detail: pure functions only. A cue card's id is "cue:" + the plan slot's own
+ * id, so two cue cards never share an id and the place stays a slot NUMBER
+ * (rule #51). The plan is used ONLY when it holds at least one non-song step;
+ * a plan that is all songs (or no plan) leaves the set list's own order alone,
+ * so nothing changes for anyone who does not use cue cards.
+ * ========================================================================= */
+
+/**
+ * The order a service runs in.
+ *
+ * @param {Array<{id?:string, title?:string}>} songs  The set list's songs, in its own order
+ * @param {?{slots?:Array<{id?:string, type?:string, label?:string, songId?:string}>}} plan
+ * @returns {{ids:string[], titles:Object<string,string>, hasCues:boolean,
+ *            unplaced:Array<{id:string, title:string}>}}
+ *   `ids` mixes song ids and cue ids; `titles` names both; `unplaced` lists
+ *   the songs that no plan step holds (empty when the plan is not used).
+ */
+export function buildServiceSequence(songs, plan) {
+    const list = Array.isArray(songs) ? songs.filter((s) => s && typeof s.id === 'string' && s.id !== '') : [];
+    const titles = {};
+    for (const s of list) titles[s.id] = typeof s.title === 'string' ? s.title : '';
+    const plain = { ids: list.map((s) => s.id), titles, hasCues: false, unplaced: [] };
+    const slots = plan && Array.isArray(plan.slots) ? plan.slots : [];
+    const isSong = (slot) => (slot && slot.type !== undefined && slot.type !== null ? slot.type : 'song') === 'song';
+    if (!slots.some((slot) => slot && !isSong(slot))) return plain;
+
+    /* Each copy of a song in the set list can be placed once. */
+    const left = new Map();
+    for (const s of list) left.set(s.id, (left.get(s.id) || 0) + 1);
+    const ids = [];
+    slots.forEach((slot, i) => {
+        if (!slot || typeof slot !== 'object') return;
+        if (isSong(slot)) {
+            const sid = typeof slot.songId === 'string' ? slot.songId : '';
+            if (sid && (left.get(sid) || 0) > 0) { left.set(sid, left.get(sid) - 1); ids.push(sid); }
+            return; /* an empty song space has nothing to sing */
+        }
+        const raw = typeof slot.id === 'string' && slot.id !== '' ? slot.id : `#${i}`;
+        const cueId = CUE_PREFIX + raw;
+        if (ids.includes(cueId)) return; /* never two cards with one id */
+        ids.push(cueId);
+        const label = typeof slot.label === 'string' && slot.label.trim() !== '' ? slot.label.trim() : String(slot.type);
+        titles[cueId] = label;
+    });
+    const unplaced = [];
+    for (const s of list) {
+        if ((left.get(s.id) || 0) > 0) {
+            left.set(s.id, left.get(s.id) - 1);
+            ids.push(s.id);
+            unplaced.push({ id: s.id, title: titles[s.id] || s.id });
+        }
+    }
+    return { ids, titles, hasCues: true, unplaced };
+}
+
+/** "3 of 9" counts every slot; the word before it is "Step" when a cue card is in the order, else "Song". */
+export function serviceCountNoun(order) {
+    return Array.isArray(order) && order.some((slot) => slot && slot.kind === 'cue') ? 'Step' : 'Song';
+}
+
+/** The warning Start service shows about songs no plan step holds; null when there are none. */
+export function unplacedWarning(unplaced) {
+    if (!Array.isArray(unplaced) || unplaced.length === 0) return null;
+    const names = unplaced.map((u) => u.title || u.id);
+    const shown = names.slice(0, 3).join(', ') + (names.length > 3 ? ` and ${names.length - 3} more` : '');
+    return `${names.length === 1 ? '1 song is' : `${names.length} songs are`} not in any step of the plan and will run after the last step: ${shown}.`;
+}
+
+/**
+ * The text the projector shows for a cue card (D-038 item 5): the step name,
+ * large. Nothing else — no song words, no number.
+ * @param {{kind?:string, title?:?string, id?:string}} slot
+ */
+export function cueProjectorText(slot) {
+    return slot && slot.kind === 'cue' ? (slot.title || 'Next step') : '';
 }
