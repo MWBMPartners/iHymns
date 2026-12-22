@@ -27,15 +27,17 @@ declare(strict_types=1);
  * against PHP's private/reserved-range filter. Rather than a THIRD (and
  * FOURTH) hand-copied version of the same ~15 lines free to drift
  * independently, this file is the ONE place that logic lives; both client
- * files below call it. `manage/configuration.php`'s own closure predates
- * this file and is left exactly as it was (it was already correct, not
- * broken) — this file is used ADDITIONALLY, to add the same resolve-and-
- * warn heads-up to the CueRCode/IntApps save handlers (see those handlers'
- * own comments). Pointing the SMTP closure at this same function too would
- * be a reasonable follow-up, but it is a separate, lower-risk refactor from
- * the SSRF-blocking fix this file exists to ship — not bundled in here.
+ * files below call it. `manage/configuration.php`'s SMTP
+ * "send test email" warning had its own copy until #2111 and calls this file
+ * too.
  *
- * PURE / SIDE-EFFECT-FREE TO REQUIRE: this file only declares a function.
+ * WEBHOOKS (#2111): includes/webhooks.php used to carry its own private copy of
+ * the address check. It now calls this file too: ihymnsHostCheck() looks the host
+ * up and judges it, and hands back the addresses it judged so the webhook sender
+ * can connect to one of exactly those. So every outbound client that checks where
+ * it is about to connect now uses this one file.
+ *
+ * PURE / SIDE-EFFECT-FREE TO REQUIRE: this file only declares functions.
  * It makes no DNS lookups, no HTTP calls, and touches no global state at
  * require time — the same discipline `cuercode_client.php`'s own doc-block
  * promises for itself.
@@ -44,7 +46,8 @@ declare(strict_types=1);
  * @see appWeb/public_html/includes/cuercode_client.php   _cuercodeResolveUrl() — a caller
  * @see appWeb/public_html/includes/intapps_client.php    _intappsResolveUrl() — a caller
  * @see appWeb/public_html/includes/ia_client.php          _iaResolveUrl() — a caller
- * @see tests/php/test-outbound-ssrf-guard.php            the standing guard for this file + its three callers
+ * @see appWeb/public_html/includes/webhooks.php           webhookCheckTargetHost() — a caller (#2111)
+ * @see tests/php/test-outbound-ssrf-guard.php            the standing guard for this file + its callers
  * @link https://www.php.net/manual/en/filter.filters.flags.php  FILTER_FLAG_NO_PRIV_RANGE / FILTER_FLAG_NO_RES_RANGE
  * @link https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html
  *
@@ -235,7 +238,8 @@ function _ihymnsIpv4MappedToDotted(string $ip): ?string
  * HOW THIS WAS FOUND — worth keeping, because the same mistake happened twice.
  *
  * includes/webhooks.php had grown its OWN copy of this check, which rule #49
- * forbids. Before replacing that copy, both were run against the same addresses,
+ * forbids. (That copy has since been deleted, and webhooks now use this file —
+ * see ihymnsHostCheck() below.) Before replacing that copy, both were run against the same addresses,
  * and the supposedly-authoritative shared version turned out to be the WEAKER of
  * the two: it called 100.64.0.1 and 224.0.0.1 public. That was fixed on 2026-09-08,
  * and this comment then said "IPv6's private and reserved ranges ARE understood by
@@ -303,12 +307,13 @@ function _ihymnsAddressFilterVarMisses(string $ip): bool
     /* Transition forms that hide an IPv4 address inside an IPv6 one. Pull the IPv4
        address out and judge it by exactly the same rules as a plain IPv4 address.
 
-       This keeps the shared check AT LEAST as strict as webhookIpIsPublic() in
-       includes/webhooks.php — not identical to it. (Corrected 2026-09-14: this said
-       "mirroring" it.) A second review ran both over 180,000 addresses and found the
-       shared check slightly STRICTER in one place: dotted spellings such as ::8.8.8.8
-       and ::ffff:8.8.8.8, which PHP's own filter refuses before this function is
-       reached. That is the safe direction. It is written down so nobody "fixes" the
+       This made the shared check AT LEAST as strict as the webhook copy it replaced
+       (webhookIpIsPublic(), deleted from includes/webhooks.php in #2111) — not
+       identical to it. (Corrected 2026-09-14: this said "mirroring" it.) Two reviews
+       ran both over many addresses (180,000 on 2026-09-14, 426,000 when the copy was
+       deleted) and found the shared check slightly STRICTER in one place: IPv6
+       addresses written with a dotted IPv4 tail, such as ::8.8.8.8, which PHP's own
+       filter refuses before this function is reached. That is the safe direction. It is written down so nobody "fixes" the
        difference by weakening this check. */
     $embedded = null;
     if ($b[0] === 0x00 && $b[1] === 0x64 && $b[2] === 0xff && $b[3] === 0x9b
@@ -331,40 +336,93 @@ function _ihymnsAddressFilterVarMisses(string $ip): bool
 }
 
 /**
- * ELI5: does this hostname (or literal IP) lead to a private/internal
- * address? WHY: an admin-typed outbound base URL is trusted input from a
- * privileged operator, but "trusted" still isn't "immune to a typo or a
- * compromised admin account" — resolving the host first means the check
- * looks at where the request would ACTUALLY go, not just what the text
- * says.
+ * Is this one address somewhere we must never connect to? (#2111)
  *
- * Detail: the host is first normalised (F-1: an IPv6 literal's `[...]`
- * brackets are stripped, and a numeric IPv4 literal like `0x7f000001` or
- * `2130706433` is decoded to its dotted-quad form) so it can be classified
- * the SAME way curl would actually resolve it. A literal IP host is then
- * treated as already-resolved (skips DNS entirely). A hostname is resolved
- * via both IPv4 A records (`gethostbynamel()`) and IPv6 AAAA records
- * (`dns_get_record()`, best-effort — a DNS hiccup here degrades to "no AAAA
- * records found", never a fatal, matching `$smtpHostIsPrivate()`'s own
- * tolerance). ANY resolved address landing in a private (RFC 1918 / RFC
- * 4193) or reserved (loopback, link-local — which is what covers the
- * 169.254.169.254 cloud-metadata address — multicast, …) range makes this
- * return true.
+ * ELI5: give it a single IP address. It answers "yes, keep away" for anything
+ * private, internal, reserved or hidden inside another address, and "no" only
+ * for an ordinary address on the open internet.
  *
- * An UNRESOLVABLE host (a typo, a DNS outage) returns false — "not
- * private" — deliberately: this function only ever TIGHTENS a host that a
- * caller's own scheme/shape checks already let through; it is not the only
- * gate, so it fails toward "let the real HTTP attempt fail on its own
- * terms" rather than masking an unrelated typo as a security refusal.
+ * WHY THIS IS ITS OWN FUNCTION: it is the part of the check that judges an
+ * ADDRESS, split out from the part that looks a NAME up. The webhook sender needs
+ * the two apart, because it connects to the exact address that was checked
+ * (see ihymnsHostCheck() below for why that matters). Before #2111 the webhook
+ * sender carried its own private copy of this judgement instead.
+ *
+ * Anything that is not a readable IP address counts as "keep away". That is the
+ * safe answer: we cannot vouch for something we cannot read.
+ *
+ * @param string $ip A textual IPv4 or IPv6 address, as a name lookup returns it.
+ * @return bool true when the address must not be connected to.
+ */
+function ihymnsAddressIsPrivate(string $ip): bool
+{
+    /* Judge the address AND, if it is an IPv4-mapped IPv6 address, the plain
+       IPv4 underneath — filter_var()'s IPv6 reserved/private flags handle the
+       ::ffff:0:0/96 block inconsistently across builds, so we check the
+       embedded IPv4 directly for a deterministic verdict (see
+       _ihymnsIpv4MappedToDotted). */
+    $candidates = [$ip];
+    $mapped = _ihymnsIpv4MappedToDotted($ip);
+    if ($mapped !== null) {
+        /* An IPv4-mapped address is judged ONLY as the IPv4 address inside it.
+           PHP 8.6's own filter refuses the whole ::ffff:0:0/96 block, which would
+           make ::ffff:8.8.8.8 (really the public 8.8.8.8) look private there but
+           not on 8.4/8.5 — so the verdict must not depend on how the filter treats
+           the IPv6 spelling. Private ones (::ffff:10.0.0.1) are still caught,
+           because the embedded IPv4 is checked. */
+        $candidates = [$mapped];
+    }
+    foreach ($candidates as $candidate) {
+        if (!filter_var($candidate, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+            return true;                              /* private, reserved, or not an address at all */
+        }
+        /* PHP's own filter misses several ranges we must still refuse:
+           carrier-grade NAT and multicast for IPv4, and multicast plus the
+           forms that hide an IPv4 address inside an IPv6 one (#2111). */
+        if (_ihymnsAddressFilterVarMisses($candidate)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Look a host up, judge every address it leads to, and hand back both the
+ * verdict and the addresses that were judged. (#2111)
+ *
+ * ELI5: "where does this name really go, and is any of it somewhere we must
+ * not go?" — plus the list of places, so a caller can connect to one of the
+ * very places that was just checked.
+ *
+ * WHY A CALLER MAY WANT THE ADDRESSES ("pinning"): a name can be made to give a
+ * safe answer the first time it is looked up and a dangerous one a moment later
+ * (this trick is called DNS rebinding). If a caller checks the name and then
+ * lets curl look it up AGAIN to connect, curl may get the dangerous answer. The
+ * webhook sender avoids that by telling curl to use one of the addresses
+ * returned here (CURLOPT_RESOLVE), so the address it connects to is an address
+ * that was checked. The other callers (CueRCode, IntApps, the Internet Archive
+ * client) only need the yes/no answer and use ihymnsHostResolvesPrivate().
+ *
+ * DETAIL: the host is first normalised (F-1: an IPv6 literal's `[...]` brackets
+ * are stripped, and a numeric IPv4 literal like `0x7f000001` or `2130706433` is
+ * decoded to its dotted-quad form) so it is judged the SAME way curl would
+ * actually reach it. A literal IP host is treated as already looked up (no DNS
+ * at all). A hostname is looked up for IPv4 A records (`gethostbynamel()`) and
+ * IPv6 AAAA records (`dns_get_record()`, best-effort — a DNS hiccup here
+ * degrades to "no AAAA records found", never a fatal). ANY address in the list
+ * that ihymnsAddressIsPrivate() refuses makes 'private' true.
+ *
+ * A host that cannot be looked up (a typo, a DNS outage) gives 'private' false
+ * and an EMPTY address list. ihymnsHostResolvesPrivate() reports that as "not
+ * private" — see its own doc-block for why. A caller that needs an address to
+ * connect to (the webhook sender) must treat an empty list as a refusal itself.
  *
  * @param string $host Hostname or literal IP, optionally IPv6-bracketed or a
- *                      numeric IPv4 literal (F-1). Case doesn't matter —
- *                      comparison here is value-based via filter_var(),
- *                      never a string comparison.
- * @return bool True if the host (or any of its resolved addresses) is
- *              private/reserved.
+ *                     numeric IPv4 literal (F-1).
+ * @return array{private:bool, ips:list<string>} 'ips' holds each address that
+ *         was judged, duplicates removed, in lookup order (IPv4 first).
  */
-function ihymnsHostResolvesPrivate(string $host): bool
+function ihymnsHostCheck(string $host): array
 {
     /* An IPv6 "zone id" — the "%interface" suffix, as in [::1%25lo0] or fe80::1%en0 —
        is refused outright (#2111, second review, 2026-09-14).
@@ -378,8 +436,9 @@ function ihymnsHostResolvesPrivate(string $host): bool
        http://[::1%25lo]:PORT/ reached this server's own loopback — and the same trick
        reaches link-local addresses and fd00:ec2::254. A zone id only means something
        on the local network segment, so no legitimate outbound service needs one.
-       webhookIpIsPublic() in includes/webhooks.php already refuses every zone-id form,
-       so this also keeps the shared check at least as strict as that copy.
+       The webhook copy this file replaced (webhookIpIsPublic(), deleted in #2111)
+       already refused every zone-id form, so this also keeps the shared check at
+       least as strict as that copy was.
 
        IT ALSO CLOSES A SECOND ROUTE — do not narrow this to zone ids only. curl decodes
        a percent-encoded host NAME, so "%31%32%37.0.0.1" means 127.0.0.1 and
@@ -398,14 +457,18 @@ function ihymnsHostResolvesPrivate(string $host): bool
        loopback spellings in turn, in lower- and upper-case hex, so a narrowing that
        depends on where the "%" sits or on its letter case turns at least one red.
 
+       For the webhook sender this refusal matters even more: curl decodes the name,
+       so the address it was told to use (keyed on the name as typed) would not
+       apply, and curl would look the decoded name up for itself.
+
        WHAT THIS CANNOT DO: it only looks at the text it is given. A hostname that
        resolves to a private address is handled further down, by resolving it. */
     if (strpos($host, '%') !== false) {
-        return true;
+        return ['private' => true, 'ips' => []];
     }
     $host = trim($host);
     if ($host === '') {
-        return false;
+        return ['private' => false, 'ips' => []];
     }
     $host = ihymnsNormalizeHostLiteral($host);        /* F-1: [::1] -> ::1 before any classification */
     $ips = [];
@@ -418,7 +481,10 @@ function ihymnsHostResolvesPrivate(string $host): bool
         if (is_array($v4)) {
             $ips = array_merge($ips, $v4);
         }
-        $aaaa = @dns_get_record($host, DNS_AAAA);     /* IPv6 AAAA records, best-effort */
+        /* function_exists(): some PHP builds leave dns_get_record() out. The webhook
+           sender's own lookup already allowed for that; keeping it here means moving
+           webhooks onto this file cannot turn a missing function into a fatal error. */
+        $aaaa = function_exists('dns_get_record') ? @dns_get_record($host, DNS_AAAA) : false;   /* IPv6 AAAA records, best-effort */
         if (is_array($aaaa)) {
             foreach ($aaaa as $rec) {
                 if (!empty($rec['ipv6'])) {
@@ -427,34 +493,51 @@ function ihymnsHostResolvesPrivate(string $host): bool
             }
         }
     }
+    $ips = array_values(array_unique($ips));
     foreach ($ips as $ip) {
-        /* Classify the address AND, if it is an IPv4-mapped IPv6 address, the
-           plain IPv4 underneath — filter_var()'s IPv6 reserved/private flags
-           handle the ::ffff:0:0/96 block inconsistently across builds, so we
-           check the embedded IPv4 directly for a deterministic verdict (see
-           _ihymnsIpv4MappedToDotted). */
-        $candidates = [$ip];
-        $mapped = _ihymnsIpv4MappedToDotted($ip);
-        if ($mapped !== null) {
-            /* An IPv4-mapped address is judged ONLY as the IPv4 address inside it.
-               PHP 8.6's own filter refuses the whole ::ffff:0:0/96 block, which would
-               make ::ffff:8.8.8.8 (really the public 8.8.8.8) look private there but
-               not on 8.4/8.5 — so the verdict must not depend on how the filter treats
-               the IPv6 spelling. Private ones (::ffff:10.0.0.1) are still caught,
-               because the embedded IPv4 is checked. */
-            $candidates = [$mapped];
-        }
-        foreach ($candidates as $candidate) {
-            if (!filter_var($candidate, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
-                return true;                          /* a private/reserved address among the resolutions */
-            }
-            /* PHP's own filter misses several ranges we must still refuse:
-               carrier-grade NAT and multicast for IPv4, and multicast plus the
-               forms that hide an IPv4 address inside an IPv6 one (#2111). */
-            if (_ihymnsAddressFilterVarMisses($candidate)) {
-                return true;
-            }
+        if (ihymnsAddressIsPrivate($ip)) {
+            return ['private' => true, 'ips' => $ips];   /* one bad address refuses the whole host */
         }
     }
-    return false;
+    return ['private' => false, 'ips' => $ips];
+}
+
+/**
+ * ELI5: does this hostname (or literal IP) lead to a private/internal
+ * address? WHY: an admin-typed outbound base URL is trusted input from a
+ * privileged operator, but "trusted" still isn't "immune to a typo or a
+ * compromised admin account" — resolving the host first means the check
+ * looks at where the request would ACTUALLY go, not just what the text
+ * says.
+ *
+ * Detail: this is the yes/no form of ihymnsHostCheck() above, which does all
+ * the work (normalising the host, looking it up, and judging every address with
+ * ihymnsAddressIsPrivate()). ANY resolved address landing in a private (RFC 1918
+ * / RFC 4193) or reserved (loopback, link-local — which is what covers the
+ * 169.254.169.254 cloud-metadata address — multicast, …) range makes this
+ * return true.
+ *
+ * An UNRESOLVABLE host (a typo, a DNS outage) returns false — "not
+ * private" — deliberately: this function only ever TIGHTENS a host that a
+ * caller's own scheme/shape checks already let through; it is not the only
+ * gate, so it fails toward "let the real HTTP attempt fail on its own
+ * terms" rather than masking an unrelated typo as a security refusal.
+ *
+ * WHAT THIS DOES NOT DO: it does not fix the address curl will use. A caller
+ * that checks a name here and then lets curl look the name up again can, in
+ * principle, be given a different answer the second time. That is acceptable
+ * for the admin-configured services that use this function; a caller dialling
+ * a URL that an outside party supplied should use ihymnsHostCheck() and connect
+ * to one of the addresses it returns, as the webhook sender does.
+ *
+ * @param string $host Hostname or literal IP, optionally IPv6-bracketed or a
+ *                      numeric IPv4 literal (F-1). Case doesn't matter —
+ *                      comparison here is value-based via filter_var(),
+ *                      never a string comparison.
+ * @return bool True if the host (or any of its resolved addresses) is
+ *              private/reserved.
+ */
+function ihymnsHostResolvesPrivate(string $host): bool
+{
+    return ihymnsHostCheck($host)['private'];
 }

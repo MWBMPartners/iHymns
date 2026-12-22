@@ -385,5 +385,20 @@ check('KNOWN GAPS list only names files that genuinely exist (sanity — a stale
     KNOWN_GAPS.every((g) => fs.existsSync(path.join(REPO, g.rel.startsWith('app') ? g.rel : path.join('appWeb', 'public_html', g.rel)))),
     KNOWN_GAPS.filter((g) => !fs.existsSync(path.join(REPO, g.rel.startsWith('app') ? g.rel : path.join('appWeb', 'public_html', g.rel)))).map((g) => g.rel).join(', '));
 
+/* #2099 — check the Present mode note against the code, instead of only
+   printing it. The note makes two claims: the rounds projector exists, and
+   an ordinary slide is plain text with no voice chip. If either stops being
+   true (most likely because somebody adds the chip), this goes red so the
+   note is rewritten or removed along with the change. */
+const presentJs = stripComments(read(path.join(PUB, 'js', 'modules', 'present-mode.js')));
+check('Present mode gap note: the rounds projector it calls landed is still there',
+    /export function roundTimeline\s*\(/.test(presentJs));
+check('Present mode gap note: ordinary slides are still plain text with no voice chip (if you added one, update or remove the KNOWN_GAPS entry)',
+    /querySelectorAll\(\s*'\.lyric-line'\s*\)\)\.map\(\s*\w+\s*=>\s*\w+\.textContent\s*\)/.test(presentJs)
+    && /slides\.push\(\{\s*kind:\s*'component',\s*label,\s*text:\s*lines\.join\('\\n'\)\s*\}\)/.test(presentJs)
+    && /lyricsEl\.textContent\s*=\s*slide\.text\s*;/.test(presentJs)
+    && !/lyric-voice|dataset\.voice(?:s|Spans)\b/.test(presentJs)
+    && !RENDERER_CALL_RE.test(presentJs));
+
 console.log(`\n=== ${checks} checks, ${failures} failed ===`);
 process.exit(failures === 0 ? 0 : 1);

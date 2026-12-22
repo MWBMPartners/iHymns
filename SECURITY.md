@@ -218,7 +218,13 @@ These are enforced conventions; new code must follow them (see
   a bracketed IPv6 literal (`[::1]`) or a numeric-decimal/hex form of an IPv4
   address (`2130706433`, `0x7f000001`) both slipped through unrecognised. The
   check now normalises both shapes before classifying the address, closing
-  that gap.
+  that gap. The webhook sender (`includes/webhooks.php`), which dials URLs
+  that outside partners supply, used to carry its own separate copy of this
+  check; it now uses the same shared one (#2111), and still connects only to
+  an address that the check approved, so a name that changes its answer
+  between the check and the connection cannot redirect it. A standing test
+  reads every PHP file in the app and fails if it finds the tell-tale signs of
+  another separate copy (it cannot recognise every way of writing one).
 - **Organisation-logo SVG uploads are sanitised by a dedicated, stricter module**
   (#1830) — `includes/svg_sanitizer.php`, separate from and stricter than the
   print-layout sanitiser above (which correctly keeps blocking `<svg>` outright).

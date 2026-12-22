@@ -83,16 +83,19 @@ function webhookValidateTargetUrl(string $url): array
         return ['ok' => false, 'error' => 'Target URL may not point at this application.'];
     }
 
-    /* Resolve + validate every address (skipped for the loopback test carve-out). */
+    /* Resolve + check every address (skipped for the loopback test carve-out),
+       through the SAME wrapper the sender uses at every delivery, so saving and
+       sending can never disagree (#2111). */
     if (!($allowLoopback && $isLoopbackHost)) {
-        $ips = _webhookResolveTargetIps($host);
-        if (!$ips) {
-            return ['ok' => false, 'error' => 'Target host does not resolve to any address.'];
+        $target = webhookCheckTargetHost($host, false);
+        if ($target['err'] === 'host_form') {
+            return ['ok' => false, 'error' => 'Target URL must use a host name or an ordinary IP address.'];
         }
-        foreach ($ips as $ip) {
-            if (!webhookIpIsPublic($ip)) {
-                return ['ok' => false, 'error' => 'Target host resolves to a private or reserved address.'];
-            }
+        if ($target['err'] === 'private_ip') {
+            return ['ok' => false, 'error' => 'Target host resolves to a private or reserved address.'];
+        }
+        if ($target['err'] !== '') {
+            return ['ok' => false, 'error' => 'Target host does not resolve to any address.'];
         }
     }
     return ['ok' => true, 'url' => $url, 'host' => $host];

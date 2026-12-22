@@ -159,7 +159,10 @@ $failed  = [];
    stopped with "Allowed memory size exhausted" on a Mac). Raise the limit for the test processes ONLY when
    this machine's limit is lower; an unlimited (-1) or larger setting is left as it is. */
 $memoryArgs = [];
-$limit = trim((string) ini_get('memory_limit'));
+/* Asked of a fresh PHP process, as the tests are: a `-d memory_limit=...` given to this runner is not passed on
+   to them, so this runner's own setting would give the wrong answer. */
+$limit = trim((string) shell_exec(escapeshellarg(PHP_BINARY ?: 'php') . ' -r ' . escapeshellarg('echo ini_get("memory_limit");')));
+if ($limit === '') { $limit = trim((string) ini_get('memory_limit')); }
 if ($limit !== '-1' && ini_parse_quantity($limit) < ini_parse_quantity('1G')) {
     $memoryArgs = ['-d', 'memory_limit=1G'];
 }

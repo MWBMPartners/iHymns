@@ -32,9 +32,11 @@ declare(strict_types=1);
  *
  * SSRF (design §6.5): the house outbound clients (cuercode/intapps) bind to a
  * TRUSTED configured host; a webhook target is ATTACKER-CONTROLLED, so this adds
- * DNS pre-resolution, a private/reserved-range truth table applied to EVERY
- * resolved A/AAAA, an IP pin (CURLOPT_RESOLVE) defeating DNS rebinding, a
- * no-redirect / https-only / verify-peer curl band, and a self-host block.
+ * DNS pre-resolution, the shared private-address check (includes/network_guard.php,
+ * #2111 — this file used to carry its own copy) applied to EVERY resolved A/AAAA,
+ * an IP pin (CURLOPT_RESOLVE) to one of the checked addresses, defeating DNS
+ * rebinding, a no-redirect / https-only / verify-peer curl band, and a self-host
+ * block.
  *
  * @see .claude/webhooks-1909-design.md (locked design — §5 emit, §6 delivery, §7 security)
  * @see includes/webhook_events.php (the vocabulary + payload builders this consumes)
@@ -47,8 +49,8 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEP
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'maintenance.php';     /* getAppSetting() */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'secret_crypto.php';   /* secretEncrypt()/secretDecrypt()/secretCryptoReady() */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'environment.php';     /* ihymns_environment() */
-require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'network_guard.php';      /* ihymnsHostResolvesPrivate() — the ONE address check (#2111) */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'webhook_events.php';  /* registry + payload builders */
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'network_guard.php';   /* ihymnsHostCheck() — the ONE private-address check (#2111) */
 
 /* =========================================================================
  * SETTINGS KEYS — defined ONCE (rule #35) so configuration.php / the drain
@@ -328,33 +330,58 @@ function webhookSignatureHeader(string $rawBody, int $ts, string $secret, ?strin
  * ========================================================================= */
 
 /**
- * ELI5: is this IP one we are allowed to send a webhook to (a real public
- * internet address, not something inside our own network or the cloud
- * metadata service)?
+ * May a webhook be sent to this host, and if so, which address should the
+ * connection use? (#2111)
  *
- * WHY THIS IS NOW A THIN WRAPPER (#2111): this file used to carry its own copy
- * of the private-address rules, which the project rule (CLAUDE.md #49) forbids
- * because two copies drift. Before removing it, the two were compared over 2.8
- * million addresses (every IPv4 form plus IPv6 with embedded IPv4, mapped,
- * NAT64, 6to4, Teredo, documentation and zone forms). The shared check refused
- * everything the old copy refused, plus more, and never the other way round —
- * so switching is strictly stricter. All the rules now live in
- * includes/network_guard.php (ihymnsHostResolvesPrivate), tested by
- * tests/php/test-outbound-ssrf-guard.php.
+ * ELI5: before we send anything, look the partner's host name up, make sure
+ * every address it leads to is an ordinary internet address, and pick one of
+ * those checked addresses to connect to.
  *
- * Only webhook-specific behaviour stays here: a text that is not a parseable IP
- * (including any "%zone" form) is never dialled. The shared check would try a
- * DNS lookup on a name, and this function must only ever judge a literal IP.
+ * WHY THIS IS A THIN WRAPPER: the judgement of which addresses are private lives
+ * in ONE place, includes/network_guard.php (rule #49). This file used to carry
+ * its own copy — webhookIpIsPublic() and _webhookIpv4IsPublic() — and the two
+ * drifted apart (#2111). This wrapper keeps only what is special to webhooks:
  *
- * @param string $ip A textual IP (v4 or v6).
- * @return bool true only if the address is a routable public one.
+ *   1. CONNECT TO A CHECKED ADDRESS. ihymnsHostCheck() returns the addresses it
+ *      judged. We hand one of them to curl (CURLOPT_RESOLVE in webhookHttpPost),
+ *      so a name that gives a safe answer to the check and a dangerous one a
+ *      moment later (DNS rebinding) still cannot redirect the connection.
+ *   2. A NAME THAT DOES NOT LOOK UP IS A REFUSAL. The shared yes/no function
+ *      treats an unresolvable name as "not private", because its callers let the
+ *      real request fail on its own. Here we need an address to connect to, so
+ *      no address means no delivery ('dns_fail'), exactly as before.
+ *   3. UNUSUAL HOST SPELLINGS ARE REFUSED ('host_form'). A host written in square
+ *      brackets ([2001:db8::1]) or as one long number (134744072) could never be
+ *      delivered to before: the old lookup did not understand brackets at all,
+ *      and the long-number form depended on the computer's own resolver. The
+ *      shared check understands both, so without this rule moving onto it would
+ *      have quietly ALLOWED some hosts that were refused before. Nobody registers
+ *      a partner endpoint that way, and lifting the rule would be a separate
+ *      decision.
+ *   4. THE LOCAL TEST CARVE-OUT. When the 'webhook_allow_loopback' setting is on
+ *      and the caller says the host is a loopback test host, private addresses
+ *      are allowed, so a test receiver on this machine can be reached. Nothing
+ *      else is loosened.
+ *
+ * @param string $host              The host from parse_url(), lower-cased.
+ * @param bool   $allowLoopbackHost True ONLY when the loopback carve-out is on
+ *                                  AND the host is one of the loopback test hosts.
+ * @return array{err:string, ip:?string} err '' with the address to connect to,
+ *         or err 'host_form' | 'private_ip' | 'dns_fail' with ip null.
  */
-function webhookIpIsPublic(string $ip): bool
+function webhookCheckTargetHost(string $host, bool $allowLoopbackHost): array
 {
-    if (@inet_pton($ip) === false) {
-        return false; /* not a parseable IP => never dial it */
+    if (ihymnsNormalizeHostLiteral($host) !== $host || _ihymnsNumericIpv4ToDotted($host) !== null) {
+        return ['err' => 'host_form', 'ip' => null];
     }
-    return !ihymnsHostResolvesPrivate($ip);
+    $check = ihymnsHostCheck($host);
+    if ($check['private'] && !$allowLoopbackHost) {
+        return ['err' => 'private_ip', 'ip' => null];    /* ANY resolved private address refuses the whole host */
+    }
+    if ($check['ips'] === []) {
+        return ['err' => 'dns_fail', 'ip' => null];
+    }
+    return ['err' => '', 'ip' => $check['ips'][0]];
 }
 
 /**
@@ -369,36 +396,6 @@ function webhookIsSelfHost(string $host): bool
     }
     $self = strtolower((string)($_SERVER['HTTP_HOST'] ?? ''));
     return $self !== '' && $host === $self;
-}
-
-/**
- * ELI5: look up every IP a hostname points at right now.
- * WHY: we validate ALL of them (a name that resolves to one public and one
- * private address is refused) and pin the connection to a validated one.
- *
- * @return array<int,string> resolved IPs (may be empty)
- */
-function _webhookResolveTargetIps(string $host): array
-{
-    if (filter_var($host, FILTER_VALIDATE_IP)) {
-        return [$host]; /* already a literal IP */
-    }
-    $ips = [];
-    $a = @gethostbynamel($host);           /* IPv4 A records (false on failure) */
-    if (is_array($a)) {
-        $ips = array_merge($ips, $a);
-    }
-    if (function_exists('dns_get_record')) {
-        $aaaa = @dns_get_record($host, DNS_AAAA);
-        if (is_array($aaaa)) {
-            foreach ($aaaa as $rec) {
-                if (!empty($rec['ipv6'])) {
-                    $ips[] = (string)$rec['ipv6'];
-                }
-            }
-        }
-    }
-    return array_values(array_unique($ips));
 }
 
 /**
@@ -446,29 +443,17 @@ function webhookHttpPost(string $url, string $body, array $headers): array
         return $result;
     }
 
-    /* DNS pre-resolve + validate EVERY address (design §6.5.2), then pin. The
-       loopback carve-out is the one case that skips the public-IP check. */
-    $ips   = _webhookResolveTargetIps($host);
-    if (!$ips) {
-        $result['err'] = 'dns_fail';
+    /* Look the host up and check EVERY address it leads to (design §6.5.2), using
+       the ONE shared check (#2111). We are handed back one of the checked
+       addresses, and curl is told to use it (CURLOPT_RESOLVE below), so a second
+       lookup cannot send the connection somewhere else. The loopback test
+       carve-out is the one case that skips the private-address refusal. */
+    $target = webhookCheckTargetHost($host, $allowLoopback && $isLoopbackHost);
+    if ($target['err'] !== '') {
+        $result['err'] = $target['err'];
         return $result;
     }
-    $pinIp = null;
-    foreach ($ips as $ip) {
-        if ($allowLoopback && $isLoopbackHost) {
-            $pinIp = $pinIp ?? $ip;
-            continue;
-        }
-        if (!webhookIpIsPublic($ip)) {
-            $result['err'] = 'private_ip';
-            return $result; /* ANY resolved private address refuses the whole dial */
-        }
-        $pinIp = $pinIp ?? $ip;
-    }
-    if ($pinIp === null) {
-        $result['err'] = 'no_ip';
-        return $result;
-    }
+    $pinIp = (string)$target['ip'];
 
     if (!function_exists('curl_init')) {
         $result['err'] = 'no_curl';
@@ -490,7 +475,7 @@ function webhookHttpPost(string $url, string $body, array $headers): array
     };
     curl_setopt_array($ch, [
         CURLOPT_URL            => $url,
-        CURLOPT_RESOLVE        => [$host . ':' . $port . ':' . $pinIp], /* pin the validated IP — defeats DNS rebinding */
+        CURLOPT_RESOLVE        => [$host . ':' . $port . ':' . $pinIp], /* connect to the checked address — defeats DNS rebinding */
         CURLOPT_POST           => true,
         CURLOPT_POSTFIELDS     => $body,
         CURLOPT_HTTPHEADER     => $headers,

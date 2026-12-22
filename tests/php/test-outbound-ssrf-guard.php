@@ -22,6 +22,14 @@ declare(strict_types=1);
  * `manage/configuration.php` save handlers surface a heads-up when an admin
  * saves a base URL that resolves to one.
  *
+ * Since #2111 it also (e) reads every PHP file under appWeb/ and fails if any
+ * file other than network_guard.php carries its own private-address check
+ * (a short, count-exact list of files with a written reason is allowed), and
+ * (f) checks that the webhook sender uses the shared check and connects to an
+ * address that check approved. Section (e) exists because the webhook sender
+ * had its own copy for months while this file, which only looked at a typed
+ * list of three clients, stayed green.
+ *
  * MUTATION-TESTING PROTOCOL (rule #34)
  * -------------------------------------
  * Structural assertions are proven able to fail by re-running them against a
@@ -516,15 +524,6 @@ $cuercodeSrc = osgStripComments((string)file_get_contents($cuercodeFile));
 $intappsSrc  = osgStripComments((string)file_get_contents($intappsFile));
 $iaSrc       = osgStripComments((string)file_get_contents($iaFile));
 
-/* #2111 — webhooks are an outbound client too (the guard was derived from a list of
-   three and missed the fourth). webhooks.php must use the shared core, with no private
-   range list of its own. */
-$webhooksSrc = osgStripComments((string)file_get_contents($repo . '/appWeb/public_html/includes/webhooks.php'));
-ok('webhooks.php requires includes/network_guard.php', str_contains($webhooksSrc, "'network_guard.php'"));
-ok('webhookIpIsPublic() calls the SHARED ihymnsHostResolvesPrivate()',
-    (bool)preg_match('/function\s+webhookIpIsPublic\b(?:(?!\bfunction\s).)*?ihymnsHostResolvesPrivate\(/s', $webhooksSrc));
-ok('webhooks.php carries no private-range list of its own (no _webhookIpv4IsPublic, no 169.254 / 100.64 literals)',
-    !str_contains($webhooksSrc, '_webhookIpv4IsPublic') && !preg_match('/\b169\s*&&|\$b1\s*===\s*254|\$b1\s*>=\s*64/', $webhooksSrc));
 ok('cuercode_client.php requires includes/network_guard.php',
     str_contains($cuercodeSrc, "'network_guard.php'"));
 ok('intapps_client.php requires includes/network_guard.php',
@@ -629,6 +628,291 @@ ok('MUTATION PROOF (d): removing the save_cuercode heads-up call is detected',
     !str_contains($mutSpan, 'ihymnsHostResolvesPrivate('));
 
 /* =========================================================================
+ * (e) TREE SCAN — no second copy of the private-address check anywhere (#2111)
+ *
+ * ELI5: read every PHP file in the app and look for the tell-tale signs of
+ * somebody writing their own "is this address private?" check, instead of
+ * using network_guard.php. Any file showing those signs fails this test,
+ * unless it is on the short list below with a written reason.
+ *
+ * WHY FROM THE TREE: until #2111 this file only checked a TYPED list of three
+ * clients (CueRCode, IntApps, Internet Archive). The webhook sender was not on
+ * the list, so its own copy of the check went unnoticed for months (rule #34:
+ * a guard built from a list you typed cannot see what you forgot to type).
+ * This scan finds files by walking the folders, so a new client is covered the
+ * day it is written.
+ *
+ * THE TELL-TALE SIGNS (searched in code only — comments are removed first, so
+ * describing the check in a comment is fine):
+ *   filter-flags     PHP's built-in private/reserved range flags
+ *   metadata-octets  the numbers 169 and 254 close together on one line (the
+ *                    cloud-metadata address, which every hand-written range
+ *                    table must contain)
+ *   rfc1918-octets   the numbers 192 and 168 close together on one line
+ *   dns-lookup       looking a host name up (gethostbyname, gethostbynamel,
+ *                    dns_get_record) — checking where a name goes is the
+ *                    guard's job
+ *   byte-parse       inet_pton(), the usual start of a hand-written byte check
+ *
+ * WHAT IT CANNOT SEE: a check written with none of these signs (for example
+ * only a "starts with 10." test), and anything outside appWeb/. Files under any
+ * vendor/ folder (third-party libraries) are skipped.
+ *
+ * THE SHORT LIST is COUNT-EXACT: each entry says how many signs that file is
+ * allowed. One more sign anywhere fails; one fewer also fails, so an entry that
+ * is no longer needed gets noticed and removed instead of hiding a future copy.
+ * ========================================================================= */
+const OSG_FORK_SIGNS = [
+    'filter-flags'    => '/FILTER_FLAG_(?:NO_PRIV|NO_RES|GLOBAL)_RANGE/',
+    'metadata-octets' => '/\b169\b[^\n]{0,40}?\b254\b/',
+    'rfc1918-octets'  => '/\b192\b[^\n]{0,40}?\b168\b/',
+    'dns-lookup'      => '/\b(?:gethostbynamel|gethostbyname|dns_get_record)\s*\(/',
+    'byte-parse'      => '/\binet_pton\s*\(/',
+];
+
+/* Paths are relative to appWeb/. The ONE home of the check is not on this list:
+   it is skipped outright, because it is the one place the check belongs. */
+const OSG_GUARD_HOME = 'public_html/includes/network_guard.php';
+const OSG_ALLOWED_SIGNS = [
+    /* Not a check on where THIS server connects: it decides whether a visitor's
+       own address is worth looking up for a country. The lookup it then makes
+       goes to a fixed provider. */
+    'public_html/includes/ip_geolocation.php' => 1,
+    /* Not a check on where this server connects: it decides whether the hop in
+       front of us is a trusted local proxy when reading a visitor's address. */
+    'public_html/includes/activity_log.php'   => 1,
+];
+
+/** Remove comments from PHP source but keep the line count, so a reported line
+ *  number still matches the file. Uses PHP's own tokenizer, so a comment marker
+ *  inside a string is not mistaken for a comment. */
+function osgCodeOnly(string $src): string
+{
+    $out = '';
+    foreach (token_get_all($src) as $tok) {
+        if (is_array($tok) && ($tok[0] === T_COMMENT || $tok[0] === T_DOC_COMMENT)) {
+            $out .= str_repeat("\n", substr_count($tok[1], "\n"));
+        } else {
+            $out .= is_array($tok) ? $tok[1] : $tok;
+        }
+    }
+    return $out;
+}
+
+/** Every tell-tale sign in one file's code, as "line N: sign" strings. */
+function osgForkSigns(string $src): array
+{
+    $found = [];
+    foreach (explode("\n", osgCodeOnly($src)) as $i => $line) {
+        foreach (OSG_FORK_SIGNS as $name => $re) {
+            if (preg_match($re, $line) === 1) {
+                $found[] = 'line ' . ($i + 1) . ': ' . $name;
+            }
+        }
+    }
+    return $found;
+}
+
+/** Read every PHP file under appWeb/ (skipping vendor/ folders and this test's
+ *  own throwaway mutant files) into [relative path => source]. */
+function osgReadTree(string $appWebDir): array
+{
+    $files = [];
+    $it = new RecursiveIteratorIterator(
+        new RecursiveDirectoryIterator($appWebDir, FilesystemIterator::SKIP_DOTS)
+    );
+    foreach ($it as $f) {
+        $path = str_replace(DIRECTORY_SEPARATOR, '/', $f->getPathname());
+        if (!str_ends_with($path, '.php') || str_contains($path, '/vendor/')
+            || str_starts_with($f->getFilename(), 'zz_ihymns_osg_mutant_')) {
+            continue;
+        }
+        $files[substr($path, strlen($appWebDir) + 1)] = (string)file_get_contents($f->getPathname());
+    }
+    ksort($files);
+    return $files;
+}
+
+/** The scan itself: a list of problems, empty when the tree is clean. Takes the
+ *  files as data so the proofs below can run it on a changed copy in memory. */
+function osgScanForForks(array $files, array $allowed): array
+{
+    $problems = [];
+    foreach ($files as $rel => $src) {
+        if ($rel === OSG_GUARD_HOME) {
+            continue;
+        }
+        $signs = osgForkSigns($src);
+        $want  = $allowed[$rel] ?? 0;
+        if (count($signs) !== $want) {
+            $problems[] = "{$rel}: expected {$want} sign(s), found " . count($signs)
+                . ($signs ? ' (' . implode(', ', array_slice($signs, 0, 5)) . ')' : '');
+        }
+    }
+    foreach (array_keys($allowed) as $rel) {
+        if (!array_key_exists($rel, $files)) {
+            $problems[] = "{$rel}: on the allowed list but no longer exists";
+        }
+    }
+    return $problems;
+}
+
+$osgAppWeb = $repo . '/appWeb';
+$osgTree   = osgReadTree($osgAppWeb);
+
+/* The walk must really have walked: it found plenty of files, including the
+   guard, and every file that opens a network connection, worked out from the
+   code rather than typed. The four known outbound clients are a FLOOR — the walk
+   must find at least these — not the list being checked. */
+$osgOutbound = array_keys(array_filter($osgTree,
+    static fn(string $src): bool => (bool)preg_match('/\b(?:curl_init|fsockopen|stream_socket_client)\s*\(/', osgCodeOnly($src))));
+ok('(e0) the tree walk read a realistic number of PHP files (more than 300)', count($osgTree) > 300);
+ok('(e0) the tree walk found the guard itself', array_key_exists(OSG_GUARD_HOME, $osgTree));
+foreach (['public_html/includes/cuercode_client.php', 'public_html/includes/intapps_client.php',
+          'public_html/includes/ia_client.php', 'public_html/includes/webhooks.php'] as $osgFloor) {
+    ok("(e0) the outbound-client search, worked out from the code, finds {$osgFloor}", in_array($osgFloor, $osgOutbound, true));
+}
+
+$osgProblems = osgScanForForks($osgTree, OSG_ALLOWED_SIGNS);
+ok('(e1) no file outside network_guard.php carries its own private-address check (count-exact short list)'
+    . ($osgProblems ? ' — ' . implode('; ', array_slice($osgProblems, 0, 5)) : ''),
+    $osgProblems === []);
+
+/* PROOFS that the scan can fail (rule #34). Each runs the same scan on a copy of
+   the tree changed in memory — the real files are never touched. */
+
+/* (e-p1) Each sign on its own is detected in code, and ignored in a comment. */
+$osgSignSamples = [
+    'filter-flags'    => 'filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_RES_RANGE);',
+    'metadata-octets' => 'if ($b0 === 169 && $b1 === 254) { return false; }',
+    'rfc1918-octets'  => "if (str_starts_with(\$ip, '192.168.')) { return true; }",
+    'dns-lookup'      => '$ips = gethostbynamel($host);',
+    'byte-parse'      => '$packed = inet_pton($ip);',
+];
+foreach ($osgSignSamples as $osgName => $osgLine) {
+    $osgInCode    = osgForkSigns("<?php\n" . $osgLine . "\n");
+    $osgInComment = osgForkSigns("<?php\n/* " . $osgLine . " */\n// " . $osgLine . "\n");
+    ok("PROOF (e-p1): the '{$osgName}' sign is found in code", $osgInCode === ["line 2: {$osgName}"]);
+    ok("PROOF (e-p1): the '{$osgName}' sign is ignored inside a comment", $osgInComment === []);
+}
+
+/* (e-p2) Put a piece of the deleted webhook copy back into webhooks.php: the
+   scan must go red and name that file. */
+$osgWithOldFork = $osgTree;
+$osgWithOldFork['public_html/includes/webhooks.php'] .= "\nfunction _webhookIpv4IsPublic(int \$b0, int \$b1): bool\n{\n"
+    . "    if (\$b0 === 169 && \$b1 === 254) { return false; }\n    return true;\n}\n";
+$osgP2 = osgScanForForks($osgWithOldFork, OSG_ALLOWED_SIGNS);
+ok('PROOF (e-p2): re-adding a piece of the old webhook range check to webhooks.php turns the scan red, naming webhooks.php',
+    count($osgP2) === 1 && str_starts_with($osgP2[0], 'public_html/includes/webhooks.php:'));
+
+/* (e-p3) A brand-new outbound client, on nobody's list, with its own check:
+   found purely because the walk reads every file. */
+$osgWithNewClient = $osgTree;
+$osgWithNewClient['public_html/includes/zz_imaginary_new_client.php'] = "<?php\n\$ch = curl_init();\n"
+    . "if (!filter_var(\$ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE)) { return null; }\n";
+$osgP3 = osgScanForForks($osgWithNewClient, OSG_ALLOWED_SIGNS);
+ok('PROOF (e-p3): a new outbound client with its own range check, named on no list, turns the scan red',
+    count($osgP3) === 1 && str_starts_with($osgP3[0], 'public_html/includes/zz_imaginary_new_client.php:'));
+
+/* (e-p4) An allowed file gaining ONE more sign is still caught (count-exact). */
+$osgWithExtra = $osgTree;
+$osgWithExtra['public_html/includes/ip_geolocation.php'] .= "\n\$x = dns_get_record(\$h, DNS_A);\n";
+$osgP4 = osgScanForForks($osgWithExtra, OSG_ALLOWED_SIGNS);
+ok('PROOF (e-p4): one extra sign in a file on the short list turns the scan red',
+    count($osgP4) === 1 && str_starts_with($osgP4[0], 'public_html/includes/ip_geolocation.php:'));
+
+/* (e-p5) An entry for a file that no longer has the signs is reported as stale, so the short list cannot
+   quietly keep room for a future copy. */
+$osgP5 = osgScanForForks($osgTree, OSG_ALLOWED_SIGNS + ['public_html/manage/configuration.php' => 3]);
+ok('PROOF (e-p5): a stale short-list entry is reported',
+    count($osgP5) === 1 && str_contains($osgP5[0], 'configuration.php: expected 3 sign(s), found 0'));
+
+/* =========================================================================
+ * (f) STRUCTURAL — the webhook sender uses the shared check and connects to an
+ * address that check returned (#2111).
+ *
+ * ELI5: webhooks must ask network_guard.php, and must then connect to one of the
+ * very addresses it approved — not look the name up a second time, which is how
+ * a name that changes its answer (DNS rebinding) would slip through.
+ * ========================================================================= */
+$webhooksFile  = $repo . '/appWeb/public_html/includes/webhooks.php';
+$webhookAdmin  = $repo . '/appWeb/public_html/includes/webhook_admin.php';
+$webhooksRaw   = (string)file_get_contents($webhooksFile);
+
+/** Code of one function (comments removed), or '' when it is not found. */
+function osgFunctionBody(string $src, string $fn): string
+{
+    $code = osgCodeOnly($src);
+    if (preg_match('/function\s+' . preg_quote($fn, '/') . '\s*\(.*?\n\}\n/s', $code, $m) !== 1) {
+        return '';
+    }
+    return $m[0];
+}
+
+/** The four structural facts about webhooks, as [label => bool]. */
+function osgWebhookFacts(string $webhooksSrc, string $adminSrc): array
+{
+    $wrap = osgFunctionBody($webhooksSrc, 'webhookCheckTargetHost');
+    $post = osgFunctionBody($webhooksSrc, 'webhookHttpPost');
+    return [
+        'webhooks.php loads includes/network_guard.php'
+            => str_contains(osgCodeOnly($webhooksSrc), "'network_guard.php'"),
+        'webhookCheckTargetHost() asks the shared ihymnsHostCheck() and hands back an address it returned'
+            => str_contains($wrap, 'ihymnsHostCheck($host)') && str_contains($wrap, "\$check['ips'][0]"),
+        'webhookHttpPost() checks through webhookCheckTargetHost() and connects (CURLOPT_RESOLVE) to the address it returned'
+            /* The second argument is the only switch that lets a private address through, so it is pinned
+               exactly: written as `true` (or anything wider) it would turn the refusal off. */
+            => str_contains($post, '$target = webhookCheckTargetHost($host, $allowLoopback && $isLoopbackHost);')
+               && (bool)preg_match("/\\\$pinIp\s*=\s*\(string\)\\\$target\['ip'\];/", $post)
+               && (bool)preg_match('/CURLOPT_RESOLVE\s*=>\s*\[\$host\s*\.\s*\'\:\'\s*\.\s*\$port\s*\.\s*\'\:\'\s*\.\s*\$pinIp\]/', $post),
+        'webhook_admin.php checks a saved URL through the same webhookCheckTargetHost()'
+            => str_contains(osgCodeOnly($adminSrc), 'webhookCheckTargetHost($host, false);'),
+    ];
+}
+
+$osgAdminRaw = (string)file_get_contents($webhookAdmin);
+foreach (osgWebhookFacts($webhooksRaw, $osgAdminRaw) as $osgLabel => $osgFact) {
+    ok("(f) {$osgLabel}", $osgFact);
+}
+
+/* PROOF (f-p1): make the sender look the name up AGAIN for the connection (the
+   rebinding mistake). The "connects to the address it returned" fact must go
+   red — and the tree scan must ALSO go red, because a lookup outside the guard
+   is one of its signs. */
+$osgRelookup = str_replace("\$pinIp = (string)\$target['ip'];", "\$pinIp = (string)gethostbyname(\$host);", $webhooksRaw);
+ok('PROOF (f-p1) setup sanity: the pin line was found in real source', $osgRelookup !== $webhooksRaw);
+$osgFactsP1 = osgWebhookFacts($osgRelookup, $osgAdminRaw);
+ok('PROOF (f-p1): connecting to a second lookup instead of the checked address is detected',
+    $osgFactsP1['webhookHttpPost() checks through webhookCheckTargetHost() and connects (CURLOPT_RESOLVE) to the address it returned'] === false);
+$osgTreeP1 = $osgTree;
+$osgTreeP1['public_html/includes/webhooks.php'] = $osgRelookup;
+ok('PROOF (f-p1): the same change also turns the tree scan red', osgScanForForks($osgTreeP1, OSG_ALLOWED_SIGNS) !== []);
+
+/* PROOF (f-p2): make the wrapper stop asking the shared check. */
+$osgNoShared = str_replace('$check = ihymnsHostCheck($host);', "\$check = ['private' => false, 'ips' => [\$host]];", $webhooksRaw);
+ok('PROOF (f-p2) setup sanity: the shared-check call was found in real source', $osgNoShared !== $webhooksRaw);
+ok('PROOF (f-p2): a wrapper that no longer asks ihymnsHostCheck() is detected',
+    osgWebhookFacts($osgNoShared, $osgAdminRaw)['webhookCheckTargetHost() asks the shared ihymnsHostCheck() and hands back an address it returned'] === false);
+
+/* PROOF (f-p3): make the save-time check go its own way. */
+$osgAdminForked = str_replace('webhookCheckTargetHost($host, false)', 'array_fill(0, 1, $host)', $osgAdminRaw);
+ok('PROOF (f-p3) setup sanity: the save-time call was found in real source', $osgAdminForked !== $osgAdminRaw);
+ok('PROOF (f-p3): a save-time check that no longer uses webhookCheckTargetHost() is detected',
+    osgWebhookFacts($webhooksRaw, $osgAdminForked)['webhook_admin.php checks a saved URL through the same webhookCheckTargetHost()'] === false);
+
+/* (g) FUNCTIONAL — the host check and the yes/no answer always agree, and the
+   address handed back is one that was judged. Literal hosts only (no DNS). */
+foreach (['8.8.8.8', '10.0.0.1', '[::1]', '64:ff9b::a9fe:a9fe', '%31%32%37.0.0.1', '', '2001:4860:4860::8888'] as $osgH) {
+    $osgC = ihymnsHostCheck($osgH);
+    ok("(g) ihymnsHostCheck('{$osgH}') and ihymnsHostResolvesPrivate() give the same verdict",
+        $osgC['private'] === ihymnsHostResolvesPrivate($osgH));
+}
+ok("(g) ihymnsHostCheck('[2001:4860:4860::8888]') hands back the bare address it judged",
+    ihymnsHostCheck('[2001:4860:4860::8888]') === ['private' => false, 'ips' => ['2001:4860:4860::8888']]);
+ok("(g) ihymnsHostCheck('0x7f000001') hands back the decoded address it judged, and refuses it",
+    ihymnsHostCheck('0x7f000001') === ['private' => true, 'ips' => ['127.0.0.1']]);
+
+/* =========================================================================
  * REPORT
  * ========================================================================= */
 echo "\n{$passed} passed, {$failed} failed";
@@ -636,7 +920,9 @@ if ($failed > 0) {
     echo "\n";
     exit(1);
 }
-echo "\n\nAll three outbound-service clients (CueRCode, IntApps, Internet Archive) now refuse a private/reserved destination "
+echo "\n\nNo PHP file under appWeb/ carries its own private-address check (tree scan, short list count-exact), "
+   . "the webhook sender checks through the shared core and connects to an address it approved, and "
+   . "all three outbound-service clients (CueRCode, IntApps, Internet Archive) refuse a private/reserved destination "
    . "(including the 169.254.169.254 cloud-metadata address) through the ONE shared "
    . "ihymnsHostResolvesPrivate() core, skip that check ONLY via the same knob that "
    . "already unlocks the local-test loopback carve-out, leave every pre-existing "

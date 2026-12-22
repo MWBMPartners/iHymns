@@ -103,6 +103,7 @@ $SMTP_SECURE_OPTIONS       = ihymnsSmtpSecureOptions();
    EmailService.php reads the SAME host/port/secure when an office365 / gmail
    provider is sent server-side (no drift between UI and sender). */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'smtp_presets.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'network_guard.php';
 $SMTP_PRESETS = ihymns_smtp_presets();
 
 /* ----------------------------------------------------------------------
@@ -176,31 +177,9 @@ $csrfFailed  = false;
    10.x) is a low-risk SSRF surface (admin-gated, SMTP-not-HTTP), so we surface a
    heads-up rather than reject. Returns false for unresolvable hosts (don't warn on
    a typo) and for the public provider endpoints (office365/gmail), so the common
-   case never trips. FILTER_VALIDATE_IP with NO_PRIV|NO_RES returns false when the
-   IP IS in a private/reserved range — see the PHP manual on filter flags. */
-$smtpHostIsPrivate = function (string $host): bool {
-    $host = trim($host);
-    if ($host === '') { return false; }
-    $ips = [];
-    if (filter_var($host, FILTER_VALIDATE_IP)) {
-        $ips[] = $host;                                  /* host is already a literal IP */
-    } else {
-        $v4 = @gethostbynamel($host);                    /* IPv4 A records, or false */
-        if (is_array($v4)) { $ips = array_merge($ips, $v4); }
-        $aaaa = @dns_get_record($host, DNS_AAAA);        /* IPv6 AAAA records, best-effort */
-        if (is_array($aaaa)) {
-            foreach ($aaaa as $rec) {
-                if (!empty($rec['ipv6'])) { $ips[] = (string)$rec['ipv6']; }
-            }
-        }
-    }
-    foreach ($ips as $ip) {
-        if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
-            return true;                                 /* a private/reserved address among the resolutions */
-        }
-    }
-    return false;
-};
+   case never trips. */
+/* The yes/no itself is the ONE shared check (rule #49, #2111): this page used to carry its own weaker copy. */
+$smtpHostIsPrivate = static fn(string $host): bool => ihymnsHostResolvesPrivate($host);
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     /* #2003 — "Connect a service" wizard: live-test branch. An early,
