@@ -6,7 +6,9 @@
  * the build setting fills in, and that the client really attaches the header.
  *
  * MUTATIONS RUN (each fails this test, then restored): change the word in Shared.xcconfig; delete the
- * `setValue(scope` line from APIClient.swift; remove the key from one Info.plist; change the PHP constant.
+ * `setValue(scope` line from APIClient.swift; remove the key from one Info.plist; change the PHP constant;
+ * (step 9 remainder) drop `removeAllSongSummaries` from the emptying; drop the post-sign-in refresh;
+ * drop the sign-out clearing call; drop `optionalAuth` from the app_status endpoint.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -36,6 +38,28 @@ const plists = execSync('git ls-files "appApple/**/Info.plist"', { cwd: root }).
 const withChannel = plists.filter((p) => read(p).includes('<key>IHAPIChannel</key>'));
 t('found the app Info.plists (floor 2)', withChannel.length >= 2);
 for (const p of withChannel) t(p + ' carries IHContentScope', read(p).includes('<key>IHContentScope</key>') && read(p).includes('$(IH_CONTENT_SCOPE)'));
+
+// ---- Step 9 remainder (#2280): emptying what was saved when the kind of reader changes ----
+const kit = 'appApple/Packages/iHymnsKit/Sources/';
+const strip = (f) => read(kit + f).replace(/\/\/.*$/gm, '');
+const scope = strip('IHModels/ContentScope.swift');
+const jsScope = read('appWeb/public_html/js/modules/content-scope.js');
+const jsWords = (jsScope.match(/CONTENT_SCOPES = Object\.freeze\(\[([^\]]+)\]/) || [])[1] || '';
+t('the two words in Swift are the two words in the PWA module',
+    scope.includes('case publicDomain = "public-domain"') && scope.includes('case licensed = "licensed"')
+    && jsWords.includes("'public-domain'") && jsWords.includes("'licensed'"));
+t('app_status decodes contentScope', /contentScope = .*decodeIfPresent\(String\.self, forKey: \.contentScope\)/.test(strip('IHModels/AppStatus.swift')));
+t('app_status carries the sign-in when there is one (the answer depends on who asks)', /appStatus = Endpoint\(action: "app_status", optionalAuth: true\)/.test(strip('IHAPI/AppStatusEndpoint.swift')));
+const vm = strip('IHFeatures/AppRootViewModel+ContentScope.swift');
+for (const [what, re] of [
+    ['saved songs are emptied', /removeAllSavedSongs\(\)/], ['downloaded files are emptied', /removeAllCachedMedia\(\)/],
+    ['the cached song list is emptied', /removeAllSongSummaries\(\)/], ['recently viewed is emptied', /recentlyViewedStore\.clear\(\)/],
+    ['the Spotlight index is emptied', /spotlightIndexer\.removeAll\(\)/], ['the song list is fetched again after a change', /decision == \.clear \{\s*await loadCatalogue\(\)/],
+]) t(what, re.test(vm));
+t('launch applies the answer', /await applyContentScope\(status\?\.contentScope\)/.test(strip('IHFeatures/AppRootViewModel+Captcha.swift')));
+const auth = strip('IHFeatures/AppRootViewModel+Auth.swift');
+t('after sign-in the answer is asked for again', /await refreshCurrentUser\(\)\s*await refreshContentScope\(\)/.test(auth));
+t('sign-out (and account deletion) empty a licensed reader\'s saved songs', /try\? await offlineStore\.clearSetlists\(\)\s*await clearContentScopeAtSignOut\(\)/.test(auth));
 
 console.log(failed === 0 ? '\nAll assertions passed.' : `\n${failed} FAILED`);
 process.exit(failed === 0 ? 0 : 1);

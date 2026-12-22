@@ -1,0 +1,98 @@
+// AppRootViewModelContentScopeTests.swift
+// IHFeaturesTests
+//
+// ELI5: Proves that when the kind of reader changes (#2280), the device empties what it saved for the
+// other kind: the cached song list and the Spotlight index, and that a licensed reader signing out does
+// the same while an unlicensed one's sign-out does not. Uses a spy for Spotlight (never the real index).
+import Foundation
+import Testing
+import IHAPITestSupport
+import IHAppSupport
+import IHTestFixtures
+@testable import IHAPI
+@testable import IHAuth
+@testable import IHFeatures
+@testable import IHLive
+@testable import IHModels
+@testable import IHPersistence
+
+@Suite("AppRootViewModel content scope (#2280)", .serialized)
+struct AppRootViewModelContentScopeTests {
+
+    private static func response(status: Int) -> HTTPURLResponse {
+        // swiftlint:disable:next force_unwrapping
+        HTTPURLResponse(url: URL(string: "https://dev.ihymns.app/api")!, statusCode: status, httpVersion: nil, headerFields: nil)!
+    }
+
+    private actor InMemoryTokenStore: TokenStoring {
+        private var token: String?
+        func save(_ token: String) async throws { self.token = token }
+        func load() async throws -> String? { token }
+        func delete() async throws { token = nil }
+    }
+
+    private actor SpySpotlightIndex: SpotlightIndexing {
+        private(set) var deletedDomains: [String] = []
+        func indexEntries(_ entries: [SpotlightIndexEntry], inDomain domain: String) async throws {}
+        func deleteDomain(_ domain: String) async throws { deletedDomains.append(domain) }
+    }
+
+    private static func memory() -> (ContentScopeMemory, String) {
+        let suite = "test.contentscope.vm.\(UUID().uuidString)"
+        return (ContentScopeMemory(defaults: UserDefaults(suiteName: suite) ?? .standard), suite)
+    }
+
+    @MainActor
+    private func makeViewModel(spy: SpySpotlightIndex) throws -> AppRootViewModel {
+        let apiClient = APIClient(environment: .dev, session: MockURLProtocol.makeSession())
+        let sessionController = SessionController(tokenStore: InMemoryTokenStore(), apiClient: apiClient)
+        return AppRootViewModel(
+            sessionController: sessionController,
+            apiClient: apiClient,
+            offlineStore: try OfflineStore(path: nil),
+            liveFollowEngine: LiveFollowEngine(apiClient: apiClient),
+            spotlightIndexer: SpotlightIndexer(
+                index: spy,
+                defaults: UserDefaults(suiteName: "test.spotlight.\(UUID().uuidString)") ?? .standard
+            )
+        )
+    }
+
+    @Test("Emptying removes the cached song list and clears the Spotlight index")
+    func clearEmptiesStores() async throws {
+        let spy = SpySpotlightIndex()
+        let viewModel = try await makeViewModel(spy: spy)
+        let summaries = try APIClient.decodeSongsIndex(from: ContractFixtures.songsIndex())
+        try await viewModel.offlineStore.upsert(summaries)
+        #expect(try await viewModel.offlineStore.allSongSummaries().count == summaries.count)
+
+        await viewModel.clearContentScopedLocalData()
+
+        #expect(try await viewModel.offlineStore.allSongSummaries().isEmpty)
+        #expect(await spy.deletedDomains == [SpotlightIndexer.domainIdentifier])
+    }
+
+    @Test("A licensed reader's sign-out empties, an unlicensed reader's does not, and both forget the kind")
+    func signOutClearsOnlyForLicensed() async throws {
+        let (licensedMemory, suite1) = Self.memory()
+        let (publicMemory, suite2) = Self.memory()
+        defer {
+            UserDefaults(suiteName: suite1)?.removePersistentDomain(forName: suite1)
+            UserDefaults(suiteName: suite2)?.removePersistentDomain(forName: suite2)
+        }
+        licensedMemory.save(.licensed)
+        publicMemory.save(.publicDomain)
+
+        let spyA = SpySpotlightIndex()
+        let a = try await makeViewModel(spy: spyA)
+        await a.clearContentScopeAtSignOut(memory: licensedMemory)
+        #expect(await spyA.deletedDomains.count == 1)
+        #expect(licensedMemory.load() == nil)
+
+        let spyB = SpySpotlightIndex()
+        let b = try await makeViewModel(spy: spyB)
+        await b.clearContentScopeAtSignOut(memory: publicMemory)
+        #expect(await spyB.deletedDomains.isEmpty)
+        #expect(publicMemory.load() == nil)
+    }
+}

@@ -170,6 +170,8 @@ extension AppRootViewModel {
         setlists = []
         hasLoadedSetlistsFromCache = false
         try? await offlineStore.clearSetlists()
+        // #2280 — a licensed reader's saved songs must not stay for whoever signs in next.
+        await clearContentScopeAtSignOut()
     }
 
     /// Refreshes `currentUser` from `?action=auth_me` — `AccountView`'s
@@ -210,6 +212,8 @@ extension AppRootViewModel {
     /// either way).
     func syncAfterSignIn() async {
         await refreshCurrentUser()
+        // #2280 — the kind of reader depends on who is signed in (a licence), so ask again now.
+        await refreshContentScope()
         await loadFavoritesIfNeeded()
         await flushPendingFavoriteOps()
         await refreshFavoritesFromServer()
