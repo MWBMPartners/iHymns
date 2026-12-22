@@ -42,3 +42,20 @@ Docs touched across phases: help/setlists.md, help/live-follow.md, the two wiki 
 ## Open questions (answers recorded as a new decision)
 
 Q1 edits made on another device during a service; Q2 a follower whose app may not show the next song; Q3 songs not placed in any plan step; Q4 pedals; Q5 what the projector shows for a cue card; Q6 Apple "Swipe to change song" starting value.
+
+## Status of the web phases (2026-12-22, added at close-out; the plan above is unchanged)
+
+Each line says where the phase landed. Browser (Playwright) specs, real devices and second-AI review are NOT RUN for every phase; see issue #2305.
+
+- W1a: landed in `b1903def` (replayed after the #2096 history rewrite; the old `80241e31` no longer exists).
+- W1b: landed in `2ce7b310`.
+- W2a: landed in `a169b581`.
+- W2b: landed in `59830598`.
+- W3: landed in `1700d09d`.
+- W4: landed in `be2dd208`.
+- W5: landed in `7075f0d2`.
+- W6: landed in `41291c64`.
+- W7: landed in `e142e455`.
+- W8: landed in `73c0be42` (web side; Apple A1 round-trip is in `b1903def`).
+- W9: landed in the commit titled "feat(setlist): service polish and plan close-out (#2305)" (the one after `73c0be42`).
+- N1, A2-A7, D1: not started.

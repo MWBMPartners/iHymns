@@ -43,6 +43,7 @@ import { findSavedSongs, saveMissingSongs } from './service-ready.js';
 import { setPresentCarryOnProvider, requestPresentReopen, consumePresentReopen, openPresentMode } from './present-mode.js';
 import { teardownServiceUi, renderTopStrip, renderBackStrip, openListSheet, openEndConfirm, showEdgePrompt, hideEdgePrompt, renderCueCard, openReadyDialog, openNotesDialog } from './service-mode.js';
 import { entryNote, withNote } from './leader-notes.js';
+import { buildOnePageDoc } from './service-onepage.js';
 import { prefersReducedMotion } from '../utils/motion.js';
 import { loadTemplates, pickPrintTemplate, fetchSong, renderTemplateBodyHtml, printCss, applyCustomLayout, downloadPrintPdf, printUsageContextFor, promptForCopies, pdfFilenameFor, hideBrokenPrintImages } from './print.js';
 /* #2073 commit 8 — "who sings this line" (voice parts + echo). The song_detail
@@ -3525,6 +3526,41 @@ export class SetList {
         };
     }
 
+    /**
+     * "Whole service on one page" (#2305 W9): every song and step of the running
+     * order on one flowing page, drawn by the ONE print renderer (rule #39) in the
+     * template the person picks, then the browser's print window opens. Songs
+     * come from the shared fetchSong() (already tier- and public-domain-checked
+     * on the server); one that cannot be fetched is listed as not available.
+     * @private
+     * @param {string} name   The set list's name
+     * @param {Array} order   From buildRunningOrder()
+     */
+    async _printWholeService(name, order) {
+        const templates = await loadTemplates(this.app);
+        const picked = await pickPrintTemplate(this.app, templates);
+        if (!picked) return;
+        this.app.showToast('Preparing the whole service...', 'info', 2000);
+        const ids = [...new Set(order.filter((s) => s.kind !== 'cue').map((s) => s.id))];
+        const fetched = await Promise.all(ids.map((id) => fetchSong(this.app, id)));
+        const songs = {};
+        ids.forEach((id, i) => { songs[id] = fetched[i]; });
+        const w = window.open('', '_blank', 'width=800,height=600');
+        if (!w) { this.app.showToast('Pop-up blocked. Please allow pop-ups for printing.', 'danger'); return; }
+        /* Printed-at moment, in the viewer's own time zone with the zone named (rule #59). */
+        const dateText = formatInstant(new Date().toISOString(), { style: 'readable' })?.text || '';
+        w.document.write(buildOnePageDoc({
+            name,
+            dateText,
+            order: order.map((s) => ({ ...s, title: s.title ? (s.kind === 'cue' ? s.title : toTitleCase(s.title)) : null })),
+            songs,
+            template: picked.tpl,
+        }));
+        w.document.close();
+        hideBrokenPrintImages(w.document);
+        w.onload = () => { w.print(); };
+    }
+
     /** The dialog's current answer, for a re-draw that only changes the button. @private */
     _readyState(songs, sum) {
         return { headline: readyHeadline(sum), rows: sum.rows, missing: sum.missing.length };
@@ -3563,6 +3599,7 @@ export class SetList {
             place,
             name: ctx.name,
             onReady: () => this._openReadyCheck(ctx.name, order),
+            onOnePage: () => this._printWholeService(ctx.name, order),
             onPick: (slot) => this._goToSlot(slot),
             /* The "Show the order" switch matters only while others follow this
                service, so it is offered only while hosting a live session. */

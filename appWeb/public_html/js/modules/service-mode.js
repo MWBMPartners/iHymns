@@ -114,7 +114,8 @@ function openDialog(id, labelId, html, role) {
  * The List button's sheet: the whole running order, the current song marked.
  * @param {{order:Array<{id:string,title:?string,index:number}>, place:number, name:string, onPick:(slot:object)=>void,
  *          followers?:{on:boolean, onChange:(on:boolean)=>void}}} p
- *   `onReady` adds a "Ready for Worship" button that closes the sheet and calls it.
+ *   `onReady` adds a "Ready for Worship" button that closes the sheet and calls it;
+ *   `onOnePage` does the same for "Whole service on one page".
  *   `followers` adds the leader's "Show the order" switch (only passed while hosting a live session).
  */
 export function openListSheet(p) {
@@ -136,11 +137,13 @@ export function openListSheet(p) {
             </div>` : ''}
             <div class="setlist-end-actions">
                 ${p.onReady ? '<button type="button" class="btn btn-outline-primary setlist-end-btn" data-service-ready>Ready for Worship</button>' : ''}
+                ${p.onOnePage ? '<button type="button" class="btn btn-outline-primary setlist-end-btn" data-service-onepage>Whole service on one page</button>' : ''}
                 <button type="button" class="btn btn-outline-secondary setlist-end-btn" data-service-close>Close</button>
             </div>
         </div>`, 'dialog');
     el.querySelector('[data-service-close]').addEventListener('click', () => el.close());
     el.querySelector('[data-service-ready]')?.addEventListener('click', () => { el.remove(); p.onReady(); });
+    el.querySelector('[data-service-onepage]')?.addEventListener('click', () => { el.remove(); p.onOnePage(); });
     el.querySelector('#service-show-order')?.addEventListener('change', (e) => p.followers.onChange(!!e.target.checked));
     el.querySelectorAll('[data-service-slot]').forEach((b) => {
         b.addEventListener('click', () => {
