@@ -1,0 +1,62 @@
+// AppRootViewModel+ContentScope.swift
+//
+// ELI5: When the public-domain rule is on, the server says whether this reader is "public-domain"
+// (sees only confirmed public-domain songs) or "licensed" (sees everything). If that answer
+// changes, or a licensed reader signs out, everything this device kept for the other kind of
+// reader is emptied: saved songs, downloaded files, the cached song list, recently viewed, and
+// the Spotlight search index. Then the song list is fetched again, so only what the server now
+// serves is held. (#2280, D-017; plan section 5 part 5.)
+//
+// Handoff: the Handoff activity is not stored. It exists only while a song screen is showing and
+// carries just a web address, so there is nothing to empty.
+import Foundation
+import IHAPI
+import IHModels
+import IHPersistence
+import IHAppSupport
+
+extension AppRootViewModel {
+    /// Compares the server's answer with the last one remembered and empties everything saved for
+    /// the other kind of reader when it changed. `nil` (rule off) changes nothing.
+    func applyContentScope(_ scope: ContentScope?, memory: ContentScopeMemory = ContentScopeMemory()) async {
+        let decision = ContentScopeChange.decide(previous: memory.load(), next: scope)
+        if decision == .clear {
+            await clearContentScopedLocalData()
+        }
+        if decision != .none, let scope {
+            memory.save(scope)
+        }
+        if decision == .clear {
+            // Hold only what the server now serves this reader.
+            await loadCatalogue()
+        }
+    }
+
+    /// Re-reads `app_status` (now with the sign-in attached, if any) and applies the answer. Called
+    /// after a sign-in, because the answer depends on who is asking.
+    func refreshContentScope() async {
+        guard let status = try? await apiClient.appStatus() else { return }
+        appStatus = status
+        await applyContentScope(status.contentScope)
+    }
+
+    /// Sign-out: whoever signs in next on this device may be an unlicensed reader, so if the last
+    /// kind seen was `.licensed` everything saved for a licensed reader goes. Always forgets the
+    /// remembered kind.
+    func clearContentScopeAtSignOut(memory: ContentScopeMemory = ContentScopeMemory()) async {
+        if memory.load() == .licensed {
+            await clearContentScopedLocalData()
+        }
+        memory.forget()
+    }
+
+    /// Empties every store that can hold song titles or words for the other kind of reader.
+    func clearContentScopedLocalData() async {
+        try? await offlineStore.removeAllSavedSongs()
+        try? await offlineStore.removeAllCachedMedia()
+        try? await offlineStore.removeAllSongSummaries()
+        recentlyViewedStore.clear()
+        recentlyViewedSongs = recentlyViewedStore.load()
+        await spotlightIndexer.removeAll()
+    }
+}

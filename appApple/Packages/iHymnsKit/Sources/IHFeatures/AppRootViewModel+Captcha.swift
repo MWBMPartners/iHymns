@@ -46,6 +46,8 @@ extension AppRootViewModel {
         let status = try? await apiClient.appStatus()
         appStatus = status
         captchaConfig = status?.captcha
+        // #2280 — the public-domain rule's kind of reader: empty what was saved for the other kind.
+        await applyContentScope(status?.contentScope)
     }
 
     /// Is `form` (a `CaptchaConfig.loginFormKey`/`.emailLoginFormKey` value)
