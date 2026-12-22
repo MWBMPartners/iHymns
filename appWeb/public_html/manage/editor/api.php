@@ -1505,6 +1505,10 @@ switch ($action) {
                    to remove, produced as a SIDE EFFECT of an action aimed at the
                    lyrics. A restore keeps the song's current home; moving books is
                    an explicit act that funnels through songRelocate(). */
+                /* #2280 — a restore never confirms public domain; keep the stamp only if
+                   the flag is unchanged (the ONE core, includes/pd_confirm.php). */
+                require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pd_confirm.php';
+                $pdRestorePrev = pdConfirmFlagsFor($db, $songId);
                 $upd = $db->prepare(
                     'UPDATE tblSongs SET Title=?, Number=?, Verified=?,
                         LyricsPublicDomain=?, MusicPublicDomain=?, HasAudio=?,
@@ -1518,6 +1522,7 @@ switch ($action) {
                 );
                 $upd->execute();
                 $upd->close();
+                pdConfirmReconcileAfterFlagWrite($db, $songId, $pdRestorePrev, null, false);
 
                 /* #1039 Part A — a restore is a LyricsText + Title write funnel:
                    fold the restored values into the search mirror (and repair
