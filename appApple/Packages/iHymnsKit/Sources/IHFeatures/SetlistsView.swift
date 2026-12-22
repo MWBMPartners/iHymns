@@ -41,6 +41,8 @@ public struct SetlistsView: View {
     public var body: some View {
         content
             .navigationTitle("Setlists")
+            // #2283 — a list screen keeps the tab bar when the side strip is full.
+            .ihToolbarPrefers(.tabBar)
             .navigationDestination(for: Setlist.self) { setlist in
                 SetlistDetailView(setlistId: setlist.id, rootViewModel: rootViewModel)
             }
