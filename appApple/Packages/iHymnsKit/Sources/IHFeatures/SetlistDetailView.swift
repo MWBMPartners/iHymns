@@ -55,10 +55,10 @@ public struct SetlistDetailView: View {
             // screen's own rows now push `SongPagerRequest` below: anything
             // pushed from WITHIN a `SongDetailView` reached via either path
             // (e.g. its "Related Songs" shelf) still needs somewhere to land.
-            .navigationDestination(for: SongID.self) { songId in
+            .ihStandaloneDestination(for: SongID.self) { songId in
                 SongDetailView(songId: songId, rootViewModel: rootViewModel)
             }
-            .navigationDestination(for: SongPagerRequest.self) { request in
+            .ihStandaloneDestination(for: SongPagerRequest.self) { request in
                 SongPagerView(initialSongId: request.songId, context: request.context, rootViewModel: rootViewModel)
             }
             .toolbar { toolbarContent }

@@ -60,7 +60,7 @@ public struct HomeView: View {
         .navigationTitle("Home")
         // #2283 — a list screen keeps the tab bar when the side strip is full.
         .ihToolbarPrefers(.tabBar)
-        .navigationDestination(for: SongID.self) { songId in
+        .ihStandaloneDestination(for: SongID.self) { songId in
             SongDetailView(songId: songId, rootViewModel: rootViewModel)
         }
         .task { await viewModel.loadIfNeeded() }
@@ -93,7 +93,7 @@ public struct HomeView: View {
 
         case .loaded(let sotd):
             if let song = sotd.song {
-                NavigationLink(value: song.songId) {
+                IHSectionLink(.song(song.songId), legacy: song.songId) {
                     SongOfTheDayHeroCard(sotd: sotd, song: song)
                 }
                 .buttonStyle(.plain)
@@ -112,7 +112,7 @@ public struct HomeView: View {
     @ViewBuilder
     private var resumeSection: some View {
         if let resume = viewModel.resumeSong {
-            NavigationLink(value: resume.songId) {
+            IHSectionLink(.song(resume.songId), legacy: resume.songId) {
                 HStack(spacing: 12) {
                     Image(systemName: "arrow.uturn.forward.circle.fill")
                         .font(.title2)
@@ -157,7 +157,7 @@ public struct HomeView: View {
     @ViewBuilder
     private var activitySummarySection: some View {
         if let summary = viewModel.activitySummary {
-            NavigationLink {
+            IHSectionDestinationLink(.activity) {
                 UsageStatsView(rootViewModel: rootViewModel)
             } label: {
                 HomeActivityCard(summary: summary)
@@ -183,7 +183,7 @@ public struct HomeView: View {
     /// destinations for whatever the user does once inside it (see that
     /// file's header for why every hosting stack needs its own copy).
     private var browseSongbooksCard: some View {
-        NavigationLink {
+        IHSectionDestinationLink(.songbooksBrowser) {
             SongbooksView(rootViewModel: rootViewModel)
         } label: {
             HStack(spacing: 12) {
