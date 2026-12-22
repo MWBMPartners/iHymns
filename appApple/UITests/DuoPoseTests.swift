@@ -75,7 +75,7 @@ final class DuoPoseTests: XCTestCase {
 
         setHinge(closed)
         XCTAssertTrue(lyric(app).waitForExistence(timeout: 10), "song still showing after closing again")
-        XCTAssertEqual(depths(app).hasPrefix("depth 1,"), true, "the saved path still holds the song")
+        XCTAssertTrue(place(app).contains("home=song:HYM-0003"), "the saved place still holds the song")
         shot(app, "duo-4-closed-again")
     }
 
@@ -84,12 +84,148 @@ final class DuoPoseTests: XCTestCase {
     func testTappingAfterALinkShowsTheTappedSong() throws {
         let app = try launch(["-IHYMNS_DEMO_SCREEN", "song", "-IHYMNS_DEMO_SONG", "HYM-0005"])
         XCTAssertTrue(app.staticTexts["Abide with Me"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(place(app).contains("home=song:HYM-0005+0"), "the link is recorded as the pick: \(place(app))")
         setHinge(flat)
         let sotd = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Song of the Day'")).firstMatch
         XCTAssertTrue(sotd.waitForExistence(timeout: 5), "the Song of the Day card is there")
         sotd.tap()
         XCTAssertTrue(lyric(app).waitForExistence(timeout: 10), "the tapped song (Nearer, My God) is shown")
-        XCTAssertTrue(depths(app).hasPrefix("depth 0,"), "the pushed link song was cleared by the tap")
+        XCTAssertTrue(place(app).contains("home=song:HYM-0003+0"), "the tap replaced the link's song: \(place(app))")
+        XCTAssertTrue(depths(app).hasPrefix("depth 0,"), "nothing is pushed on top of the pick")
+    }
+
+    // MARK: a TAPPED song is kept like a linked one (D-023)
+
+    private func songRow(_ app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'Nearer, My God'")).firstMatch
+    }
+    private func place(_ app: XCUIApplication) -> String { app.staticTexts["debug.place"].label }
+
+    func testTappedSongSurvivesOpeningAndClosing() throws {
+        let app = try launch(["-IHYMNS_DEMO_SCREEN", "search"])
+        XCTAssertTrue(songRow(app).waitForExistence(timeout: 10))
+        songRow(app).tap()
+        XCTAssertTrue(lyric(app).waitForExistence(timeout: 10), "tapped song shows while closed")
+        shot(app, "tap-1-closed")
+        setHinge(flat)
+        XCTAssertTrue(lyric(app).waitForExistence(timeout: 10), "same song on the right page")
+        XCTAssertTrue(songRow(app).exists && songRow(app).isSelected, "the list row is highlighted")
+        shot(app, "tap-2-flat")
+        setHinge(halfOpen)
+        XCTAssertTrue(lyric(app).exists, "still there half open")
+        shot(app, "tap-3-half")
+        setHinge(closed)
+        XCTAssertTrue(lyric(app).waitForExistence(timeout: 10), "still there after closing")
+        XCTAssertTrue(place(app).contains("search=song:HYM-0003+0"), place(app))
+        shot(app, "tap-4-closed-again")
+    }
+
+    func testTappedSongbookSongSurvives() throws {
+        let app = try launch(["-IHYMNS_DEMO_SCREEN", "songbooks"])
+        setHinge(flat)
+        let tile = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Classic Hymns' OR label CONTAINS 'HYM'")).firstMatch
+        XCTAssertTrue(tile.waitForExistence(timeout: 10), "a songbook tile")
+        tile.tap()
+        let song3 = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Nearer, My God'")).firstMatch
+        XCTAssertTrue(song3.waitForExistence(timeout: 10), "the songbook's songs show on the right page")
+        song3.tap()
+        XCTAssertTrue(lyric(app).waitForExistence(timeout: 10))
+        XCTAssertTrue(place(app).contains("songbooks=songbook:HYM+1"), place(app))
+        shot(app, "tap-songbook-flat")
+        setHinge(closed)
+        XCTAssertTrue(lyric(app).waitForExistence(timeout: 10), "song 3 still shown after closing")
+        setHinge(flat)
+        XCTAssertTrue(lyric(app).waitForExistence(timeout: 10), "and after opening again")
+        // Back on the song side returns to the songbook's songs.
+        let back = app.buttons.matching(NSPredicate(format: "label == 'Back' OR label CONTAINS 'Classic'")).firstMatch
+        if back.waitForExistence(timeout: 3) {
+            back.tap()
+            XCTAssertTrue(place(app).contains("songbooks=-"), "Back clears the pick (compact column went back to the list): " + place(app))
+            XCTAssertFalse(lyric(app).exists, "the song is gone after Back")
+        } else {
+            XCTFail("no Back button on the song side")
+        }
+    }
+
+    func testHomeCardTapSurvives() throws {
+        let app = try launch()
+        let sotd = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Song of the Day'")).firstMatch
+        XCTAssertTrue(sotd.waitForExistence(timeout: 10))
+        sotd.tap()
+        XCTAssertTrue(lyric(app).waitForExistence(timeout: 10), "card tap shows the song while closed")
+        setHinge(flat)
+        XCTAssertTrue(lyric(app).waitForExistence(timeout: 10), "same song on the right page")
+        XCTAssertGreaterThan(lyric(app).frame.minX, 200, "on the right-hand page")
+        shot(app, "tap-home-flat")
+    }
+
+    func testBackWhileClosedForgetsTheSong() throws {
+        let app = try launch(["-IHYMNS_DEMO_SCREEN", "search"])
+        XCTAssertTrue(songRow(app).waitForExistence(timeout: 10))
+        songRow(app).tap()
+        XCTAssertTrue(lyric(app).waitForExistence(timeout: 10))
+        let back = app.buttons.matching(NSPredicate(format: "label == 'Back'")).firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        back.tap()
+        Thread.sleep(forTimeInterval: 1)
+        setHinge(flat)
+        XCTAssertTrue(app.staticTexts["Select a Song"].waitForExistence(timeout: 10), "the right page is the placeholder")
+        XCTAssertTrue(place(app).contains("search=-+0"), place(app))
+        shot(app, "tap-back-forgets")
+    }
+
+    func testPlaceIsRestoredAfterRelaunch() throws {
+        // The test cannot make the system end the app and bring scene storage back, so a Debug-only copy in
+        // UserDefaults (-IHYMNS_PLACE_TO_DEFAULTS / -IHYMNS_PLACE_FROM_DEFAULTS) proves the rest of the path.
+        let app = try launch(["-IHYMNS_DEMO_SCREEN", "search", "-IHYMNS_PLACE_TO_DEFAULTS"], requireHinge: false)
+        XCTAssertTrue(songRow(app).waitForExistence(timeout: 10))
+        songRow(app).tap()
+        XCTAssertTrue(lyric(app).waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 1)
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 2)
+        app.terminate()
+        let again = XCUIApplication()
+        again.launchArguments = ["-IHYMNS_SCREENSHOT_DEMO", "-IHYMNS_PLACE_FROM_DEFAULTS"]
+        again.launch()
+        XCTAssertTrue(again.wait(for: .runningForeground, timeout: 20))
+        XCTAssertTrue(lyric(again).waitForExistence(timeout: 15), "the same song is shown after a relaunch")
+        XCTAssertTrue(place(again).contains("search=song:HYM-0003"), place(again))
+    }
+
+    // MARK: the reading spread (review findings)
+
+    func testSpreadEndsWhenTheSongLeaves() throws {
+        let app = try launch(song5Link() + ["-IHYMNS_DEMO_COMPANION"])
+        setHinge(flat)
+        XCTAssertTrue(lyric(app).waitForExistence(timeout: 10))
+        let spread = app.buttons["Spread"].firstMatch
+        if !spread.exists, app.buttons["More"].firstMatch.exists { app.buttons["More"].firstMatch.tap() }
+        XCTAssertTrue(spread.waitForExistence(timeout: 5))
+        spread.tap()
+        Thread.sleep(forTimeInterval: 2)
+        // Close the phone, Back out of the song, open it again: the list must be there, not a blank page.
+        setHinge(closed)
+        let back = app.buttons.matching(NSPredicate(format: "label == 'Back'")).firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 5), "Back is offered while closed")
+        back.tap()
+        Thread.sleep(forTimeInterval: 1)
+        setHinge(flat)
+        XCTAssertTrue(app.staticTexts["Select a Song"].waitForExistence(timeout: 10), "placeholder, not a hidden list with nothing to read")
+        XCTAssertTrue(app.staticTexts["Song of the Day"].firstMatch.exists || app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Song of the Day'")).firstMatch.exists, "the list column is visible")
+        shot(app, "spread-ended")
+    }
+
+    func testNoSpreadButtonInASheet() throws {
+        let app = try launch(["-IHYMNS_DEMO_NOWPLAYING", "-IHYMNS_DEMO_COMPANION"])
+        setHinge(flat)
+        let bar = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Now playing'")).firstMatch
+        XCTAssertTrue(bar.waitForExistence(timeout: 10))
+        bar.tap()
+        XCTAssertTrue(app.staticTexts["Amazing grace! How sweet the sound"].firstMatch.waitForExistence(timeout: 10), "the sheet shows the song")
+        let spread = app.buttons["Spread"].firstMatch
+        if !spread.exists, app.buttons["More"].firstMatch.exists { app.buttons["More"].firstMatch.tap() }
+        XCTAssertFalse(app.buttons["Spread"].exists, "a sheet has no list to hide, so no Spread button")
     }
 
     // MARK: bottom bars are visible beside the vertical tab strip
@@ -152,5 +288,19 @@ final class DuoPoseTests: XCTestCase {
         let buttons = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'sidebar'"))
         XCTAssertEqual(buttons.count, 1, "exactly one sidebar button")
         shot(app, "ipad-home")
+    }
+
+    func testIPadRowIsHighlighted() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .pad, "iPad only")
+        let app = try launch(["-IHYMNS_DEMO_SCREEN", "search"], requireHinge: false)
+        XCTAssertTrue(songRow(app).waitForExistence(timeout: 10))
+        songRow(app).tap()
+        XCTAssertTrue(lyric(app).waitForExistence(timeout: 10))
+        XCTAssertTrue(songRow(app).isSelected, "the tapped row is highlighted")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertTrue(lyric(app).exists && songRow(app).isSelected, "still selected and shown after rotating")
+        XCUIDevice.shared.orientation = .portrait
+        shot(app, "ipad-row-highlighted")
     }
 }

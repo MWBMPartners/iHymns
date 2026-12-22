@@ -48,7 +48,16 @@ struct AdaptiveTabShell: View {
         // Remember the place for the next launch, and put it back once when the shell first appears
         // (before any link from launch, which always wins: `restore` skips what a link already chose).
         .onAppear { restorePlaceOnce() }
-        .onChange(of: SavedPlace.capture(from: navigationState)) { _, place in savedPlaceData = place.encoded() }
+        .onChange(of: SavedPlace.capture(from: navigationState)) { _, place in
+            savedPlaceData = place.encoded()
+            #if DEBUG
+            // UI tests cannot make the system end the app and bring scene storage back, so a Debug-only copy
+            // in UserDefaults lets them prove the restore path (encode, decode, restore, show) end to end.
+            if ProcessInfo.processInfo.arguments.contains("-IHYMNS_PLACE_TO_DEFAULTS") {
+                UserDefaults.standard.set(place.encoded(), forKey: "ihymns.place.debug")
+            }
+            #endif
+        }
         // A set list that was deleted elsewhere is dropped quietly once the set lists are known.
         .onChange(of: viewModel.setlists.map(\.id)) { _, ids in
             if viewModel.hasLoadedSetlistsFromCache, viewModel.sessionState.isSignedIn {
@@ -75,7 +84,13 @@ struct AdaptiveTabShell: View {
     private func restorePlaceOnce() {
         guard !didRestorePlace else { return }
         didRestorePlace = true
-        SavedPlace.decoded(savedPlaceData)?.restore(into: navigationState)
+        var data = savedPlaceData
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-IHYMNS_PLACE_FROM_DEFAULTS") {
+            data = UserDefaults.standard.data(forKey: "ihymns.place.debug")
+        }
+        #endif
+        SavedPlace.decoded(data)?.restore(into: navigationState)
     }
 
     @ViewBuilder
