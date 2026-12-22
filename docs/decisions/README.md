@@ -64,3 +64,4 @@ machine-detectable:
 | [D-019](019-public-domain-who-is-licensed.md) | 2026-12-22 | Free tier becomes public-domain-only; live-service congregants and bulk confirm allowed; hidden songs show 'not available' | In force, not yet built (#2280) |
 | [D-020](020-free-tier-is-database-config.md) | 2026-12-22 | Free-tier change is a database setting edited on /manage/tiers, not code or a migration | In force |
 | [D-021](021-iphone-duo-is-a-real-apple-device.md) | 2026-12-22 | iPhone Duo gets full proper support per Apple's SDK (corrects D-014) | In force, not yet built (#2283) |
+| [D-022](022-iphone-duo-plan-answers.md) | 2026-12-22 | Duo plan answers: Xcode 27 check, one adaptive layout, words plus companion page, projector output, two windows | In force, not yet built (#2283) |
