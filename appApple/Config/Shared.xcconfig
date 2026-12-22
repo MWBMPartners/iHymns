@@ -78,3 +78,10 @@ SWIFT_EMIT_LOC_STRINGS = YES
 // `IH_API_CHANNEL=<channel>` on the xcodebuild command line. The default is `main`, the real site, so an
 // unstamped build can never point the public at a test server. Debug builds ignore it (always dev).
 IH_API_CHANNEL = main
+
+// MARK: - Content scope (decisions D-017 / D-018, issue #2280)
+// Every build that goes to a store or store beta says "show only confirmed public-domain songs". Copied into
+// Info.plist as `IHContentScope` and sent on every request as the `X-iHymns-Content-Scope` header (Release builds
+// only; see `APIEnvironment.contentScopeHeaderValue`). The header can only NARROW what the server returns, never widen
+// it. Keep this value in step with `PD_SCOPE_HEADER_VALUE` in appWeb/public_html/includes/pd_scope.php.
+IH_CONTENT_SCOPE = public-domain

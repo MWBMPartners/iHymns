@@ -1,0 +1,41 @@
+/**
+ * test-apple-content-scope.js — the Apple store builds say "public-domain songs only" (#2280, D-017/D-018)
+ *
+ * ELI5: reads the source (Swift cannot be built here; `swift test` runs on macOS CI) and checks that the
+ * header word the app sends is the same word the server accepts, that every app Info.plist carries the key
+ * the build setting fills in, and that the client really attaches the header.
+ *
+ * MUTATIONS RUN (each fails this test, then restored): change the word in Shared.xcconfig; delete the
+ * `setValue(scope` line from APIClient.swift; remove the key from one Info.plist; change the PHP constant.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { execSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
+let failed = 0;
+const t = (name, ok) => { console.log((ok ? '  PASS  ' : '  FAIL  ') + name); if (!ok) failed++; };
+
+const php = read('appWeb/public_html/includes/pd_scope.php');
+const phpWord = (php.match(/const PD_SCOPE_HEADER_VALUE = '([^']+)'/) || [])[1];
+const xc = read('appApple/Config/Shared.xcconfig');
+const xcWord = (xc.match(/^IH_CONTENT_SCOPE = (\S+)/m) || [])[1];
+t('server word found', !!phpWord);
+t('build setting word equals the server word', xcWord === phpWord);
+
+const env = read('appApple/Packages/iHymnsKit/Sources/IHAPI/APIEnvironment.swift').replace(/\/\/.*$/gm, '');
+t('Swift only sends the exact word', env.includes('plistValue == "' + phpWord + '"'));
+t('Debug builds send nothing', /#if DEBUG\s+nil\s+#else/.test(env));
+
+const client = read('appApple/Packages/iHymnsKit/Sources/IHAPI/APIClient.swift').replace(/\/\/.*$/gm, '');
+t('client attaches the header on every request', client.includes('request.setValue(scope, forHTTPHeaderField: "X-iHymns-Content-Scope")'));
+
+// Every Info.plist that carries IHAPIChannel must carry IHContentScope (derived from the tree).
+const plists = execSync('git ls-files "appApple/**/Info.plist"', { cwd: root }).toString().split('\n').filter(Boolean);
+const withChannel = plists.filter((p) => read(p).includes('<key>IHAPIChannel</key>'));
+t('found the app Info.plists (floor 2)', withChannel.length >= 2);
+for (const p of withChannel) t(p + ' carries IHContentScope', read(p).includes('<key>IHContentScope</key>') && read(p).includes('$(IH_CONTENT_SCOPE)'));
+
+console.log(failed === 0 ? '\nAll assertions passed.' : `\n${failed} FAILED`);
+process.exit(failed === 0 ? 0 : 1);

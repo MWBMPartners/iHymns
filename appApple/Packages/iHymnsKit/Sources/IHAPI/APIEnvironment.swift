@@ -73,6 +73,27 @@ public enum APIEnvironment: String, Sendable, CaseIterable, Codable {
         }
     }
 
+    /// The value of the `X-iHymns-Content-Scope` request header, or nil when none should be sent (decisions D-017 /
+    /// D-018, issue #2280).
+    ///
+    /// ELI5: Store builds tell the server "only show me songs a person has confirmed are public domain". The server
+    /// only ever treats this as a way to show LESS, so leaving it out gives nothing extra.
+    ///
+    /// DETAILED: Read from the `IHContentScope` Info.plist key (build setting `IH_CONTENT_SCOPE`). Only the exact
+    /// word `public-domain` is sent; anything else, or Debug builds, sends nothing. Pure, so tests can call it.
+    public static func contentScopeHeaderValue(plistValue: String?) -> String? {
+        plistValue == "public-domain" ? "public-domain" : nil
+    }
+
+    /// The header value for THIS build: nil in Debug builds, otherwise whatever the Info.plist says.
+    public static var currentContentScopeHeaderValue: String? {
+        #if DEBUG
+        nil
+        #else
+        contentScopeHeaderValue(plistValue: Bundle.main.object(forInfoDictionaryKey: "IHContentScope") as? String)
+        #endif
+    }
+
     /// A human-readable label for the Settings → Developer environment
     /// picker (`SettingsView`, #182).
     public var displayName: String {
