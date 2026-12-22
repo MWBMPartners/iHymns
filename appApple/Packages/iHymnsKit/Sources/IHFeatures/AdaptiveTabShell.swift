@@ -37,6 +37,7 @@ struct AdaptiveTabShell: View {
             }
         }
         .tabViewStyle(.sidebarAdaptable)
+        .modifier(BottomStatusHost(viewModel: viewModel, navigationState: navigationState))
     }
 
     /// The sections that are a LIST you choose from, so they get a list-and-song split.
@@ -77,6 +78,48 @@ struct AdaptiveTabShell: View {
         case .setlists: SetlistsView(rootViewModel: viewModel)
         case .live: LiveHubView(rootViewModel: viewModel)
         case .settings: SettingsView(rootViewModel: viewModel, settings: settingsViewModel)
+        }
+    }
+}
+
+/// Hosts the "now playing" bar and the live banner.
+///
+/// #2283 — on iOS 26.1 and later they live in the tab view's own bottom-accessory slot instead of a
+/// home-made bar, so they sit correctly beside the vertical bars on an iPhone Duo and clear of the
+/// fold. When a song is playing AND a live session is active, the banner keeps its own strip above
+/// the tab bar. On iOS 26.0 (no accessory with an on/off switch) the old bottom bars are used.
+private struct BottomStatusHost: ViewModifier {
+    let viewModel: AppRootViewModel
+    let navigationState: AppNavigationState
+    @Environment(NowPlayingViewModel.self) private var nowPlayingViewModel
+
+    private var isLive: Bool { viewModel.liveState != .idle }
+    private var isPlaying: Bool { nowPlayingViewModel.currentSong != nil }
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 26.1, *) {
+            content
+                .tabViewBottomAccessory(isEnabled: isPlaying || isLive) {
+                    if isPlaying {
+                        NowPlayingBar(rootViewModel: viewModel, inTabAccessory: true)
+                    } else {
+                        LiveStatusBanner(rootViewModel: viewModel, navigationState: navigationState)
+                    }
+                }
+                .safeAreaInset(edge: .bottom) {
+                    if isPlaying && isLive {
+                        LiveStatusBanner(rootViewModel: viewModel, navigationState: navigationState)
+                    }
+                }
+        } else {
+            content
+                .safeAreaInset(edge: .bottom) {
+                    VStack(spacing: 4) {
+                        NowPlayingBar(rootViewModel: viewModel)
+                        LiveStatusBanner(rootViewModel: viewModel, navigationState: navigationState)
+                    }
+                }
         }
     }
 }
