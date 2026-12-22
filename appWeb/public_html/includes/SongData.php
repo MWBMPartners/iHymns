@@ -386,6 +386,15 @@ class SongData
         if ($this->publicVisibility) {
             require_once __DIR__ . DIRECTORY_SEPARATOR . 'songbook_visibility.php';
             $sql .= ' AND ' . songServableSql($this->db, $alias);
+            /* #2280 (D-017/D-018) — a RESTRICTED viewer (signed out, or without the right to
+               see copyrighted songs) sees only songs whose lyrics a person CONFIRMED are public
+               domain. Appended ONLY when restricted, so the query text — and so every answer —
+               is byte-identical when the rule is off or the viewer is licensed. Fails closed
+               ('0=1') if the confirmation columns are missing. */
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'pd_scope.php';
+            if (pdScopeRequestRestricted()) {
+                $sql .= ' AND ' . songAudienceSql($this->db, $alias, true);
+            }
         }
         return $sql;
     }

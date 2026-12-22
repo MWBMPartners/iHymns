@@ -706,6 +706,19 @@ if ($action === 'health') {
     }
 }
 
+/* #2280 public-domain scope — when the rule is in force for this request, say which kind of
+   answer this is (clients empty their caches when it changes) and tell every cache that the
+   answer differs by it. Resolves the viewer once (memoised). Silent when the rule is off. */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pd_scope.php';
+try {
+    if (pdScopeRuleOn()) {
+        header('X-iHymns-Content-Scope: ' . pdScopeContentScopeLabel());
+        header('Vary: X-iHymns-Content-Scope', false);
+    }
+} catch (\Throwable $_pdE) {
+    header('X-iHymns-Content-Scope: public-domain');
+}
+
 /* Initialise the song data handler */
 try {
     $songData = new SongData();
@@ -778,6 +791,13 @@ if ($page !== null) {
         $_gatedSongFragment = function_exists('contentGatingEnabled') && contentGatingEnabled();
     }
     if ($_gatedSongFragment) {
+        $_shouldCachePage = false;
+        header('Cache-Control: private, no-store');
+    }
+    /* #2280 — a LICENSED viewer's fragment (rule in force) holds copyrighted titles and
+       numbers, so it must never enter a shared cache. A restricted viewer's keeps today's
+       caching: it only ever shows less, and its ETag is a hash of its own body. */
+    if (pdScopeRuleOn() && !pdScopeRequestRestricted()) {
         $_shouldCachePage = false;
         header('Cache-Control: private, no-store');
     }
@@ -2149,7 +2169,11 @@ if ($action !== null) {
                     $siEtag = songsIndexEtag(
                         $siSignal,
                         apiContractVersion(),
-                        (string)($app["Application"]["Version"]["Repo"]["Commit"]["SHA"]["Short"] ?? ''),
+                        (string)($app["Application"]["Version"]["Repo"]["Commit"]["SHA"]["Short"] ?? '')
+                            /* #2280 — the viewer type is part of the tag when the rule is in force, so a
+                               device that cached the full index while licensed can never get a 304 for it
+                               after signing out. Nothing is appended when the rule is off. */
+                            . (pdScopeRuleOn() ? '|scope:' . pdScopeContentScopeLabel() : ''),
                         $songData->slimIndexShapeToken()
                     );
                     header('ETag: ' . $siEtag);
@@ -2618,6 +2642,27 @@ if ($action !== null) {
                 foreach ($songData->getAudioMediaStreamUrls($audioAllSongIds) as $regEntry) {
                     $manifest[] = $regEntry;
                 }
+            }
+
+            /* #2280 public-domain scope — a restricted viewer is only ever handed audio for
+               songs whose lyrics AND music are confirmed public domain. Fails closed: if the
+               facts cannot be read the manifest is emptied. A no-op otherwise. */
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pd_scope.php';
+            if (pdScopeRequestRestricted()) {
+                $pdAudioKept = [];
+                try {
+                    $pdMusicSql = songMusicAudienceSql(getDbMysqli(), 's', true);
+                    foreach (array_values(array_unique(array_column($manifest, 'songId'))) as $pdSid) {
+                        $pdSt = getDbMysqli()->prepare("SELECT 1 FROM tblSongs s WHERE s.SongId = ? AND {$pdMusicSql} LIMIT 1");   /* @deleted-visible: @disabled-visible: audio manifest, ids come from an already-filtered list */
+                        $pdSt->bind_param('s', $pdSid);
+                        $pdSt->execute();
+                        if ($pdSt->get_result()->fetch_row()) { $pdAudioKept[$pdSid] = true; }
+                        $pdSt->close();
+                    }
+                } catch (\Throwable $_pdE) {
+                    $pdAudioKept = [];
+                }
+                $manifest = array_values(array_filter($manifest, static fn($m) => isset($pdAudioKept[$m['songId']])));
             }
 
             /* #1353 media protection — when content gating is ON, drop the audio
@@ -3975,6 +4020,7 @@ if ($action !== null) {
             }
 
             sendJson([
+                ...(pdScopeRuleOn() ? ['contentScope' => pdScopeContentScopeLabel()] : []),   /* #2280 */
                 'user' => [
                     'id'             => $authUser['Id'],
                     'username'       => $authUser['Username'],
@@ -8725,6 +8771,9 @@ if ($action !== null) {
                    decide between a "lyrics protected" surface and a full
                    fetch (#1010 forward-looking content_gating_enabled flag). */
                 'contentGatingEnabled' => ($settings['content_gating_enabled'] ?? '0') === '1',
+                /* #2280 — 'public-domain' | 'licensed'. Present ONLY when the public-domain rule is in
+                   force for this request. Clients branch on this value, never on wording (rule #35). */
+                ...(pdScopeRuleOn() ? ['contentScope' => pdScopeContentScopeLabel()] : []),
                 /* #1470 W1 — whether Sign in with Apple for WEB is enabled on
                    THIS channel (Services ID configured AND channel allow-
                    listed). Dormant/false until manage/configuration.php's
