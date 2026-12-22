@@ -99,6 +99,11 @@
 // could ever programmatically switch tabs (a real gap this task's own audit
 // found: neither a Mac command NOR any other in-app affordance could jump
 // to, say, Search).
+//
+// #2283 UPDATE (iPhone Duo, D-022 OD-2) — on iOS the old "compact width = TabView, otherwise
+// NavigationSplitView" switch is GONE: `AdaptiveTabShell.swift` is one `.sidebarAdaptable`
+// `TabView` for every iPhone and iPad width, so opening or closing an iPhone Duo no longer
+// rebuilds the screen and loses the song. Mac and visionOS keep `splitView` below unchanged.
 import IHAppSupport
 import IHDesign
 import SwiftUI
@@ -156,10 +161,6 @@ public struct RootContainerView: View {
     private var readingMode: IHReadingMode {
         settingsViewModel.dyslexiaReadingModeEnabled ? .dyslexiaFriendly : .standard
     }
-
-    #if os(iOS)
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    #endif
 
     @Environment(\.scenePhase) private var scenePhase // PR-10: drives viewModel.setLiveScenePhaseActive(_:)
 
@@ -236,13 +237,10 @@ public struct RootContainerView: View {
             .preferredColorScheme(settingsViewModel.theme.colorScheme)
             .ihAppearanceEnvironment(readingMode: readingMode, theme: settingsViewModel.theme)
         #elseif os(iOS)
-        Group {
-            if horizontalSizeClass == .compact {
-                tabbedRoot
-            } else {
-                splitView
-            }
-        }
+        // #2283 — ONE adaptive container (tab bar when narrow, sidebar plus list-and-song
+        // when wide), so opening or closing an iPhone Duo never swaps the view tree.
+        AdaptiveTabShell(viewModel: viewModel, navigationState: navigationState, settingsViewModel: settingsViewModel)
+        .safeAreaInset(edge: .bottom) { liveStatusBanner }
         .task { await restoreAndSync() }
         // #182 — the whole app honours the user's chosen theme. `nil`
         // (`.system`) lets SwiftUI follow the OS; `.light`/`.dark`/
@@ -291,63 +289,8 @@ public struct RootContainerView: View {
         viewModel.resumeLiveIfPossible()
     }
 
-    /// iPhone/compact-iPad root: one Liquid Glass `TabView` tab per
-    /// top-level screen, each hosting its OWN `NavigationStack` so pushing
-    /// a song from Home, the catalogue, OR a songbook's song list never
-    /// contends with a shared navigation path.
-    ///
-    /// #185 — now bound to `navigationState.selectedSection` (previously NO
-    /// `selection:` binding existed at all, so nothing could ever
-    /// programmatically switch tabs); each tab's `.tag(_:)` is what makes
-    /// that binding actually route to the right one.
-    private var tabbedRoot: some View {
-        TabView(selection: $navigationState.selectedSection) {
-            NavigationStack(path: navigationState.pathBinding(for: .home)) {
-                HomeView(rootViewModel: viewModel)
-            }
-            .tabItem { Label(RootSection.home.title, systemImage: RootSection.home.systemImage) }
-            .tag(RootSection.home)
-
-            NavigationStack(path: navigationState.pathBinding(for: .songbooks)) {
-                SongbooksView(rootViewModel: viewModel)
-            }
-            .tabItem { Label(RootSection.songbooks.title, systemImage: RootSection.songbooks.systemImage) }
-            .tag(RootSection.songbooks)
-
-            NavigationStack(path: navigationState.pathBinding(for: .search)) {
-                CatalogueListView(viewModel: viewModel)
-            }
-            .tabItem { Label(RootSection.search.title, systemImage: RootSection.search.systemImage) }
-            .tag(RootSection.search)
-
-            NavigationStack(path: navigationState.pathBinding(for: .favorites)) {
-                FavoritesView(rootViewModel: viewModel)
-            }
-            .tabItem { Label(RootSection.favorites.title, systemImage: RootSection.favorites.systemImage) }
-            .tag(RootSection.favorites)
-
-            NavigationStack(path: navigationState.pathBinding(for: .setlists)) {
-                SetlistsView(rootViewModel: viewModel)
-            }
-            .tabItem { Label(RootSection.setlists.title, systemImage: RootSection.setlists.systemImage) }
-            .tag(RootSection.setlists)
-
-            NavigationStack(path: navigationState.pathBinding(for: .live)) {
-                LiveHubView(rootViewModel: viewModel)
-            }
-            .tabItem { Label(RootSection.live.title, systemImage: RootSection.live.systemImage) }
-            .tag(RootSection.live)
-
-            NavigationStack(path: navigationState.pathBinding(for: .settings)) {
-                SettingsView(rootViewModel: viewModel, settings: settingsViewModel)
-            }
-            .tabItem { Label(RootSection.settings.title, systemImage: RootSection.settings.systemImage) }
-            .tag(RootSection.settings)
-        }
-        .safeAreaInset(edge: .bottom) { liveStatusBanner }
-    }
-
-    /// iPad(regular)/Mac/visionOS root: a 3-column `NavigationSplitView` —
+    #if os(macOS) || os(visionOS)
+    /// Mac/visionOS root: a 3-column `NavigationSplitView` —
     /// a section-picker SIDEBAR (#1437's "sidebar section" ask), the chosen
     /// section's own list as the CONTENT column, and the pushed song (or
     /// the placeholder) as the DETAIL column.
@@ -394,6 +337,7 @@ public struct RootContainerView: View {
         }
         .safeAreaInset(edge: .bottom) { liveStatusBanner }
     }
+    #endif
 }
 
 // `RootSection` (#185: moved to `AppNavigationState.swift`, and made
