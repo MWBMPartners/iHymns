@@ -501,6 +501,17 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                         in <?= (int)$elapsedMs ?> ms<?= $truncated ? ' (truncated)' : '' ?>
                     </span>
                 <?php endif; ?>
+                <?php if ($elapsedMs !== null && $queryError === null && $rowCount > 0): ?>
+                    <?php /* Export is built in the browser from the table already shown, so it never re-runs the query and can only ever contain what this page displayed (#2284). */ ?>
+                    <span class="ms-auto d-flex gap-2">
+                        <button type="button" class="btn btn-outline-secondary btn-sm js-diag-export" data-format="csv">
+                            <i class="bi bi-download me-1" aria-hidden="true"></i>Download CSV
+                        </button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm js-diag-export" data-format="tsv">
+                            <i class="bi bi-download me-1" aria-hidden="true"></i>Download TSV
+                        </button>
+                    </span>
+                <?php endif; ?>
             </div>
         </form>
 
@@ -522,7 +533,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 
             <div class="card-admin p-0">
                 <div class="table-responsive">
-                    <table class="table table-sm table-striped align-middle mb-0">
+                    <table id="diag-results" class="table table-sm table-striped align-middle mb-0">
                         <thead>
                             <tr class="small text-muted">
                                 <th scope="col" class="text-end" style="width: 3rem;">#</th>
@@ -545,7 +556,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                                         <?php foreach ($row as $cell): ?>
                                             <td class="font-monospace small">
                                                 <?php if ($cell === null): ?>
-                                                    <span class="text-muted fst-italic">NULL</span>
+                                                    <span class="text-muted fst-italic" data-null="1">NULL</span>
                                                 <?php else: ?>
                                                     <?= htmlspecialchars((string)$cell) ?>
                                                 <?php endif; ?>
@@ -572,6 +583,45 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             btn.addEventListener('click', function () {
                 ta.value = btn.getAttribute('data-sql') || '';
                 ta.focus();
+            });
+        });
+    })();
+
+    /* Download the shown result as CSV or TSV (#2284). Built from the table
+       on screen: no second query, no server round trip. A cell starting with
+       = + - @ (or a tab/return) is prefixed with ' so a spreadsheet cannot run
+       it as a formula. NULL is written as an empty cell. */
+    (function () {
+        var table = document.getElementById('diag-results');
+        if (!table) return;
+        function clean(cell, sep) {
+            if (cell.querySelector('[data-null]')) return '';
+            var v = cell.textContent.trim();
+            if (/^[=+\-@\t\r]/.test(v)) v = "'" + v;
+            if (v.indexOf('"') !== -1 || v.indexOf(sep) !== -1 || /[\r\n]/.test(v)) {
+                v = '"' + v.replace(/"/g, '""') + '"';
+            }
+            return v;
+        }
+        document.querySelectorAll('.js-diag-export').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                var tsv = btn.getAttribute('data-format') === 'tsv';
+                var sep = tsv ? '\t' : ',';
+                var lines = [];
+                table.querySelectorAll('tr').forEach(function (tr) {
+                    var cells = Array.prototype.slice.call(tr.children, 1); /* drop the # column */
+                    if (cells.length === 1 && cells[0].colSpan > 1) return;  /* "No rows returned" */
+                    lines.push(cells.map(function (c) { return clean(c, sep); }).join(sep));
+                });
+                var blob = new Blob(['\ufeff' + lines.join('\r\n') + '\r\n'],
+                    { type: tsv ? 'text/tab-separated-values;charset=utf-8' : 'text/csv;charset=utf-8' });
+                var a = document.createElement('a');
+                a.href = URL.createObjectURL(blob);
+                a.download = 'ihymns-diagnostics-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + (tsv ? '.tsv' : '.csv');
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
             });
         });
     })();

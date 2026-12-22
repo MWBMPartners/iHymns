@@ -1869,6 +1869,7 @@ dormant, and forward-looking (rule #20); content gating stays entirely dormant b
 ---
 
 ## [Unreleased]
+- feat(diagnostics): download the shown SQL result as CSV or TSV (#2284)
 
 ### 📋 Added — 2026-04-05
 
