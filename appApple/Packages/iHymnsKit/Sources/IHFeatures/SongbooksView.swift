@@ -69,7 +69,7 @@ public struct SongbooksView: View {
             .navigationTitle("Songbooks")
             // #2283 — a list screen keeps the tab bar when the side strip is full.
             .ihToolbarPrefers(.tabBar)
-            .navigationDestination(for: Songbook.self) { songbook in
+            .ihStandaloneDestination(for: Songbook.self) { songbook in
                 SongbookSongsView(songbook: songbook, rootViewModel: rootViewModel)
             }
             // Two SongID-family destinations, kept SIDE BY SIDE (#185): a
@@ -82,10 +82,10 @@ public struct SongbooksView: View {
             // nearest registered destination, so removing this would silently
             // break them). `SongPagerRequest` is the new swipe/keyboard
             // -paged destination `SongbookSongsView`'s own rows push instead.
-            .navigationDestination(for: SongID.self) { songId in
+            .ihStandaloneDestination(for: SongID.self) { songId in
                 SongDetailView(songId: songId, rootViewModel: rootViewModel)
             }
-            .navigationDestination(for: SongPagerRequest.self) { request in
+            .ihStandaloneDestination(for: SongPagerRequest.self) { request in
                 SongPagerView(initialSongId: request.songId, context: request.context, rootViewModel: rootViewModel)
             }
             .task { await viewModel.loadIfNeeded() }
@@ -139,7 +139,7 @@ public struct SongbooksView: View {
 
             LazyVGrid(columns: columns, spacing: Self.tileSpacing) {
                 ForEach(group.songbooks) { book in
-                    NavigationLink(value: book) {
+                    IHSectionLink(.songbook(book), legacy: book) {
                         SongbookTileView(songbook: book)
                     }
                     .buttonStyle(.plain)

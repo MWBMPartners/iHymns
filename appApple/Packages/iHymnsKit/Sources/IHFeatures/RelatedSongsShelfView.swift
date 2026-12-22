@@ -99,7 +99,7 @@ struct RelatedSongsShelfView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 12) {
                     ForEach(items) { item in
-                        NavigationLink(value: item.id) {
+                        IHSectionLink(.song(item.id), legacy: item.id) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(item.title)
                                     .font(.subheadline.bold())
