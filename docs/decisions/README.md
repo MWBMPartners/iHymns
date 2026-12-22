@@ -62,3 +62,4 @@ machine-detectable:
 | [D-017](017-store-apps-public-domain-only.md) | 2026-12-21 | Store apps (Apple, Google Play, Fire OS) serve only confirmed public-domain songs | In force, not yet built (#2280) |
 | [D-018](018-public-domain-scope-and-rules.md) | 2026-12-21 | Public-domain scope: signed-out and reviewer see PD only; words-only shows words; music-only shows nothing; web and API too | In force, not yet built (#2280) |
 | [D-019](019-public-domain-who-is-licensed.md) | 2026-12-22 | Free tier becomes public-domain-only; live-service congregants and bulk confirm allowed; hidden songs show 'not available' | In force, not yet built (#2280) |
+| [D-020](020-free-tier-is-database-config.md) | 2026-12-22 | Free-tier change is a database setting edited on /manage/tiers, not code or a migration | In force |
