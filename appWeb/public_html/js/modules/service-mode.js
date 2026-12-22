@@ -1,0 +1,157 @@
+/**
+ * iHymns — Service mode screen pieces (#2305, D-037, plan phase W2a)
+ *
+ * ELI5: when a worship leader runs a set list as a service, the page gets a
+ * thin strip across the top ("Sunday · Song 3 of 7 · Next: Amazing Grace"),
+ * a "List" button that opens the whole running order, an "End service"
+ * question, and — if they wander off to another page — a "Back to service"
+ * strip. This file draws those pieces. It decides nothing about WHERE the
+ * person is: `setlist.js` and `service-run.js` do that.
+ *
+ * Detail:
+ *   - Every piece is `position: fixed` on <body>, so it does NOT go away when
+ *     the router swaps the page content (rule #32). `teardownServiceUi()` is
+ *     therefore the FIRST statement of the render method in setlist.js on every
+ *     navigation, before any early return. Every id this file creates is listed
+ *     in SERVICE_OVERLAY_IDS and removed by it (tests/test-service-mode.js reads
+ *     the ids from this file's own text and checks the list is complete).
+ *   - A real ES module imported by setlist.js; nothing is injected as an inline
+ *     script (rule #30). No network request is made here (rule #31).
+ *   - Dialogs: role="dialog", focus trapped, Escape closes, focus goes back to
+ *     what opened them. Every tappable thing is at least 44px (app.css).
+ *
+ * Guards: tests/test-service-mode.js
+ */
+import { escapeHtml } from '../utils/html.js';
+
+/** Every element id this file puts on <body>. Removed together, first, on every navigation. */
+export const SERVICE_OVERLAY_IDS = ['service-top-strip', 'service-back-strip', 'service-list-sheet', 'service-end-confirm'];
+
+/** Remove every service overlay and the body class that makes room for the strip. */
+export function teardownServiceUi() {
+    for (const id of SERVICE_OVERLAY_IDS) document.getElementById(id)?.remove();
+    document.body.classList.remove('has-service-strip');
+}
+
+/**
+ * The strip across the top while a service is running.
+ * @param {{text:string, onEnd:Function}} p
+ */
+export function renderTopStrip(p) {
+    const el = document.createElement('div');
+    el.id = 'service-top-strip';
+    el.className = 'service-strip';
+    el.setAttribute('role', 'region');
+    el.setAttribute('aria-label', 'Service');
+    el.innerHTML = `
+        <span class="service-strip-text">${escapeHtml(p.text)}</span>
+        <button type="button" class="btn btn-sm btn-outline-danger service-strip-btn" data-service-end>End service</button>`;
+    el.querySelector('[data-service-end]').addEventListener('click', () => p.onEnd());
+    document.body.appendChild(el);
+    document.body.classList.add('has-service-strip');
+}
+
+/**
+ * The thin "Back to service" strip shown on any page that is not the
+ * service's current song.
+ * @param {{text:string, href:string}} p
+ */
+export function renderBackStrip(p) {
+    const el = document.createElement('div');
+    el.id = 'service-back-strip';
+    el.className = 'service-strip service-strip--back';
+    el.setAttribute('role', 'region');
+    el.setAttribute('aria-label', 'Service in progress');
+    el.innerHTML = `
+        <a class="service-strip-link" href="${escapeHtml(p.href)}" data-navigate="song">
+            <i class="fa-solid fa-arrow-left me-1" aria-hidden="true"></i>
+            <span class="service-strip-text">Back to service &middot; ${escapeHtml(p.text)}</span>
+        </a>`;
+    document.body.appendChild(el);
+    document.body.classList.add('has-service-strip');
+}
+
+/**
+ * Open a modal dialog on <body> with a focus trap and Escape. Returns the
+ * element. Whatever had focus gets it back on close.
+ * @private
+ */
+function openDialog(id, labelId, html, role) {
+    document.getElementById(id)?.remove();
+    const el = document.createElement('div');
+    el.id = id;
+    el.className = 'setlist-end-screen service-dialog';
+    el.setAttribute('role', role);
+    el.setAttribute('aria-modal', 'true');
+    el.setAttribute('aria-labelledby', labelId);
+    el.innerHTML = html;
+    const opener = document.activeElement;
+    const close = () => {
+        el.remove();
+        if (opener && typeof opener.focus === 'function' && document.contains(opener)) opener.focus();
+    };
+    el.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); return; }
+        if (e.key !== 'Tab') { e.stopPropagation(); return; }
+        const btns = [...el.querySelectorAll('button, a[href]')];
+        if (!btns.length) return;
+        const first = btns[0], last = btns[btns.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    });
+    el.close = close;
+    document.body.appendChild(el);
+    return el;
+}
+
+/**
+ * The List button's sheet: the whole running order, the current song marked.
+ * @param {{order:Array<{id:string,title:?string,index:number}>, place:number, name:string, onPick:(slot:object)=>void}} p
+ */
+export function openListSheet(p) {
+    const rows = p.order.map((slot) => `
+        <li>
+            <button type="button" class="btn service-list-row${slot.index === p.place ? ' is-current' : ''}"
+                    data-service-slot="${slot.index}"${slot.index === p.place ? ' aria-current="true"' : ''}>
+                <span class="service-list-num">${slot.index + 1}</span>
+                <span class="service-list-title">${escapeHtml(slot.title || slot.id)}</span>
+            </button>
+        </li>`).join('');
+    const el = openDialog('service-list-sheet', 'service-list-title', `
+        <div class="setlist-end-card service-list-card">
+            <h2 id="service-list-title" class="h4">${escapeHtml(p.name || 'Running order')}</h2>
+            <ol class="service-list" aria-label="Running order">${rows}</ol>
+            <div class="setlist-end-actions">
+                <button type="button" class="btn btn-outline-secondary setlist-end-btn" data-service-close>Close</button>
+            </div>
+        </div>`, 'dialog');
+    el.querySelector('[data-service-close]').addEventListener('click', () => el.close());
+    el.querySelectorAll('[data-service-slot]').forEach((b) => {
+        b.addEventListener('click', () => {
+            const slot = p.order[parseInt(b.dataset.serviceSlot, 10)];
+            el.remove();
+            if (slot) p.onPick(slot);
+        });
+    });
+    (el.querySelector('[aria-current="true"]') || el.querySelector('button'))?.focus();
+}
+
+/**
+ * "End service?" — asks before ending.
+ * @param {{onConfirm:Function}} p
+ */
+export function openEndConfirm(p) {
+    const el = openDialog('service-end-confirm', 'service-end-title', `
+        <div class="setlist-end-card">
+            <h2 id="service-end-title" class="h4">End service?</h2>
+            <p class="mb-3">Your place is remembered. You can pick the service up again from the set list until the end of today.</p>
+            <div class="setlist-end-actions">
+                <button type="button" class="btn btn-danger setlist-end-btn" data-service-confirm>End service</button>
+                <button type="button" class="btn btn-outline-secondary setlist-end-btn" data-service-cancel>Keep going</button>
+            </div>
+        </div>`, 'alertdialog');
+    el.querySelector('[data-service-cancel]').addEventListener('click', () => el.close());
+    el.querySelector('[data-service-confirm]').addEventListener('click', () => { el.remove(); p.onConfirm(); });
+    /* The safe choice has focus first, so an accidental Enter does not end the service. */
+    el.querySelector('[data-service-cancel]').focus();
+}

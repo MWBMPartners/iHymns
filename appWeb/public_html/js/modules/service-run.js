@@ -180,3 +180,95 @@ export function msUntilLocalMidnight(now) {
     const next = new Date(t.getFullYear(), t.getMonth(), t.getDate() + 1, 0, 0, 0, 0);
     return Math.max(1000, next.getTime() - t.getTime());
 }
+
+/* =========================================================================
+ * Service mode state (#2305, D-037, plan phase W2a)
+ *
+ * ELI5: "are we in a service right now, which set list is it, where are we,
+ * and may the person pick it up again after leaving?" — kept as one small
+ * record the screen can save and read back.
+ *
+ * Detail: pure functions only (a record in, a record out). The record holds
+ * NO song titles or ids of the order — only the set list's id, its name and
+ * the slot number — because the order is always re-read from the stored set
+ * list (live edits, D-038 Q1). The place is a slot NUMBER (rule #51).
+ * ========================================================================= */
+
+/**
+ * Start a service.
+ * @param {string} listId  Own set list id
+ * @param {string} name    Set list name
+ * @param {number} place   Slot to start at
+ * @param {Date} [now]
+ * @returns {{v:1, listId:string, name:string, place:number, active:true, startedAt:number, expiresAt:number}}
+ */
+export function serviceStart(listId, name, place, now) {
+    const t = now instanceof Date ? now : new Date();
+    return {
+        v: 1,
+        listId: String(listId),
+        name: String(name || ''),
+        place: Number.isInteger(place) && place >= 0 ? place : 0,
+        active: true,
+        startedAt: t.getTime(),
+        /* A service is over at the end of the local day. */
+        expiresAt: t.getTime() + msUntilLocalMidnight(t),
+    };
+}
+
+/** Read a stored record back; anything that is not a valid record is null. */
+export function serviceParse(raw) {
+    try {
+        const s = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        if (!s || s.v !== 1 || typeof s.listId !== 'string' || s.listId === ''
+            || !Number.isInteger(s.place) || s.place < 0
+            || typeof s.expiresAt !== 'number' || typeof s.active !== 'boolean') return null;
+        return {
+            v: 1, listId: s.listId, name: typeof s.name === 'string' ? s.name : '',
+            place: s.place, active: s.active,
+            startedAt: typeof s.startedAt === 'number' ? s.startedAt : 0,
+            expiresAt: s.expiresAt,
+        };
+    } catch (_e) { return null; }
+}
+
+/** The same record at a new slot (the original is not changed). */
+export function serviceAtPlace(state, place) {
+    if (!state || !Number.isInteger(place) || place < 0) return state;
+    return { ...state, place };
+}
+
+/** End the service: kept (so it can be resumed) but no longer running. */
+export function serviceEnd(state) {
+    return state ? { ...state, active: false } : state;
+}
+
+/**
+ * Is the service running right now? Needs the record, to not be past the end
+ * of the day, and the set to still be armed in this tab.
+ */
+export function serviceIsRunning(state, setIsArmed, now) {
+    const t = (now instanceof Date ? now : new Date()).getTime();
+    return !!(state && state.active && setIsArmed && t < state.expiresAt);
+}
+
+/**
+ * Can the person pick the service up again? True until the end of the local
+ * day, whenever it is not running (ended on purpose, or the tab was closed).
+ */
+export function serviceCanResume(state, setIsArmed, now) {
+    const t = (now instanceof Date ? now : new Date()).getTime();
+    return !!(state && t < state.expiresAt && !serviceIsRunning(state, setIsArmed, now));
+}
+
+/**
+ * The words on the top strip: "Sunday · Song 3 of 7 · Next: Amazing Grace".
+ * @param {{name:string, position:number, total:number, nextTitle:?string}} p
+ */
+export function serviceStripText(p) {
+    const bits = [];
+    if (p.name) bits.push(p.name);
+    bits.push(`Song ${p.position} of ${p.total}`);
+    bits.push(p.position >= p.total ? 'Last song' : (p.nextTitle ? `Next: ${p.nextTitle}` : 'Next song'));
+    return bits.join(' \u00b7 ');
+}

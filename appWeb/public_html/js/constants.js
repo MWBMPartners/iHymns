@@ -63,6 +63,14 @@ export const STORAGE_LANGUAGE_FILTER    = 'songbook-language-filter';
    context between tabs where someone is comparing two lists. */
 export const STORAGE_PLAYLIST_CONTEXT   = 'ihymns_playlist_context';
 
+/* Service mode record (#2305, D-037, plan phase W2a): which set list the
+   person is running as a service, the slot they are on, and until when they
+   may resume it (the end of the local day). localStorage, unlike the playlist
+   context above, so "Resume" survives closing the tab. It names a person's own
+   set list, so it is personal data: PERSONAL_DATA_KEYS in account-data-owner.js
+   sets it aside and clears it at sign-out (rule #54). */
+export const STORAGE_SERVICE_MODE       = 'ihymns_service_mode';
+
 /* Shared set-list id grammar (#1791) — the CLIENT mirror of PHP
    sharedSetlistSafeShareId()'s `^[A-Za-z0-9_-]{6,64}$`. Matches a server
    share-id (legacy 8-hex OR a base64url capability token) and, crucially,

@@ -145,7 +145,7 @@ flips('cutting titles at 12 characters again is caught',
     (c) => c.replace('.playlist-bar-btn-label {', '.playlist-bar-btn-label {\n    max-width: 12ch;'), null,
     (c, s) => assess(c, s).titleCut === true);
 flips('moving the end-screen teardown out of first place is caught', null,
-    (s) => s.replace('this._removeEndScreen();\n        /* CLEAR FIRST', 'const _x = 1;\n        this._removeEndScreen();\n        /* CLEAR FIRST'),
+    (s) => s.replace('this._removeEndScreen();\n        /* Service mode pieces', 'const _x = 1;\n        this._removeEndScreen();\n        /* Service mode pieces'),
     (c, s) => endChecks(stripBlock(s)).renderFirst === false);
 flips('removing the Escape key is caught', null,
     (s) => s.replace("e.key === 'Escape'", "e.key === 'Esc'"),

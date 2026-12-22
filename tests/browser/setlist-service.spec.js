@@ -159,3 +159,29 @@ test('a song that is not in the set uses the songbook neighbour', async ({ page 
     await page.keyboard.press('ArrowRight');
     await expect(page).toHaveURL(/\/song\/SB-NEXT-OF-ZZ-5$/);
 });
+
+// ---- Service mode screen (#2305, plan phase W2a) — NOT RUN in the sandbox ----
+
+test('service mode: top strip, big buttons, List sheet, Back to service, End service asks first', async ({ page }) => {
+    await page.addInitScript(([key, ctx, rkey, rec]) => {
+        sessionStorage.setItem(key, JSON.stringify(ctx));
+        localStorage.setItem(rkey, JSON.stringify(rec));
+    }, [CTX_KEY, { songIds: ['CP-1', 'CP-2', 'MP-9'], titles: { 'CP-1': 'One', 'CP-2': 'Two', 'MP-9': 'Nine' }, name: 'Sunday', source: 'own', sourceId: 'x', place: 1 },
+        'ihymns_service_mode', { v: 1, listId: 'x', name: 'Sunday', place: 1, active: true, startedAt: Date.now(), expiresAt: Date.now() + 3600000 }]);
+    await page.goto('/song/CP-2');
+    await expect(page.locator('#service-top-strip')).toContainText('Song 2 of 3');
+    await expect(page.locator('#setlist-song-nav .playlist-bar-btn').first()).toBeVisible();
+    const box = await page.locator('#setlist-song-nav [data-playlist-nav="next"]').boundingBox();
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    await page.locator('[data-service-list]').click();
+    await expect(page.locator('#service-list-sheet [aria-current="true"]')).toContainText('Two');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#service-list-sheet')).toHaveCount(0);
+    await page.locator('[data-service-end]').click();
+    await expect(page.locator('#service-end-confirm')).toBeVisible();
+    await page.locator('[data-service-cancel]').click();
+    await expect(page.locator('#service-top-strip')).toBeVisible();
+    await page.goto('/setlist');
+    await expect(page.locator('#service-back-strip')).toContainText('Back to service');
+    await expect(page.locator('#service-top-strip')).toHaveCount(0);
+});

@@ -21,7 +21,7 @@ import { confirmDialog } from '../utils/confirm-dialog.js';
 import { toTitleCase } from '../utils/text.js';
 import { escapeHtml, verifiedBadge } from '../utils/html.js';
 import { shortTag, fullLabel, typeColor, typeTextColor } from '../utils/components.js';
-import { STORAGE_SETLISTS, STORAGE_SETLISTS_DELETED, STORAGE_SETLISTS_UNSENT, STORAGE_OWNER_ID, STORAGE_AUTH_TOKEN, STORAGE_PLAYLIST_CONTEXT, SHARE_ID_RE, songbookLabel, songbookFullName, SONGBOOK_NAMES, EVT_AUTH_CHANGED, EVT_SETLISTS_CHANGED } from '../constants.js';
+import { STORAGE_SETLISTS, STORAGE_SETLISTS_DELETED, STORAGE_SETLISTS_UNSENT, STORAGE_OWNER_ID, STORAGE_AUTH_TOKEN, STORAGE_PLAYLIST_CONTEXT, STORAGE_SERVICE_MODE, SHARE_ID_RE, songbookLabel, songbookFullName, SONGBOOK_NAMES, EVT_AUTH_CHANGED, EVT_SETLISTS_CHANGED } from '../constants.js';
 import { apiFetch } from '../utils/api-client.js';
 import { readUnsent, markUnsent, clearUnsentIf } from './unsent-edits.js';
 import { offlineQueue } from './offline-queue.js';
@@ -34,7 +34,9 @@ import { formatInstant } from '../utils/datetime.js';
    (Deliberately not naming those two methods here WITH their parentheses —
    see the caution note above the class constructor, below, for why.) */
 import { acquireWakeLock, releaseWakeLock } from '../utils/wake-lock.js';
-import { buildRunningOrder, findPlace, describePlace, stepPlace, reconcilePlace, describeOrderChange, msUntilLocalMidnight } from './service-run.js';
+import { buildRunningOrder, findPlace, describePlace, stepPlace, reconcilePlace, describeOrderChange, msUntilLocalMidnight,
+    serviceStart, serviceParse, serviceAtPlace, serviceEnd, serviceIsRunning, serviceCanResume, serviceStripText } from './service-run.js';
+import { teardownServiceUi, renderTopStrip, renderBackStrip, openListSheet, openEndConfirm } from './service-mode.js';
 import { loadTemplates, pickPrintTemplate, fetchSong, renderTemplateBodyHtml, printCss, applyCustomLayout, downloadPrintPdf, printUsageContextFor, promptForCopies, pdfFilenameFor, hideBrokenPrintImages } from './print.js';
 /* #2073 commit 8 — "who sings this line" (voice parts + echo). The song_detail
    payload already carries each component's sparse `voices`/`voiceSpans` keys
@@ -1690,6 +1692,14 @@ export class SetList {
                             aria-label="Save this set list as a reusable template" title="Save as template">
                         <i class="fa-solid fa-file-lines" aria-hidden="true"></i>
                     </button>
+                    <button type="button" class="btn btn-primary" id="setlist-service-start-btn"
+                            aria-label="Start service from the first song" title="Start service">
+                        <i class="fa-solid fa-church me-1" aria-hidden="true"></i> Start service
+                    </button>
+                    ${this._canResumeService(list) ? `<button type="button" class="btn btn-outline-primary" id="setlist-service-resume-btn"
+                            aria-label="Resume the service where you left off" title="Resume service">
+                        <i class="fa-solid fa-rotate-right me-1" aria-hidden="true"></i> Resume service
+                    </button>` : ''}
                     <button type="button" class="btn btn-outline-primary" id="setlist-activate-btn"
                             aria-label="Activate set list for navigation" title="Use this set list">
                         <i class="fa-solid fa-play me-1" aria-hidden="true"></i> Use
@@ -1784,6 +1794,15 @@ export class SetList {
             this.app.showToast(`Set list "${list.name}" activated. Navigate songs with the set list controls.`, 'success', 3000);
         });
 
+        /* Service mode (#2305, D-037): a big Start service button, and Resume
+           when this set list's service was left earlier today. */
+        container.querySelector('#setlist-service-start-btn')?.addEventListener('click', () => {
+            if (list.songs.length === 0) { this.app.showToast('Add a song first.', 'info', 2000); return; }
+            this._beginService(list, 0);
+            this.app.router.navigate(`/song/${list.songs[0].id}`);
+        });
+        container.querySelector('#setlist-service-resume-btn')?.addEventListener('click', () => this.resumeService(list));
+
         /* #1533 — ARM ON TAP. Previously the only way into playback was the
            "Use" button, which most people never pressed: tapping a song from
            the list you are looking at is the obvious gesture, and it did
@@ -1793,7 +1812,12 @@ export class SetList {
                 ? e.target.closest('.setlist-song-item a[data-navigate="song"]')
                 : null;
             if (!link) return;
-            this._armFromOwnList(list);
+            /* Tapping a song starts the service from THAT song (D-037). The
+               slot is the row's own number, so a repeated song starts at the
+               copy that was tapped (rule #51). */
+            const row = link.closest('.setlist-song-item');
+            const slot = parseInt(row?.dataset.index ?? '0', 10);
+            this._beginService(list, Number.isInteger(slot) && slot >= 0 ? slot : 0);
             /* Deliberately NOT preventDefault — the router's own delegated
                handler still performs the navigation. We only arm the context
                first, so the bar is correct on arrival. */
@@ -2874,6 +2898,11 @@ export class SetList {
         } catch (_e) { /* nothing to do */ }
         this.activeSetListId = null;
         this._removeEndScreen();
+        /* Leaving the set while a service is running ends the service (the
+           place is kept so it can be resumed until midnight, D-037). */
+        const svc = this.getServiceState();
+        if (svc && svc.active) this._saveServiceState(serviceEnd(svc));
+        teardownServiceUi();
         document.getElementById('setlist-song-nav')?.remove();
         document.body.classList.remove('has-playlist-bar');
         /* Let the screen sleep normally again and stop the quiet re-check
@@ -2995,6 +3024,109 @@ export class SetList {
         try { this.renderSongNavigation(); } finally { this._liveRender = false; }
     }
 
+    /* =====================================================================
+     * SERVICE MODE (#2305, D-037, plan phase W2a)
+     *
+     * The record is small (service-run.js serviceStart): which own set list,
+     * which slot, until when. The ORDER is never stored in it — it is re-read
+     * from the stored set list every time (live edits, D-038 Q1) — and the
+     * place is a slot number, never a song id alone (rule #51).
+     * ===================================================================== */
+
+    /** The stored service record, or null. */
+    getServiceState() {
+        try { return serviceParse(localStorage.getItem(STORAGE_SERVICE_MODE)); } catch (_e) { return null; }
+    }
+
+    /** @private */
+    _saveServiceState(state) {
+        try {
+            if (state) localStorage.setItem(STORAGE_SERVICE_MODE, JSON.stringify(state));
+            else localStorage.removeItem(STORAGE_SERVICE_MODE);
+        } catch (_e) { /* private mode: the service still runs, it just cannot be resumed */ }
+    }
+
+    /** The record, only when the service is running in THIS tab right now. @private */
+    _runningService() {
+        const state = this.getServiceState();
+        if (!state) return null;
+        const ctx = this.getPlaylistContext();
+        const armed = !!(ctx && ctx.source === 'own' && ctx.sourceId === state.listId);
+        return serviceIsRunning(state, armed, new Date()) ? state : null;
+    }
+
+    /** Can this set list's service be picked up again today? @private */
+    _canResumeService(list) {
+        const state = this.getServiceState();
+        if (!state || !list || state.listId !== list.id) return false;
+        const ctx = this.getPlaylistContext();
+        const armed = !!(ctx && ctx.source === 'own' && ctx.sourceId === state.listId);
+        return serviceCanResume(state, armed, new Date());
+    }
+
+    /**
+     * Arm the set and record a service starting at slot `index`. The caller
+     * navigates (a button) or lets the tapped link do it (a song row).
+     * @private
+     */
+    _beginService(list, index) {
+        this._armFromOwnList(list);
+        this._rememberPlace(index);
+        this._saveServiceState(serviceStart(list.id, list.name, index, new Date()));
+    }
+
+    /** Pick a service up again at the slot it was left on. */
+    resumeService(list) {
+        const state = this.getServiceState();
+        if (!list || !state || state.listId !== list.id || list.songs.length === 0) return;
+        const index = Math.min(state.place, list.songs.length - 1);
+        this._armFromOwnList(list);
+        this._rememberPlace(index);
+        this._saveServiceState({ ...state, place: index, active: true });
+        this.app.router.navigate(`/song/${list.songs[index].id}`);
+    }
+
+    /** End the service (the place is kept for "Resume" until midnight). */
+    endService() {
+        const state = this.getServiceState();
+        if (state) this._saveServiceState(serviceEnd(state));
+        this.clearPlaylistContext();
+        this.app.showToast?.('Service ended. You can resume it from the set list until the end of today.', 'info', 4000);
+        this._announce('Service ended.');
+    }
+
+    /** The "Back to service" strip, shown away from the service's current song. @private */
+    _renderBackToService(service) {
+        const ctx = this.getPlaylistContext();
+        if (!ctx) return;
+        const order = buildRunningOrder(ctx.songIds, ctx.titles);
+        const index = Number.isInteger(ctx.place) ? ctx.place : service.place;
+        const here = describePlace(order, index);
+        if (!here) return;
+        renderBackStrip({
+            href: `/song/${here.song.id}`,
+            text: `Song ${here.position} of ${here.total}`,
+        });
+    }
+
+    /** The List button: the whole running order, tap a row to go there. @private */
+    _openServiceList() {
+        const ctx = this.getPlaylistContext();
+        if (!ctx) return;
+        const order = buildRunningOrder(ctx.songIds, ctx.titles);
+        const songId = document.querySelector('.page-song')?.dataset.songId;
+        const place = songId ? findPlace(order, songId, ctx.place) : -1;
+        openListSheet({
+            order: order.map((slot) => ({ ...slot, title: slot.title ? toTitleCase(slot.title) : null })),
+            place,
+            name: ctx.name,
+            onPick: (slot) => {
+                this._rememberPlace(slot.index);
+                this.app.router.navigate(`/song/${slot.id}`);
+            },
+        });
+    }
+
     /**
      * End-of-list screen (#2305): shown when Next is pressed on the last song.
      * A fixed overlay on <body>, so — rule #32 — the render method above
@@ -3060,6 +3192,10 @@ export class SetList {
            every navigation (rule #32). A live re-draw (the order changed while
            the person is on the page) never reaches here with the overlay up. */
         this._removeEndScreen();
+        /* Service mode pieces (top strip, back strip, List sheet, End service
+           question) are fixed on <body> too: gone first, on every navigation,
+           before any early return (rule #32). */
+        teardownServiceUi();
         /* CLEAR FIRST, UNCONDITIONALLY. Since #1533 the bar is fixed-position
            on <body>, so it survives an SPA content swap that would have
            removed an in-flow element. Every early return below must therefore
@@ -3075,10 +3211,13 @@ export class SetList {
         const orderChange = songId ? this._refreshPlayback(songId) : null;
         const nav = songId ? this.getNavigation(songId) : null;
 
+        const service = this._runningService();
+
         if (!nav) {
             /* Nothing to show on this page. The screen stays awake while a
                set is still active (even on /setlist) and is let go only when
                the set is left (#2305) — _syncWakeLock decides. */
+            if (service) this._renderBackToService(service);
             this._syncWakeLock();
             this._syncLiveCheck();
             return;
@@ -3124,19 +3263,30 @@ export class SetList {
                  ${dir === 'next' ? '<i class="fa-solid fa-chevron-right ms-1" aria-hidden="true"></i>' : ''}
                </button>`));
 
-        navEl.innerHTML = `
-            ${btn(nav.prev, 'prev', nav.prev?.title ? `Prev: ${toTitleCase(nav.prev.title)}` : 'Prev')}
-            <div class="playlist-bar-meta">
+        /* In a service the middle is a List button (the position and the
+           next title are on the top strip) and there is no small exit cross:
+           ending is the strip's "End service", which asks first. */
+        const middle = service
+            ? `<button type="button" class="btn btn-outline-secondary playlist-bar-btn playlist-bar-list"
+                       data-service-list aria-label="Show the running order">
+                 <i class="fa-solid fa-list-ol me-1" aria-hidden="true"></i><span>List</span>
+               </button>`
+            : `<div class="playlist-bar-meta">
                 <span class="playlist-bar-name">
                     <i class="fa-solid fa-list-ol me-1" aria-hidden="true"></i>${escapeHtml(nav.listName)}
                 </span>
                 <span class="playlist-bar-pos">${nav.position} of ${nav.total}</span>
-            </div>
-            ${btn(nav.next, 'next', atEnd ? 'End of list' : nextLabel)}
+            </div>`;
+        const exitBtn = service ? '' : `
             <button type="button" class="btn btn-sm btn-link playlist-bar-exit"
                     aria-label="Leave set list playback">
                 <i class="fa-solid fa-xmark" aria-hidden="true"></i>
             </button>`;
+        if (service) navEl.classList.add('playlist-bar--service');
+        navEl.innerHTML = `
+            ${btn(nav.prev, 'prev', nav.prev?.title ? `Prev: ${toTitleCase(nav.prev.title)}` : 'Prev')}
+            ${middle}
+            ${btn(nav.next, 'next', atEnd ? 'End of list' : nextLabel)}${exitBtn}`;
 
         document.body.appendChild(navEl);
         /* Lets the page reserve room so the bar never covers the last lyric
@@ -3157,6 +3307,19 @@ export class SetList {
         navEl.querySelectorAll('a[data-playlist-index]').forEach((a) => {
             a.addEventListener('click', () => this._rememberPlace(parseInt(a.dataset.playlistIndex, 10)));
         });
+
+        if (service) {
+            /* Keep the saved slot in step, then draw the strip and wire List. */
+            if (service.place !== nav.index) this._saveServiceState(serviceAtPlace(service, nav.index));
+            renderTopStrip({
+                text: serviceStripText({
+                    name: nav.listName, position: nav.position, total: nav.total,
+                    nextTitle: nav.next?.title ? toTitleCase(nav.next.title) : null,
+                }),
+                onEnd: () => openEndConfirm({ onConfirm: () => this.endService() }),
+            });
+            navEl.querySelector('[data-service-list]')?.addEventListener('click', () => this._openServiceList());
+        }
 
         navEl.querySelector('.playlist-bar-exit')?.addEventListener('click', () => {
             this.clearPlaylistContext();
