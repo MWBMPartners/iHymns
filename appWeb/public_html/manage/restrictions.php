@@ -384,7 +384,7 @@ $csrf = csrfToken();
                                 <td class="text-center"><?= (int)$r['Priority'] ?></td>
                                 <td class="small"><?= htmlspecialchars(mb_substr((string)$r['Reason'], 0, 140)) ?></td>
                                 <td class="text-end">
-                                    <form method="POST" class="d-inline" onsubmit="return confirm('Delete this restriction?')">
+                                    <form method="POST" class="d-inline" data-confirm="Delete this restriction?">
                                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                         <input type="hidden" name="action" value="delete">
                                         <input type="hidden" name="id" value="<?= (int)$r['Id'] ?>">
@@ -413,7 +413,7 @@ $csrf = csrfToken();
              and live-search comboboxes for large-cardinality (song /
              user). A hidden canonical input (`entity_id`, `target_id`)
              mirrors the chosen value so the POST handler is unchanged. -->
-        <form method="POST" class="card-admin p-3 mb-4" id="restriction-form">
+        <form data-unsaved method="POST" class="card-admin p-3 mb-4" id="restriction-form">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
             <input type="hidden" name="action" value="create">
             <h2 class="h6 mb-3"><i aria-hidden="true" class="bi bi-plus-circle me-2"></i>Add a restriction</h2>

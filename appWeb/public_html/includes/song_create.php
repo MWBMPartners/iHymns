@@ -78,3 +78,90 @@ function songInsertNewRow(\mysqli $db, string $songId, string $title, string $no
        the INSERT). */
     ilidStampNewRow($db, 'song', $songId, 'SongId');
 }
+
+/**
+ * Check and tidy the body of `create_song_from_draft` (#2287, #2288, plan P9).
+ *
+ * ELI5: a new song is first only a draft in the editor. When the person presses
+ * Save for the first time, the browser sends the whole draft in one go. This
+ * function is the front door for it: it trims the words, refuses nonsense, and
+ * keeps ONLY the five parts of a song we know about, so a browser cannot slip
+ * extra fields into the database through the draft.
+ *
+ * Detail: pure (no database, no globals), so tests can call it. It returns either
+ * `['ok' => true, ...]` with the tidy values, or `['ok' => false, 'status' => int,
+ * 'reason' => string, 'error' => string]`. Callers branch on the status and the
+ * `reason` word, never on the sentence (rule #35). Songbook existence and "number
+ * already used" need the database, so they are checked by the caller inside the
+ * transaction.
+ *
+ * Limits (so one request cannot be huge): title 500 characters, 20 alternative
+ * titles, 200 sections.
+ *
+ * @param array<string,mixed> $body
+ * @return array<string,mixed>
+ */
+function songDraftNormalise(array $body): array
+{
+    $fail = static fn(int $status, string $reason, string $error): array
+        => ['ok' => false, 'status' => $status, 'reason' => $reason, 'error' => $error];
+
+    $abbr = strtoupper(trim((string)($body['songbook'] ?? '')));
+    if ($abbr === '' || mb_strlen($abbr) > 10) {
+        return $fail(400, 'songbook_required', 'Choose a songbook.');
+    }
+
+    $title = mb_substr(trim((string)($body['title'] ?? '')), 0, 500);
+    if ($title === '') { $title = 'New Song'; }
+
+    $number = null;
+    $rawNumber = $body['number'] ?? null;
+    if ($rawNumber !== null && $rawNumber !== '') {
+        if (!is_int($rawNumber) && !(is_string($rawNumber) && ctype_digit($rawNumber))) {
+            return $fail(422, 'number_invalid', 'The song number must be a whole number of 1 or more.');
+        }
+        $number = (int)$rawNumber;
+        if ($number < 1 || $number > 2147483647) {
+            return $fail(422, 'number_invalid', 'The song number must be a whole number of 1 or more.');
+        }
+    }
+
+    $altTitles = [];
+    $rawAlts = $body['altTitles'] ?? [];
+    if (!is_array($rawAlts) || count($rawAlts) > 20) {
+        return $fail(422, 'alt_titles_invalid', 'At most 20 alternative titles can be saved with a new song.');
+    }
+    foreach ($rawAlts as $alt) {
+        if (!is_string($alt)) { return $fail(422, 'alt_titles_invalid', 'Alternative titles must be text.'); }
+        $alt = trim($alt);
+        if ($alt !== '' && !in_array($alt, $altTitles, true)) { $altTitles[] = $alt; }
+    }
+
+    /* Only these five parts of the snapshot are accepted (the shape
+       ed2_buildSongSnapshot() produces); anything else is dropped. */
+    $snapshot = [];
+    $rawSnap  = $body['snapshot'] ?? [];
+    if (!is_array($rawSnap)) { return $fail(422, 'snapshot_invalid', 'The draft could not be read.'); }
+    foreach (['song', 'credits'] as $key) {
+        if (isset($rawSnap[$key])) {
+            if (!is_array($rawSnap[$key])) { return $fail(422, 'snapshot_invalid', 'The draft could not be read.'); }
+            $snapshot[$key] = $rawSnap[$key];
+        }
+    }
+    foreach (['components', 'tags', 'links'] as $key) {
+        if (isset($rawSnap[$key])) {
+            if (!is_array($rawSnap[$key]) || count($rawSnap[$key]) > 200) {
+                return $fail(422, 'snapshot_invalid', 'The draft could not be read.');
+            }
+            $snapshot[$key] = array_values($rawSnap[$key]);
+        }
+    }
+    /* The identity is decided here, never by the browser's copy of it. */
+    $song = isset($snapshot['song']) && is_array($snapshot['song']) ? $snapshot['song'] : [];
+    unset($song['SongId'], $song['SongbookAbbr'], $song['IsDeleted'], $song['PublicId']);
+    $song['Title']  = $title;
+    $song['Number'] = $number;
+    $snapshot['song'] = $song;
+
+    return ['ok' => true, 'songbook' => $abbr, 'title' => $title, 'number' => $number, 'altTitles' => $altTitles, 'snapshot' => $snapshot];
+}

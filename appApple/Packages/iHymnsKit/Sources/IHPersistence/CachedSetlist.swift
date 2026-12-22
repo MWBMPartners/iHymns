@@ -45,6 +45,8 @@ struct CachedSetlist: Codable, FetchableRecord, PersistableRecord, Sendable, Equ
     var createdAt: String?
     var updatedAt: String?
     var localUpdatedAt: Date
+    /// JSON of the set list's unknown top-level keys (#2305 A1); `nil` = none.
+    var extrasJson: String?
 
     init(_ setlist: Setlist, localUpdatedAt: Date = Date()) {
         setlistId = setlist.id
@@ -53,6 +55,7 @@ struct CachedSetlist: Codable, FetchableRecord, PersistableRecord, Sendable, Equ
         createdAt = setlist.createdAt
         updatedAt = setlist.updatedAt
         self.localUpdatedAt = localUpdatedAt
+        extrasJson = Self.encodeExtras(setlist.extras)
     }
 
     /// Converts this database row back into a domain `Setlist`.
@@ -64,7 +67,7 @@ struct CachedSetlist: Codable, FetchableRecord, PersistableRecord, Sendable, Equ
     ///   individual malformed SONG entry within an otherwise-valid array is
     ///   handled one level down by `decodeSongs(_:)`'s own tolerance.
     func toSetlist() -> Setlist? {
-        Setlist(id: setlistId, name: name, songs: Self.decodeSongs(songsJson), createdAt: createdAt, updatedAt: updatedAt)
+        Setlist(id: setlistId, name: name, songs: Self.decodeSongs(songsJson), createdAt: createdAt, updatedAt: updatedAt, extras: Self.decodeExtras(extrasJson))
     }
 
     /// Shared JSON encode used by both this record and `PendingSetlistOp`
@@ -86,6 +89,17 @@ struct CachedSetlist: Codable, FetchableRecord, PersistableRecord, Sendable, Equ
     /// ARRAY decodes to `[]` here rather than a partially-populated one —
     /// acceptable for a purely local cache mirror that the next successful
     /// server sync will overwrite anyway.
+    static func encodeExtras(_ extras: [String: JSONValue]) -> String? {
+        guard !extras.isEmpty, let data = try? JSONEncoder().encode(extras) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    static func decodeExtras(_ json: String?) -> [String: JSONValue] {
+        guard let data = json?.data(using: .utf8),
+              let extras = try? JSONDecoder().decode([String: JSONValue].self, from: data) else { return [:] }
+        return extras
+    }
+
     static func decodeSongs(_ json: String) -> [SetlistSongEntry] {
         guard let data = json.data(using: .utf8), let songs = try? JSONDecoder().decode([SetlistSongEntry].self, from: data) else {
             return []
@@ -133,6 +147,7 @@ public struct PendingSetlistOp: Codable, FetchableRecord, PersistableRecord, Sen
     var createdAt: String?
     var updatedAt: String?
     var queuedAt: Date
+    var extrasJson: String?
 
     public init(setlistId: String, operation: PendingSetlistOperationKind, snapshot: Setlist?, queuedAt: Date = Date()) {
         self.setlistId = setlistId
@@ -142,6 +157,7 @@ public struct PendingSetlistOp: Codable, FetchableRecord, PersistableRecord, Sen
         self.createdAt = snapshot?.createdAt
         self.updatedAt = snapshot?.updatedAt
         self.queuedAt = queuedAt
+        self.extrasJson = CachedSetlist.encodeExtras(snapshot?.extras ?? [:])
     }
 
     /// The typed form of `operation` — `nil` only for a value from a FUTURE

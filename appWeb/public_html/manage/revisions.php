@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'db_mysql.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'time_display.php'; /* #2290 shared <time> element, viewer-local via js/utils/datetime.js */
 
 requireAuth();
 $currentUser = getCurrentUser();
@@ -181,7 +182,7 @@ try {
                             };
                         ?>
                             <tr>
-                                <td class="text-muted"><?= htmlspecialchars($r['CreatedAt']) ?></td>
+                                <td class="text-muted"><?= ihymnsTimeHtml($r['CreatedAt']) ?></td>
                                 <td><span class="badge <?= $badgeClass ?>"><?= htmlspecialchars($r['Action']) ?></span></td>
                                 <td>
                                     <code><?= htmlspecialchars($r['SongId']) ?></code>

@@ -560,6 +560,21 @@ foreach ($sections as $s) {
                         another, and &ldquo;works on my machine&rdquo; is often just two
                         people on two different environments.
                     </p>
+                    <h3 class="h6" id="unsaved-changes">Saving and unsaved changes</h3>
+                    <p>
+                        If you have typed changes into a form and try to leave the page, a box asks whether to
+                        <strong>Save</strong>, <strong>Discard</strong> or <strong>Stay</strong>. Ctrl/Cmd+S saves the form you are in.
+                        Forms that only hold a button (for example a delete) never ask. Some forms also keep a private copy of
+                        what you typed in this browser, offered back with a Restore button; it is cleared when you sign out.
+                    </p>
+                    <h3 class="h6" id="undo-delete">Undo after a delete</h3>
+                    <p>
+                        After you delete a musician, tune or publisher, or remove a link or a credit, a message says
+                        <em>Deleted &hellip; Undo</em> for ten seconds. Press <strong>Undo</strong> and it comes back exactly where it was.
+                        A musician, tune or publisher is only really deleted when the ten seconds are up (or when you leave the page), so closing
+                        the browser in that time deletes nothing. A link or a credit you remove inside an editor is not sent at all until you press Save,
+                        and Discard throws the removal away too.
+                    </p>
                 </section>
 
                 <section id="roles" class="help-section card-admin mb-4">
@@ -677,8 +692,9 @@ foreach ($sections as $s) {
                     <div class="alert alert-info small mb-3">
                         <i aria-hidden="true" class="bi bi-info-circle me-1"></i>
                         <strong>This is the redesigned Song Editor</strong> &mdash; it's
-                        now what opens by default. Every save applies the moment you make
-                        it, rather than waiting for one big "Save" at the end, and this
+                        now what opens by default. What you type in the text boxes waits
+                        until you press <strong>Save</strong> (or Ctrl/Cmd+S) &mdash; see
+                        &ldquo;Saving, drafts and the shortcut&rdquo; below &mdash; and this
                         page describes it throughout, including the Chords box and the
                         Arrangement editor covered below. If you ever need the previous
                         editor &mdash; for example to compare behaviour while you get used
@@ -686,6 +702,39 @@ foreach ($sections as $s) {
                         Editor's web address. It isn't going away yet, but it's no longer
                         the one you land on by default.
                     </div>
+                    <h3 class="h6" id="editor-saving">Saving, drafts and the shortcut</h3>
+                    <ul>
+                        <li>Text you type (titles, numbers, lyrics, chords, credits,
+                            links and media notes) is <strong>not</strong> sent to the
+                            database until you press <strong>Save</strong> or Ctrl/Cmd+S.
+                            The label beside the Save button says <em>Unsaved changes</em>,
+                            <em>Saving&hellip;</em> or <em>Saved</em> with the time and zone.</li>
+                        <li>If you change song, press New or Duplicate, or leave the page
+                            with unsaved changes, you are asked <em>Save</em>,
+                            <em>Discard</em> or <em>Stay</em>.</li>
+                        <li>If a change cannot be saved it stays in the list and the
+                            label says <em>Some changes were not saved</em>; press Save to
+                            try again.</li>
+                        <li>Tags, alternative titles, recording IDs, the arrangement, and
+                            adding, deleting or moving a section also wait for
+                            <strong>Save</strong>; where they are drawn they say <em>waiting for
+                            Save</em>. Uploading, deleting, reordering or hiding a media file,
+                            linking a counterpart, restoring a revision, and renaming or deleting
+                            a voice part happen <strong>straight away</strong>: the screen says so,
+                            and Discard does not undo them.</li>
+                        <li>A private copy of unsaved lyrics and metadata is kept in this
+                            browser only (never on the server) for 7 days. When you reopen
+                            the song you can <strong>Restore</strong> it; nothing is saved
+                            until you press Save.</li>
+                        <li>Removing a link or a credit shows <em>Removed &hellip; Undo</em>
+                            for ten seconds. Until you press Save nothing has been deleted;
+                            if you press Save inside the ten seconds, a credit that was
+                            already deleted cannot be put back (add it again).</li>
+                        <li>An admin can switch auto-save on for a site under
+                            <strong>Configuration &rarr; Song Editor</strong>, with a wait of
+                            10&ndash;120 seconds. Even then, only plain text edits are
+                            saved automatically.</li>
+                    </ul>
                     <h3 class="h6">Working with the catalogue</h3>
                     <ul>
                         <li><strong>Filter</strong> by songbook, search by title, or
@@ -708,7 +757,10 @@ foreach ($sections as $s) {
                     </ul>
                     <h3 class="h6">Creating a new song</h3>
                     <p>
-                        The <strong>Guided</strong> toolbar button walks you through adding a song one small step at a time — pick the songbook, check the number is free, add a title (plus any other names it's known by), start with a simple verse/chorus shape, then open it in the editor to keep going. Prefer the plain <strong>New</strong> button? It still asks for just a songbook and a title and drops you straight into an empty song.
+                        The <strong>Guided</strong> toolbar button walks you through adding a song one small step at a time — pick the songbook, check the number is free, add a title (plus any other names it's known by), start with a simple verse/chorus shape, then open it in the editor to keep going. Prefer the plain <strong>New</strong> button? It still asks for just a songbook and a title and opens an empty song.
+                    </p>
+                    <p>
+                        <strong>A new song is not saved until you press Save.</strong> New, Guided and a Missing Numbers link all open a <em>draft</em>: a song that exists only on your screen (and as a private copy in this browser). It shows in the song list as <em>(not saved yet)</em>. Fill in the songbook, number, title, other titles and the words of each section, then press <strong>Save</strong> (or Ctrl/Cmd+S) &mdash; the song is made in one go, or not at all. The other tabs (credits, links, tags, recordings and so on) say <em>Save the song first</em> until then, and the tune, publisher and work are added afterwards on the Metadata tab. If you walk away, nothing was created; a draft you had typed into is offered back in the song list next time (use its cross to delete it). If the number was taken meanwhile, Save tells you and keeps your draft so you can pick another number.
                     </p>
                     <h3 class="h6">The eight tabs</h3>
                     <dl class="actions">
@@ -864,7 +916,7 @@ foreach ($sections as $s) {
                         The full IANA Language Subtag Registry plus CLDR English display names ship bundled with the app and refresh themselves automatically every month &mdash; nobody needs to remember to update them. <a href="/manage/setup-database#mig-iana-language-subtag-registry">Database Setup → "Refresh BCP 47 reference data"</a> also has a manual live-fetch button for an immediate pull. Tags that end up not matching anything in the catalogue (typos, retired subtags) show up on <a href="/manage/languages?view=unknown">Languages → Unknown tags</a> for review.
                     </p>
                     <div class="gotcha small">
-                        <strong>Gotcha:</strong> Closing the tab while there are unsaved changes loses them — auto-save catches most things, but treat Save as the source of truth.
+                        <strong>Gotcha:</strong> Changes wait for Save (or Ctrl/Cmd+S). If you try to leave with unsaved changes you are asked first, and a copy is kept privately on your device in case the browser closes, but treat Save as the source of truth.
                     </div>
                     <div class="gotcha small">
                         <strong>Gotcha:</strong> A song's ID is set when it's first created and never changes. Renaming the title doesn't rename the ID. Numbering is independent of ID.
@@ -1175,7 +1227,7 @@ foreach ($sections as $s) {
                         <dt>Edit</dt><dd>Update biographical info, links, IPI numbers. Editing a name applies to all songs that cite it.</dd>
                         <dt>Rename</dt><dd>Change the canonical name and cascade the change atomically across every song that cites it.</dd>
                         <dt>Merge</dt><dd>Collapse two registry entries into one. Pick which row survives; all credits on songs are re-pointed to the survivor and the duplicate is deleted.</dd>
-                        <dt>Delete</dt><dd>Remove from the registry. Refuses by default if any song still cites them; force-delete is available behind a confirmation.</dd>
+                        <dt>Delete</dt><dd>Remove from the registry. Refuses by default if any song still cites them; force-delete is available behind a confirmation. For ten seconds after you confirm, an <strong>Undo</strong> message is shown; press it and nothing is deleted. The delete is only carried out when the time is up (or when you leave the page).</dd>
                         <dt>View Songs</dt><dd>Modal showing every song that cites a person, grouped by role (writer, composer, &hellip;).</dd>
                     </dl>
                     <div class="gotcha small">
@@ -1212,7 +1264,7 @@ foreach ($sections as $s) {
                     <dl class="actions">
                         <dt>Create / Edit</dt><dd>The song and songbook editors' Tune field is itself a find-or-create picker into this same registry &mdash; typing a new tune name there and saving creates the registry row automatically, same as typing a new Musician name does.</dd>
                         <dt>Merge</dt><dd>Collapse two tune rows into one; every song and Work pointing at the old row re-points to the survivor.</dd>
-                        <dt>Delete</dt><dd>Refuses by default while any song or Work still cites the tune.</dd>
+                        <dt>Delete</dt><dd>Refuses by default while any song or Work still cites the tune. For ten seconds after you confirm, an <strong>Undo</strong> message is shown; press it and nothing is deleted. The delete is only carried out when the time is up (or when you leave the page).</dd>
                     </dl>
                     <div class="gotcha small">
                         <strong>Public page:</strong> every tune has a page at <code>/tune/&lt;slug&gt;</code> listing every song that uses it &mdash; handy for finding every hymn set to a familiar melody.
@@ -1239,7 +1291,7 @@ foreach ($sections as $s) {
                     <dl class="actions">
                         <dt>Rename</dt><dd>Cascades the new name across everything that cites it, atomically.</dd>
                         <dt>Merge</dt><dd>Collapse two publishers into one survivor; references re-point and the duplicate is removed.</dd>
-                        <dt>Delete</dt><dd>Refuses by default while a songbook still cites the publisher.</dd>
+                        <dt>Delete</dt><dd>Refuses by default while a songbook still cites the publisher. For ten seconds after you confirm, an <strong>Undo</strong> message is shown; press it and nothing is deleted. The delete is only carried out when the time is up (or when you leave the page).</dd>
                     </dl>
                     <p class="small">
                         The songbook editor's <strong>multi-publisher picker</strong> lets a book credit several publishers (each with a role). On save it updates the book's displayed publisher text to match the <em>primary</em> (first-listed) publisher — the registry is the source of truth; the displayed text just follows it.
@@ -2055,6 +2107,10 @@ foreach ($sections as $s) {
                     <h3 class="h6">Connect a service (guided)</h3>
                     <p>
                         Several of the integration cards further down this same <a href="/manage/configuration">Settings</a> page &mdash; IntAppsAPI Gateway, CueRCode QR codes, CAPTCHA, Email, Sign in with Apple, and Partner webhooks &mdash; offer a <strong>&ldquo;Set up with a guide&rdquo;</strong> button. It walks you through what that particular service needs, one question at a time, saves what you enter, and tests the connection live before you finish &mdash; so you know it's actually working before you move on. Prefer filling in the fields yourself? Each card's own fields are still right there, unchanged.
+                    </p>
+                    <h3 class="h6">Editor auto-save</h3>
+                    <p>
+                        The <strong>Song Editor</strong> card on <a href="/manage/configuration">Settings</a> has an <strong>Auto-save</strong> section. Editors save only when someone presses Save, so half-finished work never reaches the live database by accident. Tick Alpha, Beta or Production to let that site&rsquo;s editors also save by themselves a short while after the last change, and choose the wait (10 to 120 seconds, usually 15). The three sites share one database, so ticking Production changes the live site. A new song, tune, publisher or work is still only created when someone presses Save. The wait applies the next time an editor page loads.
                     </p>
                     <h3 class="h6">What to paste in each field</h3>
                     <ul>

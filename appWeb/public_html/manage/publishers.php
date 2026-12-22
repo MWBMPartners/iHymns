@@ -38,6 +38,8 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEP
    handlers AND the future admin_publisher_* API actions call these SAME
    functions (rule #22/#35). */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'publisher_admin.php';
+/* #2289 — answers a background delete (Undo window) in JSON instead of a banner. */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-json-action.php';
 
 /* ---- Gate FIRST, before any output (rule #1587) — the page's own gate MUST
    equal the entitlement admin-links.php advertises for it. ---- */
@@ -53,6 +55,7 @@ $activePage = 'publishers';
 
 $error   = '';
 $success = '';
+$errorStatus = 400;   /* #2289 — HTTP status a JSON answer uses when $error is set */
 $db      = getDbMysqli();
 $csrf    = csrfToken();
 
@@ -208,11 +211,11 @@ if ($hasSchema && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 
             case 'delete': {
                 $id = (int)($_POST['id'] ?? 0);
-                if ($id <= 0) { $error = 'Publisher id is required.'; break; }
+                if ($id <= 0) { $error = 'Publisher id is required.'; $errorStatus = 400; break; }
 
                 $usage = publisherAdminUsageCounts($db, $id, $gates);
                 $name  = publisherAdminDelete($db, $id);
-                if ($name === null) { $error = 'Publisher not found.'; break; }
+                if ($name === null) { $error = 'Publisher not found.'; $errorStatus = 404; break; }
 
                 if (function_exists('logActivity')) {
                     logActivity('publisher.delete', 'publisher', (string)$id, [
@@ -259,6 +262,12 @@ if ($hasSchema && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     } catch (\Throwable $e) {
         error_log('[publishers POST] ' . $e->getMessage());
         $error = 'Could not save changes: ' . $e->getMessage();
+        $errorStatus = 500;
+    }
+
+    /* #2289 — the delete is sent from the page's own script after the Undo window. */
+    if ($action === 'delete' && adminActionWantsJson()) {
+        adminActionRespondJson($error === '', $error === '' ? $success : $error, $errorStatus);
     }
 }
 
@@ -407,7 +416,7 @@ if ($hasSchema) {
                                 'songbookCount' => (int)$r['SongbookCount'],
                             ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
                         ?>
-                        <tr<?= $r['IsActive'] ? '' : ' class="opacity-50"' ?>>
+                        <tr data-publisher-id="<?= $pid ?>"<?= $r['IsActive'] ? '' : ' class="opacity-50"' ?>>
                             <td data-col-priority="primary">
                                 <a href="/publisher/<?= htmlspecialchars((string)$r['Slug']) ?>"
                                    target="_blank" rel="noopener noreferrer" class="text-decoration-none">
@@ -457,7 +466,7 @@ if ($hasSchema) {
         </div>
 
         <!-- Create -->
-        <form method="POST" class="card-admin p-3 mb-4">
+        <form method="POST" class="card-admin p-3 mb-4" data-unsaved data-unsaved-label="New publisher" data-draft="publishers:new">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
             <input type="hidden" name="action" value="create">
             <h2 class="h6 mb-3"><i aria-hidden="true" class="bi bi-plus-circle me-2"></i>Add a publisher</h2>
@@ -533,7 +542,7 @@ if ($hasSchema) {
         <div class="modal fade" id="publisherEditModal" tabindex="-1" aria-labelledby="publisherEditModal-label">
             <div class="modal-dialog modal-xl">
                 <div class="modal-content" style="background: var(--ih-surface); color: var(--ih-text); border-color: var(--ih-border);">
-                    <form method="POST" id="publisher-edit-form">
+                    <form method="POST" id="publisher-edit-form" data-unsaved data-unsaved-label="Publisher details" data-edit-guard="publishers">
                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                         <input type="hidden" name="action" value="update">
                         <input type="hidden" name="id" id="edit-publisher-id">
@@ -689,7 +698,7 @@ if ($hasSchema) {
         <div class="modal fade" id="publisherMergeModal" tabindex="-1" aria-labelledby="publisherMergeModal-label">
             <div class="modal-dialog">
                 <div class="modal-content" style="background: var(--ih-surface); color: var(--ih-text); border-color: var(--ih-border);">
-                    <form method="POST">
+                    <form method="POST" data-unsaved="off" data-unsaved-reason="merge picker: chooses existing records, nothing typed to lose">
                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                         <input type="hidden" name="action" value="merge">
                         <div class="modal-header" style="border-color: var(--ih-border);">
@@ -913,7 +922,17 @@ if ($hasSchema) {
             }
             <?php endif; ?>
 
-            new bootstrap.Modal(document.getElementById('publisherEditModal')).show();
+            /* #2288 / P5b — baseline + draft re-keyed per open (after the fill, before show). */
+            const editEl = document.getElementById('publisherEditModal');
+            const editInst = new bootstrap.Modal(editEl);
+            if (!window._publisherEditGuard && window.iHymnsEditGuard) {
+                window._publisherEditGuard = window.iHymnsEditGuard.attachEditGuard(document.getElementById('publisher-edit-form'), editEl, {
+                    scope: 'publishers', kind: 'modal',
+                    rows: [{ name: 'alias_names[]', add: () => { if (aliasRows) aliasRows.appendChild(buildAliasRow('')); } }],
+                });
+            }
+            if (window._publisherEditGuard) window._publisherEditGuard.opened(row.id);
+            editInst.show();
         };
 
         window.openPublisherDeleteModal = function (row) {
@@ -937,6 +956,26 @@ if ($hasSchema) {
         import { bootSortableTables } from '/js/modules/admin-table-sort.js?v=<?= filemtime(dirname(__DIR__) . '/js/modules/admin-table-sort.js') ?>';
         bootSortableTables();
     </script>
+
+    <script>
+    /* #2289 / D-025 item 9 — confirming the delete hides the row and offers Undo for
+       ten seconds; the delete is only sent when that time is up (js/modules/undo-delete.js).
+       If that module is not there the form simply submits the old way. */
+    document.addEventListener('submit', function (e) {
+        var form = e.target;
+        var modalEl = document.getElementById('publisherDeleteModal');
+        if (!modalEl || !form || form.closest('#publisherDeleteModal') !== modalEl || !window.iHymnsUndo) return;
+        var took = window.iHymnsUndo.registryDelete(form, {
+            noun: 'publisher',
+            modalEl: modalEl,
+            nameOf: function () { var n = document.getElementById('delete-publisher-name-label'); return n ? n.textContent : ''; },
+            findRow: function (id) { return document.querySelector('tr[data-publisher-id="' + String(id).replace(/[^0-9]/g, '') + '"]'); }
+        });
+        if (took) e.preventDefault();
+    });
+    </script>
+
+    <script type="module" src="/js/modules/edit-form-guard.js?v=<?= filemtime(dirname(__DIR__) . '/js/modules/edit-form-guard.js') ?>"></script>
 
     <?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-footer.php'; ?>
 </body>

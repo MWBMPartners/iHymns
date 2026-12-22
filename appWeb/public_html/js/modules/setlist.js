@@ -17,6 +17,7 @@
  *   }, ...]
  */
 
+import { confirmDialog } from '../utils/confirm-dialog.js';
 import { toTitleCase } from '../utils/text.js';
 import { escapeHtml, verifiedBadge } from '../utils/html.js';
 import { shortTag, fullLabel, typeColor, typeTextColor } from '../utils/components.js';
@@ -25,6 +26,7 @@ import { apiFetch } from '../utils/api-client.js';
 import { readUnsent, markUnsent, clearUnsentIf } from './unsent-edits.js';
 import { offlineQueue } from './offline-queue.js';
 import { announce } from '../utils/announce.js';
+import { formatInstant } from '../utils/datetime.js';
 /* #2079 — keep the screen on while the set-list playback bar is showing.
    Shared helper, already wired into presentation mode (present-mode.js).
    Paired further down, in the methods that build and tear down the bar.
@@ -32,6 +34,7 @@ import { announce } from '../utils/announce.js';
    (Deliberately not naming those two methods here WITH their parentheses —
    see the caution note above the class constructor, below, for why.) */
 import { acquireWakeLock, releaseWakeLock } from '../utils/wake-lock.js';
+import { buildRunningOrder, findPlace, describePlace, stepPlace } from './service-run.js';
 import { loadTemplates, pickPrintTemplate, fetchSong, renderTemplateBodyHtml, printCss, applyCustomLayout, downloadPrintPdf, printUsageContextFor, promptForCopies, pdfFilenameFor, hideBrokenPrintImages } from './print.js';
 /* #2073 commit 8 — "who sings this line" (voice parts + echo). The song_detail
    payload already carries each component's sparse `voices`/`voiceSpans` keys
@@ -596,11 +599,6 @@ export class SetList {
             }
         });
 
-        /* #1533 — ← / → move through the active set list. Bound once here,
-           not per bar render, so repeated song navigation cannot leak
-           listeners. */
-        this._bindPlaylistKeys();
-
         /* Restore activeSetListId from a persisted OWN-list context after a
            reload, so custom arrangements keep applying. getNavigation() reads
            the context directly and needs no restoration; this is only for
@@ -1079,7 +1077,7 @@ export class SetList {
                                 <strong>${escapeHtml(list.name)}</strong>${this.expiryBadge(list)}
                                 <small class="text-muted d-block">
                                     ${list.songs.length} song${list.songs.length !== 1 ? 's' : ''}
-                                    &middot; Created ${this.formatDate(list.createdAt)}
+                                    &middot; Created ${escapeHtml(this.formatInstantText(list.createdAt))}
                                 </small>
                             </div>
                             <button type="button" class="btn btn-sm btn-outline-danger btn-delete-setlist"
@@ -1900,8 +1898,8 @@ export class SetList {
                     this.renderSetListDetail(listId);
                 });
 
-                card.querySelector('[data-plan-clear]')?.addEventListener('click', () => {
-                    if (!window.confirm('Remove the service plan from this set list? The songs stay.')) { return; }
+                card.querySelector('[data-plan-clear]')?.addEventListener('click', async () => {
+                    if (!(await confirmDialog({ body: 'Remove the service plan from this set list? The songs stay.', confirmLabel: 'Remove' }))) { return; }
                     const lists = this.getAll();
                     const target = lists.find(l => l.id === listId);
                     if (!target) { return; }
@@ -2670,6 +2668,24 @@ export class SetList {
      * @returns {{ prev: object|null, next: object|null, position: number, total: number }|null}
      */
     getNavigation(songId) {
+        /* The order and the place come from the ONE core (service-run.js):
+           the place is a slot number plus the song in it, never the song id
+           alone, so a song that appears twice does not jump to its first copy
+           (#2305, rule #51). */
+        const shape = (order, index, listName) => {
+            const here = describePlace(order, index);
+            if (!here) return null;
+            const slim = (slot) => (slot ? { id: slot.id, title: slot.title, index: slot.index } : null);
+            return {
+                prev: slim(here.prev),
+                next: slim(here.next),
+                position: here.position,
+                total: here.total,
+                listName,
+                index: here.index,
+            };
+        };
+
         /* PLAYLIST CONTEXT FIRST (#1533). The context is the general case: it
            carries its own song order, so it serves a SHARED setlist too. That
            matters because a shared list is not in getAll() — before #1533,
@@ -2677,19 +2693,9 @@ export class SetList {
            navigated at all, however you arrived at them. */
         const ctx = this.getPlaylistContext();
         if (ctx) {
-            const i = ctx.songIds.indexOf(songId);
-            if (i >= 0) {
-                const at = (n) => (ctx.songIds[n]
-                    ? { id: ctx.songIds[n], title: ctx.titles?.[ctx.songIds[n]] || null }
-                    : null);
-                return {
-                    prev: i > 0 ? at(i - 1) : null,
-                    next: i < ctx.songIds.length - 1 ? at(i + 1) : null,
-                    position: i + 1,
-                    total: ctx.songIds.length,
-                    listName: ctx.name,
-                };
-            }
+            const order = buildRunningOrder(ctx.songIds, ctx.titles);
+            const i = findPlace(order, songId, ctx.place);
+            if (i >= 0) return shape(order, i, ctx.name);
             /* In a playlist, but this song is not part of it — the user
                navigated away (a search, a related-song link). Fall through:
                no bar, and the context stays armed so Back resumes it. */
@@ -2704,16 +2710,63 @@ export class SetList {
         const list = this.getById(this.activeSetListId);
         if (!list) return null;
 
-        const index = list.songs.findIndex(s => s.id === songId);
-        if (index < 0) return null;
+        const titles = {};
+        for (const s of list.songs) { if (s && s.id) titles[s.id] = s.title || ''; }
+        const order = buildRunningOrder(list.songs.map((s) => s && s.id), titles);
+        const index = findPlace(order, songId);
+        return index < 0 ? null : shape(order, index, list.name);
+    }
 
-        return {
-            prev: index > 0 ? list.songs[index - 1] : null,
-            next: index < list.songs.length - 1 ? list.songs[index + 1] : null,
-            position: index + 1,
-            total: list.songs.length,
-            listName: list.name,
-        };
+    /**
+     * The ONE way to move to the previous / next song of the active set list.
+     * Swipe, the arrow keys and the bar all end up here (via
+     * `app.navigateSongDirection()`), so they cannot disagree (#2305).
+     *
+     * @param {'prev'|'next'} direction
+     * @returns {'moved'|'end'|null} null = no set list place on this page, so
+     *   the caller falls back to the songbook neighbour; 'end' = the set is
+     *   showing but there is nothing further that way (nothing happens).
+     */
+    stepInSet(direction) {
+        const songId = document.querySelector('.page-song')?.dataset.songId;
+        const nav = songId ? this.getNavigation(songId) : null;
+        if (!nav) return null;
+        const ctx = this.getPlaylistContext();
+        const order = ctx
+            ? buildRunningOrder(ctx.songIds, ctx.titles)
+            : [];
+        /* Step by slot number. Without a stored context (the old
+           "Use this set list" path) the neighbours from getNavigation() are
+           the answer. */
+        let target = null;
+        if (order.length && order[nav.index] && order[nav.index].id === songId) {
+            const step = stepPlace(order, nav.index, direction);
+            if (step.status === 'moved') target = step.song;
+        } else {
+            target = direction === 'prev' ? nav.prev : nav.next;
+        }
+        if (!target) return 'end';
+        this._rememberPlace(target.index);
+        this.app.router.navigate(`/song/${target.id}`);
+        return 'moved';
+    }
+
+    /**
+     * Remember which slot the person moved to, so a repeated song keeps the
+     * right copy. Stored beside the order in the same session entry.
+     * @param {number} index
+     * @private
+     */
+    _rememberPlace(index) {
+        if (!Number.isInteger(index)) return;
+        try {
+            const raw = sessionStorage.getItem(STORAGE_PLAYLIST_CONTEXT);
+            if (!raw) return;
+            const ctx = JSON.parse(raw);
+            if (!ctx || typeof ctx !== 'object') return;
+            ctx.place = index;
+            sessionStorage.setItem(STORAGE_PLAYLIST_CONTEXT, JSON.stringify(ctx));
+        } catch (_e) { /* not fatal: the first copy is used */ }
     }
 
     /**
@@ -2863,7 +2916,7 @@ export class SetList {
         const btn = (song, dir, label) => (song
             ? `<a href="/song/${escapeHtml(song.id)}" data-navigate="song"
                   class="btn btn-sm btn-primary playlist-bar-btn"
-                  data-playlist-nav="${dir}"
+                  data-playlist-nav="${dir}" data-playlist-index="${song.index}"
                   aria-label="${dir === 'prev' ? 'Previous' : 'Next'} song in set list">
                  ${dir === 'prev' ? '<i class="fa-solid fa-chevron-left me-1" aria-hidden="true"></i>' : ''}
                  <span class="playlist-bar-btn-label">${escapeHtml(label)}</span>
@@ -2913,6 +2966,12 @@ export class SetList {
             acquireWakeLock();
         }
 
+        /* A tap on Previous / Next records the slot it leads to (a repeated
+           song keeps its copy); the link itself still navigates as before. */
+        navEl.querySelectorAll('a[data-playlist-index]').forEach((a) => {
+            a.addEventListener('click', () => this._rememberPlace(parseInt(a.dataset.playlistIndex, 10)));
+        });
+
         navEl.querySelector('.playlist-bar-exit')?.addEventListener('click', () => {
             this.clearPlaylistContext();
             this.app.showToast('Left set list playback.', 'info', 2000);
@@ -2952,41 +3011,6 @@ export class SetList {
            one-line delegate rather than rewriting ~15 call sites: a smaller
            diff, and the private name still reads correctly at each of them. */
         announce(message);
-    }
-
-    /**
-     * Bind ← / → to previous / next song while playlist mode is active.
-     *
-     * Bound ONCE, at construction, and it checks for the bar at keypress time
-     * rather than being bound/unbound as the bar appears — a listener added
-     * per render is a listener leaked per render.
-     *
-     * @private
-     */
-    _bindPlaylistKeys() {
-        document.addEventListener('keydown', (e) => {
-            if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-            /* Never steal arrows from text entry, or from a component that has
-               its own arrow semantics (the comboboxes from #1594, sliders,
-               anything with a roving tabindex). */
-            const t = e.target;
-            if (t instanceof HTMLElement && (
-                t.isContentEditable
-                || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName)
-                || t.closest('[role="combobox"], [role="listbox"], [role="slider"], [role="tablist"]')
-            )) return;
-            /* Modifier combos belong to the browser (back/forward, word jump). */
-            if (e.altKey || e.ctrlKey || e.metaKey) return;
-
-            const bar = document.getElementById('setlist-song-nav');
-            if (!bar) return;
-            const link = bar.querySelector(
-                `a[data-playlist-nav="${e.key === 'ArrowLeft' ? 'prev' : 'next'}"]`
-            );
-            if (!link) return;      /* disabled end of list — do nothing */
-            e.preventDefault();
-            link.click();
-        });
     }
 
     /**
@@ -3418,8 +3442,8 @@ export class SetList {
                     ${revoked ? ' <span class="badge text-bg-danger" style="font-size:0.65rem">Revoked</span>' : ''}
                     <span class="text-muted d-block">
                         ${escapeHtml(usage)}
-                        ${l.created ? ` &middot; created ${escapeHtml(this.formatDate(l.created))}` : ''}
-                        ${l.lastUsed ? ` &middot; last used ${escapeHtml(this.formatDate(l.lastUsed))}` : ''}
+                        ${l.created ? ` &middot; created ${escapeHtml(this.formatInstantText(l.created))}` : ''}
+                        ${l.lastUsed ? ` &middot; last used ${escapeHtml(this.formatInstantText(l.lastUsed))}` : ''}
                     </span>
                 </div>
                 ${revoked ? '' : `
@@ -4593,7 +4617,7 @@ export class SetList {
                             })
                                 .then(r => r.ok ? r.json() : Promise.reject(r))
                                 .then(() => refresh())
-                                .catch(() => alert('Remove failed.'));
+                                .catch(() => this.app.showToast('Remove failed.', 'error', 4000));
                         });
                     });
                 })
@@ -4621,7 +4645,7 @@ export class SetList {
             })
                 .then(r => r.json().then(j => ({ ok: r.ok, data: j })))
                 .then(res => {
-                    if (!res.ok) { alert(res.data.error || 'Invite failed.'); return; }
+                    if (!res.ok) { this.app.showToast(res.data.error || 'Invite failed.', 'error', 4000); return; }
                     refresh();
                 });
         });
@@ -4630,7 +4654,19 @@ export class SetList {
     }
 
     /**
-     * Format an ISO date string for display.
+     * Show a stored moment (created / last used) in the viewer's own time zone
+     * with the zone name beside it (#2290). Calendar DATES such as a schedule's
+     * ScheduledDate must keep using formatDate(), never this.
+     * @param {string} iso ISO or MySQL UTC timestamp
+     * @returns {string}
+     */
+    formatInstantText(iso) {
+        const f = formatInstant(iso, { style: 'readable' });
+        return f === null ? '' : f.text;
+    }
+
+    /**
+     * Format an ISO CALENDAR date string for display (never shifted by zone).
      * @param {string} iso ISO date string
      * @returns {string}
      */
@@ -4689,9 +4725,7 @@ export class SetList {
     expiryBadge(list) {
         const when = this._parseExpiry(list?.expiresAt);
         if (!when) return '';
-        const label = when.toLocaleString(undefined, {
-            day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'
-        });
+        const label = this.formatInstantText(list.expiresAt) || when.toISOString();
         /* Past-dated means the server simply has not been asked yet (expiry is
            converted lazily, on the next sync) — say "Expired" rather than
            pretending it is still scheduled. */

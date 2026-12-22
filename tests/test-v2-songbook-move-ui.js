@@ -73,12 +73,10 @@ const DEFAULT_MODULE_PATH = path.join(
 );
 const MODULE_PATH = process.argv[2] ? path.resolve(process.argv[2]) : DEFAULT_MODULE_PATH;
 
-/* The tab's own debounce constant. Read from the source rather than typed here,
-   so a change to it cannot quietly widen the window this test waits inside. */
-const DEBOUNCE_MS = (() => {
-    const m = fs.readFileSync(MODULE_PATH, 'utf8').match(/SAVE_DEBOUNCE_MS\s*=\s*(\d+)/);
-    return m ? Number(m[1]) : 500;
-})();
+/* How long the old code waited before sending a typed change (500 ms). Since #2287 a text
+   field is NOT sent on a timer at all: it waits for Save. The number is kept only as the
+   "well inside the old window" yardstick for the immediate-send check below. */
+const DEBOUNCE_MS = 500;
 
 let failures = 0;
 let checks = 0;
@@ -136,6 +134,9 @@ async function main() {
     };
 
     const idChanges = [];
+    let flushTab = null;
+    const pendingQueues = [];
+    const sendPhase = async (phase) => { let n = 0; for (const q of pendingQueues.filter((x) => x.phase === phase)) { n += await q.flush(); } return n; };
     const store = makeStore({ song: { Title: 'Amazing Grace', SongbookAbbr: 'MP', Number: 41 } });
     const container = window.document.getElementById('root');
 
@@ -147,6 +148,8 @@ async function main() {
         toast: () => {},
         onSongIdChange: (prev, next) => { idChanges.push([prev, next]); },
         getSongbooks: () => SONGBOOKS.slice(),
+        registerFlush: (fn) => { flushTab = fn; },   // #2287 — the Save button's hook into the tab
+        registerPending: (pw) => { pendingQueues.push(pw); },   // P7: the shell sends the identity queue last
     });
 
     /* ---- 1. the control is a closed list -------------------------------- */
@@ -196,27 +199,27 @@ async function main() {
 
     /* ---- 3. accepting sends IMMEDIATELY, not on a debounce -------------- */
 
-    console.log('\n--- 3. an accepted move is sent immediately, never debounced ---');
+    console.log('\n--- 3. an accepted move waits for Save (identity phase), never a timer ---');
     calls.length = 0;
     confirmAnswer = true;
     nextResult = { ok: true, songId: 'CP-0007', previousId: 'MP-0041' };
     sel.value = 'CP';
     const beforeChange = t0();
     sel.dispatchEvent(new window.Event('change', { bubbles: true }));
-    const sentSynchronously = calls.length === 1;
-    assert(sentSynchronously,
-        'the request left on the change event itself, with no timer in between');
+    assert(calls.length === 0, 'choosing a songbook sends nothing by itself (P7: it waits for Save)');
+    await flush(DEBOUNCE_MS + 60);
+    assert(calls.length === 0, 'and nothing leaves on a timer either');
+    assert(await sendPhase('identity') === 0, 'the identity phase of Save sends it');
     const moveCall = calls[0];
     assert(!!moveCall && moveCall.field === 'songbook' && moveCall.value === 'CP',
         'it sent field=songbook with the chosen abbreviation');
-    assert(!!moveCall && (t0() - beforeChange) < DEBOUNCE_MS,
-        'and it did so well inside the ' + DEBOUNCE_MS + 'ms debounce window');
+    assert(calls.length === 1, 'exactly one move request was sent');
 
     /* CONTRAST: a text field must STILL be debounced. Without this, deleting the
        debounce from every field would make assertion 3 pass while making the rest
        of the tab worse — the "guard so blunt it cannot tell right from wrong"
        failure rule #34 names. */
-    console.log('\n--- 3b. contrast: a text field is still debounced ---');
+    console.log('\n--- 3b. contrast: a text field waits for Save, not for a timer (#2287) ---');
     calls.length = 0;
     const titleInput = container.querySelector('#meta-title');
     assert(!!titleInput, 'the title input mounted');
@@ -224,7 +227,10 @@ async function main() {
     titleInput.dispatchEvent(new window.Event('input', { bubbles: true }));
     assert(calls.length === 0, 'typing in Title sends nothing immediately');
     await flush(DEBOUNCE_MS + 60);
-    assert(calls.some((c) => c.field === 'title'), 'Title is sent once the debounce elapses');
+    assert(calls.length === 0, 'Title is still NOT sent after the old debounce window has passed');
+    assert(typeof flushTab === 'function', 'the tab handed Save its flush function');
+    const failedCount = await flushTab();
+    assert(failedCount === 0 && calls.some((c) => c.field === 'title'), 'Title is sent when Save runs the flush');
 
     /* ---- 4. the dialog states the consequences ------------------------- */
 
@@ -245,6 +251,7 @@ async function main() {
     nextReject = Object.assign(new Error('Server error.'), { status: 500 });
     sel3.value = 'CP';
     sel3.dispatchEvent(new window.Event('change', { bubbles: true }));
+    await sendPhase('identity');
     await flush(30);
     assert(calls.length === 1, 'the request was attempted');
     assert(sel3.value === 'MP', 'the select reverted to the song\'s real book after the failure');
@@ -256,6 +263,7 @@ async function main() {
     nextResult = { ok: true, songId: 'CP-0007', previousId: 'MP-0041' };
     sel3.value = 'CP';
     sel3.dispatchEvent(new window.Event('change', { bubbles: true }));
+    await sendPhase('identity');
     await flush(30);
     assert(idChanges.length === 1 && idChanges[0][0] === 'MP-0041' && idChanges[0][1] === 'CP-0007',
         'onSongIdChange(previousId, newId) fired so the shell can re-open the song');

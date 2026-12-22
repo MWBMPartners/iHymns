@@ -299,7 +299,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
         <div class="card bg-body-tertiary border-secondary mb-4">
             <div class="card-header"><h2 class="h6 mb-0">Run a reconcile</h2></div>
             <div class="card-body">
-                <form method="post" class="row gy-3 align-items-end" id="ia-reconcile-form">
+                <form data-unsaved method="post" class="row gy-3 align-items-end" id="ia-reconcile-form">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
                     <input type="hidden" name="action" value="run">
 

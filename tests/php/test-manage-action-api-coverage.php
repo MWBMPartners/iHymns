@@ -620,6 +620,7 @@ $MAPPING = [
         'save_search_visibility'           => 'web_only:configuration-secrets',
         'save_pd_scope'                    => 'web_only:configuration-secrets',
         'save_cross_site_sync'             => 'web_only:configuration-secrets',
+        'save_editor_autosave'             => 'web_only:configuration-secrets',
     'save_account_writes'              => 'web_only:configuration-secrets',
         'save_webhooks'                    => 'web_only:configuration-secrets',
         'test_email'                       => 'web_only:configuration-secrets',

@@ -301,7 +301,7 @@ $csrf = csrfToken();
                                         <i class="bi bi-pencil" aria-hidden="true"></i>
                                     </a>
                                     <?php if ((int)$g['MemberCount'] === 0): ?>
-                                        <form method="POST" class="d-inline" onsubmit="return confirm('Delete group <?= htmlspecialchars($g['Name'], ENT_QUOTES) ?>?')">
+                                        <form method="POST" class="d-inline" data-confirm="Delete group <?= htmlspecialchars($g['Name'], ENT_QUOTES) ?>?">
                                             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                             <input type="hidden" name="action" value="delete">
                                             <input type="hidden" name="id" value="<?= (int)$g['Id'] ?>">
@@ -324,7 +324,7 @@ $csrf = csrfToken();
             </div>
 
             <!-- Create -->
-            <form method="POST" class="card-admin p-3 mb-4">
+            <form data-unsaved method="POST" class="card-admin p-3 mb-4">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                 <input type="hidden" name="action" value="create">
                 <h2 class="h6 mb-3"><i aria-hidden="true" class="bi bi-plus-circle me-2"></i>Add a group</h2>
@@ -365,7 +365,7 @@ $csrf = csrfToken();
                 </a>
             </div>
 
-            <form method="POST" class="card-admin p-3 mb-4">
+            <form data-unsaved method="POST" class="card-admin p-3 mb-4">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                 <input type="hidden" name="action" value="update">
                 <input type="hidden" name="id" value="<?= (int)$editGroup['Id'] ?>">
@@ -418,7 +418,7 @@ $csrf = csrfToken();
                                             <small class="text-muted ms-1"><?= htmlspecialchars($u['DisplayName']) ?></small>
                                             <span class="badge bg-secondary ms-1" style="font-size: 0.65rem"><?= htmlspecialchars($u['Role']) ?></span>
                                         </span>
-                                        <form method="POST" class="d-inline" onsubmit="return confirm('Remove <?= htmlspecialchars($u['Username'], ENT_QUOTES) ?> from this group?')">
+                                        <form method="POST" class="d-inline" data-confirm="Remove <?= htmlspecialchars($u['Username'], ENT_QUOTES) ?> from this group?" data-confirm-label="Remove">
                                             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                             <input type="hidden" name="action"     value="remove_member">
                                             <input type="hidden" name="user_id"    value="<?= (int)$u['Id'] ?>">
@@ -441,7 +441,7 @@ $csrf = csrfToken();
                 <div class="col-md-6">
                     <div class="card-admin p-3 h-100">
                         <h2 class="h6 mb-3"><i aria-hidden="true" class="bi bi-person-plus me-2"></i>Add a member</h2>
-                        <form method="POST" class="d-flex gap-2" id="add-member-form">
+                        <form data-unsaved method="POST" class="d-flex gap-2" id="add-member-form">
                             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                             <input type="hidden" name="action"     value="add_member">
                             <input type="hidden" name="group_id"   value="<?= (int)$editGroup['Id'] ?>">

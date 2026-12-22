@@ -54,6 +54,7 @@
  * @see appWeb/public_html/includes/api_tokens.php — what a device "id" is
  */
 
+import { confirmDialog } from '../utils/confirm-dialog.js';
 import { escapeHtml } from '../utils/html.js';
 import { announce } from '../utils/announce.js';
 import { apiFetch } from '../utils/api-client.js';
@@ -683,7 +684,7 @@ async function onSignOutClick(btn) {
 
     /* Destructive and irreversible from the user's point of view — that device
        has to sign in again — so it asks first. */
-    if (!window.confirm(signOutConfirmText(label, device, deviceSigninShown(window.iHymnsApp?.config)))) {
+    if (!(await confirmDialog({ body: signOutConfirmText(label, device, deviceSigninShown(window.iHymnsApp?.config)), confirmLabel: 'Sign out' }))) {
         return;
     }
 
@@ -752,7 +753,7 @@ function renderExtras() {
 async function onSignOutEverywhereClick(btn) {
     const auth = window.iHymnsApp?.userAuth;
     if (!auth || typeof auth.logout !== 'function') return;
-    if (!window.confirm('Sign out everywhere? Every device signed in to your account, including this one, will need to sign in again.')) return;
+    if (!(await confirmDialog({ title: 'Sign out everywhere?', body: 'Every device signed in to your account, including this one, will need to sign in again.', confirmLabel: 'Sign out everywhere' }))) return;
     btn.disabled = true;
     try {
         const r = await auth.logout({ everywhere: true });
@@ -773,7 +774,7 @@ async function onSignOutEverywhereClick(btn) {
 
 /** "Turn off" (automatic sign-in for new Apple devices): cancel every key. Devices already signed in stay signed in. */
 async function onKeysOffClick(btn) {
-    if (!window.confirm('Turn off automatic sign-in? New Apple devices will need you to sign in by hand. Devices already signed in stay signed in.')) return;
+    if (!(await confirmDialog({ body: 'Turn off automatic sign-in? New Apple devices will need you to sign in by hand. Devices already signed in stay signed in.', confirmLabel: 'Turn off' }))) return;
     btn.disabled = true;
     try {
         const res = await apiFetch(KEYS_OFF_ENDPOINT, { method: 'POST', auth: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });

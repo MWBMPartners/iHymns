@@ -22,7 +22,7 @@
  *  save now" function for its manual Save button. See flushPending() below.
  * ========================================================================== */
 
-const SAVE_DEBOUNCE_MS = 600;
+import { createPendingWrites } from './pending-writes.js';
 
 export function mountLinksTab(container, opts) {
     const { store, api, songId } = opts;
@@ -37,7 +37,7 @@ export function mountLinksTab(container, opts) {
 
     const intro = document.createElement('p');
     intro.className = 'text-muted small';
-    intro.textContent = 'Paste a URL — the provider auto-detects. Changes save automatically.';
+    intro.textContent = 'Paste a URL — the provider auto-detects. Changes are saved when you press Save.';
 
     const rowsEl = document.createElement('div');
     rowsEl.id = 'v2-link-rows';
@@ -57,7 +57,7 @@ export function mountLinksTab(container, opts) {
         return function () { container.innerHTML = ''; };
     }
 
-    const editor = window.iHymnsExtLinksEditor.mount({ rowsEl: rowsEl, addBtnEl: addBtn });
+    const editor = window.iHymnsExtLinksEditor.mount({ rowsEl: rowsEl, addBtnEl: addBtn, undoRemove: true });   // #2289: removing a link offers Undo for 10 s
     editor.setRows((store.get('links') || []).map((l) => ({
         typeId: l.typeId, url: l.url, note: l.note, verified: !!l.verified,
     })));
@@ -81,11 +81,13 @@ export function mountLinksTab(container, opts) {
         return rows;
     }
 
-    let saveTimer = null;
-    /* #1846 — true whenever a debounced save is currently pending (the whole
-       reconciled row-list is the payload, so unlike the other four tabs there
-       is no per-field key space to track — a single boolean is enough). */
-    let pendingSave = false;
+    /* #2287 — the whole reconciled row list is one queued change (key 'all'),
+       sent on Save (or after the auto-save delay when an admin switched it on).
+       It replaces the old debounce timer + `pendingSave` flag. Links cannot yet
+       be put back from a private draft (the payload is the live DOM rows), so
+       this queue is left out of drafts for now. */
+    const pw = createPendingWrites(Object.assign({ tab: 'links', phase: 'content' }, opts.pendingOptions || {}));
+    const registerPending = opts.registerPending || function () {};
     /* #1851 — resolves TRUE on success, FALSE on failure (never rejects);
        flushPending() below turns FALSE into the 1-failure count the shell's
        Save button expects (see its @returns doc). */
@@ -102,38 +104,18 @@ export function mountLinksTab(container, opts) {
             return false;
         }
     }
+    /** Queue "save the whole link list as it is now". Sent on Save (or after the auto-save delay). */
     function debouncedSave() {
-        if (saveTimer) { clearTimeout(saveTimer); }
-        pendingSave = true;   // #1846 — recorded so flushPending() can fire it early
-        saveTimer = setTimeout(() => { pendingSave = false; save(); }, SAVE_DEBOUNCE_MS);
+        pw.queue('all', 'links', () => save());
     }
 
     /**
-     * #1846 — the shell's manual Save button's hook into this tab: cancel the
-     * pending debounce timer (if any) and reconcile the whole row-list
-     * immediately instead of waiting out SAVE_DEBOUNCE_MS.
-     *
-     * ELI5: if you just edited a link and paused for less than 600ms,
-     * clicking Save shouldn't make you wait for the timer — this sends it
-     * right now.
-     *
-     * @returns {Promise<number>} Resolves once the flushed save has settled
-     *   to the COUNT of saves that FAILED — 0 (all ok, or nothing was
-     *   pending) or 1 (this tab's single reconciled save failed). The
-     *   shell's Save button (#1846/#1851) sums this across every tab to
-     *   decide between "All changes saved." and a real failure report.
-     *   save() already catches its own rejection into a toast and resolves
-     *   a boolean rather than rethrowing, so the `.catch(() => 1)` here is
-     *   belt-and-braces, not the normal path. Resolves 0 immediately, doing
-     *   nothing, when there is no pending save.
+     * #1846 — the shell's Save button's hook into this tab: reconcile the whole row list now.
+     * Resolves to the COUNT of saves that FAILED (0 or 1); never rejects. A failed save stays queued (#2287).
      */
-    function flushPending() {
-        if (!pendingSave) { return Promise.resolve(0); }
-        if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
-        pendingSave = false;
-        return Promise.resolve(save()).then((ok) => (ok === false ? 1 : 0)).catch(() => 1);
-    }
+    function flushPending() { return pw.flush(); }
     registerFlush(flushPending);
+    registerPending(pw);
 
     /* input/change bubble up from every field (incl. the auto-detect's
        programmatic select change). A remove click bubbles AFTER the shared
@@ -148,8 +130,7 @@ export function mountLinksTab(container, opts) {
     rowsEl.addEventListener('click', onClick);
 
     return function teardown() {
-        if (saveTimer) { clearTimeout(saveTimer); }
-        pendingSave = false;   // #1846 — no lingering pending-flush state once the tab is gone
+        pw.discard();   // #1846 — no lingering pending-flush state once the tab is gone
         rowsEl.removeEventListener('input', onEdit);
         rowsEl.removeEventListener('change', onEdit);
         rowsEl.removeEventListener('click', onClick);

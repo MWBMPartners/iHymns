@@ -370,7 +370,7 @@ $tierTableCols = 3 + count(tierCapsEffective()) + 2;
                                     </button>
                                     <?php if ((int)$t['UserCount'] === 0): ?>
                                         <form method="POST" class="d-inline"
-                                              onsubmit="return confirm('Delete tier <?= htmlspecialchars($t['Name'], ENT_QUOTES) ?>?')">
+                                              data-confirm="Delete tier <?= htmlspecialchars($t['Name'], ENT_QUOTES) ?>?">
                                             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                             <input type="hidden" name="action" value="delete">
                                             <input type="hidden" name="id" value="<?= (int)$t['Id'] ?>">
@@ -406,7 +406,7 @@ $tierTableCols = 3 + count(tierCapsEffective()) + 2;
         </div>
 
         <!-- Create -->
-        <form method="POST" class="card-admin p-3 mb-4">
+        <form data-unsaved data-draft="tier:new" method="POST" class="card-admin p-3 mb-4">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
             <input type="hidden" name="action" value="create">
             <h2 class="h6 mb-3"><i aria-hidden="true" class="bi bi-plus-circle me-2"></i>Add a tier</h2>
@@ -456,7 +456,7 @@ $tierTableCols = 3 + count(tierCapsEffective()) + 2;
     <div class="modal fade" id="editTierModal" tabindex="-1" aria-labelledby="editTierModalLabel" aria-hidden="true">
         <div class="modal-dialog modal-lg">
             <div class="modal-content" style="background: var(--ih-surface); color: var(--ih-text); border-color: var(--ih-border);">
-                <form method="POST">
+                <form data-unsaved method="POST">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                     <input type="hidden" name="action" value="update">
                     <input type="hidden" name="id" id="edit-tier-id">

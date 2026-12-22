@@ -44,7 +44,7 @@ import {
     STORAGE_SETLISTS_DELETED, STORAGE_SETLISTS_SYNCED_AT, STORAGE_FAVORITES_SYNCED_AT,
     STORAGE_FAVORITES_ADDED, STORAGE_FAVORITES_DELETED, STORAGE_RECENT_SONGBOOKS,
     STORAGE_DATA_OWNER_UID, STORAGE_STASH_PREFIX, STORAGE_SEARCH_HISTORY, STORAGE_SYNC_SEARCH_HISTORY,
-    STORAGE_PROFILE_OUTBOX, STORAGE_PROFILE_CURSOR,
+    STORAGE_PROFILE_OUTBOX, STORAGE_PROFILE_CURSOR, STORAGE_ADMIN_DRAFT_PREFIX,
     STORAGE_SETLISTS_UNSENT, STORAGE_FAVORITES_UNSENT, STORAGE_CUSTOM_TAGS_UNSENT,
 } from '../constants.js';
 
@@ -118,6 +118,18 @@ function activeKeys(storage) {
 /** Does the device hold any personal data at all? */
 function holdsPersonalData(storage) {
     return activeKeys(storage).some((k) => !isEmptyValue(get(storage, k)));
+}
+
+/** Remove every private editor draft (#2288): they are unsaved admin work, never account data, and must not outlive the person on a shared computer. */
+function clearAdminDraftKeys(storage) {
+    const keys = [];
+    try {
+        for (let i = 0; i < storage.length; i++) {
+            const k = storage.key(i);
+            if (typeof k === 'string' && k.startsWith(STORAGE_ADMIN_DRAFT_PREFIX)) keys.push(k);
+        }
+    } catch (_e) { /* ignore */ }
+    for (const k of keys) remove(storage, k);
 }
 
 /** Every stash key currently present (there should be at most one). */
@@ -203,6 +215,7 @@ export function stashAndClear(storage, ownerUid) {
  */
 export function clearPersonalDataAtSignOut(storage) {
     clearLive(storage);
+    clearAdminDraftKeys(storage);
     remove(storage, STORAGE_PROFILE_OUTBOX);
     remove(storage, STORAGE_PROFILE_CURSOR);
     remove(storage, STORAGE_DATA_OWNER_UID);

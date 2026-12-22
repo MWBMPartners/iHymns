@@ -47,7 +47,8 @@
    also fail this repo's `no-unused-vars` ESLint rule. */
 import { bootIetfLanguagePicker } from '../../../js/modules/ietf-language-picker.js';
 
-const SAVE_DEBOUNCE_MS = 500;
+import { createPendingWrites } from './pending-writes.js';
+import { confirmDialog } from '../../../js/utils/confirm-dialog.js';
 
 /* field key (api2 ED2_META_FIELDS) -> [label, tblSongs column, input kind, block]
  *
@@ -204,20 +205,31 @@ export function mountMetadataTab(container, opts) {
        irrelevant — nothing re-rendered. The shell passes sidebar.whenLoaded();
        the default resolves immediately so the tab still mounts standalone. */
     const whenSongbooksReady = opts.whenSongbooksReady || function () { return Promise.resolve(); };
-    const timers = new Map();
-    /* #1846 — field -> value not yet fired by its debounce timer, the SAME key
-       space as `timers` above. Lets the shell's manual Save button fire a
-       pending debounced write early via flushPending() below, instead of
-       making the curator wait out SAVE_DEBOUNCE_MS. Only debounced (text/
-       number) fields ever land here — the checkbox/select/immediate saves a
-       few lines down call save() directly and never touch this map. */
-    const pending = new Map();
-    /* #1846 — hand the shell a "flush me now" function once, at mount time
-       (mirrors how onSongIdChange/getSongbooks/whenSongbooksReady above are
-       ALL plain injected callbacks, never DOM events — rule #35/#1581).
-       Defaults to a no-op so the tab still mounts standalone in a test
-       harness that doesn't pass registerFlush. */
+    /* #2287 — text/number edits wait in this queue until Save (or the auto-save
+       delay, when an admin switched auto-save on). It replaces the old
+       per-field debounce timers + `pending` map. Only text/number fields are
+       queued here, with checkboxes and the origin city (P7). The registry
+       controls and the songbook / number use the two queues just below. */
+    const pw = createPendingWrites(Object.assign({ tab: 'metadata', phase: 'content', restore: restoreQueued, currentBase: (k) => loadedBase[k] }, opts.pendingOptions || {}));
+    /* #2287 / D-025 — P7. Two more queues for the writes that are NOT plain text:
+       'registry' (tune, copyright holder(s), work link, work auto-link: the only calls
+       that can CREATE a tune, publisher or work) and 'identity' (songbook and number:
+       the calls that can re-key the SongId). The Save coordinator in editor2.php sends
+       content first, then registry, then identity, and each only if the one before had
+       no failure. They get NO auto-save callback, so a timer can never send them, and
+       no `restore`, so they stay out of private drafts (a draft must never re-create a
+       record the person had not yet agreed to create). */
+    const slowOptions = Object.assign({}, opts.pendingOptions || {}, { onAutoSave: null });
+    const pwRegistry = createPendingWrites(Object.assign({}, slowOptions, { tab: 'metadata-registry', phase: 'registry' }));
+    const pwIdentity = createPendingWrites(Object.assign({}, slowOptions, { tab: 'metadata-identity', phase: 'identity' }));
+    /* The id the song has RIGHT NOW. A songbook move re-keys it, and a number change queued
+       behind that move must go to the new id, not the dead one the tab mounted with. */
+    let liveSongId = songId;
+    let rekeyed = null;   // {previousId, songId} of the last re-key not yet handed to the shell
+    /* The value the server held when the song loaded, per field, so a private draft can show what changed. */
+    const loadedBase = {};
     const registerFlush = opts.registerFlush || function () {};
+    const registerPending = opts.registerPending || function () {};
     let disposed = false;     // set by teardown, so a late list can't touch a dead tab
     let placeDetach = null;   // teardown for the geocoder attached to the origin picker
     /* #1741 P5c — teardown for the tune typeahead (the SAME shared
@@ -294,7 +306,7 @@ export function mountMetadataTab(container, opts) {
            #1851 — resolves TRUE on success, FALSE on failure (never
            rejects); flushPending() sums the FALSEs into a failure count for
            the shell's Save-button outcome report. */
-        return api.updateMetadata(songId, field, value).then((res) => {
+        return api.updateMetadata(liveSongId, field, value).then((res) => {
             /* #1679 — changing the songbook RE-KEYS the SongId server-side
                (`tblSongbooks.Abbreviation` IS the id prefix, rule #27). Every id
                this tab captured at mount — and the shell's ?song= URL, the
@@ -304,16 +316,20 @@ export function mountMetadataTab(container, opts) {
                a rename actually happened, so a no-op move (same book) doesn't
                churn the UI. */
             if (res && res.previousId && res.songId && res.songId !== res.previousId) {
-                /* Guarded so a fault in the shell's re-open cannot fall through to
-                   the .catch() below and toast "could not save" about a save that
-                   actually succeeded — a misleading error is worse than none. */
-                try { onSongIdChange(res.previousId, res.songId); } catch (_e) { /* shell owns its own errors */ }
+                /* #2287 P7 — the shell is NOT told yet. A songbook move and a number
+                   change can both be waiting (identity phase); the second one must go
+                   to the NEW id, so remember it here and let sendIdentity() hand it
+                   to the shell once the last identity change has been sent. The shell
+                   no longer flushes anything before re-opening: content and registry
+                   changes were all sent before this phase started. */
+                liveSongId = res.songId;
+                rekeyed = { previousId: rekeyed ? rekeyed.previousId : res.previousId, songId: res.songId };
             }
             /* #2280 — a public-domain tick was saved: re-read who has confirmed it, so the
                confirmation line below the ticks tells the truth without a reload. A failure
                here only leaves the line as it was. */
             if (field === 'lyricsPublicDomain' || field === 'musicPublicDomain') {
-                fetch('/manage/editor/api2?action=load_song&id=' + encodeURIComponent(res && res.songId ? res.songId : songId), {
+                fetch('/manage/editor/api2?action=load_song&id=' + encodeURIComponent(res && res.songId ? res.songId : liveSongId), {
                     credentials: 'same-origin', headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
                 }).then((r) => (r.ok ? r.json() : null)).then((d) => {
                     if (d && d.pdConfirmation) { store.set('pdConfirmation', d.pdConfirmation); }
@@ -354,6 +370,7 @@ export function mountMetadataTab(container, opts) {
                 if (s) { s[field === 'hasAudio' ? 'HasAudio' : 'HasSheetMusic'] = res.value; }
                 refreshMediaLine();   // always a function — see its declaration above
             }
+            loadedBase[field] = value;   // #2287 — the server now holds this, so a later draft compares against it
             return true;
         }).catch((e) => {
             toast('Could not save ' + field + ': ' + e.message, 'danger');
@@ -361,41 +378,66 @@ export function mountMetadataTab(container, opts) {
             return false;
         });
     }
+    /**
+     * Queue a text/number change. It is sent on Save (or after the auto-save delay), never on its own.
+     * ELI5: typing no longer writes to the database; it puts the new value in the waiting list.
+     */
     function debouncedSave(field, value) {
-        if (timers.has(field)) { clearTimeout(timers.get(field)); }
-        pending.set(field, value);   // #1846 — recorded so flushPending() can fire it early
-        timers.set(field, setTimeout(() => { pending.delete(field); save(field, value); }, SAVE_DEBOUNCE_MS));
+        pw.queue(field, value, (v) => save(field, v), { base: loadedBase[field] });
+    }
+
+    /** Draft Restore: put each remembered value back on screen and in the waiting list. Never sends. */
+    function restoreQueued(list) {
+        for (const e of list) {
+            const input = document.getElementById('meta-' + e.key);
+            if (input && input.type === 'checkbox') { input.checked = !!Number(e.value); }
+            else if (input && 'value' in input) { input.value = e.value == null ? '' : String(e.value); }
+            pw.queue(e.key, e.value, (v) => save(e.key, v), { base: e.base });
+        }
     }
 
     /**
-     * #1846 — the shell's manual Save button's hook into this tab: cancel
-     * every pending debounce timer and fire each recorded (field, value) save
-     * immediately instead of waiting out SAVE_DEBOUNCE_MS.
-     *
-     * ELI5: if you just typed something and paused for less than half a
-     * second, clicking Save shouldn't make you wait for the timer to catch up
-     * — this sends it right now.
-     *
-     * @returns {Promise<number>} Resolves once every flushed save has
-     *   settled to the COUNT of saves that FAILED (0 = all ok) — the shell's
-     *   Save button (#1846/#1851) sums this across every tab to decide
-     *   between "All changes saved." and a real failure report. save()
-     *   already turns a rejection into a toast and resolves a boolean
-     *   rather than rethrowing, so the `.catch(() => false)` here is
-     *   belt-and-braces, not the normal path. Never rejects, so one field's
-     *   failure can't stop the Save button from re-enabling.
+     * #1846 — the shell's Save button's hook into this tab: send every queued change now.
+     * Resolves to the COUNT of saves that FAILED (0 = all ok); never rejects. A failed
+     * change stays queued (#2287), so pressing Save again retries it.
      */
-    function flushPending() {
-        timers.forEach((t) => clearTimeout(t));
-        timers.clear();
-        const proms = [];
-        pending.forEach((value, field) => {
-            proms.push(Promise.resolve(save(field, value)).catch(() => false));
-        });
-        pending.clear();
-        return Promise.all(proms).then((results) => results.reduce((n, ok) => n + (ok === false ? 1 : 0), 0));
-    }
+    function flushPending() { return pw.flush(); }
     registerFlush(flushPending);
+    registerPending(pw);
+    registerPending(pwRegistry);   // sent by the shell's Save, after every content queue succeeded
+    registerPending(pwIdentity);   // sent last, only when content and registry both succeeded
+
+    /**
+     * Queue a checkbox or other single-value change (#2287 P7): the same waiting list as text
+     * edits, so it goes out on Save with them and not on its own.
+     */
+    function queueValue(field, value) {
+        pw.queue(field, value, (v) => save(field, v), { base: loadedBase[field] });
+    }
+
+    /** Queue a songbook move or number change. Sent last (identity phase). */
+    function queueIdentity(field, value, onError) {
+        pwIdentity.queue(field, value, (v) => sendIdentity(field, v, onError), { base: loadedBase[field] });
+    }
+    function sendIdentity(field, value, onError) {
+        return save(field, value, onError).then((ok) => {
+            /* Hand a re-key to the shell only after the LAST waiting identity change: this entry is
+               still counted while it is being sent, so <= 1 means nothing else is behind it. */
+            if (ok && rekeyed && pwIdentity.size() <= 1) {
+                const r = rekeyed; rekeyed = null;
+                try { onSongIdChange(r.previousId, r.songId); } catch (_e) { /* shell owns its own errors */ }
+            }
+            return ok;
+        });
+    }
+
+    /** "A new X called "Y" will be created when you save." (D-025 item 1). Empty text hides it. */
+    function setNewRecordHint(el, noun, names) {
+        const list = (names || []).filter((n) => n && String(n).trim() !== '');
+        if (!list.length) { el.textContent = ''; el.hidden = true; return; }
+        el.textContent = list.map((n) => 'A new ' + noun + ' called "' + String(n).trim() + '" will be created when you save.').join(' ');
+        el.hidden = false;
+    }
 
     /**
      * The songbook control (#1679 H1) — a closed list, saved immediately on
@@ -491,10 +533,10 @@ export function mountMetadataTab(container, opts) {
         const help = document.createElement('div');
         help.className = 'form-text small';
         help.textContent = isPending
-            ? 'Pick a songbook to assign this duplicate — that saves it as a new song. Then set its number below. You can edit anything else first.'
-            : 'Moving a song re-keys its id and clears its number.';
+            ? 'Pick a songbook to assign this duplicate. It is assigned when you save. Then set its number below. You can edit anything else first.'
+            : 'Moving a song re-keys its id and clears its number. It moves when you save, after your other changes.';
 
-        sel.addEventListener('change', () => {
+        sel.addEventListener('change', async () => {
             const target = sel.value;
             if (!target || target === current) { return; }
             /* A pending duplicate is a minutes-old copy with no public id, no
@@ -502,22 +544,24 @@ export function mountMetadataTab(container, opts) {
                (redirects, cleared number) is wrong for it — picking a book simply
                assigns it. A normal song keeps the move confirm. */
             if (!isPending) {
-                const confirmed = window.confirm(
-                    'Move this song to songbook "' + target + '"?\n\n'
-                    + 'This is a move, not a label change:\n'
-                    + '  • the song gets a NEW id (' + (current || '?') + '-… becomes ' + target + '-…)\n'
-                    + '  • its song number is cleared\n'
-                    + '  • the old id becomes a permanent redirect to the new one\n\n'
-                    + 'Moving it back later will NOT restore the old id or number.'
-                );
+                const confirmed = await confirmDialog({
+                    body: 'Move this song to songbook "' + target + '"?\n\n'
+                        + 'This is a move, not a label change:\n'
+                        + '  • the song gets a NEW id (' + (current || '?') + '-… becomes ' + target + '-…)\n'
+                        + '  • its song number is cleared\n'
+                        + '  • the old id becomes a permanent redirect to the new one\n\n'
+                        + 'Moving it back later will NOT restore the old id or number.',
+                    confirmLabel: 'Move',
+                });
                 if (!confirmed) { sel.value = current; return; }
             }
-            /* Immediate — no debouncedSave. The store is NOT updated optimistically:
-               a successful move/assign makes the shell re-open the song under its
-               new id, which re-hydrates the whole slice from the server (and the
-               re-opened song is no longer a pending duplicate, so the field renders
-               normally). */
-            save(field, target, () => { sel.value = isPending ? '' : current; });
+            /* #2287 P7 — queued in the IDENTITY phase, never sent on its own: it goes
+               out on Save, after every other change, because it re-keys the SongId.
+               The store is NOT updated optimistically: a successful move/assign makes
+               the shell re-open the song under its new id, which re-hydrates the whole
+               slice from the server (and the re-opened song is no longer a pending
+               duplicate, so the field renders normally). */
+            queueIdentity(field, target, () => { sel.value = isPending ? '' : current; });
         });
 
         wrap.append(lab, sel, help);
@@ -595,7 +639,7 @@ export function mountMetadataTab(container, opts) {
                 input.checked = !!Number(song[column]);
                 input.addEventListener('change', () => {
                     song[column] = input.checked ? 1 : 0;
-                    save(field, input.checked ? 1 : 0);   // immediate
+                    queueValue(field, input.checked ? 1 : 0);   // waits for Save (#2287 P7)
                     /* #1862 — both-PD lockout + hint refresh (defined further
                        down; hoisted function declarations make this safe to
                        call from here). Harmless no-op for 'verified'. */
@@ -633,10 +677,11 @@ export function mountMetadataTab(container, opts) {
                 input.className = 'form-control form-control-sm';
                 input.id = 'meta-' + field;
                 input.value = song[column] != null ? String(song[column]) : '';
+                loadedBase[field] = song[column] != null ? song[column] : '';
                 input.addEventListener('input', () => {
                     const val = kind === 'number' ? (parseInt(input.value, 10) || '') : input.value;
                     song[column] = val;
-                    debouncedSave(field, val);
+                    if (field === 'number') { queueIdentity(field, val); } else { debouncedSave(field, val); }
                     /* #1862 — copyrightYears feeds the derived preview + is
                        disabled by the both-PD lockout; firstPublishedYear
                        feeds the publication-basis PD hint. */
@@ -660,7 +705,7 @@ export function mountMetadataTab(container, opts) {
                        enclosing scope, the same reason updateDerivedPreview()/
                        refreshPdHints() above are already callable before their
                        own declarations appear later in this file. */
-                    input.addEventListener('change', () => { triggerWorkAutolink(); });
+                    input.addEventListener('change', () => { queueWorkAutolink(); });
                 }
                 col.append(lab, input);
             }
@@ -750,9 +795,9 @@ export function mountMetadataTab(container, opts) {
             const n = parseInt(phidden.value, 10);
             const id = (phidden.value !== '' && !isNaN(n)) ? n : null;   // int or null, never ''
             song.OriginCityId = id;
-            save('originCityId', id);            // a pick set the FK (or a clear set it null)
+            queueValue('originCityId', id);            // a pick set the FK (or a clear set it null)
             song.OriginCity = pinput.value;
-            save('originCity', pinput.value);    // a pick also set the visible display name
+            queueValue('originCity', pinput.value);    // a pick also set the visible display name
         });
         pcol.append(plab, pinput, phidden);
         identity.row.appendChild(pcol);
@@ -835,14 +880,28 @@ export function mountMetadataTab(container, opts) {
          *   carried (avoids waiting on the save's own echo to show the badge).
          */
         function saveTune(name, meterFromPick) {
-            api.setSongTune(songId, name).then((res) => {
+            return api.setSongTune(songId, name).then((res) => {
                 song.TuneName = res.tuneName;
                 song.TuneId = res.tuneId;
                 thidden.value = res.tuneId != null ? String(res.tuneId) : '';
                 showMeter(res.meterCode || meterFromPick || null);
+                updateTuneHint();
+                return true;
             }).catch((e) => {
                 toast('Could not save tune: ' + e.message, 'danger');
+                return false;
             });
+        }
+        /* #2287 P7 — the COMMIT event (blur / Enter / a pick) only puts the tune in the
+           REGISTRY queue; the find-or-create itself runs on Save. */
+        function queueTune(name, meterFromPick) {
+            pwRegistry.queue('tune', { name: name, meterFromPick: meterFromPick }, (v) => saveTune(v.name, v.meterFromPick), { base: song.TuneName });
+            updateTuneHint();
+        }
+        function updateTuneHint() {
+            const typed = tinput.value.trim();
+            const isNew = typed !== '' && thidden.value === '' && typed !== String(song.TuneName != null ? song.TuneName : '');
+            setNewRecordHint(thint, 'tune', isNew ? [typed] : []);
         }
 
         tinput.addEventListener('input', () => {
@@ -851,9 +910,15 @@ export function mountMetadataTab(container, opts) {
                place-search.js documents for its own hidden input. */
             thidden.value = '';
         });
-        tinput.addEventListener('change', () => { saveTune(tinput.value, null); });
+        tinput.addEventListener('change', () => { queueTune(tinput.value, null); });
 
-        tcol.append(tlab, tinput, thidden, tmeterRow);
+        const thint = document.createElement('div');
+        thint.className = 'form-text small';
+        thint.hidden = true;
+        thint.setAttribute('role', 'status');
+        tinput.addEventListener('input', updateTuneHint);
+
+        tcol.append(tlab, tinput, thidden, thint, tmeterRow);
         identity.row.appendChild(tcol);
 
         /* ---- Composition IDs block: ISRC (#1862 issue §2) ----
@@ -992,10 +1057,16 @@ export function mountMetadataTab(container, opts) {
            Server-authoritative (api-client.js's autolinkWork doc-comment):
            this client sends only songId, never a locally-typed identifier
            value. */
+        /* #2287 P7 — the auto-link can create a work, so it waits in the REGISTRY queue and
+           runs on Save, AFTER the content phase has saved the CCLI / ISWC it reads. */
+        function queueWorkAutolink() {
+            pwRegistry.queue('autolink', true, () => triggerWorkAutolink());
+        }
         function triggerWorkAutolink() {
-            api.autolinkWork(songId).then((res) => {
+            return api.autolinkWork(songId).then((res) => {
                 if (res.conflict) { toast(res.conflict, 'warning'); }
                 if (res.linked) { applyWorkResult(res); }
+                return true;
             }).catch((e) => {
                 /* rule #35 — branch on STATUS, never the error sentence.
                    409 = the work-identity migration cards aren't applied
@@ -1005,8 +1076,9 @@ export function mountMetadataTab(container, opts) {
                    background enrichment hook, not the field save itself
                    (which already succeeded via its own debounced path) —
                    logged for diagnosis, never a distracting toast. */
-                if (e && e.status === 409) { return; }
+                if (e && e.status === 409) { return true; }
                 console.error('[metadata-tab] work autolink failed:', e);
+                return true;   // a background hook: never holds the identity phase back
             });
         }
 
@@ -1037,23 +1109,41 @@ export function mountMetadataTab(container, opts) {
          * @param {?number} workId  A typeahead pick's claimed id, else null.
          * @param {string}  title   The typed text (used only when workId is null).
          */
-        function commitWorkPick(workId, title) {
+        function sendWorkPick(workId, title) {
             const opts = workId ? { workId: workId } : { title: title };
-            api.setSongWork(songId, opts).then((res) => {
+            return api.setSongWork(songId, opts).then((res) => {
                 if (res.conflict) { toast(res.conflict, 'warning'); }
                 applyWorkResult(res);
                 wInput.value = '';
                 wHidden.value = '';
+                updateWorkHint();
+                return true;
             }).catch((e) => {
-                if (e && e.status === 409) { return; }   // un-migrated — hide silently (rule #35)
+                if (e && e.status === 409) { return true; }   // un-migrated — hide silently (rule #35)
                 toast('Could not link work: ' + e.message, 'danger');
+                return false;
             });
         }
+        /* #2287 P7 — a pick or a typed title only joins the REGISTRY queue; the work is
+           linked (and, for a typed title nobody picked, created) when the person saves. */
+        function commitWorkPick(workId, title) {
+            pwRegistry.queue('work', { workId: workId || null, title: title }, (v) => sendWorkPick(v.workId, v.title));
+            updateWorkHint();
+        }
+        function updateWorkHint() {
+            const typed = wInput.value.trim();
+            setNewRecordHint(whint, 'work', typed !== '' && !wHidden.value ? [typed] : []);
+        }
 
+        const whint = document.createElement('div');
+        whint.className = 'form-text small';
+        whint.hidden = true;
+        whint.setAttribute('role', 'status');
         wInput.addEventListener('input', () => {
             /* Free-typing invalidates a previously-picked workId — the same
                contract the Tune/Copyright Holder inputs use above. */
             wHidden.value = '';
+            updateWorkHint();
         });
         wInput.addEventListener('change', () => {
             const typed = wInput.value.trim();
@@ -1079,7 +1169,7 @@ export function mountMetadataTab(container, opts) {
             }) || null;
         }
 
-        workCol.append(workInfoWrap, wlab, wInput, wHidden);
+        workCol.append(workInfoWrap, wlab, wInput, wHidden, whint);
         composition.row.appendChild(workCol);
 
         /* ==================================================================
@@ -1143,25 +1233,43 @@ export function mountMetadataTab(container, opts) {
                  * @param {?number} publisherId A typeahead pick's claimed id, else null.
                  */
                 function saveHolder(name, publisherId) {
-                    api.setCopyrightHolder(songId, name, publisherId).then((res) => {
+                    return api.setCopyrightHolder(songId, name, publisherId).then((res) => {
                         song.CopyrightHolder = res.holderName;
                         song.CopyrightHolderId = res.publisherId;
                         hhidden.value = res.publisherId != null ? String(res.publisherId) : '';
                         updateDerivedPreview();
+                        updateHolderHint();
+                        return true;
                     }).catch((e) => {
                         toast('Could not save copyright holder: ' + e.message, 'danger');
+                        return false;
                     });
                 }
+                /* #2287 P7 — commit (blur / Enter / pick) queues it in the REGISTRY phase. */
+                function queueHolder(name, publisherId) {
+                    pwRegistry.queue('holder', { name: name, publisherId: publisherId || null }, (v) => saveHolder(v.name, v.publisherId), { base: song.CopyrightHolder });
+                    updateHolderHint();
+                }
+                function updateHolderHint() {
+                    const typed = hinput.value.trim();
+                    const isNew = typed !== '' && hhidden.value === '' && typed !== String(song.CopyrightHolder != null ? song.CopyrightHolder : '');
+                    setNewRecordHint(hhint, 'publisher', isNew ? [typed] : []);
+                }
+                const hhint = document.createElement('div');
+                hhint.className = 'form-text small';
+                hhint.hidden = true;
+                hhint.setAttribute('role', 'status');
 
                 hinput.addEventListener('input', () => {
                     /* Free-typing invalidates a previously-picked publisherId —
                        the same contract tinput's own listener documents above. */
                     hhidden.value = '';
                     updateDerivedPreview();
+                    updateHolderHint();
                 });
-                hinput.addEventListener('change', () => { saveHolder(hinput.value, null); });
+                hinput.addEventListener('change', () => { queueHolder(hinput.value, null); });
 
-                hWrapCol.append(hlab, hinput, hhidden);
+                hWrapCol.append(hlab, hinput, hhidden, hhint);
 
                 if (window.iHymnsPlaceSearch && typeof window.iHymnsPlaceSearch.attach === 'function') {
                     holderDetach = window.iHymnsPlaceSearch.attach(hinput, {
@@ -1176,7 +1284,7 @@ export function mountMetadataTab(container, opts) {
                             display_name: s.name,
                             hint: s.kind || '',
                         })),
-                        onSelect: (c) => saveHolder(c.display_name, c.id),
+                        onSelect: (c) => queueHolder(c.display_name, c.id),
                     }) || null;
                 }
 
@@ -1220,6 +1328,12 @@ export function mountMetadataTab(container, opts) {
                 chipList.setAttribute('role', 'list');
                 chipList.setAttribute('aria-label', 'Copyright holders, in display order');
                 hWrapCol.appendChild(chipList);
+                /* #2287 P7 — a holder with no publisher id yet is a NEW publisher; say so. */
+                const chipHint = document.createElement('div');
+                chipHint.className = 'form-text small';
+                chipHint.setAttribute('role', 'status');
+                setNewRecordHint(chipHint, 'publisher', holders.filter((h) => !h.publisherId).map((h) => h.name));
+                hWrapCol.appendChild(chipHint);
 
                 /* `updateDerivedPreview()` (below, in this same render()
                    scope) reads the current holder via
@@ -1242,15 +1356,22 @@ export function mountMetadataTab(container, opts) {
                  * @param {Array<{publisherId:?number,name:string,role:string}>} nextRows
                  */
                 function persist(nextRows) {
-                    api.setCopyrightHolders(songId, nextRows).then((res) => {
+                    /* #2287 P7 — the new list is shown at once but only QUEUED (registry
+                       phase); the server write, which can create a publisher, runs on Save
+                       and then re-renders from what the server stored (rule #35). */
+                    renderHolderChips(nextRows);
+                    updateDerivedPreview();
+                    pwRegistry.queue('holders', nextRows, (rows) => api.setCopyrightHolders(songId, rows).then((res) => {
                         const stored = res.holders || [];
                         song.CopyrightHolder = stored.length ? stored[0].name : '';
                         song.CopyrightHolderId = stored.length ? stored[0].publisherId : null;
                         renderHolderChips(stored);
                         updateDerivedPreview();
+                        return true;
                     }).catch((e) => {
                         toast('Could not save copyright holders: ' + e.message, 'danger');
-                    });
+                        return false;
+                    }), { base: holders });
                 }
 
                 holders.forEach((h, idx) => {
@@ -1740,7 +1861,7 @@ export function mountMetadataTab(container, opts) {
                     ].filter(Boolean).join(' · '),
                     meterCode: s.meterCode || '',
                 })),
-                onSelect: (c) => saveTune(c.display_name, c.meterCode),
+                onSelect: (c) => queueTune(c.display_name, c.meterCode),
             }) || null;
         }
 
@@ -1853,9 +1974,9 @@ export function mountMetadataTab(container, opts) {
     return function teardown() {
         disposed = true;
         off();
-        timers.forEach((t) => clearTimeout(t));
-        timers.clear();
-        pending.clear();   // #1846 — no lingering references once the tab is gone
+        pwRegistry.discard();
+        pwIdentity.discard();
+        pw.discard();   // #1846 — no lingering references once the tab is gone
         if (placeDetach) { try { placeDetach(); } catch (_e) {} placeDetach = null; }
         if (tuneDetach) { try { tuneDetach(); } catch (_e) {} tuneDetach = null; }
         if (holderDetach) { try { holderDetach(); } catch (_e) {} holderDetach = null; }

@@ -487,6 +487,7 @@ if ($driverKeysReady && $venues) {
            surfaces it's wired into. Same shared helper present-mode.js
            already uses (rule #22) — never a local re-implementation. */
         import { acquireWakeLock, releaseWakeLock } from '/js/utils/wake-lock.js';
+        import { formatInstant } from '/js/utils/datetime.js';
 
         /* JSON_HEX_* so an org-admin-controlled venue/schedule Name containing a
            script-closing sequence (or < > & ' ") can't break out of this inline
@@ -1014,7 +1015,8 @@ if ($driverKeysReady && $venues) {
             };
             const dkFmtDate = function (s) {
                 if (!s) return '—';
-                try { return new Date(String(s).replace(' ', 'T') + 'Z').toLocaleString(); } catch (_e) { return dkEsc(s); }
+                const f = formatInstant(s, { style: 'readable' });
+                return f === null ? dkEsc(s) : dkEsc(f.text);
             };
 
             function dkFillVenues() {
@@ -1064,8 +1066,8 @@ if ($driverKeysReady && $venues) {
                     .catch(function () { dkListBody.innerHTML = '<tr><td colspan="6" class="text-danger small">Could not load keys.</td></tr>'; });
             }
 
-            function dkRevoke(id) {
-                if (!window.confirm('Revoke this driver key? Anything using it stops working immediately.')) { return; }
+            async function dkRevoke(id) {
+                if (!(await window.iHymnsConfirm.confirm({ body: 'Revoke this driver key? Anything using it stops working immediately.', confirmLabel: 'Revoke' }))) { return; }
                 apiCall('service_driver_key_revoke', { method: 'POST', body: { id: id, orgId: parseInt(dkOrgSel.value, 10) } })
                     .then(function () { dkLoadList(); });
             }

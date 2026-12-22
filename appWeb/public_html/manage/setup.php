@@ -84,7 +84,7 @@ $csrf = csrfToken();
                 </div>
             <?php endif; ?>
 
-            <form method="POST" autocomplete="off">
+            <form data-unsaved method="POST" autocomplete="off">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
 
                 <div class="mb-3">

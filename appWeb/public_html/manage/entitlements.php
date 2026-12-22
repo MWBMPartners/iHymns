@@ -254,7 +254,7 @@ $isGlobalAdmin = ($currentUser['role'] ?? '') === 'global_admin';
         <div class="alert alert-danger py-2"><?= htmlspecialchars($error) ?></div>
     <?php endif; ?>
 
-    <form method="post" action="">
+    <form data-unsaved method="post" action="">
         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrfToken()) ?>">
 
         <div class="card-admin p-3 mb-3">
@@ -332,7 +332,7 @@ $isGlobalAdmin = ($currentUser['role'] ?? '') === 'global_admin';
                 <i aria-hidden="true" class="bi bi-save me-1"></i>Save Mapping
             </button>
             <a href="?reset=1" class="btn btn-outline-secondary"
-               onclick="return confirm('Clear admin overrides and restore defaults?')">
+               data-confirm="Clear admin overrides and restore defaults?">
                 Restore Defaults
             </a>
         </div>

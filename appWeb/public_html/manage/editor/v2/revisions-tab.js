@@ -19,6 +19,16 @@
  *  — see tests/test-revision-diff.js)
  * ========================================================================== */
 
+import { formatInstant, timeElement } from '../../../js/utils/datetime.js';
+import { straightAwayNote } from './pending-host.js';
+import { confirmDialog } from '../../../js/utils/confirm-dialog.js';
+
+/* #2290 — plain text of an instant in the viewer's own zone (D-026). */
+function localWhen(v) {
+    const f = formatInstant(v, { style: 'readable' });
+    return f ? f.text : (v || '');
+}
+
 export function mountRevisionsTab(container, opts) {
     const { api, songId } = opts;
     const toast = opts.toast || function () {};
@@ -56,7 +66,7 @@ export function mountRevisionsTab(container, opts) {
 
     const contentEl = document.createElement('div');
 
-    container.append(header, contentEl);
+    container.append(header, straightAwayNote('Restoring a revision or reverting a field happens straight away. It is not held back until you press Save, and Discard does not undo it.'), contentEl);
 
     /** Switches the active view. 'history' re-runs the existing load() path
      *  (unchanged behaviour, just now targeting contentEl); 'field' shows the
@@ -118,16 +128,17 @@ export function mountRevisionsTab(container, opts) {
      * endpoint).
      */
     async function restore(rev) {
-        const when = rev.createdAt || 'this version';
-        if (!window.confirm(
-            'Restore the song to how it looked AFTER the ' + fmtAction(rev.action)
-            + ' on ' + when + '?\n\n'
-            + 'This replaces the current sections, metadata, credits, tags and links '
-            + 'with that version. (Media files are not affected.)\n\n'
-            + 'Note: this restores the state AFTER that edit. The legacy editor\'s '
-            + 'Restore went back to the state BEFORE it — so if you are used to the '
-            + 'old editor, you may want the entry one row below this one.'
-        )) {
+        const when = rev.createdAt ? localWhen(rev.createdAt) : 'this version';
+        if (!(await confirmDialog({
+            body: 'Restore the song to how it looked AFTER the ' + fmtAction(rev.action)
+                + ' on ' + when + '?\n\n'
+                + 'This replaces the current sections, metadata, credits, tags and links '
+                + 'with that version. (Media files are not affected.)\n\n'
+                + 'Note: this restores the state AFTER that edit. The legacy editor\'s '
+                + 'Restore went back to the state BEFORE it — so if you are used to the '
+                + 'old editor, you may want the entry one row below this one.',
+            confirmLabel: 'Restore',
+        }))) {
             return;
         }
         try {
@@ -363,7 +374,8 @@ export function mountRevisionsTab(container, opts) {
             badge.textContent = fmtAction(rev.action);
             const meta = document.createElement('span');
             meta.className = 'small';
-            meta.textContent = (rev.createdAt || '') + (rev.username ? ' · ' + rev.username : '');
+            meta.append(timeElement(rev.createdAt, 'readable'));
+            if (rev.username) meta.append(' · ' + rev.username);
             left.append(badge, meta);
 
             const actions = document.createElement('div');
@@ -582,7 +594,7 @@ export function mountRevisionsTab(container, opts) {
             badge.className = 'badge bg-secondary mx-1';
             badge.textContent = info.username || 'unknown';
             const suffix = document.createElement('span');
-            suffix.textContent = 'on ' + (info.createdAt || '');
+            suffix.append('on ', timeElement(info.createdAt, 'readable'));
             frag.append(prefix, badge, suffix);
         } else {
             const muted = document.createElement('span');
@@ -631,13 +643,14 @@ export function mountRevisionsTab(container, opts) {
         const label = fieldLabel(entry);
         const toValue = fmtScalarValue(entry.last.before);
         const fromValue = fmtScalarValue(entry.currentValue);
-        const who = (entry.last.username || 'unknown') + ' on ' + (entry.last.createdAt || 'an earlier date');
-        if (!window.confirm(
-            'Revert "' + label + '" to "' + toValue + '"?\n\n'
-            + 'This replaces the current value, "' + fromValue + '", and undoes the change made by '
-            + who + '.\n\n'
-            + 'This writes a NEW edit — it does not delete or change any saved history.'
-        )) {
+        const who = (entry.last.username || 'unknown') + ' on ' + (entry.last.createdAt ? localWhen(entry.last.createdAt) : 'an earlier date');
+        if (!(await confirmDialog({
+            body: 'Revert "' + label + '" to "' + toValue + '"?\n\n'
+                + 'This replaces the current value, "' + fromValue + '", and undoes the change made by '
+                + who + '.\n\n'
+                + 'This writes a NEW edit — it does not delete or change any saved history.',
+            confirmLabel: 'Revert',
+        }))) {
             return;
         }
         try {

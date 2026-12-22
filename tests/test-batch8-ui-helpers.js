@@ -428,6 +428,12 @@ ok('an undefined status (a thrown non-HTTP error) still yields a string',
    typeof keyPanel.saveMessageForStatus(undefined, '') === 'string'
    && keyPanel.saveMessageForStatus(undefined, '') !== '');
 
+/* #2290 — the shared formatter is exported next to the parsers (D-026). */
+ok('datetime.js exports formatInstant / timeElement / upgradeTimes / installTimeUpgrader',
+   ['formatInstant', 'timeElement', 'upgradeTimes', 'installTimeUpgrader'].every((n) => typeof datetime[n] === 'function'));
+ok('formatInstant shows a zone label and reads a naked DB value as UTC',
+   datetime.formatInstant('2026-07-28 09:00:00', { style: 'readable', timeZone: 'UTC' }).text === '2026-07-28 09:00 UTC');
+
 console.log('');
 if (failed === 0) {
     console.log('All Batch-8 UI helper assertions passed.');

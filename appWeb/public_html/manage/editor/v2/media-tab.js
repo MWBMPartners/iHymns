@@ -19,7 +19,9 @@
 
 import { iconBtn } from './ui-helpers.js';
 
-const SAVE_DEBOUNCE_MS = 500;
+import { createPendingWrites } from './pending-writes.js';
+import { confirmDialog } from '../../../js/utils/confirm-dialog.js';
+import { straightAwayNote } from './pending-host.js';
 
 /* Kinds + their UI hints. ACCEPT is only a picker convenience — the SERVER
    sniffs the real MIME (SongMediaStorage::validateUpload), never the suffix.
@@ -54,11 +56,14 @@ export function mountMediaTab(container, opts) {
        to a no-op so the tab still mounts standalone in a test harness that
        doesn't pass registerFlush. */
     const registerFlush = opts.registerFlush || function () {};
-    const annoTimers = new Map();   // mediaId -> debounce timer for annotation saves
-    /* #1846 — mediaId -> { item, value } not yet fired, the SAME key space as
-       annoTimers above. Lets the shell's manual Save button fire a pending
-       debounced annotation write early via flushPending() below. */
-    const annoPending = new Map();
+    /* #2287 — annotation (note) edits wait in this queue until Save (or the
+       auto-save delay, when an admin switched auto-save on), keyed by media id.
+       It replaces the old debounce timers + `annoPending` map. Uploads, deletes,
+       reorders and visibility changes act on files, so they still happen
+       straight away. Notes cannot yet be put back from a private draft, so this
+       queue is left out of drafts for now. */
+    const pw = createPendingWrites(Object.assign({ tab: 'media', phase: 'content' }, opts.pendingOptions || {}));
+    const registerPending = opts.registerPending || function () {};
 
     function getMedia() {
         const m = store.get('media');
@@ -120,42 +125,18 @@ export function mountMediaTab(container, opts) {
             })
             .catch((e) => { toast('Could not save note: ' + e.message, 'danger'); return false; });
     }
+    /** Queue an annotation edit. Sent on Save (or after the auto-save delay), never on its own. */
     function debouncedAnnotation(item, value) {
-        if (annoTimers.has(item.id)) { clearTimeout(annoTimers.get(item.id)); }
-        annoPending.set(item.id, { item, value });   // #1846 — recorded so flushPending() can fire it early
-        annoTimers.set(item.id, setTimeout(() => { annoPending.delete(item.id); saveAnnotation(item, value); }, SAVE_DEBOUNCE_MS));
+        pw.queue(String(item.id), { mediaId: item.id, value }, () => saveAnnotation(item, value));
     }
 
     /**
-     * #1846 — the shell's manual Save button's hook into this tab: cancel
-     * every pending per-file annotation debounce timer and fire each
-     * recorded (item, value) save immediately instead of waiting out
-     * SAVE_DEBOUNCE_MS.
-     *
-     * ELI5: if you just typed an annotation and paused for less than half a
-     * second, clicking Save shouldn't make you wait for the timer — this
-     * sends it right now.
-     *
-     * @returns {Promise<number>} Resolves once every flushed save has
-     *   settled to the COUNT of saves that FAILED (0 = all ok) — the shell's
-     *   Save button (#1846/#1851) sums this across every tab to decide
-     *   between "All changes saved." and a real failure report.
-     *   saveAnnotation() already catches its own rejection into a toast and
-     *   resolves a boolean rather than rethrowing, so the
-     *   `.catch(() => false)` here is belt-and-braces, not the normal path
-     *   — this function itself must still never reject.
+     * #1846 — the shell's Save button's hook into this tab: send every queued annotation now.
+     * Resolves to the COUNT of saves that FAILED (0 = all ok); never rejects. A failed note stays queued (#2287).
      */
-    function flushPending() {
-        annoTimers.forEach((t) => clearTimeout(t));
-        annoTimers.clear();
-        const proms = [];
-        annoPending.forEach(({ item, value }) => {
-            proms.push(Promise.resolve(saveAnnotation(item, value)).catch(() => false));
-        });
-        annoPending.clear();
-        return Promise.all(proms).then((results) => results.reduce((n, ok) => n + (ok === false ? 1 : 0), 0));
-    }
+    function flushPending() { return pw.flush(); }
     registerFlush(flushPending);
+    registerPending(pw);
 
     /**
      * #1851 — cancel this file's pending debounced annotation autosave
@@ -166,9 +147,8 @@ export function mountMediaTab(container, opts) {
      * request fire at all.
      */
     async function remove(item) {
-        if (!window.confirm('Remove "' + item.fileName + '"? This cannot be undone.')) { return; }
-        if (annoTimers.has(item.id)) { clearTimeout(annoTimers.get(item.id)); annoTimers.delete(item.id); }
-        annoPending.delete(item.id);
+        if (!(await confirmDialog({ body: 'Remove "' + item.fileName + '"? This cannot be undone.', confirmLabel: 'Remove' }))) { return; }
+        pw.cancel(String(item.id));
         const before = getMedia();
         store.set('media', before.filter((m) => m.id !== item.id));   // optimistic
         try {
@@ -351,6 +331,8 @@ export function mountMediaTab(container, opts) {
     function render() {
         container.innerHTML = '';
         KIND_ORDER.forEach((kind) => container.appendChild(buildKindBlock(kind)));
+        /* #2287 P8 — files act on the server at once; only the typed notes wait for Save. */
+        container.appendChild(straightAwayNote('Uploading, deleting, reordering and showing or hiding a file happens straight away. Notes you type here wait for Save.'));
     }
 
     const off = store.subscribe('media', render);
@@ -358,9 +340,7 @@ export function mountMediaTab(container, opts) {
 
     return function teardown() {
         off();
-        annoTimers.forEach((t) => clearTimeout(t));
-        annoTimers.clear();
-        annoPending.clear();   // #1846 — no lingering references once the tab is gone
+        pw.discard();   // #1846 — no lingering references once the tab is gone
         container.innerHTML = '';
     };
 }

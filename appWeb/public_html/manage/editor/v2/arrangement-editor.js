@@ -77,6 +77,7 @@
 
 import { announce } from '/js/utils/announce.js';
 import { iconBtn } from './ui-helpers.js';
+import { getPendingQueue, queueWrite } from './pending-host.js';
 
 /* ---- section labelling — ported from v1's getComponentLabel() (editor.js
    ~1832), which delegates to componentHeaderLabel(): "Verse 1", "Chorus"
@@ -241,25 +242,27 @@ export function mountArrangementEditor(container, ctx) {
     }
 
     /**
-     * Send a tentative arrangement to the server and — ONLY on success — write
-     * the server's ECHOED value back into the store. Never writes `arr` (the
-     * local, tentative array) itself; see the file header's "do not
-     * optimistically trust the local array" note. Returns the stored value
-     * (an array, or null for a confirmed clear) on success, or `undefined` on
-     * failure — `undefined` is the one value `readArrangement()` can never
-     * produce, so it is safe as a distinct "this failed" sentinel.
+     * #2287 P8 (D-024) — put the new arrangement in the waiting list; the shell sends it on Save.
+     * The strip shows the new order at once (so the person sees what they built) and the Save status
+     * shows "Unsaved changes". When it is sent, the SERVER's echoed value is written back into the
+     * store, never the local array (see the file header's "do not optimistically trust" note), and a
+     * refusal (409 / 422) blocks the editor exactly as before and leaves the change in the list.
+     * Returns the value now shown (an array, or null for a clear), so callers that move focus keep working.
      */
-    async function attemptSet(arr, announceMsg) {
+    const q = getPendingQueue('arrangement', songId);
+    function showStored(stored) {
+        store.update('song', (s) => Object.assign({}, s || {}, {
+            ArrangementJson: stored ? JSON.stringify(stored) : null,
+        }));
+    }
+    async function sendArrangement(arr) {
         try {
             const res = await api.updateArrangement(songId, arr);
             const stored = Array.isArray(res.arrangement) ? res.arrangement : null;
-            store.update('song', (s) => Object.assign({}, s || {}, {
-                ArrangementJson: stored ? JSON.stringify(stored) : null,
-            }));
+            showStored(stored);
             blockedReason = null;
             render();
-            if (announceMsg) { announce(announceMsg); }
-            return stored;
+            return true;
         } catch (e) {
             if (isMigrationMissing(e)) {
                 blockedReason = 'migration';
@@ -271,8 +274,17 @@ export function mountArrangementEditor(container, ctx) {
                 toast(e.message, 'danger');
             }
             render();
-            return undefined;
+            return false;
         }
+    }
+    async function attemptSet(arr, announceMsg) {
+        const next = Array.isArray(arr) && arr.length ? arr.slice() : null;
+        showStored(next);
+        blockedReason = null;
+        queueWrite(q, 'arrangement', { arrangement: next }, () => sendArrangement(next));
+        render();
+        if (announceMsg) { announce(announceMsg); }
+        return next;
     }
 
     async function append(idx) {

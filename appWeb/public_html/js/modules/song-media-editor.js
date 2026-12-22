@@ -34,7 +34,9 @@
  *   - POST /manage/editor/api?action=song_media_delete
  */
 
+import { confirmDialog } from '../utils/confirm-dialog.js';
 import { apiFetch } from '../utils/api-client.js';
+import { formatInstant } from '../utils/datetime.js';
 
 const API_BASE = '/manage/editor/api';
 
@@ -87,9 +89,9 @@ function formatBytes(n) {
 
 function formatDate(s) {
     if (!s) return '';
-    /* "2026-05-04 14:23:11" → "2026-05-04 14:23" — the seconds rarely
-       help and clutter the row. */
-    return String(s).replace(/:\d{2}$/, '');
+    /* #2290: stored UTC shown in the viewer's own zone, zone name beside it. */
+    const f = formatInstant(s, { style: 'readable' });
+    return f === null ? String(s) : f.text;
 }
 
 /**
@@ -402,7 +404,7 @@ export function bootSongMediaEditor(root) {
             const delBtn = rowEl.querySelector('.song-media-delete');
             if (delBtn) {
                 delBtn.addEventListener('click', async () => {
-                    if (!confirm('Remove this file? Cannot be undone.')) return;
+                    if (!(await confirmDialog({ body: 'Remove this file? Cannot be undone.', confirmLabel: 'Remove' }))) return;
                     try {
                         await apiDelete(id);
                         const block = rowEl.closest('.song-media-block');
@@ -412,7 +414,7 @@ export function bootSongMediaEditor(root) {
                         }
                         render();
                     } catch (err) {
-                        alert(err.message || 'Delete failed.');
+                        window.iHymnsToast.show(err.message || 'Delete failed.', 'error');
                     }
                 });
             }

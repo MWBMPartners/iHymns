@@ -1385,6 +1385,17 @@ body:has(.navbar-admin) .modal-content.bg-dark {
 .editor-song-abbr[data-songbook="CH"]   { background: var(--songbook-CH-solid);   color: var(--songbook-CH-text); }
 .editor-song-abbr[data-songbook="Misc"] { background: var(--songbook-Misc-solid); color: var(--songbook-Misc-text); }
 
+/* #2298 — the song number in a v2 sidebar row sits in a fixed-width, right-aligned
+   column with tabular figures, so the titles after it line up whatever the number
+   (1-4 digits plus the leading "#"). Set by manage/editor/v2/sidebar.js songRowLabel(). */
+.editor-song-num {
+    display: inline-block;
+    width: 5ch;                        /* "#" + up to four digits */
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
 /* ============================================================================
    v2 SONG EDITOR SHELL — responsive layout (#1845)
    >=lg (992px): [song-list aside | drag grip | main] two-pane, as before.

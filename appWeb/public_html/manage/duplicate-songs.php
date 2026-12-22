@@ -986,12 +986,12 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
 (function () {
     'use strict';
     var CSRF = <?= json_encode($csrf) ?>;
-    function toast(msg, ok) { if (window.showToast) { window.showToast(msg, ok ? 'success' : 'error'); } else { alert(msg); } }
+    function toast(msg, ok) { window.iHymnsToast.show(msg, ok ? 'success' : 'error'); }
 
     /* Merge: keep the survivor (radio), merge every PICKED other member into it.
        §2 buttons carry data-force="1" to clear the same-official-songbook guard. */
     document.querySelectorAll('.dup-merge-btn').forEach(function (btn) {
-        btn.addEventListener('click', function () {
+        btn.addEventListener('click', async function () {
             var form = btn.closest('.dup-form');
             var force = btn.dataset.force === '1';
             var keep = form.querySelector('input[name="survivor"]:checked');
@@ -1000,7 +1000,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             var dups = Array.prototype.map.call(form.querySelectorAll('.dup-pick:checked'), function (c) { return c.value; })
                 .filter(function (id) { return id !== survivor; });
             if (!dups.length) { toast('Tick at least one other song to merge in.', false); return; }
-            if (!confirm('Merge ' + dups.length + ' song(s) into ' + survivor + '? This re-points all references and deletes the other song(s). This cannot be undone.')) { return; }
+            if (!(await window.iHymnsConfirm.confirm({ body: 'Merge ' + dups.length + ' song(s) into ' + survivor + '? This re-points all references and deletes the other song(s). This cannot be undone.', confirmLabel: 'Merge' }))) { return; }
             btn.disabled = true;
             var chain = Promise.resolve();
             dups.forEach(function (dup) {
@@ -1071,25 +1071,25 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
        above the render pass) — a full reload keeps that in sync rather
        than the page silently going stale. */
     document.querySelectorAll('.dup-unlink-btn').forEach(function (btn) {
-        btn.addEventListener('click', function () {
+        btn.addEventListener('click', async function () {
             var songId = btn.dataset.songId;
             if (!songId) return;
-            if (!confirm('Remove ' + songId + ' from its existing counterpart group?')) return;
+            if (!(await window.iHymnsConfirm.confirm({ body: 'Remove ' + songId + ' from its existing counterpart group?', confirmLabel: 'Remove' }))) { return; }
             btn.disabled = true;
             postAction({ action: 'unlink', song_id: songId }).then(function () {
                 toast('Unlinked ' + songId + '. Reloading…', true);
-                setTimeout(function () { location.reload(); }, 700);
+                setTimeout(function () { location.reload(); }, 1500);
             }).catch(function (e) { btn.disabled = false; toast(e.message || 'Unlink failed.', false); });
         });
     });
 
     /* Dismiss the WHOLE group (every member) as reviewed / not-the-same-hymn. */
     document.querySelectorAll('.dup-dismiss-btn').forEach(function (btn) {
-        btn.addEventListener('click', function () {
+        btn.addEventListener('click', async function () {
             var form = btn.closest('.dup-form');
             var ids = Array.prototype.map.call(form.querySelectorAll('.dup-pick'), function (c) { return c.value; });
             if (ids.length < 2) { return; }
-            if (!confirm('Dismiss this group as reviewed (not the same hymn)? It will stop appearing here.')) { return; }
+            if (!(await window.iHymnsConfirm.confirm({ body: 'Dismiss this group as reviewed (not the same hymn)? It will stop appearing here.', confirmLabel: 'Dismiss', danger: false }))) { return; }
             btn.disabled = true;
             postAction({ action: 'dismiss', song_ids: ids.join(',') }).then(function () {
                 toast('Dismissed.', true);
@@ -1106,7 +1106,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             rb.disabled = true; rb.innerHTML = '<i aria-hidden="true" class="bi bi-arrow-clockwise me-1"></i>Rebuilding…';
             postAction({ action: 'rebuild' }).then(function (j) {
                 toast('Rebuilt: ' + (j.message || 'done') + '. Reloading…', true);
-                setTimeout(function () { location.reload(); }, 900);
+                setTimeout(function () { location.reload(); }, 1500);
             }).catch(function (e) { rb.disabled = false; rb.innerHTML = orig; toast(e.message || 'Rebuild failed.', false); });
         });
     }
@@ -1114,8 +1114,8 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
     /* Auto-link cross-book songs sharing an exact hard id (#1125), then reload. */
     var al = document.querySelector('.dup-autolink-btn');
     if (al) {
-        al.addEventListener('click', function () {
-            if (!confirm('Auto-link all cross-book songs that share an exact ISWC / CCLI / ISRC code as counterparts? This creates link groups (reversible). Dismissed pairs, same-songbook collisions and existing links are respected; nothing is merged.')) { return; }
+        al.addEventListener('click', async function () {
+            if (!(await window.iHymnsConfirm.confirm({ body: 'Auto-link all cross-book songs that share an exact ISWC / CCLI / ISRC code as counterparts? This creates link groups (reversible). Dismissed pairs, same-songbook collisions and existing links are respected; nothing is merged.', confirmLabel: 'Auto-link', danger: false }))) { return; }
             var orig = al.innerHTML;
             al.disabled = true; al.innerHTML = '<i aria-hidden="true" class="bi bi-magic me-1"></i>Linking…';
             postAction({ action: 'auto_link' }).then(function (j) {

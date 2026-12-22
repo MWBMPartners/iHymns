@@ -237,6 +237,12 @@ public actor OfflineStore {
 
         migrator.registerMigration("v7AddMediaCacheEtag", migrate: Self.addMediaCacheEtagColumns)
 
+        // #2305 A1: keep set-list keys this app does not know (service plan, leader notes).
+        migrator.registerMigration("v8AddSetlistExtras") { database in
+            try database.alter(table: "setlist") { $0.add(column: "extrasJson", .text) }
+            try database.alter(table: "setlist_pending_op") { $0.add(column: "extrasJson", .text) }
+        }
+
         return migrator
     }
 

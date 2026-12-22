@@ -684,3 +684,5 @@ post-restore diagnostic run failed with an error attributable to the SAME mutati
 coincidence) — always verify a restore with a content check (`diff`/`md5sum` against a real,
 independently-made backup copy), never trust `git checkout`'s exit code alone, and NEVER rely on
 `git checkout --` as the restore mechanism for a file this session itself created and hasn't staged.
+
+- **Editor safety and time zones (#2286):** rules 58 and 59 in `.claude/CLAUDE.md`; current state in `docs/HANDOFF.md`; plan `docs/plans/editor-safety-and-timezones-2286.md`. Pointer only.

@@ -66,6 +66,7 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEP
    no-ops on installs that haven't run migrate-places.php yet. */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'places.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'ilyrics_id.php';   /* #1860 go-live — ilidStampNewRow() for the add-person create below */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-json-action.php';   /* #2289 — JSON answer for the Undo-window delete */
 
 if (!isAuthenticated()) {
     header('Location: /manage/login');
@@ -79,6 +80,7 @@ $activePage = 'musicians';
 
 $error   = '';
 $success = '';
+$errorStatus = 400;   /* #2289 — HTTP status a JSON answer uses when $error is set */
 $csrf    = csrfToken();
 
 /* ----------------------------------------------------------------------
@@ -696,7 +698,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') ==
  * accepted via the more robust validateCsrfRequest()).
  * ---------------------------------------------------------------------- */
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') !== 'bulk_register_unregistered') {
-    if (!validateCsrf((string)($_POST['csrf_token'] ?? ''))) {
+    /* #2289 / rule #29 — validateCsrfRequest() so the Undo-window delete, sent by the
+       page's own script up to ten seconds after the click, is never refused for a
+       token that rotated in between. A normal form post still passes with its token. */
+    if (!validateCsrfRequest((string)($_POST['csrf_token'] ?? ''))) {
         adminDenyCsrf();
     }
 
@@ -801,6 +806,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') !=
                    rule as the other structured-name parts above. */
                 $maidenSurnameRaw = musTrimmed($_POST['maiden_surname'] ?? ''); // #trim
                 $maidenSurname    = $isIndividual && $maidenSurnameRaw !== '' ? $maidenSurnameRaw : null;
+                /* #2285 — MusicBrainz artist id. Accepts the bare id or the whole
+                   artist-page address. A blank field clears it. Checked BEFORE
+                   anything is written so a typo or a clash is a clear message. */
+                $mbid = musicianMbidFromInput((string)($_POST['musicbrainz_mbid'] ?? ''));
+                if ($mbid === null) { $error = 'MusicBrainz artist ID must be an id like 757ea68b-15a5-4a52-9dfe-9bf1a476b0da, or a musicbrainz.org/artist/… address.'; break; }
+                $mbidClash = musicianMbidClashName($db, $mbid, 0);
+                if ($mbidClash !== null) { $error = "That MusicBrainz artist ID already belongs to '{$mbidClash}'. Merge the two musicians instead if they are the same person."; break; }
                 /* #1741 P4a — Biography (public bio, replaces Notes as the
                    public read path — musician.php's notes-as-bio-fallback)
                    + Disambiguation ("(the elder)"-style short parenthetical).
@@ -948,6 +960,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') !=
                        statement / column-existence-gated pattern as the
                        two writes above. No-op on an un-migrated install. */
                     musicianSaveMaidenSurname($db, $newId, $maidenSurname);
+                    musicianSaveMbid($db, $newId, $mbid);  // #2285
 
                     if ($links) {
                         $linkStmt = $db->prepare(
@@ -1107,6 +1120,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') !=
                    rule as the other structured-name parts above. */
                 $maidenSurnameRaw = musTrimmed($_POST['maiden_surname'] ?? ''); // #trim
                 $maidenSurname    = $isIndividual && $maidenSurnameRaw !== '' ? $maidenSurnameRaw : null;
+                /* #2285 — MusicBrainz artist id. Accepts the bare id or the whole
+                   artist-page address. A blank field clears it. Checked BEFORE
+                   anything is written so a typo or a clash is a clear message. */
+                $mbid = musicianMbidFromInput((string)($_POST['musicbrainz_mbid'] ?? ''));
+                if ($mbid === null) { $error = 'MusicBrainz artist ID must be an id like 757ea68b-15a5-4a52-9dfe-9bf1a476b0da, or a musicbrainz.org/artist/… address.'; break; }
+                $mbidClash = musicianMbidClashName($db, $mbid, (int)($_POST['id'] ?? 0));
+                if ($mbidClash !== null) { $error = "That MusicBrainz artist ID already belongs to '{$mbidClash}'. Merge the two musicians instead if they are the same person."; break; }
                 /* #1741 P4a — Biography + Disambiguation; see the
                    identically-commented block in the 'add' case above. */
                 $biographyRaw     = musTrimmed($_POST['biography'] ?? ''); // #trim
@@ -1222,6 +1242,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') !=
                        the stored value back to NULL. No-op on an un-migrated
                        install. */
                     musicianSaveMaidenSurname($db, $id, $maidenSurname);
+                    musicianSaveMbid($db, $id, $mbid);  // #2285
 
                     /* Child rows: DELETE then INSERT — simpler than
                        diffing and the per-person row counts are small
@@ -1564,7 +1585,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') !=
             case 'delete_from_registry': {
                 $id    = (int)($_POST['id']    ?? 0);
                 $force = !empty($_POST['force']);
-                if ($id <= 0) { $error = 'Person id missing.'; break; }
+                if ($id <= 0) { $error = 'Person id missing.'; $errorStatus = 400; break; }
 
                 $stmt = $db->prepare('SELECT Name FROM tblMusicians WHERE Id = ?');
                 $stmt->bind_param('i', $id);
@@ -1572,7 +1593,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') !=
                 $row = $stmt->get_result()->fetch_row();
                 $stmt->close();
                 $name = (string)($row[0] ?? '');
-                if ($name === '') { $error = 'Person not found.'; break; }
+                if ($name === '') { $error = 'Person not found.'; $errorStatus = 404; break; }
 
                 /* Count how many song-credit rows still cite this name across
                    the six role tables (#1785 C5 — MUSICIAN_CREDIT_ROLE_TABLES;
@@ -1585,6 +1606,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') !=
 
                 if ($usage > 0 && !$force) {
                     $error = "Cannot delete '{$name}': {$usage} song-credit row(s) still cite this name. Tick the override box to delete anyway (the song credits stay — only the registry row is removed).";
+                    $errorStatus = 409;   /* still cited, needs the override (rule #35: the status is the contract) */
                     break;
                 }
 
@@ -1618,6 +1640,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') !=
             $where = $e->getFile() ? (' ' . basename($e->getFile()) . ':' . $e->getLine()) : '';
             $error = 'Database error: ' . $e->getMessage() . $where;
         }
+        $errorStatus = 500;
+    }
+
+    /* #2289 — the delete is sent from the page's own script after the Undo window. */
+    if ($action === 'delete_from_registry' && adminActionWantsJson()) {
+        adminActionRespondJson($error === '', $error === '' ? $success : $error, $errorStatus);
     }
 }
 
@@ -1714,6 +1742,10 @@ try {
     $maidenSurnameCol = $hasMaidenSurname
         ? ', p.MaidenSurname'
         : ', NULL AS MaidenSurname';
+    /* #2285 — MusicBrainz artist id, same column-existence gate. */
+    $mbidCol = musicianMbidColumnExists($db)
+        ? ', p.MusicBrainzArtistMBID'
+        : ', NULL AS MusicBrainzArtistMBID';
 
     /* Places registry FKs — present after migrate-places.php has
        landed. Surfaced to JS so the Edit drawer can pre-fill the
@@ -1781,6 +1813,7 @@ try {
                {$flagCols}
                {$namePartCols}
                {$maidenSurnameCol}
+               {$mbidCol}
                {$placeIdCols}
                {$datePrecisionCols}
                {$countryCols}
@@ -1994,6 +2027,7 @@ try {
         /* #1501 — optional Maiden Surname, same NULL-on-partly-migrated
            fallback as the trio above. */
         $byName[$name]['maiden_surname'] = $r['MaidenSurname'] ?? null;
+        $byName[$name]['musicbrainz_mbid'] = $r['MusicBrainzArtistMBID'] ?? null; // #2285
         /* Full child rows for the Edit drawer's pre-fill. Empty arrays
            default for registry rows with no children — the drawer's JS
            handles the empty case as "no rows yet". */
@@ -2173,7 +2207,9 @@ try {
                     <i aria-hidden="true" class="bi bi-magic me-1"></i>Review &amp; add (checks for duplicates)
                 </a>
                 <form method="POST" class="d-inline"
-                      onsubmit="return confirm('Add all <?= (int)$totalInUseUnregistered ?> credited <?= $totalInUseUnregistered === 1 ? 'person' : 'people' ?> to your Musicians list?\n\nThis adds them straight away, without checking for possible duplicates first. Use &quot;Review &amp; add&quot; instead if you want to check for near-duplicates.');">
+                      data-confirm="Add all <?= (int)$totalInUseUnregistered ?> credited <?= $totalInUseUnregistered === 1 ? 'person' : 'people' ?> to your Musicians list? This adds them straight away, without checking for possible duplicates first. Use &quot;Review &amp; add&quot; instead if you want to check for near-duplicates."
+                      data-confirm-title="Add everyone straight away?" data-confirm-label="Add all"
+                      data-confirm-safe="1">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                     <input type="hidden" name="action" value="bulk_register_unregistered">
                     <button type="submit" class="btn btn-sm btn-outline-info">
@@ -2324,6 +2360,7 @@ try {
                                    finds the row, same spirit as the AKA/
                                    alias haystack below. */
                                 (string)($p['maiden_surname'] ?? ''),
+                                (string)($p['musicbrainz_mbid'] ?? ''), // #2285
                             ])));
                             /* Embed the full person payload in a data
                                attribute so the Edit button can pre-fill
@@ -2364,6 +2401,7 @@ try {
                                    absent rows / partly-migrated installs (see
                                    $hasMaidenSurname above). */
                                 'maiden_surname' => $p['maiden_surname'] ?? null,
+                                'musicbrainz_mbid' => $p['musicbrainz_mbid'] ?? null, // #2285
                                 'links'       => $p['links'],
                                 'ipi'         => $p['ipi'],
                                 'isni'        => $p['isni'] ?? [],
@@ -2620,7 +2658,7 @@ try {
     <div class="modal fade" id="musRenameModal" tabindex="-1" aria-labelledby="musRenameLabel" aria-hidden="true">
         <div class="modal-dialog">
             <div class="modal-content border-secondary">
-                <form method="POST">
+                <form method="POST" data-unsaved="off" data-unsaved-reason="short rename box: one name field, confirmed with its own button">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                     <input type="hidden" name="action" value="rename">
                     <input type="hidden" name="id" id="mus-rename-id" value="">
@@ -2666,7 +2704,7 @@ try {
     <div class="modal fade" id="musMergeModal" tabindex="-1" aria-labelledby="musMergeLabel" aria-hidden="true">
         <div class="modal-dialog modal-lg">
             <div class="modal-content border-secondary">
-                <form method="POST">
+                <form method="POST" data-unsaved="off" data-unsaved-reason="merge picker: chooses existing records, nothing typed to lose">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                     <input type="hidden" name="action" value="merge">
                     <input type="hidden" name="source_id" id="mus-merge-source-id" value="">
@@ -2825,7 +2863,8 @@ try {
             </h5>
             <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
         </div>
-        <form method="POST" id="mus-drawer-form" class="offcanvas-body d-flex flex-column gap-3">
+        <form method="POST" id="mus-drawer-form" class="offcanvas-body d-flex flex-column gap-3"
+              data-unsaved data-unsaved-label="Person details" data-edit-guard="musicians">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
             <input type="hidden" name="action" id="mus-drawer-action" value="add">
             <input type="hidden" name="id"     id="mus-drawer-id"     value="">
@@ -3076,7 +3115,7 @@ try {
                     <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
                     Save this person first — members can only be added once the group itself has been registered.
                 </div>
-                <div id="mus-members-container" class="d-flex flex-column gap-1 mb-2"></div>
+                <div id="mus-members-container" data-draft="off" class="d-flex flex-column gap-1 mb-2"></div>
                 <div class="input-group input-group-sm" id="mus-members-add-row">
                     <input type="text" class="form-control" id="mus-member-search" list="mus-member-datalist"
                            autocomplete="off" aria-label="Search for a person to add as a member" placeholder="Type a registered person's name…">
@@ -3131,7 +3170,7 @@ try {
                         <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
                         Save this person first — portrayers can only be added once this row has been registered.
                     </div>
-                    <div id="mus-portrayedby-container" class="d-flex flex-column gap-1 mb-2"></div>
+                    <div id="mus-portrayedby-container" data-draft="off" class="d-flex flex-column gap-1 mb-2"></div>
                     <div class="input-group input-group-sm" id="mus-portrayedby-add-row">
                         <input type="text" class="form-control" id="mus-portrayedby-search" list="mus-portrayedby-datalist"
                                autocomplete="off" aria-label="Search for a person to add as a portrayer" placeholder="Type a registered person's name…">
@@ -3173,6 +3212,13 @@ try {
             <div>
                 <label class="form-label small mb-1" for="mus-drawer-disambiguation">Disambiguation</label>
                 <input type="text" class="form-control form-control-sm" id="mus-drawer-disambiguation" name="disambiguation" maxlength="255" placeholder="e.g. the elder — shown after the name when two musicians share it">
+            </div>
+
+            <!-- #2285 — MusicBrainz artist ID (its own typed column, unique per
+                 musician). Paste the id or the whole musicbrainz.org/artist/… address. -->
+            <div>
+                <label class="form-label small mb-1" for="mus-drawer-mbid">MusicBrainz artist ID <span class="text-muted">(optional)</span></label>
+                <input type="text" class="form-control form-control-sm" id="mus-drawer-mbid" name="musicbrainz_mbid" maxlength="120" autocomplete="off" spellcheck="false" placeholder="e.g. 757ea68b-15a5-4a52-9dfe-9bf1a476b0da — or paste the artist page address">
             </div>
 
             <!-- Notes -->
@@ -3383,7 +3429,7 @@ try {
                                             $musIdGrp = (string)($musIdDef['group'] ?? 'Other');
                                             $musIdByGroup[$musIdGrp][$musIdSlug] = $musIdDef;
                                         }
-                                        $musIdGroupOrder = ['International', 'National', 'Academic', 'People'];
+                                        $musIdGroupOrder = ['International', 'National', 'Academic', 'Artists', 'People', 'Other'];
                                         $musIdSeenGroups = [];
                                         foreach ($musIdGroupOrder as $musIdGrp):
                                             if (empty($musIdByGroup[$musIdGrp])) continue;
@@ -3473,6 +3519,42 @@ try {
             </div>
         </div>
     </template>
+
+    <script>
+    /* #2289 / D-025 item 10 — this page's own messages use the shared toast, never the browser's alert(). */
+    function musNotify(message) {
+        if (window.iHymnsToast) { window.iHymnsToast.show(String(message), 'error', 6000); }
+        else if (window.console) { console.warn('[musicians]', message); }
+    }
+    </script>
+
+    <script>
+    /* #2289 / D-025 item 9 — confirming "Remove from registry" hides the row and offers
+       Undo for ten seconds; the delete is only sent when that time is up
+       (js/modules/undo-delete.js). The "still cited" tick-box (force) is part of the
+       confirmation and travels with it. If that module is not there the form simply
+       submits the old way. */
+    document.addEventListener('submit', function (e) {
+        var form = e.target;
+        var modalEl = document.getElementById('musDeleteModal');
+        if (!modalEl || !form || form.closest('#musDeleteModal') !== modalEl || !window.iHymnsUndo) return;
+        var took = window.iHymnsUndo.registryDelete(form, {
+            noun: 'person',
+            modalEl: modalEl,
+            nameOf: function () { var n = document.getElementById('mus-delete-name'); return n ? n.textContent : ''; },
+            findRow: function (id) {
+                var rows = document.querySelectorAll('tr[data-person]');
+                for (var i = 0; i < rows.length; i++) {
+                    try { if (String(JSON.parse(rows[i].getAttribute('data-person')).registry_id) === id) return rows[i]; } catch (_e) { /* skip */ }
+                }
+                return null;
+            }
+        });
+        if (took) e.preventDefault();
+    });
+    </script>
+
+    <script type="module" src="/js/modules/edit-form-guard.js?v=<?= filemtime(dirname(__DIR__) . '/js/modules/edit-form-guard.js') ?>"></script>
 
     <?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-footer.php'; ?>
 
@@ -3693,6 +3775,25 @@ try {
             if (!drawerEl || !form) return;
 
             const drawer = bootstrap.Offcanvas.getOrCreateInstance(drawerEl);
+            /* #2288 / P5b — unsaved-changes warning + local draft for the drawer. The form is
+               re-filled on every open, so the guard re-takes its baseline and re-keys the draft
+               (musicians:<id|new>) in openGuard(), which runs after the fill and before show(). */
+            let drawerGuard = null;
+            function openGuard(recordId) {
+                if (!drawerGuard && window.iHymnsEditGuard) {
+                    drawerGuard = window.iHymnsEditGuard.attachEditGuard(form, drawerEl, {
+                        scope: 'musicians', kind: 'offcanvas',
+                        rows: [
+                            { re: /^links\[(\d+)\]/,   add: () => addLinkRow() },
+                            { re: /^ipi\[(\d+)\]/,     add: () => addIpiRow() },
+                            { re: /^isni\[(\d+)\]/,    add: () => addIsniRow() },
+                            { re: /^otherid\[(\d+)\]/, add: () => addOtherIdRow() },
+                            { re: /^aliases\[(\d+)\]/, add: () => addAliasRow() },
+                        ],
+                    });
+                }
+                if (drawerGuard) drawerGuard.opened(recordId);
+            }
             let linkIndex  = 0;
             let ipiIndex   = 0;
             let isniIndex  = 0;
@@ -3940,6 +4041,17 @@ try {
                 const input = ev.target;
                 if (!input || !input.matches || !input.matches('input[name$="[url]"]')) return;
                 if (!input.closest('.mus-link-row')) return;
+                /* #2285 — a MusicBrainz artist address fills the dedicated MBID
+                   field (when it is empty) instead of an "Other identifier". */
+                const mb = /musicbrainz\.org\/(?:[a-z]{2}\/)?artist\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i.exec(input.value || '');
+                if (mb) {
+                    const mbIn = document.getElementById('mus-drawer-mbid');
+                    if (mbIn && mbIn.value.trim() === '') {
+                        mbIn.value = mb[1].toLowerCase();
+                        musFlashLinkHint(input.closest('.mus-link-row'), 'Filled the MusicBrainz artist ID.');
+                    }
+                    return;
+                }
                 const hit = musDetectIdentifierFromUrl(input.value);
                 if (!hit) return;
                 if (musHasOtherIdRow(hit.type, hit.value)) return;
@@ -4085,6 +4197,7 @@ try {
                    refresh the label-swap state so a previously-opened
                    group edit doesn't leave the labels reading "Founded". */
                 applyFlagLabels();
+                openGuard('');
                 drawer.show();
                 setTimeout(() => nameIn.focus(), 200);
             });
@@ -4182,6 +4295,7 @@ try {
                    fallback (unlike the trio above) — there's nothing to
                    derive a birth surname FROM, it's either stored or not. */
                 document.getElementById('mus-drawer-maiden-surname').value = person.maiden_surname || '';
+                document.getElementById('mus-drawer-mbid').value = person.musicbrainz_mbid || ''; // #2285
                 applyFlagLabels();
                 (person.links   || []).forEach(l => addLinkRow(l));
                 (person.ipi     || []).forEach(r => addIpiRow(r));
@@ -4197,6 +4311,7 @@ try {
                    populates the array for them) and for installs without
                    RelationType alike. */
                 (person.portrayed_by || []).forEach(m => addPortrayedByRow(m));
+                openGuard(idIn.value);
                 drawer.show();
             });
 
@@ -4403,7 +4518,13 @@ try {
                 const remove = ev.target.closest('.mus-row-remove');
                 if (!remove) return;
                 const row = remove.closest('.mus-link-row, .mus-ipi-row, .mus-isni-row, .mus-otherid-row, .mus-alias-row'); // #1348
-                if (row) row.remove();
+                /* #2289 — removing an external link offers Undo for ten seconds (nothing has been
+                   sent: the drawer's own Save sends the remaining rows). The other row kinds go as before. */
+                if (row && row.classList.contains('mus-link-row') && window.iHymnsUndo) {
+                    window.iHymnsUndo.removeWithUndo(row, { label: 'link', verb: 'Removed' });
+                } else if (row) {
+                    row.remove();
+                }
             });
 
             /* =====================================================================
@@ -4518,7 +4639,7 @@ try {
                 if (!groupId) return;
                 const picked = memberLabelToKey.get(memberSearchIn ? memberSearchIn.value : '');
                 if (!picked) {
-                    window.alert('Pick a suggested person from the list first.');
+                    musNotify('Pick a suggested person from the list first.');
                     return;
                 }
                 const csrfField = form.querySelector('input[name="csrf_token"]');
@@ -4547,7 +4668,7 @@ try {
                     .then(({ ok, body }) => {
                         addMemberBtn.disabled = false;
                         if (!ok || !body.ok) {
-                            window.alert((body && body.error) || 'Could not add member.');
+                            musNotify((body && body.error) || 'Could not add member.');
                             return;
                         }
                         addMemberRow(body.member);
@@ -4557,7 +4678,7 @@ try {
                         if (memberDateToIn)   memberDateToIn.value = '';
                         if (memberNoteIn)     memberNoteIn.value = '';
                     })
-                    .catch(() => { addMemberBtn.disabled = false; window.alert('Could not add member.'); });
+                    .catch(() => { addMemberBtn.disabled = false; musNotify('Could not add member.'); });
             });
 
             /* Remove — delegated so it works for rows added either via the
@@ -4591,12 +4712,12 @@ try {
                     .then(({ ok, body }) => {
                         if (!ok || !body.ok) {
                             btn.disabled = false;
-                            window.alert((body && body.error) || 'Could not remove member.');
+                            musNotify((body && body.error) || 'Could not remove member.');
                             return;
                         }
                         row.remove();
                     })
-                    .catch(() => { btn.disabled = false; window.alert('Could not remove member.'); });
+                    .catch(() => { btn.disabled = false; musNotify('Could not remove member.'); });
             });
 
             /* =====================================================================
@@ -4706,7 +4827,7 @@ try {
                 if (!figureId) return;
                 const picked = portrayedByLabelToKey.get(portrayedBySearchIn ? portrayedBySearchIn.value : '');
                 if (!picked) {
-                    window.alert('Pick a suggested person from the list first.');
+                    musNotify('Pick a suggested person from the list first.');
                     return;
                 }
                 const csrfField = form.querySelector('input[name="csrf_token"]');
@@ -4733,7 +4854,7 @@ try {
                     .then(({ ok, body }) => {
                         addPortrayedByBtn.disabled = false;
                         if (!ok || !body.ok) {
-                            window.alert((body && body.error) || 'Could not add portrayer.');
+                            musNotify((body && body.error) || 'Could not add portrayer.');
                             return;
                         }
                         /* NOTE: `body.subject` (NOT `body.member`) — the
@@ -4755,7 +4876,7 @@ try {
                         if (portrayedByDateToIn)   portrayedByDateToIn.value = '';
                         if (portrayedByNoteIn)     portrayedByNoteIn.value = '';
                     })
-                    .catch(() => { addPortrayedByBtn.disabled = false; window.alert('Could not add portrayer.'); });
+                    .catch(() => { addPortrayedByBtn.disabled = false; musNotify('Could not add portrayer.'); });
             });
 
             /* Remove — posts the relation row's OWN Id (this row's
@@ -4789,12 +4910,12 @@ try {
                     .then(({ ok, body }) => {
                         if (!ok || !body.ok) {
                             btn.disabled = false;
-                            window.alert((body && body.error) || 'Could not remove portrayer.');
+                            musNotify((body && body.error) || 'Could not remove portrayer.');
                             return;
                         }
                         row.remove();
                     })
-                    .catch(() => { btn.disabled = false; window.alert('Could not remove portrayer.'); });
+                    .catch(() => { btn.disabled = false; musNotify('Could not remove portrayer.'); });
             });
         })();
 

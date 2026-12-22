@@ -65,7 +65,7 @@ $check("found the written-out INSERT INTO tblSongs statements ({$found})", $foun
 $check('every one of them names the Language column (none leaves it to the column default)', $missing === [],
     implode('; ', $missing));
 $api2 = (string)file_get_contents($web . '/manage/editor/api2.php');
-$check('the v2 editor creates and duplicates songs through songInsertNewRow()', substr_count($api2, 'songInsertNewRow($db,') === 2);
+$check('the v2 editor creates (at once or from a draft) and duplicates songs through songInsertNewRow()', substr_count($api2, 'songInsertNewRow($db,') === 3);
 
 /* ---- database ---- */
 $dsn = getenv('IHYMNS_TEST_DSN') ?: '';

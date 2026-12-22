@@ -35,6 +35,7 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEP
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'secret_crypto.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'maintenance.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'web_push.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'time_display.php'; /* #2290 shared <time> element, viewer-local via js/utils/datetime.js */
 
 if (!isAuthenticated()) {
     header('Location: /manage/login');
@@ -600,7 +601,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                      stored encrypted at rest (secretSettingKeys(), #1466) and
                      never leaves the server; the public half is handed to every
                      browser as `applicationServerKey` and is not a secret. -->
-                <form method="post" class="row g-2 admin-form-row">
+                <form data-unsaved method="post" class="row g-2 admin-form-row">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                     <input type="hidden" name="action" value="push_generate_keys">
                     <div class="col-md-6">
@@ -627,7 +628,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                              the kind list is rendered from webPushKinds(), the ONE
                              registry, so adding a kind is one line of PHP and this
                              form needs no edit. -->
-                        <form method="post" class="row g-2">
+                        <form data-unsaved method="post" class="row g-2">
                             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                             <input type="hidden" name="action" value="push_send">
                             <div class="col-sm-5">
@@ -669,7 +670,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                              at this operator's own devices. A "test" that took a
                              different path would prove nothing about the one that
                              matters. -->
-                        <form method="post" class="mb-2">
+                        <form data-unsaved="off" data-unsaved-reason="Button-only action: nothing is typed into this form, so nothing can be lost" method="post" class="mb-2">
                             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                             <input type="hidden" name="action" value="push_test">
                             <button type="submit" class="btn btn-sm btn-outline-info w-100">
@@ -682,7 +683,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                         </p>
                         <details>
                             <summary class="small text-warning">Replace the VAPID keypair</summary>
-                            <form method="post" class="mt-2">
+                            <form data-unsaved method="post" class="mt-2">
                                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                 <input type="hidden" name="action" value="push_generate_keys">
                                 <div class="alert alert-warning py-2 small">
@@ -781,7 +782,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                     <?php else: ?>
                         <?php foreach ($feed as $n): ?>
                             <tr>
-                                <td class="small text-muted text-nowrap"><?= htmlspecialchars((string)$n['CreatedAt']) ?></td>
+                                <td class="small text-muted text-nowrap"><?= ihymnsTimeHtml($n['CreatedAt']) ?></td>
                                 <td class="small">
                                     <?php if ($n['username']): ?>
                                         <span class="text-light"><?= htmlspecialchars((string)$n['username']) ?></span>
@@ -812,7 +813,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                                     <?php endif; ?>
                                 </td>
                                 <td class="text-end">
-                                    <form method="post" class="d-inline" onsubmit="return confirm('Delete this notification? It will disappear from the recipient\'s bell.');">
+                                    <form method="post" class="d-inline" data-confirm="Delete this notification? It will disappear from the recipient's bell.">
                                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                         <input type="hidden" name="action"     value="delete">
                                         <input type="hidden" name="id"         value="<?= (int)$n['Id'] ?>">
@@ -854,7 +855,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
 <div class="modal fade" id="notify-compose-modal" tabindex="-1" aria-labelledby="notify-compose-label" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-lg">
         <div class="modal-content border-secondary">
-            <form method="post">
+            <form data-unsaved method="post">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                 <input type="hidden" name="action"     value="compose">
 

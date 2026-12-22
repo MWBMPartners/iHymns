@@ -510,7 +510,7 @@ if ($hasSchema) {
                                             </button>
                                             <!-- #1767 J — make this the system default (single-default invariant enforced server-side). -->
                                             <?php if (!$t['isDefault']): ?>
-                                            <form method="POST" class="d-inline">
+                                            <form data-unsaved="off" data-unsaved-reason="Button-only action: nothing is typed into this form, so nothing can be lost" method="POST" class="d-inline">
                                                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
                                                 <input type="hidden" name="action" value="set_default">
                                                 <input type="hidden" name="id" value="<?= (int)$t['id'] ?>">
@@ -520,7 +520,7 @@ if ($hasSchema) {
                                             </form>
                                             <?php endif; ?>
                                             <!-- #1767 Z — clone this template into a fresh row. -->
-                                            <form method="POST" class="d-inline">
+                                            <form data-unsaved="off" data-unsaved-reason="Button-only action: nothing is typed into this form, so nothing can be lost" method="POST" class="d-inline">
                                                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
                                                 <input type="hidden" name="action" value="clone">
                                                 <input type="hidden" name="id" value="<?= (int)$t['id'] ?>">
@@ -532,7 +532,7 @@ if ($hasSchema) {
                                             <a class="btn btn-outline-secondary" href="/manage/print-templates?export=<?= (int)$t['id'] ?>" title="Download as JSON">
                                                 <i aria-hidden="true" class="bi bi-download"></i> Export
                                             </a>
-                                            <form method="POST" class="d-inline" onsubmit="return confirm('Delete this template?');">
+                                            <form method="POST" class="d-inline" data-confirm="Delete this template?">
                                                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
                                                 <input type="hidden" name="action" value="delete">
                                                 <input type="hidden" name="id" value="<?= (int)$t['id'] ?>">
@@ -557,7 +557,7 @@ if ($hasSchema) {
             <?php if ($hasSchema): ?>
             <details class="mt-3">
                 <summary class="text-info" style="cursor:pointer;"><i aria-hidden="true" class="bi bi-upload me-1"></i>Import a template from JSON</summary>
-                <form method="POST" class="mt-2">
+                <form data-unsaved method="POST" class="mt-2">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
                     <input type="hidden" name="action" value="import">
                     <label for="pt-import-json" class="form-label small">Paste a previously-exported template JSON:</label>
@@ -573,7 +573,7 @@ if ($hasSchema) {
 
         <!-- Editor panel (hidden until New / Edit) -->
         <div class="card-admin p-3 mb-4 d-none" id="pt-editor">
-            <form method="POST" id="pt-form">
+            <form data-unsaved method="POST" id="pt-form">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
                 <input type="hidden" name="action" value="save">
                 <input type="hidden" name="id" id="pt-id" value="">
@@ -673,7 +673,7 @@ if ($hasSchema) {
                     <code>{{ccli}}</code>, <code>{{copyright}}</code>, <code>{{date}}</code>,
                     <code>{{pageUrl}}</code>.
                 </p>
-                <form method="POST" id="pt-layout-form">
+                <form data-unsaved method="POST" id="pt-layout-form">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
                     <input type="hidden" name="action" value="layout_save">
                     <input type="hidden" name="id" id="pt-layout-id" value="">
@@ -689,7 +689,7 @@ if ($hasSchema) {
                         </button>
                     </div>
                 </form>
-                <form method="POST" id="pt-layout-delete-form" class="d-none">
+                <form data-unsaved="off" data-unsaved-reason="Button-only action: nothing is typed into this form, so nothing can be lost" method="POST" id="pt-layout-delete-form" class="d-none">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
                     <input type="hidden" name="action" value="layout_delete">
                     <input type="hidden" name="id" id="pt-layout-delete-id" value="">
@@ -1091,9 +1091,9 @@ if ($hasSchema) {
                 layoutRemoveBtn.classList.add('d-none');
             }
         }
-        layoutRemoveBtn.addEventListener('click', () => {
+        layoutRemoveBtn.addEventListener('click', async () => {
             if (!working.id) { return; }
-            if (!confirm('Remove this template’s custom layout? It will fall back to the standard document shell.')) { return; }
+            if (!(await window.iHymnsConfirm.confirm({ body: 'Remove this template’s custom layout? It will fall back to the standard document shell.', confirmLabel: 'Remove' }))) { return; }
             layoutDeleteIdEl.value = String(working.id);
             layoutDeleteForm.submit();
         });
@@ -1144,13 +1144,13 @@ if ($hasSchema) {
         $('#pt-form').addEventListener('submit', (ev) => {
             if (!nameEl.value.trim()) {
                 ev.preventDefault();
-                alert('Please give the template a name.');
+                window.iHymnsToast.show('Please give the template a name.', 'warning');
                 nameEl.focus();
                 return;
             }
             if (!working.blocks.length) {
                 ev.preventDefault();
-                alert('Add at least one block before saving.');
+                window.iHymnsToast.show('Add at least one block before saving.', 'warning');
                 return;
             }
             // working.pageOptions is kept current by onPageOptMutate; just serialise.
@@ -1199,7 +1199,7 @@ if ($hasSchema) {
 
         previewPdfBtn.addEventListener('click', async () => {
             if (!working.blocks.length) {
-                alert('Add at least one block before previewing.');
+                window.iHymnsToast.show('Add at least one block before previewing.', 'warning');
                 return;
             }
             const originalHtml = previewPdfBtn.innerHTML;
@@ -1248,16 +1248,16 @@ if ($hasSchema) {
                     const blob = await res.blob();
                     openPdfPreviewModal(URL.createObjectURL(blob));
                 } else if (res.status === 503) {
-                    alert("The PDF engine isn't installed on this server yet.");
+                    window.iHymnsToast.show("The PDF engine isn't installed on this server yet.", 'error');
                 } else if (res.status === 429) {
-                    alert('Too many PDF renders just now — try again shortly.');
+                    window.iHymnsToast.show('Too many PDF renders just now — try again shortly.', 'error');
                 } else if (res.status === 401) {
-                    alert('Your session has expired — please sign in again.');
+                    window.iHymnsToast.show('Your session has expired — please sign in again.', 'error');
                 } else {
-                    alert('Could not build the PDF preview — please try again.');
+                    window.iHymnsToast.show('Could not build the PDF preview — please try again.', 'error');
                 }
             } catch (_e) {
-                alert('Could not build the PDF preview — please try again.');
+                window.iHymnsToast.show('Could not build the PDF preview — please try again.', 'error');
             } finally {
                 previewPdfBtn.disabled = false;
                 previewPdfBtn.innerHTML = originalHtml;

@@ -417,7 +417,7 @@ if (!empty($registryByName)) {
             </div>
         <?php else: ?>
 
-        <form method="POST" id="bulk-form">
+        <form data-unsaved="off" data-unsaved-reason="Button-only action: nothing is typed into this form, so nothing can be lost" method="POST" id="bulk-form">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
             <input type="hidden" name="action" value="bulk_promote">
 
@@ -762,11 +762,11 @@ if (!empty($registryByName)) {
                     }
                 });
                 if (flipped === 0) {
-                    window.alert(
+                    window.iHymnsToast.show(
                         'No candidate rows have a flagged fuzzy match to auto-resolve.\n\n'
                         + 'Lower the Match threshold (or raise Min total uses) to surface '
                         + 'more potential matches, or set the candidates individually.'
-                    );
+                    , 'warning');
                 }
             } else if (action === 'set-all') {
                 /* "Set all to Register as new" / "Set all to Skip"

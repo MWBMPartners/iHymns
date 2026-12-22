@@ -493,7 +493,7 @@ function venuesUrl(array $overrides = []): string
                                         <i class="bi bi-pencil" aria-hidden="true"></i>
                                     </a>
                                     <form method="post" action="/manage/venues" class="d-inline"
-                                          onsubmit="return confirm('Delete venue “<?= htmlspecialchars(addslashes($v['Name'])) ?>” and all its service times?');">
+                                          data-confirm="Delete venue “<?= htmlspecialchars($v['Name'], ENT_QUOTES) ?>” and all its service times?">
                                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                         <input type="hidden" name="action" value="venue_delete">
                                         <input type="hidden" name="org_id" value="<?= $selectedOrgId ?>">
@@ -519,7 +519,7 @@ function venuesUrl(array $overrides = []): string
                     <i aria-hidden="true" class="bi bi-<?= $isEditV ? 'pencil' : 'plus-lg' ?> me-1"></i><?= $isEditV ? 'Edit venue' : 'Add a venue' ?>
                 </div>
                 <div class="card-body">
-                    <form method="post" action="/manage/venues" class="row g-3">
+                    <form data-unsaved method="post" action="/manage/venues" class="row g-3">
                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                         <input type="hidden" name="action" value="venue_save">
                         <input type="hidden" name="org_id" value="<?= $selectedOrgId ?>">
@@ -646,7 +646,7 @@ function venuesUrl(array $overrides = []): string
                                         <a class="btn btn-sm btn-outline-secondary" href="<?= htmlspecialchars(venuesUrl(['edit_schedule' => (int)$s['Id']])) ?>#schedule-form" title="Edit"
                                            aria-label="Edit service time <?= htmlspecialchars($s['Title'], ENT_QUOTES) ?>"><i class="bi bi-pencil" aria-hidden="true"></i></a>
                                         <form method="post" action="/manage/venues" class="d-inline"
-                                              onsubmit="return confirm('Delete this service time?');">
+                                              data-confirm="Delete this service time?">
                                             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                             <input type="hidden" name="action" value="schedule_delete">
                                             <input type="hidden" name="schedule_id" value="<?= (int)$s['Id'] ?>">
@@ -671,7 +671,7 @@ function venuesUrl(array $overrides = []): string
                         <i aria-hidden="true" class="bi bi-<?= $isEditS ? 'pencil' : 'plus-lg' ?> me-1"></i><?= $isEditS ? 'Edit service time' : 'Add a service time' ?>
                     </div>
                     <div class="card-body">
-                        <form method="post" action="/manage/venues" class="row g-3" id="sched-form-el">
+                        <form data-unsaved method="post" action="/manage/venues" class="row g-3" id="sched-form-el">
                             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                             <input type="hidden" name="action" value="schedule_save">
                             <input type="hidden" name="venue_id" value="<?= $selectedVenueId ?>">
@@ -1301,7 +1301,7 @@ function venuesUrl(array $overrides = []): string
                 wizard.goTo(2);
                 showStepError(2, msg);
             } else {
-                window.alert(msg);
+                window.iHymnsToast.show(msg, 'warning');
             }
         }
 

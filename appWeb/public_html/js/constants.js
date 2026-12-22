@@ -170,6 +170,11 @@ export const STORAGE_DATA_OWNER_UID     = 'ihymns_data_owner_id';
    (A7). Full key is this prefix plus the account id; at most ONE exists. */
 export const STORAGE_STASH_PREFIX       = 'ihymns_stash_';
 
+/* Admin editors: private copies of unsaved work, kept only in this browser
+   (#2288, D-025). Full key is this prefix + 'v1:' + user id + ':' + scope + ':' + record.
+   Cleared at sign-out (account-data-owner.js) and purged by local-draft.js. */
+export const STORAGE_ADMIN_DRAFT_PREFIX = 'ihymns_admin_draft:';
+
 /* Accessibility — Colour Vision Deficiency mode (#319) */
 export const STORAGE_CVD_MODE           = 'ihymns_cvd_mode';
 

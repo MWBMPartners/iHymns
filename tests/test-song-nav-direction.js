@@ -286,6 +286,19 @@ check('the case checks .presentation-overlay BEFORE calling navigateSongDirectio
     overlayIdx !== -1 && navCallIdx !== -1 && overlayIdx < navCallIdx,
     `.presentation-overlay at ${overlayIdx}, navigateSongDirection( at ${navCallIdx} (both -1 means not found)`);
 
+console.log('\n5 — the set list is asked first; the songbook links are the fallback (#2305)\n');
+
+/* The links above are still what the songbook falls back to, but while a set
+   list is being followed the set's neighbour wins. The full route is guarded by
+   tests/test-song-direction-funnel.js; this pins the ordering where the
+   selectors live. */
+const setAt = body.indexOf('stepInSet');
+const namedAt = body.indexOf('data-song-nav');
+check('navigateSongDirection() asks setList.stepInSet() before the songbook selectors',
+    setAt !== -1 && namedAt !== -1 && setAt < namedAt, `stepInSet at ${setAt}, data-song-nav at ${namedAt}`);
+check('a set list answer ends the call (no walking on into the songbook)',
+    /if \(inSet\) return;/.test(body));
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) {
     console.error('\nFailures:');

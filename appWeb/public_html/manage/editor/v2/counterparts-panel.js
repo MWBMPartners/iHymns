@@ -51,6 +51,8 @@
  *  before merge, exactly like credits-tab.js's #960 3-field rewrite did.
  * ========================================================================== */
 
+import { straightAwayNote } from './pending-host.js';
+
 export function mountCounterpartsPanel(container, opts) {
     const { api, songId } = opts;
     const toast = opts.toast || function () {};
@@ -103,7 +105,7 @@ export function mountCounterpartsPanel(container, opts) {
     const sugList = document.createElement('div');
     sugBox.append(sugIntro, sugList);
 
-    container.append(heading, intro, listEl, addRow, sugBox);
+    container.append(heading, intro, straightAwayNote('Linking or unlinking a counterpart changes the other song too, so it happens straight away. It is not held back until you press Save, and Discard does not undo it.'), listEl, addRow, sugBox);
 
     /* Datalist source: the sidebar's already-loaded slim index (id/title/
        songbook), mirroring v1's `songData.songs` client-side array

@@ -25,6 +25,7 @@ declare(strict_types=1);
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'db_mysql.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'entitlements.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'time_display.php'; /* #2290 shared <time> element, viewer-local via js/utils/datetime.js */
 /* Shared org helpers (#719 PR 2c) — ORG_MEMBER_ROLES + userCanActOnOrg().
    The local $canActOnOrg closure below remains for the page's session
    shape; the API layer uses userCanActOnOrg() with the bearer-token
@@ -665,8 +666,8 @@ $csrf = csrfToken();
                                 <td>
                                     <?= $ls['IdleTimeoutMins'] !== null ? ((int)$ls['IdleTimeoutMins'] . ' min') : 'site default' ?>
                                 </td>
-                                <td><?= htmlspecialchars((string)($ls['LastLeaderSeenAt'] ?? '—')) ?></td>
-                                <td><?= htmlspecialchars((string)($ls['StartedAt'] ?? '—')) ?></td>
+                                <td><?= ihymnsTimeHtml($ls['LastLeaderSeenAt'] ?? null) ?></td>
+                                <td><?= ihymnsTimeHtml($ls['StartedAt'] ?? null) ?></td>
                                 <td class="text-end">
                                     <div class="d-inline-flex gap-1 align-items-center">
                                         <select class="form-select form-select-sm live-session-duration" style="width:auto;">
@@ -756,7 +757,7 @@ $csrf = csrfToken();
                                     <td><?= htmlspecialchars((string)($m['DisplayName'] ?? '')) ?></td>
                                     <td><code><?= htmlspecialchars((string)($m['SystemRole'] ?? 'user')) ?></code></td>
                                     <td data-sort-value="<?= htmlspecialchars((string)$m['OrgRole'], ENT_QUOTES) ?>">
-                                        <form method="POST" class="d-inline-flex align-items-center gap-1">
+                                        <form data-unsaved method="POST" class="d-inline-flex align-items-center gap-1">
                                             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                             <input type="hidden" name="action" value="member_role_change">
                                             <input type="hidden" name="org_id"  value="<?= $orgId ?>">
@@ -774,7 +775,7 @@ $csrf = csrfToken();
                                     </td>
                                     <td class="text-end">
                                         <form method="POST" class="d-inline"
-                                              onsubmit="return confirm('Remove <?= htmlspecialchars($m['Username'], ENT_QUOTES) ?> from this organisation?');">
+                                              data-confirm="Remove <?= htmlspecialchars($m['Username'], ENT_QUOTES) ?> from this organisation?" data-confirm-label="Remove">
                                             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                             <input type="hidden" name="action" value="member_remove">
                                             <input type="hidden" name="org_id"  value="<?= $orgId ?>">
@@ -793,7 +794,7 @@ $csrf = csrfToken();
                 <?php endif; ?>
 
                 <!-- Add member form -->
-                <form method="POST" class="row g-2 align-items-end small mb-3">
+                <form data-unsaved method="POST" class="row g-2 align-items-end small mb-3">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                     <input type="hidden" name="action" value="member_add">
                     <input type="hidden" name="org_id" value="<?= $orgId ?>">
@@ -837,7 +838,7 @@ $csrf = csrfToken();
                                 <tr>
                                     <td><code><?= htmlspecialchars((string)$l['LicenceType']) ?></code></td>
                                     <td>
-                                        <form method="POST" class="d-inline-flex align-items-center gap-1 flex-wrap">
+                                        <form data-unsaved method="POST" class="d-inline-flex align-items-center gap-1 flex-wrap">
                                             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                             <input type="hidden" name="action" value="licence_change">
                                             <input type="hidden" name="org_id"     value="<?= $orgId ?>">
@@ -884,7 +885,7 @@ $csrf = csrfToken();
                                     <td colspan="3"></td>
                                     <td class="text-end">
                                         <form method="POST" class="d-inline"
-                                              onsubmit="return confirm('Remove the <?= htmlspecialchars($l['LicenceType'], ENT_QUOTES) ?> licence row?');">
+                                              data-confirm="Remove the <?= htmlspecialchars($l['LicenceType'], ENT_QUOTES) ?> licence row?" data-confirm-label="Remove">
                                             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                             <input type="hidden" name="action" value="licence_remove">
                                             <input type="hidden" name="org_id"     value="<?= $orgId ?>">
@@ -903,7 +904,7 @@ $csrf = csrfToken();
                 <?php endif; ?>
 
                 <!-- Add licence form -->
-                <form method="POST" class="row g-2 align-items-end small">
+                <form data-unsaved method="POST" class="row g-2 align-items-end small">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                     <input type="hidden" name="action" value="licence_add">
                     <input type="hidden" name="org_id" value="<?= $orgId ?>">
@@ -943,7 +944,7 @@ $csrf = csrfToken();
                 <!-- #1770 §4.7 — Live Follow leader-idle ORG override. -->
                 <?php if ($orgIdleColsExist): ?>
                 <h3 class="h6 mt-3 mb-2">Live Follow idle timeout</h3>
-                <form method="POST" class="row g-2 align-items-end small">
+                <form data-unsaved method="POST" class="row g-2 align-items-end small">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                     <input type="hidden" name="action" value="idle_timeout_update">
                     <input type="hidden" name="org_id" value="<?= $orgId ?>">
@@ -985,7 +986,7 @@ $csrf = csrfToken();
                     }
                 ?>
                 <h3 class="h6 mt-3 mb-2">Set-list edit links</h3>
-                <form method="POST" class="row g-2 align-items-end small">
+                <form data-unsaved method="POST" class="row g-2 align-items-end small">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                     <input type="hidden" name="action" value="setlist_edit_audience_update">
                     <input type="hidden" name="org_id" value="<?= $orgId ?>">
@@ -1025,7 +1026,7 @@ $csrf = csrfToken();
                     $orgBrandColourVal = (string)($o['BrandColor'] ?? '');
                 ?>
                 <h3 class="h6 mt-3 mb-2">Brand colour</h3>
-                <form method="POST" class="row g-2 align-items-end small">
+                <form data-unsaved="off" data-unsaved-reason="Button-only action: nothing is typed into this form, so nothing can be lost" method="POST" class="row g-2 align-items-end small">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                     <input type="hidden" name="action" value="brand_save">
                     <input type="hidden" name="org_id" value="<?= $orgId ?>">
@@ -1049,7 +1050,7 @@ $csrf = csrfToken();
                     </div>
                 </form>
                 <?php if ($orgBrandColourVal !== ''): ?>
-                <form method="POST" class="d-inline mt-1">
+                <form data-unsaved="off" data-unsaved-reason="Button-only action: nothing is typed into this form, so nothing can be lost" method="POST" class="d-inline mt-1">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                     <input type="hidden" name="action" value="brand_save">
                     <input type="hidden" name="org_id" value="<?= $orgId ?>">
@@ -1113,19 +1114,19 @@ $csrf = csrfToken();
             apiCall('live_follow_extend', { method: 'POST', body: { code: code, idleTimeoutMins: mins } })
                 .then(function (res) {
                     if (res.status === 409) {
-                        window.alert('This install hasn’t been migrated for Live Follow session lengths yet.');
+                        window.iHymnsToast.show('This install hasn’t been migrated for Live Follow session lengths yet.', 'error');
                         btn.disabled = false;
                         return;
                     }
                     if (!res.ok || !res.j || !res.j.ok) {
-                        window.alert((res.j && res.j.error) || 'Could not extend that session.');
+                        window.iHymnsToast.show((res.j && res.j.error) || 'Could not extend that session.', 'error');
                         btn.disabled = false;
                         return;
                     }
                     window.location.reload();
                 })
                 .catch(function () {
-                    window.alert('Could not extend that session (network error).');
+                    window.iHymnsToast.show('Could not extend that session (network error).', 'error');
                     btn.disabled = false;
                 });
         });

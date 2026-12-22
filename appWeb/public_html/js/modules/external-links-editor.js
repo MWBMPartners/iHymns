@@ -18,6 +18,7 @@
  *       noteMaxLen = 255,
  *       urlMaxLen  = 2048,
  *       notePlaceholder = 'Optional note',
+ *       undoRemove = false,           // #2289: removing a row offers "Undo" for 10 s (opt-in)
  *   });
  *
  *   editor.addRow({ typeId, url, note, verified })   → HTMLElement
@@ -171,7 +172,13 @@
             '</div>';
 
         card.querySelector('[data-action=remove-ext-link]').addEventListener('click', function () {
-            card.remove();
+            /* #2289 — opt-in Undo: the row is taken out at once (so the editor's own save sees the
+               remaining rows exactly as before) and put back in place if Undo is pressed. */
+            if (opts.undoRemove && window.iHymnsUndo && typeof window.iHymnsUndo.removeWithUndo === 'function') {
+                window.iHymnsUndo.removeWithUndo(card, { label: 'link', verb: 'Removed' });
+            } else {
+                card.remove();
+            }
         });
 
         /* Auto-detect provider from the pasted URL — the global
@@ -211,6 +218,7 @@
             notePlaceholder: cfg.notePlaceholder || 'Optional note',
             urlMaxLen:       cfg.urlMaxLen,
             noteMaxLen:      cfg.noteMaxLen,
+            undoRemove:      !!cfg.undoRemove,
         };
 
         function addRow(data) {

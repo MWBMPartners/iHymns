@@ -103,6 +103,13 @@ console.log('\n1 - the clearing function\n');
     on.setItem(C.STORAGE_SYNC_SEARCH_HISTORY, 'true');
     owner.clearPersonalDataAtSignOut(on);
     check('a searches list that DOES follow the account goes, with its switch', on.getItem(C.STORAGE_SEARCH_HISTORY) === null && on.getItem(C.STORAGE_SYNC_SEARCH_HISTORY) === null);
+    /* #2288: private editor drafts of unsaved admin work never outlive the person (prefix read from constants.js, never typed). */
+    const dr = new FakeStorage();
+    dr.setItem(C.STORAGE_ADMIN_DRAFT_PREFIX + 'v1:7:song:MP-1', '{"v":1}');
+    dr.setItem(C.STORAGE_ADMIN_DRAFT_PREFIX + 'v1:8:tunes:new', '{"v":1}');
+    dr.setItem('ihymns_theme', 'dark');
+    owner.clearPersonalDataAtSignOut(dr);
+    check('every editor draft (any user) is swept at sign-out, display settings stay', [...dr.m.keys()].join() === 'ihymns_theme');
     const blocked = { getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); }, removeItem() { throw new Error('blocked'); }, key() { return null; }, length: 0 };
     check('blocked storage never throws out of a sign-out', (() => { try { owner.clearPersonalDataAtSignOut(blocked); return true; } catch (_e) { return false; } })());
 }

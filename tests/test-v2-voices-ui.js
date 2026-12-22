@@ -238,14 +238,14 @@ check('voicesPanelDestroyFns is run + reset in AT LEAST two places (render() and
     (struct.match(/voicesPanelDestroyFns\.forEach/g) || []).length >= 2);
 check('the lyrics textarea input handler calls voices.refresh() (keeps the panel in step with live, unsaved edits)',
     /voices\.refresh\(\)/.test(struct));
-check('structure-tab.js hands the panel ensureSaved, hasPendingSave, and an onSaved bound to THIS component (the D3 plumbing)',
-    /ensureSaved\s*,\s*hasPendingSave\s*,\s*onSaved:\s*\(fn\)\s*=>\s*onComponentSaved\(comp,\s*fn\)/.test(struct));
+check('structure-tab.js hands the panel hasPendingSave, an onSaved bound to THIS component and the voice queue (the D3 plumbing; #2287 P8)',
+    /hasPendingSave\s*,\s*onSaved:\s*\(fn\)\s*=>\s*onComponentSaved\(comp,\s*fn\)/.test(struct) && /voiceQueue:\s*\{/.test(struct));
 check('saveComponent() de-dupes concurrent calls for the same component onto ONE in-flight promise (closes the "Add section create not yet resolved" race)',
     /inFlightSaves/.test(struct) && /const p = _saveComponentNow\(comp\)/.test(struct));
 check('a successful save notifies onComponentSaved() listeners (the mechanism the D3 queued-retry banner relies on)',
     /saveListeners\.get\(comp\._key\)/.test(struct));
-check('ensureSaved() exists and reuses saveComponent() (never a second, independent save path — task brief: "Never persist it by another path")',
-    /async function ensureSaved\(comp\)\s*\{[\s\S]*?return saveComponent\(comp\);/.test(struct));
+check('#2287 P8: there is no ensureSaved() any more — the voices panel never saves a section behind the person\'s back',
+    !/function ensureSaved/.test(struct) && !/ensureSaved\(/.test(panel));
 
 /* ---------------------------------------------------------------------- */
 

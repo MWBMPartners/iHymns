@@ -189,12 +189,12 @@ check("external-ids-panel.js checks key-presence ('isrcDenorm' in res), never a 
 check('external-ids-panel.js invokes onIsrcDenorm from onAdd (add path)',
     (() => {
         const onAddBody = panel.slice(panel.indexOf('function onAdd'), panel.indexOf('function onAdd') + 1500);
-        return onAddBody.length > 0 && /onIsrcDenorm\s*\(/.test(onAddBody);
+        return onAddBody.length > 0 && /(?:onIsrcDenorm|isrcDenormNow)\s*\(/.test(onAddBody);
     })());
 check('external-ids-panel.js invokes onIsrcDenorm from onRemove (delete path)',
     (() => {
-        const onRemoveBody = panel.slice(panel.indexOf('function onRemove'), panel.indexOf('function onRemove') + 700);
-        return onRemoveBody.length > 0 && /onIsrcDenorm\s*\(/.test(onRemoveBody);
+        const onRemoveBody = panel.slice(panel.indexOf('function onRemove'), panel.indexOf('function onRemove') + 1100);
+        return onRemoveBody.length > 0 && /(?:onIsrcDenorm|isrcDenormNow)\s*\(/.test(onRemoveBody);
     })());
 check('mountExternalIdsPanel() reads opts.onIsrcDenorm (an injected callback, not a hardcoded/global handler)',
     /onIsrcDenorm/.test(panel) && /opts\s*&&\s*opts\.onIsrcDenorm/.test(panel));

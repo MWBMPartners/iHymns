@@ -58,6 +58,12 @@ Following a worship leader or your church's live service and it's not working? S
 
 ---
 
+## Times show as "UTC"
+
+Times are normally shown in your own time zone, with the zone name beside them. If your browser cannot tell us its time zone, times are shown in UTC and labelled "UTC". Check your device's date and time settings, or whether a privacy setting hides your time zone, then reload the page.
+
+---
+
 ## Still Having Issues?
 
 If none of the above solutions work, please [open an issue](https://github.com/MWBMPartners/iHymns/issues) on GitHub with:

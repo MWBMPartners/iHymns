@@ -150,16 +150,20 @@ check('arrangement-editor.js does not build its own aria-live region (that belon
 
 /* ---- 5. store write uses the SERVER's echoed value, never the local array */
 
-const attemptSetBody = functionBody(arr, 'async function attemptSet(arr, announceMsg)');
-check('parsed a non-trivial attemptSet() function body', attemptSetBody.length > 40);
-check('attemptSet() derives `stored` from the SERVER response (res.arrangement), not from the request',
+/* #2287 P8 (D-024): attemptSet() now only QUEUES the change (and shows the new order); the SEND,
+   sendArrangement(), is where the server's echoed value is adopted. The old rule still holds for it. */
+const attemptSetBody = functionBody(arr, 'async function sendArrangement(arr)');
+check('parsed a non-trivial sendArrangement() function body', attemptSetBody.length > 40);
+check('sendArrangement() derives `stored` from the SERVER response (res.arrangement), not from the request',
     /const\s+stored\s*=\s*Array\.isArray\(\s*res\.arrangement\s*\)/.test(attemptSetBody));
-check("attemptSet() writes store.update('song', …) using `stored`",
-    /store\.update\(\s*'song'[\s\S]{0,200}stored/.test(attemptSetBody));
-check("attemptSet()'s store write never uses the local `arr` parameter as the ArrangementJson value (would be trusting the unconfirmed local array)",
-    !/ArrangementJson:\s*arr\b/.test(attemptSetBody));
-check('attemptSet() only writes to the store inside the try (success) branch, never inside catch (failure)',
-    !/catch \(e\) \{[\s\S]*store\.update/.test(attemptSetBody));
+check("sendArrangement() writes the store (showStored) using `stored`",
+    /showStored\(\s*stored\s*\)/.test(attemptSetBody));
+check("sendArrangement()'s store write never uses the local `arr` parameter as the ArrangementJson value (would be trusting the unconfirmed local array)",
+    !/ArrangementJson:\s*arr\b/.test(attemptSetBody) && !/showStored\(\s*arr\s*\)/.test(attemptSetBody));
+check('sendArrangement() only writes to the store inside the try (success) branch, never inside catch (failure)',
+    !/catch \(e\) \{[\s\S]*showStored/.test(attemptSetBody));
+check('attemptSet() only queues the write (queueWrite), it never calls the api itself (#2287 P8)',
+    /queueWrite\(/.test(functionBody(arr, 'async function attemptSet(arr, announceMsg)')) && !/api\.updateArrangement/.test(functionBody(arr, 'async function attemptSet(arr, announceMsg)')));
 
 /* ---- failure kinds come from the STATUS, not the server's prose ----------
  *

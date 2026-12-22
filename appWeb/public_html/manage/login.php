@@ -204,6 +204,7 @@ $csrf = csrfToken();
         </form>
     </div>
 
+    <?php if (isset($_GET['signed_out'])) { $GLOBALS['_adminClearDraftsOnLoad'] = true; /* clear private drafts after sign-out (#2288) */ } ?>
     <?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-footer.php'; ?>
 </body>
 </html>

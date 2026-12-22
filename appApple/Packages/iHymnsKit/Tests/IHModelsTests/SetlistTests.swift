@@ -174,3 +174,55 @@ struct SharedSetlistTests {
         #expect(result.canonicalURL?.absoluteString == "https://ihymns.app/setlist/shared/1a2b3c4d")
     }
 }
+
+@Suite("Setlist keeps unknown fields (#2305 A1)")
+struct SetlistUnknownFieldsTests {
+    private let wire = """
+    {"id":"slist-1","name":"Sunday","songs":[
+      {"id":"MP-1008","title":"Amazing Grace","songbook":"MP","number":1008,"notes":"Slow intro","cue":{"capo":2,"keys":["G","D"],"x":null,"f":1.5,"ok":true}},
+      {"id":"CP-0202","title":"How Great","songbook":"CP","number":202,"arrangement":[0,1]}
+    ],"createdAt":"2026-07-01 09:00:00","updatedAt":"2026-07-07T12:34:56+00:00",
+    "plan":{"steps":[{"name":"Prayer","slot":1},{"name":"Sermon","slot":2}]},"slots":[{"type":"cue","label":"Reading"}]}
+    """
+
+    private func canon(_ data: Data) throws -> NSDictionary {
+        try JSONSerialization.jsonObject(with: data) as! NSDictionary
+    }
+
+    @Test("decode, encode, compare: nothing changes or drops")
+    func roundTrip() throws {
+        let decoded = try JSONDecoder().decode(Setlist.self, from: Data(wire.utf8))
+        #expect(decoded.extras["plan"] != nil)
+        #expect(decoded.extras["slots"] != nil)
+        #expect(decoded.songs[0].extras["notes"] == .string("Slow intro"))
+        let encoded = try JSONEncoder().encode(decoded)
+        #expect(try canon(encoded) == canon(Data(wire.utf8)))
+    }
+
+    @Test("integers stay integers")
+    func integersStay() throws {
+        let decoded = try JSONDecoder().decode(Setlist.self, from: Data(wire.utf8))
+        let text = String(decoding: try JSONEncoder().encode(decoded), as: UTF8.self)
+        #expect(text.contains("\"capo\":2"))
+        #expect(!text.contains("\"capo\":2.0"))
+    }
+
+    @Test("editing a known field keeps the unknown ones")
+    func editKeeps() throws {
+        var decoded = try JSONDecoder().decode(Setlist.self, from: Data(wire.utf8))
+        decoded.name = "Renamed"
+        decoded.songs.removeLast()
+        let out = try canon(JSONEncoder().encode(decoded))
+        #expect(out["plan"] != nil)
+        #expect(out["name"] as? String == "Renamed")
+        let songs = out["songs"] as! [NSDictionary]
+        #expect(songs[0]["notes"] as? String == "Slow intro")
+    }
+
+    @Test("a set list with no unknown keys encodes as before")
+    func noExtras() throws {
+        let plain = Setlist(id: "a", name: "b")
+        let out = try canon(JSONEncoder().encode(plain))
+        #expect(Set(out.allKeys as! [String]) == ["id", "name", "songs"])
+    }
+}

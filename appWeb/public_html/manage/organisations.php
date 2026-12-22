@@ -33,6 +33,7 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEP
    `wizard_create_organisation` case below, and the new
    admin_organisation_create API twin (rule #22). */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'organisation_admin.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'time_display.php'; /* #2290 shared <time> element, viewer-local via js/utils/datetime.js */
 /* #1770 §4.7 — serviceMode_orgIdleColumnsExist() gates the ORG layer of the
    leader-idle precedence chain (LiveIdleTimeoutMins / EnforceIdleTimeout);
    same column-existence-tolerant posture as placeColumnExists() above. */
@@ -888,7 +889,7 @@ $wizardLicenceTableReady = orgLicenceTableExists($db);
                                         <i class="bi bi-pencil" aria-hidden="true"></i>
                                     </a>
                                     <?php if ((int)$o['MemberCount'] === 0): ?>
-                                        <form method="POST" class="d-inline" onsubmit="return confirm('Delete organisation <?= htmlspecialchars($o['Name'], ENT_QUOTES) ?>?')">
+                                        <form method="POST" class="d-inline" data-confirm="Delete organisation <?= htmlspecialchars($o['Name'], ENT_QUOTES) ?>?">
                                             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                             <input type="hidden" name="action" value="delete">
                                             <input type="hidden" name="id" value="<?= (int)$o['Id'] ?>">
@@ -930,7 +931,7 @@ $wizardLicenceTableReady = orgLicenceTableExists($db);
                 </div>
             </div>
 
-            <form method="POST" class="card-admin p-3 mb-4">
+            <form data-unsaved data-draft="organisation:new" method="POST" class="card-admin p-3 mb-4">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                 <input type="hidden" name="action" value="create">
                 <h2 class="h6 mb-3"><i aria-hidden="true" class="bi bi-plus-circle me-2"></i>Add an organisation</h2>
@@ -1017,7 +1018,7 @@ $wizardLicenceTableReady = orgLicenceTableExists($db);
                 </a>
             </div>
 
-            <form method="POST" class="card-admin p-3 mb-4">
+            <form data-unsaved method="POST" class="card-admin p-3 mb-4">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                 <input type="hidden" name="action" value="update">
                 <input type="hidden" name="id" value="<?= (int)$editOrg['Id'] ?>">
@@ -1197,7 +1198,7 @@ $wizardLicenceTableReady = orgLicenceTableExists($db);
                             <tr>
                                 <td><code><?= htmlspecialchars((string)$l['LicenceType']) ?></code></td>
                                 <td colspan="5">
-                                    <form method="POST" class="d-inline-flex align-items-center gap-1 flex-wrap">
+                                    <form data-unsaved method="POST" class="d-inline-flex align-items-center gap-1 flex-wrap">
                                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                         <input type="hidden" name="action" value="licence_change">
                                         <input type="hidden" name="org_id" value="<?= (int)$editOrg['Id'] ?>">
@@ -1249,7 +1250,7 @@ $wizardLicenceTableReady = orgLicenceTableExists($db);
             ?>
             <div class="card-admin p-3 mb-3">
                 <h3 class="h6 mb-2"><i aria-hidden="true" class="bi bi-palette me-2"></i>Brand colour</h3>
-                <form method="POST" class="row g-2 align-items-end small">
+                <form data-unsaved="off" data-unsaved-reason="Button-only action: nothing is typed into this form, so nothing can be lost" method="POST" class="row g-2 align-items-end small">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                     <input type="hidden" name="action" value="brand_save">
                     <input type="hidden" name="org_id" value="<?= (int)$editOrg['Id'] ?>">
@@ -1273,7 +1274,7 @@ $wizardLicenceTableReady = orgLicenceTableExists($db);
                     </div>
                 </form>
                 <?php if ($orgBrandColourVal !== ''): ?>
-                <form method="POST" class="d-inline mt-1">
+                <form data-unsaved="off" data-unsaved-reason="Button-only action: nothing is typed into this form, so nothing can be lost" method="POST" class="d-inline mt-1">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                     <input type="hidden" name="action" value="brand_save">
                     <input type="hidden" name="org_id" value="<?= (int)$editOrg['Id'] ?>">
@@ -1316,7 +1317,7 @@ $wizardLicenceTableReady = orgLicenceTableExists($db);
                                                 <small class="text-muted ms-1"><?= htmlspecialchars($m['DisplayName']) ?></small>
                                             </td>
                                             <td data-sort-value="<?= htmlspecialchars((string)$m['OrgRole'], ENT_QUOTES) ?>">
-                                                <form method="POST" class="d-flex gap-1">
+                                                <form data-unsaved="off" data-unsaved-reason="One-click role change: choosing a role saves it at once, nothing typed to lose" method="POST" class="d-flex gap-1">
                                                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                                     <input type="hidden" name="action" value="update_member_role">
                                                     <input type="hidden" name="org_id"  value="<?= (int)$editOrg['Id'] ?>">
@@ -1328,9 +1329,9 @@ $wizardLicenceTableReady = orgLicenceTableExists($db);
                                                     </select>
                                                 </form>
                                             </td>
-                                            <td class="text-muted small" data-sort-value="<?= htmlspecialchars((string)$m['JoinedAt'], ENT_QUOTES) ?>"><?= htmlspecialchars(substr((string)$m['JoinedAt'], 0, 10)) ?></td>
+                                            <td class="text-muted small" data-sort-value="<?= htmlspecialchars((string)$m['JoinedAt'], ENT_QUOTES) ?>"><?= ihymnsTimeHtml($m['JoinedAt'], 'date') ?></td>
                                             <td class="text-end">
-                                                <form method="POST" class="d-inline" onsubmit="return confirm('Remove <?= htmlspecialchars($m['Username'], ENT_QUOTES) ?> from this organisation?')">
+                                                <form method="POST" class="d-inline" data-confirm="Remove <?= htmlspecialchars($m['Username'], ENT_QUOTES) ?> from this organisation?" data-confirm-label="Remove">
                                                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                                     <input type="hidden" name="action"  value="remove_member">
                                                     <input type="hidden" name="org_id"  value="<?= (int)$editOrg['Id'] ?>">
@@ -1353,7 +1354,7 @@ $wizardLicenceTableReady = orgLicenceTableExists($db);
                         <?php if (!$candidates): ?>
                             <p class="text-muted small mb-0">Every active user is already a member.</p>
                         <?php else: ?>
-                            <form method="POST" class="d-flex gap-2 flex-wrap">
+                            <form data-unsaved method="POST" class="d-flex gap-2 flex-wrap">
                                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                 <input type="hidden" name="action"     value="add_member">
                                 <input type="hidden" name="org_id"     value="<?= (int)$editOrg['Id'] ?>">
@@ -2024,7 +2025,7 @@ $wizardLicenceTableReady = orgLicenceTableExists($db);
                 showStepError(step, message);
                 return;
             }
-            window.alert(message);
+            window.iHymnsToast.show(message, 'warning');
         }
 
         function save() {
@@ -2047,7 +2048,7 @@ $wizardLicenceTableReady = orgLicenceTableExists($db);
                 const field = result.data && result.data.field;
                 routeSaveError(result.status, message, field);
             }).catch(function () {
-                window.alert('Could not reach the server. Please try again.');
+                window.iHymnsToast.show('Could not reach the server. Please try again.', 'error');
             }).finally(function () {
                 if (nextBtn) { nextBtn.disabled = false; }
             });

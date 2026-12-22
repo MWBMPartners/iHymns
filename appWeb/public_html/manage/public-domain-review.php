@@ -126,7 +126,7 @@ $h = static fn($v): string => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
             </form>
 
             <?php if ($songbook !== '' && $rows !== []): ?>
-                <form method="post" class="card-admin p-3 mb-3">
+                <form data-unsaved="off" data-unsaved-reason="Typed-confirmation action: the typed songbook name is a safety check, not work to keep" method="post" class="card-admin p-3 mb-3">
                     <input type="hidden" name="csrf_token" value="<?= $h($csrf) ?>">
                     <input type="hidden" name="action" value="pd_confirm_songbook">
                     <input type="hidden" name="songbook" value="<?= $h($songbook) ?>">
@@ -150,7 +150,7 @@ $h = static fn($v): string => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
             <?php if ($rows === []): ?>
                 <div class="alert alert-info small" role="status">Nothing is waiting for review<?= $songbook !== '' ? ' in ' . $h($songbook) : '' ?>.</div>
             <?php else: ?>
-                <form method="post">
+                <form data-unsaved="off" data-unsaved-reason="Button-only action: nothing is typed into this form, so nothing can be lost" method="post">
                     <input type="hidden" name="csrf_token" value="<?= $h($csrf) ?>">
                     <input type="hidden" name="songbook" value="<?= $h($songbook) ?>">
                     <div class="card-admin p-0 mb-3">

@@ -77,11 +77,11 @@ export class Shortcuts {
                             </div>
                             <div class="shortcut-row">
                                 <dt><kbd>&larr;</kbd></dt>
-                                <dd>Previous song</dd>
+                                <dd>Previous song (in a set list: the previous song in the set)</dd>
                             </div>
                             <div class="shortcut-row">
                                 <dt><kbd>&rarr;</kbd></dt>
-                                <dd>Next song</dd>
+                                <dd>Next song (in a set list: the next song in the set)</dd>
                             </div>
                         </dl>
                     </div>

@@ -55,6 +55,7 @@ declare(strict_types=1);
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'db_mysql.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_soft_delete.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'time_display.php'; /* #2290 shared <time> element, viewer-local via js/utils/datetime.js */
 
 if (!isAuthenticated()) {
     header('Location: /manage/login');
@@ -262,7 +263,7 @@ $reasonLabels = songDeleteReasons();
                                 <td data-col-priority="primary" class="font-monospace"><?= htmlspecialchars($sid) ?></td>
                                 <td data-col-priority="primary"><?= htmlspecialchars((string)$row['Title']) ?></td>
                                 <td data-col-priority="secondary"><?= htmlspecialchars((string)$row['SongbookAbbr']) ?></td>
-                                <td data-col-priority="secondary" class="small text-secondary"><?= htmlspecialchars((string)($row['DeletedAt'] ?? '')) ?></td>
+                                <td data-col-priority="secondary" class="small text-secondary"><?= ihymnsTimeHtml($row['DeletedAt'] ?? null) ?></td>
                                 <td data-col-priority="tertiary" class="small"><?= htmlspecialchars((string)($row['DeletedByName'] ?? '—')) ?></td>
                                 <td data-col-priority="tertiary" class="small">
                                     <?php if ($reason !== ''): ?>
@@ -329,7 +330,7 @@ $reasonLabels = songDeleteReasons();
     (function () {
         'use strict';
         var CSRF = <?= json_encode($csrf) ?>;
-        function toast(msg, ok) { if (window.showToast) { window.showToast(msg, ok ? 'success' : 'error'); } else { alert(msg); } }
+        function toast(msg, ok) { window.iHymnsToast.show(msg, ok ? 'success' : 'error'); }
 
         /* POST helper — rule #29's client half: X-Requested-With makes the
            same-origin route pass even after the baked token goes stale. */
@@ -355,9 +356,9 @@ $reasonLabels = songDeleteReasons();
 
         /* ---- Restore ---- */
         document.querySelectorAll('.ds-restore-btn').forEach(function (btn) {
-            btn.addEventListener('click', function () {
+            btn.addEventListener('click', async function () {
                 var id = btn.dataset.songId;
-                if (!confirm('Restore ' + id + '? It reappears everywhere, exactly as it was.')) { return; }
+                if (!(await window.iHymnsConfirm.confirm({ body: 'Restore ' + id + '? It reappears everywhere, exactly as it was.', confirmLabel: 'Restore', danger: false }))) { return; }
                 btn.disabled = true;
                 post({ action: 'restore', song_id: id }).then(function () {
                     toast('Restored ' + id + '.', true);

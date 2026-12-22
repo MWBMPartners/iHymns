@@ -58,6 +58,7 @@
  * @link https://www.w3.org/WAI/WCAG21/Understanding/pointer-gestures.html
  */
 
+import { confirmDialog } from '../utils/confirm-dialog.js';
 import { escapeHtml } from '../utils/html.js';
 import { announce } from '../utils/announce.js';
 import { apiFetch } from '../utils/api-client.js';
@@ -528,7 +529,7 @@ async function openManageDialog(setList) {
         if (!tpl) { announce('No template matched that.'); return; }
 
         if (wantsDelete) {
-            if (!window.confirm('Delete “' + String(tpl.name) + '”? Set lists already built from it are unaffected.')) { return; }
+            if (!(await confirmDialog({ body: 'Delete “' + String(tpl.name) + '”? Set lists already built from it are unaffected.', confirmLabel: 'Delete' }))) { return; }
             await deleteTemplate(tpl.id);
             announce('Deleted “' + String(tpl.name) + '”.');
             return;

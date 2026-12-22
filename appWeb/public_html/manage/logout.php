@@ -11,5 +11,5 @@ declare(strict_types=1);
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
 
 logout();
-header('Location: /manage/login');
+header('Location: /manage/login?signed_out=1');
 exit;

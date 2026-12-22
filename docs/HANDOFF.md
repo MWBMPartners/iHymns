@@ -63,3 +63,7 @@ Cause: the WatchConnectivity send-failed callback was written inside a main-thre
 
 ## Tracker
 Issues #2270 (tags), #2271 (rules), #2272 (local checks), #2273 (Apple releases from this Mac) are in the milestones *Pre-release hardening & compliance* and *Apple v1.0*. There is no GitHub Project board for iHymns yet; ask the owner whether to create one.
+
+## Editor safety and time zones (#2286, #2287, #2288, #2289, #2290; plan `docs/plans/editor-safety-and-timezones-2286.md`; not yet reviewed by a second AI tool)
+**Built (commits 5515c89a 4546f9f2 00b5a8fb 4645d4e7 79e5ed82 873cfe3c 3987642b 5a3305a8 a01cf6f8 b9fdb82f f78e8bba 8acc9b74 12df1b67 154c7108 9cdd243a 975166bc, plus the docs commit):** per-channel auto-save setting (off by default); v2 and legacy editors write only on Save; three-phase pending-writes queue; new songs exist only as a browser draft until first Save (`create_song_from_draft`); unsaved-changes warning on every editor and add/edit form; private local drafts; 10-second Undo for deletes; shared confirm dialog replaces every native `confirm()` and `alert()`; shared time formatter shows every stored moment in the viewer's zone. Rules: 58 and 59 in `.claude/CLAUDE.md`. Help, WHATS-NEW, DEV_NOTES, troubleshooting and api-docs UTC note updated.
+**NOT DONE / NOT RUN:** second-AI-tool review; browser runtime checks of the dialogs, Undo and drafts; real-MySQL run of `create_song_from_draft`; the 17 native `prompt()` calls (follow-up); the local wiki folder `iHymns.wiki/` does not exist on this machine, so wiki pages were not touched.

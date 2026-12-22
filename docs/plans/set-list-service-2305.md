@@ -1,0 +1,44 @@
+# Set lists in a service: build plan (#2305, decision D-037)
+
+Written 2026-12-22 by an Opus planning agent from the real code. Tier: Sonnet builds each phase; Opus reviews.
+
+## Facts checked in the code
+
+1. Swipe and arrow keys follow the songbook, not the set (`gestures.js`, `app.js` `navigateSongDirection()`; `setlist.js` `_bindPlaylistKeys()` adds a second arrow listener, so one key press can navigate twice).
+2. Two Previous/Next sets show at once: `#setlist-song-nav` and song.php's `.song-navigation`.
+3. Touch targets are small (`btn-sm`, about 31px; the exit "x" is tiny; labels cut to 12 or 6 characters).
+4. Present stops at the last slide (`present-mode.js` `next()`); it closes on every navigation.
+5. No keep-awake on Apple (no `isIdleTimerDisabled` or `beginActivity` under appApple/).
+
+Also found: the playback order is a one-time snapshot in sessionStorage; position is found by song id (a repeated song jumps to its first copy); the web wake lock lets go between songs; song.php is a shared-cache fragment so hiding its links must be client-side CSS; followers get only `currentSongId` and `pd_scope.php` check R6 relies on a poll never naming a song; cue cards need no new table (they are `tblUserSetlists.SlotsJson` slots); leader notes in SongsJson would be wiped by Apple's fixed `SetlistSongEntry` on its next sync (do A1 first); Apple already has `SongPagerView`, Live Activity, Watch, intents and Handoff to extend.
+
+## One design rule for every phase
+
+A pure, DOM-free module `js/modules/service-run.js`: build the running order (songs plus cue cards), find the place by position plus which copy of a song it is (never by song id alone, rule #51), step previous/next/end, and reconcile live edits. Node tests import the real module. Replace the copy-the-functions test `test-setlist-playback.js`.
+
+## Phases
+
+| Phase | What | Tier / size | Depends on |
+|---|---|---|---|
+| W1a | One direction route for swipe and keys (set first, songbook as fallback); delete `_bindPlaylistKeys`; hide `.song-navigation` while the bar shows; tree-derived funnel test and browser spec | Sonnet M | none |
+| W1b | Re-read the order live and keep the person on their song with a toast; end-of-list screen (fixed overlay, rule #32); 44px targets and two-line titles; wake lock held for the whole service | Sonnet M | W1a, Q1 |
+| W2a | Service mode screen: Start service, top strip, big Previous/Next with titles, List button, "Back to service" strip, End service confirm, Resume until midnight; new storage key joins sign-out clearing (rule #54) | Sonnet L | W1b |
+| W2b | Two-level controls: pedal and keys scroll a screenful; end of song says "press again" | Sonnet M | W2a, Q4 |
+| W3 | Present carries on: "Next: X" title slide, then re-opens Present on the next song | Sonnet M | W2a |
+| W4 | Cue cards from plan slots, counted in "N of M" | Sonnet M | W2a, Q3, Q5 |
+| W5 | Followers, server side: `run` block in `serviceMode_cleanState`; next title only after the public-domain and licence check; keep the `Channel` filter | Sonnet M (PHP) | Q2 |
+| W6 | Followers, screens: "Song 3 of 7 · Next"; order sheet; leader's "Show the order" switch (default on) | Sonnet M | W5 |
+| W7 | "Ready for Worship" offline check | Sonnet S | W2a |
+| W8 | Leader's private notes per song; stripped from share copies; in own export | Sonnet M | Apple A1 first |
+| W9 | Whole service on one page through the single print renderer (rule #39) | Sonnet S | W2a |
+| N1 | Written native-feel standard for web plus audit and machine checks | Sonnet M | none |
+| A1 | Apple: notes and plan round-trip untouched; keep-awake during a service | Sonnet S | none |
+| A2 | Apple paging: finger-following pages, "3 of 7 · Next", bottom toolbar, haptics, "Swipe to change song" setting | Sonnet L | A1, Q6 |
+| A3-A7 | Live Activity, Watch, Siri/Shortcuts/Action button/Pencil, Handoff, native-feel standard and audit | Sonnet | A2 |
+| D1 | Android port of the core | later | #2293, D-028 |
+
+Docs touched across phases: help/setlists.md, help/live-follow.md, the two wiki pages, WHATS-NEW.md, docs/HANDOFF.md, rules #26 and #32, and a new rule for the single direction route.
+
+## Open questions (answers recorded as a new decision)
+
+Q1 edits made on another device during a service; Q2 a follower whose app may not show the next song; Q3 songs not placed in any plan step; Q4 pedals; Q5 what the projector shows for a cue card; Q6 Apple "Swipe to change song" starting value.

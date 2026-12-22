@@ -206,14 +206,14 @@ $coverageKinds = LICENCE_COVERAGE_KINDS; // slug => human label
                                     <?php if ($gates['hasTable'] && isset($lt['id'])): ?>
                                         <button type="button" class="btn btn-sm btn-outline-info lt-edit"
                                                 data-lt='<?= htmlspecialchars((string)json_encode($lt), ENT_QUOTES) ?>'>Edit</button>
-                                        <form method="POST" class="d-inline">
+                                        <form data-unsaved="off" data-unsaved-reason="Button-only action: nothing is typed into this form, so nothing can be lost" method="POST" class="d-inline">
                                             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                             <input type="hidden" name="action" value="toggle">
                                             <input type="hidden" name="id" value="<?= (int)$lt['id'] ?>">
                                             <button type="submit" class="btn btn-sm btn-outline-secondary"><?= $lt['enabled'] ? 'Disable' : 'Enable' ?></button>
                                         </form>
                                         <?php if (($lt['source'] ?? '') !== 'system'): ?>
-                                            <form method="POST" class="d-inline" onsubmit="return confirm('Delete this licence type? This is refused if anything still references it.');">
+                                            <form method="POST" class="d-inline" data-confirm="Delete this licence type? This is refused if anything still references it.">
                                                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                                 <input type="hidden" name="action" value="delete">
                                                 <input type="hidden" name="id" value="<?= (int)$lt['id'] ?>">
@@ -235,7 +235,7 @@ $coverageKinds = LICENCE_COVERAGE_KINDS; // slug => human label
         <!-- Create / edit form -->
         <div class="card-admin p-3 mb-4">
             <h2 class="h6 mb-3" id="lt-form-title">Add a licence type</h2>
-            <form method="POST" id="lt-form">
+            <form data-unsaved method="POST" id="lt-form">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                 <input type="hidden" name="action" id="lt-action" value="create">
                 <input type="hidden" name="id" id="lt-id" value="">

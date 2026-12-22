@@ -459,7 +459,7 @@ function orgLogoRenderAdminCard(\mysqli $db, int $orgId, string $csrfToken): str
             . '<input type="hidden" name="action" value="' . $actToggle . '">'
             . '<input type="hidden" name="active" value="' . $toggleTo . '">'
             . '<button type="submit" class="btn btn-sm btn-outline-secondary">' . $toggleLabel . '</button></form>'
-            . '<form method="POST" class="d-inline" onsubmit="return confirm(' . json_encode($confirmRemove) . ');">' . $hiddenFields
+            . '<form method="POST" class="d-inline" data-confirm="' . htmlspecialchars($confirmRemove, ENT_QUOTES) . '">' . $hiddenFields
             . '<input type="hidden" name="action" value="' . $actRemove . '">'
             . '<button type="submit" class="btn btn-sm btn-outline-danger">Remove</button></form>'
             . '</div>'

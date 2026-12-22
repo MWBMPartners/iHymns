@@ -833,6 +833,8 @@ const PRECACHE_ASSETS = [
     '/js/app.js',
     '/js/constants.js',
     '/js/utils/html.js',
+    '/js/utils/datetime.js',
+    '/js/utils/confirm-dialog.js',
     '/js/utils/components.js',
     '/js/utils/text.js',
     '/js/utils/song-existence.js',

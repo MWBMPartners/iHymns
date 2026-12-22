@@ -743,7 +743,7 @@ $kindLabelByKey  = array_column($kindsProjection, 'label', 'key');
     (function () {
         'use strict';
         var CSRF = <?= json_encode($csrf) ?>;
-        function toast(msg, ok) { if (window.showToast) { window.showToast(msg, ok ? 'success' : 'error'); } else { alert(msg); } }
+        function toast(msg, ok) { window.iHymnsToast.show(msg, ok ? 'success' : 'error'); }
 
         /* POST helper — rule #29's client half: X-Requested-With makes the
            same-origin route pass even after the baked token goes stale. */
@@ -774,7 +774,7 @@ $kindLabelByKey  = array_column($kindsProjection, 'label', 'key');
                 var bg    = r ? !!(r.querySelector('.vpr-bg-input') || {}).checked : false;
                 btn.disabled = true;
                 post({ action: 'accept', song_id: songId, id: id, kind: kind, label: label, is_background: bg ? '1' : '0' })
-                    .then(function () { toast('Accepted.', true); window.location.reload(); })
+                    .then(function () { toast('Accepted.', true); setTimeout(function () { window.location.reload(); }, 1500); })
                     .catch(function (e) {
                         btn.disabled = false;
                         toast(e.message || 'Accept failed.', false);
@@ -784,9 +784,9 @@ $kindLabelByKey  = array_column($kindsProjection, 'label', 'key');
 
         /* ---- Dismiss ---- */
         document.querySelectorAll('.vpr-dismiss-btn').forEach(function (btn) {
-            btn.addEventListener('click', function () {
+            btn.addEventListener('click', async function () {
                 var id = btn.dataset.id, songId = btn.dataset.songId;
-                if (!confirm('Dismiss this suggestion? The song is not changed either way.')) { return; }
+                if (!(await window.iHymnsConfirm.confirm({ body: 'Dismiss this suggestion? The song is not changed either way.', confirmLabel: 'Dismiss', danger: false }))) { return; }
                 btn.disabled = true;
                 post({ action: 'dismiss', song_id: songId, id: id })
                     .then(function () { toast('Dismissed.', true); var r = row(id); if (r) { r.remove(); } })
@@ -799,12 +799,12 @@ $kindLabelByKey  = array_column($kindsProjection, 'label', 'key');
 
         /* ---- Undo ---- */
         document.querySelectorAll('.vpr-undo-btn').forEach(function (btn) {
-            btn.addEventListener('click', function () {
+            btn.addEventListener('click', async function () {
                 var id = btn.dataset.id, songId = btn.dataset.songId;
-                if (!confirm('Undo this Accept? Puts the marker text back and clears the voice assignment it made.')) { return; }
+                if (!(await window.iHymnsConfirm.confirm({ body: 'Undo this Accept? Puts the marker text back and clears the voice assignment it made.', confirmLabel: 'Undo' }))) { return; }
                 btn.disabled = true;
                 post({ action: 'undo', song_id: songId, id: id })
-                    .then(function () { toast('Undone.', true); window.location.reload(); })
+                    .then(function () { toast('Undone.', true); setTimeout(function () { window.location.reload(); }, 1500); })
                     .catch(function (e) {
                         btn.disabled = false;
                         toast(e.message || 'Undo failed.', false);
@@ -821,7 +821,7 @@ $kindLabelByKey  = array_column($kindsProjection, 'label', 'key');
                     .then(function (j) {
                         var c = j.counts || {};
                         toast('Rescanned ' + songId + ': ' + (c.found || 0) + ' found, ' + (c.inserted || 0) + ' new, ' + (c.updated || 0) + ' refreshed, ' + (c.staled || 0) + ' gone stale.', true);
-                        window.location.reload();
+                        setTimeout(function () { window.location.reload(); }, 1500);
                     })
                     .catch(function (e) {
                         btn.disabled = false;

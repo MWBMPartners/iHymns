@@ -65,6 +65,10 @@ declare(strict_types=1);
  *                               decomposed client-side (musicianNamePartsColumnsExist()-
  *                               gated, so an un-migrated install still gets {id,name} only).
  *   POST create_song            { songbook, title? }        -> { ok, songId }
+ *   POST create_song_from_draft { songbook, title?, number?, altTitles?, snapshot? }
+ *                               -> { ok, songId, title, songbook, number }  (#2287/#2288 P9:
+ *                               the ONE transaction that makes a new song, on its first
+ *                               Save. 409 reason number_taken | not_migrated; 422 invalid.)
  *   POST delete_song            { songId, reason?, note? }  -> { ok, deleted, softDeleted }
  *                               SOFT delete since #1694 — hides the song
  *                               (restorable at /manage/deleted-songs); the
@@ -2376,6 +2380,109 @@ try {
 
         logActivity('song.create', 'song', $songId, ['title' => $title, 'songbook' => $abbr]);
         ed2_respond(['ok' => true, 'songId' => $songId, 'title' => $title, 'songbook' => $abbr]);
+        break;
+    }
+
+    /* ---- create_song_from_draft (POST, #2287/#2288, plan P9) — a new song is a
+           DRAFT in the browser until its first Save; this is that first Save.
+
+           ELI5: "New song" no longer puts anything in the database. The editor
+           keeps the draft on screen, and only when the person presses Save does
+           it send everything here, so a song they walk away from is never made.
+
+           Detail: ONE transaction — validate → allocate the id → insert the bare
+           row (songInsertNewRow) → apply the draft through the SAME engine a
+           revision restore and duplicate_song use (ed2_applySongSnapshot, so
+           tune / holder find-or-create happen here, on Save, and nowhere
+           earlier) → alternative titles → first revision. Any failure rolls the
+           whole thing back, so no half-made song is ever left behind.
+
+           Status IS the contract (rule #35); `reason` names the case:
+             400 songbook_required / songbook_not_found
+             403 (entitlement)
+             409 number_taken   — another song already has this number in that
+                                  songbook (the number was free when the draft
+                                  was started); `existingSongId` says which.
+             409 not_migrated   — a part of the draft needs a table this install
+                                  has not got yet (alternative titles)
+             422 number_invalid / alt_titles_invalid / snapshot_invalid
+           Success: { ok, songId, title, songbook, number }. ---- */
+    case 'create_song_from_draft': {
+        ed2_requireEntitlement('edit_songs');
+        require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_create.php';
+        $draft = songDraftNormalise($body);
+        if (!$draft['ok']) {
+            ed2_respond(['ok' => false, 'error' => $draft['error'], 'reason' => $draft['reason']], (int)$draft['status']);
+        }
+        $abbr   = (string)$draft['songbook'];
+        $title  = (string)$draft['title'];
+        $number = $draft['number'];
+
+        $db->begin_transaction();
+        try {
+            /* @disabled-visible: admin editor API (#1765) — a publicly-disabled
+               book is still a valid admin create target (same as create_song). */
+            $sb = $db->prepare('SELECT Abbreviation FROM tblSongbooks WHERE Abbreviation = ? LIMIT 1');
+            $sb->bind_param('s', $abbr);
+            $sb->execute();
+            $sbOk = (bool)$sb->get_result()->fetch_row();
+            $sb->close();
+            if (!$sbOk) {
+                $db->rollback();
+                ed2_respond(['ok' => false, 'error' => "Songbook '{$abbr}' not found.", 'reason' => 'songbook_not_found'], 400);
+            }
+
+            if ($number !== null) {
+                /* The (songbook, number) pair is deliberately NOT unique in the
+                   schema, so this is a race guard, not a constraint: FOR UPDATE
+                   makes two saves of the same number take turns. */
+                /* @deleted-visible: slot occupancy — a hidden (soft-deleted) song still holds its number, so a
+                   new song cannot take it and then clash the moment the hidden one is restored (same rule as
+                   the Missing Numbers list). */
+                $nt = $db->prepare('SELECT SongId FROM tblSongs WHERE SongbookAbbr = ? AND Number = ? LIMIT 1 FOR UPDATE');
+                $nt->bind_param('si', $abbr, $number);
+                $nt->execute();
+                $takenRow = $nt->get_result()->fetch_row();
+                $nt->close();
+                if ($takenRow) {
+                    $db->rollback();
+                    ed2_respond([
+                        'ok' => false, 'reason' => 'number_taken', 'existingSongId' => (string)$takenRow[0],
+                        'error' => "Song {$number} already exists in {$abbr}.",
+                    ], 409);
+                }
+            }
+
+            $songId = ed2_allocateSongId($db, $abbr);
+            songInsertNewRow($db, $songId, $title, ed2_normalizeTitle($title), $abbr);   // also mints the IL-id (#1860)
+            ed2_applySongSnapshot($db, $songId, $draft['snapshot']);
+            foreach ($draft['altTitles'] as $altTitle) {
+                songAltTitleAdd($db, $songId, (string)$altTitle, null, null);
+            }
+            ed2_touchRevision($db, $songId, $ed2UserId, 'create');
+            $db->commit();
+        } catch (\InvalidArgumentException $e) {
+            $db->rollback();
+            ed2_respond(['ok' => false, 'error' => $e->getMessage(), 'reason' => 'alt_titles_invalid'], 422);
+        } catch (\mysqli_sql_exception $e) {
+            /* A real database error is a RuntimeException too, but it is NOT "needs a database update". */
+            $db->rollback();
+            throw $e;
+        } catch (\RuntimeException $e) {
+            $db->rollback();
+            if (!str_contains($e->getMessage(), 'does not exist on this install')) { throw $e; }   // only the missing-table case is a 409
+            ed2_respond(['ok' => false, 'error' => 'This install cannot save part of the draft yet (a database update is needed).', 'reason' => 'not_migrated'], 409);
+        } catch (\Throwable $e) {
+            $db->rollback();
+            throw $e;
+        }
+
+        /* Post-commit and best-effort, exactly like create_song (#1742). */
+        try { songbookRecomputeSongCount($db, $abbr); }
+        catch (\Throwable $_e) { error_log('[editor create_song_from_draft] SongCount recompute failed: ' . $_e->getMessage()); }
+
+        logActivity('song.create', 'song', $songId, ['title' => $title, 'songbook' => $abbr, 'fromDraft' => true]);
+        ed2_respond(['ok' => true, 'songId' => $songId, 'title' => $title, 'songbook' => $abbr, 'number' => $number]);
         break;
     }
 

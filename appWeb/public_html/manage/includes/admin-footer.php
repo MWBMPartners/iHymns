@@ -46,6 +46,15 @@ if (!empty($GLOBALS['_adminLayoutOpen'])):
     </main>
 </div> <!-- /.admin-layout -->
 <?php endif; ?>
+<?php
+/* Editor save policy (#2287, D-024): ONE JSON note read by js/modules/save-policy.js.
+   ELI5: tells the browser whether auto-save is on for this site and how long it
+   waits. JSON_HEX_* flags keep it safe inside a <script> element. Fails closed. */
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'editor_save_policy.php';
+$_savePolicy = editorSavePolicy();
+$_savePolicy['userId'] = (int)(($currentUser['id'] ?? 0));
+?>
+<script type="application/json" id="ihymns-save-policy"><?= json_encode($_savePolicy, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES) ?></script>
 <footer class="footer-info admin-footer-static" role="contentinfo">
     <small>
         <?= $app['Application']['Copyright']['Full'] ?? '' ?>
@@ -103,6 +112,79 @@ if (!empty($GLOBALS['_adminLayoutOpen'])):
         from '/js/modules/bulk-import-progress.js?v=<?= htmlspecialchars($_bulkImportVersion, ENT_QUOTES) ?>';
     bootBulkImportProgressWidget();
 </script>
+
+<?php
+    /* #2290 / D-026 — show every <time data-ihymns-time> in the viewer's own
+       time zone (UTC, labelled, when the zone cannot be read). One shared
+       upgrader; storage stays UTC. */
+    $_dtModulePath = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'js' . DIRECTORY_SEPARATOR . 'utils' . DIRECTORY_SEPARATOR . 'datetime.js';
+    $_dtVersion = is_file($_dtModulePath) ? (string)filemtime($_dtModulePath) : '1';
+?>
+<script type="module">
+    import { installTimeUpgrader }
+        from '/js/utils/datetime.js?v=<?= htmlspecialchars($_dtVersion, ENT_QUOTES) ?>';
+    installTimeUpgrader(document);
+</script>
+
+<?php
+    /* #2288 / #2289 / D-025 — ONE shared confirm and Save/Discard/Stay dialog.
+       Exposes window.iHymnsConfirm for pages and modules that are not ES
+       modules, and turns `data-confirm="…"` on forms, buttons and links into a
+       proper dialog instead of the browser's native confirm(). */
+    $_cdModulePath = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'js' . DIRECTORY_SEPARATOR . 'utils' . DIRECTORY_SEPARATOR . 'confirm-dialog.js';
+    $_cdVersion = is_file($_cdModulePath) ? (string)filemtime($_cdModulePath) : '1';
+?>
+<script type="module">
+    import { confirmDialog, chooseDialog, installConfirmDelegation }
+        from '/js/utils/confirm-dialog.js?v=<?= htmlspecialchars($_cdVersion, ENT_QUOTES) ?>';
+    window.iHymnsConfirm = { confirm: confirmDialog, choose: chooseDialog };
+    installConfirmDelegation(document);
+</script>
+
+<?php
+    /* #2289 / D-025 item 9 — Undo for deletes. Loaded on every admin page so the
+       musician, tune and publisher pages and the shared links editor can call
+       window.iHymnsUndo (a delete waits ten seconds with an Undo button). */
+    $_udModulePath = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'js' . DIRECTORY_SEPARATOR . 'modules' . DIRECTORY_SEPARATOR . 'undo-delete.js';
+    $_udVersion = is_file($_udModulePath) ? (string)filemtime($_udModulePath) : '1';
+?>
+<script type="module" src="/js/modules/undo-delete.js?v=<?= htmlspecialchars($_udVersion, ENT_QUOTES) ?>"></script>
+
+<?php
+    /* #2288 / D-025 — arm the unsaved-changes warning ONCE per page, from this
+       single place. It arms every form[data-unsaved] (data-unsaved="off" stays
+       unarmed) and offers back local drafts on form[data-draft]. Runs after the
+       confirm dialog above, which it uses for Save / Discard / Stay.
+       The v2 editor arms itself with its own save source, so it sets
+       $_adminUnsavedSelfArmed before requiring this footer and is skipped here
+       (arming twice would register the page listeners twice).
+       On the sign-in page after a sign-out (login.php sets
+       $_adminClearDraftsOnLoad) every private draft kept in this browser is
+       cleared, so the next person on a shared computer sees nothing. */
+    $_selfArmed = !empty($GLOBALS['_adminUnsavedSelfArmed']) || !empty($_adminUnsavedSelfArmed);
+    $_clearDrafts = !empty($GLOBALS['_adminClearDraftsOnLoad']) || !empty($_adminClearDraftsOnLoad);
+    $_usModulePath = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'js' . DIRECTORY_SEPARATOR . 'modules' . DIRECTORY_SEPARATOR . 'unsaved-changes.js';
+    $_usVersion = is_file($_usModulePath) ? (string)filemtime($_usModulePath) : '1';
+    $_ldModulePath = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'js' . DIRECTORY_SEPARATOR . 'modules' . DIRECTORY_SEPARATOR . 'local-draft.js';
+    $_ldVersion = is_file($_ldModulePath) ? (string)filemtime($_ldModulePath) : '1';
+?>
+<?php if ($_clearDrafts): ?>
+<script type="module">
+    import { clearAdminDrafts }
+        from '/js/modules/local-draft.js?v=<?= htmlspecialchars($_ldVersion, ENT_QUOTES) ?>';
+    try { clearAdminDrafts(window.localStorage); } catch (e) { /* storage blocked: nothing to clear */ }
+</script>
+<?php endif; ?>
+<?php if (!$_selfArmed): ?>
+<script type="module">
+    import { armDocument }
+        from '/js/modules/unsaved-changes.js?v=<?= htmlspecialchars($_usVersion, ENT_QUOTES) ?>';
+    var policyNote = document.getElementById('ihymns-save-policy');
+    var armUserId = 0;
+    try { armUserId = parseInt(JSON.parse(policyNote ? policyNote.textContent : '{}').userId, 10) || 0; } catch (e) { armUserId = 0; }
+    armDocument(document, window, { userId: armUserId });
+</script>
+<?php endif; ?>
 
 <?php
     /* Reading-progress bar on every /manage/* page (#751). The public

@@ -10,6 +10,7 @@
  * in localStorage.
  */
 
+import { confirmDialog } from '../utils/confirm-dialog.js';
 import {
     STORAGE_FAVORITES,
     STORAGE_SETLISTS,
@@ -31,6 +32,7 @@ import {
     EVT_PROFILE_APPLIED,
 } from '../constants.js';
 import { escapeHtml } from '../utils/html.js';
+import { formatInstant } from '../utils/datetime.js';
 import { bindSearchHistorySyncRow } from './search-history-sync-row.js';
 import { CROSS_SITE_KEYS } from './settings-sync-registry.js';
 /* #1031 — shared client: attaches X-Preferred-Languages + X-Requested-With
@@ -582,8 +584,8 @@ export class Settings {
 
         let linkedDateText = '';
         if (apple.linked_at) {
-            const d = new Date(apple.linked_at);
-            if (!Number.isNaN(d.getTime())) linkedDateText = d.toLocaleDateString();
+            const f = formatInstant(apple.linked_at, { style: 'readable' });
+            if (f !== null) linkedDateText = f.text;
         }
         const relayBadge = apple.is_private_relay
             ? ' <span class="badge bg-secondary-subtle text-secondary-emphasis">Private Relay</span>'
@@ -617,9 +619,10 @@ export class Settings {
      */
     async _handleUnlinkProvider(provider) {
         const label = provider === 'apple' ? 'Apple' : provider;
-        if (!window.confirm(
-            `Unlink ${label} from your account? If this is your only sign-in method, the server will refuse.`
-        )) {
+        if (!(await confirmDialog({
+            body: `Unlink ${label} from your account? If this is your only sign-in method, the server will refuse.`,
+            confirmLabel: 'Unlink',
+        }))) {
             return;
         }
 

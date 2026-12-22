@@ -589,7 +589,7 @@ if ($hasSchema) {
         </div>
 
         <!-- Create -->
-        <form method="POST" class="card-admin p-3 mb-4">
+        <form data-unsaved data-draft="songbook-series:new" method="POST" class="card-admin p-3 mb-4">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
             <input type="hidden" name="action" value="create">
             <h2 class="h6 mb-3"><i aria-hidden="true" class="bi bi-plus-circle me-2"></i>Add a series</h2>
@@ -650,7 +650,7 @@ if ($hasSchema) {
         </form>
 
         <!-- #1765 Feature 5 — create a series from an uploaded MARCXML file. -->
-        <form method="POST" class="card-admin p-3 mb-4" enctype="multipart/form-data">
+        <form data-unsaved method="POST" class="card-admin p-3 mb-4" enctype="multipart/form-data">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
             <input type="hidden" name="action" value="marcxml_import">
             <h2 class="h6 mb-2"><i class="bi bi-upload me-1" aria-hidden="true"></i>Import from MARCXML</h2>
@@ -677,7 +677,7 @@ if ($hasSchema) {
         <div class="modal fade" id="seriesEditModal" tabindex="-1" aria-labelledby="seriesEditModal-label">
             <div class="modal-dialog modal-lg">
                 <div class="modal-content" style="background: var(--ih-surface); color: var(--ih-text); border-color: var(--ih-border);">
-                    <form method="POST">
+                    <form data-unsaved method="POST">
                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                         <input type="hidden" name="action" value="update">
                         <input type="hidden" name="id" id="edit-id">
@@ -796,7 +796,7 @@ if ($hasSchema) {
         <div class="modal fade" id="seriesDeleteModal" tabindex="-1" aria-labelledby="seriesDeleteModal-label">
             <div class="modal-dialog">
                 <div class="modal-content" style="background: var(--ih-surface); color: var(--ih-text); border-color: var(--ih-border);">
-                    <form method="POST">
+                    <form data-unsaved="off" data-unsaved-reason="Button-only action: nothing is typed into this form, so nothing can be lost" method="POST">
                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                         <input type="hidden" name="action" value="delete">
                         <input type="hidden" name="id" id="delete-id">
@@ -940,7 +940,7 @@ if ($hasSchema) {
                     /* User typed something that doesn't match a suggestion.
                        Cheaper UX: re-run the search and pick the first
                        result if there's a single match; otherwise alert. */
-                    alert('Pick a songbook from the dropdown — typed value did not match a known songbook.');
+                    window.iHymnsToast.show('Pick a songbook from the dropdown — typed value did not match a known songbook.', 'warning');
                     return;
                 }
                 window.seriesAddMember(s.id, s.abbreviation, s.name);

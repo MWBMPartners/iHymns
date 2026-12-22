@@ -140,11 +140,23 @@
  *  before `api.upsertVocalPart()`, is a reasonable small follow-up, but is
  *  outside this fix's file list — flagged here rather than done quietly.)
  *
+ *  #2287 P8 (D-024) — THIS PANEL NO LONGER SAVES A SECTION BEHIND THE PERSON'S BACK.
+ *  Assigning a voice to a line whose section has not saved yet (a new section, or
+ *  lyrics still waiting for Save) used to force that section to save first. It now
+ *  puts the assignment in the shell's Save list (ctx.voiceQueue) and sends it on
+ *  Save, right after the section itself. Because the assignment is held by LINE
+ *  POSITION until then, it is sent only if the section's lines are exactly what they
+ *  were when it was queued; if the lyrics were changed again in between it is NOT
+ *  applied (rule #51: never carry per-line data across an edit by position — a wrong
+ *  guess lands a voice on the wrong words and looks entirely normal) and a warning
+ *  says so. Part definitions, removing an assignment, spans and rounds on an already
+ *  saved section still happen straight away, and the panel says so.
+ *
  *  buildVoicesPanel(comp, ctx) -> { el, refresh(), destroy() }
  *    comp : one row from the store's `components` slice (structure-tab.js's
  *           own object — `comp.lines`/`comp.lineIds` are read here, never
  *           mutated; this panel owns no field on `comp` itself).
- *    ctx  : { store, api, songId, toast, ensureSaved, hasPendingSave, onSaved }
+ *    ctx  : { store, api, songId, toast, hasPendingSave, onSaved, voiceQueue }   (#2287 P8: ensureSaved is gone; this panel never saves a section itself)
  *           store          — the shared reactive store (store.js). Reads/
  *                            writes the `vocalParts` slice (the WHOLE
  *                            song's parts/lineAssignments/spans/rounds,
@@ -157,7 +169,7 @@
  *                            vocal/round methods.
  *           songId         — the server SongId.
  *           toast          — (message, type) => void.
- *           ensureSaved    — structure-tab.js's `ensureSaved(comp)`:
+ *           (REMOVED in #2287 P8) ensureSaved — was structure-tab.js's `ensureSaved(comp)`:
  *                            Promise<boolean>, flushes this ONE component's
  *                            pending debounced `component_upsert` right
  *                            now (never a whole-song save) and resolves
@@ -182,6 +194,8 @@
 
 import { componentLineId } from './enrichment-panel.js';
 import { iconBtn } from './ui-helpers.js';
+import { straightAwayNote } from './pending-host.js';
+import { confirmDialog } from '../../../js/utils/confirm-dialog.js';
 
 /**
  * The SMALLEST usable fallback kind set — the `structure-tab.js`
@@ -305,9 +319,11 @@ function codePointSlice(text, start, end) {
 export function buildVoicesPanel(comp, ctx) {
     const { store, api, songId } = ctx;
     const toast = ctx.toast || function () {};
-    const ensureSaved = ctx.ensureSaved || function () { return Promise.resolve(!!comp.id); };
     const hasPendingSave = ctx.hasPendingSave || function () { return false; };
     const onSaved = ctx.onSaved || function () { return function off() {}; };
+    /* #2287 P8 — the shell's waiting list for a voice assignment that must wait for its section to save.
+       Without it (a test harness) the old "retry when the section next saves" behaviour is all there is. */
+    const voiceQueue = ctx.voiceQueue || null;
 
     const uid = 'v2-voices-' + (++panelSeq);
 
@@ -378,48 +394,21 @@ export function buildVoicesPanel(comp, ctx) {
      * @returns {Promise<{ok:true, ids:number[]}|{ok:false, reason:'unsupported'|'save-failed'}>}
      * ================================================================== */
     async function ensureAndResolveIds(indexes) {
-        let ids = indexes.map(lineIdAt);
-        /* `hasPendingSave(comp)` catches a case a bare id!==0 check alone
-           would miss: an EXISTING line rewritten heavily enough
-           (similarity below lyricLinesApplyDesired()'s 0.5 fuzzy-match
-           floor) still shows its OLD id here, right up until the pending
-           debounced save actually runs — a save that then DELETEs that
-           old line (cascading its vocal-part rows via FK) and INSERTs a
-           new one. Assigning against that soon-to-be-deleted id would
-           look like it worked and then silently vanish moments later when
-           the debounce fires — the exact "wrong enrichment is worse than
-           missing enrichment" trap this feature's own brief warns about.
-           Flushing whenever ANY edit is still pending, regardless of
-           what the currently-cached ids look like, closes it. */
+        const ids = indexes.map(lineIdAt);
+        /* A pending edit is the danger: an EXISTING line rewritten heavily enough (similarity below
+           lyricLinesApplyDesired()'s 0.5 fuzzy-match floor) still shows its OLD id right up until the save,
+           which then deletes that line and its voice rows. Assigning against it would look like it worked
+           and then vanish — so while ANY edit is waiting, no id is trusted. */
         if (!hasPendingSave(comp) && ids.every((id) => id !== 0)) { return { ok: true, ids: ids }; }
-
-        /* Covers BOTH named cases at once: a brand-new section whose OWN
-           "Add section" create is still in flight (structure-tab.js's
-           saveComponent() de-dupes concurrent calls for the same
-           component onto the ALREADY-in-flight promise, so this simply
-           waits for that, never firing a second create — #2073 D3 case 1),
-           and lines typed inside the 500ms debounce window that haven't
-           saved yet (ensureSaved() cancels that timer and saves right now
-           — case 2). */
-        const saved = await ensureSaved(comp);
-        ids = indexes.map(lineIdAt);
-        if (ids.every((id) => id !== 0)) { return { ok: true, ids: ids }; }
-
-        if (saved && comp.id) {
-            /* The section itself is saved (a real componentId exists) but
-               per-line ids STILL never appeared — this is the pre-mirror
-               ("LinesJson fallback") install enrichment-panel.js's own
-               `componentLineId()` doc-comment already names: `lineIds` is
-               `[]` site-wide there, forever, not just "not yet". Retrying
-               would wait forever for something that will never arrive, so
-               this is reported as unsupported rather than queued. */
+        if (comp.id && !hasPendingSave(comp)) {
+            /* The section is saved but per-line ids never appeared: the pre-mirror ("LinesJson fallback")
+               install enrichment-panel.js's componentLineId() doc names — `lineIds` is [] site-wide there,
+               forever. Waiting would last forever, so say unsupported. */
             return { ok: false, reason: 'unsupported' };
         }
-        /* A genuine save failure (case 3) — saveComponent() already
-           toasted why (structure-tab.js's own catch block). Queue the
-           assignment rather than lose it; see queuePending()/onSaved
-           below for how it retries automatically. */
-        return { ok: false, reason: 'save-failed' };
+        /* #2287 P8 — the section (or its lyric edit) has not saved yet and this panel will not save it for
+           the person. The caller waits for Save instead. */
+        return { ok: false, reason: 'waiting' };
     }
 
     /** Queue an assign/span action for automatic retry the next time this
@@ -441,41 +430,67 @@ export function buildVoicesPanel(comp, ctx) {
         pending = action;
         if (offPendingSaveListener) { offPendingSaveListener(); }
         offPendingSaveListener = onSaved(retryPending);
+        if (voiceQueue) {
+            /* The lines this assignment points at BY POSITION: only valid while they stay exactly as they are now. */
+            const snapshot = JSON.stringify(Array.isArray(comp.lines) ? comp.lines : []);
+            voiceQueue.queue({ kind: action.kind, snapshot: snapshot }, () => sendQueued(action, snapshot));
+        }
         renderBody();
     }
     function clearPending() {
         pending = null;
         if (offPendingSaveListener) { offPendingSaveListener(); offPendingSaveListener = null; }
+        if (voiceQueue) { voiceQueue.cancel(); }
     }
 
-    /** Fires once this component's NEXT save succeeds, from ANY path (the
-     *  debounce finally landing, the shell's manual Save button flushing
-     *  it, or this panel's own ensureSaved) — never a second, independent
-     *  persistence path (task brief: "Never persist it by another path"). */
-    async function retryPending() {
-        if (!pending) { return; }
-        const action = pending;
+    /**
+     * Send one queued assignment (called by the shell's Save, after this section has saved, or by
+     * retryPending() the moment it saves). Touches no panel DOM, so it still works if the panel was
+     * rebuilt meanwhile. Resolves true when it is finished (sent, or deliberately not applied) and
+     * false when it should stay in the list and be tried again.
+     */
+    async function sendQueued(action, snapshot) {
+        if (JSON.stringify(Array.isArray(comp.lines) ? comp.lines : []) !== snapshot) {
+            toast('A voice assignment was not applied because the lyrics of that section changed after you chose it. Choose the voice again.', 'warning');
+            return true;
+        }
         try {
             if (action.kind === 'assign') {
                 const ids = action.lineIndexes.map(lineIdAt);
-                if (ids.some((id) => id === 0)) { return; } // still not ready — stay queued
-                clearPending();
+                if (ids.some((id) => id === 0)) { return false; }   // the section has not saved yet: stay queued
                 const res = await api.assignVocalLines(songId, ids, action.partIds, action.mode, action.isBackground);
                 store.set('vocalParts', res.vocalParts);
             } else {
                 const lineId = lineIdAt(action.lineIndex);
-                if (!lineId) { return; }
-                clearPending();
+                if (!lineId) { return false; }
                 const res = await api.upsertVocalSpan(songId, {
                     lineId: lineId, partId: action.partId, start: action.start, end: action.end, isBackground: action.isBackground,
                 });
                 store.set('vocalParts', res.vocalParts);
             }
-            toast('The queued voice assignment saved — the section has now saved too.', 'success');
+            return true;
         } catch (err) {
-            clearPending();
-            handleErr(err);
+            if (isVocalUnmigrated(err)) { toast('Voice parts, echo and rounds are not available on this install yet — the vocal-parts migration has not been run.', 'warning'); return true; }
+            toast('Could not save voices: ' + (err && err.message ? err.message : 'unknown error'), 'danger');
+            return false;
         }
+    }
+
+    /** Fires once this component's NEXT save succeeds, from ANY path (the Save button, auto-save) —
+     *  never a second, independent persistence path. */
+    async function retryPending() {
+        if (!pending) { return; }
+        const action = pending;
+        if (voiceQueue) {
+            if (!(await voiceQueue.flush())) { return; }   // not ready, or failed: stays queued
+            clearPending();
+        } else {
+            /* no shell list: send it directly, as before */
+            const snapshot = JSON.stringify(Array.isArray(comp.lines) ? comp.lines : []);
+            if (!(await sendQueued(action, snapshot))) { return; }
+            clearPending();
+        }
+        toast('The queued voice assignment saved — the section has now saved too.', 'success');
         renderBody();
     }
 
@@ -595,7 +610,7 @@ export function buildVoicesPanel(comp, ctx) {
             const banner = document.createElement('div');
             banner.className = 'small text-warning-emphasis bg-warning-subtle border border-warning-subtle rounded px-2 py-1 mb-2';
             banner.setAttribute('role', 'status');
-            banner.textContent = 'Not saved yet — this voice will be assigned automatically once the section saves.';
+            banner.textContent = 'Waiting for Save — this voice will be assigned when you save, right after the section.';
             box.appendChild(banner);
         }
 
@@ -961,7 +976,7 @@ export function buildVoicesPanel(comp, ctx) {
                 if (!resolved.ok) {
                     if (resolved.reason === 'unsupported') { inlineAlert('This installation cannot store voices per line yet (the lyric-lines migration has not been run).'); return; }
                     queuePending({ kind: 'span', lineIndex: indexes[0], partId: partId, start: start, end: end, isBackground: bg });
-                    statusMsg('Not saved yet — this voice will be assigned automatically once the section saves.');
+                    statusMsg('Waiting for Save — this voice will be assigned when you save, right after the section.');
                     return;
                 }
                 const res = await api.upsertVocalSpan(songId, { lineId: resolved.ids[0], partId: partId, start: start, end: end, isBackground: bg });
@@ -975,7 +990,7 @@ export function buildVoicesPanel(comp, ctx) {
             if (!resolved.ok) {
                 if (resolved.reason === 'unsupported') { inlineAlert('This installation cannot store voices per line yet (the lyric-lines migration has not been run).'); return; }
                 queuePending({ kind: 'assign', lineIndexes: indexes, partIds: [partId], mode: mode, isBackground: bg });
-                statusMsg('Not saved yet — this voice will be assigned automatically once the section saves.');
+                statusMsg('Waiting for Save — this voice will be assigned when you save, right after the section.');
                 return;
             }
             const res = await api.assignVocalLines(songId, resolved.ids, [partId], mode, bg);
@@ -1137,8 +1152,8 @@ export function buildVoicesPanel(comp, ctx) {
         renderBody();
     }
 
-    function onDeleteRound(r) {
-        if (!window.confirm('Delete this round? Its own voice list goes with it — the lines themselves are untouched.')) { return; }
+    async function onDeleteRound(r) {
+        if (!(await confirmDialog({ body: 'Delete this round? Its own voice list goes with it — the lines themselves are untouched.', confirmLabel: 'Delete' }))) { return; }
         api.deleteRound(songId, r.id).then((res) => { store.set('vocalParts', res.vocalParts); renderBody(); }).catch(handleErr);
     }
 
@@ -1343,7 +1358,7 @@ export function buildVoicesPanel(comp, ctx) {
         const resolved = await ensureAndResolveIds(idxs);
         if (!resolved.ok) {
             if (resolved.reason === 'unsupported') { inlineAlert('This installation cannot store rounds yet (the lyric-lines migration has not been run).'); }
-            else { inlineAlert('This section has not saved yet — fix the problem shown above the lyrics box, then try saving the round again.'); }
+            else { inlineAlert('This section has changes that are waiting for Save. Press Save first, then save the round.'); }
             return { ok: false };
         }
         const byIndex = {};
@@ -1414,17 +1429,19 @@ export function buildVoicesPanel(comp, ctx) {
                 }).catch(handleErr);
             });
             const lineCount = Object.values(data.lineAssignments || {}).reduce((n, rows) => n + rows.filter((a) => a.partId === p.id).length, 0);
-            const delBtn = iconBtn('bi-trash', 'Delete ' + p.displayLabel, false, () => {
+            const delBtn = iconBtn('bi-trash', 'Delete ' + p.displayLabel, false, async () => {
                 const msg = lineCount
                     ? ('Delete ' + p.displayLabel + '? It is sung on ' + lineCount + ' line' + (lineCount === 1 ? '' : 's') + ' — those assignments will be removed too.')
                     : ('Delete ' + p.displayLabel + '?');
-                if (!window.confirm(msg)) { return; }
+                if (!(await confirmDialog({ body: msg, confirmLabel: 'Delete' }))) { return; }
                 api.deleteVocalPart(songId, p.id).then((res) => { store.set('vocalParts', res.vocalParts); renderBody(); }).catch(handleErr);
             }, { className: 'btn btn-sm btn-outline-danger' });
             row.append(kindBadge, labelInput, delBtn);
             details.appendChild(row);
         });
 
+        /* #2287 P8 — part definitions, removals, spans and rounds on a saved section are not held for Save. */
+        details.appendChild(straightAwayNote('Renaming or deleting a voice part, removing an assignment, and rounds happen straight away. Choosing a voice for lines that have not saved yet waits for Save.'));
         host.appendChild(details);
     }
 

@@ -225,6 +225,11 @@ $DIAGNOSTICS_PRESETS = [
         . "LIMIT 50;",
     'Current DB + version' =>
         "SELECT DATABASE() AS db, VERSION() AS mysql_version, NOW() AS server_time;",
+    /* #2290 (plan risk R1): every stored time is read as UTC, so the database
+       clock must be UTC. `offset_from_utc` must read 00:00:00 on every channel;
+       anything else means converted times would be wrong by that amount. */
+    'Database clock vs UTC' =>
+        "SELECT NOW() AS db_now, UTC_TIMESTAMP() AS utc_now, TIMEDIFF(NOW(), UTC_TIMESTAMP()) AS offset_from_utc;",
 
     /* ---------------------------------------------------------------------
      * Forensics presets (2026-09-06).
@@ -447,7 +452,14 @@ $exportFormat = (string)($_POST['export'] ?? '');
 if ($queryError === null && $elapsedMs !== null && in_array($exportFormat, ['csv', 'tsv'], true)) {
     $isTsv = ($exportFormat === 'tsv');
     header('Content-Type: ' . ($isTsv ? 'text/tab-separated-values' : 'text/csv') . '; charset=UTF-8');
-    header('Content-Disposition: attachment; filename="ihymns-diagnostics-' . date('Ymd-His') . '.' . $exportFormat . '"');
+    /* File-name time is the person's own clock: the browser sends its IANA zone
+       name (e.g. Europe/London) in the hidden `tz` field. Only a real zone name
+       is accepted (the list check also stops any odd text reaching the header);
+       anything else falls back to UTC, and the name then ends in Z to say so. */
+    $tzName = (string)($_POST['tz'] ?? '');
+    $tzOk   = ($tzName !== '' && in_array($tzName, DateTimeZone::listIdentifiers(), true));
+    $stamp  = (new DateTimeImmutable('now', new DateTimeZone($tzOk ? $tzName : 'UTC')))->format('Ymd-His') . ($tzOk ? '' : 'Z');
+    header('Content-Disposition: attachment; filename="ihymns-diagnostics-' . $stamp . '.' . $exportFormat . '"');
     header('Cache-Control: no-store');
     $out = ihymns_csv_output_begin();
     $put = static function (array $cells) use ($out, $isTsv): void {
@@ -498,8 +510,9 @@ if ($queryError === null && $elapsedMs !== null && in_array($exportFormat, ['csv
             </div>
         </div>
 
-        <form method="post" action="/manage/diagnostics" autocomplete="off">
+        <form data-unsaved method="post" action="/manage/diagnostics" autocomplete="off">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
+            <input type="hidden" name="tz" id="diag-tz" value="">
 
             <!-- Presets — fill the textarea client-side. -->
             <div class="mb-2 d-flex flex-wrap gap-2">
@@ -604,6 +617,9 @@ if ($queryError === null && $elapsedMs !== null && in_array($exportFormat, ['csv
     /* Preset buttons → fill the textarea. Pure textarea convenience;
        no shared module owns this behaviour. */
     (function () {
+        /* Tell the server this browser's time zone so downloaded file names carry local time. */
+        var tz = document.getElementById('diag-tz');
+        try { if (tz) tz.value = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { /* UTC fallback server-side */ }
         var ta = document.getElementById('diag-sql');
         if (!ta) return;
         document.querySelectorAll('.js-diag-preset').forEach(function (btn) {

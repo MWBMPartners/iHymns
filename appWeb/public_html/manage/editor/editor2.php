@@ -323,6 +323,8 @@ $pdSuggestForJs = [
                              loaded, and is enabled in loadSong() alongside the Duplicate
                              button reveal a few lines below. */ ?>
                     <button id="v2-save-btn" type="button" class="btn btn-sm btn-outline-success" disabled><i class="bi bi-check2-all me-1" aria-hidden="true"></i>Save</button>
+                    <?php /* #2287 — "Unsaved changes" / "Saving…" / "Saved 14:05 UTC" (js/modules/unsaved-changes.js renderSaveStatus). */ ?>
+                    <span id="v2-save-state" class="small text-body-secondary align-self-center" role="status"></span>
                     <button id="v2-new-btn" type="button" class="btn btn-sm btn-primary"><i aria-hidden="true" class="bi bi-plus-lg me-1"></i>New</button>
                     <!-- #1997 — guided alternative to the plain New-song modal above,
                          built on the shared stepper (js/modules/admin-wizard.js,
@@ -413,11 +415,11 @@ $pdSuggestForJs = [
                         <input type="text" class="form-control form-control-sm" id="v2-new-title" placeholder="Song title" maxlength="500">
                     </div>
                     <div id="v2-new-err" class="text-danger small"></div>
-                    <p class="text-muted small mb-0">The server assigns the canonical id (<code>&lt;ABBR&gt;-NNNNNN</code>).</p>
+                    <p class="text-muted small mb-0">The song is only made when you first press Save; the server then assigns its id (<code>&lt;ABBR&gt;-NNNNNN</code>).</p>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
-                    <button type="button" class="btn btn-sm btn-primary" id="v2-new-create">Create</button>
+                    <button type="button" class="btn btn-sm btn-primary" id="v2-new-create">Start</button>
                 </div>
             </div>
         </div>
@@ -508,7 +510,7 @@ $pdSuggestForJs = [
                     </section>
 
                     <section data-wiz-step data-wiz-label="Review" hidden>
-                        <h3 data-wiz-heading class="h6 mb-3">5. Review &amp; create</h3>
+                        <h3 data-wiz-heading class="h6 mb-3">5. Review &amp; start</h3>
                         <div role="alert" data-wiz-alert class="alert alert-danger py-2" hidden></div>
                         <dl class="row small mb-0" id="v2-nsw-review"></dl>
                     </section>
@@ -694,6 +696,11 @@ $pdSuggestForJs = [
 
     <script type="module">
         import { createStore }       from './v2/store.js';
+        import { readSavePolicy }    from '/js/modules/save-policy.js';
+        import { registerSource, guardAction, renderSaveStatus, armDocument } from '/js/modules/unsaved-changes.js';
+        import { writeDraft, readDraft, removeDraft, listDrafts, DRAFT_WRITE_DELAY_MS } from '/js/modules/local-draft.js';
+        import { confirmDialog }     from '/js/utils/confirm-dialog.js';
+        import { formatInstant }     from '/js/utils/datetime.js';
         import { editorApi }         from './v2/api-client.js';
         import { mountSidebar }      from './v2/sidebar.js';
         import { mountStructureTab } from './v2/structure-tab.js';
@@ -703,12 +710,14 @@ $pdSuggestForJs = [
         import { mountLinksTab }     from './v2/links-tab.js';
         import { mountCounterpartsPanel } from './v2/counterparts-panel.js';
         import { mountTagsTab }      from './v2/tags-tab.js';
+        import { setPendingHost }    from './v2/pending-host.js';   // #2287 P8: lets the panels inside the Metadata tab join the Save list
         import { mountMediaTab }     from './v2/media-tab.js';
         import { mountPreviewTab }   from './v2/preview-tab.js';
         import { mountReflowModal }  from './v2/reflow-modal.js';
         import { mountExportMenu }   from './v2/export.js';
         import { mountRevisionsTab } from './v2/revisions-tab.js';
         import { mountNewSongWizard } from './v2/new-song-wizard.js';
+        import { makeDraft, normaliseStoredDraft, draftIsDirty, draftToRequest, draftSaveProblem, draftRecordKey, isDraftId, mountDraftPanel, mountDraftPlaceholders } from './v2/draft-song.js';   // #2287 P9: a new song is a draft until its first Save
 
         const byId = (id) => document.getElementById(id);
         const initialSongId = <?= json_encode($songId) ?>;
@@ -768,13 +777,315 @@ $pdSuggestForJs = [
            (ctx.registerFlush), not a DOM event — rule #35/#1581 bans a new
            event-name literal for something a function reference already does. */
         let flushers = [];
+        /* #2287 — the pending-writes queues (v2/pending-writes.js) of the mounted tabs,
+           handed over by each tab through ctx.registerPending. Same lifecycle as
+           `flushers`: reset by teardownTabs() on every song switch. The Save button
+           still runs `flushers` (ctx.registerFlush stays the single send path);
+           these queues are only asked "anything unsaved?", "snapshot for the private
+           draft" and "discard". */
+        let pendings = [];
         let currentSongId = null;
+        /* #2287/#2288 P9 — a NEW song is a draft held here (and as a private copy in this browser)
+           until its first Save; nothing is in the database before that. At most one is open;
+           `knownDrafts` also holds unsaved drafts found in this browser (listed in the sidebar). */
+        let currentDraft = null;
+        let draftPanel = null;
+        let removePlaceholders = null;
+        const knownDrafts = new Map();
         let loadSeq = 0;   // monotonic token: only the latest load/delete applies (drops out-of-order results)
+
+        /* ===== Save coordinator (#2287, #2288, D-024) =====
+           ELI5: edits wait in each tab's list until Save / Ctrl+S (or, when an admin
+           has switched auto-save on, until the chosen quiet time). This block counts
+           what is waiting, draws "Unsaved changes", runs Save one at a time, keeps a
+           private copy in this browser in case the window closes, and offers it back. */
+        const savePolicy = readSavePolicy(document);
+        const draftStorage = (() => { try { return window.localStorage; } catch (_e) { return null; } })();
+        const stateEl = byId('v2-save-state');
+        let draftTimer = null;
+        let saveChain = Promise.resolve();
+        let lastSavedAt = null;
+        let lastFailed = 0;
+        const pendingTotal = () => pendings.reduce((n, pw) => n + pw.size(), 0);
+        const isDirty = () => pendingTotal() > 0 || (currentDraft !== null && draftIsDirty(currentDraft));
+        function showSaveState(state) { renderSaveStatus(stateEl, state, state === 'saved' ? lastSavedAt : undefined); }
+        function refreshSaveState() {
+            if (!currentSongId && !currentDraft) { showSaveState('clean'); return; }
+            if (isDirty()) { showSaveState(lastFailed ? 'partial' : 'dirty'); }
+            else { showSaveState(lastSavedAt ? 'saved' : 'clean'); }
+        }
+        /* ---- the new-song draft's own private copy (#2287 P9) ---- */
+        function syncDraftRows() { try { sidebar.setDrafts(Array.from(knownDrafts.values())); } catch (_e) { /* sidebar not mounted yet */ } }
+        function persistDraft(d) {
+            if (!draftStorage || !savePolicy.userId) { return; }
+            if (draftIsDirty(d)) {
+                writeDraft(draftStorage, savePolicy.userId, 'song', draftRecordKey(d), { page: window.location.pathname, entries: [{ key: 'draft', base: null, value: d }] });
+            } else {
+                removeDraft(draftStorage, savePolicy.userId, 'song', draftRecordKey(d));
+            }
+        }
+        /** Forget a draft completely: its private copy and its sidebar row. */
+        function dropDraftRecord(d) {
+            if (draftTimer !== null) { clearTimeout(draftTimer); draftTimer = null; }
+            if (draftStorage && savePolicy.userId) { removeDraft(draftStorage, savePolicy.userId, 'song', draftRecordKey(d)); }
+            knownDrafts.delete(d.id);
+            syncDraftRows();
+        }
+        function scheduleDraft() {
+            if (currentDraft) {
+                if (draftTimer !== null) { clearTimeout(draftTimer); }
+                const forDraft = currentDraft;
+                draftTimer = setTimeout(() => {
+                    draftTimer = null;
+                    if (forDraft !== currentDraft) { return; }
+                    persistDraft(forDraft);
+                    syncDraftRows();
+                }, DRAFT_WRITE_DELAY_MS);
+                return;
+            }
+            if (!draftStorage || !savePolicy.userId || !currentSongId) { return; }
+            if (draftTimer !== null) { clearTimeout(draftTimer); }
+            const forSong = currentSongId;
+            draftTimer = setTimeout(() => {
+                draftTimer = null;
+                if (forSong !== currentSongId) { return; }
+                writeDraft(draftStorage, savePolicy.userId, 'song', forSong, {
+                    page: window.location.pathname,
+                    entries: pendings.flatMap((pw) => pw.snapshot()),
+                });
+            }, DRAFT_WRITE_DELAY_MS);
+        }
+        function dropDraft(id) {
+            if (draftTimer !== null) { clearTimeout(draftTimer); draftTimer = null; }
+            if (draftStorage && savePolicy.userId && id) { removeDraft(draftStorage, savePolicy.userId, 'song', id); }
+        }
+        function onPendingChange() { refreshSaveState(); scheduleDraft(); }
+
+        /** Send everything waiting, one tab after another in mount order (structure first, so new sections get ids before anything else). Resolves true when nothing failed. */
+        function saveNow() {
+            const run = async () => {
+                if (currentDraft) { return saveDraft(); }   // #2287 P9 — the first Save of a new song makes it
+                if (!currentSongId) { return true; }
+                const forSong = currentSongId;
+                const btn = byId('v2-save-btn');
+                if (btn) { btn.disabled = true; }
+                showSaveState('saving');
+                status('Saving…');
+                let failed = 0;
+                let held = [];
+                try {
+                    /* 1. content: every tab's plain edits, in mount order. */
+                    for (const fn of flushers.slice()) {
+                        failed += Number(await Promise.resolve(fn()).catch(() => 1)) || 0;
+                    }
+                    /* 2. registry (#2287 P7): tune, holders, work link. These can CREATE a record, so they
+                       run only on a real Save and only when content had no failure. 3. identity: songbook
+                       and number, last, because they can re-key the SongId and re-open the song. */
+                    for (const phase of ['registry', 'identity']) {
+                        const queues = pendings.filter((q) => q.phase === phase);
+                        if (failed) {
+                            if (queues.some((q) => q.size() > 0)) { held.push(phase === 'registry' ? 'tune, holder and work' : 'songbook and number'); }
+                            continue;
+                        }
+                        for (const pwq of queues) { failed += Number(await pwq.flush()) || 0; }
+                    }
+                } finally {
+                    if (btn && currentSongId) { btn.disabled = false; }
+                }
+                lastFailed = failed;
+                if (failed) {
+                    status('Some changes were not saved (' + failed + '). Press Save to try again.'
+                        + (held.length ? ' Held back until then: ' + held.join(' and ') + '.' : ''), 'danger');
+                } else {
+                    lastSavedAt = Date.now();
+                    if (forSong === currentSongId) { dropDraft(forSong); }
+                    status('All changes saved.', 'success');
+                }
+                refreshSaveState();
+                return failed === 0;
+            };
+            const p = saveChain.then(run, run);   // #1178 — one Save at a time; a second press waits its turn
+            saveChain = p.then(() => undefined, () => undefined);
+            return p;
+        }
+
+        /** Auto-save (only when an admin switched it on): sends the 'content' queues, never the registry or identity ones. */
+        function autoSave() {
+            const run = async () => {
+                for (const pw of pendings.filter((q) => q.phase === 'content')) {
+                    lastFailed += await pw.flush();
+                }
+                if (!pendings.some((q) => q.phase === 'content' && q.size() > 0)) { lastFailed = 0; }
+                /* #2287 P7 — registry and identity changes never go out from a timer. Say what is waiting. */
+                const waiting = [];
+                if (pendings.some((q) => q.phase === 'registry' && q.size() > 0)) { waiting.push('tune, holder, work'); }
+                if (pendings.some((q) => q.phase === 'identity' && q.size() > 0)) { waiting.push('songbook, number'); }
+                if (waiting.length) { status('Waiting for Save: ' + waiting.join(', ') + '.', 'info'); }
+                refreshSaveState();
+            };
+            saveChain = saveChain.then(run, run);
+            return saveChain;
+        }
+
+        /** The first Save of a new song: ONE request that makes the whole song, or none of it (api2 create_song_from_draft). */
+        async function saveDraft() {
+            const d = currentDraft;
+            if (!d) { return true; }
+            const btn = byId('v2-save-btn');
+            if (btn) { btn.disabled = true; }
+            showSaveState('saving');
+            status('Saving…');
+            try {
+                const res = await editorApi.createSongFromDraft(draftToRequest(d));
+                /* The song exists now. Everything below is tidy-up and must not undo that. */
+                dropDraftRecord(d);
+                currentDraft = null;
+                const book = sidebar.getSongbooks().find((b) => b.abbr === res.songbook);
+                sidebar.addSong({ id: res.songId, number: res.number, title: res.title, songbook: res.songbook, songbookName: book ? book.name : res.songbook });
+                await loadSong(res.songId, { force: true });
+                toast('Saved. "' + res.title + '" is now in ' + res.songbook + '.', 'success');
+                return true;
+            } catch (e) {
+                const problem = draftSaveProblem(e, d);
+                lastFailed = 1;
+                if (draftPanel && currentDraft === d) { draftPanel.showProblem(problem.text, problem.field); }
+                status(problem.text, 'danger');
+                toast(problem.text, 'danger');
+                refreshSaveState();
+                return false;
+            } finally {
+                if (btn) { btn.disabled = !(currentSongId || currentDraft); }
+            }
+        }
+
+        /** Open a new song as a draft. Asks about unsaved work first (Save / Discard / Stay); false = the person chose Stay. */
+        function openDraft(seed) { return guardAction(async () => { startDraft(seed); }); }
+
+        function startDraft(seed) {
+            const d = (seed && isDraftId(seed.id)) ? seed : makeDraft(seed || {});
+            leaveDraft();
+            teardownTabs();   // also removes an earlier draft's panel
+            loadSeq++;        // a load that is still in flight must not paint over the draft
+            currentDraft = d;
+            currentSongId = null;
+            knownDrafts.set(d.id, d);
+            removePlaceholders = mountDraftPlaceholders(byId);
+            draftPanel = mountDraftPanel({ structure: byId('v2-structure'), metadata: byId('v2-metadata') }, {
+                draft: d,
+                getSongbooks: () => sidebar.getSongbooks(),
+                whenSongbooksReady: () => sidebar.whenLoaded(),
+                findByBookAndNumber: (abbr, n) => sidebar.findByBookAndNumber(abbr, n),
+                onChange: () => { refreshSaveState(); scheduleDraft(); },
+                onDiscard: () => { discardDraftFromButton(); },
+            });
+            lastSavedAt = null; lastFailed = 0;
+            syncDraftRows();
+            sidebar.setActiveDraft(d.id);
+            try { history.replaceState(null, '', window.location.pathname); } catch (_e) {}
+            { const b = byId('v2-save-btn'); if (b) { b.disabled = false; } }
+            { const b = byId('v2-duplicate-btn'); if (b) { b.classList.add('d-none'); } }
+            { const b = byId('v2-delete-btn'); if (b) { b.classList.add('d-none'); } }
+            status('New song (not saved yet) — fill it in, then press Save (or Ctrl/Cmd+S) to create it.', 'success');
+            refreshSaveState();
+            const metaTab = document.querySelector('[data-bs-target="#pane-metadata"]');
+            if (metaTab && window.bootstrap && window.bootstrap.Tab) { window.bootstrap.Tab.getOrCreateInstance(metaTab).show(); }
+        }
+
+        /** The open draft stops being the open thing. A draft with typed work is kept (private copy + sidebar row); an untouched one is forgotten. */
+        function leaveDraft() {
+            const d = currentDraft;
+            if (!d) { return; }
+            currentDraft = null;
+            draftPanel = null;
+            if (draftIsDirty(d)) {
+                if (draftTimer !== null) { clearTimeout(draftTimer); draftTimer = null; }
+                persistDraft(d);
+                syncDraftRows();
+            } else {
+                dropDraftRecord(d);
+            }
+            try { sidebar.setActiveDraft(null); } catch (_e) {}
+            { const b = byId('v2-delete-btn'); if (b) { b.classList.remove('d-none'); } }
+        }
+
+        /** Throw the open draft away and show the empty editor (used by Discard). */
+        function closeDraft() {
+            const d = currentDraft;
+            if (!d) { return; }
+            dropDraftRecord(d);
+            currentDraft = null;
+            draftPanel = null;
+            teardownTabs();
+            sidebar.setActiveDraft(null);
+            lastSavedAt = null; lastFailed = 0;
+            { const b = byId('v2-save-btn'); if (b) { b.disabled = true; } }
+            { const b = byId('v2-delete-btn'); if (b) { b.classList.remove('d-none'); } }
+            status('Pick a song from the list, create a New one, or try Guided for a step-by-step start.');
+            refreshSaveState();
+        }
+        async function discardDraftFromButton() {
+            if (!currentDraft) { return; }
+            if (!draftIsDirty(currentDraft)) { closeDraft(); return; }
+            await guardAction(async () => { closeDraft(); });   // Save / Discard / Stay; closeDraft does nothing if the draft was just saved
+        }
+
+        function discardPending() {
+            if (currentDraft) { closeDraft(); return; }
+            const id = currentSongId;
+            pendings.forEach((pw) => pw.discard());
+            lastFailed = 0;
+            dropDraft(id);
+            refreshSaveState();
+        }
+
+        registerSource({
+            id: 'editor-v2', kind: 'editor', label: 'Song editor',
+            isDirty: () => isDirty(),
+            save: () => saveNow(),
+            discard: () => discardPending(),
+        });
+        armDocument(document, window, { toast: (m) => toast(m, 'info'), userId: savePolicy.userId, storage: draftStorage });
+
+        /** Offer back a private copy kept in this browser. Restore puts the changes back as unsaved edits; it never saves. */
+        function offerDraft(id) {
+            if (!draftStorage || !savePolicy.userId) { return; }
+            const d = readDraft(draftStorage, savePolicy.userId, 'song', id);
+            if (!d || !d.entries.length) { return; }
+            const clash = pendings.flatMap((pw) => pw.conflicts(d.entries));
+            const f = formatInstant(d.savedAt / 1000, { style: 'readable' });
+            const bar = document.createElement('div');
+            bar.id = 'v2-draft-banner';
+            bar.className = 'alert alert-warning d-flex flex-wrap gap-2 align-items-center py-2 small';
+            bar.setAttribute('role', 'status');
+            const text = document.createElement('span');
+            text.textContent = 'You have unsaved changes from ' + (f ? f.text : 'earlier') + ' on this device.'
+                + (clash.length ? ' Restoring will overwrite changes made since: ' + clash.join(', ') + '.' : '');
+            const restore = document.createElement('button');
+            restore.type = 'button'; restore.className = 'btn btn-sm btn-primary'; restore.textContent = 'Restore';
+            const del = document.createElement('button');
+            del.type = 'button'; del.className = 'btn btn-sm btn-outline-secondary'; del.textContent = 'Delete';
+            restore.addEventListener('click', () => {
+                pendings.forEach((pw) => pw.restore(d.entries));
+                bar.remove();
+                refreshSaveState();
+                toast('Restored. Nothing is saved until you press Save.', 'info');
+            });
+            del.addEventListener('click', () => { dropDraft(id); bar.remove(); });
+            bar.append(text, restore, del);
+            statusEl.insertAdjacentElement('afterend', bar);
+        }
 
         function teardownTabs() {
             teardowns.forEach((fn) => { try { if (typeof fn === 'function') { fn(); } } catch (_e) {} });
             teardowns = [];
             flushers = [];   // #1846 — same reset-on-remount lifecycle as teardowns above
+            pendings = [];   // #2287 — same lifecycle
+            setPendingHost(null);   // #2287 P8
+            if (draftTimer !== null) { clearTimeout(draftTimer); draftTimer = null; }   // a switch must not write the OLD song's draft late
+            const old = document.getElementById('v2-draft-banner'); if (old) { old.remove(); }
+            /* #2287 P9 — the new-song draft's panels and the "Save the song first" notes live in the same panes. */
+            if (draftPanel) { try { draftPanel.teardown(); } catch (_e) {} }
+            if (removePlaceholders) { try { removePlaceholders(); } catch (_e) {} removePlaceholders = null; }
         }
         /* #1679 — a songbook change re-keys the SongId server-side, so the id the
            tabs, the ?song= URL and the sidebar hold is dead the instant the move
@@ -787,7 +1098,10 @@ $pdSuggestForJs = [
             if (!newId || newId === previousId) { return; }
             status('Moved songbook — this song is now ' + newId + '.', 'success');
             try { sidebar.refresh(); } catch (_e) {}
-            loadSong(newId);
+            /* #2287 P7 — nothing is flushed first any more: the songbook move and number change are
+               the LAST phase of Save, so every content and registry change was already sent under
+               the old id, and only an identity entry that is still queued is dropped by the re-open. */
+            loadSong(newId, { force: true });
         }
 
         function mountTabs(songId) {
@@ -823,7 +1137,11 @@ $pdSuggestForJs = [
                    CURRENT `flushers` array by closure, so it's always the live
                    array for whichever song is presently mounted. */
                 registerFlush: (fn) => { if (typeof fn === 'function') { flushers.push(fn); } },
+                /* #2287 — each tab's waiting list, plus the policy the lists obey. */
+                registerPending: (pw) => { if (pw && typeof pw.size === 'function') { pendings.push(pw); } },
+                pendingOptions: { policy: savePolicy, onChange: onPendingChange, onAutoSave: autoSave },
             };
+            setPendingHost(ctx);   // #2287 P8: alternative titles and recording IDs (mounted from the Metadata tab) join the Save list
             teardowns = [
                 mountStructureTab(byId('v2-structure'), ctx),
                 /* #1627 item 2 — below the section cards, mirroring v1's own
@@ -850,25 +1168,24 @@ $pdSuggestForJs = [
 
         /* Load-on-select: tear down the current song's tabs, re-hydrate the store
            from load_song, remount for the new song. No full page reload. */
-        async function loadSong(id) {
+        async function loadSong(id, o) {
             if (!id) { return; }
-            /* #1851 FIX #1 — flush every CURRENTLY-mounted tab's pending
-               debounced save BEFORE tearing them down for the switch.
-               teardownTabs() (called a few lines below, inside the try)
-               clears each tab's debounce timers + resets `flushers` to [] —
-               an edit still sitting inside its debounce window at the
-               moment of a song switch was silently discarded with no
-               warning. `flushers` is [] on the very first load (nothing
-               mounted yet), so this is a harmless no-op then. Each flusher
-               already resolves rather than rejects (see FIX #6's contract
-               above every tab's flushPending()), so `.catch(() => {})` here
-               is belt-and-braces, not the normal path. */
-            await Promise.all(flushers.map((fn) => Promise.resolve(fn()).catch(() => {})));
+            /* #2287 / D-024 — anything still waiting for Save is NOT sent behind the
+               person's back. Ask first: Save, Discard or Stay. `force` is for the
+               callers that have already dealt with it (after the question, or the
+               re-key below). */
+            if (!(o && o.force) && isDirty()) {
+                const ran = await guardAction(() => loadSong(id, { force: true }));
+                if (!ran && currentSongId) { sidebar.setActive(currentSongId); }
+                else if (!ran && currentDraft) { sidebar.setActiveDraft(currentDraft.id); }
+                return;
+            }
             const seq = ++loadSeq;
             status('Loading…');
             try {
                 const data = await editorApi.loadSong(id);
                 if (seq !== loadSeq) { return; }   // a newer load/delete superseded this — drop the stale result
+                leaveDraft();   // #2287 P9 — before teardownTabs(), which stops the draft's private-copy timer
                 teardownTabs();
                 store.set('song', data.song || {});
                 store.set('components', (data.components || []).map((c, i) => Object.assign({ _key: 'c' + i + '_' + (c.id || 'x') }, c)));
@@ -903,7 +1220,10 @@ $pdSuggestForJs = [
                    fields EMPTY (the "Assign to songbook" panel). */
                 store.set('pendingDuplicate', !!data.isPendingDuplicate);
                 currentSongId = id;
+                lastSavedAt = null; lastFailed = 0;
                 mountTabs(id);
+                refreshSaveState();
+                offerDraft(id);
                 try { history.replaceState(null, '', '?song=' + encodeURIComponent(id)); } catch (_e) {}
                 sidebar.setActive(id);
                 /* #1783 — the Duplicate button acts on the open song, so reveal it now. */
@@ -914,7 +1234,10 @@ $pdSuggestForJs = [
                 if (data.isPendingDuplicate) {
                     status('Duplicated song — assign it a songbook and number (both are empty) on the Metadata tab, then it becomes a new song. Edit anything first.', 'success');
                 } else {
-                status('Editing "' + ((data.song && data.song.Title) || id) + '" — edits save instantly + atomically.', 'success');
+                status('Editing "' + ((data.song && data.song.Title) || id) + '" — '
+                    + (savePolicy.autoSave
+                        ? 'changes save by themselves after ' + Math.round(savePolicy.delayMs / 1000) + ' quiet seconds, or press Save.'
+                        : 'press Save (or Ctrl/Cmd+S) to save your changes.'), 'success');
                 }
                 consumeInitialTab();   /* #1628 — after mountTabs(), so the pane has content */
             } catch (e) {
@@ -946,7 +1269,34 @@ $pdSuggestForJs = [
            cleans it up. The 992 MUST match the .offcanvas-lg breakpoint. */
         try { window.matchMedia('(min-width: 992px)').addEventListener('change', (e) => { if (e.matches) { hideSidebarPanel(); } }); } catch (_e) {}
 
-        const sidebar = mountSidebar(byId('v2-sidebar'), { api: editorApi, toast, onSelect: (id) => { hideSidebarPanel(); loadSong(id); }, onSelectionChange: onSelChange });
+        const sidebar = mountSidebar(byId('v2-sidebar'), {
+            api: editorApi, toast, onSelect: (id) => { hideSidebarPanel(); loadSong(id); }, onSelectionChange: onSelChange,
+            /* #2287 P9 — unsaved new songs listed above the saved ones: open one, or delete it (after asking when it holds typed work). */
+            onSelectDraft: async (id) => {
+                const d = knownDrafts.get(id);
+                if (!d || (currentDraft && currentDraft.id === id)) { return; }
+                hideSidebarPanel();
+                const ran = await openDraft(d);
+                if (!ran) { if (currentSongId) { sidebar.setActive(currentSongId); } else if (currentDraft) { sidebar.setActiveDraft(currentDraft.id); } }
+            },
+            onDeleteDraft: async (id) => {
+                const d = knownDrafts.get(id);
+                if (!d) { return; }
+                if (draftIsDirty(d) && !(await confirmDialog({ title: 'Delete this unsaved song?', body: 'It has not been saved anywhere except this browser. Deleting it cannot be undone.', confirmLabel: 'Delete' }))) { return; }
+                if (currentDraft && currentDraft.id === id) { closeDraft(); } else { dropDraftRecord(d); }
+            },
+        });
+        /* #2287 P9 — unsaved new songs kept in this browser from an earlier visit (only this person's, only the new-song ones). */
+        try {
+            if (draftStorage && savePolicy.userId) {
+                listDrafts(draftStorage, savePolicy.userId).filter((x) => x.scope === 'song' && String(x.record).startsWith('new:')).forEach((x) => {
+                    const e = x.draft && Array.isArray(x.draft.entries) ? x.draft.entries[0] : null;
+                    const d = e ? normaliseStoredDraft(e.value) : null;
+                    if (d) { knownDrafts.set(d.id, d); }
+                });
+                syncDraftRows();
+            }
+        } catch (_e) { /* a damaged private copy must never stop the editor opening */ }
 
         /* #1997 — guided "New song" wizard. Mounted ONCE here (boot-level,
            like mountSidebar() immediately above — NOT inside mountTabs(),
@@ -959,7 +1309,7 @@ $pdSuggestForJs = [
             getSongbooks: () => sidebar.getSongbooks(),
             whenSongbooksReady: () => sidebar.whenLoaded(),
             findByBookAndNumber: (abbr, num) => sidebar.findByBookAndNumber(abbr, num),
-            addSong: (stub) => sidebar.addSong(stub),
+            openDraft: (seed) => openDraft(seed),   // #2287 P9 — the wizard opens a draft; the first Save makes the song
             loadSong: (id) => loadSong(id),
             toast,
             status,
@@ -1099,10 +1449,11 @@ $pdSuggestForJs = [
         byId('v2-bulk-delete').addEventListener('click', async () => {
             const ids = sidebar.getSelectedIds();
             if (!ids.length) { return; }
-            if (!window.confirm(
-                'Delete ' + ids.length + ' selected song(s)?\n\n'
-                + 'They move to Deleted songs — restorable from /manage/deleted-songs; nothing is permanently removed.'
-            )) { return; }
+            if (!(await confirmDialog({
+                body: 'Delete ' + ids.length + ' selected song(s)?\n\n'
+                    + 'They move to Deleted songs — restorable from /manage/deleted-songs; nothing is permanently removed.',
+                confirmLabel: 'Delete',
+            }))) { return; }
             try {
                 const r = await editorApi.bulkDelete(ids);
                 const deletedN = (r.deleted || []).length;
@@ -1320,12 +1671,10 @@ $pdSuggestForJs = [
             const errEl = byId('v2-new-err');
             errEl.textContent = '';
             if (!sb) { errEl.textContent = 'Pick a songbook.'; return; }
+            /* #2287/#2288 P9 — opens a DRAFT. Nothing is made in the database until the first Save.
+               openDraft() asks about unsaved work in the open song first (Save / Discard / Stay). */
             try {
-                const res = await editorApi.createSong(sb, title || 'New Song');
-                const book = sidebar.getSongbooks().find((b) => b.abbr === res.songbook);
-                sidebar.addSong({ id: res.songId, number: null, title: res.title, songbook: res.songbook, songbookName: book ? book.name : res.songbook });
-                if (newModal) { newModal.hide(); }
-                loadSong(res.songId);
+                if (await openDraft({ songbook: sb, title: title })) { if (newModal) { newModal.hide(); } }
             } catch (e) {
                 errEl.textContent = e.message;
             }
@@ -1339,7 +1688,8 @@ $pdSuggestForJs = [
            forced top-level navigation can't silently mint rows. */
         async function runDuplicate(sourceId) {
             if (!sourceId) { return; }
-            if (!window.confirm('Duplicate this song as a starting point for a new songbook?\n\nThe copy opens with an empty Songbook and Song number for you to set, and you can change anything before saving it as a new song.')) { return; }
+            if (!(await confirmDialog({ body: 'Duplicate this song as a starting point for a new songbook?\n\nThe copy opens with an empty Songbook and Song number for you to set, and you can change anything before saving it as a new song.', confirmLabel: 'Duplicate', danger: false }))) { return; }
+            if (!(await guardAction(async () => {}))) { return; }   // #2287 — unsaved work in the open song: Save / Discard / Stay first
             status('Duplicating…');
             try {
                 const res = await editorApi.duplicateSong(sourceId);
@@ -1352,9 +1702,9 @@ $pdSuggestForJs = [
         byId('v2-duplicate-btn').addEventListener('click', () => { runDuplicate(currentSongId); });
 
         /* ---- Manual Save (#1846) ----
-           ELI5: autosave already saves every field a second or so after you
-           stop typing; this button says "don't make me wait — save what's
-           pending right now, and tell me when it's done."
+           ELI5: edits wait until you press this (or Ctrl/Cmd+S), unless an
+           admin switched auto-save on (#2287, D-024); it sends what is waiting
+           and tells you when it is done.
 
            Wired ONCE here (not inside mountTabs()) so the listener survives a
            song switch — it reads the CURRENT `flushers` array by closure on
@@ -1376,36 +1726,20 @@ $pdSuggestForJs = [
         {
             const saveBtn = byId('v2-save-btn');
             if (saveBtn) {
-                saveBtn.addEventListener('click', async () => {
-                    if (!currentSongId) { return; }
-                    saveBtn.disabled = true;
-                    status('Saving…');
-                    try {
-                        const results = await Promise.all(flushers.map((fn) => Promise.resolve(fn()).catch(() => 1)));
-                        const failed = results.reduce((n, r) => n + (Number(r) || 0), 0);
-                        status(
-                            failed
-                                ? ('Saved — but ' + failed + ' change' + (failed > 1 ? 's' : '') + ' could not be saved (see messages above)')
-                                : 'All changes saved.',
-                            failed ? 'danger' : 'success'
-                        );
-                    } catch (e) {
-                        status('Save failed: ' + (e && e.message ? e.message : e), 'danger');
-                    } finally {
-                        saveBtn.disabled = false;
-                    }
-                });
+                /* #2287 — one Save at a time (saveNow() joins the serial chain); it sends every
+                   tab's waiting changes in mount order and reports the real outcome. */
+                saveBtn.addEventListener('click', () => { saveNow().catch(() => {}); });
             }
         }
 
         /* ---- Delete current song ---- */
         byId('v2-delete-btn').addEventListener('click', async () => {
-            if (!currentSongId) { toast('No song open to delete.', 'danger'); return; }
+            if (!currentSongId) { toast(currentDraft ? 'This song is only a draft: use "Discard this draft".' : 'No song open to delete.', currentDraft ? 'info' : 'danger'); return; }
             const name = (store.get('song') && store.get('song').Title) || currentSongId;
             /* SOFT delete since #1694 — honest copy: the song is hidden and
                restorable; only the admin-only Purge on /manage/deleted-songs
                is permanent. */
-            if (!window.confirm('Delete "' + name + '"?\n\nThis moves the song to Deleted songs: it disappears from the catalogue and every listing, but nothing is permanently removed. An admin can restore it — or permanently purge it — from /manage/deleted-songs.')) { return; }
+            if (!(await confirmDialog({ body: 'Delete "' + name + '"?\n\nThis moves the song to Deleted songs: it disappears from the catalogue and every listing, but nothing is permanently removed. An admin can restore it — or permanently purge it — from /manage/deleted-songs.', confirmLabel: 'Delete' }))) { return; }
             const gone = currentSongId;
             loadSeq++;   // invalidate any in-flight loadSong so it can't repaint the deleted song
             try {
@@ -1416,6 +1750,7 @@ $pdSuggestForJs = [
                    top-of-function flush (see FIX #1's comment there) finds
                    `flushers` already reset to [] and has nothing stale left
                    to fire against a song that no longer exists. */
+                dropDraft(gone);
                 teardownTabs();
                 sidebar.removeSong(gone);
                 currentSongId = null;
@@ -1452,9 +1787,8 @@ $pdSuggestForJs = [
          * was rendered would otherwise silently mint a second song on the same
          * number.
          *
-         * Sequenced rather than parameterised because v2's create_song mints
-         * its own canonical id and takes no number — Number is a separate
-         * metadata field. So: create -> set number -> load.
+         * Since #2287 P9 this opens a DRAFT carrying the number; the first Save sends the whole
+         * draft to create_song_from_draft in one transaction (id, number and all).
          */
         const prefillBook = <?= json_encode($prefillBook) ?>;
         function prefillNumber() {
@@ -1477,23 +1811,10 @@ $pdSuggestForJs = [
                 return;
             }
 
+            /* #2287 P9 — a draft, not a database row: the number is already on it, and the first
+               Save makes the song (409 number_taken if somebody used the number meanwhile). */
             try {
-                const res = await editorApi.createSong(book, 'New Song');
-                try {
-                    await editorApi.updateMetadata(res.songId, 'number', num);
-                } catch (e) {
-                    /* The song EXISTS at this point; only the number failed. Say so
-                       precisely — "create failed" would send the curator hunting for
-                       a song that is actually there, and they would create a second. */
-                    status('Created ' + res.songId + ' but could not set number ' + num
-                           + ': ' + e.message + ' — set it on the Metadata tab.', 'danger');
-                }
-                const book0 = sidebar.getSongbooks().find((b) => b.abbr === res.songbook);
-                sidebar.addSong({
-                    id: res.songId, number: num, title: res.title,
-                    songbook: res.songbook, songbookName: book0 ? book0.name : res.songbook,
-                });
-                loadSong(res.songId);
+                await openDraft({ songbook: book, number: num, title: '' });
             } catch (e) {
                 status('Could not start ' + book + ' ' + num + ': ' + e.message, 'danger');
             }
@@ -1514,6 +1835,7 @@ $pdSuggestForJs = [
             status('Pick a song from the list, create a New one, or try Guided for a step-by-step start.');
         }
     </script>
+    <?php $GLOBALS['_adminUnsavedSelfArmed'] = true; /* this page arms the unsaved-changes warning itself (#2288) */ ?>
     <?php require dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-footer.php'; ?>
 </body>
 </html>

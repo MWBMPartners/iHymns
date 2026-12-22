@@ -76,13 +76,20 @@ public struct SetlistSongEntry: Sendable, Hashable, Codable, Identifiable {
     /// plays in its normal, unmodified component order.
     public let arrangement: [Int]?
 
+    /// Every key on the wire entry that this app does not know (for example
+    /// the leader's private `notes`, #2305). Kept exactly as received and
+    /// written back on the next sync, so another device's data is never wiped.
+    public var extras: [String: JSONValue]
+
     public init(
         songId: SongID,
         title: String,
         songbookAbbreviation: String,
         number: Int,
-        arrangement: [Int]? = nil
+        arrangement: [Int]? = nil,
+        extras: [String: JSONValue] = [:]
     ) {
+        self.extras = extras
         self.songId = songId
         self.title = title
         self.songbookAbbreviation = songbookAbbreviation
@@ -120,6 +127,35 @@ public struct SetlistSongEntry: Sendable, Hashable, Codable, Identifiable {
         case songbookAbbreviation = "songbook"
         case number
         case arrangement
+        static let allKnown: Set<String> = ["id", "title", "songbook", "number", "arrangement"]
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        songId = try container.decode(SongID.self, forKey: .songId)
+        title = try container.decode(String.self, forKey: .title)
+        songbookAbbreviation = try container.decode(String.self, forKey: .songbookAbbreviation)
+        number = try container.decode(Int.self, forKey: .number)
+        arrangement = try container.decodeIfPresent([Int].self, forKey: .arrangement)
+        let all = try decoder.container(keyedBy: DynamicCodingKey.self)
+        var found: [String: JSONValue] = [:]
+        for key in all.allKeys where !CodingKeys.allKnown.contains(key.stringValue) {
+            found[key.stringValue] = try all.decode(JSONValue.self, forKey: key)
+        }
+        extras = found
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(songId, forKey: .songId)
+        try container.encode(title, forKey: .title)
+        try container.encode(songbookAbbreviation, forKey: .songbookAbbreviation)
+        try container.encode(number, forKey: .number)
+        try container.encodeIfPresent(arrangement, forKey: .arrangement)
+        var dynamic = encoder.container(keyedBy: DynamicCodingKey.self)
+        for (key, value) in extras where !CodingKeys.allKnown.contains(key) {
+            try dynamic.encode(value, forKey: DynamicCodingKey(key))
+        }
     }
 }
 
@@ -149,18 +185,58 @@ public struct Setlist: Sendable, Hashable, Codable, Identifiable {
     public let createdAt: String?
     public let updatedAt: String?
 
+    /// Every top-level key this app does not know (for example the service
+    /// `plan` / `slots`, #2305). Kept exactly as received and written back on
+    /// the next sync, so the web's service plan is never wiped by this app.
+    public var extras: [String: JSONValue]
+
     public init(
         id: String,
         name: String,
         songs: [SetlistSongEntry] = [],
         createdAt: String? = nil,
-        updatedAt: String? = nil
+        updatedAt: String? = nil,
+        extras: [String: JSONValue] = [:]
     ) {
+        self.extras = extras
         self.id = id
         self.name = name
         self.songs = songs
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, songs, createdAt, updatedAt
+        static let allKnown: Set<String> = ["id", "name", "songs", "createdAt", "updatedAt"]
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        songs = try container.decodeIfPresent([SetlistSongEntry].self, forKey: .songs) ?? []
+        createdAt = try container.decodeIfPresent(String.self, forKey: .createdAt)
+        updatedAt = try container.decodeIfPresent(String.self, forKey: .updatedAt)
+        let all = try decoder.container(keyedBy: DynamicCodingKey.self)
+        var found: [String: JSONValue] = [:]
+        for key in all.allKeys where !CodingKeys.allKnown.contains(key.stringValue) {
+            found[key.stringValue] = try all.decode(JSONValue.self, forKey: key)
+        }
+        extras = found
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(name, forKey: .name)
+        try container.encode(songs, forKey: .songs)
+        try container.encodeIfPresent(createdAt, forKey: .createdAt)
+        try container.encodeIfPresent(updatedAt, forKey: .updatedAt)
+        var dynamic = encoder.container(keyedBy: DynamicCodingKey.self)
+        for (key, value) in extras where !CodingKeys.allKnown.contains(key) {
+            try dynamic.encode(value, forKey: DynamicCodingKey(key))
+        }
     }
 
     /// Mints a fresh, collision-safe client-generated setlist id.

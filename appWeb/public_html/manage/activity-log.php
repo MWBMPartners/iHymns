@@ -20,6 +20,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'db_mysql.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'environment.php'; // #1315 — ihymns_environment() for the per-env log default
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'csv_safe.php'; // ihymns_fputcsv() — CSV formula-injection neutraliser
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'time_display.php'; // #2290 shared <time> element (viewer-local via js/utils/datetime.js)
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'activity_log_geo.php'; // #1969 API-coverage Batch 5 — shared with api.php's admin_ip_geolocate
 
 requireAuth();
@@ -390,10 +391,8 @@ $renderActivityRows = function (array $rowsToRender) use ($hasObsCols, $resultBa
             data-row-id="<?= $rowId ?>"
             data-created="<?= htmlspecialchars($rowCreatedAt, ENT_QUOTES, 'UTF-8') ?>">
             <td class="text-muted small activity-when"
-                data-ts="<?= (int)$createdTs ?>"
-                data-ms="<?= htmlspecialchars($createdMs, ENT_QUOTES, 'UTF-8') ?>"
-                title="<?= htmlspecialchars($createdUtcFull, ENT_QUOTES, 'UTF-8') ?> UTC">
-                <?= htmlspecialchars($createdUtcStr, ENT_QUOTES, 'UTF-8') ?><?php if ($createdMs !== ''): ?><span class="text-muted">.<?= htmlspecialchars($createdMs, ENT_QUOTES, 'UTF-8') ?></span><?php endif; ?> <span class="text-muted">UTC</span>
+                data-ms="<?= htmlspecialchars($createdMs, ENT_QUOTES, 'UTF-8') ?>">
+                <?= ihymnsTimeHtmlEpoch($createdTs, 'seconds') ?><?php if ($createdMs !== ''): ?><span class="text-muted">.<?= htmlspecialchars($createdMs, ENT_QUOTES, 'UTF-8') ?></span><?php endif; ?>
             </td>
             <?php if ($hasObsCols): ?>
             <td>
@@ -737,7 +736,7 @@ try {
             (alpha&nbsp;·&nbsp;beta&nbsp;·&nbsp;production) share one database, so this log
             spans them all — use the <strong>Env</strong> column / filter to tell them apart.
             The <strong>When</strong> column shows your <strong>local</strong> time
-            (<span data-activity-tz>detecting…</span>); CSV export is in UTC.
+            (your own time zone, shown beside each time); CSV export is in UTC.
         </p>
 
         <form method="GET" class="row g-2 mb-3 small">
@@ -859,7 +858,7 @@ try {
                                      If the script doesn't run (CSP block, ancient browser),
                                      the cells stay UTC and the header keeps its initial
                                      "(UTC)" suffix. (#723) */ ?>
-                            <th scope="col" style="width: 11rem;" id="activity-when-header" data-sort-key="when"   data-sort-type="text">When (UTC)</th>
+                            <th scope="col" style="width: 11rem;" id="activity-when-header" data-sort-key="when"   data-sort-type="text">When</th>
                             <?php if ($hasObsCols): ?><th scope="col" style="width: 5rem;" data-sort-key="env" data-sort-type="text">Env</th><?php endif; ?>
                             <th scope="col" style="width: 10rem;" data-sort-key="user"   data-sort-type="text">User</th>
                             <th scope="col" data-sort-key="action" data-sort-type="text">Action</th>
@@ -954,54 +953,12 @@ try {
     (function () {
         var NS = (window.iHymnsActivityLog = window.iHymnsActivityLog || {});
 
-        /* ---- Visitor-local time conversion (#805, replaces #721 / #723). ----
-           Each .activity-when cell carries data-ts="<unix-seconds-utc>". We
-           multiply by 1000, build a Date, format via Intl.DateTimeFormat in the
-           visitor's resolved timezone, and replace the cell's text. The
-           server-rendered "YYYY-MM-DD HH:MM:SS UTC" fallback stays if Intl is
-           unavailable OR the TZ can't be resolved. */
-        var visitorTz = '';
-        var fmt = null;
-        try {
-            if (typeof Intl !== 'undefined' && Intl.DateTimeFormat) {
-                var resolved = Intl.DateTimeFormat().resolvedOptions();
-                visitorTz = (resolved && resolved.timeZone) ? resolved.timeZone : '';
-                if (visitorTz) {
-                    fmt = new Intl.DateTimeFormat(undefined, {
-                        year:    'numeric', month:  '2-digit', day:    '2-digit',
-                        hour:    '2-digit', minute: '2-digit', second: '2-digit',
-                        hour12:  false,
-                        timeZone: visitorTz,
-                    });
-                }
-            }
-        } catch (_e) { fmt = null; }
-
-        NS.localiseTimes = function (root) {
-            if (!fmt) return; /* fall back to server-rendered UTC */
-            var scope = root || document;
-            var cells = scope.querySelectorAll('.activity-when[data-ts]');
-            Array.prototype.forEach.call(cells, function (cell) {
-                if (cell.getAttribute('data-tz-done')) return; /* idempotent re-runs */
-                var ts = parseInt(cell.getAttribute('data-ts') || '0', 10);
-                if (!ts) return;
-                var d = new Date(ts * 1000);
-                if (isNaN(d.getTime())) return;
-                /* Reformat to "YYYY-MM-DD HH:MM:SS" — matches the table's visual
-                   cadence; some locales would otherwise produce
-                   "30/04/2026, 14:53:42" which jars in a tabular layout. */
-                var parts = fmt.formatToParts(d).reduce(function (acc, p) {
-                    if (p.type !== 'literal') acc[p.type] = p.value; return acc;
-                }, {});
-                /* #1287 — re-append the sub-second fraction (timezone-invariant). */
-                var ms = cell.getAttribute('data-ms') || '';
-                cell.textContent = parts.year + '-' + parts.month + '-' + parts.day
-                    + ' ' + parts.hour + ':' + parts.minute + ':' + parts.second
-                    + (ms ? '.' + ms : '');
-                cell.setAttribute('title', cell.textContent + ' (' + visitorTz + ')');
-                cell.setAttribute('data-tz-done', '1');
-            });
-        };
+        /* ---- Visitor-local time (#2290, D-026; replaces the #805 converter). ----
+           Each time cell is a <time datetime> element from ihymnsTimeHtmlEpoch();
+           the shared installTimeUpgrader() in admin-footer.php rewrites it to the
+           viewer's own zone (UTC, labelled, if the zone cannot be read). Rows
+           appended by infinite scroll are picked up by its MutationObserver, so
+           there is nothing to re-run here. */
 
         /* ---- #1208 async country flags. ---- Collect IPs whose flag isn't
            rendered yet, resolve them via the CSRF-guarded geo backfill endpoint,
@@ -1070,17 +1027,8 @@ try {
         };
 
         /* Initial-render pass (same effect as before #1302). */
-        try { NS.localiseTimes(document); } catch (_e) {}
         try { NS.backfillFlags(document); } catch (_e) {}
 
-        /* #1207 — keep the header short ("When (local)"); surface the actual
-           timezone in the blurb instead. Done once, not per row. */
-        if (fmt && visitorTz) {
-            var header = document.getElementById('activity-when-header');
-            if (header) header.textContent = 'When (local)';
-            var tzLabel = document.querySelector('[data-activity-tz]');
-            if (tzLabel) tzLabel.textContent = visitorTz;
-        }
     })();
     </script>
 
@@ -1190,7 +1138,7 @@ try {
            still a single geo POST rather than one per row. */
         function enhanceAppendedRows(rows) {
             rows.forEach(function (tr) {
-                try { if (NS.localiseTimes) NS.localiseTimes(tr); } catch (_e) {}
+                /* times upgrade themselves (#2290) */
             });
             try { if (NS.backfillFlags) NS.backfillFlags(rows); } catch (_e) {}
         }

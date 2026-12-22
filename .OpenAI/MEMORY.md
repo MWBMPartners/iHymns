@@ -94,3 +94,5 @@ _Last updated: 2026-11-24._
   (Dependabot, GitHub Security, lockfile refreshes) go into a single PR, because separate ones touch the
   same lockfile and race each other. If several exist, fold them into one and close the rest.
   Text: `.claude/standing-directives.md` section 15.
+
+- **Editor safety and time zones (#2286):** rules 58 and 59 in `.claude/CLAUDE.md`; current state in `docs/HANDOFF.md`; plan `docs/plans/editor-safety-and-timezones-2286.md`. Pointer only.

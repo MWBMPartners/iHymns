@@ -22,6 +22,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'config.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'db_mysql.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'api_keys.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'time_display.php'; /* #2290 shared <time> element, viewer-local via js/utils/datetime.js */
 
 if (!isAuthenticated()) {
     header('Location: /manage/login');
@@ -365,8 +366,8 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                                . ($pd === null ? '<span class="text-secondary" title="no limit">&infin;</span>' : (int)$pd);
                         ?>
                     </td>
-                    <td data-col-priority="tertiary" data-sort-value="<?= htmlspecialchars((string)($k['LastUsedAt'] ?? ''), ENT_QUOTES) ?>"><?= $k['LastUsedAt'] ? htmlspecialchars((string)$k['LastUsedAt'], ENT_QUOTES) : '<span class="text-secondary">never</span>' ?></td>
-                    <td data-col-priority="tertiary"><?= htmlspecialchars((string)$k['CreatedAt'], ENT_QUOTES) ?></td>
+                    <td data-col-priority="tertiary" data-sort-value="<?= htmlspecialchars((string)($k['LastUsedAt'] ?? ''), ENT_QUOTES) ?>"><?= $k['LastUsedAt'] ? ihymnsTimeHtml($k['LastUsedAt']) : '<span class="text-secondary">never</span>' ?></td>
+                    <td data-col-priority="tertiary"><?= ihymnsTimeHtml($k['CreatedAt']) ?></td>
                     <td data-col-priority="primary" class="text-end">
                         <button type="button" class="btn btn-sm btn-outline-primary" data-edit-limits
                                 data-per-min="<?= $k['RateLimitPerMin'] === null ? '' : (int)$k['RateLimitPerMin'] ?>"
@@ -404,7 +405,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                         <td><?= htmlspecialchars((string)$rq['Label'], ENT_QUOTES) ?></td>
                         <td><code class="small"><?= htmlspecialchars((string)$rq['Scope'], ENT_QUOTES) ?></code></td>
                         <td class="small"><?= $rq['Justification'] !== '' ? htmlspecialchars((string)$rq['Justification'], ENT_QUOTES) : '<span class="text-secondary">—</span>' ?></td>
-                        <td class="small text-secondary"><?= htmlspecialchars((string)$rq['CreatedAt'], ENT_QUOTES) ?></td>
+                        <td class="small text-secondary"><?= ihymnsTimeHtml($rq['CreatedAt']) ?></td>
                         <td class="text-end">
                             <button type="button" class="btn btn-sm btn-success" data-approve-req>Approve &amp; mint</button>
                             <button type="button" class="btn btn-sm btn-outline-danger" data-reject-req>Reject</button>
@@ -447,7 +448,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                             <td><code class="small"><?= htmlspecialchars((string)$rq['Scope'], ENT_QUOTES) ?></code></td>
                             <td data-sort-value="<?= htmlspecialchars($st, ENT_QUOTES) ?>"><span class="badge <?= $badge ?>"><?= htmlspecialchars($st, ENT_QUOTES) ?></span></td>
                             <td class="small"><?= htmlspecialchars((string)($rq['ReviewNote'] ?? ''), ENT_QUOTES) ?></td>
-                            <td class="small text-secondary"><?= htmlspecialchars((string)$rq['CreatedAt'], ENT_QUOTES) ?></td>
+                            <td class="small text-secondary"><?= ihymnsTimeHtml($rq['CreatedAt']) ?></td>
                         </tr>
                     <?php endforeach; ?>
                     </tbody>
@@ -582,7 +583,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
         return fetch('/manage/api-keys', { method: 'POST', body: body, credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
             .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); });
     }
-    function toast(msg, ok) { if (window.showToast) { window.showToast(msg, ok ? 'success' : 'error'); } else { alert(msg); } }
+    function toast(msg, ok) { window.iHymnsToast.show(msg, ok ? 'success' : 'error'); }
 
     var form = document.getElementById('keyForm');
     var resultBox = document.getElementById('keyResult');
@@ -637,8 +638,8 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
         });
     });
     document.querySelectorAll('[data-delete-key]').forEach(function (btn) {
-        btn.addEventListener('click', function () {
-            if (!confirm('Delete this API key permanently? Any client using it will stop working immediately.')) { return; }
+        btn.addEventListener('click', async function () {
+            if (!(await window.iHymnsConfirm.confirm({ body: 'Delete this API key permanently? Any client using it will stop working immediately.', confirmLabel: 'Delete' }))) { return; }
             var tr = btn.closest('tr');
             var id = tr.getAttribute('data-id');
             post({ action: 'delete', id: id }).then(function (res) {
@@ -701,9 +702,9 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
         });
     }
     document.querySelectorAll('[data-approve-req]').forEach(function (btn) {
-        btn.addEventListener('click', function () {
+        btn.addEventListener('click', async function () {
             var id = btn.closest('tr').getAttribute('data-req-id');
-            if (!confirm('Approve this request and mint the key now?')) { return; }
+            if (!(await window.iHymnsConfirm.confirm({ body: 'Approve this request and mint the key now?', confirmLabel: 'Approve', danger: false }))) { return; }
             btn.disabled = true;
             post({ action: 'approve_request', id: id }).then(function (res) {
                 btn.disabled = false;

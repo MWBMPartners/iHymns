@@ -22,6 +22,7 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEP
    works.php already carry for the same helper (rule #22 — reuse, not
    re-fork). */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_soft_delete.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'time_display.php'; /* #2290 shared <time> element, viewer-local via js/utils/datetime.js */
 
 if (!isAuthenticated()) {
     header('Location: /manage/login');
@@ -302,7 +303,7 @@ try {
                         </td>
                         <td class="text-muted"><?= htmlspecialchars($r['Songbook'] ?: '—') ?></td>
                         <td class="text-muted small">
-                            <?= htmlspecialchars(substr((string)$r['CreatedAt'], 0, 16)) ?>
+                            <?= ihymnsTimeHtml($r['CreatedAt'], 'compact') ?>
                         </td>
                         <td class="text-muted">
                             <?php if (!empty($r['requested_by'])): ?>
@@ -332,7 +333,7 @@ try {
                     </tr>
                     <tr class="collapse" id="row-<?= (int)$r['Id'] ?>">
                         <td colspan="7" class="bg-body-secondary p-3">
-                            <form method="post" class="row g-2 req-update-form">
+                            <form data-unsaved method="post" class="row g-2 req-update-form">
                                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrfToken()) ?>">
                                 <input type="hidden" name="id" value="<?= (int)$r['Id'] ?>">
                                 <div class="col-md-3">

@@ -12,6 +12,11 @@ with none of the behind-the-scenes technical detail.
 
 ## 1.4.0 — 28 September 2026
 
+- **Swipe and arrow keys follow your set list** — While you are following a set list, swiping sideways or pressing the left and right arrow keys now moves to the previous or next song in your set (not the songbook's neighbouring song), and only one pair of Previous and Next buttons is shown. The arrow keys work for set lists even if keyboard shortcuts are switched off, and a song that appears twice keeps the right place.
+- **Your changes wait until you press Save** — When you edit a song, tune, publisher or work, nothing is stored until you press Save (or Ctrl/Cmd+S). If you try to leave with unsaved changes you are asked first, and a copy is kept privately on your device in case your browser closes. A new song is only created when you first save it.
+- **Undo a delete** — After you delete a musician, tune, publisher, link or credit, an Undo button stays on screen for 10 seconds.
+- **Times in your own time zone** — Times are shown in your own time zone, with the zone name beside them.
+- **One look for questions** — Questions such as "Are you sure?" now appear in the app's own tidy box instead of a plain browser pop-up.
 - **Your place is kept on iPhone Duo** — The song you tapped stays on screen when you open or close the phone, and when you leave the app and come back (but not after you force-quit it). On a closed phone, Back takes you to the list and forgets the song; on an open phone, Back takes you to the songbook's songs and keeps your place.
 - **Show words on a projector or TV** — On iPhone and iPad, tap More at the bottom of a song, then Show on Screen, to put the words on a projector, TV or AirPlay screen while your phone becomes the remote. Only confirmed public-domain songs can be shown this way.
 - **Two windows on iPad and iPhone Duo** — Tap More, then Open in New Window, to read a different song or a set list beside the first.

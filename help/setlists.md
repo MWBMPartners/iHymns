@@ -41,6 +41,8 @@ This only affects how the song plays back **from this set list** — the song's 
 
 Once your set list is built, tap **Use** (or simply tap any song in the list to jump straight to it) and a slim bar appears pinned to the bottom of the screen with **Prev** / **Next** buttons and a "3 of 6" position counter. Keep using Prev/Next and it carries you from song to song in the order you set — no need to go back to the list and pick manually each time.
 
+Swiping sideways on a song, and the **left** and **right arrow keys**, follow the set list too: while the bar is showing they move to the previous or next song **in your set**, not the songbook's neighbouring song, and the songbook's own Previous/Next links are hidden so only one pair is on screen. The arrow keys work for set lists even if you have switched off keyboard shortcuts in Settings. At the last song, Next does nothing. If the same song is in the list twice, you stay on the copy you moved to. Open a song that is not in the set and the usual songbook Previous/Next come back.
+
 The bar stays with you across pages until you tap its **✕** to leave set-list mode, so you can still browse elsewhere (search, favourites, and so on) without losing your place — coming back to a song puts the bar right back where you left it.
 
 ---

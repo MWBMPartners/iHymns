@@ -28,6 +28,10 @@ info:
     under either version. (The handful of non-JSON responses — streaming/CSV
     exports, the `health` probe — are outside the envelope by nature.)
 
+    **Timestamps are UTC.** Every timestamp in every API response stays in UTC
+    (`YYYY-MM-DD HH:MM:SS`, or ISO 8601 where noted); only the web pages convert
+    to the viewer's time zone for display (#2290).
+
     Three further surfaces share the action-query pattern:
 
     - The legacy admin **Editor API** (`/manage/editor/api.php`) — gated by the
@@ -22587,6 +22591,9 @@ paths:
       tags: [Editor API v2]
       summary: Create a new song with a server-owned canonical SongId
       description: |
+        **The song editor no longer calls this** (since #2287/#2288, plan P9 it opens a draft
+        and uses `create_song_from_draft` on the first Save); it stays for other clients.
+
         POST, editor role only. `songbook` defaults to `MISC`, `title`
         defaults to `"New Song"` (clamped to 500 chars). Mints the id via
         the shared `<ABBR>-<NNNNNN>` allocator (never a client-supplied id),
@@ -22617,6 +22624,87 @@ paths:
                   songbook: { type: string }
         "400":
           description: Unknown songbook abbreviation
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  /manage/editor/api2.php?action=create_song_from_draft:
+    post:
+      operationId: editorCreateSongFromDraft
+      tags: [Editor API v2]
+      summary: Make a new song, in one all-or-nothing step, from a draft the editor has been holding (#2287, #2288)
+      description: |
+        POST, `edit_songs` only; the same-origin header (or a Bearer token) is
+        required like every other write. **A new song is a draft in the editor
+        until its first Save** (D-025 item 3): "New song", the Guided wizard and
+        the Missing-Numbers link open a draft and call nothing; this is the one
+        request that makes the song. It replaces the old create-at-once
+        `create_song` call in the editor (the `create_song` action still
+        exists for other clients).
+
+        One transaction: check the songbook → check the number is not already
+        used there (rows locked with `FOR UPDATE`) → allocate the id → insert the
+        bare row → apply the draft through the same engine a revision restore and
+        `duplicate_song` use (so a tune or copyright holder named in the draft is
+        found-or-created here, on Save, and nowhere earlier) → alternative titles
+        → first revision. Any failure rolls everything back, so no half-made song
+        is ever left behind. The browser never chooses the id, the songbook of an
+        existing row, the deleted flag or the permalink; only `song`, `components`,
+        `credits`, `tags` and `links` are read from `snapshot` (the
+        `load_song`/revision-snapshot shape), at most 200 sections and 20
+        alternative titles.
+
+        **Status is the contract; `reason` names the case (rule #35).**
+        **409 `number_taken`** means another song in that songbook already has the
+        number (it was free when the draft was started); `existingSongId` names it,
+        nothing was created, and the editor keeps the draft and says so in words.
+        **409 `not_migrated`**: part of the draft needs a table this install does
+        not have yet (alternative titles). 422 `number_invalid` /
+        `alt_titles_invalid` / `snapshot_invalid`; 400 `songbook_required` /
+        `songbook_not_found`; 403 without the entitlement.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [songbook]
+              properties:
+                songbook: { type: string, example: MP, description: "Songbook abbreviation (upper-cased); must exist." }
+                title: { type: string, example: Amazing Grace, description: "Trimmed; empty becomes \"New Song\"; clamped to 500 characters." }
+                number: { type: integer, nullable: true, minimum: 1, description: "Optional song number, 1 or more." }
+                altTitles: { type: array, maxItems: 20, items: { type: string }, description: "Other titles the song is known by." }
+                snapshot:
+                  type: object
+                  description: "Optional starting content in the load_song shape; only these keys are read."
+                  properties:
+                    song: { type: object }
+                    components: { type: array, maxItems: 200, items: { type: object } }
+                    credits: { type: object }
+                    tags: { type: array, items: { type: object } }
+                    links: { type: array, items: { type: object } }
+      responses:
+        "200":
+          description: Song created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  songId: { type: string, example: MP-001234 }
+                  title: { type: string }
+                  songbook: { type: string }
+                  number: { type: integer, nullable: true }
+        "400":
+          description: No songbook, or the songbook does not exist (`reason` songbook_required / songbook_not_found)
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "403":
+          description: The edit_songs entitlement is required
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: "`reason` number_taken (with `existingSongId`) or not_migrated. Nothing was created."
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "422":
+          description: "`reason` number_invalid, alt_titles_invalid or snapshot_invalid"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 
   /manage/editor/api2.php?action=duplicate_song:

@@ -300,42 +300,40 @@ ok('(a1) MUTATION PROOF: removing id="v2-new-btn" makes the presence check go fa
    call living somewhere else in the same file (the #1840-k lesson). */
 $manualCreateRegion = boundedRegion($pageSrc, "byId('v2-new-create').addEventListener", "byId('v2-duplicate-btn')");
 ok('(a2) isolated the manual create-handler region (non-empty)', $manualCreateRegion !== '');
-ok("(a2) manual create handler calls editorApi.createSong(sb, title || 'New Song')",
-    str_contains($manualCreateRegion, "editorApi.createSong(sb, title || 'New Song')"));
+ok("(a2) manual create handler opens a draft: openDraft({ songbook: sb, title: title }) (P9: nothing is made until the first Save)",
+    str_contains($manualCreateRegion, "openDraft({ songbook: sb, title: title })"));
 
 $mutatedNoManualCreate = str_replace(
-    "editorApi.createSong(sb, title || 'New Song')",
-    "editorApi.zzzMutatedCreateSong(sb, title || 'New Song')",
+    "openDraft({ songbook: sb, title: title })",
+    "zzzMutatedOpenDraft({ songbook: sb, title: title })",
     $pageSrc
 );
-ok('(a2) MUTATION PROOF: renaming the manual handler\'s createSong call makes the bounded-region check go false',
-    !str_contains(boundedRegion($mutatedNoManualCreate, "byId('v2-new-create').addEventListener", "byId('v2-duplicate-btn')"), "editorApi.createSong(sb, title || 'New Song')"));
+ok('(a2) MUTATION PROOF: renaming the manual handler\'s openDraft call makes the bounded-region check go false',
+    !str_contains(boundedRegion($mutatedNoManualCreate, "byId('v2-new-create').addEventListener", "byId('v2-duplicate-btn')"), "openDraft({ songbook: sb, title: title })"));
 
 /* (a3) runPrefill() — bounded to its OWN function region, distinct from
    the manual handler's region above. */
 $runPrefillRegion = boundedRegion($pageSrc, 'async function runPrefill(book, numStr)', '/* ---- initial ---- */');
 ok('(a3) isolated runPrefill()\'s own region (non-empty)', $runPrefillRegion !== '');
-ok("(a3) runPrefill() calls editorApi.createSong(book, 'New Song')",
-    str_contains($runPrefillRegion, "editorApi.createSong(book, 'New Song')"));
-ok("(a3) runPrefill() calls editorApi.updateMetadata(res.songId, 'number', num)",
-    str_contains($runPrefillRegion, "editorApi.updateMetadata(res.songId, 'number', num)"));
+ok("(a3) runPrefill() opens a draft carrying the number: openDraft({ songbook: book, number: num, title: '' })",
+    str_contains($runPrefillRegion, "openDraft({ songbook: book, number: num, title: '' })"));
 
 $mutatedNoPrefillNumber = str_replace(
-    "editorApi.updateMetadata(res.songId, 'number', num)",
-    "editorApi.zzzMutated(res.songId, 'number', num)",
+    "openDraft({ songbook: book, number: num, title: '' })",
+    "zzzMutatedOpenDraft({ songbook: book, number: num, title: '' })",
     $pageSrc
 );
-ok('(a3) MUTATION PROOF: renaming runPrefill()\'s updateMetadata call makes the bounded-region check go false',
-    !str_contains(boundedRegion($mutatedNoPrefillNumber, 'async function runPrefill(book, numStr)', '/* ---- initial ---- */'), "editorApi.updateMetadata(res.songId, 'number', num)"));
+ok('(a3) MUTATION PROOF: renaming runPrefill()\'s openDraft call makes the bounded-region check go false',
+    !str_contains(boundedRegion($mutatedNoPrefillNumber, 'async function runPrefill(book, numStr)', '/* ---- initial ---- */'), "openDraft({ songbook: book, number: num, title: '' })"));
 
 /* Cross-check: the manual region and the runPrefill region are genuinely
    DISJOINT (a mutation of one must never be masked by the other still
-   containing the same literal, since both call createSong with different
-   argument shapes anyway — this pins that difference explicitly). */
-ok('(a) manual handler and runPrefill() use DIFFERENT createSong() call shapes (proves the two regions are not the same text)',
-    str_contains($manualCreateRegion, "createSong(sb, title || 'New Song')")
-    && str_contains($runPrefillRegion, "createSong(book, 'New Song')")
-    && !str_contains($manualCreateRegion, "createSong(book, 'New Song')"));
+   containing the same literal — the two call openDraft with different
+   argument shapes; this pins that difference explicitly). */
+ok('(a) manual handler and runPrefill() use DIFFERENT openDraft() call shapes (proves the two regions are not the same text)',
+    str_contains($manualCreateRegion, "openDraft({ songbook: sb, title: title })")
+    && str_contains($runPrefillRegion, "openDraft({ songbook: book, number: num, title: '' })")
+    && !str_contains($manualCreateRegion, "openDraft({ songbook: book, number: num, title: '' })"));
 
 /* ---- (b) wizard wired ---- */
 ok('(b) page emits id="v2-new-wizard-modal"', str_contains($pageSrc, 'id="v2-new-wizard-modal"'));
@@ -377,10 +375,12 @@ foreach ($bannedActionLiterals as $lit) {
     ok("(d) new-song-wizard.js never spells out the raw api2 action string '{$lit}'",
         !preg_match('/[\'"]' . preg_quote($lit, '/') . '[\'"]/', $wizardCode));
 }
-ok('(d) finish() calls ctx.api.createSong(', str_contains($wizardCode, 'ctx.api.createSong('));
-ok('(d) finish() calls ctx.api.replaceComponents(', str_contains($wizardCode, 'ctx.api.replaceComponents('));
-ok('(d) finish() calls ctx.api.updateMetadata(', str_contains($wizardCode, 'ctx.api.updateMetadata('));
-ok('(d) finish() calls ctx.api.addAltTitle(', str_contains($wizardCode, 'ctx.api.addAltTitle('));
+ok('(d) finish() hands the shell a draft: ctx.openDraft(', str_contains($wizardCode, 'ctx.openDraft('));
+foreach (['createSong', 'createSongFromDraft', 'replaceComponents', 'updateMetadata', 'addAltTitle'] as $writeName) {
+    ok("(d) P9: the wizard makes no write itself (no ctx.api.{$writeName}()", !str_contains($wizardCode, 'ctx.api.' . $writeName . '('));
+}
+ok('(d) MUTATION PROOF: a ctx.api.createSong( call injected into the wizard is detected',
+    str_contains(stripComments($wizardSrc . "\nctx.api.createSong(a, b);"), 'ctx.api.createSong('));
 
 $mutatedFetch = str_replace('missingSongNumbers', 'missingSongNumbers', $wizardSrc); // no-op precondition holder
 $mutatedWithFetch = preg_replace('/export function mountNewSongWizard\(ctx\) \{/', 'export function mountNewSongWizard(ctx) { fetch("/zzz");', $wizardSrc, 1);
@@ -472,10 +472,9 @@ echo "\n{$passed} passed, {$failed} failed.\n";
 if ($failed > 0) {
     exit(1);
 }
-echo "The plain New-song modal + runPrefill() stay byte-identical, the guided wizard is wired\n"
-   . "through the SAME shared stepper + the SAME existing api2.php write actions (no forked\n"
-   . "create/write path, no raw action-string literal, the seeded structure delegates to\n"
-   . "ed2_persistComponents()), editor2.php and api2.php agree on who is let in, and\n"
-   . "numberAvailability()'s five-outcome truth table is proven functionally (not by text\n"
+echo "The plain New-song modal, runPrefill() and the guided wizard all open a DRAFT through the one\n"
+   . "openDraft() hand-over (P9: no write until the first Save), the wizard is wired through the SAME\n"
+   . "shared stepper and makes no write of its own, editor2.php and api2.php agree on who is let in,\n"
+   . "and numberAvailability()'s five-outcome truth table is proven functionally (not by text\n"
    . "match) via the Node test it delegates to.\n";
 exit(0);

@@ -56,6 +56,7 @@
  *  §8.1) — this is the safe, consent+visibility subset only.
  * ========================================================================== */
 
+import { confirmDialog } from '../utils/confirm-dialog.js';
 import { apiFetch } from '../utils/api-client.js';
 /* Side-effect only (#1721): hangs the shared filename helpers off
    `window.iHymnsExportFilename`, which manage/editor/format-export.js's
@@ -147,14 +148,16 @@ const LARGE_EXPORT_SONG_THRESHOLD = 500;
  * be `NaN` when the DOM didn't carry a count attribute (see the callers
  * below), and an unknown count is treated as "don't nag".
  * @param {number} count
- * @returns {boolean} false = the user declined; the caller must quietly stop.
+ * @returns {Promise<boolean>} false = the user declined; the caller must quietly stop.
  */
-function confirmLargeExport(count) {
+async function confirmLargeExport(count) {
     if (!Number.isFinite(count) || count < LARGE_EXPORT_SONG_THRESHOLD) { return true; }
-    return window.confirm(
-        'This songbook has ' + count.toLocaleString() + ' songs. Building the export can take a few '
-        + 'minutes and the page may feel busy while it works. Continue?'
-    );
+    return confirmDialog({
+        body: 'This songbook has ' + count.toLocaleString() + ' songs. Building the export can take a few '
+        + 'minutes and the page may feel busy while it works. Continue?',
+        confirmLabel: 'Continue',
+        danger: false,
+    });
 }
 
 /**
@@ -339,7 +342,7 @@ async function exportSongbookAs(abbr, fmtKey, linesPerSlide, knownSongCount) {
        double-prompt the common case. The server work is already spent
        either way, but the CLIENT encode below is the bigger stall and is
        still worth consenting to. */
-    if (!Number.isFinite(knownSongCount) && !confirmLargeExport(songs.length)) {
+    if (!Number.isFinite(knownSongCount) && !(await confirmLargeExport(songs.length))) {
         return; // quiet decline — no error toast, same as a small/normal export
     }
     const meta = {
@@ -395,7 +398,7 @@ function wireSongbookExportMenu(menu, abbr, songCount) {
             /* #1571 — pre-fetch confirm, using whatever DOM-first count this
                caller resolved. A decline is a quiet return: no fetch, no
                toast, no error. */
-            if (!confirmLargeExport(songCount)) { return; }
+            if (!(await confirmLargeExport(songCount))) { return; }
             try {
                 toast('Preparing songbook export…', 'info');
                 await exportSongbookAs(abbr, fmtKey, linesPerSlide, songCount);

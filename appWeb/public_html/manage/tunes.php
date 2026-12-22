@@ -46,6 +46,8 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEP
    POST handlers AND api.php's admin_tune_* actions call these SAME
    functions (rule #22/#35). */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'tune_admin.php';
+/* #2289 — answers a background delete (Undo window) in JSON instead of a banner. */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-json-action.php';
 
 /* ---- Gate FIRST, before any output (rule #1587 / test-tune-admin-surface.php
    assertion 1 — the ordering hole test-admin-gate-parity.php's own doc-block
@@ -62,6 +64,7 @@ $activePage = 'tunes';
 
 $error   = '';
 $success = '';
+$errorStatus = 400;   /* #2289 — HTTP status a JSON answer uses when $error is set */
 $db      = getDbMysqli();
 $csrf    = csrfToken();
 
@@ -257,11 +260,11 @@ if ($hasSchema && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 
             case 'delete': {
                 $id = (int)($_POST['id'] ?? 0);
-                if ($id <= 0) { $error = 'Tune id is required.'; break; }
+                if ($id <= 0) { $error = 'Tune id is required.'; $errorStatus = 400; break; }
 
                 $usage = tuneAdminUsageCounts($db, $id, $gates);
                 $name  = tuneAdminDelete($db, $id);
-                if ($name === null) { $error = 'Tune not found.'; break; }
+                if ($name === null) { $error = 'Tune not found.'; $errorStatus = 404; break; }
 
                 if (function_exists('logActivity')) {
                     logActivity('tune.delete', 'tune', (string)$id, [
@@ -309,6 +312,12 @@ if ($hasSchema && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     } catch (\Throwable $e) {
         error_log('[tunes POST] ' . $e->getMessage());
         $error = 'Could not save changes: ' . $e->getMessage();
+        $errorStatus = 500;
+    }
+
+    /* #2289 — the delete is sent from the page's own script after the Undo window. */
+    if ($action === 'delete' && adminActionWantsJson()) {
+        adminActionRespondJson($error === '', $error === '' ? $success : $error, $errorStatus);
     }
 }
 
@@ -509,7 +518,7 @@ if ($hasSchema) {
                                 'songCount' => (int)$r['SongCount'],
                             ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
                         ?>
-                        <tr>
+                        <tr data-tune-id="<?= $tid ?>">
                             <td data-col-priority="primary">
                                 <a href="/tune/<?= htmlspecialchars((string)$r['Slug']) ?>"
                                    target="_blank" rel="noopener noreferrer"
@@ -553,7 +562,7 @@ if ($hasSchema) {
         </div>
 
         <!-- Create -->
-        <form method="POST" class="card-admin p-3 mb-4">
+        <form method="POST" class="card-admin p-3 mb-4" data-unsaved data-unsaved-label="New tune" data-draft="tunes:new">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
             <input type="hidden" name="action" value="create">
             <h2 class="h6 mb-3"><i aria-hidden="true" class="bi bi-plus-circle me-2"></i>Add a tune</h2>
@@ -639,7 +648,7 @@ if ($hasSchema) {
         <div class="modal fade" id="tuneEditModal" tabindex="-1" aria-labelledby="tuneEditModal-label">
             <div class="modal-dialog modal-xl">
                 <div class="modal-content" style="background: var(--ih-surface); color: var(--ih-text); border-color: var(--ih-border);">
-                    <form method="POST" id="tune-edit-form">
+                    <form method="POST" id="tune-edit-form" data-unsaved data-unsaved-label="Tune details" data-edit-guard="tunes">
                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                         <input type="hidden" name="action" value="update">
                         <input type="hidden" name="id" id="edit-tune-id">
@@ -727,7 +736,7 @@ if ($hasSchema) {
                             <p class="form-text small mt-0 mb-2">
                                 Composer / arranger / harmoniser / source, in curator-chosen display order.
                             </p>
-                            <div id="edit-tune-credits-rows" class="vstack gap-2 mb-2">
+                            <div id="edit-tune-credits-rows" data-draft="off" class="vstack gap-2 mb-2">
                                 <!-- populated by openTuneEditModal -->
                             </div>
                             <button type="button" class="btn btn-outline-info btn-sm mb-3" id="edit-tune-credit-add-btn">
@@ -793,7 +802,7 @@ if ($hasSchema) {
         <div class="modal fade" id="tuneMergeModal" tabindex="-1" aria-labelledby="tuneMergeModal-label">
             <div class="modal-dialog modal-dialog-centered">
                 <div class="modal-content" style="background: var(--ih-surface); color: var(--ih-text); border-color: var(--ih-border);">
-                    <form method="POST">
+                    <form method="POST" data-unsaved="off" data-unsaved-reason="merge picker: chooses existing records, nothing typed to lose">
                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                         <input type="hidden" name="action" value="merge">
                         <div class="modal-header" style="border-color: var(--ih-border);">
@@ -869,6 +878,7 @@ if ($hasSchema) {
         const delModal = document.getElementById('tuneDeleteModal');
         if (!modalEl) return;
         let editModal = null;
+        let editGuard = null;
         let deleteModal = null;
         function ensureModal(el, slot) {
             if (slot === 'edit'   && editModal)   return editModal;
@@ -1134,6 +1144,14 @@ if ($hasSchema) {
                 })));
             }
 
+            /* #2288 / P5b — baseline + draft re-keyed per open (after the fill, before show). */
+            if (!editGuard && window.iHymnsEditGuard) {
+                editGuard = window.iHymnsEditGuard.attachEditGuard(document.getElementById('tune-edit-form'), modalEl, {
+                    scope: 'tunes', kind: 'modal',
+                    rows: [{ name: 'alias_names[]', add: () => aliasAddBtn && aliasAddBtn.click() }],
+                });
+            }
+            if (editGuard) editGuard.opened(row.id);
             const inst = ensureModal(modalEl, 'edit');
             if (inst) inst.show();
         };
@@ -1158,6 +1176,26 @@ if ($hasSchema) {
         import { bootSortableTables } from '/js/modules/admin-table-sort.js?v=<?= filemtime(dirname(__DIR__) . '/js/modules/admin-table-sort.js') ?>';
         bootSortableTables();
     </script>
+
+    <script>
+    /* #2289 / D-025 item 9 — confirming the delete hides the row and offers Undo for
+       ten seconds; the delete is only sent when that time is up (js/modules/undo-delete.js).
+       If that module is not there the form simply submits the old way. */
+    document.addEventListener('submit', function (e) {
+        var form = e.target;
+        var modalEl = document.getElementById('tuneDeleteModal');
+        if (!modalEl || !form || form.closest('#tuneDeleteModal') !== modalEl || !window.iHymnsUndo) return;
+        var took = window.iHymnsUndo.registryDelete(form, {
+            noun: 'tune',
+            modalEl: modalEl,
+            nameOf: function () { var n = document.getElementById('delete-tune-name-label'); return n ? n.textContent : ''; },
+            findRow: function (id) { return document.querySelector('tr[data-tune-id="' + String(id).replace(/[^0-9]/g, '') + '"]'); }
+        });
+        if (took) e.preventDefault();
+    });
+    </script>
+
+    <script type="module" src="/js/modules/edit-form-guard.js?v=<?= filemtime(dirname(__DIR__) . '/js/modules/edit-form-guard.js') ?>"></script>
 
     <?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-footer.php'; ?>
 </body>

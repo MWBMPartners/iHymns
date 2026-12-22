@@ -9,25 +9,16 @@
  *  through the same job one small screen at a time — pick the book, check
  *  the number is free, add a title (+ any other names it's known by), seed
  *  a starting Verse/Chorus/Verse shape — and then, exactly like the plain
- *  button, opens the finished song in the normal editor. Nothing here is a
- *  new way to SAVE a song; it is a friendlier way to reach the same
- *  create_song/metadata_field_update/song_alt_title_add/components_replace
- *  calls the editor already makes.
+ *  button, opens it in the editor as a DRAFT (#2287, #2288, plan P9): the song
+ *  is NOT made in the database until the first Save, which sends everything in
+ *  one `create_song_from_draft` call.
  *
  *  DETAILED — WHY THIS SHAPE (CLAUDE.md modularity rule + rule #22)
  *  ----------------------------------------------------------------
- *  This module owns ZERO new server behaviour. It is pure client
- *  orchestration over api2.php actions that already exist and are already
- *  exercised elsewhere in this exact file's own manual paths:
- *    - create_song              (the plain New-song modal's #v2-new-create)
- *    - metadata_field_update    (field:'number' — editor2.php's own
- *                                 runPrefill(), the Missing-Numbers prefill)
- *    - song_alt_title_add       (alt-titles-panel.js, on an EXISTING song)
- *    - components_replace       (structure-tab.js's Paste & Reflow / import,
- *                                 which is the ONE gate onto
- *                                 lyricLinesWriteComponents() — CLAUDE.md
- *                                 rule #25: a seeded verse/chorus MUST go
- *                                 through this path, never a raw write)
+ *  This module makes NO server write at all (since P9). It hands the shell a
+ *  draft; the shell's first Save sends it through api2.php's
+ *  `create_song_from_draft`, whose one transaction writes the sections through
+ *  the shared lyric-lines path (CLAUDE.md rule #25).
  *  The one genuinely NEW server-side surface this feature needed —
  *  "is number N free in book ABC, including a slot only a hidden song
  *  holds?" — was already answered by `/api?action=missing_songs`
@@ -37,22 +28,17 @@
  *  "Live Service setup" wizard for the precedent this mirrors: a guided
  *  stepper built entirely on EXISTING write actions, zero new endpoints.
  *
- *  onFinish() below deliberately MIRRORS editor2.php's own runPrefill()
- *  step for step (create -> set number -> add alt titles -> seed structure
- *  -> open): create is the one step that MUST succeed (nothing exists
- *  without it); everything after it is best-effort and NON-FATAL, because
- *  by the time an optional step could fail the song is already real and
- *  reachable — refusing to open it would just make a curator go hunting
- *  for something that is already sitting in their song list (the exact
- *  trap runPrefill's own doc-comment names). The editor is the recovery
- *  surface for a partial failure, not a second create attempt.
- *
+ *  onFinish() below hands the shell a draft (P9) — the same hand-over the plain
+ *  New-song button and the Missing-Numbers prefill make — so the three entry
+ *  points cannot drift. A partial failure at first Save is impossible: the
+ *  server makes the whole song in one transaction or none of it.
+
  *  mountNewSongWizard(ctx) -> void
  *    ctx = {
  *      api,                  the SAME editorApi export api-client.js gives
  *                             every other tab (rule #31 in spirit — no raw
- *                             fetch in this file; every write goes through
- *                             an existing editorApi.* method).
+ *                             fetch in this file; this file makes no
+ *                             write; it only reads the song list and the free numbers).
  *      getSongbooks,          () => [{abbr, name}] — sidebar.getSongbooks().
  *      whenSongbooksReady,    () => Promise — sidebar.whenLoaded().
  *      findByBookAndNumber,   (abbr, n) => SongId|null — sidebar's slim-index
@@ -62,13 +48,13 @@
  *                             server's missing_songs read below — this is a
  *                             one-hop shortcut to the id, not a source of
  *                             truth about availability).
- *      addSong,               (stub) => void — sidebar.addSong(), so the
- *                             freshly-created song appears in the list
- *                             without a full index refetch (same call the
- *                             manual New-song handler + runPrefill make).
  *      loadSong,              (id) => Promise — editor2.php's own loadSong,
- *                             the function that actually opens a song in
- *                             the tabbed editor.
+ *                             used only by the "Open it instead" shortcut.
+ *      openDraft,             (seed) => Promise<boolean> — editor2.php's own
+ *                             openDraft(): asks about unsaved work first and
+ *                             then opens `seed` ({songbook, number, title,
+ *                             altTitles, components}) as a draft. false = the
+ *                             person chose Stay, so the wizard stays open.
  *      toast, status,         the shared notification helpers editor2.php
  *                             hands to every tab.
  *    }
@@ -83,7 +69,7 @@
  *  @see appWeb/public_html/js/modules/admin-wizard.js         the shared stepper (#1992) — this file supplies ZERO stepper/focus/a11y logic of its own
  *  @see appWeb/public_html/manage/venues.php                  #1995's "Live Service setup" wizard — the closest analog (client orchestration, zero new endpoints, host:'bootstrap-modal')
  *  @see appWeb/public_html/manage/editor/editor2.php           runPrefill() — the exact sequence onFinish() below mirrors
- *  @see appWeb/public_html/manage/editor/api2.php               create_song / metadata_field_update / song_alt_title_add / components_replace
+ *  @see appWeb/public_html/manage/editor/api2.php               create_song_from_draft
  *  @see appWeb/public_html/includes/SongData.php                getMissingSongNumbers() — the authoritative availability read
  *  @see https://getbootstrap.com/docs/5.3/components/modal/     Bootstrap Modal events (show.bs.modal) this file listens for
  * ========================================================================== */
@@ -559,7 +545,7 @@ export function mountNewSongWizard(ctx) {
             return true;
         },
         onStepChange(_from, to) {
-            if (nextBtn) { nextBtn.textContent = (to === LAST_STEP) ? 'Create' : 'Next'; }
+            if (nextBtn) { nextBtn.textContent = (to === LAST_STEP) ? 'Start' : 'Next'; }
             if (to === STEP_NUMBER) { ensureAvailLoaded(songbookSelect.value); }
             if (to === STEP_REVIEW) { updateReview(); }
         },
@@ -567,22 +553,16 @@ export function mountNewSongWizard(ctx) {
     });
 
     /**
-     * onFinish — mirrors editor2.php's own runPrefill() step for step:
-     *   re-check availability -> createSong -> set number (if any) ->
-     *   add alt titles (if any) -> seed structure (if any) -> add to the
-     *   sidebar -> open it.
+     * onFinish — opens a DRAFT (#2287, #2288, plan P9); it no longer makes the song.
      *
-     * create_song is the ONE step that can abort the whole thing (nothing
-     * exists yet if it fails). Every step AFTER it is best-effort: the
-     * song is already real by then, so a failure there is reported and
-     * the song is opened anyway — the editor's own tabs (Metadata,
-     * Structure) are the recovery surface, exactly as runPrefill's own
-     * "Created X but could not set number N — set it on the Metadata tab"
-     * message already establishes for this exact editor. Reported via
-     * ctx.toast() (which stacks rather than overwrites, unlike the
-     * persistent #v2-status strip loadSong() itself immediately rewrites)
-     * so a curator can see EVERY partial failure, not just whichever one
-     * happened to be shown last.
+     * ELI5: finishing the wizard now hands the shell what you chose (songbook,
+     * number, title, other titles, starting sections) and the shell opens it as a
+     * "not saved yet" song. The song is only made, in one go, the first time you
+     * press Save — so a song you walk away from is never created.
+     *
+     * The finish-time number re-check stays (the wizard may have sat open a while).
+     * The authoritative check is the server's, at the first Save: it answers 409
+     * `number_taken` if somebody used the number meanwhile.
      */
     async function finish() {
         if (nextBtn) { nextBtn.disabled = true; }
@@ -591,19 +571,15 @@ export function mountNewSongWizard(ctx) {
         const abbr = songbookSelect.value;
         const rawNum = numberInput.value.trim();
         const num = rawNum === '' ? null : parseInt(rawNum, 10);
-        const title = titleInput.value.trim() || 'New Song';
+        const title = titleInput.value.trim();
         const seed = buildSeedComponents();
         const altTitlesToAdd = altTitles.slice();
 
         try {
             /* Finish-time re-check, BYPASSING the per-songbook cache on
-               purpose: the wizard may have sat open for a while, and the
-               (SongbookAbbr,Number) pair is deliberately non-unique
-               (rule: never add a UNIQUE constraint here) — a race is a
-               data-quality nudge to catch before minting, not a
-               corruption to prevent after the fact. A failed re-check
-               fails OPEN (proceeds) rather than blocking on an unknown,
-               matching validateStep(1)'s own "couldn't verify" posture. */
+               purpose: the wizard may have sat open for a while. A failed
+               re-check fails OPEN (proceeds) rather than blocking on an
+               unknown, matching validateStep(1)'s own posture. */
             if (num !== null) {
                 let fresh = null;
                 try {
@@ -619,46 +595,14 @@ export function mountNewSongWizard(ctx) {
                 }
             }
 
-            const res = await ctx.api.createSong(abbr, title);
-
-            if (num !== null) {
-                try {
-                    await ctx.api.updateMetadata(res.songId, 'number', num);
-                } catch (e) {
-                    ctx.toast('Created ' + res.songId + ' but could not set number ' + num
-                        + ': ' + e.message + ' — set it on the Metadata tab.', 'danger');
-                }
-            }
-            for (const t of altTitlesToAdd) {
-                try {
-                    await ctx.api.addAltTitle(res.songId, t, '', '');
-                } catch (e) {
-                    ctx.toast('Created ' + res.songId + ' but could not add the alternative title "' + t
-                        + '": ' + e.message, 'danger');
-                }
-            }
-            if (seed.length) {
-                try {
-                    await ctx.api.replaceComponents(res.songId, seed, 'replace');
-                } catch (e) {
-                    ctx.toast('Created ' + res.songId + ' but could not seed the starting structure: '
-                        + e.message + ' — add sections on the Structure tab.', 'danger');
-                }
-            }
-
-            const book = ctx.getSongbooks().find((b) => b.abbr === res.songbook);
-            ctx.addSong({
-                id: res.songId, number: num, title: res.title,
-                songbook: res.songbook, songbookName: book ? book.name : res.songbook,
+            /* Nothing is sent to the server here. The shell asks about any unsaved work in the
+               song that is open (Save / Discard / Stay); Stay answers false and the wizard stays open. */
+            const opened = await ctx.openDraft({
+                songbook: abbr, number: num, title: title, altTitles: altTitlesToAdd, components: seed,
             });
-
-            if (modalInstance) { modalInstance.hide(); }
-            ctx.loadSong(res.songId);   // ALWAYS — the editor is the recovery surface for any warning above
+            if (opened && modalInstance) { modalInstance.hide(); }
         } catch (e) {
-            /* create_song ITSELF failed — nothing was made. Stay on the
-               Review step (rather than the modal closing on a failure)
-               so the curator can retry without re-entering steps 1-4. */
-            showStepError(STEP_REVIEW, 'Could not create the song: ' + e.message);
+            showStepError(STEP_REVIEW, 'Could not start the song: ' + e.message);
         } finally {
             if (nextBtn) { nextBtn.disabled = false; }
         }

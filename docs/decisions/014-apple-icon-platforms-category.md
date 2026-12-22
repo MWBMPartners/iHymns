@@ -13,3 +13,5 @@
 **Supersedes:** nothing.
 
 **Superseded in part by:** D-021
+
+**Superseded in part by:** D-031 (only the "no new icon design" rule; the rest stands).

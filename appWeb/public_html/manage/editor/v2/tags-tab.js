@@ -5,8 +5,11 @@
  *  detach is its own atomic, server-confirmed write (tag_attach / tag_detach) —
  *  the tag registry row is auto-created on attach and the SERVER's canonical
  *  {id,name,slug} is adopted (so 'worship' / 'WORSHIP' / 'Worship' all collapse
- *  to one row). Tags persist immediately; there is no whole-song save and no
- *  false-success toast — a failed write surfaces a real error.
+ *  to one row). #2287 P8 (D-024): an attach or detach WAITS for Save (shell
+ *  Save button / Ctrl+S, or the admin's auto-save delay). A waiting change is
+ *  drawn on the chip ("waiting for Save") and is only sent by the shell; a
+ *  failed write stays in the list and surfaces a real error — no false-success
+ *  toast.
  *
  *  mountTagsTab(container, { store, api, songId, toast }) -> teardown fn
  *  Reads/maintains the store's `tags` slice: [{ id, name, slug }, ...].
@@ -23,12 +26,16 @@
  *  `import` here instead of relying purely on a classic global).
  * ========================================================================== */
 import '../../../js/modules/combobox-a11y.js';
+import { getPendingQueue, queueWrite, cancelWrite, waitingOps } from './pending-host.js';
 
 const SEARCH_DEBOUNCE_MS = 180;   /* matches the legacy editor's typeahead feel */
 
 export function mountTagsTab(container, opts) {
     const { store, api, songId } = opts;
     const toast = opts.toast || function () {};
+    /* #2287 P8 — this song's waiting list; the shell sends it on Save (see pending-host.js). */
+    const q = getPendingQueue('tags', songId);
+    let tagSeq = 0;
 
     let searchTimer = null;
     let suggestions = [];   /* current dropdown items: [{id,name,slug,usage}] */
@@ -48,41 +55,70 @@ export function mountTagsTab(container, opts) {
         return Array.isArray(t) ? t : [];
     }
 
-    /* ---- mutations (these change the store → full re-render) ---- */
+    /* ---- mutations: both only QUEUE (the shell sends them on Save) ---- */
 
-    async function attach(name) {
-        const clean = (name || '').trim();
-        if (clean === '') { return; }
-        try {
-            const res = await api.attachTag(songId, clean);
-            const tag = res.tag;
-            if (tag) {
-                const tags = getTags().slice();
-                if (!tags.some((x) => x.id === tag.id)) {
-                    tags.push(tag);
-                    tags.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
-                    store.set('tags', tags);   // re-renders (also clears the input)
-                } else {
-                    render();   // already present — just reset the input + dropdown
-                }
-                /* re-focus the (recreated) input so curators can keep adding tags */
-                const ni = container.querySelector('#v2-tag-input');
-                if (ni) { ni.focus(); }
-            }
-        } catch (e) {
-            toast('Could not add tag: ' + e.message, 'danger');
-        }
+    /** Tags as drawn: the song's tags minus those waiting to be removed, plus those waiting to be added. */
+    function shownTags() {
+        const waiting = waitingOps(q);
+        const removing = new Set(waiting.filter(([, o]) => o.op === 'detach').map(([, o]) => Number(o.id)));
+        const out = getTags().filter((t) => !removing.has(Number(t.id))).map((t) => ({ tag: t, key: null }));
+        waiting.filter(([, o]) => o.op === 'attach').forEach(([k, o]) => {
+            if (!out.some((x) => String(x.tag.name || '').toLowerCase() === o.name.toLowerCase())) { out.push({ tag: { id: 0, name: o.name }, key: k }); }
+        });
+        return out;
     }
 
-    async function detach(tag) {
-        const before = getTags();
-        store.set('tags', before.filter((x) => x.id !== tag.id));   // optimistic remove
-        try {
-            await api.detachTag(songId, tag.id);
-        } catch (e) {
-            store.set('tags', before);   // revert — never leave the chip gone when the server refused (§6a: no optimistic lies)
-            toast('Could not remove tag: ' + e.message, 'danger');
-        }
+    function attach(name) {
+        const clean = (name || '').trim();
+        if (clean === '') { return; }
+        const lower = clean.toLowerCase();
+        /* a detach of this very tag is waiting: attaching it again just cancels that */
+        const undo = waitingOps(q).find(([, o]) => o.op === 'detach' && String(o.name || '').toLowerCase() === lower);
+        if (undo) { cancelWrite(q, undo[0]); render(); focusInput(); return; }
+        if (shownTags().some((x) => String(x.tag.name || '').toLowerCase() === lower)) { render(); focusInput(); return; }
+        queueWrite(q, 'attach:' + (++tagSeq), { op: 'attach', name: clean }, async () => {
+            try {
+                const res = await api.attachTag(songId, clean);
+                const tag = res.tag;
+                if (tag) {
+                    const tags = getTags().slice();
+                    if (!tags.some((x) => x.id === tag.id)) {
+                        tags.push(tag);
+                        tags.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+                        store.set('tags', tags);   // the SERVER's canonical {id,name,slug}
+                    }
+                }
+                return true;
+            } catch (e) {
+                toast('Could not add tag: ' + e.message, 'danger');
+                return false;
+            }
+        });
+        render();
+        focusInput();
+    }
+
+    function focusInput() {
+        /* re-focus the (recreated) input so curators can keep adding tags */
+        const ni = container.querySelector('#v2-tag-input');
+        if (ni) { ni.focus(); }
+    }
+
+    function detach(tag, key) {
+        if (key) { cancelWrite(q, key); render(); return; }   // never saved: just forget it
+        queueWrite(q, 'detach:' + tag.id, { op: 'detach', id: tag.id, name: tag.name }, async () => {
+            const before = getTags();
+            try {
+                await api.detachTag(songId, tag.id);
+                store.set('tags', getTags().filter((x) => x.id !== tag.id));
+                return true;
+            } catch (e) {
+                store.set('tags', before);   // never leave the chip gone when the server refused (§6a: no optimistic lies)
+                toast('Could not remove tag: ' + e.message, 'danger');
+                return false;
+            }
+        });
+        render();
     }
 
     /* ---- typeahead ---- */
@@ -99,7 +135,7 @@ export function mountTagsTab(container, opts) {
     function renderDropdown(input, dropdown) {
         dropdown.innerHTML = '';
         const q = input.value.trim();
-        const existingNames = new Set(getTags().map((t) => String(t.name || '').toLowerCase()));
+        const existingNames = new Set(shownTags().map((x) => x.tag).map((t) => String(t.name || '').toLowerCase()));
         const lowerSugg = suggestions.map((s) => String(s.name || '').toLowerCase());
         const exactMatch = q !== '' && lowerSugg.includes(q.toLowerCase());
 
@@ -171,7 +207,7 @@ export function mountTagsTab(container, opts) {
         if (searchTimer) { clearTimeout(searchTimer); searchTimer = null; }
         container.innerHTML = '';
 
-        const tags = getTags();
+        const tags = shownTags();
 
         /* chip list */
         const chips = document.createElement('div');
@@ -182,18 +218,18 @@ export function mountTagsTab(container, opts) {
             empty.textContent = 'No tags yet.';
             chips.appendChild(empty);
         }
-        tags.forEach((tag) => {
+        tags.forEach(({ tag, key }) => {
             const chip = document.createElement('span');
             chip.className = 'badge rounded-pill d-inline-flex align-items-center gap-1 text-bg-primary';
             const label = document.createElement('span');
-            label.textContent = tag.name;
+            label.textContent = key ? tag.name + ' (waiting for Save)' : tag.name;
             const x = document.createElement('button');
             x.type = 'button';
             x.className = 'btn-close btn-close-white';
             x.style.fontSize = '0.6em';
             x.title = 'Remove tag';
             x.setAttribute('aria-label', 'Remove tag ' + tag.name);
-            x.addEventListener('click', () => detach(tag));
+            x.addEventListener('click', () => detach(tag, key));
             chip.append(label, x);
             chips.appendChild(chip);
         });
@@ -280,10 +316,12 @@ export function mountTagsTab(container, opts) {
     }
 
     const off = store.subscribe('tags', render);
+    q.view = { render: render };
     render();
 
     return function teardown() {
         off();
+        if (q.view && q.view.render === render) { q.view = null; }
         if (searchTimer) { clearTimeout(searchTimer); }
         container.innerHTML = '';
     };

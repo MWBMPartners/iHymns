@@ -480,7 +480,7 @@ $adminWizardVer   = is_file($_adminWizardPath) ? (string)filemtime($_adminWizard
                 <p class="text-secondary small mb-3">
                     For when the guided wizard is more than you need — fill in the same fields directly.
                 </p>
-                <form method="POST">
+                <form data-unsaved data-draft="external-link-type:new" method="POST">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                     <input type="hidden" name="action" value="create_type">
 
@@ -609,7 +609,7 @@ $adminWizardVer   = is_file($_adminWizardPath) ? (string)filemtime($_adminWizard
                                 </span>
                             </summary>
                             <div class="card-body">
-                                <form method="POST">
+                                <form data-unsaved method="POST">
                                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                     <input type="hidden" name="action" value="save_type_patterns">
                                     <input type="hidden" name="type_id" value="<?= (int)$t['id'] ?>">
@@ -1207,10 +1207,10 @@ $adminWizardVer   = is_file($_adminWizardPath) ? (string)filemtime($_adminWizard
                     wizard.goTo(2);
                     showStepError(2, message);
                 } else {
-                    window.alert(message);
+                    window.iHymnsToast.show(message, 'warning');
                 }
             }).catch(function () {
-                window.alert('Could not reach the server. Please try again.');
+                window.iHymnsToast.show('Could not reach the server. Please try again.', 'error');
             }).finally(function () {
                 if (nextBtn) { nextBtn.disabled = false; }
             });

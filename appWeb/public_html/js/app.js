@@ -44,6 +44,8 @@ import { SearchHistory } from './modules/search-history.js';
 import { bootOfflineUi } from './modules/offline-ui.js';
 import { bootExternalLinkInterstitial } from './modules/external-link-interstitial.js';
 import { bootHeaderBranding } from './modules/header-branding.js';   /* #1840 — org emblem co-brand */
+import { installTimeUpgrader } from './utils/datetime.js';   /* #2290 — viewer-local times (D-026) */
+import { installConfirmDelegation } from './utils/confirm-dialog.js';   /* #2288 — shared confirm dialog (D-025) */
 import { openSongPrintDialog } from './modules/print.js';
 import { SongOfTheDay } from './modules/song-of-the-day.js';
 import { OfflineIndicator } from './modules/offline-indicator.js';
@@ -528,6 +530,20 @@ class iHymnsApp {
             const tag = (e.target.tagName || '').toLowerCase();
             if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
 
+            /* ← / → while the set list bar is showing (#2305). Handled BEFORE the
+               "keyboard shortcuts" setting below on purpose: following a set
+               list is a service control, not an optional shortcut, so it works
+               with the setting off. It is also the ONLY place the set's arrows
+               are bound (the old second listener in setlist.js is gone), so a
+               press navigates exactly once. */
+            if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight')
+                && document.getElementById('setlist-song-nav')) {
+                if (this._arrowKeyIsForSomeoneElse(e)) return;
+                e.preventDefault();
+                this.navigateSongDirection(e.key === 'ArrowLeft' ? 'prev' : 'next');
+                return;
+            }
+
             /* Honour the user's "Enable keyboard shortcuts" setting (#406).
                Off by default means all shortcuts — including the `?` help
                overlay — are disabled. Users can toggle in Settings → Input. */
@@ -866,6 +882,30 @@ class iHymnsApp {
     }
 
     /**
+     * True when an arrow key belongs to something else (text entry, a widget
+     * with its own arrow keys, the Present overlay, a browser shortcut), so
+     * the set list must not take it.
+     *
+     * The Present overlay (present-mode.js) binds the same two keys itself;
+     * a press must advance a slide OR change song, never both (#2065).
+     *
+     * @param {KeyboardEvent} e
+     * @returns {boolean}
+     * @private
+     */
+    _arrowKeyIsForSomeoneElse(e) {
+        if (e.defaultPrevented) return true;
+        if (e.altKey || e.ctrlKey || e.metaKey) return true;
+        if (document.querySelector('.presentation-overlay')) return true;
+        const t = e.target;
+        return t instanceof HTMLElement && (
+            t.isContentEditable
+            || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName)
+            || !!t.closest('[role="combobox"], [role="listbox"], [role="slider"], [role="tablist"]')
+        );
+    }
+
+    /**
      * Navigate to the previous or next song (if on song page).
      *
      * ELI5: find the "previous song" or "next song" link on the page and follow it.
@@ -898,6 +938,15 @@ class iHymnsApp {
     navigateSongDirection(direction) {
         const songPage = document.querySelector('.page-song');
         if (!songPage) return;
+
+        /* THE ONE ROUTE (#2305): ask the set list first. While a set list is
+           being followed, Previous/Next mean the set's neighbours; the
+           songbook neighbours below are used only when the song on screen is
+           not in a set (or no set is active). 'end' = the set is showing but
+           has nothing further that way, so nothing happens — falling through
+           to the songbook there would walk out of the service. */
+        const inSet = this.setList?.stepInSet?.(direction);
+        if (inSet) return;
 
         const selectors = direction === 'prev'
             ? ['[data-song-nav="prev"]', '.song-navigation a:first-child']
@@ -1623,6 +1672,8 @@ class iHymnsApp {
    ========================================================================== */
 
 document.addEventListener('DOMContentLoaded', () => {
+    installTimeUpgrader(document);
+    installConfirmDelegation(document);
     window.iHymnsApp = new iHymnsApp();
     window.iHymnsApp.init();
 });

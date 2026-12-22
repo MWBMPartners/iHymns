@@ -20,8 +20,8 @@ declare(strict_types=1);
  *      sortable `admin-table-responsive` table (rule #13/#14).
  *
  * Every merge is proportionate to danger:
- *   - byte-variant / alias-match: a plain confirm() dialog.
- *   - fuzzy (genuinely different words): a richer confirm() rendering
+ *   - byte-variant / alias-match: a plain confirmation dialog.
+ *   - fuzzy (genuinely different words): a richer confirmation dialog rendering
  *     both sides' payload.
  *   - EITHER kind, if the two sides' recorded lifespans actively
  *     disagree (musicianDuplicatesLifespanConflict()): the server
@@ -655,7 +655,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
     'use strict';
     var CSRF = <?= json_encode($csrf) ?>;
 
-    function toast(msg, ok) { if (window.showToast) { window.showToast(msg, ok ? 'success' : 'error'); } else { alert(msg); } }
+    function toast(msg, ok) { window.iHymnsToast.show(msg, ok ? 'success' : 'error'); }
 
     function postAction(params) {
         params.csrf_token = CSRF;
@@ -672,7 +672,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
 
     /* ---- Merge ---- */
     document.querySelectorAll('.mdup-merge-btn').forEach(function (btn) {
-        btn.addEventListener('click', function () {
+        btn.addEventListener('click', async function () {
             var row = btn.closest('[data-mdup-row]');
             if (!row) return;
             var force = btn.dataset.force === '1';
@@ -697,7 +697,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             var msg = force
                 ? 'These two people have DIFFERING recorded birth/death years. Merge anyway? This cannot be undone.'
                 : 'Merge ' + pairs.length + ' person(s)? This re-points every song credit and deletes the merged row(s). This cannot be undone.';
-            if (!confirm(msg)) return;
+            if (!(await window.iHymnsConfirm.confirm({ body: msg, confirmLabel: 'Merge' }))) { return; }
 
             btn.disabled = true;
             var chain = Promise.resolve();
@@ -730,10 +730,10 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
 
     /* ---- Dismiss (whole cluster) ---- */
     document.querySelectorAll('.mdup-dismiss-btn').forEach(function (btn) {
-        btn.addEventListener('click', function () {
+        btn.addEventListener('click', async function () {
             var row = btn.closest('[data-mdup-row]');
             if (!row) return;
-            if (!confirm('Mark reviewed — not the same person? This stops the pair appearing here.')) return;
+            if (!(await window.iHymnsConfirm.confirm({ body: 'Mark reviewed — not the same person? This stops the pair appearing here.', confirmLabel: 'Mark', danger: false }))) { return; }
             btn.disabled = true;
             postAction({ action: 'dismiss', ids: row.dataset.ids }).then(function () {
                 toast('Dismissed.', true);

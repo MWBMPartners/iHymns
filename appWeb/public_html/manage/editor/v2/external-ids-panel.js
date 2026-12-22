@@ -45,6 +45,10 @@
  * ========================================================================== */
 
 import { editorApi } from './api-client.js';
+import { getPendingQueue, queueWrite, cancelWrite, waitingOps } from './pending-host.js';
+
+/* #2287 P8 — adds and removes wait for Save (D-024); see pending-host.js. */
+let extSeq = 0;
 
 /**
  * Mount the panel.
@@ -68,6 +72,7 @@ export function mountExternalIdsPanel(container, opts) {
     const toast  = (opts && opts.toast) || function () {};
     const onIsrcDenorm = (opts && opts.onIsrcDenorm) || function () {};
     let disposed = false;
+    const q = getPendingQueue('external-ids', songId);
 
     /* The registry the server itself validates against (editor2.php's
        server-derived emit) — slug -> {label, scope}. An empty object (script
@@ -169,16 +174,29 @@ export function mountExternalIdsPanel(container, opts) {
         valInput.disabled = !hasVocab;
     }
 
+    /** What to draw: the server's rows, minus those waiting to be removed, plus those waiting to be added. */
+    function shownRows() {
+        const waiting = waitingOps(q);
+        const removing = new Set(waiting.filter(([, o]) => o.op === 'del').map(([, o]) => Number(o.id)));
+        const out = rows.filter((r) => !removing.has(Number(r.id))).map((r) => ({ row: r, key: null }));
+        waiting.filter(([, o]) => o.op === 'add').reverse().forEach(([k, o]) => {
+            const label = (registry[o.idType] && registry[o.idType].label) || o.idType;
+            out.unshift({ row: { id: 0, label: label, idValue: o.idValue, url: null }, key: k });
+        });
+        return out;
+    }
+
     function renderRows() {
         list.innerHTML = '';
-        if (!rows.length) {
+        const shown = shownRows();
+        if (!shown.length) {
             const li = document.createElement('li');
             li.className = 'text-muted fst-italic';
             li.textContent = 'No external IDs recorded yet.';
             list.appendChild(li);
             return;
         }
-        rows.forEach((row) => {
+        shown.forEach(({ row, key }) => {
             const li = document.createElement('li');
             li.setAttribute('role', 'listitem');
             li.className = 'd-flex align-items-center gap-2 mb-1';
@@ -210,26 +228,44 @@ export function mountExternalIdsPanel(container, opts) {
             rm.className = 'btn btn-sm btn-outline-danger py-0 px-1 ms-auto';
             rm.textContent = '✕';
             rm.setAttribute('aria-label', 'Remove ' + row.label + ' ' + row.idValue);
-            rm.addEventListener('click', () => onRemove(row.id));
+            rm.addEventListener('click', () => onRemove(row, key));
 
-            li.append(label, valSpan, rm);
+            if (key) {
+                const wait = document.createElement('span');
+                wait.className = 'text-body-secondary';
+                wait.textContent = '(waiting for Save)';
+                li.append(label, valSpan, wait, rm);
+            } else {
+                li.append(label, valSpan, rm);
+            }
             list.appendChild(li);
         });
     }
 
-    function onRemove(id) {
-        editorApi.deleteExternalId(songId, id).then((res) => {
-            if (disposed) return;
-            rows = rows.filter((r) => Number(r.id) !== Number(id));
+    /** Reload what the server holds (after a send), then redraw with the waiting changes on top. */
+    function reload() {
+        return editorApi.listExternalIds(songId).then((res) => {
+            if (disposed) { return; }
+            if (res && Array.isArray(res.externalIds)) { rows = res.externalIds; }
             renderRows();
-            /* #1749 — key-PRESENCE, never inferred from the removed row's own
-               idType: the server is what decides whether this delete touched
-               an isrc row (rule #35). */
-            if (res && ('isrcDenorm' in res)) { onIsrcDenorm(res.isrcDenorm); }
-        }).catch((e) => {
-            if (disposed) return;
-            toast('Could not remove external id: ' + e.message, 'danger');
+        }).catch(() => { /* the list stays as it was */ });
+    }
+
+    /** The mounted panel's callback, read at send time: the panel may have been mounted again since the change was queued. */
+    function isrcDenormNow(v) { const cur = q.view && q.view.onIsrcDenorm; if (cur) { cur(v); } }
+
+    function onRemove(row, key) {
+        if (key) { cancelWrite(q, key); renderRows(); return; }   // never saved: just forget it
+        queueWrite(q, 'del:' + row.id, { op: 'del', id: row.id }, async () => {
+            let res;
+            try { res = await editorApi.deleteExternalId(songId, row.id); } catch (e) { toast('Could not remove external id: ' + e.message, 'danger'); return false; }
+            /* #1749 — key-PRESENCE, never inferred from the removed row's own idType: the server decides
+               whether this delete touched an isrc row (rule #35). */
+            if (res && ('isrcDenorm' in res)) { isrcDenormNow(res.isrcDenorm); }
+            if (q.view) { q.view.reload(); }
+            return true;
         });
+        renderRows();
     }
 
     function onAdd() {
@@ -239,40 +275,21 @@ export function mountExternalIdsPanel(container, opts) {
             toast('Pick a type and enter a value.', 'warning');
             return;
         }
-        addBtn.disabled = true;
-        editorApi.addExternalId(songId, idType, idValue).then((res) => {
-            if (disposed) return;
-            addBtn.disabled = false;
-            /* `created === false` -> the exact (idType, idValue) pair already
-               existed (uq_Song_Type_Value collision, INSERT IGNORE server
-               side) — an info toast, not an error: the curator's intent
-               ("this song should have this id") is already satisfied. */
-            if (res && res.created === false) {
-                toast('Already recorded.', 'info');
-                return;
+        queueWrite(q, 'add:' + (++extSeq), { op: 'add', idType: idType, idValue: idValue }, async () => {
+            let res;
+            try { res = await editorApi.addExternalId(songId, idType, idValue); } catch (e) {
+                /* Rule #35 — the STATUS picks the toast kind, never a prose match. A refused change stays in the
+                   list so it is not silently lost; the person can remove it with the cross. */
+                toast(e.message, e.status === 422 ? 'warning' : 'danger');
+                return false;
             }
-            /* Prepend the ECHOED row — never the typed input. The server
-               canonicalises (e.g. an ISRC), so what it hands back is the
-               value actually stored. */
-            if (res && res.externalId) {
-                rows = [res.externalId].concat(rows);
-                renderRows();
-                valInput.value = '';
-            }
-            /* #1749 — key-PRESENCE, never inferred from the typeSel value the
-               curator picked: the server is what decides whether this add
-               touched an isrc row (rule #35). */
-            if (res && ('isrcDenorm' in res)) { onIsrcDenorm(res.isrcDenorm); }
-            toast('External id added.', 'success');
-        }).catch((e) => {
-            if (disposed) return;
-            addBtn.disabled = false;
-            /* Rule #35 — the STATUS picks the toast kind, never a prose
-               match; the server's own sentence is still what's shown,
-               because for a 422 that sentence is precisely what tells the
-               curator what shape was expected. */
-            toast(e.message, e.status === 422 ? 'warning' : 'danger');
+            /* `created === false` -> the exact pair already existed (uq_Song_Type_Value): the intent is met. */
+            if (res && ('isrcDenorm' in res)) { isrcDenormNow(res.isrcDenorm); }   // #1749, key-presence (rule #35)
+            if (q.view) { q.view.reload(); }
+            return true;
         });
+        valInput.value = '';
+        renderRows();
     }
     addBtn.addEventListener('click', onAdd);
 
@@ -280,6 +297,7 @@ export function mountExternalIdsPanel(container, opts) {
        Branches on the `tableMissing` FLAG (rule #35 — never on prose): an
        un-migrated install gets one muted line and nothing to interact with,
        matching the plan's "render one muted line and stop". */
+    q.view = { render: renderRows, reload: reload, onIsrcDenorm: onIsrcDenorm };
     setAddEnabled(false);
     editorApi.listExternalIds(songId).then((res) => {
         if (disposed) return;
@@ -300,6 +318,7 @@ export function mountExternalIdsPanel(container, opts) {
 
     return function teardown() {
         disposed = true;
+        if (q.view && q.view.render === renderRows) { q.view = null; }
         addBtn.removeEventListener('click', onAdd);
         if (wrap.parentNode) wrap.parentNode.removeChild(wrap);
     };

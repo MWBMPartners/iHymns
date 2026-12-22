@@ -5040,6 +5040,14 @@ body.has-playlist-bar .main-content {
     padding-bottom: calc(var(--footer-total-height, 88px) + env(safe-area-inset-bottom, 0px) + 84px);
 }
 
+/* While the set list bar is showing, song.php's own Previous / Next (the
+   songbook neighbours) are hidden so only ONE pair of controls is on screen
+   (#2305, D-037). Done in CSS because song.php is a shared-cache fragment and
+   cannot know who is following a set list. */
+body.has-playlist-bar .song-navigation {
+    display: none;
+}
+
 @media (max-width: 420px) {
     /* On the narrowest phones drop the next-song title entirely rather than
        let the bar wrap into two lines or overflow the viewport. */

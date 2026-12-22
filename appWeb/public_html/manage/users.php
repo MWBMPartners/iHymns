@@ -562,7 +562,7 @@ function canManage(array $target, array $actor): bool {
                                          server will refuse is the promise-the-server-won't-keep
                                          shape this codebase keeps removing. -->
                                     <?php if (!$isSelf && $uState !== 'deleted'): ?>
-                                    <form method="POST" class="d-inline" onsubmit="return confirm('<?= $u['is_active'] ? 'Disable' : 'Enable' ?> user <?= htmlspecialchars($u['username'], ENT_QUOTES) ?>?<?= $u['is_active'] ? ' They will be signed out everywhere and cannot sign in until re-enabled. Nothing is deleted.' : '' ?>')">
+                                    <form method="POST" class="d-inline" data-confirm="<?= $u['is_active'] ? 'Disable' : 'Enable' ?> user <?= htmlspecialchars($u['username'], ENT_QUOTES) ?>?<?= $u['is_active'] ? ' They will be signed out everywhere and cannot sign in until re-enabled. Nothing is deleted.' : '' ?>" data-confirm-label="<?= $u['is_active'] ? 'Disable' : 'Enable' ?>">
                                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                         <input type="hidden" name="action" value="toggle_active">
                                         <input type="hidden" name="user_id" value="<?= (int)$u['id'] ?>">
@@ -581,8 +581,8 @@ function canManage(array $target, array $actor): bool {
                                          §2) — a JS confirm() is dismissible and is an affordance,
                                          never the gate. -->
                                     <?php if (!$isSelf && $uState !== 'deleted'): ?>
-                                    <form method="POST" class="d-inline"
-                                          onsubmit="return confirm('Erase account <?= htmlspecialchars($u['username'], ENT_QUOTES) ?>?\n\nThis anonymises the account and deletes its private data (set lists, favourites, tokens, subscriptions). Content it already published stays visible but locked. It CANNOT be undone — to switch the account off reversibly, use Disable instead.')">
+                                    <form data-unsaved="off" data-unsaved-reason="Typed-confirmation erase: the typed name is a safety check, not work to keep" method="POST" class="d-inline"
+                                          data-confirm="Erase account <?= htmlspecialchars($u['username'], ENT_QUOTES) ?>?&#10;&#10;This anonymises the account and deletes its private data (set lists, favourites, tokens, subscriptions). Content it already published stays visible but locked. It CANNOT be undone — to switch the account off reversibly, use Disable instead." data-confirm-label="Erase">
                                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                         <input type="hidden" name="action" value="delete">
                                         <input type="hidden" name="user_id" value="<?= (int)$u['id'] ?>">
@@ -612,7 +612,7 @@ function canManage(array $target, array $actor): bool {
         <div class="card-admin p-3">
             <h2 class="h6 mb-3"><i aria-hidden="true" class="bi bi-person-plus me-2"></i>Create New User</h2>
 
-            <form method="POST">
+            <form data-unsaved method="POST">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                 <input type="hidden" name="action" value="create">
 
@@ -668,7 +668,7 @@ function canManage(array $target, array $actor): bool {
     <div class="modal fade" id="editModal" tabindex="-1" aria-labelledby="editModal-label">
         <div class="modal-dialog">
             <div class="modal-content" style="background: var(--ih-surface); color: var(--ih-text); border-color: var(--ih-border);">
-                <form method="POST">
+                <form data-unsaved method="POST">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                     <input type="hidden" name="action" value="update_profile">
                     <input type="hidden" name="user_id" id="edit-user-id">
@@ -700,7 +700,7 @@ function canManage(array $target, array $actor): bool {
     <div class="modal fade" id="roleModal" tabindex="-1" aria-labelledby="roleModal-label">
         <div class="modal-dialog">
             <div class="modal-content" style="background: var(--ih-surface); color: var(--ih-text); border-color: var(--ih-border);">
-                <form method="POST">
+                <form data-unsaved="off" data-unsaved-reason="One-click choice in a pop-up that is filled in when it opens: nothing typed to lose" method="POST">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                     <input type="hidden" name="action" value="change_role">
                     <input type="hidden" name="user_id" id="role-user-id">
@@ -735,7 +735,7 @@ function canManage(array $target, array $actor): bool {
     <div class="modal fade" id="renameModal" tabindex="-1" aria-labelledby="renameModal-label">
         <div class="modal-dialog">
             <div class="modal-content" style="background: var(--ih-surface); color: var(--ih-text); border-color: var(--ih-border);">
-                <form method="POST">
+                <form data-unsaved method="POST">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                     <input type="hidden" name="action" value="rename_user">
                     <input type="hidden" name="user_id" id="rename-user-id">
@@ -775,7 +775,7 @@ function canManage(array $target, array $actor): bool {
     <div class="modal fade" id="tierModal" tabindex="-1" aria-labelledby="tierModalLabel" aria-hidden="true">
         <div class="modal-dialog">
             <div class="modal-content" style="background: var(--ih-surface); color: var(--ih-text); border-color: var(--ih-border);">
-                <form method="POST">
+                <form data-unsaved="off" data-unsaved-reason="One-click choice in a pop-up that is filled in when it opens: nothing typed to lose" method="POST">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                     <input type="hidden" name="action" value="change_tier">
                     <input type="hidden" name="user_id" id="tier-user-id">
@@ -815,7 +815,7 @@ function canManage(array $target, array $actor): bool {
     <div class="modal fade" id="passwordModal" tabindex="-1" aria-labelledby="passwordModal-label">
         <div class="modal-dialog">
             <div class="modal-content" style="background: var(--ih-surface); color: var(--ih-text); border-color: var(--ih-border);">
-                <form method="POST">
+                <form data-unsaved="off" data-unsaved-reason="A new password is never kept as a draft or warned about on leaving" method="POST">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                     <input type="hidden" name="action" value="reset_password">
                     <input type="hidden" name="user_id" id="pw-user-id">

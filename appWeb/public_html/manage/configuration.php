@@ -31,6 +31,7 @@ declare(strict_types=1);
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'config.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'db_mysql.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'time_display.php'; /* #2290 shared <time> element, viewer-local via js/utils/datetime.js */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'environment.php'; // #1233 per-env maintenance
 /* #1466 — load the secret-encryption engine (secret_crypto.php) and getAppSetting()
    (maintenance.php) BEFORE the POST handlers run. $saveSetting's encrypt-on-save and
@@ -720,6 +721,42 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     . ($edVal === '1' ? 'NEW editor (v2).' : 'LEGACY editor.');
             } catch (\Throwable $e) {
                 error_log('[manage configuration save_editor_default] ' . $e->getMessage());
+                $saveError = 'Save failed: ' . $e->getMessage();
+            }
+        } elseif ($action === 'save_editor_autosave') {
+            /* #2287 (D-024) — per-channel switch for editor auto-save, plus the wait.
+               Same house shape as save_cross_site_sync: the ticked subset of
+               {alpha,beta,production} stored as CSV, 'none' (never '') when nothing is
+               ticked. Off by default. The wait is shared by all channels and clamped
+               10..120. The page's CSRF check and manage_configuration entitlement above
+               already cover this action. Keys come from editor_save_policy.php (rule #35). */
+            require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'editor_save_policy.php';
+            try {
+                /* Posted name deliberately differs from the settings-key literal. */
+                $postedAsChans = (array)($_POST['editor_autosave_ch'] ?? []);
+                $validAsChans  = ['alpha', 'beta', 'production'];
+                $asChansOut    = [];
+                foreach ($postedAsChans as $c) {
+                    $c = trim((string)$c);
+                    if (in_array($c, $validAsChans, true) && !in_array($c, $asChansOut, true)) {
+                        $asChansOut[] = $c;
+                    }
+                }
+                $asCsv   = $asChansOut === [] ? 'none' : implode(',', $asChansOut);
+                $asDelay = editorAutosaveDelayClamp((string)($_POST['editor_autosave_delay'] ?? ''));
+                $saveSetting($db, EDITOR_AUTOSAVE_SETTING_KEY, $asCsv);
+                $saveSetting($db, EDITOR_AUTOSAVE_DELAY_KEY, (string)$asDelay);
+                if (function_exists('logActivity')) {
+                    logActivity('app_setting.update', 'app_setting', EDITOR_AUTOSAVE_SETTING_KEY,
+                        ['channels' => $asCsv, 'delaySeconds' => $asDelay], 'success');
+                }
+                $asNameFor = static fn(string $c): string => $c === 'alpha' ? 'Alpha (dev)' : ucfirst($c);
+                $saveSuccess = 'Saved. Auto-save is on for: '
+                    . ($asChansOut === [] ? 'none' : implode(', ', array_map($asNameFor, $asChansOut)))
+                    . '. Other channels save only when someone presses Save. It waits '
+                    . $asDelay . ' seconds after the last change.';
+            } catch (\Throwable $e) {
+                error_log('[manage configuration save_editor_autosave] ' . $e->getMessage());
                 $saveError = 'Save failed: ' . $e->getMessage();
             }
         } elseif ($action === 'save_intappsapi') {
@@ -1466,6 +1503,14 @@ $crossSyncChannels = ihymns_parse_channels_csv(
     (string)(getAppSetting(CROSS_SITE_SYNC_SETTING_KEY, CROSS_SITE_SYNC_DEFAULT) ?? CROSS_SITE_SYNC_DEFAULT)
 );
 
+/* Editor auto-save (#2287) — read through the SAME constants and parse the runtime
+   uses, so this card can never disagree with what actually happens. */
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'editor_save_policy.php';
+$editorAutosaveChannels = ihymns_parse_channels_csv(
+    (string)(getAppSetting(EDITOR_AUTOSAVE_SETTING_KEY, EDITOR_AUTOSAVE_DEFAULT) ?? EDITOR_AUTOSAVE_DEFAULT)
+);
+$editorAutosaveDelay = editorAutosaveDelayClamp((string)(getAppSetting(EDITOR_AUTOSAVE_DELAY_KEY, (string)EDITOR_AUTOSAVE_DELAY_DEFAULT) ?? ''));
+
 /* New account behaviour (account/profile rewrite PR 2a) — read through the SAME constant and parse the
    runtime switch uses, so this card can never disagree with what actually happens. */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'profile_sync_gate.php';
@@ -1732,7 +1777,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                 <strong>Global admins</strong> always keep access to the live site while
                 maintenance is on; you can optionally extend that to regular admins below.
             </p>
-            <form method="post">
+            <form data-unsaved method="post">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
                 <input type="hidden" name="action" value="save_maintenance">
                 <!-- hidden 0 before the checkbox so an unchecked box still posts a value -->
@@ -1816,7 +1861,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                 because beta and dev may not always have an admin signed in on them, seeing all
                 three together IS the control.
             </p>
-            <form method="post">
+            <form data-unsaved method="post">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
                 <input type="hidden" name="action" value="save_search_visibility">
                 <div class="mb-2">
@@ -1870,7 +1915,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                 Whether an account can see copyrighted songs is set per tier on <a href="/manage/tiers">/manage/tiers</a>
                 (&ldquo;Copyrighted&rdquo;); set it <strong>off</strong> for the Free tier on each site.
             </p>
-            <form method="post">
+            <form data-unsaved method="post">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
                 <input type="hidden" name="action" value="save_pd_scope">
                 <div class="d-flex flex-column gap-2 mb-3" role="group" aria-label="Sites where the public-domain-only rule applies to everyone">
@@ -1913,7 +1958,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                 visitor&rsquo;s browser picks up a change the next time a page loads. While a site is
                 switched off here, it keeps using the older, simpler shared cookie exactly as before.
             </p>
-            <form method="post">
+            <form data-unsaved method="post">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
                 <input type="hidden" name="action" value="save_cross_site_sync">
                 <div class="mb-2">
@@ -1967,7 +2012,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                 Until it has been run, ticking a site here changes nothing. Un-ticking a site puts
                 the older behaviour back on that site straight away. Off by default.
             </p>
-            <form method="post">
+            <form data-unsaved method="post">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
                 <input type="hidden" name="action" value="save_profile_sync">
                 <div class="mb-2">
@@ -2022,7 +2067,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                 they already have. <strong>Tick Production before the first TestFlight or App Store upload</strong>
                 (App Review uses Production). Off by default.
             </p>
-            <form method="post">
+            <form data-unsaved method="post">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
                 <input type="hidden" name="action" value="save_device_signin">
                 <div class="mb-2">
@@ -2074,7 +2119,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                 nothing saved). Changes they make are kept on their own device until the site is
                 switched back on. Everything is switched on by default.
             </p>
-            <form method="post">
+            <form data-unsaved method="post">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
                 <input type="hidden" name="action" value="save_account_writes">
                 <div class="mb-3">
@@ -2143,7 +2188,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                 (per-song/songbook/feature rules — inert while content gating is off) and
                 <a href="/manage/tiers" class="alert-link">Access Tiers</a> (per-tier capability values).
             </p>
-            <form method="post">
+            <form data-unsaved method="post">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
                 <input type="hidden" name="action" value="save_feature_gating">
                 <!-- hidden 0 before each checkbox so an unchecked box still posts a value -->
@@ -2181,6 +2226,9 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             <h2 class="h5 mb-0">
                 <i aria-hidden="true" class="bi bi-pencil-square me-2"></i>Song Editor
             </h2>
+            <span class="badge <?= $editorAutosaveChannels === [] ? 'bg-secondary' : 'bg-success' ?> ms-auto me-2">
+                <?= $editorAutosaveChannels === [] ? 'Auto-save: off everywhere' : 'Auto-save on for: ' . htmlspecialchars(implode(', ', array_map(static fn(string $c): string => $c === 'alpha' ? 'Alpha (dev)' : ucfirst($c), $editorAutosaveChannels)), ENT_QUOTES, 'UTF-8') ?>
+            </span>
             <span class="badge <?= $editorV2DefaultVal ? 'bg-success' : 'bg-warning text-dark' ?>">
                 <?= $editorV2DefaultVal ? 'New editor (v2)' : 'Legacy editor' ?>
             </span>
@@ -2196,7 +2244,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                 to <code>/manage/editor/?legacy=1</code> always reach the legacy editor regardless
                 of this setting.
             </p>
-            <form method="post">
+            <form data-unsaved method="post">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
                 <input type="hidden" name="action" value="save_editor_default">
                 <!-- hidden 0 before the checkbox so an unchecked box still posts a value -->
@@ -2211,6 +2259,44 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                 </div>
                 <button type="submit" class="btn btn-primary">
                     <i aria-hidden="true" class="bi bi-save me-1"></i>Save editor setting
+                </button>
+            </form>
+            <hr>
+            <h3 class="h6">Auto-save</h3>
+            <p class="small text-secondary">
+                Editors save only when someone presses Save (or Ctrl/Cmd+S). Tick a site below to let its
+                editors also save by themselves a short while after the last change. Even then, a new song,
+                tune, publisher or work is only created when someone presses Save. Auto-save is off on every
+                site until you tick it. Settings are shared between the three sites, so ticking Production
+                changes the live site.
+            </p>
+            <form data-unsaved method="post">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
+                <input type="hidden" name="action" value="save_editor_autosave">
+                <div class="mb-3">
+                    <label class="form-label mb-1" id="editor-autosave-channels-label">Auto-save on</label>
+                    <div class="d-flex flex-column gap-2" role="group" aria-labelledby="editor-autosave-channels-label">
+                        <?php foreach (['production' => 'Production (ihymns.app)', 'beta' => 'Beta (beta.ihymns.app)', 'alpha' => 'Alpha &mdash; dev (dev.ihymns.app)'] as $asOpt => $asLabel): ?>
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" role="switch" name="editor_autosave_ch[]"
+                                       value="<?= $asOpt ?>" id="eas_ch_<?= $asOpt ?>"<?= in_array($asOpt, $editorAutosaveChannels, true) ? ' checked' : '' ?>>
+                                <label class="form-check-label" for="eas_ch_<?= $asOpt ?>">
+                                    <?= $asLabel /* fixed, safe strings from the loop above: no user input */ ?>
+                                    <?php if ($asOpt === $envCurrent): ?><span class="badge bg-info text-dark ms-1">this site</span><?php endif; ?>
+                                </label>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+                <div class="mb-3" style="max-width: 22rem;">
+                    <label class="form-label" for="editor_autosave_delay">Wait this many seconds after the last change</label>
+                    <input type="number" class="form-control" id="editor_autosave_delay" name="editor_autosave_delay"
+                           min="<?= EDITOR_AUTOSAVE_DELAY_MIN ?>" max="<?= EDITOR_AUTOSAVE_DELAY_MAX ?>" step="1"
+                           value="<?= (int)$editorAutosaveDelay ?>">
+                    <div class="form-text"><?= EDITOR_AUTOSAVE_DELAY_MIN ?> to <?= EDITOR_AUTOSAVE_DELAY_MAX ?> seconds; usual wait <?= EDITOR_AUTOSAVE_DELAY_DEFAULT ?>. It applies the next time an editor page loads.</div>
+                </div>
+                <button type="submit" class="btn btn-primary">
+                    <i aria-hidden="true" class="bi bi-save me-1"></i>Save auto-save setting
                 </button>
             </form>
         </div>
@@ -2259,7 +2345,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                     real credentials are pasted here.
                 </p>
             <?php endif; ?>
-            <form method="post" class="row g-3 admin-form-row mb-2">
+            <form data-unsaved method="post" class="row g-3 admin-form-row mb-2">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
                 <input type="hidden" name="action" value="save_intappsapi">
                 <div class="col-md-6">
@@ -2352,7 +2438,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                     moment it is saved.
                 </p>
             <?php endif; ?>
-            <form method="post" class="row g-3 admin-form-row mb-2">
+            <form data-unsaved method="post" class="row g-3 admin-form-row mb-2">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
                 <input type="hidden" name="action" value="save_cuercode">
                 <div class="col-md-6">
@@ -2449,7 +2535,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                         <?php endif; ?>
                         <span class="text-secondary ms-2">
                             <?= $captchaHealthChecked > 0
-                                ? 'Last checked ' . htmlspecialchars(date('j M Y, H:i', $captchaHealthChecked), ENT_QUOTES, 'UTF-8')
+                                ? 'Last checked ' . ihymnsTimeHtmlEpoch((int)$captchaHealthChecked)
                                 : 'No check has run yet — one runs automatically the first time a challenge is refused.' ?>
                         </span>
                     </p>
@@ -2457,7 +2543,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                         <p class="small mb-1">
                             Gated forms are currently letting requests through <strong>without</strong> a challenge,
                             <?php if (!empty($captchaHealthV['downSince'])): ?>
-                                since <?= htmlspecialchars(date('j M Y, H:i', (int)$captchaHealthV['downSince']), ENT_QUOTES, 'UTF-8') ?>,
+                                since <?= ihymnsTimeHtmlEpoch((int)$captchaHealthV['downSince']) ?>,
                             <?php endif; ?>
                             because this server has confirmed the provider is not answering. The per-IP,
                             per-account and per-identifier rate limits, the honeypot and the daily caps
@@ -2485,7 +2571,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                         corporate filter, a regional outage), the status stays healthy and those visitors are still
                         refused &mdash; the &ldquo;widget would not load&rdquo; count above is the only sign of it.
                     </p>
-                    <form method="post" class="d-inline">
+                    <form data-unsaved="off" data-unsaved-reason="Button-only action: nothing is typed into this form, so nothing can be lost" method="post" class="d-inline">
                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
                         <input type="hidden" name="action" value="captcha_probe">
                         <button type="submit" class="btn btn-sm btn-outline-secondary">
@@ -2494,7 +2580,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                     </form>
                 </div>
             <?php endif; ?>
-            <form method="post" class="row g-3 admin-form-row mb-2">
+            <form data-unsaved method="post" class="row g-3 admin-form-row mb-2">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
                 <input type="hidden" name="action" value="save_captcha">
                 <div class="col-md-4">
@@ -2642,7 +2728,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                     <span class="small">Use it as <code>?key=…</code> on the drain endpoint (below).</span>
                 </div>
             <?php endif; ?>
-            <form method="post" class="mb-3">
+            <form data-unsaved method="post" class="mb-3">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
                 <input type="hidden" name="action" value="save_webhooks">
                 <div class="mb-3">
@@ -2753,7 +2839,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                     <span class="small">Paste it as the <code>IHYMNS_LANG_REFRESH_KEY</code> repository secret (or use it as <code>X-Refresh-Key</code> on the endpoint below).</span>
                 </div>
             <?php endif; ?>
-            <form method="post" class="mb-3">
+            <form data-unsaved method="post" class="mb-3">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
                 <input type="hidden" name="action" value="save_language_registry_refresh">
                 <div class="mb-3" role="group" aria-labelledby="lang-refresh-key-label">
@@ -2809,7 +2895,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                 (site admin) or <a href="/manage/my-organisations">My organisations</a>
                 (org admin).
             </p>
-            <form method="post" class="row g-3 admin-form-row">
+            <form data-unsaved method="post" class="row g-3 admin-form-row">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
                 <input type="hidden" name="action" value="save_live_follow_idle">
                 <div class="col-auto">
@@ -2851,7 +2937,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                 published before this year is public domain. This is a SUGGESTION only —
                 curators still tick the Public Domain box themselves; nothing here auto-sets it.
             </p>
-            <form method="post" class="row g-3 admin-form-row">
+            <form data-unsaved method="post" class="row g-3 admin-form-row">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
                 <input type="hidden" name="action" value="save_pd_publication_threshold">
                 <div class="col-auto">
@@ -2921,7 +3007,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                 Links silently fail (links open in Safari instead of the app). Paste the same value
                 in both places.
             </p>
-            <form method="post" class="row g-3 mb-4">
+            <form data-unsaved method="post" class="row g-3 mb-4">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
                 <input type="hidden" name="action" value="save_apple">
                 <div class="col-md-4">
@@ -3124,7 +3210,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                  staircase because the Apple help text is 3 lines vs 1 for the
                  others). Full-width stacked below lg, 3-across from lg where the
                  long store-URL placeholders have room to breathe. (#1462) -->
-            <form method="post" class="row g-3">
+            <form data-unsaved method="post" class="row g-3">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
                 <input type="hidden" name="action" value="save_native_apps">
 
@@ -3206,7 +3292,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                 <?= json_encode($SMTP_PRESETS, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>
             </script>
 
-            <form method="post" id="email-form">
+            <form data-unsaved method="post" id="email-form">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
                 <input type="hidden" name="action" value="save_email">
 

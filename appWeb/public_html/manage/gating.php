@@ -542,7 +542,7 @@ $adminWizardVer   = is_file($_adminWizardPath) ? (string)filemtime($_adminWizard
                              is misbehaving. Posts straight to this page's own
                              wizard_rollback_gating action; NO precondition check on
                              the server side (see the handler above). -->
-                        <form method="POST" onsubmit="return confirm('Switch content locking off? Visitors will see everything exactly as they did before it was turned on.');">
+                        <form method="POST" data-confirm="Switch content locking off? Visitors will see everything exactly as they did before it was turned on." data-confirm-label="Switch off">
                             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES) ?>">
                             <input type="hidden" name="action" value="wizard_rollback_gating">
                             <button type="submit" class="btn btn-outline-warning btn-sm">

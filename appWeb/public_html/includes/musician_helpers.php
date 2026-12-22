@@ -159,13 +159,46 @@ const CREDIT_IDENTIFIER_TYPES = [
   'gnd'         => ['label'=>'GND',         'group'=>'International','icon'=>'fa-landmark',        'url'=>'https://d-nb.info/gnd/%s',                    'validate'=>'/^[0-9X]+(?:-[0-9X]+)?$/',              'extract'=>['d-nb\.info/gnd/([0-9X][0-9X\-]*)', 'portal\.dnb\.de/\S*?(?:gnd[=/]|nid=)([0-9X][0-9X\-]*)'], 'pickable'=>true],
   'fast'        => ['label'=>'FAST',        'group'=>'International','icon'=>'fa-tags',            'url'=>'https://id.worldcat.org/fast/%s',             'validate'=>'/^\d+$/',                               'extract'=>['id\.worldcat\.org/fast/(\d+)', 'fast\.oclc\.org/\S*?fast/(\d+)'],                       'pickable'=>true],
   'worldcat'    => ['label'=>'WorldCat',    'group'=>'International','icon'=>'fa-globe',           'url'=>'https://id.oclc.org/worldcat/entity/%s',      'validate'=>'/^[A-Za-z0-9]+$/',                      'extract'=>['(?:id|entities)\.oclc\.org/worldcat/entity/([A-Za-z0-9]+)'],                             'pickable'=>true],
-  'loc'         => ['label'=>'LoC',         'group'=>'National',     'icon'=>'fa-building-columns','url'=>'https://id.loc.gov/authorities/names/%s',     'validate'=>'/^n[a-z]?\d+$/i',                       'extract'=>['id\.loc\.gov/authorities/names/(n[a-z]?\d+)', 'lccn\.loc\.gov/(n[a-z]?\d+)'],          'pickable'=>true],
+  'loc'         => ['label'=>'LoC',         'group'=>'National',     'icon'=>'fa-building-columns','url'=>'https://id.loc.gov/authorities/names/%s',     'validate'=>'/^n[a-z]?\d+$/i',                       'extract'=>['id\.loc\.gov/authorities/names/(n[a-z]?\d+)', 'lccn\.loc\.gov/(n[a-z]?\d+)', 'worldcat\.org/identities/lccn-(n[a-z]?\d+)'],          'pickable'=>true],
   'orcid'       => ['label'=>'ORCID',       'group'=>'People',       'icon'=>'fa-circle-nodes',    'url'=>'https://orcid.org/%s',                        'validate'=>'/^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/',      'extract'=>['orcid\.org/(\d{4}-\d{4}-\d{4}-\d{3}[\dX])'],                                            'pickable'=>true],
   'idref'       => ['label'=>'IdRef',       'group'=>'People',       'icon'=>'fa-id-badge',        'url'=>'https://www.idref.fr/%s',                     'validate'=>'/^\d{8}[\dX]$/',                        'extract'=>['idref\.fr/(\d{8}[\dX])'],                                                               'pickable'=>true],
   'trove'       => ['label'=>'Trove',       'group'=>'People',       'icon'=>'fa-feather',         'url'=>'https://nla.gov.au/nla.party-%s',             'validate'=>'/^\d+$/',                               'extract'=>['nla\.gov\.au/nla\.party-(\d+)'],                                                        'pickable'=>true],
   'librarything'=> ['label'=>'LibraryThing','group'=>'People',       'icon'=>'fa-book',            'url'=>'https://www.librarything.com/author/%s',      'validate'=>'/^[A-Za-z0-9]+$/',                      'extract'=>['librarything\.com/author/([A-Za-z0-9]+)'],                                              'pickable'=>true],
-  'openlibrary' => ['label'=>'Open Library','group'=>'People',       'icon'=>'fa-book-open',       'url'=>'https://openlibrary.org/authors/%s',          'validate'=>'/^OL\d+A$/',                            'extract'=>['openlibrary\.org/authors/(OL\d+A)'],                                                   'pickable'=>true],
+  'openlibrary' => ['label'=>'Open Library','group'=>'People',       'icon'=>'fa-book-open',       'url'=>'https://openlibrary.org/authors/%s',          'validate'=>'/^OL\d+A$/',                            'extract'=>['openlibrary\.org/(?:authors|works)/(OL\d+A)'],                                                   'pickable'=>true],
   'cinii'       => ['label'=>'CiNii',       'group'=>'Academic',     'icon'=>'fa-graduation-cap',  'url'=>'https://cir.nii.ac.jp/crid/%s',               'validate'=>'/^\d+$/',                               'extract'=>['cir\.nii\.ac\.jp/crid/(\d+)'],                                                          'pickable'=>true],
+  /* #2285 — providers shown in Wikipedia's "Authority control databases"
+     box (and on MusicBrainz artist pages) that this registry lacked. URL
+     shapes + id patterns are taken from Wikipedia's Module:Authority_control/
+     config, which is what produces that box. Stored value is the BARE id
+     (for BnF the part after "cb", as Wikidata P268 does). */
+  'bnf'         => ['label'=>'BnF (France)', 'group'=>'National', 'icon'=>'fa-building-columns', 'url'=>'https://data.bnf.fr/ark:/12148/cb%s', 'validate'=>'/^\d{8}[0-9a-z]$/i', 'extract'=>['(?:data|catalogue)\.bnf\.fr/ark:/12148/cb(\d{8}[0-9a-z])'], 'pickable'=>true],
+  'nkc'         => ['label'=>'NKC (Czech Republic)', 'group'=>'National', 'icon'=>'fa-building-columns', 'url'=>'https://aleph.nkp.cz/F/?func=find-c&local_base=aut&ccl_term=ica=%s&CON_LNG=ENG', 'validate'=>'/^[a-z]{2,4}\d{2,14}$/i', 'extract'=>['aleph\.nkp\.cz/\S*?ccl_term=ica(?:=|%3D)([a-z]{2,4}\d{2,14})'], 'pickable'=>true],
+  'nta'         => ['label'=>'NTA (Netherlands)', 'group'=>'National', 'icon'=>'fa-building-columns', 'url'=>'https://data.bibliotheken.nl/id/thes/p%s', 'validate'=>'/^\d{8}[\dX]$/', 'extract'=>['data\.bibliotheken\.nl/id/thes/p(\d{8}[\dX])'], 'pickable'=>true],
+  'bibsys'      => ['label'=>'BIBSYS (Norway)', 'group'=>'National', 'icon'=>'fa-building-columns', 'url'=>'https://authority.bibsys.no/authority/rest/authorities/html/%s', 'validate'=>'/^(?:[1-9]\d{0,8}|[1-9]\d{12})$/', 'extract'=>['authority\.bibsys\.no/authority/rest/authorities/html/(\d+)'], 'pickable'=>true],
+  'nll'         => ['label'=>'NLL (Latvia)', 'group'=>'National', 'icon'=>'fa-building-columns', 'url'=>'https://kopkatalogs.lv/F?func=direct&local_base=lnc10&doc_number=%s&P_CON_LNG=ENG', 'validate'=>'/^\d{9}$/', 'extract'=>['kopkatalogs\.lv/F\S*?doc_number=(\d{9})'], 'pickable'=>true],
+  'nlp'         => ['label'=>'NLP (Poland)', 'group'=>'National', 'icon'=>'fa-building-columns', 'url'=>'https://dbn.bn.org.pl/descriptor-details/%s', 'validate'=>'/^(?:a\d{13}|981\d{8,}05606*)$/', 'extract'=>['dbn\.bn\.org\.pl/descriptor-details/(a\d{13}|981\d{8,}05606*)'], 'pickable'=>true],
+  'kanto'       => ['label'=>'KANTO (Finland)', 'group'=>'National', 'icon'=>'fa-building-columns', 'url'=>'https://urn.fi/URN:NBN:fi:au:finaf:%s', 'validate'=>'/^\d{9}$/', 'extract'=>['urn\.fi/URN:NBN:fi:au:finaf:(\d{9})'], 'pickable'=>true],
+  'kbr'         => ['label'=>'KBR (Belgium)', 'group'=>'National', 'icon'=>'fa-building-columns', 'url'=>'https://opac.kbr.be/LIBRARY/doc/AUTHORITY/%s', 'validate'=>'/^\d{8}$/', 'extract'=>['opac\.kbr\.be/LIBRARY/doc/AUTHORITY/(\d{8})'], 'pickable'=>true],
+  'libris'      => ['label'=>'Libris (Sweden)', 'group'=>'National', 'icon'=>'fa-building-columns', 'url'=>'https://libris.kb.se/auth/%s', 'validate'=>'/^[1-9]\d{4,5}$/', 'extract'=>['libris\.kb\.se/auth/([1-9]\d{4,5})'], 'pickable'=>true],
+  'bne'         => ['label'=>'BNE (Spain)', 'group'=>'National', 'icon'=>'fa-building-columns', 'url'=>'https://datos.bne.es/resource/%s', 'validate'=>'/^[A-Za-z]{1,4}\d{4,12}$/', 'extract'=>['datos\.bne\.es/resource/([A-Za-z]{1,4}\d{4,12})'], 'pickable'=>true],
+  'sbn'         => ['label'=>'SBN (Italy)', 'group'=>'National', 'icon'=>'fa-building-columns', 'url'=>'https://opac.sbn.it/nome/%s', 'validate'=>'/^[A-Z]{2}[A-Z0-3]V\d{6}$/i', 'extract'=>['opac\.sbn\.it/nome/([A-Z]{2}[A-Z0-3]V\d{6})'], 'pickable'=>true],
+  'ndl'         => ['label'=>'NDL (Japan)', 'group'=>'National', 'icon'=>'fa-building-columns', 'url'=>'https://id.ndl.go.jp/auth/ndlna/%s', 'validate'=>'/^(?:a1\d{8,9}|s?\d{8,9})$/', 'extract'=>['id\.ndl\.go\.jp/auth/ndlna/(a1\d{8,9}|s?\d{8,9})'], 'pickable'=>true],
+  'nli'         => ['label'=>'NLI (Israel)', 'group'=>'National', 'icon'=>'fa-building-columns', 'url'=>'https://www.nli.org.il/en/authorities/%s', 'validate'=>'/^9870[01]\d{8}05171$/', 'extract'=>['nli\.org\.il/(?:[a-z]{2}/)?authorities/(9870[01]\d{8}05171)'], 'pickable'=>true],
+  'cantic'      => ['label'=>'CANTIC (Catalonia)', 'group'=>'National', 'icon'=>'fa-building-columns', 'url'=>'https://cantic.bnc.cat/registre/%s', 'validate'=>'/^981[01]\d{9}06706$/', 'extract'=>['cantic\.bnc\.cat/registre/(981[01]\d{9}06706)'], 'pickable'=>true],
+  'bnp'         => ['label'=>'BNP (Portugal)', 'group'=>'National', 'icon'=>'fa-building-columns', 'url'=>'http://id.bnportugal.gov.pt/aut/catbnp/%s', 'validate'=>'/^[1-9]\d*$/', 'extract'=>['id\.bnportugal\.gov\.pt/aut/catbnp/([1-9]\d*)'], 'pickable'=>true],
+  'nlg'         => ['label'=>'NLG (Greece)', 'group'=>'National', 'icon'=>'fa-building-columns', 'url'=>'https://catalogue.nlg.gr/cgi-bin/koha/opac-authoritiesdetail.pl?authid=%s', 'validate'=>'/^[1-9]\d*$/', 'extract'=>['catalogue\.nlg\.gr/\S*?authid=([1-9]\d*)'], 'pickable'=>true],
+  'nlk'         => ['label'=>'NLK (Korea)', 'group'=>'National', 'icon'=>'fa-building-columns', 'url'=>'https://lod.nl.go.kr/resource/%s', 'validate'=>'/^(?:[A-Z]{3}\d{4}[A-Za-z]?\d{4,6}|CNTS-\d{11})$/', 'extract'=>['lod\.nl\.go\.kr/resource/([A-Z]{3}\d{4}[A-Za-z]?\d{4,6}|CNTS-\d{11})'], 'pickable'=>true],
+  'rsl'         => ['label'=>'RSL (Russia)', 'group'=>'National', 'icon'=>'fa-building-columns', 'url'=>'http://aleph.rsl.ru/F?func=find-b&find_code=SYS&adjacent=Y&local_base=RSL11&request=%s&CON_LNG=ENG', 'validate'=>'/^\d{1,9}$/', 'extract'=>['aleph\.rsl\.ru/F\S*?request=(\d{1,9})'], 'pickable'=>true],
+  'nlr'         => ['label'=>'NLR (Romania)', 'group'=>'National', 'icon'=>'fa-building-columns', 'url'=>'http://aleph.bibnat.ro:8991/F/?func=direct&local_base=NLR10&doc_number=%s', 'validate'=>'/^\d{9}$/', 'extract'=>['aleph\.bibnat\.ro(?::8991)?/F\S*?doc_number=(\d{9})'], 'pickable'=>true],
+  'ncl'         => ['label'=>'NCL (Taiwan)', 'group'=>'National', 'icon'=>'fa-building-columns', 'url'=>'http://aleweb.ncl.edu.tw/F/?func=accref&acc_sequence=%s&CON_LNG=ENG', 'validate'=>'/^\d+$/', 'extract'=>['aleweb\.ncl\.edu\.tw/F\S*?acc_sequence=(\d+)'], 'pickable'=>true],
+  'bncl'        => ['label'=>'BN (Chile)', 'group'=>'National', 'icon'=>'fa-building-columns', 'url'=>'http://www.bncatalogo.cl/F?func=direct&local_base=red10&doc_number=%s', 'validate'=>'/^\d{9}$/', 'extract'=>['bncatalogo\.cl/F\S*?doc_number=(\d{9})'], 'pickable'=>true],
+  'bna'         => ['label'=>'BNA (Argentina)', 'group'=>'National', 'icon'=>'fa-building-columns', 'url'=>'https://catalogo.bn.gov.ar/F/?func=direct&local_base=BNA10&doc_number=%s', 'validate'=>'/^\d{9}$/', 'extract'=>['catalogo\.bn\.gov\.ar/F\S*?doc_number=(\d{9})'], 'pickable'=>true],
+  'dahr'        => ['label'=>'DAHR', 'group'=>'Artists', 'icon'=>'fa-record-vinyl', 'url'=>'https://adp.library.ucsb.edu/names/%s', 'validate'=>'/^\d+$/', 'extract'=>['adp\.library\.ucsb\.edu/names/(\d+)', 'adp\.library\.ucsb\.edu/index\.php/(?:mastertalent|talent)/detail/(\d+)'], 'pickable'=>true],
+  'deutsche-biographie'=> ['label'=>'Deutsche Biographie', 'group'=>'People', 'icon'=>'fa-book', 'url'=>'https://www.deutsche-biographie.de/%s.html', 'validate'=>'/^1\d{7,8}[\dX]$/', 'extract'=>['deutsche-biographie\.de/(?:pnd|gnd)?(1\d{7,8}[\dX])(?![\dX])'], 'pickable'=>true],
+  'ddb'         => ['label'=>'DDB', 'group'=>'People', 'icon'=>'fa-landmark', 'url'=>'https://www.deutsche-digitale-bibliothek.de/person/gnd/%s', 'validate'=>'/^[0-9X]+(?:-[0-9X]+)?$/', 'extract'=>['deutsche-digitale-bibliothek\.de/person/gnd/([0-9X][0-9X\-]*)'], 'pickable'=>true],
+  'snac'        => ['label'=>'SNAC', 'group'=>'Other', 'icon'=>'fa-box-archive', 'url'=>'https://snaccooperative.org/ark:/99166/%s', 'validate'=>'/^[0-9a-z]{6,12}$/i', 'extract'=>['(?:snaccooperative\.org|n2t\.net)/ark:/99166/([0-9a-z]+)'], 'pickable'=>true],
+  'rism'        => ['label'=>'RISM', 'group'=>'Other', 'icon'=>'fa-music', 'url'=>'https://rism.online/people/%s', 'validate'=>'/^\d+$/', 'extract'=>['rism\.online/(?:[a-z]{2}/)?people/(\d+)'], 'pickable'=>true],
+  'lux'         => ['label'=>'Yale LUX', 'group'=>'Other', 'icon'=>'fa-building-columns', 'url'=>'https://lux.collections.yale.edu/view/person/%s', 'validate'=>'/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', 'extract'=>['lux\.collections\.yale\.edu/view/person/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})'], 'pickable'=>true],
   /* #1741 D5 — IPN (International Performer Number), the one Luminate party
      ID (media-identifiers-spec.md §4b "Provider (DSP) IDs" list's sibling
      Industry-IDs entry "IPI (interested party)" — IPN is IPI's PERFORMER-side
@@ -718,6 +751,56 @@ function musicianSaveMaidenSurname(\mysqli $db, int $personId, ?string $maidenSu
     if (!musicianMaidenSurnameColumnExists($db)) return;
     $stmt = $db->prepare('UPDATE tblMusicians SET MaidenSurname = ? WHERE Id = ?');
     $stmt->bind_param('si', $maidenSurname, $personId);
+    $stmt->execute();
+    $stmt->close();
+}
+
+/**
+ * Turn what a curator typed into a MusicBrainz artist id (MBID) (#2285).
+ * ELI5: they may paste the whole artist page address or just the id; either
+ * way we keep the bare lower-case id.
+ *
+ * @return string|null '' when blank (means "clear it"), the bare lower-case
+ *                     MBID when valid, or null when the text is not an MBID.
+ * @link https://musicbrainz.org/doc/MusicBrainz_Identifier
+ */
+function musicianMbidFromInput(string $raw): ?string
+{
+    $raw = musTrimmed($raw);
+    if ($raw === '') return '';
+    $uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+    if (preg_match('#musicbrainz\.org/(?:[a-z]{2}/)?artist/(' . $uuid . ')#i', $raw, $m) === 1) {
+        return strtolower($m[1]);
+    }
+    return preg_match('/^' . $uuid . '$/i', $raw) === 1 ? strtolower($raw) : null;
+}
+
+/**
+ * Name of ANOTHER musician already holding this MBID, or null when it is free
+ * (or the column is missing). The column has a UNIQUE key, so we check first
+ * and tell the curator in words instead of letting the save fail (#2285).
+ */
+function musicianMbidClashName(\mysqli $db, string $mbid, int $excludeId): ?string
+{
+    if ($mbid === '' || !musicianMbidColumnExists($db)) return null;
+    $stmt = $db->prepare('SELECT Name FROM tblMusicians WHERE MusicBrainzArtistMBID = ? AND Id <> ? LIMIT 1');
+    $stmt->bind_param('si', $mbid, $excludeId);
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    return $row ? (string)$row['Name'] : null;
+}
+
+/**
+ * Save the MBID in its own statement (same pattern as MaidenSurname above).
+ * No-op on an install without the column. '' / null clears it.
+ */
+function musicianSaveMbid(\mysqli $db, int $personId, ?string $mbid): void
+{
+    if ($personId <= 0 || !musicianMbidColumnExists($db)) return;
+    $val  = ($mbid === null || $mbid === '') ? null : $mbid;
+    $stmt = $db->prepare('UPDATE tblMusicians SET MusicBrainzArtistMBID = ? WHERE Id = ?');
+    $stmt->bind_param('si', $val, $personId);
     $stmt->execute();
     $stmt->close();
 }

@@ -101,7 +101,7 @@ function resolvePartTypes() {
    available. buildCard() below is the ONE consumer (the type <select>). */
 const PART_TYPES = resolvePartTypes();
 
-const SAVE_DEBOUNCE_MS = 500;
+import { createPendingWrites } from './pending-writes.js';
 
 /**
  * chordCellText(c) — render ONE stored chord cell back into its editable
@@ -291,14 +291,32 @@ export function mountStructureTab(container, opts) {
        doesn't pass registerFlush. */
     const registerFlush = opts.registerFlush || function () {};
 
-    /* Per-component debounce timers for lyric/chord saves. */
-    const saveTimers = new Map();
-    /* #1846 — comp._key -> the pending comp, same key space as saveTimers
-       above. Lets the shell's manual Save button fire a pending debounced
-       write early via flushPending() below. Structural ops (move/remove/add)
-       call saveComponent()/the API directly and never touch this map — only
-       a lyric/chord textarea's debouncedSave() does. */
-    const pendingSaves = new Map();
+    /* #2287 — lyric and chord edits wait in this queue until Save (or the
+       auto-save delay, when an admin switched auto-save on). It replaces the
+       old per-component debounce timers + `pendingSaves` map. The type / number /
+       label / language / source-work controls queue here too (P7), and so does a
+       NEW section (P8: it is created on Save). Keyed by comp._key.
+       P8 adds two more lists beside it: `pwOps` holds section DELETES and the
+       REORDER (always sent after the section saves, so a new section already has
+       its id), and `pwVoices` holds a "who sings" assignment that is waiting for
+       its section to save. None of the three is kept in the private draft. */
+    const registerPending = opts.registerPending || function () {};
+    const pw = createPendingWrites(Object.assign({ tab: 'structure', phase: 'content', restore: restoreQueued, currentBase: (k) => baseByKey.get(k) }, opts.pendingOptions || {}));
+    const pwOps = createPendingWrites(Object.assign({ tab: 'structure-ops', phase: 'content' }, opts.pendingOptions || {}));
+    const pwVoices = createPendingWrites(Object.assign({ tab: 'structure-voices', phase: 'content' }, opts.pendingOptions || {}));
+    let newSectionSeq = 0;
+    /* comp._key -> what the server held for its lyrics/chords (for a private draft). */
+    const baseByKey = new Map();
+    function lyricsState(comp) {
+        return {
+            lines: Array.isArray(comp.lines) ? comp.lines.slice() : [],
+            chords: Array.isArray(comp.chords) ? comp.chords.slice() : null,
+            /* #2287 P7 — the section's own settings wait in the same queue entry as its text. */
+            type: comp.type, number: comp.number, label: comp.label || null, language: comp.language || null,
+            sourceWorkId: comp.sourceWorkId != null ? comp.sourceWorkId : null,
+        };
+    }
+    (store.get('components') || []).forEach((c) => { baseByKey.set(c._key, lyricsState(c)); });
 
     /* #1860 Phase 5 §4.3 — detach fns for every card's "Source work"
        iHymnsPlaceSearch instance currently mounted. UNLIKE saveTimers/
@@ -349,41 +367,49 @@ export function mountStructureTab(container, opts) {
         };
     }
 
+    /**
+     * Queue this component's lyric/chord edit. Sent on Save (or after the auto-save delay), never on its own.
+     * ELI5: typing a lyric no longer writes to the database; it joins the waiting list.
+     */
     function debouncedSave(comp) {
         const key = comp._key;
-        if (saveTimers.has(key)) { clearTimeout(saveTimers.get(key)); }
-        pendingSaves.set(key, comp);
-        saveTimers.set(key, setTimeout(() => { pendingSaves.delete(key); saveComponent(comp); }, SAVE_DEBOUNCE_MS));
+        pw.queue(key, lyricsState(comp), () => saveComponent(comp).then((ok) => {
+            if (ok !== false) { baseByKey.set(key, lyricsState(comp)); }
+            return ok;
+        }), { base: baseByKey.get(key) });
+    }
+
+    /** Draft Restore: put remembered lyrics/chords back on the section and queue them. Never sends. */
+    function restoreQueued(list) {
+        const comps = store.get('components') || [];
+        let touched = false;
+        for (const e of list) {
+            const comp = comps.find((c) => c._key === e.key);
+            if (!comp || !e.value || !Array.isArray(e.value.lines)) { continue; }
+            comp.lines = e.value.lines.slice();
+            if (Array.isArray(e.value.chords)) { comp.chords = e.value.chords.slice(); }
+            for (const k of ['type', 'number', 'label', 'language', 'sourceWorkId']) { if (k in e.value) { comp[k] = e.value[k]; } }
+            touched = true;
+            pw.queue(comp._key, lyricsState(comp), () => saveComponent(comp), { base: e.base });
+        }
+        if (touched) { store.set('components', comps); }   // re-renders the cards with the restored text
     }
 
     /**
-     * #1846 — the shell's manual Save button's hook into this tab: cancel
-     * every pending per-component debounce timer and fire each recorded
-     * component's save immediately instead of waiting out SAVE_DEBOUNCE_MS.
-     *
-     * ELI5: if you were mid-typing a lyric or chord line, clicking Save
-     * shouldn't make you wait for the pause-timer — this sends it right now.
-     *
-     * @returns {Promise<number>} Resolves once every flushed save has
-     *   settled to the COUNT of saves that FAILED (0 = all ok) — the shell's
-     *   Save button (#1846/#1851) sums this across every tab to decide
-     *   between "All changes saved." and a real failure report. saveComponent()
-     *   already catches its own rejection into a toast and resolves a
-     *   boolean rather than rethrowing, so the `.catch(() => false)` here is
-     *   belt-and-braces, not the normal path — this function itself must
-     *   still never reject.
+     * #1846 — the shell's Save button's hook into this tab: send every queued lyric/chord edit now.
+     * Resolves to the COUNT of saves that FAILED (0 = all ok); never rejects. A failed edit stays queued (#2287).
      */
-    function flushPending() {
-        saveTimers.forEach((t) => clearTimeout(t));
-        saveTimers.clear();
-        const proms = [];
-        pendingSaves.forEach((comp) => {
-            proms.push(Promise.resolve(saveComponent(comp)).catch(() => false));
-        });
-        pendingSaves.clear();
-        return Promise.all(proms).then((results) => results.reduce((n, ok) => n + (ok === false ? 1 : 0), 0));
-    }
+    function flushPending() { return pw.flush(); }
     registerFlush(flushPending);
+    registerPending(pw);
+    /* #2287 P8 — registered AFTER the section list above on purpose: the shell sends tabs in this order,
+       so a new section is created (and has its id) before a delete, the reorder or a voice assignment is sent. */
+    function flushOps() { return pwOps.flush(); }
+    function flushVoices() { return pwVoices.flush(); }
+    registerFlush(flushOps);
+    registerPending(pwOps);
+    registerFlush(flushVoices);
+    registerPending(pwVoices);
 
     /* #2073 commit 7, D3 — comp._key -> the in-flight save Promise<boolean>
        for that component, so a SECOND caller wanting the same component
@@ -507,28 +533,12 @@ export function mountStructureTab(container, opts) {
         }
     }
 
-    /**
-     * #2073 commit 7, D3 — flush THIS component's pending debounced save
-     * right now and report whether it landed. Reuses `saveComponent()`
-     * (never a second save path, rule #25) — voices-panel.js's own
-     * `ensureAndResolveIds()` is the one caller today, mirroring
-     * `flushPending()`'s identical "cancel the timer, save now" shape one
-     * level up (the shell's manual Save button), just scoped to ONE
-     * component instead of every mounted one.
-     * @returns {Promise<boolean>}
-     */
-    async function ensureSaved(comp) {
-        const key = comp._key;
-        if (saveTimers.has(key)) { clearTimeout(saveTimers.get(key)); saveTimers.delete(key); }
-        pendingSaves.delete(key);
-        return saveComponent(comp);
-    }
     /** True while a lyric/chord edit on this component is still sitting
      *  inside its debounce window — voices-panel.js's D3 flow forces a
      *  flush whenever this is true, even when comp.lineIds already looks
      *  resolved (see that file's own `ensureAndResolveIds()` doc-comment
      *  for the stale-id race this closes). */
-    function hasPendingSave(comp) { return pendingSaves.has(comp._key); }
+    function hasPendingSave(comp) { return pw.has(comp._key); }
 
     /** Build one component card. Wires its own inputs; no list re-render on edit. */
     function buildCard(comp, index, total) {
@@ -571,7 +581,7 @@ export function mountStructureTab(container, opts) {
                callback only runs later, on 'change', by which point it's
                assigned — no temporal-dead-zone hazard. */
             labelInput.placeholder = derivedComponentName(comp);
-            saveComponent(comp);
+            debouncedSave(comp);   // #2287 P7: waits for Save
         });
 
         const numInput = document.createElement('input');
@@ -587,7 +597,7 @@ export function mountStructureTab(container, opts) {
             /* #1860 Phase 5 §4.2 — see the matching comment on typeSel's
                'change' handler above; same live-placeholder reason. */
             labelInput.placeholder = derivedComponentName(comp);
-            saveComponent(comp);
+            debouncedSave(comp);   // #2287 P7: waits for Save
         });
 
         /* #1206 — per-section language override (BCP 47, incl. script subtag).
@@ -614,7 +624,7 @@ export function mountStructureTab(container, opts) {
                buildCard() call — same no-TDZ-hazard reasoning as
                labelInput above (this callback only runs later). */
             langNameBtn.disabled = !comp.language;
-            saveComponent(comp);
+            debouncedSave(comp);   // #2287 P7: waits for Save
         });
 
         /* #1860 Phase 5 §4.2 — optional custom display Label (REQ 3b). D1:
@@ -639,7 +649,7 @@ export function mountStructureTab(container, opts) {
         labelInput.addEventListener('change', () => {
             comp.label = labelInput.value.trim() || null;
             label.textContent = headerText(comp);
-            saveComponent(comp);
+            debouncedSave(comp);   // #2287 P7: waits for Save
         });
 
         /* #1860 Phase 5 §4.2 — D2/SD10: OPT-IN language-name fill, never an
@@ -658,7 +668,7 @@ export function mountStructureTab(container, opts) {
             labelInput.value = autonym;
             comp.label = autonym;
             label.textContent = headerText(comp);
-            saveComponent(comp);
+            debouncedSave(comp);   // #2287 P7: waits for Save
         });
 
         const btnUp = iconBtn('bi-arrow-up', 'Move up', index === 0, () => move(index, -1));
@@ -740,7 +750,7 @@ export function mountStructureTab(container, opts) {
             if (workInput.value.trim() === '') {
                 comp.sourceWorkId = null;
                 comp._sourceWorkTitle = null;
-                saveComponent(comp);
+                debouncedSave(comp);   // #2287 P7: waits for Save
             }
         });
 
@@ -760,7 +770,7 @@ export function mountStructureTab(container, opts) {
                     comp.sourceWorkId = c.id;
                     comp._sourceWorkTitle = c.display_name;
                     workInput.value = c.display_name;
-                    saveComponent(comp);
+                    debouncedSave(comp);   // #2287 P7: waits for Save
                 },
             });
             /* #1860 Phase 5 §4.3 — track this card's picker so render()/
@@ -918,7 +928,7 @@ export function mountStructureTab(container, opts) {
         body.appendChild(chordsWrap);
 
         /* #1627 item 3 — per-line language / translation / annotation panel. */
-        body.appendChild(buildEnrichmentPanel(comp, { store, api, songId, toast, saveComponent }));
+        body.appendChild(buildEnrichmentPanel(comp, { store, api, songId, toast, saveComponent: (c) => { debouncedSave(c); } }));
 
         /* #2073 commit 7 — "Who sings" panel, right after the enrichment
            panel (mirrors that panel's own placement one line up — both
@@ -930,7 +940,17 @@ export function mountStructureTab(container, opts) {
            assigned — see MDN on closures/temporal-dead-zone for why a
            reference defined before, but only INVOKED after, a `const`
            declaration is safe. */
-        const voices = buildVoicesPanel(comp, { store, api, songId, toast, ensureSaved, hasPendingSave, onSaved: (fn) => onComponentSaved(comp, fn) });
+        const voices = buildVoicesPanel(comp, {
+            store, api, songId, toast, hasPendingSave,
+            onSaved: (fn) => onComponentSaved(comp, fn),
+            /* #2287 P8 — a voice assignment that must wait for its section to save sits in the shell's Save list. */
+            voiceQueue: {
+                queue: (value, send) => pwVoices.queue(comp._key, value, send),
+                cancel: () => pwVoices.cancel(comp._key),
+                flush: () => pwVoices.flushKey(comp._key),
+                has: () => pwVoices.has(comp._key),
+            },
+        });
         body.appendChild(voices.el);
         voicesPanelDestroyFns.push(voices.destroy);
 
@@ -940,46 +960,60 @@ export function mountStructureTab(container, opts) {
 
     /* ---- structural ops (these DO re-render via the store) ---- */
 
-    async function move(index, dir) {
+    /**
+     * Put the one REORDER entry at the END of the structural list. It is built from the sections as they
+     * are when it is SENT (by id, never by position — rule #51), and goes last so a section deleted after
+     * the move is already gone and a section created on this Save already has its id.
+     */
+    function queueReorder() {
+        pwOps.cancel('reorder');
+        pwOps.queue('reorder', { reorder: true }, async () => {
+            const ids = (store.get('components') || []).filter((c) => c.id).map((c) => c.id);
+            try { await api.reorderComponents(songId, ids); return true; }
+            catch (e) { toast('Could not reorder: ' + e.message, 'danger'); return false; }
+        });
+    }
+
+    function move(index, dir) {
         const comps = store.get('components').slice();
         const target = index + dir;
         if (target < 0 || target >= comps.length) { return; }
         const tmp = comps[index]; comps[index] = comps[target]; comps[target] = tmp;
         comps.forEach((c, i) => { c.sortOrder = i; });
         store.set('components', comps);   // re-renders
-        try {
-            await api.reorderComponents(songId, comps.filter((c) => c.id).map((c) => c.id));
-        } catch (e) { toast('Could not reorder: ' + e.message, 'danger'); }
+        queueReorder();                   // #2287 P8: sent on Save
     }
 
     /**
-     * #1851 — cancel this component's pending debounced lyric/chord autosave
-     * FIRST. Without this, an edit-then-immediate-delete (within
-     * SAVE_DEBOUNCE_MS) left the debounce timer armed: it fired
-     * component_upsert AFTER deleteComponent had already removed the row,
-     * and api2.php's upsert re-APPENDS a component whose id no longer
-     * exists — the section resurrects itself right after being deleted.
-     * Same key space as debouncedSave() above (comp._key).
+     * #1851 — cancel this component's queued lyric/chord save FIRST, so a section that is removed can never
+     * be re-created by its own pending edit (api2.php's upsert re-APPENDS a component whose id no longer
+     * exists). #2287 P8: the delete itself now waits for Save too. A section that was never saved has
+     * nothing to delete on the server, so it is simply forgotten.
      */
-    async function removeComponent(comp) {
-        const key = comp._key;
-        if (saveTimers.has(key)) { clearTimeout(saveTimers.get(key)); saveTimers.delete(key); }
-        pendingSaves.delete(key);
+    function removeComponent(comp) {
+        pw.cancel(comp._key);
+        pwVoices.cancel(comp._key);
         const comps = store.get('components').filter((c) => c !== comp);
         comps.forEach((c, i) => { c.sortOrder = i; });
         store.set('components', comps);   // re-renders immediately
         if (comp.id) {
-            try { await api.deleteComponent(songId, comp.id); }
-            catch (e) { toast('Could not delete section: ' + e.message, 'danger'); }
+            const id = comp.id;
+            pwOps.queue('delete:' + id, { deleteId: id }, async () => {
+                try { await api.deleteComponent(songId, id); return true; }
+                catch (e) { toast('Could not delete section: ' + e.message, 'danger'); return false; }
+            });
+            if (pwOps.has('reorder')) { queueReorder(); }   // keep the reorder last
         }
     }
 
-    async function addComponent() {
+    function addComponent() {
         const comps = store.get('components').slice();
-        const comp = { _key: 'c' + comps.length + '_' + comps.reduce((a, c) => a + (c.id || 0), 0), id: 0, type: 'verse', number: comps.length + 1, sortOrder: comps.length, lines: [''], chords: null, language: null };
+        let key;
+        do { key = 'n' + (++newSectionSeq) + '_' + comps.length; } while (comps.some((c) => c._key === key));
+        const comp = { _key: key, id: 0, type: 'verse', number: comps.length + 1, sortOrder: comps.length, lines: [''], chords: null, language: null };
         comps.push(comp);
         store.set('components', comps);   // re-renders
-        await saveComponent(comp);        // create → adopts the server id
+        debouncedSave(comp);              // #2287 P8: the section is created on Save, not now
     }
 
     /* ---- render ---- */
@@ -1024,9 +1058,9 @@ export function mountStructureTab(container, opts) {
 
     return function teardown() {
         off();
-        saveTimers.forEach((t) => clearTimeout(t));
-        saveTimers.clear();
-        pendingSaves.clear();   // #1846 — no lingering references once the tab is gone
+        pw.discard();   // #1846 — no lingering references once the tab is gone
+        pwOps.discard();
+        pwVoices.discard();
         /* #1860 Phase 5 §4.3 — detach every still-mounted "Source work"
            picker; see the matching comment at the top of render() above for
            why this can't be skipped (body-level nodes container.innerHTML

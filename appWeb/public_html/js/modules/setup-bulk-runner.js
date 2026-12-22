@@ -39,6 +39,7 @@
  * #862 / #863 / #868 / #870.
  */
 
+import { confirmDialog } from '../utils/confirm-dialog.js';
 import { apiFetch } from '../utils/api-client.js';
 
 // #1855: extensionless — a literal .php URL is 301'd by .htaccess; both
@@ -58,22 +59,24 @@ export function bootSetupBulkRunner(root) {
     if (!button || button.dataset.bulkRunnerBooted === '1') return;
     button.dataset.bulkRunnerBooted = '1';
 
-    button.addEventListener('click', (e) => {
+    button.addEventListener('click', async (e) => {
         /* Non-JS path falls through to the <a href="?action=apply-all-migrations">
            navigation. With JS we own the click. */
         e.preventDefault();
         const csv = button.dataset.pendingMigrations || '';
         const pending = csv.split(',').map(s => s.trim()).filter(Boolean);
         if (pending.length === 0) {
-            window.alert('No pending migrations — every migration\'s probe reports its work as already applied.');
+            window.iHymnsToast.show('No pending migrations — every migration\'s probe reports its work as already applied.', 'warning');
             return;
         }
-        if (!window.confirm(
-            `Run ${pending.length} pending migration${pending.length === 1 ? '' : 's'} `
+        if (!(await confirmDialog({
+            body: `Run ${pending.length} pending migration${pending.length === 1 ? '' : 's'} `
             + 'in dependency order?\n\n'
             + 'Each runs as its own short request so server-level timeouts can\'t '
-            + 'truncate the bulk run. Safe to re-run — applied migrations no-op.'
-        )) return;
+            + 'truncate the bulk run. Safe to re-run — applied migrations no-op.',
+            confirmLabel: 'Run migrations',
+            danger: false,
+        }))) return;
         runSequence(scope, button, pending).catch(err => {
             console.error('[setup-bulk-runner] run failed:', err);
         });

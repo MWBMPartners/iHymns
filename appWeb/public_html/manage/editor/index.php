@@ -1801,12 +1801,14 @@ try {
        copy by tests/test-export-ui.js (rule #35 — the mechanism, not a
        comment, is what keeps two copies from drifting). */
     var LARGE_EXPORT_SONG_THRESHOLD = 500;
-    function iHymnsConfirmLargeExport(count) {
+    async function iHymnsConfirmLargeExport(count) {
         if (!Number.isFinite(count) || count < LARGE_EXPORT_SONG_THRESHOLD) { return true; }
-        return window.confirm(
-            'This songbook has ' + count.toLocaleString() + ' songs. Building the export can take a few '
-            + 'minutes and the page may feel busy while it works. Continue?'
-        );
+        return await window.iHymnsConfirm.confirm({
+            body: 'This songbook has ' + count.toLocaleString() + ' songs. Building the export can take a few '
+                + 'minutes and the page may feel busy while it works. Continue?',
+            confirmLabel: 'Continue',
+            danger: false,
+        });
     }
     </script>
     <script>
@@ -1852,7 +1854,7 @@ try {
                songbook meta (no extra request needed — songData.songbooks
                is loaded with the page). A decline is a quiet return. */
             var sbMetaPre = (songData.songbooks || []).find(function (x) { return x.id === abbr; });
-            if (!iHymnsConfirmLargeExport(sbMetaPre ? sbMetaPre.songCount : NaN)) { return; }
+            if (!(await iHymnsConfirmLargeExport(sbMetaPre ? sbMetaPre.songCount : NaN))) { return; }
             notify('Building ProPresenter bundle for ' + abbr + '…', 'info');
             var resp = await fetch(EDITOR_API_URL + '?action=songbook_export&abbr=' + encodeURIComponent(abbr), { credentials: 'same-origin' });
             if (!resp.ok) { notify('Failed to load songbook ' + abbr + ' (HTTP ' + resp.status + ').', 'danger'); return; }
@@ -1863,7 +1865,7 @@ try {
                meta's count wasn't available — mirrors export-ui.js's
                exportSongbookAs() belt exactly, and for the same reason
                (never double-prompt when the pre-fetch check already asked). */
-            if (!Number.isFinite(sbMetaPre ? sbMetaPre.songCount : NaN) && !iHymnsConfirmLargeExport(songs.length)) { return; }
+            if (!Number.isFinite(sbMetaPre ? sbMetaPre.songCount : NaN) && !(await iHymnsConfirmLargeExport(songs.length))) { return; }
             var sb = payload.songbook || {};
             var lastMilestone = 0;
             var result = await window.iHymnsProPresenter.exportAllAsBundle(songs, {
@@ -1976,14 +1978,14 @@ try {
                synchronous string-builders measured in hundreds of ms even
                for Mission Praise, so a running commentary would be noise. */
             var sbMetaPre = (songData.songbooks || []).find(function (x) { return x.id === abbr; });
-            if (!iHymnsConfirmLargeExport(sbMetaPre ? sbMetaPre.songCount : NaN)) { return; }
+            if (!(await iHymnsConfirmLargeExport(sbMetaPre ? sbMetaPre.songCount : NaN))) { return; }
             notify('Building ' + label + ' export for ' + abbr + '…', 'info');
             var resp = await fetch(EDITOR_API_URL + '?action=songbook_export&abbr=' + encodeURIComponent(abbr), { credentials: 'same-origin' });
             if (!resp.ok) { notify('Failed to load songbook ' + abbr + ' (HTTP ' + resp.status + ').', 'danger'); return; }
             var payload = await resp.json();
             var songs = payload.songs || [];
             if (!songs.length) { notify('Songbook ' + abbr + ' has no songs to export.', 'warning'); return; }
-            if (!Number.isFinite(sbMetaPre ? sbMetaPre.songCount : NaN) && !iHymnsConfirmLargeExport(songs.length)) { return; }
+            if (!Number.isFinite(sbMetaPre ? sbMetaPre.songCount : NaN) && !(await iHymnsConfirmLargeExport(songs.length))) { return; }
             var sb = payload.songbook || {};
             var r = window.iHymnsFormatExport[formatKey].exportSongbook(songs, exportOptions({
                 songbookAbbr: abbr,
@@ -2379,6 +2381,21 @@ try {
             }
         });
     })();
+    </script>
+
+    <?php
+    /* #2287 / #2288 / #2290 — editor.js is a classic script, so it cannot import
+       the shared ES modules itself. This one module reads the save policy the
+       admin footer prints (auto-save off unless an admin switched it on) and
+       hands it, with the shared time formatter, to editor.js on
+       window.iHymnsEditorV1. editor.js only reads it when it needs it. */
+    $_spPath = $_editorPublicRoot . '/js/modules/save-policy.js';
+    $_dtPath = $_editorPublicRoot . '/js/utils/datetime.js';
+    ?>
+    <script type="module">
+        import { readSavePolicy } from '/js/modules/save-policy.js?v=<?= is_file($_spPath) ? filemtime($_spPath) : 1 ?>';
+        import { formatInstant } from '/js/utils/datetime.js?v=<?= is_file($_dtPath) ? filemtime($_dtPath) : 1 ?>';
+        window.iHymnsEditorV1 = { policy: readSavePolicy(document), formatInstant: formatInstant };
     </script>
 
     <?php require dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-footer.php'; ?>

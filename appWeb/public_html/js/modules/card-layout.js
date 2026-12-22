@@ -31,6 +31,7 @@
  * default" button.
  */
 
+import { confirmDialog } from '../utils/confirm-dialog.js';
 import { apiFetch } from '../utils/api-client.js';
 
 /* SortableJS load parameters (#1647).
@@ -348,7 +349,7 @@ export function initCardLayout(root) {
     btnDone.addEventListener('click', exitEditMode);
 
     btnReset?.addEventListener('click', async () => {
-        if (!confirm('Reset your personalised layout back to the site default?')) return;
+        if (!(await confirmDialog({ body: 'Reset your personalised layout back to the site default?', confirmLabel: 'Reset' }))) return;
         try {
             await postLayout('card_layout_reset_user', surface, {});
             window.location.reload();
@@ -356,11 +357,11 @@ export function initCardLayout(root) {
     });
 
     btnDefault?.addEventListener('click', async () => {
-        if (!confirm('Save the current order as the site-wide default for every user?')) return;
+        if (!(await confirmDialog({ body: 'Save the current order as the site-wide default for every user?', confirmLabel: 'Save default', danger: false }))) return;
         const payload = serialiseLayout(root);
         try {
             await postLayout('card_layout_save_default', surface, payload);
-            alert('Site default saved.');
+            window.iHymnsToast.show('Site default saved.', 'success');
         } catch (e) { console.error('[card-layout] save-default failed', e); }
     });
 }

@@ -216,7 +216,7 @@ $_wizManualPending = array_values(array_filter(
                     <li>
                         <code><?= htmlspecialchars($_wizMp) ?></code>
                         <?php if (isset($migrationCards[$_wizMp]['title'])): ?>
-                            — <?= htmlspecialchars(strip_tags((string)$migrationCards[$_wizMp]['title'])) ?>
+                            — <?= htmlspecialchars(migrationCardTitleText((string)$migrationCards[$_wizMp]['title'])) ?>
                         <?php endif; ?>
                     </li>
                 <?php endforeach; ?>
@@ -346,7 +346,7 @@ $_wizManualPending = array_values(array_filter(
                     <li class="list-group-item bg-transparent d-flex justify-content-between align-items-center gap-2 flex-wrap">
                         <span>
                             <code class="text-info"><?= htmlspecialchars($_wizPa) ?></code>
-                            <span class="ms-2"><?= htmlspecialchars(strip_tags((string)$_wizPaCard['title'])) ?></span>
+                            <span class="ms-2"><?= htmlspecialchars(migrationCardTitleText((string)$_wizPaCard['title'])) ?></span>
                         </span>
                         <?php if (!empty($migrationManual[$_wizPa])): ?>
                             <span class="badge bg-danger">run by hand — see the card below</span>

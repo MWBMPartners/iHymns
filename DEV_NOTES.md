@@ -2709,3 +2709,7 @@ first version of the media-wiring test stayed green when the check was removed,
 so it now matches the exact statement; (3) Live Follow state holds only ids and
 numbers, so no song title can leak through it; (4) which tier is restricted is
 a database setting on `/manage/tiers`, not code (D-020).
+
+## Editor safety and time zones (#2286)
+
+Rules 58 and 59 in `.claude/CLAUDE.md` say how it works; plan `docs/plans/editor-safety-and-timezones-2286.md`. Lessons worth keeping: (1) auto-save is a per-channel setting that is off by default, and tunes, publishers, works, songbook moves and new songs are created only on a manual Save, because a timer creating registry rows mints duplicates; (2) the pending-writes queue sends content, then registry, then identity so a new row's id exists before anything points at it; (3) the guards find edit forms, timestamp columns and native dialogs from the tree, not from a typed list; (4) the database, emails, CSV/JSON and API stay UTC, only drawn text converts; (5) a calendar date has no time of day and must never be converted; (6) the 17 native `prompt()` calls are still open (suggested follow-up).

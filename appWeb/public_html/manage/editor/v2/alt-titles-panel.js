@@ -41,6 +41,12 @@
  *  @link appWeb/public_html/manage/editor/v2/external-ids-panel.js          the sibling panel this file's shape mirrors
  * ========================================================================== */
 
+import { getPendingQueue, queueWrite, cancelWrite, waitingOps } from './pending-host.js';
+
+/* #2287 P8 — adds and removes wait for Save (D-024). They sit in this song's
+   waiting list (pending-host.js) and are drawn here marked "waiting for Save". */
+let altSeq = 0;
+
 /**
  * Mount the panel.
  *
@@ -57,6 +63,7 @@ export function mountAltTitlesPanel(container, opts) {
     const songId = opts && opts.songId ? String(opts.songId) : '';
     const toast  = (opts && opts.toast) || function () {};
     let disposed = false;
+    const q = getPendingQueue('alt-titles', songId);
 
     const wrap = document.createElement('div');
     wrap.className = 'col-12';
@@ -151,16 +158,28 @@ export function mountAltTitlesPanel(container, opts) {
         noteInput.disabled = !on;
     }
 
+    /** The rows to draw: what the server holds, minus anything waiting to be removed, plus anything waiting to be added. */
+    function shownRows() {
+        const waiting = waitingOps(q);
+        const removing = new Set(waiting.filter(([, o]) => o.op === 'del').map(([, o]) => Number(o.id)));
+        const out = rows.filter((r) => !removing.has(Number(r.id))).map((r) => ({ row: r, key: null }));
+        waiting.filter(([, o]) => o.op === 'add').reverse().forEach(([k, o]) => {
+            out.unshift({ row: { id: 0, title: o.title, language: o.language, note: o.note }, key: k });
+        });
+        return out;
+    }
+
     function renderRows() {
         list.innerHTML = '';
-        if (!rows.length) {
+        const shown = shownRows();
+        if (!shown.length) {
             const li = document.createElement('li');
             li.className = 'text-muted fst-italic';
             li.textContent = 'No alternative titles recorded yet.';
             list.appendChild(li);
             return;
         }
-        rows.forEach((row) => {
+        shown.forEach(({ row, key }) => {
             const li = document.createElement('li');
             li.setAttribute('role', 'listitem');
             li.className = 'd-flex align-items-center gap-2 mb-1';
@@ -172,6 +191,7 @@ export function mountAltTitlesPanel(container, opts) {
             const metaBits = [];
             if (row.language) { metaBits.push(row.language); }
             if (row.note) { metaBits.push(row.note); }
+            if (key) { metaBits.push('waiting for Save'); }
             const metaSpan = document.createElement('span');
             metaSpan.className = 'text-body-secondary text-truncate';
             metaSpan.textContent = metaBits.length ? ('(' + metaBits.join(' — ') + ')') : '';
@@ -181,22 +201,30 @@ export function mountAltTitlesPanel(container, opts) {
             rm.className = 'btn btn-sm btn-outline-danger py-0 px-1 ms-auto';
             rm.textContent = '✕';
             rm.setAttribute('aria-label', 'Remove alternative title ' + row.title);
-            rm.addEventListener('click', () => onRemove(row.id));
+            rm.addEventListener('click', () => onRemove(row, key));
 
             li.append(titleSpan, metaSpan, rm);
             list.appendChild(li);
         });
     }
 
-    function onRemove(id) {
-        api.deleteAltTitle(songId, id).then(() => {
-            if (disposed) return;
-            rows = rows.filter((r) => Number(r.id) !== Number(id));
+    /** Reload what the server holds (after a send), then redraw with the waiting changes on top. */
+    function reload() {
+        return api.listAltTitles(songId).then((res) => {
+            if (disposed) { return; }
+            if (res && Array.isArray(res.altTitles)) { rows = res.altTitles; }
             renderRows();
-        }).catch((e) => {
-            if (disposed) return;
-            toast('Could not remove alternative title: ' + e.message, 'danger');
+        }).catch(() => { /* the list stays as it was */ });
+    }
+
+    function onRemove(row, key) {
+        if (key) { cancelWrite(q, key); renderRows(); return; }   // never saved: just forget it
+        queueWrite(q, 'del:' + row.id, { op: 'del', id: row.id }, async () => {
+            try { await api.deleteAltTitle(songId, row.id); } catch (e) { toast('Could not remove alternative title: ' + e.message, 'danger'); return false; }
+            if (q.view) { q.view.reload(); }
+            return true;
         });
+        renderRows();
     }
 
     function onAdd() {
@@ -205,39 +233,27 @@ export function mountAltTitlesPanel(container, opts) {
             toast('Enter an alternative title.', 'warning');
             return;
         }
-        addBtn.disabled = true;
-        api.addAltTitle(songId, title, langInput.value.trim(), noteInput.value.trim()).then((res) => {
-            if (disposed) return;
-            addBtn.disabled = false;
-            /* `created === false` -> this exact title already existed for
-               this song (uq_song_title collision, INSERT IGNORE server
-               side) — an info toast, not an error: the curator's intent
-               ("this song should have this alt title") is already
-               satisfied. */
-            if (res && res.created === false) {
-                toast('Already recorded.', 'info');
-                return;
+        const language = langInput.value.trim();
+        const note = noteInput.value.trim();
+        const dup = shownRows().some(({ row }) => String(row.title).toLowerCase() === title.toLowerCase());
+        if (dup) { toast('Already recorded.', 'info'); return; }
+        queueWrite(q, 'add:' + (++altSeq), { op: 'add', title: title, language: language, note: note }, async () => {
+            let res;
+            try { res = await api.addAltTitle(songId, title, language, note); } catch (e) {
+                /* Rule #35 — the STATUS picks the toast kind, never a prose match; the server's own sentence is
+                   still what's shown (for a 422 it says what was wrong, e.g. "That is already the song's main title.").
+                   A refused change stays in the list so it is not silently lost. */
+                toast(e.message, e.status === 422 ? 'warning' : 'danger');
+                return false;
             }
-            /* Prepend the ECHOED row — never the typed input. The server
-               is what decides the final stored shape. */
-            if (res && res.altTitle) {
-                rows = [res.altTitle].concat(rows);
-                renderRows();
-                titleInput.value = '';
-                langInput.value = '';
-                noteInput.value = '';
-            }
-            toast('Alternative title added.', 'success');
-        }).catch((e) => {
-            if (disposed) return;
-            addBtn.disabled = false;
-            /* Rule #35 — the STATUS picks the toast kind, never a prose
-               match; the server's own sentence is still what's shown,
-               because for a 422 that sentence is precisely what tells the
-               curator what was wrong (e.g. "That is already the song's
-               main title."). */
-            toast(e.message, e.status === 422 ? 'warning' : 'danger');
+            /* `created === false` -> this exact title already existed (uq_song_title, INSERT IGNORE): the intent is met. */
+            if (q.view) { q.view.reload(); }
+            return true;
         });
+        titleInput.value = '';
+        langInput.value = '';
+        noteInput.value = '';
+        renderRows();
     }
     addBtn.addEventListener('click', onAdd);
 
@@ -245,6 +261,7 @@ export function mountAltTitlesPanel(container, opts) {
        Branches on the `tableMissing` FLAG (rule #35 — never on prose): an
        un-migrated install gets one muted line and nothing to interact
        with, matching external-ids-panel.js's own degrade. */
+    q.view = { render: renderRows, reload: reload };
     setAddEnabled(false);
     api.listAltTitles(songId).then((res) => {
         if (disposed) return;
@@ -265,6 +282,7 @@ export function mountAltTitlesPanel(container, opts) {
 
     return function teardown() {
         disposed = true;
+        if (q.view && q.view.render === renderRows) { q.view = null; }
         addBtn.removeEventListener('click', onAdd);
         if (wrap.parentNode) wrap.parentNode.removeChild(wrap);
     };

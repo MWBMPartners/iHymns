@@ -56,6 +56,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'config.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'db_mysql.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'webhook_admin.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'time_display.php'; /* #2290 shared <time> element, viewer-local via js/utils/datetime.js */
 /* webhook_admin.php itself requires includes/webhooks.php + includes/webhook_events.php
    (webhooksEnabled(), webhookEventFamilies(), IHYMNS_WEBHOOK_EVENTS, …), so this page
    gets the whole contract from the one require above — never re-require the engine
@@ -229,7 +230,7 @@ function _webhookRenderSubscriptionForm(array $families, ?array $editRow, string
             <i aria-hidden="true" class="bi bi-plus-lg me-2"></i>New subscription
           <?php endif; ?>
         </h2>
-        <form method="post" action="/manage/webhooks">
+        <form data-unsaved method="post" action="/manage/webhooks">
           <?= $csrfHidden ?>
           <input type="hidden" name="action" value="<?= htmlspecialchars($action, ENT_QUOTES) ?>">
           <?php if ($isEdit): ?><input type="hidden" name="id" value="<?= $id ?>"><?php endif; ?>
@@ -626,38 +627,38 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                             <?php endif; ?>
                         </td>
                         <td data-col-priority="tertiary" data-sort-value="<?= htmlspecialchars((string)($sub['LastSuccessAt'] ?? ''), ENT_QUOTES) ?>">
-                            <?= $sub['LastSuccessAt'] ? htmlspecialchars((string)$sub['LastSuccessAt'], ENT_QUOTES) : '<span class="text-secondary">never</span>' ?>
+                            <?= $sub['LastSuccessAt'] ? ihymnsTimeHtml($sub['LastSuccessAt']) : '<span class="text-secondary">never</span>' ?>
                         </td>
                         <td data-col-priority="primary" class="text-end">
                             <div class="d-flex flex-wrap gap-1 justify-content-end">
-                                <form method="post" action="/manage/webhooks" class="d-inline">
+                                <form data-unsaved="off" data-unsaved-reason="Button-only action: nothing is typed into this form, so nothing can be lost" method="post" action="/manage/webhooks" class="d-inline">
                                     <?= $csrfHidden ?>
                                     <input type="hidden" name="action" value="verify">
                                     <input type="hidden" name="id" value="<?= $sid ?>">
                                     <button type="submit" class="btn btn-sm btn-outline-primary">Verify</button>
                                 </form>
                                 <?php if ($status === 'active'): ?>
-                                    <form method="post" action="/manage/webhooks" class="d-inline">
+                                    <form data-unsaved="off" data-unsaved-reason="Button-only action: nothing is typed into this form, so nothing can be lost" method="post" action="/manage/webhooks" class="d-inline">
                                         <?= $csrfHidden ?>
                                         <input type="hidden" name="action" value="pause">
                                         <input type="hidden" name="id" value="<?= $sid ?>">
                                         <button type="submit" class="btn btn-sm btn-outline-secondary">Pause</button>
                                     </form>
                                 <?php elseif (in_array($status, ['paused', 'disabled_failing'], true)): ?>
-                                    <form method="post" action="/manage/webhooks" class="d-inline">
+                                    <form data-unsaved="off" data-unsaved-reason="Button-only action: nothing is typed into this form, so nothing can be lost" method="post" action="/manage/webhooks" class="d-inline">
                                         <?= $csrfHidden ?>
                                         <input type="hidden" name="action" value="resume">
                                         <input type="hidden" name="id" value="<?= $sid ?>">
                                         <button type="submit" class="btn btn-sm btn-outline-success">Resume</button>
                                     </form>
                                 <?php endif; ?>
-                                <form method="post" action="/manage/webhooks" class="d-inline">
+                                <form data-unsaved="off" data-unsaved-reason="Button-only action: nothing is typed into this form, so nothing can be lost" method="post" action="/manage/webhooks" class="d-inline">
                                     <?= $csrfHidden ?>
                                     <input type="hidden" name="action" value="rotate_secret">
                                     <input type="hidden" name="id" value="<?= $sid ?>">
                                     <button type="submit" class="btn btn-sm btn-outline-warning">Rotate secret</button>
                                 </form>
-                                <form method="post" action="/manage/webhooks" class="d-inline">
+                                <form data-unsaved="off" data-unsaved-reason="Button-only action: nothing is typed into this form, so nothing can be lost" method="post" action="/manage/webhooks" class="d-inline">
                                     <?= $csrfHidden ?>
                                     <input type="hidden" name="action" value="send_test">
                                     <input type="hidden" name="id" value="<?= $sid ?>">
@@ -665,7 +666,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                                 </form>
                                 <a href="/manage/webhooks?edit=<?= $sid ?>" class="btn btn-sm btn-outline-primary">Edit</a>
                                 <form method="post" action="/manage/webhooks" class="d-inline"
-                                      onsubmit="return confirm('Delete this webhook subscription permanently? The partner stops receiving events immediately.');">
+                                      data-confirm="Delete this webhook subscription permanently? The partner stops receiving events immediately.">
                                     <?= $csrfHidden ?>
                                     <input type="hidden" name="action" value="delete">
                                     <input type="hidden" name="id" value="<?= $sid ?>">
@@ -714,8 +715,8 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                         </td>
                         <td data-col-priority="secondary"><?= $d['LastHttpStatus'] !== null ? (int)$d['LastHttpStatus'] : '<span class="text-secondary">—</span>' ?></td>
                         <td data-col-priority="secondary"><?= (int)$d['AttemptCount'] ?></td>
-                        <td data-col-priority="tertiary"><?= $d['NextAttemptAt'] ? htmlspecialchars((string)$d['NextAttemptAt'], ENT_QUOTES) : '<span class="text-secondary">—</span>' ?></td>
-                        <td data-col-priority="tertiary"><?= $d['LastAttemptAt'] ? htmlspecialchars((string)$d['LastAttemptAt'], ENT_QUOTES) : '<span class="text-secondary">—</span>' ?></td>
+                        <td data-col-priority="tertiary"><?= $d['NextAttemptAt'] ? ihymnsTimeHtml($d['NextAttemptAt']) : '<span class="text-secondary">—</span>' ?></td>
+                        <td data-col-priority="tertiary"><?= $d['LastAttemptAt'] ? ihymnsTimeHtml($d['LastAttemptAt']) : '<span class="text-secondary">—</span>' ?></td>
                         <td data-col-priority="tertiary">
                             <details>
                                 <summary class="small text-secondary" style="cursor:pointer;">log</summary>
@@ -727,7 +728,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                         </td>
                         <td data-col-priority="primary" class="text-end">
                             <?php if ($canRedrive): ?>
-                                <form method="post" action="/manage/webhooks" class="d-inline">
+                                <form data-unsaved="off" data-unsaved-reason="Button-only action: nothing is typed into this form, so nothing can be lost" method="post" action="/manage/webhooks" class="d-inline">
                                     <?= $csrfHidden ?>
                                     <input type="hidden" name="action" value="redrive">
                                     <input type="hidden" name="delivery_id" value="<?= $did ?>">
@@ -762,7 +763,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                         <td data-col-priority="primary"><code class="small"><?= htmlspecialchars((string)$ev['EventType'], ENT_QUOTES) ?></code></td>
                         <td data-col-priority="secondary"><?= htmlspecialchars((string)$ev['EntityType'], ENT_QUOTES) ?><?= $ev['EntityId'] !== '' ? ' &middot; ' . htmlspecialchars((string)$ev['EntityId'], ENT_QUOTES) : '' ?></td>
                         <td data-col-priority="tertiary"><?= htmlspecialchars((string)($ev['Source'] ?? ''), ENT_QUOTES) ?: '<span class="text-secondary">—</span>' ?></td>
-                        <td data-col-priority="tertiary"><?= htmlspecialchars((string)$ev['OccurredAt'], ENT_QUOTES) ?></td>
+                        <td data-col-priority="tertiary"><?= ihymnsTimeHtml($ev['OccurredAt'], 'seconds') ?></td>
                     </tr>
                 <?php endforeach; endif; ?>
                 </tbody>

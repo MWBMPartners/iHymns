@@ -70,6 +70,10 @@ async function unwrap(res) {
             || ('HTTP ' + res.status);
         const err = new Error(msg);
         err.status = res.status;
+        /* #2287 P9 — a refusal that has a machine-readable cause (409 number_taken …)
+           says so in `reason`; callers branch on status + reason, never the sentence. */
+        if (data && typeof data.reason === 'string') { err.reason = data.reason; }
+        if (data && typeof data.existingSongId === 'string') { err.existingSongId = data.existingSongId; }
         throw err;
     }
     return data;
@@ -183,7 +187,11 @@ export const editorApi = {
     loadSong:          (id)                      => getJson('load_song', { id: id }),
 
     /* Song lifecycle */
-    createSong:        (songbook, title)         => postJson('create_song', { songbook: songbook, title: title }),
+    /* #2287/#2288 P9 — the ONE way a new song is made: on its first Save, from a draft kept in
+       the browser. `draft` = { songbook, title, number, altTitles:[…], snapshot:{song, components,
+       credits, tags, links} }. 409 reason number_taken | not_migrated; 422 invalid. (The old
+       create-at-once call is gone: opening "New song" no longer touches the database.) */
+    createSongFromDraft: (draft)                 => postJson('create_song_from_draft', draft),
     /* #1783 — copy an existing song into the hidden staging book as a starting
        point for a new songbook; the duplicate opens with empty Songbook + Number. */
     duplicateSong:     (sourceId)                => postJson('duplicate_song', { sourceId: sourceId }),

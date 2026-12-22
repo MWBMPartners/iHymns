@@ -1026,7 +1026,7 @@ if ($hasSchema) {
         </div>
 
         <!-- Create -->
-        <form method="POST" class="card-admin p-3 mb-4">
+        <form method="POST" class="card-admin p-3 mb-4" data-unsaved data-unsaved-label="New work" data-draft="works:new">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
             <input type="hidden" name="action" value="create">
             <h2 class="h6 mb-3"><i aria-hidden="true" class="bi bi-plus-circle me-2"></i>Add a work</h2>
@@ -1188,7 +1188,7 @@ if ($hasSchema) {
         <div class="modal fade" id="workEditModal" tabindex="-1" aria-labelledby="workEditModal-label">
             <div class="modal-dialog modal-xl">
                 <div class="modal-content" style="background: var(--ih-surface); color: var(--ih-text); border-color: var(--ih-border);">
-                    <form method="POST">
+                    <form method="POST" id="work-edit-form" data-unsaved data-unsaved-label="Work details" data-edit-guard="works">
                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                         <input type="hidden" name="action" value="update">
                         <input type="hidden" name="id" id="edit-work-id">
@@ -1332,7 +1332,7 @@ if ($hasSchema) {
                                         <th scope="col" class="text-end" style="width:3rem"></th>
                                     </tr>
                                 </thead>
-                                <tbody id="edit-work-members-tbody">
+                                <tbody id="edit-work-members-tbody" data-draft="off">
                                     <!-- populated by openWorkEditModal -->
                                 </tbody>
                             </table>
@@ -1386,7 +1386,7 @@ if ($hasSchema) {
                                         <th scope="col" class="text-end" style="width:3rem"></th>
                                     </tr>
                                 </thead>
-                                <tbody id="edit-work-constituents-tbody">
+                                <tbody id="edit-work-constituents-tbody" data-draft="off">
                                     <!-- populated by openWorkEditModal -->
                                 </tbody>
                             </table>
@@ -1876,6 +1876,13 @@ if ($hasSchema) {
             if (constSugBox) { constSugBox.style.display = 'none'; constSugBox.innerHTML = ''; }
             if (constSearch) constSearch.value = '';
 
+            /* #2288 / P5b — baseline + draft re-keyed per open (after the fill, before show). */
+            if (!window._workEditGuard && window.iHymnsEditGuard) {
+                window._workEditGuard = window.iHymnsEditGuard.attachEditGuard(document.getElementById('work-edit-form'), modalEl, {
+                    scope: 'works', kind: 'modal', rows: [],
+                });
+            }
+            if (window._workEditGuard) window._workEditGuard.opened(row.id);
             const inst = ensureModal(modalEl, 'edit');
             if (inst) inst.show();
         };
@@ -1965,6 +1972,8 @@ if ($hasSchema) {
         import { bootSortableTables } from '/js/modules/admin-table-sort.js?v=<?= filemtime(dirname(__DIR__) . '/js/modules/admin-table-sort.js') ?>';
         bootSortableTables();
     </script>
+
+    <script type="module" src="/js/modules/edit-form-guard.js?v=<?= filemtime(dirname(__DIR__) . '/js/modules/edit-form-guard.js') ?>"></script>
 
     <?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-footer.php'; ?>
 </body>

@@ -52,7 +52,7 @@
 
 import { escapeHtml } from '../utils/html.js';
 import { apiFetch } from '../utils/api-client.js';
-import { serverTimestampToMs } from '../utils/datetime.js';
+import { serverTimestampToMs, formatInstant } from '../utils/datetime.js';
 import { EVT_AUTH_CHANGED } from '../constants.js';
 
 const ENDPOINT = '/api?action=my_song_requests';
@@ -156,15 +156,9 @@ export function requestSubtitle(request) {
  * @returns {string}
  */
 export function formatDate(value) {
-    const ms = serverTimestampToMs(value);
-    if (ms === null) return '';
-    try {
-        return new Date(ms).toLocaleDateString(undefined, {
-            year: 'numeric', month: 'short', day: 'numeric',
-        });
-    } catch (_e) {
-        return '';
-    }
+    /* #2290: shown in the viewer's own time zone, with the zone name beside it. */
+    const f = formatInstant(value, { style: 'readable' });
+    return f === null ? '' : f.text;
 }
 
 /**

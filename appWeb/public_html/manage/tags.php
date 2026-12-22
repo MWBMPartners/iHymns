@@ -608,7 +608,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
         const body = new URLSearchParams(new FormData(e.target));
         const r = await fetch(URL_, { method: 'POST', body, credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
         const d = await r.json().catch(() => ({}));
-        if (!r.ok) { alert(d?.error || 'Save failed.'); return; }
+        if (!r.ok) { window.iHymnsToast.show(d?.error || 'Save failed.', 'error'); return; }
         window.location.reload();
     });
 
@@ -619,16 +619,16 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             const name = btn.dataset.name || '';
             const id = btn.dataset.id;
             if (uses > 0) {
-                if (!confirm('"' + name + '" is used by ' + uses + ' song(s). Delete anyway? Mappings will be removed.')) return;
+                if (!(await window.iHymnsConfirm.confirm({ body: '"' + name + '" is used by ' + uses + ' song(s). Delete anyway? Mappings will be removed.', confirmLabel: 'Delete' }))) { return; }
             } else {
-                if (!confirm('Delete "' + name + '"?')) return;
+                if (!(await window.iHymnsConfirm.confirm({ body: 'Delete "' + name + '"?', confirmLabel: 'Delete' }))) { return; }
             }
             const body = new URLSearchParams({
                 csrf_token: CSRF, action: 'delete', id, force: uses > 0 ? '1' : '',
             });
             const r = await fetch(URL_, { method: 'POST', body, credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
             const d = await r.json().catch(() => ({}));
-            if (!r.ok) { alert(d?.error || 'Delete failed.'); return; }
+            if (!r.ok) { window.iHymnsToast.show(d?.error || 'Delete failed.', 'error'); return; }
             window.location.reload();
         });
     });
@@ -638,27 +638,33 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
         e.preventDefault();
         const fd = new FormData(e.target);
         if (fd.get('source_id') === fd.get('target_id')) {
-            alert('Source and target must be different tags.');
+            window.iHymnsToast.show('Source and target must be different tags.', 'warning');
             return;
         }
-        if (!confirm('Merge "' + e.target.querySelector('#mg-source option:checked').textContent
-            + '" into "' + e.target.querySelector('#mg-target option:checked').textContent
-            + '"? This is irreversible.')) return;
+        if (!(await window.iHymnsConfirm.confirm({
+            body: 'Merge "' + e.target.querySelector('#mg-source option:checked').textContent
+                + '" into "' + e.target.querySelector('#mg-target option:checked').textContent
+                + '"? This is irreversible.',
+            confirmLabel: 'Merge',
+        }))) return;
         const body = new URLSearchParams(fd);
         const r = await fetch(URL_, { method: 'POST', body, credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
         const d = await r.json().catch(() => ({}));
-        if (!r.ok) { alert(d?.error || 'Merge failed.'); return; }
-        alert('Merged. Repointed ' + d.repointed + ' mapping(s); ' + d.conflicts + ' duplicate(s) collapsed.');
-        window.location.reload();
+        if (!r.ok) { window.iHymnsToast.show(d?.error || 'Merge failed.', 'error'); return; }
+        window.iHymnsToast.show('Merged. Repointed ' + d.repointed + ' mapping(s); ' + d.conflicts + ' duplicate(s) collapsed.', 'success');
+        setTimeout(function () { window.location.reload(); }, 1500);
     });
 
     /* Canonicalisation (#1222): fold a variant tag into its standard theme.
        Reuses the merge action — source = variant (deleted), target = standard. */
     document.querySelectorAll('.tag-canon-btn').forEach((btn) => {
         btn.addEventListener('click', async () => {
-            if (!confirm('Fold "' + (btn.dataset.sourceName || '') + '" into the standard theme "'
-                + (btn.dataset.targetName || '') + '"? Every song is re-pointed to the standard theme and '
-                + 'the variant is deleted. This is irreversible.')) return;
+            if (!(await window.iHymnsConfirm.confirm({
+                body: 'Fold "' + (btn.dataset.sourceName || '') + '" into the standard theme "'
+                    + (btn.dataset.targetName || '') + '"? Every song is re-pointed to the standard theme and '
+                    + 'the variant is deleted. This is irreversible.',
+                confirmLabel: 'Fold',
+            }))) return;
             btn.disabled = true;
             const body = new URLSearchParams({
                 csrf_token: CSRF, action: 'merge',
@@ -666,7 +672,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             });
             const r = await fetch(URL_, { method: 'POST', body, credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
             const d = await r.json().catch(() => ({}));
-            if (!r.ok || !d.success) { btn.disabled = false; alert(d?.error || 'Fold failed.'); return; }
+            if (!r.ok || !d.success) { btn.disabled = false; window.iHymnsToast.show(d?.error || 'Fold failed.', 'error'); return; }
             const row = btn.closest('tr'); if (row) row.remove();
         });
     });

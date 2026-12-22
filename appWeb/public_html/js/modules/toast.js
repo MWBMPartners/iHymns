@@ -8,13 +8,17 @@
  * no toast at all — silent UX feedback was the norm.
  *
  * Exposed on `window.iHymnsToast`:
- *   show(message, type, duration)  → bootstrap.Toast instance | null
+ *   show(message, type, duration, action)  → bootstrap.Toast instance | null
  *
  * Parameters:
  *   message  — plain text (rendered as textContent, no HTML injection risk)
  *   type     — 'info' (default) | 'success' | 'warning' | 'error'
  *              Maps to Bootstrap's text-bg-{info,success,warning,danger}.
  *   duration — ms before autohide. 0 keeps the toast pinned. Default 4000.
+ *   action   — optional {actionLabel, onAction} (#2289): adds one button inside the
+ *              toast (used for "Undo"). Pressing it runs onAction() and closes the
+ *              toast. The label is plain text. Existing callers pass nothing and
+ *              are unchanged.
  *
  * Container: looks up `#toast-container`. If absent (most admin pages
  * don't ship one yet) it's lazily created and pinned bottom-right with
@@ -81,7 +85,7 @@
         }
     }
 
-    function show(message, type, duration) {
+    function show(message, type, duration, action) {
         if (typeof bootstrap === 'undefined' || !bootstrap.Toast) {
             /* JS bundle didn't load — degrade silently rather than
                throwing, since callers (dedup detection, save handlers)
@@ -111,6 +115,15 @@
         closeBtn.setAttribute('aria-label', 'Close');
 
         flex.appendChild(body);
+        var hasAction = !!(action && action.actionLabel && typeof action.onAction === 'function');
+        var actionBtn = null;
+        if (hasAction) {
+            actionBtn = document.createElement('button');
+            actionBtn.type = 'button';
+            actionBtn.className = 'btn btn-sm ' + (needsWhiteClose(type) ? 'btn-outline-light' : 'btn-outline-dark') + ' my-auto me-2 toast-action';
+            actionBtn.textContent = String(action.actionLabel);
+            flex.appendChild(actionBtn);
+        }
         flex.appendChild(closeBtn);
         toastEl.appendChild(flex);
         container.appendChild(toastEl);
@@ -122,6 +135,11 @@
         toastEl.addEventListener('hidden.bs.toast', function () {
             toastEl.remove();
         });
+        if (hasAction) {
+            actionBtn.addEventListener('click', function () {
+                try { action.onAction(); } finally { instance.hide(); }
+            });
+        }
         instance.show();
         return instance;
     }

@@ -313,8 +313,8 @@ async function main() {
 
     mustFlip('deleting the acquire call out of renderSongNavigation() drops that check', setlistSrc,
         (s) => s.replace(
-            "        if (!this._wakeLockHeld) {\n            this._wakeLockHeld = true;\n            acquireWakeLock();\n        }\n\n        navEl.querySelector('.playlist-bar-exit')",
-            "        navEl.querySelector('.playlist-bar-exit')"
+            "        if (!this._wakeLockHeld) {\n            this._wakeLockHeld = true;\n            acquireWakeLock();\n        }\n\n        /* A tap on Previous",
+            "        /* A tap on Previous"
         ),
         setlistWakeLockChecks, 'renderAcquires');
 

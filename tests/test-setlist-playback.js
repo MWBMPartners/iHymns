@@ -9,11 +9,11 @@
  * "the feature is broken". That is the same silent-no-op class as #1565 and
  * #1581, and it is exactly what a test is for.
  *
- * We exercise the resolver's LOGIC without importing setlist.js, which pulls
- * in the whole app graph (DOM, localStorage, the sync layer). The functions
- * under test are re-declared here against the same contract; if the module's
- * shape changes, `test-event-names.js`-style structural checks below fail on
- * the real file.
+ * The resolver's logic lives in `js/modules/service-run.js`, a module with no
+ * page in it, so this test imports and runs the REAL code (it used to carry a
+ * hand-copied version of the functions, which could drift from the product
+ * without anything going red — #2305). The wiring in setlist.js is checked
+ * structurally below, with each method found by its own definition line.
  *
  *   node tests/test-setlist-playback.js
  *
@@ -23,10 +23,13 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const SETLIST_JS = join(__dirname, '..', 'appWeb', 'public_html', 'js', 'modules', 'setlist.js');
 const CONSTANTS_JS = join(__dirname, '..', 'appWeb', 'public_html', 'js', 'constants.js');
+const SERVICE_RUN_JS = join(__dirname, '..', 'appWeb', 'public_html', 'js', 'modules', 'service-run.js');
+const APP_JS = join(__dirname, '..', 'appWeb', 'public_html', 'js', 'app.js');
 const APP_CSS = join(__dirname, '..', 'appWeb', 'public_html', 'css', 'app.css');
 
 let passed = 0;
@@ -42,21 +45,16 @@ function check(label, cond, detail = '') {
 /* 1. The resolver contract — a context serves ANY list, local or not      */
 /* ---------------------------------------------------------------------- */
 
-/** Mirrors getNavigation()'s context branch. */
+const { buildRunningOrder, findPlace, describePlace } = await import(pathToFileURL(SERVICE_RUN_JS).href);
+
+/** The same three calls getNavigation()'s context branch makes. */
 function navFromContext(ctx, songId) {
     if (!ctx) return null;
-    const i = ctx.songIds.indexOf(songId);
-    if (i < 0) return null;
-    const at = (n) => (ctx.songIds[n]
-        ? { id: ctx.songIds[n], title: ctx.titles?.[ctx.songIds[n]] || null }
-        : null);
-    return {
-        prev: i > 0 ? at(i - 1) : null,
-        next: i < ctx.songIds.length - 1 ? at(i + 1) : null,
-        position: i + 1,
-        total: ctx.songIds.length,
-        listName: ctx.name,
-    };
+    const order = buildRunningOrder(ctx.songIds, ctx.titles);
+    const i = findPlace(order, songId, ctx.place);
+    const here = describePlace(order, i);
+    if (!here) return null;
+    return { prev: here.prev, next: here.next, position: here.position, total: here.total, listName: ctx.name };
 }
 
 console.log('Assertion 1 — navigation resolves from a playlist context:');
@@ -101,6 +99,20 @@ console.log('\nAssertion 2 — the shipped module wires playback correctly:');
 const setlistSrc  = readFileSync(SETLIST_JS, 'utf8');
 const constSrc    = readFileSync(CONSTANTS_JS, 'utf8');
 const cssSrc      = readFileSync(APP_CSS, 'utf8');
+const appSrc      = readFileSync(APP_JS, 'utf8');
+
+/** Body of a class method, found by its own definition line (not by the first
+ *  place its name appears, which may be a comment), by matching braces. */
+function methodBody(src, name) {
+    const m = new RegExp(`^    ${name}\\([^)]*\\) \\{`, 'm').exec(src);
+    if (!m) return '';
+    let depth = 0;
+    for (let i = m.index + m[0].length - 1; i < src.length; i++) {
+        if (src[i] === '{') depth++;
+        else if (src[i] === '}' && --depth === 0) return src.slice(m.index, i + 1);
+    }
+    return '';
+}
 
 check('the storage key is a constant, not a raw literal (#1581 discipline)',
     /export const STORAGE_PLAYLIST_CONTEXT\s*=/.test(constSrc));
@@ -112,7 +124,8 @@ check('the context lives in sessionStorage, not localStorage',
 /* The teardown MUST precede every early return, or a fixed-position bar
    strands over the next page. This is the regression most likely to be
    reintroduced by someone "tidying" the guard clauses to the top. */
-const renderFn = setlistSrc.slice(setlistSrc.indexOf('renderSongNavigation()'));
+const renderFn = methodBody(setlistSrc, 'renderSongNavigation');
+check('found renderSongNavigation() by its definition', renderFn.length > 0);
 const removeAt = renderFn.indexOf("getElementById('setlist-song-nav')?.remove()");
 const firstReturn = renderFn.indexOf('return;');
 check('renderSongNavigation() tears the bar down BEFORE any early return',
@@ -123,15 +136,20 @@ check('the router syncs the bar on EVERY navigation, not only song pages',
     /setList\?\.renderSongNavigation\(\)/.test(
         readFileSync(join(__dirname, '..', 'appWeb', 'public_html', 'js', 'modules', 'router.js'), 'utf8')));
 
-check('arrow-key handler refuses to steal keys from text entry',
-    /INPUT.*TEXTAREA.*SELECT/s.test(setlistSrc) && /isContentEditable/.test(setlistSrc));
+const arrowRoute = /_arrowKeyIsForSomeoneElse\s*\(e\)\s*\{[\s\S]*?\n    \}/.exec(appSrc)?.[0] || '';
+check('arrow-key route refuses to steal keys from text entry',
+    /INPUT.*TEXTAREA.*SELECT/s.test(arrowRoute) && /isContentEditable/.test(arrowRoute));
 
-check('arrow-key handler leaves modifier combos to the browser',
-    /e\.altKey \|\| e\.ctrlKey \|\| e\.metaKey/.test(setlistSrc));
+check('arrow-key route leaves modifier combos to the browser',
+    /e\.altKey \|\| e\.ctrlKey \|\| e\.metaKey/.test(arrowRoute));
 
-check('keys are bound once in init(), not per bar render (no listener leak)',
-    /_bindPlaylistKeys\(\)/.test(setlistSrc)
-    && setlistSrc.split('_bindPlaylistKeys()').length === 3);   /* definition + one call */
+check('setlist.js binds NO keydown listener of its own for the set (one press, one move)',
+    !/_bindPlaylistKeys/.test(setlistSrc)
+    && !/document\.addEventListener\('keydown'/.test(setlistSrc));
+
+check('getNavigation() builds its answer with the shared core, not its own copy',
+    /import \{[^}]*buildRunningOrder[^}]*findPlace[^}]*\} from '\.\/service-run\.js'/.test(setlistSrc)
+    && /findPlace\(order, songId, ctx\.place\)/.test(methodBody(setlistSrc, 'getNavigation')));
 
 check('the bar announces the new song to assistive tech',
     /aria-live/.test(setlistSrc) && /_announce\(/.test(setlistSrc));

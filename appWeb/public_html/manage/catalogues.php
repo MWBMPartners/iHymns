@@ -469,7 +469,7 @@ if ($hasSchema && !empty($catalogues)) {
         <!-- Add catalogue form -->
         <div class="card-admin p-3 mb-3">
             <h2 class="h6 mb-2"><i class="bi bi-plus-circle me-1" aria-hidden="true"></i>Add a collection</h2>
-            <form method="POST" class="row g-2 align-items-end small">
+            <form data-unsaved method="POST" class="row g-2 align-items-end small">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                 <input type="hidden" name="action" value="add">
                 <div class="col-md-3">
@@ -537,7 +537,7 @@ if ($hasSchema && !empty($catalogues)) {
         <!-- #1765 Feature 5 — create a Collection from an uploaded MARCXML file. -->
         <div class="card-admin p-3 mb-3">
             <h2 class="h6 mb-2"><i class="bi bi-upload me-1" aria-hidden="true"></i>Import from MARCXML</h2>
-            <form method="POST" class="row g-2 admin-form-row small" enctype="multipart/form-data">
+            <form data-unsaved method="POST" class="row g-2 admin-form-row small" enctype="multipart/form-data">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                 <input type="hidden" name="action" value="marcxml_import">
                 <div class="col-md-8">
@@ -605,7 +605,7 @@ if ($hasSchema && !empty($catalogues)) {
                                         <i class="bi bi-music-note-list" aria-hidden="true"></i>
                                     </button>
                                     <form method="POST" class="d-inline"
-                                          onsubmit="return confirm('Delete collection \'<?= htmlspecialchars($c['Title'], ENT_QUOTES) ?>\'? This unlinks every member song; the songs themselves are NOT deleted.');">
+                                          data-confirm="Delete collection '<?= htmlspecialchars($c['Title'], ENT_QUOTES) ?>'? This unlinks every member song; the songs themselves are NOT deleted.">
                                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                         <input type="hidden" name="action" value="delete">
                                         <input type="hidden" name="id"     value="<?= (int)$c['Id'] ?>">
@@ -619,7 +619,7 @@ if ($hasSchema && !empty($catalogues)) {
                             <!-- Edit row -->
                             <tr class="collapse" id="cat-edit-<?= (int)$c['Id'] ?>">
                                 <td colspan="6" class="bg-body-secondary">
-                                    <form method="POST" class="row g-2 align-items-end small">
+                                    <form data-unsaved method="POST" class="row g-2 align-items-end small">
                                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                         <input type="hidden" name="action" value="update">
                                         <input type="hidden" name="id"     value="<?= (int)$c['Id'] ?>">
@@ -708,7 +708,7 @@ if ($hasSchema && !empty($catalogues)) {
                                                         <small class="text-muted ms-2">#<?= (int)$m['SongNumber'] ?></small>
                                                     </span>
                                                     <form method="POST" class="d-inline"
-                                                          onsubmit="return confirm('Remove this song from the collection?');">
+                                                          data-confirm="Remove this song from the collection?" data-confirm-label="Remove">
                                                         <input type="hidden" name="csrf_token"   value="<?= htmlspecialchars($csrf) ?>">
                                                         <input type="hidden" name="action"       value="remove_member">
                                                         <input type="hidden" name="catalogue_id" value="<?= (int)$c['Id'] ?>">
@@ -722,7 +722,7 @@ if ($hasSchema && !empty($catalogues)) {
                                             <?php endforeach; ?>
                                         </ul>
                                     <?php endif; ?>
-                                    <form method="POST" class="row g-2 align-items-end small cat-add-song-form">
+                                    <form data-unsaved="off" data-unsaved-reason="Button-only action: nothing is typed into this form, so nothing can be lost" method="POST" class="row g-2 align-items-end small cat-add-song-form">
                                         <input type="hidden" name="csrf_token"   value="<?= htmlspecialchars($csrf) ?>">
                                         <input type="hidden" name="action"       value="add_member">
                                         <input type="hidden" name="catalogue_id" value="<?= (int)$c['Id'] ?>">

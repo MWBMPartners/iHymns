@@ -835,6 +835,18 @@ $friendlyTitles = [
  * the function names resolvable at probe-call time.)
  * ========================================================================= */
 
+/**
+ * Plain text of a migration card title, safe to print inside an escaped context.
+ * Card titles are written with HTML entities (e.g. &ldquo;not known&rdquo;) because the card
+ * grid prints them raw. Lists that escape the text again would show the entity
+ * words on screen, so strip tags, turn entities back into real characters, and
+ * let the caller escape once.
+ */
+function migrationCardTitleText(string $title): string
+{
+    return html_entity_decode(strip_tags($title), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+}
+
 /** Returns true when an INFORMATION_SCHEMA TABLES row exists for $table. */
 function _migProbe_tableExists(\mysqli $db, string $table): bool
 {
@@ -2623,7 +2635,7 @@ if ($hasCredentials && defined('DB_HOST')) {
                         (permissions <code>0600</code>, outside the web root).
                     <?php endif; ?>
                 </p>
-                <form method="post" action="" autocomplete="off">
+                <form data-unsaved method="post" action="" autocomplete="off">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrfToken()) ?>">
                     <input type="hidden" name="action" value="save-credentials">
                     <div class="row g-3">
@@ -2806,7 +2818,7 @@ if ($hasCredentials && defined('DB_HOST')) {
                             <span>
                                 <code class="text-info"><?= htmlspecialchars($_pa) ?></code>
                                 <?php if ($_paCard): ?>
-                                    <span class="ms-2"><?= htmlspecialchars(strip_tags((string)$_paCard['title'])) ?></span>
+                                    <span class="ms-2"><?= htmlspecialchars(migrationCardTitleText((string)$_paCard['title'])) ?></span>
                                 <?php else: ?>
                                     <span class="badge bg-warning text-dark ms-2">
                                         no card — hidden from the grid &amp; skipped by &ldquo;Apply all&rdquo;
@@ -2836,13 +2848,16 @@ if ($hasCredentials && defined('DB_HOST')) {
                                    doc-block near the top of this file for the full "why"). */
                                 $_paCsrf    = '&amp;csrf_token=' . urlencode(csrfToken());
                                 $_paHref    = '?action=' . htmlspecialchars($_pa) . ($_paManual ? '&amp;confirm=1' : '') . $_paCsrf;
-                                $_paOnclick = $_paManual
+                                /* The shared phrase prompt (capture handler below) runs first; then this
+                                   message is asked in the shared dialog (window.iHymnsConfirm). */
+                                $_paConfirmMsg = $_paManual
                                     ? ($_paDryRun
-                                        ? ' onclick="return confirm(\'This APPLIES the data rewrite immediately (it mutates the database). Use the Dry-run link first to preview. Continue?\');"'
-                                        : ' onclick="return confirm(\'This is a DESTRUCTIVE, irreversible migration. It only proceeds behind the pre-drop verification gate. Continue?\');"')
+                                        ? 'This APPLIES the data rewrite immediately (it mutates the database). Use the Dry-run link first to preview. Continue?'
+                                        : 'This is a DESTRUCTIVE, irreversible migration. It only proceeds behind the pre-drop verification gate. Continue?')
                                     : '';
+                                $_paOnclick = '';
                                 $_paType    = $_paManual
-                                    ? ' data-type-to-confirm="' . htmlspecialchars($_pa, ENT_QUOTES) . '"'
+                                    ? ' data-type-to-confirm="' . htmlspecialchars($_pa, ENT_QUOTES) . '" data-confirm-after-phrase="' . htmlspecialchars($_paConfirmMsg, ENT_QUOTES) . '"'
                                     : '';
                             ?>
                             <span class="d-flex gap-2 flex-shrink-0">
@@ -2954,7 +2969,7 @@ if ($hasCredentials && defined('DB_HOST')) {
                                 Run <code>--phase=soak</code>
                             </a>
                             <a href="?action=verify-cutover&amp;phase=pre-drop<?= $_vcCsrf ?>" class="btn btn-outline-warning btn-action <?= $hasCredentials ? '' : 'disabled' ?>"
-                               onclick="return confirm('pre-drop writes the sentinel that ARMS the irreversible JSON-column drop. Only run this inside the maintenance freeze, immediately before the drop. Continue?');">
+                               data-confirm="pre-drop writes the sentinel that ARMS the irreversible JSON-column drop. Only run this inside the maintenance freeze, immediately before the drop. Continue?" data-confirm-label="Run">
                                 Run <code>--phase=pre-drop</code>
                             </a>
                             <a href="?action=verify-cutover&amp;phase=post-drop<?= $_vcCsrf ?>" class="btn btn-outline-secondary btn-action <?= $hasCredentials ? '' : 'disabled' ?>">
@@ -3015,15 +3030,18 @@ if ($hasCredentials && defined('DB_HOST')) {
                     $csrfQs   = '&amp;csrf_token=' . urlencode(csrfToken());
                     $href    = '?action=' . htmlspecialchars($migAction) . ($isManual ? '&amp;confirm=1' : '') . $csrfQs;
                     $btnClass = $isManual ? 'btn-danger' : 'btn-info';
-                    $onclick = $isManual
+                    /* The message is asked in the shared dialog after the phrase prompt (see the
+                       capture handler below), so it is carried on the anchor, not in onclick. */
+                    $confirmMsg = $isManual
                         ? ($isDryRunnable
-                            ? ' onclick="return confirm(\'This APPLIES the data rewrite immediately (it mutates the database). Run the Dry-run link first to preview. Continue?\');"'
-                            : ' onclick="return confirm(\'This is a DESTRUCTIVE, irreversible migration. It only proceeds if the pre-drop verification gate is green and &lt;24h old. Continue?\');"')
+                            ? 'This APPLIES the data rewrite immediately (it mutates the database). Run the Dry-run link first to preview. Continue?'
+                            : 'This is a DESTRUCTIVE, irreversible migration. It only proceeds if the pre-drop verification gate is green and <24h old. Continue?')
                         : '';
+                    $onclick = '';
                     /* The required phrase IS the migration slug — shown to the operator in the
                        prompt and matched case-sensitively. htmlspecialchars guards the attribute. */
                     $typeToConfirm = $isManual
-                        ? ' data-type-to-confirm="' . htmlspecialchars($migAction, ENT_QUOTES) . '"'
+                        ? ' data-type-to-confirm="' . htmlspecialchars($migAction, ENT_QUOTES) . '" data-confirm-after-phrase="' . htmlspecialchars($confirmMsg, ENT_QUOTES) . '"'
                         : '';
                     /* #1380 FIX 4 — the report-only run link: same action, NO &confirm=1 → the
                        script stays in dry-run and only reports. No type-to-confirm / native
@@ -3308,7 +3326,7 @@ if ($hasCredentials && defined('DB_HOST')) {
                             <label class="form-label small text-secondary mb-1" for="backup-download-file">
                                 <i aria-hidden="true" class="bi bi-download me-1"></i>Download a backup (to archive off-site):
                             </label>
-                            <form action="" method="post" class="d-flex gap-2 flex-wrap mb-3">
+                            <form data-unsaved="off" data-unsaved-reason="File download or restore action: no record fields to lose" action="" method="post" class="d-flex gap-2 flex-wrap mb-3">
                                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrfToken()) ?>">
                                 <input type="hidden" name="action" value="download-backup">
                                 <select name="file" id="backup-download-file" class="form-select form-select-sm" style="flex:1 1 200px">
@@ -3366,7 +3384,7 @@ if ($hasCredentials && defined('DB_HOST')) {
                             <label class="form-label small text-secondary mb-1" for="backup-delete-file">
                                 <i aria-hidden="true" class="bi bi-trash me-1"></i>Delete a backup (permanent — cannot be undone):
                             </label>
-                            <form action="" method="post" class="d-flex gap-2 flex-wrap mb-2">
+                            <form data-unsaved="off" data-unsaved-reason="File download or restore action: no record fields to lose" action="" method="post" class="d-flex gap-2 flex-wrap mb-2">
                                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrfToken()) ?>">
                                 <input type="hidden" name="action" value="delete-backup">
                                 <input type="hidden" name="confirm" value="1">
@@ -3391,7 +3409,7 @@ if ($hasCredentials && defined('DB_HOST')) {
 
                         <hr class="my-2">
                         <p class="text-muted small mb-2">Or upload a `.sql.gz` / `.sql` from your computer:</p>
-                        <form action="" method="post" enctype="multipart/form-data" class="d-flex gap-2 flex-wrap">
+                        <form data-unsaved="off" data-unsaved-reason="File download or restore action: no record fields to lose" action="" method="post" enctype="multipart/form-data" class="d-flex gap-2 flex-wrap">
                             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrfToken()) ?>">
                             <input type="hidden" name="action" value="upload-backup">
                             <input type="file" name="backup" accept=".sql,.sql.gz,.gz" required
@@ -3421,7 +3439,7 @@ if ($hasCredentials && defined('DB_HOST')) {
                             </a>
                             <a href="?action=drop-legacy&amp;confirm=1<?= $_dropLegacyCsrf ?>" class="btn btn-danger btn-sm <?= $hasCredentials ? '' : 'disabled' ?>"
                                data-type-to-confirm="drop-legacy"
-                               onclick="return confirm('This will DROP all tables in the database that are not defined in schema.sql.\n\nThis cannot be undone. Run a Backup first.\n\nContinue?')">
+                               data-confirm-after-phrase="This will DROP all tables in the database that are not defined in schema.sql.&#10;&#10;This cannot be undone. Run a Backup first.&#10;&#10;Continue?">
                                 Drop Them
                             </a>
                         </div>
@@ -3816,12 +3834,12 @@ if ($hasCredentials && defined('DB_HOST')) {
                     secretPost({ action: 'secret_generate_key' }).then(function (res) {
                         genBtn.disabled = false;
                         if (!res.ok || !res.j.success) {
-                            alert((res.j && res.j.error) || 'Failed to generate a key.');
+                            window.iHymnsToast.show((res.j && res.j.error) || 'Failed to generate a key.', 'error');
                             return;
                         }
                         document.getElementById('secretGenValue').value = res.j.key;
                         document.getElementById('secretGenResult').classList.remove('d-none');
-                    }).catch(function () { genBtn.disabled = false; alert('Network error.'); });
+                    }).catch(function () { genBtn.disabled = false; window.iHymnsToast.show('Network error.', 'error'); });
                 });
             }
             var genCopy = document.getElementById('secretGenCopy');
@@ -3836,7 +3854,7 @@ if ($hasCredentials && defined('DB_HOST')) {
 
             var rotateForm = document.getElementById('secretRotateForm');
             if (rotateForm) {
-                rotateForm.addEventListener('submit', function (e) {
+                rotateForm.addEventListener('submit', async function (e) {
                     e.preventDefault();
                     var pw            = document.getElementById('secretRotatePw').value;
                     var confirmPhrase = document.getElementById('secretRotateConfirm').value;
@@ -3845,11 +3863,12 @@ if ($hasCredentials && defined('DB_HOST')) {
                         resultBox.innerHTML = '<span class="text-danger">Type ROTATE (all caps) to confirm.</span>';
                         return;
                     }
-                    if (!window.confirm(
-                        'Rotate the master key now?\n\n' +
-                        'Only proceed if ALL 3 docroots already show the NEW keyid + matching fingerprint. ' +
-                        'This re-wraps every stored secret in the shared database.'
-                    )) {
+                    if (!(await window.iHymnsConfirm.confirm({
+                        body: 'Rotate the master key now?\n\n' +
+                            'Only proceed if ALL 3 docroots already show the NEW keyid + matching fingerprint. ' +
+                            'This re-wraps every stored secret in the shared database.',
+                        confirmLabel: 'Rotate',
+                    }))) {
                         return;
                     }
                     var btn = document.getElementById('secretRotateBtn');
@@ -4000,16 +4019,18 @@ if ($hasCredentials && defined('DB_HOST')) {
 
    This is an ADDITIONAL client speed-bump only — it does NOT replace any
    server-side guard. The destructive request still carries confirm=1 (the
-   migration / drop script refuses without it), the existing native confirm()
-   dialog still runs, the verifier-sentinel / parity preconditions still apply,
+   migration / drop script refuses without it), the shared confirmation dialog
+   (window.iHymnsConfirm) still runs, the verifier-sentinel / parity preconditions still apply,
    and the whole page is still behind the global_admin gate. We bind in the
-   CAPTURE phase so this runs BEFORE the anchor's inline onclick confirm(): on a
+   CAPTURE phase so this runs BEFORE the shared delegation handler: on a
    mismatch we preventDefault() + stopImmediatePropagation() so neither the inline
    confirm nor the navigation proceeds. Vanilla JS, no dependencies. */
 (() => {
     document.addEventListener('click', (ev) => {
         const link = ev.target.closest('a[data-type-to-confirm]');
         if (!link) return;
+        /* Second pass: the shared dialog said yes, so let this click go through. */
+        if (link.dataset.confirmedAfterPhrase === '1') { link.dataset.confirmedAfterPhrase = ''; return; }
         /* Respect the page's own disabled-state convention (no credentials). */
         if (link.classList.contains('disabled')) return;
 
@@ -4024,13 +4045,23 @@ if ($hasCredentials && defined('DB_HOST')) {
 
         /* Exact, case-sensitive match required. Cancel / mismatch aborts the
            click entirely — stopImmediatePropagation() prevents the inline
-           onclick confirm() from also running, preventDefault() blocks nav. */
+           delegated confirmation from also running, preventDefault() blocks nav. */
         if (typed !== phrase) {
             ev.preventDefault();
             ev.stopImmediatePropagation();
+            return;
         }
-        /* On an exact match we fall through: the inline onclick confirm()
-           (if any) runs next, then the browser follows the href. */
+        /* On an exact match: if the link has a message (data-confirm-after-phrase), ask it in the
+           shared dialog; on Yes re-click the link once (flag above), otherwise do nothing. */
+        const after = link.getAttribute('data-confirm-after-phrase') || '';
+        if (after === '') return;
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
+        window.iHymnsConfirm.confirm({ body: after, confirmLabel: 'Continue' }).then((ok) => {
+            if (!ok) return;
+            link.dataset.confirmedAfterPhrase = '1';
+            link.click();
+        });
     }, true /* capture */);
 })();
 </script>
@@ -4049,11 +4080,13 @@ if ($hasCredentials && defined('DB_HOST')) {
 
     btn.addEventListener('click', async () => {
         if (btn.classList.contains('disabled') || btn.disabled) return;
-        if (!confirm(
-            'Fetch the latest IANA Language Subtag Registry and CLDR English ' +
-            'JSON from the live URLs? This will overwrite the bundled snapshots ' +
-            'in appWeb/.sql/data/ and re-run the import migration.'
-        )) return;
+        if (!(await window.iHymnsConfirm.confirm({
+            body: 'Fetch the latest IANA Language Subtag Registry and CLDR English ' +
+                'JSON from the live URLs? This will overwrite the bundled snapshots ' +
+                'in appWeb/.sql/data/ and re-run the import migration.',
+            confirmLabel: 'Fetch',
+            danger: false,
+        }))) return;
 
         btn.disabled = true;
         const original = btn.innerHTML;

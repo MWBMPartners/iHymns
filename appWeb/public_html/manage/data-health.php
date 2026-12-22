@@ -439,7 +439,7 @@ $csrf = csrfToken();
                     </ul>
                 </div>
             <?php endif; ?>
-            <form method="POST" onsubmit="return confirm('Disconnect legacy fallbacks by renaming them to *.disabled?')">
+            <form method="POST" data-confirm="Disconnect legacy fallbacks by renaming them to *.disabled?" data-confirm-label="Disconnect">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                 <input type="hidden" name="action"     value="disconnect_fallbacks">
                 <button type="submit" class="btn btn-danger btn-sm" <?= $allGreen ? '' : 'disabled' ?>>

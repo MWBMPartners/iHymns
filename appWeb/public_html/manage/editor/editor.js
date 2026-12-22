@@ -210,7 +210,7 @@ function saveSongs() {
     /* Nothing edited -> no-op with a friendly toast. */
     if (modifiedSongIds.size === 0) {
         showToast('No unsaved changes.', 'info');
-        return;
+        return Promise.resolve(true);
     }
 
     var ids = Array.from(modifiedSongIds);
@@ -225,7 +225,7 @@ function saveSongs() {
     var validation = validateSongsByIds(ids);
     if (validation.errors.length > 0) {
         validation.errors.forEach(function (msg) { showToast(msg, 'danger'); });
-        return;
+        return Promise.resolve(false);
     }
     if (validation.warnings.length > 0) {
         validation.warnings.forEach(function (msg) { showToast(msg, 'warning'); });
@@ -233,10 +233,10 @@ function saveSongs() {
     }
 
     /* Stream each song to the per-song endpoint. */
-    enqueueSave(ids).then(function (summary) {
+    return enqueueSave(ids).then(function (summary) {
         if (summary.saved.length > 0) {
             lastSaveTime = new Date();
-            summary.saved.forEach(function (id) { modifiedSongIds.delete(id); });
+            summary.saved.forEach(function (id) { modifiedSongIds.delete(id); delete _registryBaseline[id]; });
             renderSongList();
             updateStatusBar();
             showToast(
@@ -250,6 +250,7 @@ function saveSongs() {
                 showToast('Failed to save ' + f.id + ': ' + f.error, 'danger');
             });
         }
+        return summary.failed.length === 0;
     });
 }
 
@@ -859,6 +860,9 @@ function bindMetadataListeners() {
                 /* Find the song in the data array. */
                 var song = findSongById(currentSongId);
                 if (!song) return;
+
+                /* #2287 — remember tune / copyright text before its first unsaved change. */
+                noteRegistryBaseline(song, field.key);
 
                 /* Write the new value back to the song object —
                    running it through field.coerce when one is set
@@ -1769,10 +1773,13 @@ function addComponent() {
  * @param {number} index - Zero-based index of the component to remove.
  */
 function removeComponent(song, index) {
-    /* Ask the user to confirm the destructive action. */
-    if (!confirm('Remove component ' + (index + 1) + '?')) {
-        return; // user cancelled
-    }
+    /* Ask the user to confirm the destructive action (shared dialog, #2288). */
+    askConfirm('Remove component', 'Remove component ' + (index + 1) + '?', 'Remove').then(function (ok) {
+        if (ok) { removeComponentConfirmed(song, index); }
+    });
+}
+
+function removeComponentConfirmed(song, index) {
 
     /* Splice the component out of the array. */
     song.components.splice(index, 1);
@@ -4872,7 +4879,7 @@ function updateStatusBar() {
     var saveTimeEl = document.getElementById('status-save-time');
     if (saveTimeEl) {
         saveTimeEl.textContent = lastSaveTime
-            ? lastSaveTime.toLocaleTimeString()
+            ? formatInstantText(lastSaveTime.getTime() / 1000)
             : 'never';
     }
 
@@ -4980,8 +4987,66 @@ function markModified(songId) {
  * ========================================================================== */
 
 var _autoSaveTimer   = null;
-var _autoSaveDelayMs = 3000;
 var _autoSaveRunning = false;
+
+/* #2287 / D-024 — auto-save is OFF unless an admin switched it on for this
+   channel (Configuration → Song Editor). The page's inline module (index.php)
+   reads the policy note the admin footer prints and hands it over as
+   window.iHymnsEditorV1.policy = { autoSave, delayMs }. Missing or garbled =
+   off, the safe answer. The wait is the admin's setting (10–120 s), never the
+   old fixed 3 s. */
+function editorAutoSavePolicy() {
+    var bridge = window.iHymnsEditorV1;
+    var p = bridge && bridge.policy;
+    if (!p || p.autoSave !== true) { return { autoSave: false, delayMs: 15000 }; }
+    var ms = Number(p.delayMs);
+    if (!isFinite(ms)) { ms = 15000; }
+    return { autoSave: true, delayMs: Math.max(10000, Math.min(120000, ms)) };
+}
+
+/* #2287 D-025 item 1 — holdbacks. Even with auto-save ON, two kinds of song
+   wait for a real Save, because saving them can CREATE a record somewhere else:
+   (a) a song that still has its client draft id ("song-…", it has never been
+       saved, so saving would create the song);
+   (b) a song whose tune or copyright text changed since its last save (the
+       server would find-or-create a tune / publisher from that text).
+   _registryBaseline remembers the value each of those two fields had before the
+   first unsaved change; it is cleared when the song saves. */
+var _registryBaseline = {};
+function noteRegistryBaseline(song, key) {
+    if (!song || (key !== 'tuneName' && key !== 'copyright')) { return; }
+    var b = _registryBaseline[song.id] || (_registryBaseline[song.id] = {});
+    if (!Object.prototype.hasOwnProperty.call(b, key)) { b[key] = song[key] || ''; }
+}
+function isHeldBackFromAutoSave(id) {
+    if (/^song-/.test(String(id))) { return true; }
+    var b = _registryBaseline[id];
+    if (!b) { return false; }
+    var song = findSongById(id);
+    if (!song) { return false; }
+    return Object.keys(b).some(function (k) { return (song[k] || '') !== b[k]; });
+}
+
+/* Times shown in the viewer's own zone, always labelled (D-026). The shared
+   formatter is an ES module, so index.php passes it in on the bridge. */
+function formatInstantText(value) {
+    var bridge = window.iHymnsEditorV1;
+    if (bridge && typeof bridge.formatInstant === 'function') {
+        var f = bridge.formatInstant(value, { style: 'readable' });
+        if (f && f.text) { return f.text; }
+    }
+    return (typeof value === 'number') ? new Date(value * 1000).toISOString().replace('T', ' ').slice(0, 16) + ' UTC' : String(value == null ? '' : value);
+}
+
+/* Shared confirm dialog (#2288) in place of the browser's confirm(). Resolves
+   true / false. If the dialog module is missing the answer is "no" — doing
+   nothing is the safe way to fail for a delete. */
+function askConfirm(title, body, confirmLabel) {
+    if (window.iHymnsConfirm && typeof window.iHymnsConfirm.confirm === 'function') {
+        return window.iHymnsConfirm.confirm({ title: title, body: body, confirmLabel: confirmLabel || 'Delete' });
+    }
+    return Promise.resolve(false);
+}
 
 /* #1178 — SINGLE serial save queue shared by BOTH the manual Save button and
    the auto-save timer. The corruption root cause was a race: clicking Save while
@@ -5027,12 +5092,12 @@ function updateSaveUiState() {
         var lbl = saveBtn.querySelector('.btn-save-label');
         if (lbl) { lbl.textContent = saving ? 'Saving…' : 'Save'; }
         saveBtn.title = saving ? 'Saving…'
-                      : (dirty ? 'Save changes now (auto-save also runs)'
+                      : (dirty ? 'Save changes now (Ctrl+S)'
                                : 'All changes saved');
     }
     var statusEl = document.getElementById('status-text');
     if (statusEl) {
-        var nextStatusText = saving ? 'Auto-saving…'
+        var nextStatusText = saving ? 'Saving…'
                             : (dirty ? 'Unsaved changes' : 'All changes saved');
         /* a11y audit M8/D2 (WCAG 4.1.3, 2026-08-30): #status-text is now
            role="status" (index.php) so a screen reader announces it — but
@@ -5054,6 +5119,10 @@ function scheduleAutoSave() {
     /* Drop any pending save; each edit resets the timer. */
     if (_autoSaveTimer) clearTimeout(_autoSaveTimer);
 
+    /* #2287 — auto-save off (the default): nothing is sent until Save. */
+    var policy = editorAutoSavePolicy();
+    if (!policy.autoSave) { _autoSaveTimer = null; return; }
+
     _autoSaveTimer = setTimeout(function () {
         _autoSaveTimer = null;
         if (_autoSaveRunning)      return;
@@ -5064,7 +5133,10 @@ function scheduleAutoSave() {
            edit). The user gets the warning on manual Save instead.
            Scoped to the modified set (WS-D #1016) — there is no whole
            corpus in memory to validate. */
-        if (validateSongsByIds(Array.from(modifiedSongIds)).errors.length > 0) return;
+        /* #2287 holdbacks: only songs that cannot create anything elsewhere. */
+        var autoIds = Array.from(modifiedSongIds).filter(function (id) { return !isHeldBackFromAutoSave(id); });
+        if (autoIds.length === 0) return;
+        if (validateSongsByIds(autoIds).errors.length > 0) return;
 
         _autoSaveRunning = true;
         /* Status text is driven centrally by updateSaveUiState() via the
@@ -5076,7 +5148,7 @@ function scheduleAutoSave() {
            the full-corpus `save`, and writes one row to tblSongRevisions
            per actual edit (#400). Falls back to saveSongs() (full save)
            if the per-song endpoint returns a non-ok status. */
-        var ids = Array.from(modifiedSongIds);
+        var ids = autoIds;
         enqueueSave(ids).then(function (summary) {
             if (summary.failed.length > 0) {
                 /* Something wasn't UPSERT-friendly — fall back to full save so
@@ -5084,14 +5156,14 @@ function scheduleAutoSave() {
                 saveSongs();
             } else {
                 lastSaveTime = new Date();
-                summary.saved.forEach(function (id) { modifiedSongIds.delete(id); });
+                summary.saved.forEach(function (id) { modifiedSongIds.delete(id); delete _registryBaseline[id]; });
                 renderSongList();
                 updateStatusBar();
             }
         }).finally(function () {
             _autoSaveRunning = false;
         });
-    }, _autoSaveDelayMs);
+    }, policy.delayMs);
 }
 
 /* #960 — Pre-save serialiser. The Credits-tab chip lists store
@@ -5386,11 +5458,15 @@ function updateCopyrightFieldState(opts) {
             var preview = copyEl.value.length > 60
                 ? copyEl.value.slice(0, 57) + '…'
                 : copyEl.value;
-            var ok = window.confirm(
+            /* Shared dialog (#2288) — the answer arrives later, so the rest of
+               this branch runs in the callback and the function returns now. */
+            askConfirm(
+                'Clear the copyright text?',
                 'Both Public-Domain flags are now ticked.\n\n' +
                 'Existing copyright text will be cleared:\n  "' + preview + '"\n\n' +
-                'Continue?'
-            );
+                'Continue?',
+                'Clear it'
+            ).then(function (ok) {
             if (!ok) {
                 /* User backed out — un-tick the most recently changed box.
                    We don't know which one fired the change handler, so undo
@@ -5407,9 +5483,14 @@ function updateCopyrightFieldState(opts) {
                 markModified(song.id);
                 return;
             }
+            noteRegistryBaseline(song, 'copyright');
             copyEl.value = '';
             song.copyright = '';
             markModified(song.id);
+            copyEl.disabled = true;
+            copyEl.placeholder = 'Public Domain — no copyright statement applies.';
+            });
+            return;
         }
         copyEl.disabled = true;
         copyEl.placeholder = 'Public Domain — no copyright statement applies.';
@@ -5568,11 +5649,11 @@ function showToast(message, type) {
     /* Attempt to find the toast container. */
     var container = document.getElementById('toast-container');
 
-    /* If the container doesn't exist, fall back to console + alert for errors. */
+    /* If the container doesn't exist, use the admin toast (#2289), else the console. */
     if (!container || typeof bootstrap === 'undefined' || !bootstrap.Toast) {
         console.log('[Toast ' + type + '] ' + message);
-        if (type === 'danger') {
-            alert(message); // ensure critical errors are visible
+        if (window.iHymnsToast && typeof window.iHymnsToast.show === 'function') {
+            window.iHymnsToast.show(message, type);
         }
         return;
     }
@@ -5728,11 +5809,18 @@ function deleteSong() {
     /* Ask for confirmation — SOFT delete since #1694: honest copy, no more
        "permanent" (that word now belongs to the admin-only Purge on
        /manage/deleted-songs). */
-    if (!confirm('Delete "' + title + '"?\n\nThis moves the song to Deleted songs: it disappears from the catalogue and every listing, but nothing is permanently removed. An admin can restore it — or permanently purge it — from /manage/deleted-songs.')) {
-        return;
-    }
+    var askedId = currentSongId;
+    askConfirm(
+        'Delete this song?',
+        'Delete "' + title + '"?\n\nThis moves the song to Deleted songs: it disappears from the catalogue and every listing, but nothing is permanently removed. An admin can restore it — or permanently purge it — from /manage/deleted-songs.',
+        'Delete'
+    ).then(function (ok) {
+        if (ok && currentSongId === askedId) { deleteSongConfirmed(askedId); }
+    });
+}
 
-    var idToDelete = currentSongId;
+/* The delete itself, after the person said yes in the shared dialog (#2288). */
+function deleteSongConfirmed(idToDelete) {
 
     /* The old redirect-target prompt is GONE (#1694): the server ignores
        redirectTo on a soft delete (a redirect write cannot be un-written, so
@@ -6267,6 +6355,29 @@ function warnBeforeUnload(event) {
 }
 
 /**
+ * registerEditorUnsavedSource()
+ * -----------------------------
+ * Hands the shared unsaved-changes module one source for this editor
+ * (kind 'editor', so Ctrl/Cmd+S picks it). isDirty = songs are waiting;
+ * save() runs the normal manual Save and says whether it all worked;
+ * discard() drops the waiting list (the page is being left).
+ * Returns false when the shared module is not on the page.
+ */
+function registerEditorUnsavedSource() {
+    var u = window.iHymnsUnsaved;
+    if (!u || typeof u.registerSource !== 'function') { return false; }
+    u.registerSource({
+        id: 'legacy-song-editor',
+        kind: 'editor',
+        label: 'Song edits',
+        isDirty: function () { return modifiedSongIds.size > 0; },
+        save: function () { return saveSongs(); },
+        discard: function () { modifiedSongIds.clear(); _registryBaseline = {}; updateSaveUiState(); },
+    });
+    return true;
+}
+
+/**
  * init()
  * ------
  * Master initialisation function. Called on DOMContentLoaded.
@@ -6300,8 +6411,13 @@ function init() {
     /* Wire the Tags tab autocomplete input (#496). Idempotent. */
     bindTagSearchInput();
 
-    /* Register the beforeunload handler for unsaved-changes protection. */
-    window.addEventListener('beforeunload', warnBeforeUnload);
+    /* #2288 — unsaved work is reported through the shared unsaved-changes
+       source (leave-page warning, Save / Discard / Stay on in-app links,
+       Ctrl/Cmd+S). Only if that module is missing do we fall back to the
+       plain browser warning. */
+    if (!registerEditorUnsavedSource()) {
+        window.addEventListener('beforeunload', warnBeforeUnload);
+    }
 
     /* Populate the songbook filter (will be empty until data loads). */
     populateSongbookFilterDropdown();
@@ -6482,15 +6598,19 @@ function bindMultiSelectListeners() {
         var ids = Array.from(window._selectedIds || []);
         if (!ids.length) return;
         var threshold = 10;
+        var asked;
         if (ids.length >= threshold) {
             var typed = prompt(
                 'About to delete ' + ids.length + ' songs. Type DELETE to confirm.'
             );
-            if (typed !== 'DELETE') return;
-        } else if (!confirm('Delete ' + ids.length + ' selected song(s)? This cannot be undone until you Save.')) {
-            return;
+            asked = Promise.resolve(typed === 'DELETE');
+        } else {
+            asked = askConfirm('Delete selected songs?', 'Delete ' + ids.length + ' selected song(s)? This cannot be undone until you Save.', 'Delete');
         }
+        asked.then(function (ok) { if (ok) { bulkDeleteConfirmed(ids); } });
+    });
 
+    function bulkDeleteConfirmed(ids) {
         var idSet = new Set(ids);
         songData.songs = (songData.songs || []).filter(function (s) { return !idSet.has(s.id); });
         rebuildSongIndex();   /* keep the O(1) id index in sync (#1180-A1) */
@@ -6504,7 +6624,7 @@ function bindMultiSelectListeners() {
         updateStatusBar();
         updateBulkActionsBar();
         showToast('Deleted ' + ids.length + ' songs. Click Save to persist.', 'warning');
-    });
+    }
 
     /* Bulk Verify (#399) — sets verified = true on every selected song
        and marks each as modified so the existing Save flow persists it. */
@@ -6799,7 +6919,7 @@ function renderHistoryList(revisions, listEl, detailEl) {
         item.innerHTML =
             '<div>' +
                 '<span class="badge ' + badgeClass + ' me-2">' + escapeHtml(rev.action) + '</span>' +
-                '<span class="small text-muted">' + escapeHtml(rev.createdAt) + '</span>' +
+                '<span class="small text-muted">' + escapeHtml(formatInstantText(rev.createdAt)) + '</span>' +
                 '<span class="ms-2">by ' + escapeHtml(rev.username || '—') + '</span>' +
             '</div>' +
             '<div class="d-flex gap-2">' +
@@ -6846,10 +6966,15 @@ function renderRevisionDiff(rev, detailEl) {
 }
 
 function triggerRevisionRestore(rev) {
-    if (!confirm('Restore the song to the state BEFORE revision #' + rev.id + '? ' +
-                 'This will create a new "restore" revision row and overwrite the current tblSongs row.')) {
-        return;
-    }
+    askConfirm(
+        'Restore this revision?',
+        'Restore the song to the state BEFORE revision #' + rev.id + '? ' +
+        'This will create a new "restore" revision row and overwrite the current tblSongs row.',
+        'Restore'
+    ).then(function (ok) { if (ok) { triggerRevisionRestoreConfirmed(rev); } });
+}
+
+function triggerRevisionRestoreConfirmed(rev) {
     fetch(EDITOR_API_URL + '?action=restore_revision', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },

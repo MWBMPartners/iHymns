@@ -15,6 +15,7 @@
 
 import { EVT_AUTH_CHANGED } from '../constants.js';
 import { apiFetch } from '../utils/api-client.js';
+import { formatInstant } from '../utils/datetime.js';
 
 const POLL_INTERVAL_MS = 60_000;   /* 1 min — cheap enough, avoids bursty refresh */
 const MAX_VISIBLE_ROWS = 50;
@@ -209,5 +210,6 @@ function formatRelative(iso) {
     if (diff < 3600)     return `${Math.floor(diff / 60)}m ago`;
     if (diff < 86400)    return `${Math.floor(diff / 3600)}h ago`;
     if (diff < 86400*7)  return `${Math.floor(diff / 86400)}d ago`;
-    return then.toLocaleDateString();
+    const f = formatInstant(iso, { style: 'readable' });
+    return f === null ? '' : f.text;
 }

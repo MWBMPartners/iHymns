@@ -298,9 +298,9 @@ $joinBase = ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https
         document.getElementById('svc-lead-stop').addEventListener('click', function () { teardown(''); });
 
         /* End service = end it for everyone (revokes all presence). Confirmed. */
-        document.getElementById('svc-lead-end').addEventListener('click', function () {
+        document.getElementById('svc-lead-end').addEventListener('click', async function () {
             if (!session) { return; }
-            if (!window.confirm('End the service for everyone following it?')) { return; }
+            if (!(await window.iHymnsConfirm.confirm({ body: 'End the service for everyone following it?', confirmLabel: 'End' }))) { return; }
             const sid = session.sessionId;
             apiCall('service_session_end', { method: 'POST', body: { sessionId: sid } }).catch(function () {});
             teardown('Service ended.');

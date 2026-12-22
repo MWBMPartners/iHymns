@@ -682,7 +682,7 @@ $rulesActuallyLive   = $contentGatingOn && $featureRulesFlagOn;
                                         </button>
                                         <?php if ($ruleCount === 0): ?>
                                             <form method="POST" class="d-inline"
-                                                  onsubmit="return confirm('Delete capability <?= htmlspecialchars((string)$c['CapKey'], ENT_QUOTES) ?>? This cannot be undone.')">
+                                                  data-confirm="Delete capability <?= htmlspecialchars((string)$c['CapKey'], ENT_QUOTES) ?>? This cannot be undone.">
                                                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                                 <input type="hidden" name="action" value="delete">
                                                 <input type="hidden" name="id" value="<?= $rowId ?>">
@@ -709,7 +709,7 @@ $rulesActuallyLive   = $contentGatingOn && $featureRulesFlagOn;
         </div>
 
         <!-- Create -->
-        <form method="POST" class="card-admin p-3 mb-4">
+        <form data-unsaved method="POST" class="card-admin p-3 mb-4">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
             <input type="hidden" name="action" value="create">
             <h2 class="h6 mb-3"><i aria-hidden="true" class="bi bi-plus-circle me-2"></i>Add a capability</h2>
@@ -824,7 +824,7 @@ $rulesActuallyLive   = $contentGatingOn && $featureRulesFlagOn;
                                             : '<span class="badge bg-secondary-subtle text-secondary-emphasis">disabled</span>' ?>
                                     </td>
                                     <td class="text-end" data-col-priority="primary">
-                                        <form method="POST" class="d-inline">
+                                        <form data-unsaved="off" data-unsaved-reason="Button-only action: nothing is typed into this form, so nothing can be lost" method="POST" class="d-inline">
                                             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                             <input type="hidden" name="action" value="rule_toggle">
                                             <input type="hidden" name="id" value="<?= $rId ?>">
@@ -835,7 +835,7 @@ $rulesActuallyLive   = $contentGatingOn && $featureRulesFlagOn;
                                             </button>
                                         </form>
                                         <form method="POST" class="d-inline"
-                                              onsubmit="return confirm('Delete this rule? This cannot be undone.')">
+                                              data-confirm="Delete this rule? This cannot be undone.">
                                             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                             <input type="hidden" name="action" value="rule_delete">
                                             <input type="hidden" name="id" value="<?= $rId ?>">
@@ -859,7 +859,7 @@ $rulesActuallyLive   = $contentGatingOn && $featureRulesFlagOn;
                     never one of the built-in seven.
                 </p>
             <?php else: ?>
-                <form method="POST" class="border-top pt-3 mt-2" style="border-color: var(--ih-border) !important;">
+                <form data-unsaved method="POST" class="border-top pt-3 mt-2" style="border-color: var(--ih-border) !important;">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                     <input type="hidden" name="action" value="rule_create">
                     <h3 class="h6 mb-3"><i aria-hidden="true" class="bi bi-plus-circle me-2"></i>Add a rule</h3>
@@ -946,7 +946,7 @@ $rulesActuallyLive   = $contentGatingOn && $featureRulesFlagOn;
     <div class="modal fade" id="editCapModal" tabindex="-1" aria-labelledby="editCapModalLabel" aria-hidden="true">
         <div class="modal-dialog modal-lg">
             <div class="modal-content" style="background: var(--ih-surface); color: var(--ih-text); border-color: var(--ih-border);">
-                <form method="POST">
+                <form data-unsaved method="POST">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                     <input type="hidden" name="action" value="update">
                     <input type="hidden" name="id" id="edit-cap-id">

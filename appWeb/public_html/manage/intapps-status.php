@@ -43,6 +43,7 @@ declare(strict_types=1);
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'db_mysql.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'intapps_client.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'time_display.php'; /* #2290 shared <time> element */
 
 if (!isAuthenticated()) {
     header('Location: /manage/login');
@@ -216,7 +217,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                                 <tr>
                                     <th class="text-secondary" style="width:220px;" scope="row">Last fetched</th>
                                     <td>
-                                        <?= $featuresRow['fetchedAt'] !== null ? htmlspecialchars($featuresRow['fetchedAt'], ENT_QUOTES, 'UTF-8') . ' UTC' : '<span class="text-secondary">never (cold)</span>' ?>
+                                        <?= $featuresRow['fetchedAt'] !== null ? ihymnsTimeHtml($featuresRow['fetchedAt']) : '<span class="text-secondary">never (cold)</span>' ?>
                                         <?php if ($ageSeconds !== null): ?>
                                             <span class="text-secondary small">(<?= (int)$ageSeconds ?>s ago, TTL <?= INTAPPS_TTL_SECONDS ?>s)</span>
                                         <?php endif; ?>
@@ -224,7 +225,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                                 </tr>
                                 <tr>
                                     <th class="text-secondary" scope="row">Last attempted</th>
-                                    <td><?= $featuresRow['attemptedAt'] !== null ? htmlspecialchars((string)$featuresRow['attemptedAt'], ENT_QUOTES, 'UTF-8') . ' UTC' : '<span class="text-secondary">never</span>' ?></td>
+                                    <td><?= $featuresRow['attemptedAt'] !== null ? ihymnsTimeHtml($featuresRow['attemptedAt']) : '<span class="text-secondary">never</span>' ?></td>
                                 </tr>
                                 <tr>
                                     <th class="text-secondary" scope="row">Last HTTP status</th>
@@ -275,14 +276,14 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                 <?php endif; ?>
             </div>
             <div class="card-footer d-flex gap-2">
-                <form method="post" class="d-inline">
+                <form data-unsaved="off" data-unsaved-reason="Button-only action: nothing is typed into this form, so nothing can be lost" method="post" class="d-inline">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
                     <input type="hidden" name="action" value="test_connection">
                     <button type="submit" class="btn btn-outline-info btn-sm">
                         <i aria-hidden="true" class="bi bi-wifi me-1"></i>Test connection
                     </button>
                 </form>
-                <form method="post" class="d-inline">
+                <form data-unsaved="off" data-unsaved-reason="Button-only action: nothing is typed into this form, so nothing can be lost" method="post" class="d-inline">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
                     <input type="hidden" name="action" value="refresh_now">
                     <button type="submit" class="btn btn-outline-secondary btn-sm">

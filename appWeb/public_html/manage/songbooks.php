@@ -53,6 +53,7 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEP
    functions api.php's admin_songbook_create API twin now calls too — so
    the three create funnels can never drift apart again. */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'songbook_admin.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'time_display.php'; /* #2290 shared <time> element, viewer-local via js/utils/datetime.js */
 /* #1999 — the shared "Get started" empty-state launcher, rendered in the
    list table's empty row below (points at the SAME guided wizard the
    header button above already opens — rule #1, one shared partial). */
@@ -2959,7 +2960,7 @@ $ietfPickerVer    = is_file($_ietfPickerPath) ? (string)filemtime($_ietfPickerPa
         <?php endif; ?>
 
         <!-- List + reorder -->
-        <form method="POST" class="card-admin p-3 mb-4" id="songbook-list-form">
+        <form data-unsaved="off" data-unsaved-reason="Button-only action: nothing is typed into this form, so nothing can be lost" method="POST" class="card-admin p-3 mb-4" id="songbook-list-form">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
             <input type="hidden" name="action" value="reorder">
 
@@ -3249,10 +3250,11 @@ $ietfPickerVer    = is_file($_ietfPickerPath) ? (string)filemtime($_ietfPickerPa
                                      bespoke. Fully reversible: clicking again flips it
                                      back (see the 'toggle_disable' case). -->
                                 <form method="POST" class="d-inline"
-                                      onsubmit="return confirm('<?= $rIsDisabled
+                                      data-confirm="<?= $rIsDisabled
                                           ? 'Re-enable ' . htmlspecialchars($r['Abbreviation'], ENT_QUOTES) . '? It will become visible to the public again.'
                                           : 'Disable ' . htmlspecialchars($r['Abbreviation'], ENT_QUOTES) . '? It will disappear from every public page until re-enabled. It stays visible and editable here.'
-                                      ?>');">
+                                      ?>"
+                                      data-confirm-label="<?= $rIsDisabled ? 'Re-enable' : 'Disable' ?>" data-confirm-safe="<?= $rIsDisabled ? '1' : '0' ?>">
                                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                     <input type="hidden" name="action" value="toggle_disable">
                                     <input type="hidden" name="id" value="<?= (int)$r['Id'] ?>">
@@ -3372,7 +3374,7 @@ $ietfPickerVer    = is_file($_ietfPickerPath) ? (string)filemtime($_ietfPickerPa
             </p>
             <div class="d-flex flex-wrap gap-2 align-items-end">
                 <form method="POST" class="d-inline-block"
-                      onsubmit="return confirm('Auto-colour every songbook that currently has no colour assigned?');">
+                      data-confirm="Auto-colour every songbook that currently has no colour assigned?" data-confirm-label="Auto-colour" data-confirm-safe="1">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                     <input type="hidden" name="action" value="auto_colour_fill">
                     <button type="submit" class="btn btn-amber btn-sm">
@@ -3381,11 +3383,17 @@ $ietfPickerVer    = is_file($_ietfPickerPath) ? (string)filemtime($_ietfPickerPa
                 </form>
                 <form method="POST" class="d-inline-flex align-items-end gap-2"
                       onsubmit="
+                        /* Second pass after the dialog said yes: let the form go through. */
+                        if (this.dataset.confirmed === '1') { this.dataset.confirmed = ''; return true; }
+                        event.preventDefault();
                         if (this.querySelector('input[name=confirm_phrase]').value !== 'REASSIGN ALL') {
-                            alert('Type the phrase REASSIGN ALL to enable this destructive action.');
+                            window.iHymnsToast.show('Type the phrase REASSIGN ALL to enable this destructive action.', 'warning');
                             return false;
                         }
-                        return confirm('REASSIGN colours on EVERY songbook? Existing curator-typed values will be overwritten. This cannot be undone.');
+                        const form = this;
+                        window.iHymnsConfirm.confirm({ body: 'REASSIGN colours on EVERY songbook? Existing curator-typed values will be overwritten. This cannot be undone.', confirmLabel: 'Reassign' })
+                            .then((ok) => { if (ok) { form.dataset.confirmed = '1'; form.requestSubmit(); } });
+                        return false;
                       ">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                     <input type="hidden" name="action" value="auto_colour_reassign">
@@ -3422,7 +3430,7 @@ $ietfPickerVer    = is_file($_ietfPickerPath) ? (string)filemtime($_ietfPickerPa
                 rows to their canonical parent songbook. Preview-only by default — tick
                 <strong>Confirm</strong> below the preview to apply.
             </p>
-            <form method="POST" enctype="multipart/form-data">
+            <form data-unsaved method="POST" enctype="multipart/form-data">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                 <input type="hidden" name="action"     value="family_manifest">
                 <div class="row g-2 align-items-end">
@@ -3482,7 +3490,7 @@ $ietfPickerVer    = is_file($_ietfPickerPath) ? (string)filemtime($_ietfPickerPa
                         v<?= htmlspecialchars($meta['scraper_version']) ?>
                     <?php endif; ?>
                     <?php if ($meta['generated_at']): ?>
-                        · generated <?= htmlspecialchars($meta['generated_at']) ?>
+                        · generated <?= ihymnsTimeHtml($meta['generated_at']) ?>
                     <?php endif; ?>
                     · <?= count($manifestPreview['plan']) ?> row(s).
                 </div>
@@ -3532,7 +3540,7 @@ $ietfPickerVer    = is_file($_ietfPickerPath) ? (string)filemtime($_ietfPickerPa
         <?php endif; ?>
 
         <!-- Create -->
-        <form method="POST" class="card-admin p-3 mb-4">
+        <form data-unsaved data-draft="songbook:new" method="POST" class="card-admin p-3 mb-4">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
             <input type="hidden" name="action" value="create">
             <h2 class="h6 mb-3"><i aria-hidden="true" class="bi bi-plus-circle me-2"></i>Add a songbook</h2>
@@ -3565,7 +3573,7 @@ $ietfPickerVer    = is_file($_ietfPickerPath) ? (string)filemtime($_ietfPickerPa
         </form>
 
         <!-- #1765 Feature 5 — create a songbook from an uploaded MARCXML file. -->
-        <form method="POST" class="card-admin p-3 mb-4" enctype="multipart/form-data">
+        <form data-unsaved method="POST" class="card-admin p-3 mb-4" enctype="multipart/form-data">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
             <input type="hidden" name="action" value="marcxml_import">
             <h2 class="h6 mb-2"><i class="bi bi-upload me-1" aria-hidden="true"></i>Import from MARCXML</h2>
@@ -3988,10 +3996,10 @@ $ietfPickerVer    = is_file($_ietfPickerPath) ? (string)filemtime($_ietfPickerPa
                     wizard.goTo(step);
                     showStepError(step, message);
                 } else {
-                    window.alert(message);
+                    window.iHymnsToast.show(message, 'warning');
                 }
             }).catch(function () {
-                window.alert('Could not reach the server. Please try again.');
+                window.iHymnsToast.show('Could not reach the server. Please try again.', 'error');
             }).finally(function () {
                 if (nextBtn) { nextBtn.disabled = false; }
             });
@@ -4026,7 +4034,7 @@ $ietfPickerVer    = is_file($_ietfPickerPath) ? (string)filemtime($_ietfPickerPa
     <div class="modal fade" id="editModal" tabindex="-1" aria-labelledby="editModal-label">
         <div class="modal-dialog">
             <div class="modal-content" style="background: var(--ih-surface); color: var(--ih-text); border-color: var(--ih-border);">
-                <form method="POST">
+                <form data-unsaved="off" data-unsaved-reason="Button-only action: nothing is typed into this form, so nothing can be lost" method="POST">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                     <input type="hidden" name="action" value="update">
                     <input type="hidden" name="id" id="edit-id">
@@ -4449,7 +4457,7 @@ $ietfPickerVer    = is_file($_ietfPickerPath) ? (string)filemtime($_ietfPickerPa
     <div class="modal fade" id="deleteModal" tabindex="-1" aria-labelledby="deleteModal-label">
         <div class="modal-dialog">
             <div class="modal-content" style="background: var(--ih-surface); color: var(--ih-text); border-color: var(--ih-border);">
-                <form method="POST">
+                <form data-unsaved="off" data-unsaved-reason="Button-only action: nothing is typed into this form, so nothing can be lost" method="POST">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                     <input type="hidden" name="action" value="delete">
                     <input type="hidden" name="id" id="delete-id">
@@ -4818,7 +4826,7 @@ $ietfPickerVer    = is_file($_ietfPickerPath) ? (string)filemtime($_ietfPickerPa
                     var r = await fetch(url, { credentials: 'same-origin' });
                     var d = await r.json().catch(function () { return {}; });
                     if (!r.ok || !d || !d.colour) {
-                        alert((d && d.error) || 'Could not pick a colour.');
+                        window.iHymnsToast.show((d && d.error) || 'Could not pick a colour.', 'error');
                         return;
                     }
                     var colourText = document.querySelector(
@@ -4836,7 +4844,7 @@ $ietfPickerVer    = is_file($_ietfPickerPath) ? (string)filemtime($_ietfPickerPa
                     }
                 } catch (err) {
                     console.error('[songbooks pick_colour]', err);
-                    alert('Could not pick a colour.');
+                    window.iHymnsToast.show('Could not pick a colour.', 'error');
                 } finally {
                     btn.disabled = false;
                     btn.innerHTML = originalHtml;
@@ -4976,7 +4984,7 @@ $ietfPickerVer    = is_file($_ietfPickerPath) ? (string)filemtime($_ietfPickerPa
                     + (willTouchTagged === 1 ? '' : 's') + ' will be overwritten'
                     + (old ? ' (current tags: ' + old + ')' : ''));
             }
-            if (!confirm(lines.join('\n'))) return;
+            if (!(await window.iHymnsConfirm.confirm({ body: lines.join('\n'), confirmLabel: 'Apply', danger: false }))) { return; }
 
             /* Execute. */
             stat.className = 'ms-2 small text-muted';
@@ -5766,7 +5774,7 @@ $ietfPickerVer    = is_file($_ietfPickerPath) ? (string)filemtime($_ietfPickerPa
 
                 const songs = data.songs || [];
                 if (songs.length === 0) {
-                    alert('No songs reference "' + abbr + '" — nothing to export.');
+                    window.iHymnsToast.show('No songs reference "' + abbr + '" — nothing to export.', 'warning');
                     return;
                 }
 
@@ -5790,7 +5798,7 @@ $ietfPickerVer    = is_file($_ietfPickerPath) ? (string)filemtime($_ietfPickerPa
                 URL.revokeObjectURL(url);
             } catch (err) {
                 console.warn('[songbook export]', err);
-                alert('Songbook export failed: ' + (err && err.message ? err.message : err));
+                window.iHymnsToast.show('Songbook export failed: ' + (err && err.message ? err.message : err), 'error');
             } finally {
                 btn.disabled  = false;
                 btn.innerHTML = original;

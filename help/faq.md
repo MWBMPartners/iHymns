@@ -66,6 +66,10 @@ Any modern browser that supports ES2024+ JavaScript. We recommend Chrome, Firefo
 
 Android 8.0 (API 26) or later.
 
+### Which time zone are times shown in?
+
+Times are shown in your own time zone, with the zone name beside them (for example "14:30 IST"). If your browser cannot tell us its time zone, times are shown in UTC and labelled "UTC".
+
 ### Is my data private?
 
 iHymns does not collect any personal data. Favorites and preferences are stored locally on your device only.

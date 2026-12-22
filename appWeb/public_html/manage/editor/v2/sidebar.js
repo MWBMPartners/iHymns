@@ -11,7 +11,12 @@
  *  mountSidebar(container, { api, onSelect, onSelectionChange, toast }) -> handle
  *    handle.setActive(id) · refresh() · addSong(stub) · removeSong(id)
  *         · getFirstId() · getSongbooks() · getSelectedIds() · clearSelection()
- *         · teardown()
+ *         · setDrafts(list) · setActiveDraft(id) · teardown()
+ *
+ *  Draft rows (#2287/#2288 P9): a new song is a draft in the browser until its
+ *  first Save, so it is listed at the top as "(not saved yet)" with a Delete
+ *  button. `opts.onSelectDraft(id)` opens it, `opts.onDeleteDraft(id)` throws it
+ *  away. The row uses the SAME number column and title as a saved song.
  * ========================================================================== */
 
 const RENDER_CAP = 300;   // most matches shown at once; search narrows further
@@ -21,6 +26,8 @@ export function mountSidebar(container, opts) {
     const onSelect = opts.onSelect || function () {};
     const onSelectionChange = opts.onSelectionChange || function () {};
     const toast = opts.toast || function () {};
+    const onSelectDraft = opts.onSelectDraft || function () {};
+    const onDeleteDraft = opts.onDeleteDraft || function () {};
 
     let songs = [];          // slim index: [{ id, number, title, songbook, songbookName, ... }]
     /* The AUTHORITATIVE songbook catalogue, straight from load_index (#1679 A2):
@@ -29,6 +36,8 @@ export function mountSidebar(container, opts) {
        then, and on any older server that does not send the key. */
     let books = [];
     let activeId = null;
+    let drafts = [];         // unsaved new songs: [{ id, number, title, songbook }] — shown above the list (#2287 P9)
+    let activeDraftId = null;
     let filter = '';
     let bookFilter = '';     // '' = all songbooks (#1628 item 2)
     let sortMode = 'title';  // 'title' | 'number' | 'songbook'
@@ -228,9 +237,10 @@ export function mountSidebar(container, opts) {
         label.className = 'd-flex align-items-baseline gap-1 text-truncate';
         label.style.cssText = 'flex:1 1 auto; min-width:0;';
         if (hasNum) {
+            /* #2298 — the number sits in the fixed-width, right-aligned, tabular-figures
+               `.editor-song-num` column (admin.css) so every title lines up. */
             const num = document.createElement('span');
-            num.className = 'text-muted flex-shrink-0';
-            num.style.fontVariantNumeric = 'tabular-nums';
+            num.className = 'editor-song-num text-muted flex-shrink-0';
             num.textContent = '#' + s.number;
             const dash = document.createElement('span');
             dash.className = 'text-muted flex-shrink-0';
@@ -257,17 +267,46 @@ export function mountSidebar(container, opts) {
         return abbr;
     }
 
+    /* A draft row: the same fixed number column and truncating title as a saved song
+       (songRowLabel), the songbook pill, a "not saved yet" note, and a Delete button. */
+    function draftRow(d) {
+        const item = document.createElement('div');
+        item.className = 'list-group-item list-group-item-action d-flex align-items-center gap-1 py-1 px-2' + (d.id === activeDraftId ? ' active' : '');
+        item.dataset.draft = '1';
+        const open = document.createElement('button');
+        open.type = 'button';
+        open.className = 'btn btn-link text-reset text-decoration-none p-0 d-flex justify-content-between align-items-center gap-2 text-start';
+        open.style.cssText = 'flex:1 1 auto; min-width:0;';
+        if (d.id === activeDraftId) { open.setAttribute('aria-current', 'true'); }
+        open.dataset.id = d.id;
+        const note = document.createElement('em');
+        note.className = 'small flex-shrink-0';
+        note.textContent = '(not saved yet)';
+        open.append(songRowLabel({ number: d.number, title: d.title || 'New Song' }), note, songRowAbbr({ songbook: d.songbook }));
+        open.addEventListener('click', () => onSelectDraft(d.id));
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'btn-close btn-sm flex-shrink-0';
+        del.setAttribute('aria-label', 'Delete the unsaved song ' + (d.title || 'New Song'));
+        del.addEventListener('click', () => onDeleteDraft(d.id));
+        item.append(open, del);
+        return item;
+    }
+
     function renderList() {
         listEl.innerHTML = '';
         const list = filtered();
         const shown = list.slice(0, RENDER_CAP);
         updateCount(list, shown.length);
+        if (!selectMode) { drafts.forEach((d) => listEl.appendChild(draftRow(d))); }
 
         if (!shown.length) {
-            const empty = document.createElement('div');
-            empty.className = 'text-muted small p-3';
-            empty.textContent = songs.length ? 'No matches.' : 'No songs.';
-            listEl.appendChild(empty);
+            if (!drafts.length || selectMode) {
+                const empty = document.createElement('div');
+                empty.className = 'text-muted small p-3';
+                empty.textContent = songs.length ? 'No matches.' : 'No songs.';
+                listEl.appendChild(empty);
+            }
             return;
         }
 
@@ -370,7 +409,11 @@ export function mountSidebar(container, opts) {
     load();
 
     return {
-        setActive(id) { activeId = id; if (!selectMode) { renderList(); } },
+        setActive(id) { activeId = id; activeDraftId = null; if (!selectMode) { renderList(); } },
+        /* Unsaved new songs (#2287 P9). Replaces the whole list of draft rows. */
+        setDrafts(list) { drafts = Array.isArray(list) ? list.slice() : []; renderList(); },
+        /* Highlight a draft row (and un-highlight any saved song). null clears it. */
+        setActiveDraft(id) { activeDraftId = id || null; if (id) { activeId = null; } renderList(); },
         refresh: load,
         /* Both mutators refresh the filter options: a new song can introduce a
            songbook the dropdown has never listed, and deleting the last song of
