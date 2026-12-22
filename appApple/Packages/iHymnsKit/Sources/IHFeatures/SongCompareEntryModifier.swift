@@ -94,6 +94,7 @@ struct SongCompareEntryModifier: ViewModifier {
                 ) { selectedId in
                     comparisonTargetId = selectedId
                 }
+                .ihSheetScope()
             }
             .navigationDestination(item: comparisonTarget) { target in
                 SongComparisonView(primaryId: songId, secondaryId: target.id, rootViewModel: rootViewModel)

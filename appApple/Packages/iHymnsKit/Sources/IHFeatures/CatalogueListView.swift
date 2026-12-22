@@ -81,7 +81,7 @@ public struct CatalogueListView: View {
             }
             .task { await viewModel.loadCatalogueIfNeeded() }
             .sheet(isPresented: $isPresentingSongRequestForm) {
-                SongRequestView(rootViewModel: viewModel, prefillTitle: viewModel.searchText)
+                SongRequestView(rootViewModel: viewModel, prefillTitle: viewModel.searchText).ihSheetScope()
             }
     }
 

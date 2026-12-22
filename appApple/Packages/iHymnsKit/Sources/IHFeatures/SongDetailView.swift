@@ -171,10 +171,12 @@ public struct SongDetailView: View {
                 translations: enrichmentIndex.translations(forLineId: line.id),
                 annotations: enrichmentIndex.annotations(forLineId: line.id)
             )
+            .ihSheetScope()
         }
         .sheet(isPresented: $isPresentingAddToSetlist) {
             if let entry = setlistEntry {
                 AddToSetlistSheet(rootViewModel: rootViewModel, song: entry)
+                    .ihSheetScope()
             }
         }
         // #1445 — the "Compare With…" toolbar button + picker + push;
