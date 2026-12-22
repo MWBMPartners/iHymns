@@ -49,21 +49,7 @@ struct AdaptiveTabShell: View {
     @ViewBuilder
     private func sectionContent(_ section: RootSection) -> some View {
         if section.hasListAndSongSplit {
-            NavigationSplitView {
-                // The tab view already has a sidebar button; this column's own "Hide Sidebar" button
-                // looked the same and did something different (hid the list), so it is removed (#2283,
-                // owner answer: keep one). Hiding the list for reading is the song screen's "Spread" button.
-                sectionRoot(section).toolbar(removing: .sidebarToggle)
-            } detail: {
-                NavigationStack(path: navigationState.pathBinding(for: section)) {
-                    ContentUnavailableView(
-                        "Select a Song",
-                        systemImage: "music.note.list",
-                        description: Text("Choose a song from the list to view its lyrics.")
-                    )
-                    .ihSectionDestinations(rootViewModel: viewModel)
-                }
-            }
+            ListAndSongSplit(section: section, viewModel: viewModel, navigationState: navigationState) { sectionRoot(section) }
         } else {
             NavigationStack(path: navigationState.pathBinding(for: section)) {
                 sectionRoot(section)
@@ -81,6 +67,40 @@ struct AdaptiveTabShell: View {
         case .setlists: SetlistsView(rootViewModel: viewModel)
         case .live: LiveHubView(rootViewModel: viewModel)
         case .settings: SettingsView(rootViewModel: viewModel, settings: settingsViewModel)
+        }
+    }
+}
+
+/// One list section: the list on one side, the song on the other (a plain phone stack when narrow).
+///
+/// The column visibility is this view's own state, so what the system does while the phone folds
+/// never touches the reading spread. Only the song screen's "Spread" button (through
+/// `AppNavigationState.isSpreadReading`) hides the list.
+private struct ListAndSongSplit<Root: View>: View {
+    let section: RootSection
+    let viewModel: AppRootViewModel
+    @Bindable var navigationState: AppNavigationState
+    @ViewBuilder let root: () -> Root
+    @State private var columnVisibility = NavigationSplitViewVisibility.all
+
+    var body: some View {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
+            // The tab view already has a sidebar button; this column's own "Hide Sidebar" button
+            // looked the same and did something different (hid the list), so it is removed (#2283,
+            // owner answer: keep one). Hiding the list for reading is the song screen's "Spread" button.
+            root().toolbar(removing: .sidebarToggle)
+        } detail: {
+            NavigationStack(path: navigationState.pathBinding(for: section)) {
+                ContentUnavailableView(
+                    "Select a Song",
+                    systemImage: "music.note.list",
+                    description: Text("Choose a song from the list to view its lyrics.")
+                )
+                .ihSectionDestinations(rootViewModel: viewModel)
+            }
+        }
+        .onChange(of: navigationState.isSpreadReading) { _, spread in
+            columnVisibility = spread ? .detailOnly : .all
         }
     }
 }

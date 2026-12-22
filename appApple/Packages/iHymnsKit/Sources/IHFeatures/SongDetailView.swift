@@ -83,8 +83,8 @@ import SwiftUI
 /// membership, and related/counterpart shelves, fetched live from
 /// `?action=song_detail` (+ `song_links`/`related_songs`).
 public struct SongDetailView: View {
-    @State private var viewModel: SongDetailViewModel
-    private let rootViewModel: AppRootViewModel
+    @State var viewModel: SongDetailViewModel
+    let rootViewModel: AppRootViewModel
 
     /// #1445 — kept as its own stored property (rather than re-deriving it
     /// from `viewModel.loadState` every time) so `SongCompareEntryModifier`
@@ -92,17 +92,17 @@ public struct SongDetailView: View {
     /// completes (its own toolbar button stays `.disabled` until then).
     private let songId: SongID
 
-    @AppStorage("ihLyricsTextScale") private var textScale: Double = 1.0
-    @AppStorage("ihLyricsShowChords") private var showChords: Bool = true
+    @AppStorage("ihLyricsTextScale") var textScale: Double = 1.0
+    @AppStorage("ihLyricsShowChords") var showChords: Bool = true
 
     /// The line currently shown in the enrichment sheet — `nil` when no
     /// sheet is presented. `Identifiable` via its own `Int` value (a
     /// `tblLyricLines.Id` is already a unique, stable identity) so
     /// `.sheet(item:)` can present directly from it.
-    private struct SelectedLine: Identifiable {
+    struct SelectedLine: Identifiable {
         let id: Int
     }
-    @State private var selectedLine: SelectedLine?
+    @State var selectedLine: SelectedLine?
 
     /// #181 setlists half — flipped by the toolbar's "Add to Setlist"
     /// button; see this file's header.
@@ -114,6 +114,12 @@ public struct SongDetailView: View {
     /// own header.
     @State private var comparisonTargetId: SongID?
 
+    /// #2283 — the reading spread: shared on/off flag (nil outside the app shell, e.g. in a sheet),
+    /// the width class, and which companion page is chosen.
+    @Environment(AppNavigationState.self) var navigationState: AppNavigationState?
+    @Environment(\.horizontalSizeClass) var horizontalSizeClass
+    @State var companionKind: SongCompanionKind = .sheetMusic
+
     public init(songId: SongID, rootViewModel: AppRootViewModel) {
         _viewModel = State(initialValue: SongDetailViewModel(songId: songId, rootViewModel: rootViewModel))
         self.rootViewModel = rootViewModel
@@ -121,11 +127,7 @@ public struct SongDetailView: View {
     }
 
     public var body: some View {
-        ScrollView {
-            content
-                .padding()
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
+        readingLayout
         .navigationTitle(navigationTitleText)
         .task { await viewModel.loadIfNeeded() }
         // PR-10 (#1426) — the native `live-follow.js initSongPage` broadcast
@@ -147,6 +149,13 @@ public struct SongDetailView: View {
                 onToggleOfflineSave: { Task { await viewModel.toggleOfflineSave() } }
             )
         }
+        #if os(iOS)
+        .toolbar {
+            if !companionKinds.isEmpty, horizontalSizeClass == .regular, let navigationState {
+                SongSpreadToolbar(isOn: Binding(get: { navigationState.isSpreadReading }, set: { navigationState.isSpreadReading = $0 }))
+            }
+        }
+        #endif
         // #2283 — on a full side strip (iPhone Duo outer screen) keep the reading controls.
         .ihToolbarPrefers(.toolbarItems)
         .sheet(item: $selectedLine) { line in
@@ -185,14 +194,14 @@ public struct SongDetailView: View {
     /// This song's counterparts, already fetched by `viewModel
     /// .songLinksState` — handed to the picker so it never issues a second
     /// fetch for suggestions it already has.
-    private var counterpartsForCompare: [SongLinkedSong] {
+    var counterpartsForCompare: [SongLinkedSong] {
         if case .loaded(let group) = viewModel.songLinksState { return group.songs }
         return []
     }
 
     /// Same "already fetched, no second call" reasoning as
     /// `counterpartsForCompare` above, for `viewModel.relatedSongsState`.
-    private var relatedSongsForCompare: [RelatedSongSummary] {
+    var relatedSongsForCompare: [RelatedSongSummary] {
         if case .loaded(let related) = viewModel.relatedSongsState { return related }
         return []
     }
@@ -209,7 +218,7 @@ public struct SongDetailView: View {
     }
 
     @ViewBuilder
-    private var content: some View {
+    var content: some View {
         switch viewModel.loadState {
         case .idle, .loading:
             ProgressView("Loading song…")
@@ -230,8 +239,6 @@ public struct SongDetailView: View {
 
     @ViewBuilder
     private func loadedContent(_ detail: SongDetail) -> some View {
-        let index = LineEnrichmentIndex(detail: detail)
-
         VStack(alignment: .leading, spacing: 20) {
             if viewModel.isServingCachedCopy {
                 offlineCopyBanner
@@ -243,15 +250,7 @@ public struct SongDetailView: View {
                 SongMediaSection(detail: detail, rootViewModel: rootViewModel)
             }
 
-            ForEach(Array(detail.orderedComponents.enumerated()), id: \.offset) { _, component in
-                SongComponentView(
-                    component: component,
-                    textScale: CGFloat(textScale),
-                    showChords: showChords,
-                    enrichmentIndex: index,
-                    onSelectLine: { lineId in selectedLine = SelectedLine(id: lineId) }
-                )
-            }
+            lyricComponents(detail)
 
             if !detail.works.isEmpty {
                 SongWorksSection(works: detail.works, currentSongId: detail.songId, rootViewModel: rootViewModel)
