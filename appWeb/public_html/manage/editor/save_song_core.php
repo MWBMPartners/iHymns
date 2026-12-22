@@ -395,6 +395,10 @@ function editorSaveSongCore(): array
 
         try {
             $db = getDbMysqli();
+            /* #2280 — who may confirm public domain is decided BEFORE the transaction opens (it reads the entitlement table). */
+            require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pd_confirm.php';
+            $pdActor = function_exists('getCurrentUser') ? getCurrentUser() : null;
+            $pdCanConfirm = pdConfirmActorCanConfirm(is_array($pdActor) ? $pdActor : null);
             $db->begin_transaction();
 
             if ($isDraftId) {
@@ -623,6 +627,9 @@ function editorSaveSongCore(): array
                         MusicPublicDomain = VALUES(MusicPublicDomain),
                         LyricsText = VALUES(LyricsText)';
 
+            require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pd_confirm.php';
+            $pdPrev = pdConfirmFlagsFor($db, $songId);
+
             /* UPSERT tblSongs — now carries TuneName + Iswc (#497) and
                ArrangementJson (#892) when the column exists. The duplicate-key tail
                is conditional per the FIX-3 minted-create rule above. */
@@ -682,6 +689,11 @@ function editorSaveSongCore(): array
                which it re-throws so this save's own catch below rolls back
                honestly instead of committing a partially-written row. */
             ilidStampNewRow($db, 'song', $songId, 'SongId');
+
+            /* #2280 — reconcile who/when the public-domain flags were confirmed ($pdPrev was
+               taken just above the INSERT). The tick itself is the confirmation (rule #44): 0->1
+               by a person holding confirm_public_domain stamps it; a plain re-save changes nothing. */
+            pdConfirmReconcileAfterFlagWrite($db, $songId, $pdPrev, isset($pdActor['id']) ? (int)$pdActor['id'] : null, $pdCanConfirm);
 
             /* #1744 Rev-2 — mint the opaque PublicId permalink for a song
                created through THIS shared save core, the same way the v2

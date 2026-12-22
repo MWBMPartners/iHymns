@@ -883,6 +883,10 @@ function _bulkImport_saveSong(\mysqli $db, array $song): array
         $insert->bind_param($types, ...$vals);
         $insert->execute();
         $insert->close();
+        /* #2280 — an import NEVER confirms public domain: a brand-new row keeps the
+           confirmation columns NULL; the reconcile (canConfirm=false) also clears any stamp. */
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'pd_confirm.php';
+        pdConfirmReconcileAfterFlagWrite($db, $songId, [0, 0], null, false);
         /* #1860 go-live — mint this song's permanent IL-id (ILS…). */
         ilidStampNewRow($db, 'song', $songId, 'SongId');
 

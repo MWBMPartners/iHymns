@@ -39,6 +39,7 @@ export const ENTITLEMENTS = {
        a MIRROR, never a second opinion (test-entitlement-parity, both halves). */
     purge_songs:          ['admin', 'global_admin'],
     bulk_edit_songs:      ['editor', 'admin', 'global_admin'],
+    confirm_public_domain: ['admin', 'global_admin'],
     verify_songs:         ['editor', 'admin', 'global_admin'],
 
     /* User management */
