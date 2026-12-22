@@ -242,36 +242,36 @@ if (!function_exists('pdConfirmColsReady')) {
      * row PER SONG (each bulk confirmation is logged and can be undone, D-019 O4), returns a result.
      *
      * @param string $op 'confirm' | 'unconfirm' | 'confirm_songbook'
-     * @return array{ok:bool,status:int,error?:string,changed?:string[]}
+     * @return array{ok:bool,http:int,error?:string,changed?:string[]}
      */
     function pdConfirmRunOp(\mysqli $db, string $op, array $in, int $userId): array
     {
         $which = (string)($in['which'] ?? 'both');
         if (!in_array($which, ['lyrics', 'music', 'both'], true)) {
-            return ['ok' => false, 'status' => 422, 'error' => 'which must be lyrics, music or both.'];
+            return ['ok' => false, 'http' => 422, 'error' => 'which must be lyrics, music or both.'];
         }
         if (!pdConfirmColsReady($db)) {
-            return ['ok' => false, 'status' => 409, 'error' => 'The public-domain confirmation migration has not been applied on this install.'];
+            return ['ok' => false, 'http' => 409, 'error' => 'The public-domain confirmation migration has not been applied on this install.'];
         }
         if ($op === 'confirm_songbook') {
             $abbr = trim((string)($in['songbook'] ?? ''));
             /* Typed confirmation, enforced here as well as in the page (a hand-built request cannot skip it). */
             if ($abbr === '' || strcasecmp(trim((string)($in['confirm'] ?? '')), $abbr) !== 0) {
-                return ['ok' => false, 'status' => 400, 'error' => 'Type the exact songbook abbreviation to confirm the whole songbook.'];
+                return ['ok' => false, 'http' => 400, 'error' => 'Type the exact songbook abbreviation to confirm the whole songbook.'];
             }
             $ids = pdConfirmSongbookPendingIds($db, $abbr);
             $op  = 'confirm';
         } else {
             $ids = array_values(array_filter(array_map(static fn($v) => trim((string)$v), (array)($in['song_ids'] ?? []))));
             if ($ids === []) {
-                return ['ok' => false, 'status' => 400, 'error' => 'No songs were selected.'];
+                return ['ok' => false, 'http' => 400, 'error' => 'No songs were selected.'];
             }
             if (count($ids) > 500) {
-                return ['ok' => false, 'status' => 422, 'error' => 'At most 500 songs at a time.'];
+                return ['ok' => false, 'http' => 422, 'error' => 'At most 500 songs at a time.'];
             }
         }
         if ($op !== 'confirm' && $op !== 'unconfirm') {
-            return ['ok' => false, 'status' => 400, 'error' => 'Unknown operation.'];
+            return ['ok' => false, 'http' => 400, 'error' => 'Unknown operation.'];
         }
         $changed = $op === 'confirm' ? pdConfirmSongs($db, $ids, $which, $userId) : pdUnconfirm($db, $ids, $which);
         if (function_exists('logActivity')) {
@@ -279,6 +279,6 @@ if (!function_exists('pdConfirmColsReady')) {
                 logActivity('admin.song.pd_' . $op, 'song', $sid, ['which' => $which], 'success', $userId);
             }
         }
-        return ['ok' => true, 'status' => 200, 'changed' => $changed];
+        return ['ok' => true, 'http' => 200, 'changed' => $changed];
     }
 }
