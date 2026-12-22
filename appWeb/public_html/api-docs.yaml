@@ -3337,6 +3337,12 @@ paths:
         public-safe fields only (the owner id/email are never echoed); an
         `edit`-scope id additionally resolves `canWrite`/`lockReason` and, when
         writable, the editable `songsDetailed` shape.
+
+        **Public-domain rule (#2280).** When the rule is on for the viewer, a
+        song they may not see is left out of the song data, and its id is listed
+        in `unavailableSongs` (present only when non-empty) so the client can show
+        "Song not available" in its place. In an editable `songsDetailed` entry
+        such a song appears as `{id, unavailable: true}`.
       parameters:
         - name: action
           in: query
@@ -6390,6 +6396,14 @@ paths:
                     type: string
                     description: Message of the day (empty when unset).
                     example: ""
+                  contentScope:
+                    type: string
+                    enum: [public-domain, licensed]
+                    description: >-
+                      Present only when the public-domain rule is on for this
+                      request (#2280). `public-domain` = this viewer sees only
+                      confirmed public-domain songs; `licensed` = full catalogue.
+                      Clients empty their saved song data when it changes.
                   emailLoginEnabled:
                     type: boolean
                     description: True when an email service is configured (email_service != 'none').
@@ -21278,6 +21292,7 @@ paths:
                     description: Stateless per-follower token — pass as `token` to `live_follow_poll`.
                   hostDisplayName: { type: string }
                   currentSongId: { type: string, nullable: true }
+                  songUnavailable: { type: boolean, description: "Present and true only when the current song may not be shown to this viewer under the public-domain rule (#2280); the client shows a notice and does not open the song." }
                   componentIndex: { type: integer, nullable: true }
                   state:
                     $ref: "#/components/schemas/LiveSessionState"
@@ -21353,6 +21368,7 @@ paths:
                       failed — the join itself still succeeds either way.
                   hostDisplayName: { type: string }
                   currentSongId: { type: string, nullable: true }
+                  songUnavailable: { type: boolean, description: "Present and true only when the current song may not be shown to this viewer under the public-domain rule (#2280); the client shows a notice and does not open the song." }
                   componentIndex: { type: integer, nullable: true }
                   state:
                     $ref: "#/components/schemas/LiveSessionState"
@@ -21412,6 +21428,7 @@ paths:
                   active: { type: boolean }
                   changed: { type: boolean }
                   currentSongId: { type: string, nullable: true }
+                  songUnavailable: { type: boolean, description: "Present and true only when the current song may not be shown to this viewer under the public-domain rule (#2280); the client shows a notice and does not open the song." }
                   componentIndex: { type: integer, nullable: true }
                   state:
                     $ref: "#/components/schemas/LiveSessionState"
@@ -21762,6 +21779,7 @@ paths:
                     type: string
                     description: Opaque 43-char token — the gate key for `service_poll` / `service_leave` (and, when present as a cookie, the Phase-3 CCLI content unlock).
                   currentSongId: { type: string, nullable: true }
+                  songUnavailable: { type: boolean, description: "Present and true only when the current song may not be shown to this viewer under the public-domain rule (#2280); the client shows a notice and does not open the song." }
                   componentIndex: { type: integer, nullable: true }
                   state:
                     $ref: "#/components/schemas/LiveSessionState"
@@ -21819,6 +21837,7 @@ paths:
                   active: { type: boolean }
                   changed: { type: boolean }
                   currentSongId: { type: string, nullable: true }
+                  songUnavailable: { type: boolean, description: "Present and true only when the current song may not be shown to this viewer under the public-domain rule (#2280); the client shows a notice and does not open the song." }
                   componentIndex: { type: integer, nullable: true }
                   state:
                     $ref: "#/components/schemas/LiveSessionState"
