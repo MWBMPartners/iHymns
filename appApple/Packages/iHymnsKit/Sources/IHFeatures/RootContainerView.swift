@@ -247,8 +247,7 @@ public struct RootContainerView: View {
         presentedDeepLink = nil
         navigationState.isPresentingKeyboardShortcutsHelp = false
         let section = navigationState.selectedSection.hasListAndSongSplit ? navigationState.selectedSection : .search
-        navigationState.popToRoot(section)
-        navigationState.open(songId, in: section)
+        navigationState.show(.song(songId), in: section)
         return true
         #else
         return false
