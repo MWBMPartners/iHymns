@@ -394,6 +394,7 @@ return [
            type-to-confirm ceremony (`confirm` must equal `song_id`) and
            its own stricter purge_songs gate. */
         'admin_song_restore'                    => 'deliberate API-first surface #1969 (API-coverage batch 5, A11); Swagger console consumer; same D1-default-A posture as the admin_publisher / admin_tag families; manage/deleted-songs.php\'s restore handler calls the SAME pre-existing includes/song_soft_delete.php songRestore() core (never a fork), so nothing first-party calls the JSON twin yet',
+        'admin_pd_confirm'                      => 'deliberate API-first surface #2280 (rule #48): manage/public-domain-review.php calls the SAME includes/pd_confirm.php pdConfirmRunOp() core, so nothing first-party calls the JSON twin yet; Swagger console and native-app consumers',
         'admin_song_purge'                      => 'deliberate API-first surface #1969 (API-coverage batch 5, A11); Swagger console consumer; same D1-default-A posture as the admin_publisher / admin_tag families; manage/deleted-songs.php\'s purge handler calls the SAME pre-existing includes/song_soft_delete.php songPurge() core (never a fork), so nothing first-party calls the JSON twin yet',
 
         /* #1969 (API-coverage plan §4.3, batch 5, A13) — musician-duplicate

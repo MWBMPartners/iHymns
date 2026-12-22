@@ -634,6 +634,12 @@ $MAPPING = [
         'restore' => 'api:admin_song_restore',
     ],
 
+    'public-domain-review.php' => [
+        'pd_confirm'          => 'api:admin_pd_confirm',
+        'pd_confirm_songbook' => 'api:admin_pd_confirm',
+        'pd_unconfirm'        => 'api:admin_pd_confirm',
+    ],
+
     'duplicate-songs.php' => [
         'auto_link' => 'api:admin_song_auto_link',
         /* 'dismiss' operates on a WHOLE CLUSTER (every pairwise combination

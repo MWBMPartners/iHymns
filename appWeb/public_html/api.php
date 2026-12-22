@@ -24817,6 +24817,48 @@ if ($action !== null) {
          * shared with the page — no new core needed here.
          * ----------------------------------------------------------------- */
 
+        /* -----------------------------------------------------------------
+         * #2280 — public-domain confirmation (mirrors manage/public-domain-review.php).
+         * GET  ?action=admin_pd_confirm[&songbook=ABBR][&limit=][&offset=]  -> the review queue
+         * POST { op: confirm|unconfirm|confirm_songbook, song_ids[]|songbook+confirm, which }
+         * Gate: confirm_public_domain (the page's own gate). One core, includes/pd_confirm.php.
+         * ----------------------------------------------------------------- */
+        case 'admin_pd_confirm': {
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('confirm_public_domain', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The confirm_public_domain entitlement is required.'], 403);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pd_confirm.php';
+            $db = getDbMysqli();
+            $pdUid = (int)($authUser['Id'] ?? 0);
+            try {
+                if ($_SERVER['REQUEST_METHOD'] === 'GET') {
+                    sendJson(['songs' => pdConfirmReviewList($db, trim((string)($_GET['songbook'] ?? '')), (int)($_GET['limit'] ?? 200), (int)($_GET['offset'] ?? 0))]);
+                    break;
+                }
+                if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                    sendJson(['error' => 'GET or POST required.'], 405);
+                    break;
+                }
+                if (!validateCsrfRequest(null) && getAuthBearerToken() === null) {
+                    sendJson(['error' => 'CSRF check failed.'], 403);
+                    break;
+                }
+                $pdBody = json_decode((string)file_get_contents('php://input'), true) ?: [];
+                $pdRes  = pdConfirmRunOp($db, (string)($pdBody['op'] ?? ''), $pdBody, $pdUid);
+                if (!$pdRes['ok']) {
+                    sendJson(['error' => $pdRes['error'] ?? 'Failed.'], $pdRes['status']);
+                    break;
+                }
+                sendJson(['ok' => true, 'changed' => $pdRes['changed']]);
+            } catch (\Throwable $e) {
+                error_log('[admin_pd_confirm] ' . $e->getMessage());
+                sendJson(['error' => 'Failed.'], 500);
+            }
+            break;
+        }
+
         /* POST body: { song_id } */
         case 'admin_song_restore': {
             if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
