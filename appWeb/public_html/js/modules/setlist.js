@@ -37,6 +37,7 @@ import { acquireWakeLock, releaseWakeLock } from '../utils/wake-lock.js';
 import { buildRunningOrder, findPlace, describePlace, stepPlace, reconcilePlace, describeOrderChange, msUntilLocalMidnight,
     serviceStart, serviceParse, serviceAtPlace, serviceEnd, serviceIsRunning, serviceCanResume, serviceStripText,
     screenfulTarget, turnDecide, edgePromptText, TURN_WINDOW_MS } from './service-run.js';
+import { setPresentCarryOnProvider, requestPresentReopen, consumePresentReopen, openPresentMode } from './present-mode.js';
 import { teardownServiceUi, renderTopStrip, renderBackStrip, openListSheet, openEndConfirm, showEdgePrompt, hideEdgePrompt } from './service-mode.js';
 import { prefersReducedMotion } from '../utils/motion.js';
 import { loadTemplates, pickPrintTemplate, fetchSong, renderTemplateBodyHtml, printCss, applyCustomLayout, downloadPrintPdf, printUsageContextFor, promptForCopies, pdfFilenameFor, hideBrokenPrintImages } from './print.js';
@@ -603,6 +604,8 @@ export class SetList {
 
     /** Initialise — re-render the sync bar whenever auth state flips. */
     init() {
+        /* #2305 (W3) — tell Present what comes next in a running service. */
+        setPresentCarryOnProvider(() => this._presentCarryOn());
         /* #2305 — the stored set lists changed: re-read the running order. */
         document.addEventListener(EVT_SETLISTS_CHANGED, () => this._onSetlistsChanged());
         document.addEventListener(EVT_AUTH_CHANGED, () => {
@@ -3138,6 +3141,28 @@ export class SetList {
         this._saveServiceState(serviceStart(list.id, list.name, index, new Date()));
     }
 
+    /**
+     * What Present should do after the last slide of a song (#2305, D-037,
+     * plan phase W3): in a running service, show "Next: <title>" and, on the
+     * next press, move the set on and open Present again on that song.
+     * Null when no service is running here, or this is the last song.
+     * @returns {{title:string, go:Function}|null}
+     */
+    _presentCarryOn() {
+        if (!this._runningService()) return null;
+        const songId = document.querySelector('.page-song')?.dataset.songId;
+        const nav = songId ? this.getNavigation(songId) : null;
+        if (!nav || !nav.next) return null;
+        return {
+            title: toTitleCase(nav.next.title || 'Next song'),
+            go: () => {
+                /* The ONE way to change song (stepInSet); Present asks to be
+                   re-opened only if the set really moved. */
+                if (this.stepInSet('next') === 'moved') requestPresentReopen();
+            },
+        };
+    }
+
     /** Pick a service up again at the slot it was left on. */
     resumeService(list) {
         const state = this.getServiceState();
@@ -3276,6 +3301,9 @@ export class SetList {
         const nav = songId ? this.getNavigation(songId) : null;
 
         const service = this._runningService();
+        /* A "Present carried on" request is taken now, once, whatever happens
+           below, so a stale one can never open a projector later. */
+        const reopenPresent = consumePresentReopen();
 
         if (!nav) {
             /* Nothing to show on this page. The screen stays awake while a
@@ -3400,6 +3428,11 @@ export class SetList {
 
         /* Apply custom arrangement if this song has one in the active setlist */
         this.applyCustomArrangement(songId);
+
+        /* Present carried on from the previous song (#2305, W3). */
+        if (reopenPresent && service) {
+            openPresentMode();
+        }
     }
 
     /**

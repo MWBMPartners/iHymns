@@ -128,6 +128,7 @@ import { announce } from '../utils/announce.js';
  * @returns {{basis: string, stepMs: ?number, steps: Array<{i: number, atMs: ?number, voices: Array<{n: number, line: number}>}>}}
  */
 import { acquireWakeLock, releaseWakeLock } from '../utils/wake-lock.js';
+import { carryOnPending, carryOnAnnounceText } from './service-run.js';
 
 export function roundTimeline(round, voices, subjectLineIds, lineStartMs, lineEndMs) {
     const n = subjectLineIds.length;
@@ -345,6 +346,40 @@ export function createRoundAutoAdvance(steps, opts) {
  */
 let activePresentation = null;
 
+/* #2305 (D-037, plan W3) — Present carries on through a service.
+   `setlist.js` registers ONE provider with `setPresentCarryOnProvider()`; it
+   answers "is a service running, and what song comes next?" with
+   `{ title, go }` or null. This file never imports setlist.js (it only asks),
+   so there is no import loop and Present still works with no set list at all.
+   The "open Present again on the next song" request is a module-level time
+   stamp (the SPA does not reload between songs), valid for a short time only
+   (service-run.js carryOnPending), and it is consumed once. */
+let carryOnProvider = null;
+let reopenStamp = null;
+
+/**
+ * Register (or clear, with null) the function that says what comes next.
+ * @param {(()=>({title:string, go:Function}|null))|null} fn
+ */
+export function setPresentCarryOnProvider(fn) {
+    carryOnProvider = typeof fn === 'function' ? fn : null;
+}
+
+/** Ask for Present to open again after the next song page has loaded. */
+export function requestPresentReopen(now = Date.now()) {
+    reopenStamp = now;
+}
+
+/**
+ * Take the "open Present again" request, if it is still good. One use.
+ * @returns {boolean}
+ */
+export function consumePresentReopen(now = Date.now()) {
+    const ok = carryOnPending(reopenStamp, now);
+    reopenStamp = null;
+    return ok;
+}
+
 /** True while a presentation overlay is on screen. */
 export function isPresentModeOpen() {
     return !!activePresentation;
@@ -527,6 +562,17 @@ export function openPresentMode() {
             }
         }
 
+        /* #2305 — in a running service the last slide is followed by a title
+           slide ("Next: …"); pressing Next on it closes Present, moves the
+           set on and asks for Present to open again on the next song. The
+           provider is asked once, as the overlay opens; a throw means "no
+           carrying on", never a broken Present button. */
+        let carryOn = null;
+        try { carryOn = carryOnProvider ? carryOnProvider() : null; } catch (_e) { carryOn = null; }
+        if (carryOn && carryOn.title && typeof carryOn.go === 'function') {
+            slides.push({ kind: 'carry', label: 'Next song', text: carryOn.title });
+        }
+
         let current = 0;
         /* The one live timer this module ever starts (a round's Play
            button). Always cleared before it is replaced and, per rule #32's
@@ -634,9 +680,21 @@ export function openPresentMode() {
 
         function render(announceSlide = false) {
             const slide = slides[current];
-            counterEl.textContent = (current + 1) + ' / ' + slides.length;
+            const onCarry = slide.kind === 'carry';
+            /* The title slide is not one of the song's slides, so it is not
+               counted in "N / M". */
+            const songSlides = slides.filter((x) => x.kind !== 'carry').length;
+            counterEl.textContent = onCarry ? '' : (current + 1) + ' / ' + songSlides;
             prevBtn.disabled = current === 0;
-            nextBtn.disabled = current === slides.length - 1;
+            nextBtn.disabled = current === slides.length - 1 && !onCarry;
+
+            if (onCarry) {
+                clearRoundStyleOverride();
+                labelEl.textContent = slide.label;
+                lyricsEl.textContent = slide.text;
+                if (announceSlide) { announce(carryOnAnnounceText(slide)); }
+                return;
+            }
 
             /* #2073 — a round gets its own slide kind: a split-panel grid
                (one column per voice, its own current line) instead of the
@@ -647,7 +705,7 @@ export function openPresentMode() {
                 labelEl.textContent = slide.round.label || roundKindLabel(slide.round.kind);
                 renderRoundSlide(slide);
                 if (announceSlide) {
-                    announce(`${labelEl.textContent}, ${current + 1} of ${slides.length}. ${roundStepAnnounceText(slide)}`);
+                    announce(`${labelEl.textContent}, ${current + 1} of ${songSlides}. ${roundStepAnnounceText(slide)}`);
                 }
                 return;
             }
@@ -667,7 +725,7 @@ export function openPresentMode() {
                announcing both would say the song twice. The label is included
                because "2 of 7" alone is not orientation. */
             if (announceSlide) {
-                announce(`${slide.label || 'Slide'}, ${current + 1} of ${slides.length}`);
+                announce(`${slide.label || 'Slide'}, ${current + 1} of ${songSlides}`);
             }
         }
 
@@ -1005,7 +1063,18 @@ export function openPresentMode() {
            screen would be the exact "timer that outlives what it belongs
            to" bug rule #32's sibling warns about, just scoped to a slide
            change rather than the whole overlay closing. */
-        function next() { stopRoundPlayback(); if (current < slides.length - 1) { current++; render(true); } }
+        function next() {
+            stopRoundPlayback();
+            if (slides[current] && slides[current].kind === 'carry') {
+                /* Close first (the overlay and its timers go), then move the
+                   set on; setlist.js asks for Present to open again once the
+                   next song page has loaded. */
+                close();
+                try { carryOn.go(); } catch (_e) { /* the person is left on the song page */ }
+                return;
+            }
+            if (current < slides.length - 1) { current++; render(true); }
+        }
         function prev() { stopRoundPlayback(); if (current > 0) { current--; render(true); } }
 
         /* Navigation events */

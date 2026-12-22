@@ -207,3 +207,35 @@ test('in a service, Page Down scrolls first; the second press at the end moves o
     await page.keyboard.press('PageDown');
     await expect(page).toHaveURL(/B-2/);
 });
+
+// ---------------------------------------------------------------------------
+// Present carries on (#2305, plan phase W3). NOT RUN in the sandbox it was
+// written in (needs Playwright + Chromium). Run: npx playwright test setlist-service
+// ---------------------------------------------------------------------------
+test('in a service, Present shows "Next song" after the last slide and re-opens on the next song', async ({ page }) => {
+    await page.unroute('**/api?*page=song*');
+    await page.route('**/api?*page=song*', async (route) => {
+        const id = new URL(route.request().url()).searchParams.get('id') || 'X-0';
+        await route.fulfill({
+            status: 200, contentType: 'text/html',
+            body: `<div class="page-song" data-song-id="${id}"><h1>Song ${id}</h1>
+              <div class="lyric-component"><span class="lyric-label">Verse 1</span><div class="lyric-line">Words of ${id}</div></div></div>`,
+        });
+    });
+    await page.addInitScript(() => {
+        localStorage.setItem('ihymns_service_mode', JSON.stringify({
+            v: 1, listId: 'x', name: 'Sunday', place: 0, active: true, startedAt: Date.now(), expiresAt: Date.now() + 3600000,
+        }));
+    });
+    await openSongInSet(page, { ids: ['A-1', 'B-2'], place: 0 });
+    await page.keyboard.press('p');
+    await expect(page.locator('.presentation-overlay')).toBeVisible();
+    await page.locator('.present-next').click();
+    await expect(page.locator('.present-label')).toHaveText('Next song');
+    await page.locator('.present-next').click();
+    await expect(page).toHaveURL(/\/song\/B-2$/);
+    await expect(page.locator('.presentation-overlay')).toBeVisible();
+    await expect(page.locator('.present-lyrics')).toContainText('Words of B-2');
+    /* B-2 is the last song: no title slide after its words. */
+    await expect(page.locator('.present-next')).toBeDisabled();
+});

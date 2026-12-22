@@ -373,3 +373,60 @@ export function edgePromptText(p) {
     if (p.isLast) return 'End of song. Last song \u2014 press again to finish.';
     return `End of song. Next: ${p.title || 'next song'} \u2014 press again.`;
 }
+
+/* =========================================================================
+ * Present carries on through the service (#2305, D-037, plan phase W3)
+ *
+ * ELI5: on the projector, when the last verse of a song is done and the
+ * leader presses Next, the screen first shows a short title slide ("Next:
+ * Amazing Grace"). Press Next once more and Present moves on to that song and
+ * opens itself again there, so the projector never has to be set up again.
+ * The last song has no title slide: the service is over after it.
+ *
+ * Detail: pure functions only. The slide is found from the slot NUMBER (rule
+ * #51), so a song that appears twice is followed by whatever really comes
+ * next in the order, not by the neighbour of its first copy. The "open Present
+ * again" request is a time stamp, and it only counts for a short time, so an
+ * old request can never open a projector by surprise later.
+ * ========================================================================= */
+
+/** How long a "re-open Present on the next song" request stays valid, in milliseconds. */
+export const CARRY_ON_WINDOW_MS = 20000;
+
+/**
+ * The title slide shown after a song's last slide.
+ *
+ * @param {Array} order   From buildRunningOrder()
+ * @param {number} index  The slot the person is on
+ * @returns {{label:string, text:string, songId:string, index:number}|null}
+ *   null at the last slot, or when the place is not usable.
+ */
+export function carryOnSlide(order, index) {
+    const here = describePlace(order, index);
+    if (!here || !here.next) return null;
+    return {
+        label: 'Next song',
+        text: here.next.title || here.next.id,
+        songId: here.next.id,
+        index: here.next.index,
+    };
+}
+
+/**
+ * Is a stored "re-open Present" request still good?
+ *
+ * @param {?number} stamp   When the request was made (ms), or null
+ * @param {number} now      The time now (ms)
+ * @param {number} [windowMs]
+ */
+export function carryOnPending(stamp, now, windowMs) {
+    if (!Number.isFinite(stamp) || !Number.isFinite(now)) return false;
+    const limit = Number.isFinite(windowMs) ? windowMs : CARRY_ON_WINDOW_MS;
+    const age = now - stamp;
+    return age >= 0 && age <= limit;
+}
+
+/** What a screen reader hears when the title slide appears. */
+export function carryOnAnnounceText(slide) {
+    return `Next song: ${slide && slide.text ? slide.text : 'next song'}. Press Next to carry on.`;
+}
