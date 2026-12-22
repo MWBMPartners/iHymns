@@ -5294,3 +5294,34 @@ body.has-service-strip .main-content {
     from { opacity: 0; transform: translateX(-50%) translateY(0.5rem); }
     to   { opacity: 1; transform: translateX(-50%) translateY(0); }
 }
+
+/* Followers of a service (#2305 plan W6): the strip reuses .service-strip and
+   the step card reuses .service-cue; these are the pieces only they have. */
+.service-follow-cue-next {
+    margin: 0 0 4.5rem;          /* clears the green follow banner on <body> */
+    text-align: center;
+    font-size: 1.15rem;
+    color: var(--bs-secondary-color, #6c757d);
+}
+.service-follow-order-row {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-height: 44px;
+    padding: 0.25rem 0.5rem;
+    border-radius: var(--radius-sm, 0.375rem);
+}
+.service-follow-order-row.is-done {
+    opacity: 0.6;
+}
+.service-follow-order-row.is-now {
+    font-weight: 700;
+    background-color: var(--bs-primary-bg-subtle, rgba(13, 110, 253, 0.12));
+}
+.service-follow-switch {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 1rem;
+}

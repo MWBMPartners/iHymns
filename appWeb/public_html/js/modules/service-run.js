@@ -220,6 +220,8 @@ export function serviceStart(listId, name, place, now) {
         place: Number.isInteger(place) && place >= 0 ? place : 0,
         active: true,
         startedAt: t.getTime(),
+        /* "Show the order" (#2305 W6): may followers open the order sheet? On by default. */
+        showOrder: true,
         /* A service is over at the end of the local day. */
         expiresAt: t.getTime() + msUntilLocalMidnight(t),
     };
@@ -236,6 +238,7 @@ export function serviceParse(raw) {
             v: 1, listId: s.listId, name: typeof s.name === 'string' ? s.name : '',
             place: s.place, active: s.active,
             startedAt: typeof s.startedAt === 'number' ? s.startedAt : 0,
+            showOrder: s.showOrder !== false,
             expiresAt: s.expiresAt,
         };
     } catch (_e) { return null; }
@@ -245,6 +248,11 @@ export function serviceParse(raw) {
 export function serviceAtPlace(state, place) {
     if (!state || !Number.isInteger(place) || place < 0) return state;
     return { ...state, place };
+}
+
+/** The same record with the "Show the order" switch set (the original is not changed). */
+export function serviceSetShowOrder(state, on) {
+    return state ? { ...state, showOrder: on !== false } : state;
 }
 
 /** End the service: kept (so it can be resumed) but no longer running. */
@@ -526,4 +534,94 @@ export function unplacedWarning(unplaced) {
  */
 export function cueProjectorText(slot) {
     return slot && slot.kind === 'cue' ? (slot.title || 'Next step') : '';
+}
+
+/* =========================================================================
+ * Followers (#2305, D-037, D-038, plan phase W6)
+ *
+ * ELI5: a person following a service sees "Song 3 of 7 · Next: Amazing Grace",
+ * or "Next: song 4 of 7" when their app may not show the next title. A step
+ * that is not a song (Prayer) is a big card with "Step 4 of 7". The leader's
+ * "Show the order" switch decides whether the follower gets an Order button.
+ *
+ * Detail: pure functions only. The leader side builds the `run` block (the
+ * server cleans it, includes/service_mode.php serviceMode_cleanRun); the
+ * follower side turns the server's follower shape into the words to draw.
+ * A follower is NEVER given the next song's id (D-038), so nothing here
+ * looks for one.
+ * ========================================================================= */
+
+/**
+ * The leader's `run` block for the slot they are on.
+ * @param {Array} order From buildRunningOrder()
+ * @param {number} index
+ * @param {boolean} [showOrder=true]
+ * @returns {object|null} null when the place is not in the order
+ */
+export function buildRunBlock(order, index, showOrder) {
+    const here = describePlace(order, index);
+    if (!here) return null;
+    const item = (slot) => (slot.kind === 'cue'
+        ? { kind: 'cue', label: String(slot.title || '').slice(0, 60) }
+        : { kind: 'song', songId: slot.id });
+    const run = {
+        position: here.position,
+        total: here.total,
+        showOrder: showOrder !== false,
+        current: here.song.kind === 'cue' ? { kind: 'cue', label: String(here.song.title || '').slice(0, 60) } : { kind: 'song' },
+    };
+    if (here.next) run.next = item(here.next);
+    return run;
+}
+
+/**
+ * What a follower draws for a `run` block, or null when the block is unusable.
+ * @param {object} run  The server's follower shape
+ * @param {boolean} [sawCue=false]  A step that is not a song has been seen in this service
+ * @returns {{noun:string, position:number, total:number, isCue:boolean, title:string,
+ *            countText:string, nextText:string, showOrder:boolean, last:boolean}|null}
+ */
+export function followerRunView(run, sawCue) {
+    if (!run || typeof run !== 'object') return null;
+    const position = Number.isInteger(run.position) ? run.position : 0;
+    const total = Number.isInteger(run.total) ? run.total : 0;
+    if (position < 1 || total < position) return null;
+    const isCue = !!(run.current && run.current.kind === 'cue');
+    const nextIsCue = !!(run.next && run.next.kind === 'cue');
+    const noun = (isCue || nextIsCue || sawCue) ? 'Step' : 'Song';
+    const last = position >= total;
+    let nextText;
+    if (last) nextText = `Last ${noun.toLowerCase()}`;
+    else if (nextIsCue) nextText = `Next: ${String(run.next.label || '').trim() || 'next step'}`;
+    else if (run.next && run.next.kind === 'song' && run.next.available === true && typeof run.next.title === 'string' && run.next.title !== '') nextText = `Next: ${run.next.title}`;
+    else nextText = `Next: ${noun.toLowerCase()} ${position + 1} of ${total}`;
+    return {
+        noun, position, total, isCue,
+        title: isCue ? String((run.current && run.current.label) || '').trim() || 'Next step' : '',
+        countText: `${noun} ${position} of ${total}`,
+        nextText,
+        showOrder: run.showOrder !== false,
+        last,
+    };
+}
+
+/**
+ * The follower's order sheet: one row per step, "done / now / next / later".
+ * The server tells a follower only the place and what is next, so only those
+ * rows carry a name; the others are numbered. Capped at 200 rows.
+ * @param {ReturnType<typeof followerRunView>} view
+ * @returns {Array<{n:number, state:'done'|'now'|'next'|'later', text:string}>}
+ */
+export function followerOrderRows(view) {
+    if (!view) return [];
+    const rows = [];
+    const count = Math.min(view.total, 200);
+    for (let n = 1; n <= count; n++) {
+        const state = n < view.position ? 'done' : n === view.position ? 'now' : n === view.position + 1 ? 'next' : 'later';
+        let text = `${view.noun} ${n}`;
+        if (state === 'now' && view.isCue) text = view.title;
+        if (state === 'next') text = view.nextText.replace(/^Next: /, '');
+        rows.push({ n, state, text });
+    }
+    return rows;
 }

@@ -31,6 +31,8 @@ import { deviceId, setPresenceCookie, clearPresenceCookie } from '../utils/prese
    present-mode.js's projector uses — reused here rather than re-forked
    (rule #22), so the two can never disagree about what step N means. */
 import { roundTimeline } from './present-mode.js';
+/* #2305 W6 — what a follower sees of a running set-list service (place, next, step cards). */
+import { showFollowerRun, removeFollowerRun } from './service-follow-run.js';
 
 /* sessionStorage key carrying a pending section scroll across a FULL page load
    (the non-SPA fallback path). Not in constants.js: that file is the registry
@@ -82,7 +84,9 @@ export class ServiceFollow {
                 const saved = JSON.parse(raw);
                 if (saved && saved.token) {
                     this.token = saved.token;
-                    this.rev = (typeof saved.rev === 'number') ? saved.rev : 0;
+                    /* 0, not the saved number: after a reload the place strip has to be
+                       drawn again, and the server only resends the state when it changed. */
+                    this.rev = 0;
                     setPresenceCookie(this.token);   /* re-assert for the gate after a reload */
                     this._showBanner();
                     this._startPolling();
@@ -234,6 +238,7 @@ export class ServiceFollow {
             this._startPolling();
             this.app.showToast('You’re following the service.', 'success');
             this._syncRoundState(r.data.state);
+            showFollowerRun(r.data.state && r.data.state.run);
             this._applyState(r.data.currentSongId, r.data.componentIndex, r.data.songUnavailable === true);
         } catch (_e) {
             this.app.showToast('Could not join the service (network error).', 'danger');
@@ -246,6 +251,7 @@ export class ServiceFollow {
         this.rev = 0;
         this._pendingScroll = null;
         this._roundState = null;   // #2073 — a fresh join must not show a stale round
+        removeFollowerRun();       // #2305 W6 — the place strip and step card go with the following
         this._stopPolling();
         try { sessionStorage.removeItem(SF_PRESENCE_KEY); } catch (_e) {}
         clearPresenceCookie();
@@ -286,6 +292,7 @@ export class ServiceFollow {
             }
             if (d.changed === true) {
                 this._syncRoundState(d.state);
+                showFollowerRun(d.state && d.state.run);
                 this._applyState(d.currentSongId, d.componentIndex, d.songUnavailable === true);
             }
         } catch (_e) {

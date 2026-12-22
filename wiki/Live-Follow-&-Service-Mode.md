@@ -201,6 +201,10 @@ Four App Shortcuts / Siri phrases are wired up (`IHymnsAppShortcuts.swift`):
 
 ---
 
+## Followers of a running set-list service (#2305, W6)
+
+When the leader runs a set list in Service mode and is hosting a Live Follow session, `setlist.js` hands `live-follow.js` a provider (`setRunProvider()`); each `live_follow_update` then carries `state.run` (built by the pure `buildRunBlock()` in `service-run.js`, cleaned server-side by `serviceMode_cleanRun()`). Followers (both `service-follow.js` and `live-follow.js`) call the ONE `showFollowerRun()` in `service-follow-run.js` with `state.run`: a top strip (`service-follow-run`, reusing `.service-strip`), a full-screen step card (`service-follow-cue`, reusing `.service-cue`, under the follow banner so Leave stays reachable) and an Order sheet (`service-follow-order`). The words come from the pure `followerRunView()`; a song the server did not name shows "Next: song 4 of 7" (D-038). The leader's "Show the order" switch (`showOrder`, stored in the service record, default on, offered in the List sheet only while hosting) hides the Order button only; the place and next still show. Everything is torn down by `removeFollowerRun()` when following stops (rule #32); a reload resets the revision so the strip is drawn again. Guard: `tests/test-service-follow-run.js`. The Service Mode operator console path (`service_broadcast`) does not send `run` yet.
+
 ## See also
 
 - [[Troubleshooting & FAQ]] — the condensed, user-facing symptom list

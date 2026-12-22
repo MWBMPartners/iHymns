@@ -37,6 +37,8 @@ import { deviceId, setPresenceCookie, clearPresenceCookie } from '../utils/prese
    in/out, Tab trap, Escape-to-close) extracted from present-mode.js's
    already-correct recipe. See dialog-a11y.js's doc-block for the "why". */
 import { openModalDialog } from '../utils/dialog-a11y.js';
+/* #2305 W6 — what a follower sees of a running set-list service (place, next, step cards). */
+import { showFollowerRun, removeFollowerRun } from './service-follow-run.js';
 import { prefersReducedMotion } from '../utils/motion.js';
 
 const LF_POLL_MS      = 2500;   // follower poll cadence
@@ -216,7 +218,7 @@ export class LiveFollow {
                what was requested. null on a pre-#1770 / un-migrated server
                (additive key, back-compat by absence). */
             this.idleTimeoutMins = (typeof r.data.idleTimeoutMins === 'number') ? r.data.idleTimeoutMins : null;
-            this._lastBroadcast = (songId || '') + '|0';
+            this._lastBroadcast = (songId || '') + '|0|';
             try { sessionStorage.setItem(LF_HOST_KEY, this.hostCode); } catch (_e) {}
             this._startHeartbeat();
             const page = document.querySelector('.page-song');
@@ -248,14 +250,32 @@ export class LiveFollow {
         if (!silent) { this.app.showToast('Live session ended.', 'info'); }
     }
 
+    /* #2305 W6 — a running set-list service tells followers where it is ("song 3
+       of 7, this is next"). setlist.js hands over a function that builds that
+       `run` block; it returns null when no service is running. */
+    setRunProvider(fn) { this._runProvider = (typeof fn === 'function') ? fn : null; }
+
+    /* Send the current song again with a fresh `run` block (a step card, the
+       order switch, or the end of the service changed it). No-op when not hosting. */
+    refreshRun() {
+        if (this.hostCode && this._lastSongId) { this._broadcast(this._lastSongId, this._lastIndex || 0); }
+    }
+
     async _broadcast(songId, componentIndex) {
         if (!this.hostCode || !songId) { return; }
-        const key = songId + '|' + componentIndex;
+        this._lastSongId = songId;
+        this._lastIndex = componentIndex;
+        let run = null;
+        try { run = this._runProvider ? this._runProvider() : null; } catch (_e) { run = null; }
+        const key = songId + '|' + componentIndex + '|' + (run ? JSON.stringify(run) : '');
         if (key === this._lastBroadcast) { return; }   /* no change since last write */
         try {
+            const body = { code: this.hostCode, songId, componentIndex };
+            if (run) { body.state = { run }; }
+
             const r = await this._api('live_follow_update', {
                 method: 'POST', auth: true,
-                body: { code: this.hostCode, songId, componentIndex },
+                body,
             });
             if (r.status === 409 || (!r.httpOk && r.status !== 0)) {
                 /* Session was superseded / ended / expired server-side — OR,
@@ -411,6 +431,7 @@ export class LiveFollow {
             this._showFollowBanner();
             this._startPolling();
             this.app.showToast('Following ' + (this.followHost ? ('“' + this.followHost + '”') : 'the leader') + '.', 'success');
+            showFollowerRun(r.data.state && r.data.state.run);
             this._applyFollowState(r.data.currentSongId, r.data.componentIndex, r.data.songUnavailable === true);
         } catch (_e) {
             this.app.showToast('Could not join the session (network error).', 'danger');
@@ -424,6 +445,7 @@ export class LiveFollow {
         this.followRev = 0;
         this.followHost = '';
         this._pendingScroll = null;
+        removeFollowerRun();       // #2305 W6 — the place strip and step card go with the following
         this._stopPolling();
         try { sessionStorage.removeItem(LF_FOLLOW_KEY); } catch (_e) {}
         clearPresenceCookie();
@@ -470,6 +492,7 @@ export class LiveFollow {
             }
             if (typeof d.revision === 'number') { this.followRev = d.revision; }
             if (d.changed === true) {
+                showFollowerRun(d.state && d.state.run);
                 this._applyFollowState(d.currentSongId, d.componentIndex, d.songUnavailable === true);
             }
         } catch (_e) {

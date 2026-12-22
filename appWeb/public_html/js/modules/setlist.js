@@ -35,7 +35,7 @@ import { formatInstant } from '../utils/datetime.js';
    see the caution note above the class constructor, below, for why.) */
 import { acquireWakeLock, releaseWakeLock } from '../utils/wake-lock.js';
 import { buildRunningOrder, findPlace, describePlace, stepPlace, reconcilePlace, describeOrderChange, msUntilLocalMidnight,
-    serviceStart, serviceParse, serviceAtPlace, serviceEnd, serviceIsRunning, serviceCanResume, serviceStripText,
+    serviceStart, serviceSetShowOrder, buildRunBlock, serviceParse, serviceAtPlace, serviceEnd, serviceIsRunning, serviceCanResume, serviceStripText,
     screenfulTarget, turnDecide, edgePromptText, TURN_WINDOW_MS,
     buildServiceSequence, serviceCountNoun, unplacedWarning, cueProjectorText } from './service-run.js';
 import { setPresentCarryOnProvider, requestPresentReopen, consumePresentReopen, openPresentMode } from './present-mode.js';
@@ -2885,6 +2885,7 @@ export class SetList {
             onShow: () => this._presentCue(index),
             onEnd: () => openEndConfirm({ onConfirm: () => this.endService() }),
         });
+        this._pushRun();
         this._announce(`${noun} ${here.position} of ${here.total}: ${here.song.title}.`);
         return true;
     }
@@ -3374,6 +3375,7 @@ export class SetList {
         const state = this.getServiceState();
         if (state) this._saveServiceState(serviceEnd(state));
         this.clearPlaylistContext();
+        this._pushRun();   /* followers lose the place strip: no service is running now */
         this.app.showToast?.('Service ended. You can resume it from the set list until the end of today.', 'info', 4000);
         this._announce('Service ended.');
     }
@@ -3415,7 +3417,39 @@ export class SetList {
             place,
             name: ctx.name,
             onPick: (slot) => this._goToSlot(slot),
+            /* The "Show the order" switch matters only while others follow this
+               service, so it is offered only while hosting a live session. */
+            followers: this.app.liveFollow?.hostCode ? {
+                on: this.getServiceState()?.showOrder !== false,
+                onChange: (on) => {
+                    const st = this.getServiceState();
+                    if (st) this._saveServiceState(serviceSetShowOrder(st, on));
+                    this._pushRun();
+                },
+            } : undefined,
         });
+    }
+
+    /**
+     * The `run` block for followers (#2305 W6): where this service is. Null
+     * unless a service is running here, so an ordinary set list sends nothing.
+     * @private
+     */
+    _currentRunBlock() {
+        const service = this._runningService();
+        const ctx = this.getPlaylistContext();
+        if (!service || !ctx) return null;
+        const order = buildRunningOrder(ctx.songIds, ctx.titles);
+        const index = Number.isInteger(ctx.place) ? ctx.place : service.place;
+        return buildRunBlock(order, index, service.showOrder !== false);
+    }
+
+    /** Tell the live session (if this device is hosting one) where the service is now. @private */
+    _pushRun() {
+        const lf = this.app.liveFollow;
+        if (!lf || typeof lf.setRunProvider !== 'function') return;
+        lf.setRunProvider(() => this._currentRunBlock());
+        lf.refreshRun();
     }
 
     /**
@@ -3630,6 +3664,8 @@ export class SetList {
                 onEnd: () => openEndConfirm({ onConfirm: () => this.endService() }),
             });
             navEl.querySelector('[data-service-list]')?.addEventListener('click', () => this._openServiceList());
+            /* A step card sends its own place when it is drawn (below). */
+            if (!Number.isInteger(cueAfterNav)) this._pushRun();
             if (Number.isInteger(cueAfterNav)) cueDrawn = this._drawCueCard(cueAfterNav);
         }
 

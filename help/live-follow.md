@@ -107,6 +107,17 @@ Codes rotate roughly every 30 seconds, so if one is refused, just read the **cur
 
 ---
 
+### When the leader is running a set list as a service
+
+If the leader is using a set list in **Service mode**, you also see where they are, in a strip across the top: **Song 3 of 7 · Next: Amazing Grace**.
+
+- If your app may not show the next song's title (for example the app-store version, which shows only public-domain songs, or a song that needs a church licence), the strip says **Next: song 4 of 7** with no title. This is deliberate.
+- When the leader is on a step that is not a song, such as Prayer or Sermon, your whole screen shows the step's name in large letters with **Step 4 of 7**. It clears when the leader moves on. **Leave** at the bottom is always available.
+- **Order** opens a list showing which steps are done, which one is now, and what is next. Only the next step is named; the others are numbered. The leader can switch this off, and then the button is not shown, but the strip stays.
+- A screen reader says the new place each time the leader moves, once.
+
+---
+
 ## ⚠️ If it doesn't work
 
 | What you see | Why | What to do |

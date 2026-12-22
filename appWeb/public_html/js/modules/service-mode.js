@@ -111,7 +111,9 @@ function openDialog(id, labelId, html, role) {
 
 /**
  * The List button's sheet: the whole running order, the current song marked.
- * @param {{order:Array<{id:string,title:?string,index:number}>, place:number, name:string, onPick:(slot:object)=>void}} p
+ * @param {{order:Array<{id:string,title:?string,index:number}>, place:number, name:string, onPick:(slot:object)=>void,
+ *          followers?:{on:boolean, onChange:(on:boolean)=>void}}} p
+ *   `followers` adds the leader's "Show the order" switch (only passed while hosting a live session).
  */
 export function openListSheet(p) {
     const rows = p.order.map((slot) => `
@@ -126,11 +128,16 @@ export function openListSheet(p) {
         <div class="setlist-end-card service-list-card">
             <h2 id="service-list-title" class="h4">${escapeHtml(p.name || 'Running order')}</h2>
             <ol class="service-list" aria-label="Running order">${rows}</ol>
+            ${p.followers ? `<div class="form-check form-switch service-follow-switch">
+                <input class="form-check-input" type="checkbox" role="switch" id="service-show-order"${p.followers.on ? ' checked' : ''}>
+                <label class="form-check-label" for="service-show-order">Show the order to people following</label>
+            </div>` : ''}
             <div class="setlist-end-actions">
                 <button type="button" class="btn btn-outline-secondary setlist-end-btn" data-service-close>Close</button>
             </div>
         </div>`, 'dialog');
     el.querySelector('[data-service-close]').addEventListener('click', () => el.close());
+    el.querySelector('#service-show-order')?.addEventListener('change', (e) => p.followers.onChange(!!e.target.checked));
     el.querySelectorAll('[data-service-slot]').forEach((b) => {
         b.addEventListener('click', () => {
             const slot = p.order[parseInt(b.dataset.serviceSlot, 10)];
