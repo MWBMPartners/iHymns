@@ -24848,7 +24848,7 @@ if ($action !== null) {
                 $pdBody = json_decode((string)file_get_contents('php://input'), true) ?: [];
                 $pdRes  = pdConfirmRunOp($db, (string)($pdBody['op'] ?? ''), $pdBody, $pdUid);
                 if (!$pdRes['ok']) {
-                    sendJson(['error' => $pdRes['error'] ?? 'Failed.'], $pdRes['status']);
+                    sendJson(['error' => $pdRes['error'] ?? 'Failed.'], $pdRes['http']);
                     break;
                 }
                 sendJson(['ok' => true, 'changed' => $pdRes['changed']]);

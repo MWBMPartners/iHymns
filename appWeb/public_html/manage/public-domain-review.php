@@ -69,7 +69,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             if ($res['ok']) {
                 $notice = count($res['changed'] ?? []) . ' song(s) updated.';
             } else {
-                http_response_code($res['status']);
+                http_response_code($res['http']);
                 $error = (string)($res['error'] ?? 'Failed.');
             }
         }
@@ -155,13 +155,13 @@ $h = static fn($v): string => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
                     <input type="hidden" name="songbook" value="<?= $h($songbook) ?>">
                     <div class="card-admin p-0 mb-3">
                         <div class="table-responsive">
-                            <table class="table table-sm table-hover align-middle mb-0 admin-table-responsive">
+                            <table class="table table-sm table-hover align-middle mb-0 cp-sortable admin-table-responsive" id="pd-review-table">
                                 <thead>
                                     <tr>
                                         <th scope="col" data-col-priority="primary">Select</th>
-                                        <th scope="col" data-col-priority="primary">Song</th>
-                                        <th scope="col" data-col-priority="secondary">Words</th>
-                                        <th scope="col" data-col-priority="secondary">Music</th>
+                                        <th scope="col" data-col-priority="primary" data-sort-key="song" data-sort-type="text">Song</th>
+                                        <th scope="col" data-col-priority="secondary" data-sort-key="words" data-sort-type="text">Words</th>
+                                        <th scope="col" data-col-priority="secondary" data-sort-key="music" data-sort-type="text">Music</th>
                                         <th scope="col" data-col-priority="tertiary">Copyright text</th>
                                         <th scope="col" data-col-priority="tertiary">Date suggestion (not a confirmation)</th>
                                     </tr>
@@ -198,6 +198,12 @@ $h = static fn($v): string => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
             <?php endif; ?>
         <?php endif; ?>
     </main>
+    <!-- Sortable table headers (#644 / #844). -->
+    <script type="module">
+        import { bootSortableTables } from '/js/modules/admin-table-sort.js?v=<?= filemtime(dirname(__DIR__) . '/js/modules/admin-table-sort.js') ?>';
+        bootSortableTables();
+    </script>
+
     <?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-footer.php'; ?>
 </body>
 </html>
