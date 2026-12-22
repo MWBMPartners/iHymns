@@ -58,8 +58,8 @@ public struct HomeView: View {
             .padding()
         }
         .navigationTitle("Home")
-            // #2283 — a list screen keeps the tab bar when the side strip is full.
-            .ihToolbarPrefers(.tabBar)
+        // #2283 — a list screen keeps the tab bar when the side strip is full.
+        .ihToolbarPrefers(.tabBar)
         .navigationDestination(for: SongID.self) { songId in
             SongDetailView(songId: songId, rootViewModel: rootViewModel)
         }

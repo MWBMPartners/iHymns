@@ -49,3 +49,14 @@ extension AppNavigationState {
         paths[section] = nil
     }
 }
+
+extension RootSection {
+    /// The sections that are a LIST you choose from, so on iPhone and iPad they show the list on one
+    /// side and the song on the other. Live and Settings are menus of controls, not lists of songs.
+    var hasListAndSongSplit: Bool {
+        switch self {
+        case .home, .songbooks, .search, .favorites, .setlists: true
+        case .live, .settings: false
+        }
+    }
+}

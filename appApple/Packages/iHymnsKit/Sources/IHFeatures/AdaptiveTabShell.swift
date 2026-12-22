@@ -38,28 +38,31 @@ struct AdaptiveTabShell: View {
         }
         .tabViewStyle(.sidebarAdaptable)
         .modifier(BottomStatusHost(viewModel: viewModel, navigationState: navigationState))
-    }
-
-    /// The sections that are a LIST you choose from, so they get a list-and-song split.
-    /// Live and Settings are menus of controls, not lists of songs, so they stay a plain stack.
-    private func usesListAndSongSplit(_ section: RootSection) -> Bool {
-        switch section {
-        case .home, .songbooks, .search, .favorites, .setlists: true
-        case .live, .settings: false
+        #if DEBUG
+        .overlay(alignment: .topLeading) {
+            Text("depth \(RootSection.allCases.map { navigationState.depth(of: $0) }.map(String.init).joined(separator: ","))")
+                .font(.system(size: 1)).opacity(0.01).accessibilityIdentifier("debug.pathDepths")
         }
+        #endif
     }
 
     @ViewBuilder
     private func sectionContent(_ section: RootSection) -> some View {
-        if usesListAndSongSplit(section) {
+        if section.hasListAndSongSplit {
             NavigationSplitView {
-                sectionRoot(section)
+                // The tab view already has a sidebar button; this column's own "Hide Sidebar" button
+                // looked the same and did something different (hid the list), so it is removed (#2283,
+                // owner answer: keep one). Hiding the list for reading is the song screen's "Spread" button.
+                sectionRoot(section).toolbar(removing: .sidebarToggle)
             } detail: {
-                ContentUnavailableView(
-                    "Select a Song",
-                    systemImage: "music.note.list",
-                    description: Text("Choose a song from the list to view its lyrics.")
-                )
+                NavigationStack(path: navigationState.pathBinding(for: section)) {
+                    ContentUnavailableView(
+                        "Select a Song",
+                        systemImage: "music.note.list",
+                        description: Text("Choose a song from the list to view its lyrics.")
+                    )
+                    .ihSectionDestinations(rootViewModel: viewModel)
+                }
             }
         } else {
             NavigationStack(path: navigationState.pathBinding(for: section)) {
@@ -82,45 +85,26 @@ struct AdaptiveTabShell: View {
     }
 }
 
-/// Hosts the "now playing" bar and the live banner.
+/// Hosts the "now playing" bar and the live banner as a strip above the bottom of the screen.
 ///
-/// #2283 — on iOS 26.1 and later they live in the tab view's own bottom-accessory slot instead of a
-/// home-made bar, so they sit correctly beside the vertical bars on an iPhone Duo and clear of the
-/// fold. When a song is playing AND a live session is active, the banner keeps its own strip above
-/// the tab bar. On iOS 26.0 (no accessory with an on/off switch) the old bottom bars are used.
+/// #2283 — tried first: the tab view's own bottom-accessory slot. Checked on the iPhone Duo simulator
+/// (closed and open, 27.3): while the tab bar is the vertical side strip, the accessory is NOT drawn
+/// (the song title is in the accessibility tree but nothing is visible, so the now-playing bar would be
+/// silently missing), while this plain safe-area strip is drawn above the bottom edge and clear of the
+/// side strip. So the strip is used on every layout. `NowPlayingBar.inTabAccessory` is kept for a
+/// later retry once Apple changes this.
 private struct BottomStatusHost: ViewModifier {
     let viewModel: AppRootViewModel
     let navigationState: AppNavigationState
-    @Environment(NowPlayingViewModel.self) private var nowPlayingViewModel
 
-    private var isLive: Bool { viewModel.liveState != .idle }
-    private var isPlaying: Bool { nowPlayingViewModel.currentSong != nil }
-
-    @ViewBuilder
     func body(content: Content) -> some View {
-        if #available(iOS 26.1, *) {
-            content
-                .tabViewBottomAccessory(isEnabled: isPlaying || isLive) {
-                    if isPlaying {
-                        NowPlayingBar(rootViewModel: viewModel, inTabAccessory: true)
-                    } else {
-                        LiveStatusBanner(rootViewModel: viewModel, navigationState: navigationState)
-                    }
+        content
+            .safeAreaInset(edge: .bottom) {
+                VStack(spacing: 4) {
+                    NowPlayingBar(rootViewModel: viewModel)
+                    LiveStatusBanner(rootViewModel: viewModel, navigationState: navigationState)
                 }
-                .safeAreaInset(edge: .bottom) {
-                    if isPlaying && isLive {
-                        LiveStatusBanner(rootViewModel: viewModel, navigationState: navigationState)
-                    }
-                }
-        } else {
-            content
-                .safeAreaInset(edge: .bottom) {
-                    VStack(spacing: 4) {
-                        NowPlayingBar(rootViewModel: viewModel)
-                        LiveStatusBanner(rootViewModel: viewModel, navigationState: navigationState)
-                    }
-                }
-        }
+            }
     }
 }
 #endif

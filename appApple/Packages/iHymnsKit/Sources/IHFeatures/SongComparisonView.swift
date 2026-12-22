@@ -114,6 +114,9 @@ public struct SongComparisonView: View {
 
     /// #2283 — where an iPhone Duo's fold is (none elsewhere). The gap between song A and song B is
     /// widened to at least the fold's width, so A stays wholly on the left page and B on the right.
+    /// LIMIT (not verified on an open Duo): this widens the gap but does not move it to the fold. The
+    /// two columns share the width equally, so the gap is centred, and the fold is centred too only
+    /// while the view fills the whole screen. Inside a narrower column the gap can sit left or right of the fold.
     @State private var fold = IHFoldInfo.none
 
     private var sideBySideContent: some View {

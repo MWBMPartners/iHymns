@@ -180,13 +180,17 @@ public struct IHAdaptivePair<Primary: View, Secondary: View>: View {
                 allowsVertical: axes.contains(.vertical)
             ) {
             case .sideBySide:
+                // The thin line between the two panes: the old set list workbench had one, and a split
+                // container on 27.1+ draws its own division.
                 HStack(spacing: 0) {
                     primary
+                    Divider()
                     secondary
                 }
             case .stacked:
                 VStack(spacing: 0) {
                     primary
+                    Divider()
                     secondary
                 }
             case .primaryOnly:
