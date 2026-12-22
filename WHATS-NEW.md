@@ -12,6 +12,7 @@ with none of the behind-the-scenes technical detail.
 
 ## 1.4.0 — 28 September 2026
 
+- **Your place is kept on iPhone Duo** — The song you tapped stays on screen when you open or close the phone, and when you leave the app and come back. Back still takes you to the list.
 - **Tidier Settings on a phone** — The four theme buttons now sit in a neat
   two-by-two grid, and each songbook in your offline list keeps its download
   and remove buttons side by side instead of the remove button dropping onto a
