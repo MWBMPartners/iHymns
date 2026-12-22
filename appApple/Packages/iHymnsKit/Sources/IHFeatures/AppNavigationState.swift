@@ -82,6 +82,19 @@ public final class AppNavigationState {
     /// ELI5: "For each tab, the list of screens you have opened on top of it."
     public var paths: [RootSection: NavigationPath] = [:]
 
+    /// What each list section's song side starts with (#2283, D-023): the song, songbook or set list the
+    /// reader CHOSE in the list, a Home card or a link. The screens in `paths` are pushed on top of it.
+    /// Kept here so it survives a layout change and can be saved for the next launch.
+    ///
+    /// ELI5: "For each tab, which song (or songbook, or set list) did the reader pick?"
+    public var selection: [RootSection: SectionRoute] = [:]
+
+    /// Which column each list section shows first while the split view is folded to one column (a closed
+    /// phone): `.detail` after a pick, `.sidebar` (the list) otherwise. Bound to the split view's
+    /// `preferredCompactColumn`. Measured on the Duo simulator: opening or closing the phone never changes
+    /// it, only the reader's own Back or tap does.
+    public var compactColumn: [RootSection: NavigationSplitViewColumn] = [:]
+
     /// The sections whose reading spread is switched on (#2283): in those the list column is hidden so the
     /// words and the companion page (sheet music, translation or details) get the whole screen. It is per
     /// section, so a spread in Search never hides Favourites' list. Use `isSpread(in:)`, which also
@@ -96,7 +109,7 @@ public final class AppNavigationState {
 /// `RootContainerView.swift`, where it was `private`) so `IHymnsApp.swift`'s
 /// Mac `CommandGroup` can target one by name (e.g. `navigationState
 /// .selectedSection = .search` for ⌘F).
-public enum RootSection: String, CaseIterable, Identifiable, Hashable, Sendable {
+public enum RootSection: String, CaseIterable, Identifiable, Hashable, Sendable, Codable {
     case home
     case songbooks
     case search

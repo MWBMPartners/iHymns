@@ -44,15 +44,80 @@ extension AppNavigationState {
         paths[section] = path
     }
 
-    /// Takes every pushed screen off `section`, back to its list.
+    /// The same, for values that can be written down. This overload is what keeps the path SAVEABLE:
+    /// `NavigationPath.append` only stores a value in a form that can be encoded when it is called with a
+    /// type known to be `Codable` at the call site, so a generic `Hashable` call would make the whole saved
+    /// path unwritable (`NavigationPath.codable` answers `nil`).
+    public func open<Value: Hashable & Codable>(_ value: Value, in section: RootSection) {
+        selectedSection = section
+        var path = paths[section] ?? NavigationPath()
+        path.append(value)
+        paths[section] = path
+    }
+
+    /// Takes every pushed screen off `section`, back to its list, and forgets what was picked there.
     public func popToRoot(_ section: RootSection) {
         paths[section] = nil
+        selection[section] = nil
+        compactColumn[section] = .sidebar
         spreadSections.remove(section)
+    }
+
+    /// Shows `route` on the song side of `section` (#2283, D-023). The ONE way a tap on a Home card or a
+    /// songbook tile, a deep link, an App Intent and Spotlight all open something, so "linked" and
+    /// "tapped" can never behave differently. Replaces whatever was there, including screens pushed on
+    /// top of it, and makes a folded (closed) phone show the song side.
+    public func show(_ route: SectionRoute, in section: RootSection) {
+        selectedSection = section
+        paths[section] = nil
+        selection[section] = route
+        compactColumn[section] = .detail
+        spreadSections.remove(section)
+    }
+
+    /// Forgets what was picked in `section` (the reader tapped Back while the phone was closed). The
+    /// section shows its list, and an opened phone shows "Select a Song".
+    public func clearSelection(_ section: RootSection) {
+        selection[section] = nil
+        paths[section] = nil
+        compactColumn[section] = .sidebar
+        spreadSections.remove(section)
+    }
+
+    /// A binding for the list's own selection (`List(selection:)`): reading gives what is picked, a pick
+    /// from the list replaces it and empties the screens pushed on top of the old one.
+    public func selectionBinding(for section: RootSection) -> Binding<SectionRoute?> {
+        Binding(
+            get: { self.selection[section] },
+            set: { newValue in
+                guard newValue != self.selection[section] else { return }
+                self.selection[section] = newValue
+                self.paths[section] = nil
+                if newValue == nil { self.spreadSections.remove(section) }
+            }
+        )
+    }
+
+    /// A binding for the split view's `preferredCompactColumn`. When the system moves it back to the list
+    /// (the reader tapped Back on the song side of a closed phone) what was picked is forgotten, matching
+    /// what the reader last did.
+    public func compactColumnBinding(for section: RootSection) -> Binding<NavigationSplitViewColumn> {
+        Binding(
+            get: { self.compactColumn[section] ?? .sidebar },
+            set: { newValue in
+                let old = self.compactColumn[section] ?? .sidebar
+                if newValue == .sidebar, old == .detail {
+                    self.clearSelection(section)
+                } else {
+                    self.compactColumn[section] = newValue
+                }
+            }
+        )
     }
 
     /// Whether a song (or any screen) is showing on the song side of `section`.
     public func hasSongShowing(in section: RootSection) -> Bool {
-        depth(of: section) > 0
+        selection[section] != nil || depth(of: section) > 0
     }
 
     /// Whether the reading spread is on for `section` AND there is something to read. A list is never
@@ -64,6 +129,14 @@ extension AppNavigationState {
     /// Switches the reading spread on or off for one section.
     public func setSpread(_ on: Bool, in section: RootSection) {
         if on { spreadSections.insert(section) } else { spreadSections.remove(section) }
+    }
+
+    /// A short readout of the saved place, for the Debug-only UI-test hook, for example
+    /// `search=song:HYM-0003+0;home=-`.
+    public var placeDescription: String {
+        RootSection.allCases.filter(\.hasListAndSongSplit).map { section in
+            "\(section.rawValue)=\(selection[section]?.debugDescription ?? "-")+\(depth(of: section))"
+        }.joined(separator: ";")
     }
 }
 

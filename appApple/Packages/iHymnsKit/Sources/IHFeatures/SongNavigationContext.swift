@@ -31,7 +31,7 @@ import IHModels
 /// tapped in from."
 ///
 /// ELI5: "Here's the order of songs you were browsing — which one's next?"
-public struct SongNavigationContext: Sendable, Hashable {
+public struct SongNavigationContext: Sendable, Hashable, Codable {
     /// The ordered song ids this context can page through, exactly as the
     /// originating list (songbook, setlist) presented them.
     public let songIds: [SongID]
@@ -70,7 +70,7 @@ public struct SongNavigationContext: Sendable, Hashable {
 ///
 /// ELI5: "Open this song, and remember what list it came from so I can page
 /// through the rest of it."
-public struct SongPagerRequest: Sendable, Hashable {
+public struct SongPagerRequest: Sendable, Hashable, Codable {
     public let songId: SongID
     public let context: SongNavigationContext
 
