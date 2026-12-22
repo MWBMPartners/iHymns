@@ -35,6 +35,7 @@
 // that was never going to fit there in the first place.
 import IHAppSupport
 import Observation
+import SwiftUI
 
 /// Cross-cutting "what's currently showing / presented" UI state for the
 /// app shell — shared between `RootContainerView` (which reads/writes it
@@ -72,6 +73,14 @@ public final class AppNavigationState {
     /// ELI5: "An App Intent just said 'go here' — the app shell picks this
     /// up and shows it, exactly like tapping a shared link would."
     public var pendingDeepLink: DeepLink?
+
+    /// The screens pushed inside each section (#2283). Kept HERE, not inside the
+    /// views, so opening or closing an iPhone Duo, rotating, or any other layout
+    /// change never throws away the song you were reading. See
+    /// `AppNavigationState+Paths.swift` for the helpers that use it.
+    ///
+    /// ELI5: "For each tab, the list of screens you have opened on top of it."
+    public var paths: [RootSection: NavigationPath] = [:]
 
     public init() {}
 }

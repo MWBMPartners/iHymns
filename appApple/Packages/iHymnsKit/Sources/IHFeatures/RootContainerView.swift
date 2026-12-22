@@ -302,43 +302,43 @@ public struct RootContainerView: View {
     /// that binding actually route to the right one.
     private var tabbedRoot: some View {
         TabView(selection: $navigationState.selectedSection) {
-            NavigationStack {
+            NavigationStack(path: navigationState.pathBinding(for: .home)) {
                 HomeView(rootViewModel: viewModel)
             }
             .tabItem { Label(RootSection.home.title, systemImage: RootSection.home.systemImage) }
             .tag(RootSection.home)
 
-            NavigationStack {
+            NavigationStack(path: navigationState.pathBinding(for: .songbooks)) {
                 SongbooksView(rootViewModel: viewModel)
             }
             .tabItem { Label(RootSection.songbooks.title, systemImage: RootSection.songbooks.systemImage) }
             .tag(RootSection.songbooks)
 
-            NavigationStack {
+            NavigationStack(path: navigationState.pathBinding(for: .search)) {
                 CatalogueListView(viewModel: viewModel)
             }
             .tabItem { Label(RootSection.search.title, systemImage: RootSection.search.systemImage) }
             .tag(RootSection.search)
 
-            NavigationStack {
+            NavigationStack(path: navigationState.pathBinding(for: .favorites)) {
                 FavoritesView(rootViewModel: viewModel)
             }
             .tabItem { Label(RootSection.favorites.title, systemImage: RootSection.favorites.systemImage) }
             .tag(RootSection.favorites)
 
-            NavigationStack {
+            NavigationStack(path: navigationState.pathBinding(for: .setlists)) {
                 SetlistsView(rootViewModel: viewModel)
             }
             .tabItem { Label(RootSection.setlists.title, systemImage: RootSection.setlists.systemImage) }
             .tag(RootSection.setlists)
 
-            NavigationStack {
+            NavigationStack(path: navigationState.pathBinding(for: .live)) {
                 LiveHubView(rootViewModel: viewModel)
             }
             .tabItem { Label(RootSection.live.title, systemImage: RootSection.live.systemImage) }
             .tag(RootSection.live)
 
-            NavigationStack {
+            NavigationStack(path: navigationState.pathBinding(for: .settings)) {
                 SettingsView(rootViewModel: viewModel, settings: settingsViewModel)
             }
             .tabItem { Label(RootSection.settings.title, systemImage: RootSection.settings.systemImage) }
