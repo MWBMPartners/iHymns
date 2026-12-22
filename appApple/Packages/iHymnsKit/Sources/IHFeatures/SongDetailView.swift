@@ -188,6 +188,8 @@ public struct SongDetailView: View {
             rootViewModel: rootViewModel,
             comparisonTargetId: $comparisonTargetId
         ))
+        // #2283 steps 13/14 — "Show on Screen" and "Open in New Window" (one modifier, like Compare above).
+        .songPresentationActions(songId: songId, title: navigationTitleText, isLoaded: isPrimaryLoaded)
     }
 
     /// Whether the primary load has succeeded — `SongCompareEntryModifier`'s

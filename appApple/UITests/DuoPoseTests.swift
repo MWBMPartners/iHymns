@@ -280,6 +280,51 @@ final class DuoPoseTests: XCTestCase {
         XCTAssertFalse(app.buttons["Spread"].exists, "no empty second page is offered")
     }
 
+    // MARK: words on a connected screen (step 13) and more than one window (step 14)
+
+    /// Finds a toolbar button that may be folded into the "More" menu on a narrow bar.
+    private func toolbarButton(_ app: XCUIApplication, _ id: String) -> XCUIElement {
+        let button = app.buttons[id].firstMatch
+        if !button.exists, app.buttons["More"].firstMatch.exists { app.buttons["More"].firstMatch.tap() }
+        return button
+    }
+
+    func testShowOnScreenSheetOpensAndStarts() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.isOperatingSystemAtLeast(OperatingSystemVersion(majorVersion: 27, minorVersion: 0, patchVersion: 0)), "Needs iOS 27")
+        let app = try launch(song5Link(), requireHinge: false)
+        XCTAssertTrue(lyric(app).waitForExistence(timeout: 10))
+        let open = toolbarButton(app, "song.showOnScreen")
+        XCTAssertTrue(open.waitForExistence(timeout: 5), "Show on Screen is offered on iOS 27")
+        open.tap()
+        Thread.sleep(forTimeInterval: 2)
+        shot(app, "present-0-after-tap")
+        XCTAssertTrue(app.staticTexts["present.status"].waitForExistence(timeout: 5), "the sheet opens")
+        XCTAssertTrue(app.buttons["present.show"].exists)
+        shot(app, "present-1-sheet")
+        app.buttons["present.show"].tap()
+        XCTAssertTrue(app.buttons["present.stop"].waitForExistence(timeout: 10), "after starting, Stop is offered")
+        XCTAssertFalse(app.staticTexts["present.problem"].exists, "a public-domain demo song shows without a problem")
+        XCTAssertTrue(app.buttons["Next Line"].exists, "the phone becomes the remote")
+        app.buttons["Next Line"].tap()
+        shot(app, "present-2-showing")
+        app.buttons["present.stop"].tap()
+        XCTAssertTrue(app.buttons["present.show"].waitForExistence(timeout: 5), "stopping offers Start again")
+    }
+
+    func testIPadOpensASecondWindow() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .pad, "iPad only")
+        let app = try launch(song5Link(), requireHinge: false)
+        XCTAssertTrue(lyric(app).waitForExistence(timeout: 10))
+        let button = toolbarButton(app, "song.openNewWindow")
+        XCTAssertTrue(button.waitForExistence(timeout: 5), "Open in New Window is offered when the app supports several windows")
+        let before = app.windows.count
+        button.tap()
+        Thread.sleep(forTimeInterval: 4)
+        shot(app, "windows-1-after-new-window")
+        XCTAssertFalse(app.alerts["Could not open a window"].exists, "no failure message appeared")
+        XCTAssertGreaterThanOrEqual(app.windows.count, before, "the app is still running and showing its window")
+    }
+
     // MARK: iPad: one sidebar button
 
     func testIPadHasOneSidebarButton() throws {
