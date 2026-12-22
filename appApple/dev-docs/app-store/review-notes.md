@@ -37,3 +37,10 @@ iHymns is a reader for hymns and worship songs. The whole catalogue can be brows
 **Song rights.** The store build shows only songs whose public-domain status has been confirmed (decision D-017); it does not show songs under copyright. **CREATE BEFORE SUBMIT:** do not submit until issue #2280 (the store builds ask the server for public-domain songs only, and the server enforces it) is done and checked on a real build.
 
 **Privacy.** Policy: https://ihymns.app/privacy · Terms: https://ihymns.app/terms · Support: https://ihymns.app/help
+
+## Public-domain songs only (#2280)
+
+Store builds send the content-scope header and show only songs confirmed as
+public domain. The App Review demo account MUST hold no licence and belong to no
+organisation, and the free tier's "Copyrighted" ability must be OFF on
+`/manage/tiers` (D-020), otherwise the reviewer would see copyrighted songs.

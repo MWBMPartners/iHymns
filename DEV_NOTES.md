@@ -2696,3 +2696,16 @@ Full feature detail is in `CHANGELOG.md`'s `[unreleased]` section — the notes 
 > CI/CD pipeline for when it ships.
 
 Last updated: 2026-08-28
+
+
+## Public-domain-only viewing (#2280)
+
+Why: the Apple and Google store builds must show only songs we have confirmed
+are public domain. How it works, in short: see rule 57 in `.claude/CLAUDE.md`
+and the plan `docs/plans/public-domain-store-gating-2280.md`. Lessons worth
+keeping: (1) a hand-listed set of "places that read songs" would have missed
+sites, so `tests/php/test-pd-scope-guard.php` finds them from the tree; (2) a
+first version of the media-wiring test stayed green when the check was removed,
+so it now matches the exact statement; (3) Live Follow state holds only ids and
+numbers, so no song title can leak through it; (4) which tier is restricted is
+a database setting on `/manage/tiers`, not code (D-020).
