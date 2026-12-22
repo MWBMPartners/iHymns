@@ -70,6 +70,13 @@ Scripts/screenshots.sh <UDID> fastlane/screenshots/en-US/<Folder>
 # Mac: Scripts/build-demo.sh iHymns "platform=macOS"; Scripts/screenshots-mac.sh <out>
 #      (the terminal needs Screen Recording permission)
 ```
+**iPhone Duo** (two screens, so say which one with `SIM_DISPLAY`):
+```
+SIM_DISPLAY=primary   Scripts/screenshots.sh <DUO-UDID> <out-outer>   # closed, 1398 x 2034
+SIM_DISPLAY=primary-1 Scripts/screenshots.sh <DUO-UDID> <out-inner>   # phone must be open, 2007 x 2853
+```
+A fresh Duo simulator starts closed. `simctl` cannot open it; use Device Hub in Xcode 27.1+ or a UI test.
+
 Build output goes to `appApple/build/dd` (ignored by git; delete it afterwards). List simulators with
 `xcrun simctl list devices available`.
 
@@ -78,8 +85,12 @@ Build output goes to `appApple/build/dd` (ignored by git; delete it afterwards).
 * **Apple Watch (required by Apple for a watchOS app):** the Watch app crashes at launch in the simulator
   (`EXC_BREAKPOINT`, unpaired watch simulator; not caused by demo mode, which the Watch app does not use).
   No honest screenshot could be taken. Needs a paired iPhone and Watch simulator, or a real watch.
-* **iPhone Duo (optional until April 2027):** the iPhone Duo simulator would not produce a screenshot
-  (`simctl io screenshot` returned "Invalid argument").
+* **iPhone Duo (required from April 2027 for apps built with the iOS 27.1 SDK or later):** not yet captured.
+  The earlier failure (`simctl io screenshot` returning "Invalid argument") happened because the Duo has two
+  built-in screens and the command will not pick one. It works when told which: `SIM_DISPLAY=primary` gives
+  the outer screen (1398 x 2034) and `SIM_DISPLAY=primary-1` the inner screen (2007 x 2853); both sizes were
+  checked on the simulator (#2283). See "iPhone Duo" under "How to regenerate". The real shots wait for the
+  Duo layout work and for confirmed public-domain demo hymns.
 * **Apple TV:** only "Choose a Song" and "Songbooks" were captured. The Search tab and putting a song on the
   projection screen did not work in the simulator (Search returned to the tvOS home screen), so those are
   missing and need a look.
