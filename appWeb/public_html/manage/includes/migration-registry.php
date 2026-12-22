@@ -3758,6 +3758,25 @@ return [
        trigger-presence clause would pin this card pending forever on exactly
        the hosts the friendly-skip path exists for. #793's own card already
        owns trigger pendency via its sentinel. */
+    'pd-confirmation' => [
+        'script' => 'migrate-pd-confirmation.php',
+        'card' => [
+            'title'  => 'Public-domain confirmation (#2280)',
+            'body'   => 'Adds <code>LyricsPdConfirmedAt/By</code> and <code>MusicPdConfirmedAt/By</code>'
+                      . ' to <code>tblSongs</code> (who confirmed a song is public domain, and when),'
+                      . ' an <code>idx_Songs_PdServe</code> index and two attribution FKs. Dormant until'
+                      . ' the public-domain rule is switched on. Nothing is auto-confirmed. Idempotent.',
+            'button' => 'Run Public-domain Confirmation Migration',
+        ],
+        'probe' => static fn(\mysqli $db) =>
+               !_migProbe_columnExists($db, 'tblSongs', 'LyricsPdConfirmedAt')
+            || !_migProbe_columnExists($db, 'tblSongs', 'LyricsPdConfirmedBy')
+            || !_migProbe_columnExists($db, 'tblSongs', 'MusicPdConfirmedAt')
+            || !_migProbe_columnExists($db, 'tblSongs', 'MusicPdConfirmedBy')
+            || !_migProbe_indexExists($db, 'tblSongs', 'idx_Songs_PdServe')
+            || !_migProbe_constraintExists($db, 'tblSongs', 'fk_Songs_LyricsPdConfirmedBy')
+            || !_migProbe_constraintExists($db, 'tblSongs', 'fk_Songs_MusicPdConfirmedBy'),
+    ],
     'song-soft-delete' => [
         'script' => 'migrate-song-soft-delete.php',
         'card' => [
