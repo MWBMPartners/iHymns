@@ -1,13 +1,12 @@
 // SongPresentationActions.swift
 // iHymns (IHFeatures)
 //
-// ELI5: Adds two small buttons to a song's bottom bar on iPhone and iPad: "Show on Screen" (put the words
+// ELI5: Adds one "More" menu to a song's bottom bar, holding two actions, on iPhone and iPad: "Show on Screen" (put the words
 // on a projector, TV or AirPlay screen) and "Open in New Window" (a second window, for example a set list
 // in one window and a song in the other). A button only appears when the device can really do it.
 //
 // DETAILED (#2283 steps 13 and 14): the same single-modifier pattern as `SongCompareEntryModifier`, so
-// `SongDetailView` pays one line. Both buttons are low toolbar priority (they fold into the overflow first,
-// plan 3.4). "Show on Screen" needs the shared `PhonePresenter` in the environment, which the window root
+// `SongDetailView` pays one line. The menu is low toolbar priority (it folds into the overflow first, plan 3.4). "Show on Screen" needs the shared `PhonePresenter` in the environment, which the window root
 // only supplies on iOS 27.0+ (`PhonePresenter.isSupportedHere`). "Open in New Window" is FAILURE-SAFE (plan
 // 6.4): it appears only when the app declares multiple scenes (`supportsMultipleScenes`), and an error from
 // the system (the iPhone Duo OUTER screen cannot create windows) lands in a plain-words alert instead of
@@ -70,17 +69,22 @@ private struct SongPresentationActionsModifier: ViewModifier {
         content
             .toolbar {
                 PrioritisedToolbarGroup(priority: .low, placement: .bottomBar) {
-                    if presenter != nil {
-                        Button { isShowingControls = true } label: { Label("Show on Screen", systemImage: "rectangle.on.rectangle") }
+                    // One "More" menu holds both actions, so a narrow bar shows ONE button for them, not two.
+                    if presenter != nil || NewWindowRequest.isAvailable {
+                        Menu {
+                            if presenter != nil {
+                                Button { isShowingControls = true } label: { Label("Show on Screen", systemImage: "rectangle.on.rectangle") }
+                                    .accessibilityIdentifier("song.showOnScreen")
+                            }
+                            if NewWindowRequest.isAvailable {
+                                Button {
+                                    NewWindowRequest.open(songId: songId) { windowProblem = $0 }
+                                } label: { Label("Open in New Window", systemImage: "macwindow.badge.plus") }
+                                    .accessibilityIdentifier("song.openNewWindow")
+                            }
+                        } label: { Label("More", systemImage: "ellipsis.circle") }
                             .disabled(!isLoaded)
-                            .accessibilityIdentifier("song.showOnScreen")
-                    }
-                    if NewWindowRequest.isAvailable {
-                        Button {
-                            NewWindowRequest.open(songId: songId) { windowProblem = $0 }
-                        } label: { Label("Open in New Window", systemImage: "macwindow.badge.plus") }
-                            .disabled(!isLoaded)
-                            .accessibilityIdentifier("song.openNewWindow")
+                            .accessibilityIdentifier("song.more")
                     }
                 }
             }
@@ -88,6 +92,7 @@ private struct SongPresentationActionsModifier: ViewModifier {
                 if let presenter {
                     PhonePresentControlsView(presenter: presenter, songId: songId, songTitle: title)
                         .presentationDetents([.medium, .large])
+                        .ihSheetScope()
                 }
             }
             .alert("Could not open a window", isPresented: Binding(get: { windowProblem != nil }, set: { if !$0 { windowProblem = nil } })) {
