@@ -125,12 +125,12 @@ jobs:
       - name: Select the newest stable Xcode 27.1 or later
         run: |
           # iPhone Duo support (#2283, D-022 OD-1) needs a STABLE Xcode 27.1 or newer (same rule as apple.yml):
-          # only /Applications/Xcode_27.<minor>[.<patch>].app, minor 1 or higher, highest version wins, no beta
+          # only /Applications/Xcode_27.<minor>[.<patch>].app with minor 1 or higher, or any later major version (28, 29 ...), highest version wins, no beta
           # names. This workflow stays manual-only (D-013; releases are built on the owner's Mac, rule A22).
           XCODE_APP=""
-          for app in $(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V); do
+          for app in $(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V); do
             name="$(basename "$app" .app)"
-            if echo "$name" | grep -Eq '^Xcode_27\.([1-9][0-9]*)(\.[0-9]+)?$'; then XCODE_APP="$app"; fi
+            if echo "$name" | grep -Eq '^Xcode_(27\.([1-9][0-9]*)|(2[89]|[3-9][0-9])(\.[0-9]+)?)(\.[0-9]+)?$'; then XCODE_APP="$app"; fi
           done
           if [ -z "$XCODE_APP" ]; then
             echo "::error::No stable Xcode 27.1 or later is installed on this runner."

@@ -71,14 +71,14 @@ jobs:
         run: |
           # iPhone Duo support (#2283, D-022 OD-1) uses tools that only exist in the
           # iOS 27.1 SDK or later, so this check needs a STABLE Xcode 27.1 or newer.
-          # Rules: only /Applications/Xcode_27.<minor>[.<patch>].app (no beta, RC or
+          # Rules: only /Applications/Xcode_27.<minor>[.<patch>].app with minor 1+, or any later major (no beta, RC or
           # "release candidate" names), minor 1 or higher, highest version wins.
           # If none matches, stop here loudly. Falling back to Xcode 26 or a beta
           # would only fail later with confusing "unknown type" errors.
           XCODE_APP=""
-          for app in $(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V); do
+          for app in $(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V); do
             name="$(basename "$app" .app)"
-            if echo "$name" | grep -Eq '^Xcode_27\.([1-9][0-9]*)(\.[0-9]+)?$'; then
+            if echo "$name" | grep -Eq '^Xcode_(27\.([1-9][0-9]*)|(2[89]|[3-9][0-9])(\.[0-9]+)?)(\.[0-9]+)?$'; then
               XCODE_APP="$app"
             fi
           done
