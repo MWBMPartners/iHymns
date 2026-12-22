@@ -380,6 +380,13 @@ function sitemapIfNoneMatchHits(string $ifNoneMatch, string $etag): bool
  * ONE section to an empty list, never a fatal for the whole file.
  * ========================================================================= */
 
+/** #2280 — extra song filter: only confirmed public-domain songs are listed when the rule is in force. Empty otherwise. */
+function sitemapPdScopeClause(\mysqli $db): string
+{
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pd_scope.php';
+    return pdScopeRequestRestricted() ? ' AND ' . songAudienceSql($db, 's', true) : '';
+}
+
 /**
  * How many songs are actually advertised — feeds pagination for BOTH the
  * index (how many `/sitemap-songs-N.xml` entries to list) and the `songs`
@@ -408,6 +415,7 @@ function sitemapVisibleSongsCount(\mysqli $db): int
     $visible  = songVisibleSql($db, 's');
     $servable = songServableSql($db, 's');
     $pdOnly   = (APP_CONFIG['features']['public_domain_only'] ?? false) ? ' AND s.LyricsPublicDomain = 1' : '';
+    $pdOnly  .= sitemapPdScopeClause($db);   /* #2280 — crawlers are anonymous, so restricted whenever the rule is on */
     $res = $db->query("SELECT COUNT(*) AS c FROM tblSongs s WHERE {$visible} AND {$servable}{$pdOnly}");
     return (int)(($res instanceof \mysqli_result ? $res->fetch_assoc() : null)['c'] ?? 0);
 }
@@ -537,6 +545,7 @@ function sitemapSectionSongs(\mysqli $db, string $baseUrl, int $page): array
         $visible  = songVisibleSql($db, 's');
         $servable = songServableSql($db, 's');
         $pdOnly   = (APP_CONFIG['features']['public_domain_only'] ?? false) ? ' AND s.LyricsPublicDomain = 1' : '';
+        $pdOnly  .= sitemapPdScopeClause($db);   /* #2280 */
         $limit    = IHYMNS_SITEMAP_PAGE_SIZE;
         $offset   = ($page - 1) * IHYMNS_SITEMAP_PAGE_SIZE;
         /* List each song under the SAME address its page names as preferred

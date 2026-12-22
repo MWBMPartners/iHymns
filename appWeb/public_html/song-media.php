@@ -269,6 +269,17 @@ if (isset($_COOKIE['ihymns_sf_presence_token'])
     $presence = (string)$_COOKIE['ihymns_sf_presence_token'];
 }
 
+/* Gate 0 — #2280 public-domain scope. A restricted viewer (signed out / unlicensed, rule in
+   force) may only be given the bytes of a song whose LYRICS and MUSIC are both confirmed public
+   domain. 404 with no body, like an absent row. A verified no-op when the rule is off or the
+   viewer is licensed; fails closed on any error. */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pd_scope.php';
+pdScopeSetRequestUser($userId);
+if (!pdScopeMediaAllowed($db, (string)$row['SongId'])) {
+    http_response_code(404);
+    exit;
+}
+
 /* Gate 1 — entity. Returns ['allowed' => bool, 'reason' => string]; deny → 403
    with a brief plaintext reason so a curator inspecting Network can see why. */
 $gate = checkContentAccess('song', (string)$row['SongId'], $userId, 'PWA', $presence);
