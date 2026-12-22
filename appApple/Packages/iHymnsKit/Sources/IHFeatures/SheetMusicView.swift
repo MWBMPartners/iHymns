@@ -33,11 +33,10 @@ struct SheetMusicView: View {
     let url: URL
 
     @Environment(\.dismiss) private var dismiss
-    @State private var viewModel = SheetMusicViewModel()
 
     var body: some View {
         NavigationStack {
-            content
+            SheetMusicPane(url: url)
                 .navigationTitle("Sheet Music")
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
@@ -46,7 +45,18 @@ struct SheetMusicView: View {
                 }
                 .ihSingleButtonSheetToolbar()
         }
-        .task { await viewModel.loadIfNeeded(url: url) }
+    }
+}
+
+/// The sheet-music page itself, without a navigation stack, so it can also sit beside the words in
+/// the reading spread (#2283).
+struct SheetMusicPane: View {
+    let url: URL
+    @State private var viewModel = SheetMusicViewModel()
+
+    var body: some View {
+        content
+            .task { await viewModel.loadIfNeeded(url: url) }
     }
 
     @ViewBuilder

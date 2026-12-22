@@ -186,6 +186,7 @@ public struct RootContainerView: View {
             // Applied AFTER the inset: the inset's own content does not inherit an
             // environment value set before it, which crashed the app at launch.
             .environment(nowPlayingViewModel)
+            .environment(navigationState)
             // The "go to the playing song" page, presented ONCE for the whole app (#2283): the bar can be
             // drawn in more than one place at the same time, so it only sets a flag and does not own the sheet.
             .sheet(isPresented: $nowPlayingViewModel.isPresentingSongDetail) {
