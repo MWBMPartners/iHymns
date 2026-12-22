@@ -19,3 +19,5 @@
 **Where:** Issues #2273, #2277, #2278; the build setting for the server is part of #2278.
 
 **Supersedes:** nothing (the build-number choice is an exception to rule A18).
+
+**Superseded in part by:** D-016

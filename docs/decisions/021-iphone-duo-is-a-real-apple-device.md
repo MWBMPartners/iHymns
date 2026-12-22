@@ -11,3 +11,5 @@
 **Where:** New issue #2283 (research with Apple's documentation, plan, build, test on the Duo simulator, screenshots at the Duo sizes).
 
 **Supersedes:** The "Duo" part of D-014.
+
+**Superseded in part by:** D-022

@@ -16,3 +16,5 @@
 **Where:** #2283; plan `docs/plans/iphone-duo-2283.md`.
 
 **Supersedes:** Nothing. Builds on D-021.
+
+**Superseded in part by:** D-023
