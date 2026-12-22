@@ -101,13 +101,16 @@ extension AppNavigationState {
     /// A binding for the split view's `preferredCompactColumn`. When the system moves it back to the list
     /// (the reader tapped Back on the song side of a closed phone) what was picked is forgotten, matching
     /// what the reader last did.
-    public func compactColumnBinding(for section: RootSection) -> Binding<NavigationSplitViewColumn> {
+    public func compactColumnBinding(for section: RootSection, isCollapsed: Bool = true) -> Binding<NavigationSplitViewColumn> {
         Binding(
             get: { self.compactColumn[section] ?? .sidebar },
             set: { newValue in
                 let old = self.compactColumn[section] ?? .sidebar
+                // Only a COLLAPSED split view (a closed phone, one column on screen) means "Back to the list".
+                // An open Duo or an iPad shows both columns, and the split view still writes `.sidebar` there
+                // when the song side pops, which must not wipe the pick (#2283 review).
                 if newValue == .sidebar, old == .detail {
-                    self.clearSelection(section)
+                    if isCollapsed { self.clearSelection(section) } else { self.compactColumn[section] = .sidebar }
                 } else {
                     self.compactColumn[section] = newValue
                 }

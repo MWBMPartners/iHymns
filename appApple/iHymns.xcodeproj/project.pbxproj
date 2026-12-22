@@ -31,6 +31,8 @@
 		A1C0000000000000000000B1 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A1C0000000000000000000A1 /* Assets.xcassets */; };
 		A1C0000000000000000000B2 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A1C0000000000000000000A2 /* Assets.xcassets */; };
 		A1C0000000000000000000B3 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A1C0000000000000000000A3 /* Assets.xcassets */; };
+		B2C000000000000000000712 /* DuoUITestCase.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C000000000000000000711 /* DuoUITestCase.swift */; };
+		B2C000000000000000000714 /* DuoPresentationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C000000000000000000713 /* DuoPresentationTests.swift */; };
 		B2C000000000000000000707 /* DuoPoseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C000000000000000000706 /* DuoPoseTests.swift */; };
 /* End PBXBuildFile section */
 
@@ -102,6 +104,8 @@
 		A1C0000000000000000000A1 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A1C0000000000000000000A2 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A1C0000000000000000000A3 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		B2C000000000000000000711 /* DuoUITestCase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuoUITestCase.swift; sourceTree = "<group>"; };
+		B2C000000000000000000713 /* DuoPresentationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuoPresentationTests.swift; sourceTree = "<group>"; };
 		B2C000000000000000000706 /* DuoPoseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuoPoseTests.swift; sourceTree = "<group>"; };
 		B2C000000000000000000702 /* iHymnsUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = iHymnsUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -305,6 +309,8 @@
 			isa = PBXGroup;
 			children = (
 				B2C000000000000000000706 /* DuoPoseTests.swift */,
+				B2C000000000000000000713 /* DuoPresentationTests.swift */,
+				B2C000000000000000000711 /* DuoUITestCase.swift */,
 			);
 			path = UITests;
 			sourceTree = "<group>";
@@ -544,6 +550,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				B2C000000000000000000707 /* DuoPoseTests.swift in Sources */,
+				B2C000000000000000000714 /* DuoPresentationTests.swift in Sources */,
+				B2C000000000000000000712 /* DuoUITestCase.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

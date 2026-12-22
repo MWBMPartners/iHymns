@@ -15,45 +15,7 @@
 import XCTest
 
 @MainActor
-final class DuoPoseTests: XCTestCase {
-    private let closed: CGFloat = 0
-    private let halfOpen: CGFloat = 1.8
-    private let flat: CGFloat = .pi
-
-    // MARK: helpers
-
-    private func launch(_ extra: [String] = [], requireHinge: Bool = true) throws -> XCUIApplication {
-        if requireHinge { try XCTSkipIf(XCUIDevice.shared.hinge == nil, "Needs an iPhone Duo simulator (hinge).") }
-        continueAfterFailure = false
-        // The simulator keeps the hinge angle between tests, so every test starts from closed.
-        if requireHinge, XCUIDevice.shared.hinge != nil { setHinge(closed) }
-        let app = XCUIApplication()
-        app.launchArguments = ["-IHYMNS_SCREENSHOT_DEMO"] + extra
-        app.launch()
-        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
-        return app
-    }
-
-    private func setHinge(_ angle: CGFloat) {
-        XCUIDevice.shared.hinge?.angle = angle
-        Thread.sleep(forTimeInterval: 3)
-    }
-
-    private func shot(_ app: XCUIApplication, _ name: String) {
-        let attachment = XCTAttachment(screenshot: app.screenshot())
-        attachment.name = name
-        attachment.lifetime = .keepAlways
-        add(attachment)
-    }
-
-    private func lyric(_ app: XCUIApplication, _ text: String = "E’en though it be a cross that raiseth me;") -> XCUIElement {
-        app.staticTexts[text].firstMatch
-    }
-
-    private func depths(_ app: XCUIApplication) -> String { app.staticTexts["debug.pathDepths"].label }
-
-    private func song5Link() -> [String] { ["-IHYMNS_DEMO_SCREEN", "song", "-IHYMNS_DEMO_SONG", "HYM-0003"] }
-
+final class DuoPoseTests: DuoUITestCase {
     // MARK: the song survives the phone opening and closing
 
     func testSongSurvivesOpeningAndClosing() throws {
@@ -96,11 +58,6 @@ final class DuoPoseTests: XCTestCase {
 
     // MARK: a TAPPED song is kept like a linked one (D-023)
 
-    private func songRow(_ app: XCUIApplication) -> XCUIElement {
-        app.buttons.matching(NSPredicate(format: "label CONTAINS 'Nearer, My God'")).firstMatch
-    }
-    private func place(_ app: XCUIApplication) -> String { app.staticTexts["debug.place"].label }
-
     func testTappedSongSurvivesOpeningAndClosing() throws {
         let app = try launch(["-IHYMNS_DEMO_SCREEN", "search"])
         XCTAssertTrue(songRow(app).waitForExistence(timeout: 10))
@@ -136,14 +93,57 @@ final class DuoPoseTests: XCTestCase {
         XCTAssertTrue(lyric(app).waitForExistence(timeout: 10), "song 3 still shown after closing")
         setHinge(flat)
         XCTAssertTrue(lyric(app).waitForExistence(timeout: 10), "and after opening again")
-        // Back on the song side returns to the songbook's songs.
-        let back = app.buttons.matching(NSPredicate(format: "label == 'Back' OR label CONTAINS 'Classic'")).firstMatch
-        if back.waitForExistence(timeout: 3) {
+        // Back on the OPEN phone pops the song and shows the songbook's songs again; the pick is kept (plan section 4).
+        let back = exactBack(app)
+        XCTAssertTrue(back.waitForExistence(timeout: 3), "a Back button on the song side")
+        back.tap()
+        XCTAssertTrue(song3.waitForExistence(timeout: 5), "the songbook's songs are showing again")
+        XCTAssertFalse(lyric(app).exists, "the song is gone after Back")
+        XCTAssertTrue(place(app).contains("songbooks=songbook:HYM+0"), "the songbook pick is kept on an open phone: " + place(app))
+    }
+
+    func testBackWhileClosedOnASongbookForgetsIt() throws {
+        let app = try launch(["-IHYMNS_DEMO_SCREEN", "songbooks"])
+        let tile = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Classic Hymns' OR label CONTAINS 'HYM'")).firstMatch
+        XCTAssertTrue(tile.waitForExistence(timeout: 10), "a songbook tile")
+        tile.tap()
+        XCTAssertTrue(place(app).contains("songbooks=songbook:HYM"), place(app))
+        let back = exactBack(app)
+        XCTAssertTrue(back.waitForExistence(timeout: 5), "Back is offered on the closed phone")
+        back.tap()
+        XCTAssertTrue(tile.waitForExistence(timeout: 5), "the songbook tiles are showing again")
+        XCTAssertTrue(place(app).contains("songbooks=-+0"), "Back on a closed phone forgets the pick: " + place(app))
+    }
+
+    func testBackWhileClosedOnAHomeCardForgetsIt() throws {
+        let app = try launch()
+        let sotd = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Song of the Day'")).firstMatch
+        XCTAssertTrue(sotd.waitForExistence(timeout: 10))
+        sotd.tap()
+        XCTAssertTrue(lyric(app).waitForExistence(timeout: 10))
+        let back = exactBack(app)
+        XCTAssertTrue(back.waitForExistence(timeout: 5), "Back is offered on the closed phone")
+        back.tap()
+        XCTAssertTrue(sotd.waitForExistence(timeout: 5), "Home is showing again")
+        XCTAssertTrue(place(app).contains("home=-+0"), place(app))
+    }
+
+    func testBackOnAnOpenPhoneAfterAHomeCardKeepsThePick() throws {
+        let app = try launch()
+        setHinge(flat)
+        let sotd = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Song of the Day'")).firstMatch
+        XCTAssertTrue(sotd.waitForExistence(timeout: 10))
+        sotd.tap()
+        XCTAssertTrue(lyric(app).waitForExistence(timeout: 10))
+        let before = place(app)
+        // A screen pushed on top of the pick (the related-songs shelf, when present) pops back to the pick.
+        let back = exactBack(app)
+        if back.waitForExistence(timeout: 2) {
             back.tap()
-            XCTAssertTrue(place(app).contains("songbooks=-"), "Back clears the pick (compact column went back to the list): " + place(app))
-            XCTAssertFalse(lyric(app).exists, "the song is gone after Back")
+            Thread.sleep(forTimeInterval: 1)
+            XCTAssertTrue(place(app).contains("home=song:"), "the pick survived a Back on the open phone: " + place(app))
         } else {
-            XCTFail("no Back button on the song side")
+            XCTAssertTrue(before.contains("home=song:"), "no Back at the root of the pick; the pick is kept: " + before)
         }
     }
 
@@ -164,7 +164,7 @@ final class DuoPoseTests: XCTestCase {
         XCTAssertTrue(songRow(app).waitForExistence(timeout: 10))
         songRow(app).tap()
         XCTAssertTrue(lyric(app).waitForExistence(timeout: 10))
-        let back = app.buttons.matching(NSPredicate(format: "label == 'Back'")).firstMatch
+        let back = exactBack(app)
         XCTAssertTrue(back.waitForExistence(timeout: 5))
         back.tap()
         Thread.sleep(forTimeInterval: 1)
@@ -193,6 +193,34 @@ final class DuoPoseTests: XCTestCase {
         XCTAssertTrue(place(again).contains("search=song:HYM-0003"), place(again))
     }
 
+    func testScreenPushedOnTopOfThePickIsRestoredAfterRelaunch() throws {
+        // A songbook is picked (the pick), and a song is pushed on top of it (the saved path). Both must come back.
+        let app = try launch(["-IHYMNS_DEMO_SCREEN", "songbooks", "-IHYMNS_PLACE_TO_DEFAULTS"], requireHinge: false)
+        let tile = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Classic Hymns' OR label CONTAINS 'HYM'")).firstMatch
+        XCTAssertTrue(tile.waitForExistence(timeout: 10))
+        tile.tap()
+        XCTAssertTrue(songRow(app).waitForExistence(timeout: 10))
+        songRow(app).tap()
+        XCTAssertTrue(lyric(app).waitForExistence(timeout: 10))
+        XCTAssertTrue(place(app).contains("songbooks=songbook:HYM+1"), place(app))
+        Thread.sleep(forTimeInterval: 1.5)
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 2)
+        app.terminate()
+        let again = XCUIApplication()
+        again.launchArguments = ["-IHYMNS_SCREENSHOT_DEMO", "-IHYMNS_PLACE_FROM_DEFAULTS"]
+        again.launch()
+        XCTAssertTrue(again.wait(for: .runningForeground, timeout: 20))
+        XCTAssertTrue(lyric(again).waitForExistence(timeout: 15), "the pushed song is shown after a relaunch")
+        XCTAssertTrue(place(again).contains("songbooks=songbook:HYM+1"), "pick and pushed screen both restored: " + place(again))
+        // Back pops to the songbook's songs (the pick survived underneath).
+        let back = exactBack(again)
+        if back.waitForExistence(timeout: 3) {
+            back.tap()
+            XCTAssertTrue(place(again).contains("songbooks=songbook:HYM+0") || place(again).contains("songbooks=-+0"), place(again))
+        }
+    }
+
     // MARK: the reading spread (review findings)
 
     func testSpreadEndsWhenTheSongLeaves() throws {
@@ -200,13 +228,13 @@ final class DuoPoseTests: XCTestCase {
         setHinge(flat)
         XCTAssertTrue(lyric(app).waitForExistence(timeout: 10))
         let spread = app.buttons["Spread"].firstMatch
-        if !spread.exists, app.buttons["More"].firstMatch.exists { app.buttons["More"].firstMatch.tap() }
+        if !spread.exists, overflow(app).exists { overflow(app).tap() }
         XCTAssertTrue(spread.waitForExistence(timeout: 5))
         spread.tap()
         Thread.sleep(forTimeInterval: 2)
         // Close the phone, Back out of the song, open it again: the list must be there, not a blank page.
         setHinge(closed)
-        let back = app.buttons.matching(NSPredicate(format: "label == 'Back'")).firstMatch
+        let back = exactBack(app)
         XCTAssertTrue(back.waitForExistence(timeout: 5), "Back is offered while closed")
         back.tap()
         Thread.sleep(forTimeInterval: 1)
@@ -224,7 +252,7 @@ final class DuoPoseTests: XCTestCase {
         bar.tap()
         XCTAssertTrue(app.staticTexts["Amazing grace! How sweet the sound"].firstMatch.waitForExistence(timeout: 10), "the sheet shows the song")
         let spread = app.buttons["Spread"].firstMatch
-        if !spread.exists, app.buttons["More"].firstMatch.exists { app.buttons["More"].firstMatch.tap() }
+        if !spread.exists, overflow(app).exists { overflow(app).tap() }
         XCTAssertFalse(app.buttons["Spread"].exists, "a sheet has no list to hide, so no Spread button")
     }
 
@@ -255,7 +283,7 @@ final class DuoPoseTests: XCTestCase {
         setHinge(flat)
         XCTAssertTrue(lyric(app).waitForExistence(timeout: 10))
         let spread = app.buttons["Spread"].firstMatch
-        if !spread.exists, app.buttons["More"].firstMatch.exists { app.buttons["More"].firstMatch.tap() }
+        if !spread.exists, overflow(app).exists { overflow(app).tap() }
         _ = spread.waitForExistence(timeout: 5)
         XCTAssertTrue(spread.exists, "Spread button is offered because a companion exists")
         let beforeX = lyric(app).frame.minX
@@ -268,7 +296,7 @@ final class DuoPoseTests: XCTestCase {
         app.buttons["Translation"].firstMatch.tap()
         Thread.sleep(forTimeInterval: 2)
         shot(app, "duo-6-spread-translation")
-        (app.buttons["Single Page"].firstMatch.exists ? app.buttons["Single Page"].firstMatch : app.buttons["More"].firstMatch).tap()
+        (app.buttons["Single Page"].firstMatch.exists ? app.buttons["Single Page"].firstMatch : overflow(app)).tap()
     }
 
     // MARK: the spread is not offered when no companion exists
@@ -280,72 +308,4 @@ final class DuoPoseTests: XCTestCase {
         XCTAssertFalse(app.buttons["Spread"].exists, "no empty second page is offered")
     }
 
-    // MARK: words on a connected screen (step 13) and more than one window (step 14)
-
-    /// Finds a toolbar button that may be folded into the "More" menu on a narrow bar.
-    private func toolbarButton(_ app: XCUIApplication, _ id: String) -> XCUIElement {
-        let button = app.buttons[id].firstMatch
-        if !button.exists, app.buttons["More"].firstMatch.exists { app.buttons["More"].firstMatch.tap() }
-        return button
-    }
-
-    func testShowOnScreenSheetOpensAndStarts() throws {
-        try XCTSkipUnless(ProcessInfo.processInfo.isOperatingSystemAtLeast(OperatingSystemVersion(majorVersion: 27, minorVersion: 0, patchVersion: 0)), "Needs iOS 27")
-        let app = try launch(song5Link(), requireHinge: false)
-        XCTAssertTrue(lyric(app).waitForExistence(timeout: 10))
-        let open = toolbarButton(app, "song.showOnScreen")
-        XCTAssertTrue(open.waitForExistence(timeout: 5), "Show on Screen is offered on iOS 27")
-        open.tap()
-        Thread.sleep(forTimeInterval: 2)
-        shot(app, "present-0-after-tap")
-        XCTAssertTrue(app.staticTexts["present.status"].waitForExistence(timeout: 5), "the sheet opens")
-        XCTAssertTrue(app.buttons["present.show"].exists)
-        shot(app, "present-1-sheet")
-        app.buttons["present.show"].tap()
-        XCTAssertTrue(app.buttons["present.stop"].waitForExistence(timeout: 10), "after starting, Stop is offered")
-        XCTAssertFalse(app.staticTexts["present.problem"].exists, "a public-domain demo song shows without a problem")
-        XCTAssertTrue(app.buttons["Next Line"].exists, "the phone becomes the remote")
-        app.buttons["Next Line"].tap()
-        shot(app, "present-2-showing")
-        app.buttons["present.stop"].tap()
-        XCTAssertTrue(app.buttons["present.show"].waitForExistence(timeout: 5), "stopping offers Start again")
-    }
-
-    func testIPadOpensASecondWindow() throws {
-        try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .pad, "iPad only")
-        let app = try launch(song5Link(), requireHinge: false)
-        XCTAssertTrue(lyric(app).waitForExistence(timeout: 10))
-        let button = toolbarButton(app, "song.openNewWindow")
-        XCTAssertTrue(button.waitForExistence(timeout: 5), "Open in New Window is offered when the app supports several windows")
-        let before = app.windows.count
-        button.tap()
-        Thread.sleep(forTimeInterval: 4)
-        shot(app, "windows-1-after-new-window")
-        XCTAssertFalse(app.alerts["Could not open a window"].exists, "no failure message appeared")
-        XCTAssertGreaterThanOrEqual(app.windows.count, before, "the app is still running and showing its window")
-    }
-
-    // MARK: iPad: one sidebar button
-
-    func testIPadHasOneSidebarButton() throws {
-        try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .pad, "iPad only")
-        let app = try launch(requireHinge: false)
-        let buttons = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'sidebar'"))
-        XCTAssertEqual(buttons.count, 1, "exactly one sidebar button")
-        shot(app, "ipad-home")
-    }
-
-    func testIPadRowIsHighlighted() throws {
-        try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .pad, "iPad only")
-        let app = try launch(["-IHYMNS_DEMO_SCREEN", "search"], requireHinge: false)
-        XCTAssertTrue(songRow(app).waitForExistence(timeout: 10))
-        songRow(app).tap()
-        XCTAssertTrue(lyric(app).waitForExistence(timeout: 10))
-        XCTAssertTrue(songRow(app).isSelected, "the tapped row is highlighted")
-        XCUIDevice.shared.orientation = .landscapeLeft
-        Thread.sleep(forTimeInterval: 2)
-        XCTAssertTrue(lyric(app).exists && songRow(app).isSelected, "still selected and shown after rotating")
-        XCUIDevice.shared.orientation = .portrait
-        shot(app, "ipad-row-highlighted")
-    }
 }

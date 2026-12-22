@@ -267,6 +267,10 @@ extension AppRootViewModel {
         if await isSignedInNow() {
             await syncAfterSignIn()
         }
+        // The mirror may lag the actor by a hop; bring it level BEFORE saying the restore is finished, so a
+        // signed-in launch is never mistaken for a signed-out one by anything that waits for this flag.
+        sessionState = await sessionController.state
+        hasFinishedSessionRestore = true
     }
 
     /// Queries the AUTHORITATIVE sign-in state directly from
