@@ -35,6 +35,8 @@ public struct FavoritesView: View {
     public var body: some View {
         content
             .navigationTitle("Favourites")
+            // #2283 — a list screen keeps the tab bar when the side strip is full.
+            .ihToolbarPrefers(.tabBar)
             .navigationDestination(for: SongID.self) { songId in
                 SongDetailView(songId: songId, rootViewModel: rootViewModel)
             }

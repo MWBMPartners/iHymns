@@ -65,6 +65,7 @@ public struct LyricLineEnrichmentSheet: View {
                     Button("Done") { dismiss() }
                 }
             }
+            .ihSingleButtonSheetToolbar()
         }
     }
 

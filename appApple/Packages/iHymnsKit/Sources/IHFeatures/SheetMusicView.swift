@@ -44,6 +44,7 @@ struct SheetMusicView: View {
                         Button("Close") { dismiss() }
                     }
                 }
+                .ihSingleButtonSheetToolbar()
         }
         .task { await viewModel.loadIfNeeded(url: url) }
     }

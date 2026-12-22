@@ -62,6 +62,8 @@ public struct CatalogueListView: View {
     public var body: some View {
         content
             .navigationTitle("Songs")
+            // #2283 — a list screen keeps the tab bar when the side strip is full.
+            .ihToolbarPrefers(.tabBar)
             .searchable(text: $viewModel.searchText, prompt: "Search by title, number, or songbook")
             .searchSuggestions {
                 recentSearchSuggestions
