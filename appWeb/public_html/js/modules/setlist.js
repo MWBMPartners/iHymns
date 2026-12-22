@@ -37,9 +37,11 @@ import { acquireWakeLock, releaseWakeLock } from '../utils/wake-lock.js';
 import { buildRunningOrder, findPlace, describePlace, stepPlace, reconcilePlace, describeOrderChange, msUntilLocalMidnight,
     serviceStart, serviceSetShowOrder, buildRunBlock, serviceParse, serviceAtPlace, serviceEnd, serviceIsRunning, serviceCanResume, serviceStripText,
     screenfulTarget, turnDecide, edgePromptText, TURN_WINDOW_MS,
-    buildServiceSequence, serviceCountNoun, unplacedWarning, cueProjectorText } from './service-run.js';
+    buildServiceSequence, serviceCountNoun, unplacedWarning, cueProjectorText,
+    readySongs, readySummary, readyHeadline } from './service-run.js';
+import { findSavedSongs, saveMissingSongs } from './service-ready.js';
 import { setPresentCarryOnProvider, requestPresentReopen, consumePresentReopen, openPresentMode } from './present-mode.js';
-import { teardownServiceUi, renderTopStrip, renderBackStrip, openListSheet, openEndConfirm, showEdgePrompt, hideEdgePrompt, renderCueCard } from './service-mode.js';
+import { teardownServiceUi, renderTopStrip, renderBackStrip, openListSheet, openEndConfirm, showEdgePrompt, hideEdgePrompt, renderCueCard, openReadyDialog } from './service-mode.js';
 import { prefersReducedMotion } from '../utils/motion.js';
 import { loadTemplates, pickPrintTemplate, fetchSong, renderTemplateBodyHtml, printCss, applyCustomLayout, downloadPrintPdf, printUsageContextFor, promptForCopies, pdfFilenameFor, hideBrokenPrintImages } from './print.js';
 /* #2073 commit 8 — "who sings this line" (voice parts + echo). The song_detail
@@ -1700,6 +1702,10 @@ export class SetList {
                             aria-label="Save this set list as a reusable template" title="Save as template">
                         <i class="fa-solid fa-file-lines" aria-hidden="true"></i>
                     </button>
+                    <button type="button" class="btn btn-outline-primary" id="setlist-ready-btn"
+                            aria-label="Ready for Worship: check every song is saved on this device" title="Ready for Worship">
+                        <i class="fa-solid fa-cloud-arrow-down me-1" aria-hidden="true"></i> Ready for Worship
+                    </button>
                     <button type="button" class="btn btn-primary" id="setlist-service-start-btn"
                             aria-label="Start service from the first song" title="Start service">
                         <i class="fa-solid fa-church me-1" aria-hidden="true"></i> Start service
@@ -1811,6 +1817,11 @@ export class SetList {
             this._goToSlot(first || { id: list.songs[0].id, index: 0, kind: 'song' });
         });
         container.querySelector('#setlist-service-resume-btn')?.addEventListener('click', () => this.resumeService(list));
+        container.querySelector('#setlist-ready-btn')?.addEventListener('click', () => {
+            if (list.songs.length === 0) { this.app.showToast('Add a song first.', 'info', 2000); return; }
+            const seq = buildServiceSequence(list.songs, list.plan);
+            this._openReadyCheck(list.name, buildRunningOrder(seq.ids, seq.titles));
+        });
 
         /* #1533 — ARM ON TAP. Previously the only way into playback was the
            "Use" button, which most people never pressed: tapping a song from
@@ -3404,6 +3415,47 @@ export class SetList {
         }
     }
 
+    /**
+     * "Ready for Worship" (#2305 W7): are all the songs of this running order
+     * saved on this device? One button saves the missing ones. @private
+     * @param {string} name   The set list's name
+     * @param {Array} order   From buildRunningOrder()
+     */
+    async _openReadyCheck(name, order) {
+        const songs = readySongs(order).map((s) => ({ ...s, title: s.title ? toTitleCase(s.title) : null }));
+        if (!('caches' in window) || !('serviceWorker' in navigator)) {
+            this.app.showToast('This browser cannot save songs for offline use.', 'warning', 3500);
+            return;
+        }
+        const dlg = openReadyDialog({ name, onSave: () => save() });
+        const show = (saved, extra = {}) => {
+            const sum = readySummary(songs, saved);
+            dlg.update({ headline: readyHeadline(sum), rows: sum.rows, missing: sum.missing.length, busy: false, ...extra });
+            return sum;
+        };
+        const match = (url) => caches.match(url);
+        let sum = show(await findSavedSongs(songs.map((s) => s.id), match));
+        const save = async () => {
+            const worker = navigator.serviceWorker.controller;
+            if (!worker) { dlg.update({ ...this._readyState(songs, sum), busy: false, note: 'Not ready to save yet. Reload the page and try again.' }); return; }
+            dlg.update({ ...this._readyState(songs, sum), busy: true, note: 'Saving\u2026' });
+            const left = await saveMissingSongs({
+                ids: sum.missing.map((m) => m.id), worker, match,
+                wait: (ms) => new Promise((r) => setTimeout(r, ms)),
+                alive: () => document.contains(dlg.el),
+            });
+            if (!document.contains(dlg.el)) return;
+            sum = show(await findSavedSongs(songs.map((s) => s.id), match),
+                left.size ? { note: `${left.size} could not be saved. Check your connection and try again.` } : { note: '' });
+            announce(readyHeadline(sum));
+        };
+    }
+
+    /** The dialog's current answer, for a re-draw that only changes the button. @private */
+    _readyState(songs, sum) {
+        return { headline: readyHeadline(sum), rows: sum.rows, missing: sum.missing.length };
+    }
+
     /** The List button: the whole running order, tap a row to go there. @private */
     _openServiceList() {
         const ctx = this.getPlaylistContext();
@@ -3416,6 +3468,7 @@ export class SetList {
             order: order.map((slot) => ({ ...slot, title: slot.title ? (slot.kind === 'cue' ? slot.title : toTitleCase(slot.title)) : null })),
             place,
             name: ctx.name,
+            onReady: () => this._openReadyCheck(ctx.name, order),
             onPick: (slot) => this._goToSlot(slot),
             /* The "Show the order" switch matters only while others follow this
                service, so it is offered only while hosting a live session. */

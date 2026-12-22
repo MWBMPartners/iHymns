@@ -25,7 +25,7 @@
 import { escapeHtml } from '../utils/html.js';
 
 /** Every element id this file puts on <body>. Removed together, first, on every navigation. */
-export const SERVICE_OVERLAY_IDS = ['service-top-strip', 'service-back-strip', 'service-list-sheet', 'service-end-confirm', 'service-edge-prompt', 'service-cue-card'];
+export const SERVICE_OVERLAY_IDS = ['service-top-strip', 'service-back-strip', 'service-list-sheet', 'service-end-confirm', 'service-edge-prompt', 'service-cue-card', 'service-ready-dialog'];
 
 /** Timer that hides the "press again" note; cleared with everything else. */
 let edgePromptTimer = null;
@@ -113,6 +113,7 @@ function openDialog(id, labelId, html, role) {
  * The List button's sheet: the whole running order, the current song marked.
  * @param {{order:Array<{id:string,title:?string,index:number}>, place:number, name:string, onPick:(slot:object)=>void,
  *          followers?:{on:boolean, onChange:(on:boolean)=>void}}} p
+ *   `onReady` adds a "Ready for Worship" button that closes the sheet and calls it.
  *   `followers` adds the leader's "Show the order" switch (only passed while hosting a live session).
  */
 export function openListSheet(p) {
@@ -133,10 +134,12 @@ export function openListSheet(p) {
                 <label class="form-check-label" for="service-show-order">Show the order to people following</label>
             </div>` : ''}
             <div class="setlist-end-actions">
+                ${p.onReady ? '<button type="button" class="btn btn-outline-primary setlist-end-btn" data-service-ready>Ready for Worship</button>' : ''}
                 <button type="button" class="btn btn-outline-secondary setlist-end-btn" data-service-close>Close</button>
             </div>
         </div>`, 'dialog');
     el.querySelector('[data-service-close]').addEventListener('click', () => el.close());
+    el.querySelector('[data-service-ready]')?.addEventListener('click', () => { el.remove(); p.onReady(); });
     el.querySelector('#service-show-order')?.addEventListener('change', (e) => p.followers.onChange(!!e.target.checked));
     el.querySelectorAll('[data-service-slot]').forEach((b) => {
         b.addEventListener('click', () => {
@@ -264,4 +267,50 @@ export function renderCueCard(p) {
     document.body.appendChild(el);
     (el.querySelector('[data-cue-next]') || el.querySelector('[data-cue-list]')).focus();
     return el;
+}
+
+/**
+ * "Ready for Worship" (#2305 plan W7): which songs are saved on this device,
+ * and one button to save the missing ones. Returns `{ el, update }`; call
+ * `update(state)` as the answer changes. The answer is words as well as icons
+ * ("Saved" / "Not saved"), never colour alone, and the headline is a live
+ * region so a screen reader hears the result.
+ *
+ * @param {{name:string, onSave:Function, onClose?:Function}} p
+ * @returns {{el:HTMLElement, update:(s:{headline:string, rows:Array<{id:string,title:?string,saved:boolean}>,
+ *            missing:number, busy:boolean, note?:string}) => void}}
+ */
+export function openReadyDialog(p) {
+    const el = openDialog('service-ready-dialog', 'service-ready-title', `
+        <div class="setlist-end-card service-list-card">
+            <h2 id="service-ready-title" class="h4">Ready for Worship</h2>
+            <p class="text-body-secondary small mb-2">${escapeHtml(p.name || '')}</p>
+            <p class="service-ready-headline fw-semibold" role="status" aria-live="polite" data-ready-headline>Checking\u2026</p>
+            <ul class="service-list service-ready-list" data-ready-rows aria-label="Songs and whether they are saved"></ul>
+            <p class="small text-body-secondary" data-ready-note></p>
+            <div class="setlist-end-actions">
+                <button type="button" class="btn btn-primary setlist-end-btn" data-ready-save hidden>Save the missing songs</button>
+                <button type="button" class="btn btn-outline-secondary setlist-end-btn" data-ready-close>Close</button>
+            </div>
+        </div>`, 'dialog');
+    const saveBtn = el.querySelector('[data-ready-save]');
+    el.querySelector('[data-ready-close]').addEventListener('click', () => { el.close(); p.onClose?.(); });
+    saveBtn.addEventListener('click', () => p.onSave());
+    el.querySelector('[data-ready-close]').focus();
+    return {
+        el,
+        update(s) {
+            el.querySelector('[data-ready-headline]').textContent = s.headline;
+            el.querySelector('[data-ready-rows]').innerHTML = s.rows.map((r) => `
+                <li class="service-ready-row${r.saved ? ' is-saved' : ' is-missing'}">
+                    <span class="service-ready-mark" aria-hidden="true">${r.saved ? '\u2713' : '\u2717'}</span>
+                    <span class="service-ready-title">${escapeHtml(r.title || r.id)}</span>
+                    <span class="service-ready-state">${r.saved ? 'Saved' : 'Not saved'}</span>
+                </li>`).join('');
+            el.querySelector('[data-ready-note]').textContent = s.note || '';
+            saveBtn.hidden = !(s.missing > 0);
+            saveBtn.disabled = !!s.busy;
+            saveBtn.textContent = s.busy ? 'Saving\u2026' : 'Save the missing songs';
+        },
+    };
 }

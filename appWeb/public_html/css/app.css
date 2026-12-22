@@ -5193,6 +5193,29 @@ body.has-service-strip .main-content {
     font-weight: 700;
     background-color: var(--bs-primary-bg-subtle, rgba(13, 110, 253, 0.12));
 }
+.service-ready-list .service-ready-row {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.4rem 0.25rem;
+    border-bottom: 1px solid var(--bs-border-color, #dee2e6);
+}
+.service-ready-mark {
+    flex: 0 0 1.5rem;
+    font-weight: 700;
+}
+.service-ready-title {
+    flex: 1 1 auto;
+}
+.service-ready-state {
+    flex: 0 0 auto;
+    font-size: 0.85rem;
+    color: var(--bs-secondary-color, #6c757d);
+}
+.service-ready-row.is-missing .service-ready-state {
+    font-weight: 700;
+    color: var(--bs-body-color, #212529);
+}
 .service-list-num {
     flex: 0 0 2rem;
     font-variant-numeric: tabular-nums;

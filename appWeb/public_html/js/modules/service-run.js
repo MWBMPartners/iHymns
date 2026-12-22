@@ -625,3 +625,55 @@ export function followerOrderRows(view) {
     }
     return rows;
 }
+
+/* ---------------------------------------------------------------------------
+ * "Ready for Worship" (#2305, D-037 extras, plan phase W7)
+ *
+ * ELI5: before the service starts, the leader taps "Ready for Worship" to see
+ * whether every song in the running order is saved on this device, so the
+ * service still works with no signal. These are the pure parts: which songs to
+ * check, what the answer says in words, and the address a song is saved under.
+ * Looking in the cache and asking for songs to be saved is in service-ready.js.
+ * ------------------------------------------------------------------------- */
+
+/** The address a song's page data is saved under (the same one the Save Offline button uses). */
+export function readySongUrl(songId) {
+    return `/api?page=song&id=${encodeURIComponent(songId)}`;
+}
+
+/**
+ * The songs to check: every song once, in running order. Cue cards have nothing
+ * to save, and a song used twice only needs saving once.
+ * @param {Array<{id:string, kind?:string, title:?string}>} order From buildRunningOrder()
+ * @returns {Array<{id:string, title:?string}>}
+ */
+export function readySongs(order) {
+    const seen = new Set();
+    const out = [];
+    for (const slot of Array.isArray(order) ? order : []) {
+        if (!slot || typeof slot.id !== 'string' || isCueId(slot.id) || seen.has(slot.id)) continue;
+        seen.add(slot.id);
+        out.push({ id: slot.id, title: slot.title || null });
+    }
+    return out;
+}
+
+/**
+ * Sort the songs into saved and missing.
+ * @param {Array<{id:string, title:?string}>} songs From readySongs()
+ * @param {Set<string>} savedIds Ids found saved on this device
+ * @returns {{total:number, saved:number, missing:Array<{id:string,title:?string}>, rows:Array<{id:string,title:?string,saved:boolean}>, ready:boolean}}
+ */
+export function readySummary(songs, savedIds) {
+    const rows = songs.map((s) => ({ id: s.id, title: s.title, saved: savedIds.has(s.id) }));
+    const missing = rows.filter((r) => !r.saved).map((r) => ({ id: r.id, title: r.title }));
+    return { total: rows.length, saved: rows.length - missing.length, missing, rows, ready: rows.length > 0 && missing.length === 0 };
+}
+
+/** The one-sentence answer, in plain words. */
+export function readyHeadline(sum) {
+    if (sum.total === 0) return 'There are no songs in this set list to save.';
+    if (sum.ready) return sum.total === 1 ? 'Ready. The song is saved on this device.' : `Ready. All ${sum.total} songs are saved on this device.`;
+    const n = sum.missing.length;
+    return `${sum.saved} of ${sum.total} songs are saved on this device. ${n} ${n === 1 ? 'is' : 'are'} not saved yet.`;
+}

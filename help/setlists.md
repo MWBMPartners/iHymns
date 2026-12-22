@@ -61,6 +61,8 @@ For running a real service, open your set list and tap **Start service** (or tap
 
 - **Sharing your place with people following you.** If you are leading with **Go Live** ([Live Follow](live-follow.md)), the people who joined see where you are: **Song 3 of 7 · Next: Amazing Grace**. If their app may not show the next song's title, they see **Next: song 4 of 7** instead, and never the title. A step that is not a song shows them the step's name in large letters with **Step 4 of 7**. They also get an **Order** button; to hide it, open **List** and turn off **Show the order to people following** (the switch appears only while you are live, and is on by default).
 
+- **Ready for Worship.** Before the service, tap **Ready for Worship** (on the set list, or in **List** while a service is running). It checks that every song is saved on your device and shows **Saved** or **Not saved** beside each one. Tap **Save the missing songs** to fetch the rest; you need a connection for that. A song counts as saved if it is on your device now, whether you saved it on purpose or just viewed it recently, so saving the ones you need is the safest. A song your account is not allowed to view cannot be saved and is reported.
+
 Service mode is for your own set lists. Everything is large enough to tap comfortably, works with a keyboard or screen reader, and your screen stays awake until you end the service. Signing out clears the remembered place from the device.
 
 ---
