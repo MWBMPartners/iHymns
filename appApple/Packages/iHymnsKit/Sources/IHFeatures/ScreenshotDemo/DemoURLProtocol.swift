@@ -103,8 +103,18 @@ final class DemoURLProtocol: URLProtocol, @unchecked Sendable {
             let hits = allSongs().filter { query.isEmpty || $0.1.title.lowercased().contains(query) || $0.1.parts.contains { $0.2.joined(separator: " ").lowercased().contains(query) } }
             return (200, ["results": hits.map { summary($0.0, $0.1) }])
         case "related_songs":
+            // Debug-only switch so the UI tests can see the reading spread's companion page (#2283).
+            if ProcessInfo.processInfo.arguments.contains("-IHYMNS_DEMO_COMPANION") {
+                return (200, ["related": [["id": "HYM-0002", "number": 2, "title": "Holy, Holy, Holy!", "songbook": "HYM", "reason": "Same period"]]])
+            }
             return (200, ["related": []])
         case "song_links":
+            if ProcessInfo.processInfo.arguments.contains("-IHYMNS_DEMO_COMPANION") {
+                return (200, ["groupId": 1, "songs": [[
+                    "id": "HYM-0003", "title": "Näher, mein Gott, zu dir", "number": 3, "songbook": "HYM",
+                    "songbookName": "Classic Hymns", "language": "de", "note": NSNull(), "verified": true
+                ]]])
+            }
             return (200, ["groupId": 0, "songs": []])
         case "app_status":
             return (200, [String: Any]())
