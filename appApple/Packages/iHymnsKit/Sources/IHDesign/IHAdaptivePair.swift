@@ -51,8 +51,8 @@ public enum IHAdaptivePairRules {
     ///   - allowsHorizontal: the pair may sit side by side.
     ///   - allowsVertical: the pair may stack.
     ///
-    /// ELI5: "Wide screen and sideways allowed: side by side. Narrow phone: stack them
-    /// if stacking is allowed, otherwise show only the main view."
+    /// ELI5: "Wide screen and sideways allowed: side by side. Otherwise stack them if
+    /// stacking is allowed, otherwise show only the main view."
     public static func fallbackLayout(
         horizontalSizeClass: UserInterfaceSizeClass?,
         allowsHorizontal: Bool = true,
@@ -61,7 +61,6 @@ public enum IHAdaptivePairRules {
         let isWide = horizontalSizeClass != .compact
         if isWide && allowsHorizontal { return .sideBySide }
         if allowsVertical { return .stacked }
-        if allowsHorizontal { return .sideBySide }
         return .primaryOnly
     }
 

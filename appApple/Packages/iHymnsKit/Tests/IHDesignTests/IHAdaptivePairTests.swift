@@ -18,15 +18,16 @@ struct IHAdaptivePairTests {
         #expect(IHAdaptivePairRules.fallbackLayout(horizontalSizeClass: .compact) == .stacked)
     }
 
-    @Test("A sideways-only pair shows just the main view on a compact phone")
+    @Test("A sideways-only pair shows just the main view when it is not wide")
     func sidewaysOnlyCompact() {
-        let result = IHAdaptivePairRules.fallbackLayout(
-            horizontalSizeClass: .compact, allowsHorizontal: true, allowsVertical: false)
-        // Cannot stack, so it still tries sideways rather than hiding the second view.
-        #expect(result == .sideBySide)
-        let none = IHAdaptivePairRules.fallbackLayout(
-            horizontalSizeClass: .compact, allowsHorizontal: false, allowsVertical: false)
-        #expect(none == .primaryOnly)
+        #expect(IHAdaptivePairRules.fallbackLayout(
+            horizontalSizeClass: .compact, allowsHorizontal: true, allowsVertical: false) == .primaryOnly)
+        #expect(IHAdaptivePairRules.fallbackLayout(
+            horizontalSizeClass: .regular, allowsHorizontal: true, allowsVertical: false) == .sideBySide)
+        #expect(IHAdaptivePairRules.fallbackLayout(
+            horizontalSizeClass: .regular, allowsHorizontal: false, allowsVertical: true) == .stacked)
+        #expect(IHAdaptivePairRules.fallbackLayout(
+            horizontalSizeClass: .regular, allowsHorizontal: false, allowsVertical: false) == .primaryOnly)
     }
 
     @Test("Without a fold the column count is the plain adaptive count")

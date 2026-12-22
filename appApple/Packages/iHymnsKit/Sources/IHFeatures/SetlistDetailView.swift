@@ -22,6 +22,7 @@
 // makes each row `.draggable`; the list below is the `.dropDestination`) —
 // tapping still works everywhere too, drag is a bonus, never the only path.
 import IHAPI
+import IHDesign
 import IHModels
 import SwiftUI
 
@@ -107,18 +108,21 @@ public struct SetlistDetailView: View {
 
     /// The regular-width "workbench": the reorderable list alongside a live
     /// catalogue browser pane you can tap OR drag songs from.
+    ///
+    /// #2283 — the two panes are an `IHAdaptivePair` (Apple's two-page container on iOS 27.1+), so on an
+    /// open iPhone Duo the set list is on one page and the catalogue on the other, never split by the
+    /// fold. The old fixed minimum widths (280 and 320) are gone: they needed 600 points and could not
+    /// fit in a half-width column.
     private func workbenchLayout(_ setlist: Setlist) -> some View {
-        HStack(spacing: 0) {
+        IHAdaptivePair {
             songsList(setlist)
-                .frame(minWidth: 280, maxWidth: .infinity)
-            Divider()
+        } secondary: {
             SetlistCatalogueBrowserView(
                 rootViewModel: rootViewModel,
                 existingSongIds: Set(setlist.songs.map(\.songId))
             ) { summary in
                 Task { await rootViewModel.addSong(SetlistSongEntry(summary: summary), to: setlistId) }
             }
-            .frame(minWidth: 320, maxWidth: .infinity)
         }
     }
 
