@@ -4640,6 +4640,13 @@ if ($action !== null) {
                     $songsIn = array_slice($songsIn, 0, setlistCollabMaxSongs());
                 }
                 $cleanSongs = setlistCollabSanitiseSongs($songsIn);
+                /* #2305 W8 - leader notes are settled by song identity against the
+                   stored copy: a client that sent no notes key (an older app) keeps
+                   the notes, an empty note clears one. */
+                $cleanSongs = setlistCollabFinaliseNotes(
+                    $cleanSongs,
+                    isset($serverMap[$setlistId]) ? (string)($serverMap[$setlistId]['SongsJson'] ?? '') : null
+                );
 
                 $songsJson = json_encode($cleanSongs, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
                 $createdAt = (string)($list['createdAt'] ?? $now);
@@ -14035,7 +14042,8 @@ if ($action !== null) {
                         'setlistId'  => (string)$r['setlistId'],
                         'permission' => $perm,
                         'name'       => (string)($r['name'] ?? ''),
-                        'songs'      => json_decode((string)($r['songsJson'] ?? '[]'), true) ?: [],
+                        /* #2305 W8: the owner's private leader notes are never sent to a collaborator. */
+                        'songs'      => setlistCollabStripNotes(json_decode((string)($r['songsJson'] ?? '[]'), true) ?: []),
                         'updatedAt'  => (string)($r['updatedAt'] ?? ''),
                         'ownerState' => $ownerState,
                         'locked'     => $ownerLocked,

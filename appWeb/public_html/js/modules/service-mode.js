@@ -23,9 +23,10 @@
  * Guards: tests/test-service-mode.js
  */
 import { escapeHtml } from '../utils/html.js';
+import { LEADER_NOTE_MAX, cleanLeaderNote } from './leader-notes.js';
 
 /** Every element id this file puts on <body>. Removed together, first, on every navigation. */
-export const SERVICE_OVERLAY_IDS = ['service-top-strip', 'service-back-strip', 'service-list-sheet', 'service-end-confirm', 'service-edge-prompt', 'service-cue-card', 'service-ready-dialog'];
+export const SERVICE_OVERLAY_IDS = ['service-top-strip', 'service-back-strip', 'service-list-sheet', 'service-end-confirm', 'service-edge-prompt', 'service-cue-card', 'service-ready-dialog', 'service-notes-dialog'];
 
 /** Timer that hides the "press again" note; cleared with everything else. */
 let edgePromptTimer = null;
@@ -313,4 +314,39 @@ export function openReadyDialog(p) {
             saveBtn.textContent = s.busy ? 'Saving\u2026' : 'Save the missing songs';
         },
     };
+}
+
+/**
+ * The leader's private note for one song (#2305 W8). A small dialog with a
+ * text box; Save keeps it, Cancel (or Escape) leaves the saved note as it was.
+ * An empty box clears the note. The text is only ever put in the box as TEXT
+ * (never markup).
+ *
+ * @param {{title:string, text:string, onSave:(text:string)=>void}} p
+ * @returns {HTMLElement}
+ */
+export function openNotesDialog(p) {
+    const el = openDialog('service-notes-dialog', 'service-notes-title', `
+        <div class="setlist-end-card service-list-card">
+            <h2 id="service-notes-title" class="h4">${escapeHtml(p.title || 'Song')}: your note</h2>
+            <label for="service-notes-text" class="form-label small text-body-secondary">
+                Only you can see this. It is not shown to people following along, in share links, or to anyone else who edits the list.
+            </label>
+            <textarea id="service-notes-text" class="form-control service-notes-text" rows="6" maxlength="${LEADER_NOTE_MAX}"></textarea>
+            <p class="small text-body-secondary mt-1 mb-3" data-notes-count aria-live="off"></p>
+            <div class="setlist-end-actions">
+                <button type="button" class="btn btn-primary setlist-end-btn" data-notes-save>Save note</button>
+                <button type="button" class="btn btn-outline-secondary setlist-end-btn" data-notes-cancel>Cancel</button>
+            </div>
+        </div>`, 'dialog');
+    const box = el.querySelector('#service-notes-text');
+    box.value = typeof p.text === 'string' ? p.text : '';
+    const count = el.querySelector('[data-notes-count]');
+    const showCount = () => { count.textContent = `${Array.from(box.value).length} of ${LEADER_NOTE_MAX} characters`; };
+    showCount();
+    box.addEventListener('input', showCount);
+    el.querySelector('[data-notes-cancel]').addEventListener('click', () => el.close());
+    el.querySelector('[data-notes-save]').addEventListener('click', () => { const text = cleanLeaderNote(box.value); el.remove(); p.onSave(text); });
+    box.focus();
+    return el;
 }

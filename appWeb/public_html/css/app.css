@@ -5348,3 +5348,17 @@ body.has-service-strip .main-content {
     gap: 0.5rem;
     margin-bottom: 1rem;
 }
+
+/* Leader notes (#2305 W8): the per-song note button on the set list, and the note box. */
+.setlist-note-btn {
+    min-width: 44px;
+    min-height: 44px;
+}
+.setlist-note-btn.has-note {
+    color: var(--bs-primary, #0d6efd);
+    border-color: var(--bs-primary, #0d6efd);
+}
+.service-notes-text {
+    min-height: 8rem;
+    white-space: pre-wrap;
+}

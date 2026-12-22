@@ -422,9 +422,103 @@ function setlistCollabSanitiseSongs($songs): array
                 static fn($v) => is_int($v) && $v >= 0
             ));
         }
+        /* The leader's private note for this song (#2305 W8, D-037). Kept only
+           when the key was SENT as text: an absent key means "I know nothing
+           about notes, leave the stored one alone" and is settled by
+           setlistCollabFinaliseNotes(), an empty string means "clear it".
+           The cleaning lives in ONE function (setlistLeaderNoteClean). */
+        if (array_key_exists('notes', $s) && is_string($s['notes'])) {
+            $entry['notes'] = setlistLeaderNoteClean($s['notes']);
+        }
         $clean[] = $entry;
     }
     return $clean;
+}
+
+/**
+ * The longest leader note, in characters (code points). A product choice in
+ * ONE place; a longer note is cut at this length, never refused (the note is
+ * the person's own text and the cut is visible in the box they typed in).
+ */
+function setlistLeaderNoteMax(): int
+{
+    return 2000;
+}
+
+/**
+ * Clean one leader note: plain text only, line breaks kept as "\n", other
+ * control characters removed, trimmed, cut at setlistLeaderNoteMax().
+ *
+ * @param  string $text Raw text from a request.
+ * @return string       Clean text ('' means "no note").
+ */
+function setlistLeaderNoteClean(string $text): string
+{
+    $text = str_replace(["\r\n", "\r"], "\n", $text);
+    $text = (string)preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', '', $text);
+    return mb_substr(trim($text), 0, setlistLeaderNoteMax());
+}
+
+/**
+ * Settle the leader notes of a clean songs array before it is written, by
+ * the entry's IDENTITY (its song id), never by position (rule #51).
+ *
+ * ELI5: an entry that SENT a note keeps it (an empty note is a clear and the
+ * key is removed). An entry that sent NO note key keeps whatever note the
+ * stored copy had for the same song - but only when that song appears exactly
+ * once on both sides. If the song is in the list twice there is no safe way to
+ * tell which note belongs to which, so nothing is carried (never a guess).
+ *
+ * @param  array<int,array<string,mixed>> $clean      Output of setlistCollabSanitiseSongs().
+ * @param  ?string                        $storedJson The stored SongsJson of the row being replaced (null = none).
+ * @return array<int,array<string,mixed>> Songs ready to encode: a note key exists only on a non-empty note.
+ */
+function setlistCollabFinaliseNotes(array $clean, ?string $storedJson): array
+{
+    $storedNotes = [];
+    $storedCount = [];
+    $decoded = ($storedJson !== null && $storedJson !== '') ? json_decode($storedJson, true) : null;
+    if (is_array($decoded)) {
+        foreach ($decoded as $e) {
+            if (!is_array($e) || !isset($e['id'])) { continue; }
+            $id = (string)$e['id'];
+            $storedCount[$id] = ($storedCount[$id] ?? 0) + 1;
+            if (isset($e['notes']) && is_string($e['notes']) && $e['notes'] !== '') {
+                $storedNotes[$id] = $e['notes'];
+            }
+        }
+    }
+    $newCount = [];
+    foreach ($clean as $e) {
+        $id = (string)$e['id'];
+        $newCount[$id] = ($newCount[$id] ?? 0) + 1;
+    }
+    foreach ($clean as $i => $e) {
+        $id = (string)$e['id'];
+        if (array_key_exists('notes', $e)) {
+            if ($e['notes'] === '') { unset($clean[$i]['notes']); }
+            continue;
+        }
+        if (($storedCount[$id] ?? 0) === 1 && $newCount[$id] === 1 && isset($storedNotes[$id])) {
+            $clean[$i]['notes'] = $storedNotes[$id];
+        }
+    }
+    return array_values($clean);
+}
+
+/**
+ * Remove every leader note from a songs array. The notes belong to the leader
+ * alone: nobody else is ever sent them, and nobody else may write them.
+ *
+ * @param  array<int,mixed> $songs
+ * @return array<int,mixed>
+ */
+function setlistCollabStripNotes(array $songs): array
+{
+    foreach ($songs as $i => $e) {
+        if (is_array($e)) { unset($songs[$i]['notes']); }
+    }
+    return array_values($songs);
 }
 
 /**
@@ -476,7 +570,18 @@ function setlistCollabPerformUpdate(
     array $cleanSongs,
     string $newName = ''
 ): array {
-    $songsJson = json_encode($cleanSongs, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    /* #2305 W8: a collaborator or a link holder can neither read nor set the
+       owner's private notes. Their notes key (if any) is dropped, and the stored
+       notes are carried onto the same songs by identity so a collaborative edit
+       never wipes them. The RETURNED songs stay the stripped shape. */
+    $cleanSongs = setlistCollabStripNotes($cleanSongs);
+    $storedStmt = $db->prepare('SELECT SongsJson FROM tblUserSetlists WHERE UserId = ? AND SetlistId = ? LIMIT 1');
+    $storedStmt->bind_param('is', $ownerUserId, $setlistId);
+    $storedStmt->execute();
+    $storedRow = $storedStmt->get_result()->fetch_assoc();
+    $storedStmt->close();
+    $writeSongs = setlistCollabFinaliseNotes($cleanSongs, $storedRow !== null ? (string)$storedRow['SongsJson'] : null);
+    $songsJson = json_encode($writeSongs, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     /* json_encode returns FALSE on malformed UTF-8, and binding false writes an
        empty string — which would silently blank somebody else's setlist. Refuse
        instead: a rejected save the user can see beats a successful one that ate

@@ -27538,6 +27538,18 @@ components:
             type: integer
             minimum: 0
           example: [0, 1, 2, 1, 3]
+        notes:
+          type: string
+          maxLength: 2000
+          description: >
+            The set list owner's PRIVATE note for this song (#2305, D-037). Stored
+            with the owner's own set list and travels with it through sync. It is
+            never sent to a collaborator, an edit-link holder, a share link or a
+            follower, and a collaborative write can neither read nor change it.
+            Send the key to set it, send an empty string to clear it, OMIT the key
+            to leave the stored note alone (an older app that does not know notes
+            therefore never wipes them). Plain text; line breaks are kept.
+          example: "Key of G. Lead in on the second line."
 
     FavoriteEntry:
       type: object

@@ -41,7 +41,8 @@ import { buildRunningOrder, findPlace, describePlace, stepPlace, reconcilePlace,
     readySongs, readySummary, readyHeadline } from './service-run.js';
 import { findSavedSongs, saveMissingSongs } from './service-ready.js';
 import { setPresentCarryOnProvider, requestPresentReopen, consumePresentReopen, openPresentMode } from './present-mode.js';
-import { teardownServiceUi, renderTopStrip, renderBackStrip, openListSheet, openEndConfirm, showEdgePrompt, hideEdgePrompt, renderCueCard, openReadyDialog } from './service-mode.js';
+import { teardownServiceUi, renderTopStrip, renderBackStrip, openListSheet, openEndConfirm, showEdgePrompt, hideEdgePrompt, renderCueCard, openReadyDialog, openNotesDialog } from './service-mode.js';
+import { entryNote, withNote } from './leader-notes.js';
 import { prefersReducedMotion } from '../utils/motion.js';
 import { loadTemplates, pickPrintTemplate, fetchSong, renderTemplateBodyHtml, printCss, applyCustomLayout, downloadPrintPdf, printUsageContextFor, promptForCopies, pdfFilenameFor, hideBrokenPrintImages } from './print.js';
 /* #2073 commit 8 — "who sings this line" (voice parts + echo). The song_detail
@@ -975,6 +976,63 @@ export class SetList {
     }
 
     /**
+     * The leader's private note on one song of one of THIS person's own set
+     * lists ('' when none). Never reads a shared list: notes are the leader's
+     * alone (#2305 W8).
+     * @param {string} listId
+     * @param {string} songId
+     * @returns {string}
+     */
+    getSongNote(listId, songId) {
+        const list = this.getAll().find(l => l.id === listId);
+        const entry = list ? list.songs.find(s => s && s.id === songId) : null;
+        return entryNote(entry);
+    }
+
+    /**
+     * Save the leader's note on one song. The entry is found by its place AND
+     * its song id together (rule #51): if the list has changed so that place no
+     * longer holds that song, nothing is written.
+     * @param {string} listId
+     * @param {number} index  Place of the entry in the list
+     * @param {string} songId
+     * @param {string} text   Raw text; cleaned here ('' clears the note)
+     * @returns {boolean} true when saved
+     */
+    setSongNote(listId, index, songId, text) {
+        const lists = this.getAll();
+        const list = lists.find(l => l.id === listId);
+        const entry = list ? list.songs[index] : null;
+        if (!entry || entry.id !== songId) return false;
+        list.songs[index] = withNote(entry, text);
+        this.saveAll(lists);
+        return true;
+    }
+
+    /**
+     * Open the notes box for one song of an own set list.
+     * @param {string} listId
+     * @param {number} index
+     * @param {string} songId
+     * @param {string} title  Song title for the box heading
+     * @private
+     */
+    _editSongNote(listId, index, songId, title) {
+        openNotesDialog({
+            title,
+            text: this.getSongNote(listId, songId),
+            onSave: (text) => {
+                if (!this.setSongNote(listId, index, songId, text)) {
+                    this.app.showToast('That song has moved, so the note was not saved. Open it again.', 'warning', 3500);
+                    return;
+                }
+                this.app.showToast('Note saved.', 'success', 1500);
+                this.renderSetListDetail(listId);
+            },
+        });
+    }
+
+    /**
      * Move a song within a set list (reorder).
      * @param {string} listId
      * @param {number} fromIndex
@@ -1632,6 +1690,12 @@ export class SetList {
                                     ${songbookLabel(song.songbook)}${song.arrangement ? ` <span class="badge bg-warning bg-opacity-25 text-warning-emphasis arrangement-badge" style="font-size:0.6rem" title="${song.arrangementLabel ? escapeHtml(song.arrangementLabel) : 'Custom arrangement: ' + song.arrangement.length + ' component' + (song.arrangement.length !== 1 ? 's' : '')}">Custom Arr.</span>` : ''}
                                 </small>
                             </div>
+                            <button type="button" class="btn btn-sm btn-outline-secondary setlist-note-btn btn-song-notes${entryNote(song) ? ' has-note' : ''}"
+                                    data-song-id="${escapeHtml(song.id)}" data-index="${index}"
+                                    aria-label="${entryNote(song) ? 'Edit' : 'Add'} your private note for ${escapeHtml(toTitleCase(song.title))}"
+                                    title="${entryNote(song) ? 'Edit your private note' : 'Add a private note'}">
+                                <i class="fa-${entryNote(song) ? 'solid' : 'regular'} fa-note-sticky" aria-hidden="true"></i>
+                            </button>
                             <button type="button" class="btn btn-sm btn-outline-warning btn-arrange-song"
                                     data-song-id="${escapeHtml(song.id)}" data-index="${index}"
                                     aria-label="Customise arrangement" title="Arrange">
@@ -1884,6 +1948,16 @@ export class SetList {
                 this.removeSong(listId, btn.dataset.songId);
                 this.renderSetListDetail(listId);
                 this.app.showToast('Song removed from set list', 'info', 2000);
+            });
+        });
+
+        /* Notes buttons — the leader's private note for the song (#2305 W8) */
+        container.querySelectorAll('.btn-song-notes').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const idx = parseInt(btn.dataset.index, 10);
+                const entry = list.songs[idx];
+                this._editSongNote(listId, idx, btn.dataset.songId, entry ? toTitleCase(entry.title) : 'Song');
             });
         });
 
@@ -3456,6 +3530,26 @@ export class SetList {
         return { headline: readyHeadline(sum), rows: sum.rows, missing: sum.missing.length };
     }
 
+    /**
+     * The leader's note for the song on screen during a service, with where it
+     * lives, or null. Only the person's OWN set list has notes (a shared list
+     * never does), and a song that appears twice is skipped: with two entries
+     * there is no safe way to say which note is meant (rule #51). Read live from
+     * the stored list; nothing here is sent to followers. @private
+     * @param {string} songId
+     * @returns {{listId:string,index:number,note:string}|null}
+     */
+    _serviceLeaderNote(songId) {
+        const ctx = this.getPlaylistContext();
+        if (!songId || !ctx || ctx.source !== 'own' || !ctx.sourceId) return null;
+        const list = this.getById(ctx.sourceId);
+        if (!list) return null;
+        const hits = list.songs.map((s, i) => (s && s.id === songId ? i : -1)).filter((i) => i >= 0);
+        if (hits.length !== 1) return null;
+        const note = entryNote(list.songs[hits[0]]);
+        return note ? { listId: list.id, index: hits[0], note } : null;
+    }
+
     /** The List button: the whole running order, tap a row to go there. @private */
     _openServiceList() {
         const ctx = this.getPlaylistContext();
@@ -3660,11 +3754,15 @@ export class SetList {
         /* In a service the middle is a List button (the position and the
            next title are on the top strip) and there is no small exit cross:
            ending is the strip's "End service", which asks first. */
+        const leaderNote = service ? this._serviceLeaderNote(songId) : null;
         const middle = service
             ? `<button type="button" class="btn btn-outline-secondary playlist-bar-btn playlist-bar-list"
                        data-service-list aria-label="Show the running order">
                  <i class="fa-solid fa-list-ol me-1" aria-hidden="true"></i><span>List</span>
-               </button>`
+               </button>${leaderNote ? `<button type="button" class="btn btn-outline-secondary playlist-bar-btn playlist-bar-list"
+                       data-service-notes aria-label="Show your private note for this song">
+                 <i class="fa-solid fa-note-sticky me-1" aria-hidden="true"></i><span>Notes</span>
+               </button>` : ''}`
             : `<div class="playlist-bar-meta">
                 <span class="playlist-bar-name">
                     <i class="fa-solid fa-list-ol me-1" aria-hidden="true"></i>${escapeHtml(nav.listName)}
@@ -3717,6 +3815,9 @@ export class SetList {
                 onEnd: () => openEndConfirm({ onConfirm: () => this.endService() }),
             });
             navEl.querySelector('[data-service-list]')?.addEventListener('click', () => this._openServiceList());
+            navEl.querySelector('[data-service-notes]')?.addEventListener('click', () => {
+                if (leaderNote) this._editSongNote(leaderNote.listId, leaderNote.index, songId, toTitleCase(document.querySelector('.page-song h1')?.textContent?.trim() || 'Song'));
+            });
             /* A step card sends its own place when it is drawn (below). */
             if (!Number.isInteger(cueAfterNav)) this._pushRun();
             if (Number.isInteger(cueAfterNav)) cueDrawn = this._drawCueCard(cueAfterNav);
