@@ -15,8 +15,10 @@
 // view) rebuilt the whole screen. Now there is one `TabView` with the
 // `.sidebarAdaptable` style (iOS 18+; Apple names it for iPhone Duo's inner screen),
 // and each LIST section hosts a two-column `NavigationSplitView` (list, then song)
-// that collapses to the usual phone stack when narrow. Pushed screens are kept in
-// `AppNavigationState.paths`.
+// that collapses to the usual phone stack when narrow. What the reader PICKED in a list is the song side's
+// starting screen (`AppNavigationState.selection`, a `SectionRoute`); screens pushed on top of it are kept in
+// `AppNavigationState.paths`; both are saved for the next launch (`SavedPlace`). D-023, plan
+// docs/plans/duo-keep-place-taps-2283.md.
 // https://developer.apple.com/documentation/swiftui/tabviewstyle/sidebaradaptable
 // https://developer.apple.com/documentation/swiftui/navigationsplitview
 #if os(iOS)
@@ -27,6 +29,10 @@ struct AdaptiveTabShell: View {
     let viewModel: AppRootViewModel
     @Bindable var navigationState: AppNavigationState
     let settingsViewModel: SettingsViewModel
+    /// The remembered place, kept per window by the system (restored after the app was closed in the
+    /// background; Apple's convention is that a force-quit forgets it, D-023).
+    @SceneStorage("ihymns.place") private var savedPlaceData: Data?
+    @State private var didRestorePlace = false
 
     var body: some View {
         TabView(selection: $navigationState.selectedSection) {
@@ -37,13 +43,39 @@ struct AdaptiveTabShell: View {
             }
         }
         .tabViewStyle(.sidebarAdaptable)
+        .environment(\.isInAdaptiveShell, true)
         .modifier(BottomStatusHost(viewModel: viewModel, navigationState: navigationState))
+        // Remember the place for the next launch, and put it back once when the shell first appears
+        // (before any link from launch, which always wins: `restore` skips what a link already chose).
+        .onAppear { restorePlaceOnce() }
+        .onChange(of: SavedPlace.capture(from: navigationState)) { _, place in savedPlaceData = place.encoded() }
+        // A set list that was deleted elsewhere is dropped quietly once the set lists are known.
+        .onChange(of: viewModel.setlists.map(\.id)) { _, ids in
+            if viewModel.hasLoadedSetlistsFromCache, viewModel.sessionState.isSignedIn {
+                SavedPlace.pruneSetlists(in: navigationState, existingIds: Set(ids))
+            }
+        }
+        // Set lists are personal: leaving the account clears them from the remembered place.
+        .onChange(of: viewModel.sessionState.isSignedIn) { _, signedIn in
+            if !signedIn { SavedPlace.clearPersonal(in: navigationState) }
+        }
         #if DEBUG
         .overlay(alignment: .topLeading) {
-            Text("depth \(RootSection.allCases.map { navigationState.depth(of: $0) }.map(String.init).joined(separator: ","))")
-                .font(.system(size: 1)).opacity(0.01).accessibilityIdentifier("debug.pathDepths")
+            VStack(alignment: .leading, spacing: 0) {
+                Text("depth \(RootSection.allCases.map { navigationState.depth(of: $0) }.map(String.init).joined(separator: ","))")
+                    .accessibilityIdentifier("debug.pathDepths")
+                Text("place \(navigationState.placeDescription)")
+                    .accessibilityIdentifier("debug.place")
+            }
+            .font(.system(size: 1)).opacity(0.01)
         }
         #endif
+    }
+
+    private func restorePlaceOnce() {
+        guard !didRestorePlace else { return }
+        didRestorePlace = true
+        SavedPlace.decoded(savedPlaceData)?.restore(into: navigationState)
     }
 
     @ViewBuilder
@@ -73,7 +105,10 @@ struct AdaptiveTabShell: View {
 
 /// One list section: the list on one side, the song on the other (a plain phone stack when narrow).
 ///
-/// The column visibility is this view's own state, so what the system does while the phone folds
+/// The song side starts with what the reader picked (`navigationState.selection[section]`), and screens
+/// pushed on top of it live in the saved path. The split view's own `preferredCompactColumn` is bound to
+/// the saved compact column, so a closed phone shows the song side after a pick and Back returns to the
+/// list. The column visibility is this view's own state, so what the system does while the phone folds
 /// never touches the reading spread. Only the song screen's "Spread" button (through
 /// `AppNavigationState.spreadSections`, per section) hides the list, and only while a song is showing.
 private struct ListAndSongSplit<Root: View>: View {
@@ -84,19 +119,21 @@ private struct ListAndSongSplit<Root: View>: View {
     @State private var columnVisibility = NavigationSplitViewVisibility.all
 
     var body: some View {
-        NavigationSplitView(columnVisibility: $columnVisibility) {
+        NavigationSplitView(
+            columnVisibility: $columnVisibility,
+            preferredCompactColumn: navigationState.compactColumnBinding(for: section)
+        ) {
             // The tab view already has a sidebar button; this column's own "Hide Sidebar" button
             // looked the same and did something different (hid the list), so it is removed (#2283,
             // owner answer: keep one). Hiding the list for reading is the song screen's "Spread" button.
-            root().toolbar(removing: .sidebarToggle)
+            root()
+                .toolbar(removing: .sidebarToggle)
+                .environment(\.sectionListContext, SectionListContext(section: section, state: navigationState))
         } detail: {
             NavigationStack(path: navigationState.pathBinding(for: section)) {
-                ContentUnavailableView(
-                    "Select a Song",
-                    systemImage: "music.note.list",
-                    description: Text("Choose a song from the list to view its lyrics.")
-                )
-                .ihSectionDestinations(rootViewModel: viewModel)
+                SectionRouteRoot(route: navigationState.selection[section], rootViewModel: viewModel)
+                    .id(navigationState.selection[section])
+                    .ihSectionDestinations(rootViewModel: viewModel)
             }
             .environment(\.songSideSection, section)
         }
