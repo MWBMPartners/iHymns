@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+/* @pd-scope-exempt-file: staff import and write paths; curators must see and match every song (#2280). */
+
 /* #2137 review round 7 (the sixth independent review) — songRelocateIsTransactionFatal(),
    the ONE list of database errors that have already ended the caller's whole
    transaction (a deadlock, a lock wait timeout, MariaDB's 1020). Every catch in

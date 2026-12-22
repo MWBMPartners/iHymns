@@ -2308,6 +2308,12 @@ try {
             'lineAnnotations'  => $enrichment['annotations'],
             'vocalParts'       => $vocalParts,
             'songbookRightsDefaults' => $songbookRightsDefaults,
+            /* #2280 — is each public-domain tick CONFIRMED by a person, and may this editor confirm it?
+               ready:false on an install without the migration (the editor then shows nothing). */
+            'pdConfirmation' => (function () use ($db, $songId, $currentUser) {
+                require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pd_confirm.php';
+                return pdConfirmStatus($db, $songId, pdConfirmActorCanConfirm(is_array($currentUser ?? null) ? $currentUser : null));
+            })(),
             /* #1783 — true when this is a not-yet-assigned duplicate (lives in
                the hidden staging book). The Metadata tab then renders the
                Songbook + Number fields EMPTY (the "Assign to songbook" panel).

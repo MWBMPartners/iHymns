@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+/* @pd-scope-exempt-file: a staff reconciliation job, not a viewer read (#2280). */
+
 /**
  * iHymns — Internet Archive OCR reconcile core: segmenter + scoring + persistence (#94 Phase 1)
  *

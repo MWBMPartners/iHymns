@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+/* @pd-scope-exempt-file: staff song-link administration (#2280). */
+
 /**
  * iHymns — per-song counterpart-link write core (API-coverage Batch 5, A10,
  * `.claude/api-coverage-2026-08-28.md` §4.3/§9).

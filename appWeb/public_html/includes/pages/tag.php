@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+/* #2280 — the public-domain audience predicate (songAudienceSql). */
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'pd_scope.php';
+
 /**
  * iHymns — Theme (Tag) Public Page (#1637)
  *
@@ -70,7 +73,7 @@ if ($tagSlug !== '') {
                    FROM tblSongTagMap tm
                    JOIN tblSongs s ON s.SongId = tm.SongId
                   WHERE tm.TagId = ? AND ' . songVisibleSql($tdb, 's') . '
-                    AND ' . songServableSql($tdb, 's') . '
+                    AND ' . songServableSql($tdb, 's') . ' AND ' . songAudienceSql($tdb, 's') . '
                   ORDER BY s.SongbookAbbr ASC, s.Number ASC, s.Title ASC'
             );   /* #1694/#1765 — visible songs only, in a non-disabled songbook */
             $stmt->bind_param('i', $tagInfo['id']);

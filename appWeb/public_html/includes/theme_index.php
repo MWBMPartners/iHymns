@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+/* #2280 — the public-domain audience predicate (songAudienceSql). */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'pd_scope.php';
+
 /**
  * iHymns — Browse-by-Theme count core (#1148)
  *
@@ -129,7 +132,7 @@ function themeIndexCounts(\mysqli $db, ?int $limit = null, string $order = 'name
        readiness-gated (fail-open on a pre-#1694/#1765 install → today's
        unfiltered count, never a throw). */
     $visible  = songVisibleSql($db, 's');
-    $servable = songServableSql($db, 's');
+    $servable = songServableSql($db, 's') . ' AND ' . songAudienceSql($db, 's');
 
     /* lastTouched (sitemap hardening, 2026-08-30) — ADDITIVE: the most recent
        UpdatedAt among this theme's own VISIBLE songs (same join, same
@@ -220,7 +223,7 @@ function themeIndexOne(\mysqli $db, string $slug): ?array
         /* 2. Its visible-song count — the SAME filter tag.php lists by, so the
            OG count matches the page (source-constant fragments, rule #5). */
         $visible  = songVisibleSql($db, 's');
-        $servable = songServableSql($db, 's');
+        $servable = songServableSql($db, 's') . ' AND ' . songAudienceSql($db, 's');
         $cstmt = $db->prepare(
             "SELECT COUNT(*) AS c
                FROM tblSongTagMap m JOIN tblSongs s ON s.SongId = m.SongId
