@@ -25,6 +25,9 @@
 ## Apple blockers fixed in phase 2 (#2278, not yet reviewed by a second AI tool)
 Watch companion key, iPad/iPhone orientations, Mac sandbox entitlements + music category + hardened runtime, privacy manifests (main + TV), placeholder widget removed, server per channel (`IH_API_CHANNEL`, alpha dev / beta / rc / main), Mac + Vision lanes and `release rc`, alpha to internal AND external group (D-016, names from `TESTFLIGHT_*_GROUP` in apple-release.env), GitHub Apple workflows manual-only. Guard: `tests/test-apple-testflight-blockers.js`. Not run: fastlane lanes (not installed), any signing or upload, Mac sandbox behaviour at runtime, `deliver` platform values `xros`/`osx`.
 
+## Apple screenshots (#2275, commits 76e91293 and 6efdea8d, not yet reviewed by a second AI tool)
+31 store screenshots in `appApple/fastlane/screenshots/en-US/` (iPhone 18 Pro and Pro Max, iPad 13, Mac, Apple TV, Vision), made by a Debug-only demo mode with public-domain hymns (Release has none of it; checked). Not covered: Apple Watch (app crashes at launch in the simulator), iPhone Duo (simulator gives no screenshot), Apple TV Search/projection. Needs the owner: confirm the hymn dates in the README (D-017). Also fixed a launch crash (`RootContainerView` environment order). Regenerate: see `appApple/fastlane/screenshots/README.md`.
+
 ## Waiting on the owner (Apple)
 - Add the four `TESTFLIGHT_*_GROUP` names to `~/.config/ihymns/apple-release.env`; create `rc.ihymns.app` on the server.
 - Create the App Store Connect key, settings file, Apple Distribution certificate and TestFlight groups: `appApple/dev-docs/Apple-Credentials-Setup-Guide.md` steps A1-A7.
