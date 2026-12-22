@@ -66,6 +66,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'db_mysql.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'csv_safe.php'; // ihymns_fputcsv() / ihymns_csv_output_begin() — shared CSV helpers
 
 /* Auth gate — mirror /manage/configuration.php: authenticate, then
    require the entitlement (rather than hardcoding requireGlobalAdmin())
@@ -432,6 +433,37 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         }
     }
 }
+
+/* =========================================================================
+ * DOWNLOAD THE RESULT AS CSV / TSV (#2285)
+ * -------------------------------------------------------------------------
+ * The same validated, read-only, capped run as the page (nothing above is
+ * bypassed); only the output differs. Uses the shared CSV helpers
+ * (includes/csv_safe.php): UTF-8 byte-order mark so Excel reads accents,
+ * and a leading ' on any cell that starts with = + - @ so a spreadsheet
+ * cannot run it as a formula. NULL is an empty cell.
+ * ========================================================================= */
+$exportFormat = (string)($_POST['export'] ?? '');
+if ($queryError === null && $elapsedMs !== null && in_array($exportFormat, ['csv', 'tsv'], true)) {
+    $isTsv = ($exportFormat === 'tsv');
+    header('Content-Type: ' . ($isTsv ? 'text/tab-separated-values' : 'text/csv') . '; charset=UTF-8');
+    header('Content-Disposition: attachment; filename="ihymns-diagnostics-' . date('Ymd-His') . '.' . $exportFormat . '"');
+    header('Cache-Control: no-store');
+    $out = ihymns_csv_output_begin();
+    $put = static function (array $cells) use ($out, $isTsv): void {
+        if ($isTsv) {
+            fputcsv($out, array_map('ihymns_csv_cell', $cells), "\t");
+        } else {
+            ihymns_fputcsv($out, $cells);
+        }
+    };
+    $put($columns);
+    foreach ($rows as $row) {
+        $put($row);
+    }
+    fclose($out);
+    exit;
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -495,21 +527,16 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 <button type="submit" class="btn btn-primary">
                     <i class="bi bi-play-fill me-1" aria-hidden="true"></i>Run query
                 </button>
+                <button type="submit" name="export" value="csv" class="btn btn-outline-secondary">
+                    <i class="bi bi-download me-1" aria-hidden="true"></i>Run &amp; download CSV
+                </button>
+                <button type="submit" name="export" value="tsv" class="btn btn-outline-secondary">
+                    <i class="bi bi-download me-1" aria-hidden="true"></i>Run &amp; download TSV
+                </button>
                 <?php if ($elapsedMs !== null && $queryError === null): ?>
                     <span class="text-secondary small">
                         <?= (int)$rowCount ?> row<?= $rowCount === 1 ? '' : 's' ?>
                         in <?= (int)$elapsedMs ?> ms<?= $truncated ? ' (truncated)' : '' ?>
-                    </span>
-                <?php endif; ?>
-                <?php if ($elapsedMs !== null && $queryError === null && $rowCount > 0): ?>
-                    <?php /* Export is built in the browser from the table already shown, so it never re-runs the query and can only ever contain what this page displayed (#2284). */ ?>
-                    <span class="ms-auto d-flex gap-2">
-                        <button type="button" class="btn btn-outline-secondary btn-sm js-diag-export" data-format="csv">
-                            <i class="bi bi-download me-1" aria-hidden="true"></i>Download CSV
-                        </button>
-                        <button type="button" class="btn btn-outline-secondary btn-sm js-diag-export" data-format="tsv">
-                            <i class="bi bi-download me-1" aria-hidden="true"></i>Download TSV
-                        </button>
                     </span>
                 <?php endif; ?>
             </div>
@@ -533,7 +560,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 
             <div class="card-admin p-0">
                 <div class="table-responsive">
-                    <table id="diag-results" class="table table-sm table-striped align-middle mb-0">
+                    <table class="table table-sm table-striped align-middle mb-0">
                         <thead>
                             <tr class="small text-muted">
                                 <th scope="col" class="text-end" style="width: 3rem;">#</th>
@@ -556,7 +583,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                                         <?php foreach ($row as $cell): ?>
                                             <td class="font-monospace small">
                                                 <?php if ($cell === null): ?>
-                                                    <span class="text-muted fst-italic" data-null="1">NULL</span>
+                                                    <span class="text-muted fst-italic">NULL</span>
                                                 <?php else: ?>
                                                     <?= htmlspecialchars((string)$cell) ?>
                                                 <?php endif; ?>
@@ -583,45 +610,6 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             btn.addEventListener('click', function () {
                 ta.value = btn.getAttribute('data-sql') || '';
                 ta.focus();
-            });
-        });
-    })();
-
-    /* Download the shown result as CSV or TSV (#2284). Built from the table
-       on screen: no second query, no server round trip. A cell starting with
-       = + - @ (or a tab/return) is prefixed with ' so a spreadsheet cannot run
-       it as a formula. NULL is written as an empty cell. */
-    (function () {
-        var table = document.getElementById('diag-results');
-        if (!table) return;
-        function clean(cell, sep) {
-            if (cell.querySelector('[data-null]')) return '';
-            var v = cell.textContent.trim();
-            if (/^[=+\-@\t\r]/.test(v)) v = "'" + v;
-            if (v.indexOf('"') !== -1 || v.indexOf(sep) !== -1 || /[\r\n]/.test(v)) {
-                v = '"' + v.replace(/"/g, '""') + '"';
-            }
-            return v;
-        }
-        document.querySelectorAll('.js-diag-export').forEach(function (btn) {
-            btn.addEventListener('click', function () {
-                var tsv = btn.getAttribute('data-format') === 'tsv';
-                var sep = tsv ? '\t' : ',';
-                var lines = [];
-                table.querySelectorAll('tr').forEach(function (tr) {
-                    var cells = Array.prototype.slice.call(tr.children, 1); /* drop the # column */
-                    if (cells.length === 1 && cells[0].colSpan > 1) return;  /* "No rows returned" */
-                    lines.push(cells.map(function (c) { return clean(c, sep); }).join(sep));
-                });
-                var blob = new Blob(['\ufeff' + lines.join('\r\n') + '\r\n'],
-                    { type: tsv ? 'text/tab-separated-values;charset=utf-8' : 'text/csv;charset=utf-8' });
-                var a = document.createElement('a');
-                a.href = URL.createObjectURL(blob);
-                a.download = 'ihymns-diagnostics-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + (tsv ? '.tsv' : '.csv');
-                document.body.appendChild(a);
-                a.click();
-                a.remove();
-                setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
             });
         });
     })();
