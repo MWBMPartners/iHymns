@@ -65,3 +65,4 @@ machine-detectable:
 | [D-020](020-free-tier-is-database-config.md) | 2026-12-22 | Free-tier change is a database setting edited on /manage/tiers, not code or a migration | In force |
 | [D-021](021-iphone-duo-is-a-real-apple-device.md) | 2026-12-22 | iPhone Duo gets full proper support per Apple's SDK (corrects D-014) | In force, not yet built (#2283) |
 | [D-022](022-iphone-duo-plan-answers.md) | 2026-12-22 | Duo plan answers: Xcode 27 check, one adaptive layout, words plus companion page, projector output, two windows | In force, not yet built (#2283) |
+| [D-023](023-duo-keep-place-for-taps.md) | 2026-12-22 | A tapped song is kept across Duo open/close (list-selection design A; forgotten on force-quit) | In force, not yet built (#2283) |
