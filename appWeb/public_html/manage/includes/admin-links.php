@@ -78,6 +78,9 @@ $_adminLinks = [
        matches the page's own gate — test-admin-gate-parity.php derives this
        pairing and fails the build if they drift (#1587 class). */
     ['deleted-songs',        '/manage/deleted-songs',        'bi-trash3',            'Deleted Songs',            'delete_songs',                'Songs'               ],
+    /* Public-domain review (#2280, D-018) — confirm that flagged songs really are public domain.
+       Nav entitlement == the page's own gate (test-admin-gate-parity.php, #1587). */
+    ['public-domain-review', '/manage/public-domain-review', 'bi-patch-check',       'Public-domain review',     'confirm_public_domain',       'Songs'               ],
 
     /* Song Library — songbooks and the reference lists behind songs */
     ['songbooks',            '/manage/songbooks',            'bi-book',              'Songbooks',                'manage_songbooks',            'Song Library'        ],
