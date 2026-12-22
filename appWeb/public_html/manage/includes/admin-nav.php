@@ -54,22 +54,30 @@ $_roleBadge   = match($_role) {
    source and stay in lock-step. `visibleAdminLinks()` applies the
    per-link entitlement gate for the current role. */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'admin-links.php';
-$_visibleAdminLinks = visibleAdminLinks($_role);
+/* userId drives the optional per-row 'org_admin' sentinel (#1667) so an org
+   admin sees the Service Mode broadcaster links even without manage_organisations. */
+$_adminNavUserId    = (int)($currentUser['id'] ?? $currentUser['Id'] ?? 0);
+$_visibleAdminLinks = visibleAdminLinks($_role, $_adminNavUserId);
 
-/* Data-driven hide for `my-organisations` (#707). The entitlement
-   `manage_own_organisation` is open to every signed-in role so the
-   role-based filter alone would surface the link to every user.
-   The actual restriction is "user holds an admin or owner row in
-   tblOrganisationMembers" — checked via userHasOwnOrganisation().
-   system_admin / global_admin keep the link unconditionally
-   because they can manage any org via /manage/organisations. */
+/* Data-driven hide for `my-organisations` + `my-ccli-report` (#707 / #1861).
+   Both entitlements (`manage_own_organisation`, `view_org_ccli_report`) are
+   open to every signed-in role so the role-based filter alone would surface
+   both links to every user. The actual restriction for both is "user holds
+   an admin or owner row in tblOrganisationMembers" — checked via
+   userHasOwnOrganisation() (same underlying userIsOrgAdminOf() lookup
+   my-ccli-report.php's own page gate uses, rule #22: reuse, don't reinvent).
+   system_admin / global_admin keep both links unconditionally: they can
+   manage any org via /manage/organisations, and see every org's CCLI usage
+   via /manage/ccli-report (an org-less system admin clicking My CCLI Report
+   gets the friendly pointer page — the harmless "widening" direction of
+   #1587, same trade-off as my-organisations). */
 if (!in_array($_role, ['admin', 'global_admin'], true)) {
     $_userIdForOrgCheck = (int)($currentUser['id'] ?? $currentUser['Id'] ?? 0);
     if (function_exists('userHasOwnOrganisation')
         && !userHasOwnOrganisation($_userIdForOrgCheck)) {
         $_visibleAdminLinks = array_values(array_filter(
             $_visibleAdminLinks,
-            static fn(array $l): bool => $l[0] !== 'my-organisations'
+            static fn(array $l): bool => !in_array($l[0], ['my-organisations', 'my-ccli-report'], true)
         ));
     }
 }
@@ -86,6 +94,17 @@ $_avatarUrlSmall = userAvatarUrl($_userEmail, 32, $_userAvatarSvc);
 $_avatarUrlLarge = userAvatarUrl($_userEmail, 64, $_userAvatarSvc);
 
 ?>
+<!-- Skip link (a11y audit M7, 2026-08-28) — mirrors index.php's public-site
+     skip link exactly (same classes, same target id) so keyboard users get
+     an identical first Tab stop on every admin page, regardless of which
+     one they land on. Emitted here (the shared chrome every /manage/*.php
+     page requires) rather than per-page — the admin surface never had a
+     skip link at all before this. -->
+<a href="#main-content"
+   class="visually-hidden-focusable position-absolute top-0 start-0 p-3 bg-primary text-white z-3"
+   id="skip-nav">
+    Skip to main content
+</a>
 <header class="app-header navbar-admin" role="banner">
     <nav class="navbar navbar-expand" aria-label="Admin navigation">
         <div class="container-fluid px-3">
@@ -118,24 +137,9 @@ $_avatarUrlLarge = userAvatarUrl($_userEmail, 64, $_userAvatarSvc);
             </div>
 
             <!-- ============================================================
-                 RIGHT — Search (hidden) · Theme · Name+role · Avatar · Burger
+                 RIGHT — Theme · Name+role · Avatar · Burger
                  ============================================================ -->
             <div class="d-flex align-items-center gap-2 ms-auto">
-
-                <!-- Search — layout slot reserved at md+ widths only,
-                     hidden until admin search is wired up. Removed from
-                     the layout (d-none) on phone-portrait widths so the
-                     reserved slot doesn't push the hamburger off-screen
-                     on iPhones (the user reported the burger sliding
-                     past the right edge). -->
-                <button type="button"
-                        class="btn btn-header-icon invisible d-none d-md-inline-flex"
-                        id="admin-search-btn"
-                        aria-hidden="true"
-                        tabindex="-1"
-                        title="Admin search (coming soon)">
-                    <i class="bi bi-search" aria-hidden="true"></i>
-                </button>
 
                 <!-- Theme toggle — picks Light / Dark / System and persists
                      to localStorage.ihymns_theme so the choice survives
@@ -280,7 +284,7 @@ $_avatarUrlLarge = userAvatarUrl($_userEmail, 64, $_userAvatarSvc);
             <i class="bi bi-grid-3x3-gap me-2" aria-hidden="true"></i>Admin surfaces
         </h5>
         <button type="button"
-                class="btn-close btn-close-white"
+                class="btn-close"
                 data-bs-dismiss="offcanvas"
                 aria-label="Close"></button>
     </div>
@@ -368,4 +372,11 @@ $GLOBALS['_adminLayoutOpen'] = true;
 ?>
 <div class="admin-layout">
     <?php require __DIR__ . DIRECTORY_SEPARATOR . 'admin-sidebar.php'; ?>
-    <main class="admin-main" role="main">
+    <?php /* a11y audit M7 — id="main-content" is the skip link's target above;
+             tabindex="-1" matches index.php's public <main> so activating the
+             skip link actually MOVES keyboard focus onto this landmark, not
+             just scrolls the viewport to it (a fragment link only focuses a
+             target that is itself focusable). admin-footer.php closes this
+             </main>, guarded by the SAME $_adminLayoutOpen flag this file
+             already sets below. */ ?>
+    <main id="main-content" class="admin-main" role="main" tabindex="-1">

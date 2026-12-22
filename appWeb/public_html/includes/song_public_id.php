@@ -7,6 +7,18 @@ declare(strict_types=1);
  *
  * Copyright (c) 2026 iHymns. All rights reserved.
  *
+ * ELI5
+ * ----
+ * A song's normal id (`SongId`, e.g. `MP-1008`) is really a shelf
+ * reference — "songbook MP, song 1008 on that shelf". If a curator later
+ * moves the song to a different songbook, or renumbers it, that old
+ * shared link stops working — the shelf reference changed even though
+ * it's still the SAME song. `PublicId` is a second, permanent id that
+ * never changes no matter what happens to the song's shelf position — a
+ * random 10-character code like `7F3K9M2QRT` that this file mints once,
+ * checks isn't already taken, and hands out. `/song/7F3K9M2QRT` keeps
+ * working forever, even if the song moves shelves five times.
+ *
  * PURPOSE:
  * An opaque, location-INDEPENDENT permalink id for a song. The SongId
  * (<Abbreviation>-<number>) is the PRIMARY KEY and stays the internal id (rule
@@ -32,6 +44,17 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
     exit('Access denied.');
 }
 
+/* #2137 review round 7 (the sixth independent review) — songRelocateIsTransactionFatal(),
+   the ONE list of database errors that have already ended the caller's whole
+   transaction (a deadlock, a lock wait timeout, MariaDB's 1020). Every catch in
+   this file that a song save, the v2 editor, the works or songbooks admin page
+   or an importer can reach from inside its transaction starts by passing those
+   back to its caller (the full list is in DEV_NOTES.md). Loaded here, at the
+   top, so that check can always be a catch's first line. It lives in
+   transaction_fatal.php, which loads nothing else (song_relocate.php, its old
+   home, also loads the database layer). */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'transaction_fatal.php';
+
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'db_mysql.php';
 
 /** Same glyph set as SERVICE_MODE_CODE_ALPHABET (service_mode.php) — kept local to
@@ -53,7 +76,7 @@ function songPublicId_columnReady(\mysqli $db): bool
         $stmt->execute();
         $ready = $stmt->get_result()->fetch_row() !== null;
         $stmt->close();
-    } catch (\Throwable $e) { $ready = false; }
+    } catch (\Throwable $e) { if (songRelocateIsTransactionFatal($e)) { throw $e; } /* #2137 review round 7: never swallow an error that has ended the transaction */ $ready = false; }
     return $ready;
 }
 
@@ -71,6 +94,12 @@ function songPublicId_generate(int $len = SONG_PUBLIC_ID_LENGTH): string
  * Mint a fresh, GLOBALLY-UNIQUE PublicId (retries against the live UNIQUE).
  * Caller must have verified songPublicId_columnReady($db). Throws after a bounded
  * number of collisions rather than risk inserting a duplicate.
+ *
+ * ELI5: roll the random 10-character code, ask the database "is this one
+ * already used?", and if so roll again — up to 12 times — before giving
+ * up. With ~590 trillion possible codes and only ~16,000 songs, a real
+ * collision is astronomically unlikely; the retry loop is a safety net,
+ * not something expected to actually run more than once.
  */
 function songPublicId_mintUnique(\mysqli $db, int $maxTries = 12): string
 {
@@ -104,6 +133,12 @@ function songPublicId_looksLikePublicId(string $id): bool
  * SongId. Returns the SongId if $id is a known PublicId; otherwise returns $id
  * UNCHANGED (so a real SongId, a padding alias, or an unknown id passes straight
  * through to the existing SongId-keyed logic). Gated + bound.
+ *
+ * ELI5: translates the permanent "outside" id back into the "shelf
+ * reference" id that everything internal (favourites, history, …) still
+ * expects. If what's passed in doesn't actually look like a PublicId,
+ * it's handed back exactly as given — this function only ever
+ * TRANSLATES, it never invents or rejects an id.
  */
 function songPublicId_resolveToSongId(\mysqli $db, string $id): string
 {

@@ -347,21 +347,8 @@ define('APP_CONFIG', [
             'js_local'   => 'vendor/sortablejs/Sortable.min.js',
         ],
 
-        /* jQuery 3.7 — DOM manipulation & AJAX */
-        'jquery' => [
-            'version'    => '3.7.1',
-            'js_cdn'     => 'https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js',
-            'js_sri'     => 'sha384-1H217gwSVyLSIfaLxHbE7dRb3v4mYCKbpQvzx0cegeju1MVsGrX5xXxAvs/HgeFs',
-            'js_local'   => 'vendor/jquery/jquery.min.js',
-        ],
-
-        /* Animate.css 4.1 — CSS animation library */
-        'animatecss' => [
-            'version'    => '4.1.1',
-            'css_cdn'    => 'https://cdnjs.cloudflare.com/ajax/libs/animate.css/4.1.1/animate.min.css',
-            'css_sri'    => 'sha384-Gu3KVV2H9d+yA4QDpVB7VcOyhJlAVrcXd0thEjr4KznfaFPLe0xQJyonVxONa4ZC',
-            'css_local'  => 'vendor/animate/animate.min.css',
-        ],
+        /* jQuery and Animate.css were removed (2026-10-05): nothing in the app
+           used either, yet every visitor downloaded both on every page. */
 
         /* Fuse.js removed in WS-J #1020 — there is no client-side corpus or
            Fuse.js index any more; search is live MySQL FULLTEXT server-side
@@ -474,26 +461,6 @@ define('APP_CONFIG', [
         'SDAH' => ['#f59e0b', '#fbbf24', '#f59e0b', '245, 158, 11'],  /* Amber */
         'CH'   => ['#ef4444', '#f87171', '#ef4444', '239, 68, 68'],   /* Red */
         'Misc' => ['#8b5cf6', '#a78bfa', '#8b5cf6', '139, 92, 246'], /* Violet */
-    ],
-
-    /* -----------------------------------------------------------------
-     * Cross-subdomain storage bridge (#133, #529).
-     *
-     * The bridge is an iframe-hosted helper page on the canonical
-     * sync-domain that uses postMessage to relay localStorage reads /
-     * writes between any *.ihymns.app subdomain. Defining the URL
-     * once here means a staging / white-label / multi-tenant deploy
-     * can override it without editing CSP `frame-src` and the
-     * iHymnsConfig bridge URL in two places that drift.
-     *
-     * `url`    — full URL of the bridge HTML page; loaded in an
-     *            iframe by js/modules/storage-bridge.js
-     * `origin` — bare scheme+host portion used by index.php's CSP
-     *            `frame-src` directive.
-     * ----------------------------------------------------------------- */
-    'storage_bridge' => [
-        'url'    => 'https://sync.ihymns.app/bridge.html',
-        'origin' => 'https://sync.ihymns.app',
     ],
 
     /* -----------------------------------------------------------------

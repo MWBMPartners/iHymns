@@ -65,7 +65,7 @@
 //
 // THIRD-PARTY CDN NOTE (also investigated, not assumed)
 // --------------------------------------------------------------------------
-// index.php loads Bootstrap/Font Awesome/jQuery/Animate.css from CDN hosts
+// index.php loads Bootstrap/Font Awesome from CDN hosts
 // declared in the CSP `script-src`/`style-src` (rule #36's registry), with a
 // same-origin `/vendor/...` fallback for exactly the "CDN unreachable"
 // case (rule #36's onerror mechanism) — but `appWeb/public_html/vendor/` is
@@ -81,7 +81,7 @@
 // written ONLY if the real vendor files aren't already present) so this
 // smoke's pass/fail never depends on `tools/download-vendor.sh` having been
 // run. It does NOT fix CDN unreachability itself: when the CDN genuinely
-// can't be reached, `bootstrap`/`jQuery` stay undefined (Bootstrap-dependent
+// can't be reached, `bootstrap` stays undefined (Bootstrap-dependent
 // UI silently doesn't work), which is why that path is out of scope above.
 // `isKnownBenignConsoleError()` allow-lists the resulting noise narrowly —
 // see its own comments for exactly what and why. In ordinary CI (GitHub
@@ -95,7 +95,7 @@
 // rule #36 documents was itself silent-broken in that exact scenario (the
 // #1565-shaped failure mode: no error the user sees, console-only). Filed as
 // #1832 and NOW FIXED: index.php's CSS fallbacks are a nonce'd <script> that
-// checks each <link>'s `.sheet` and swaps to /vendor/ (the jQuery/Bootstrap
+// checks each <link>'s `.sheet` and swaps to /vendor/ (the Bootstrap
 // JS fallbacks were already CSP-safe). Branch 3 of isKnownBenignConsoleError()
 // below is kept defensively but should no longer match.
 //
@@ -106,39 +106,14 @@
 // ============================================================================
 
 import { test, expect } from '@playwright/test';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const REPO_ROOT = path.resolve(__dirname, '..', '..');
-
-/**
- * See the "THIRD-PARTY CDN NOTE" above. Writes a syntactically-valid, inert
- * stub ONLY when the real (tools/download-vendor.sh-generated) file isn't
- * already there — never overwrites a real vendor asset.
- */
-function ensureVendorStubs() {
-    const stubs = [
-        [
-            'appWeb/public_html/vendor/jquery/jquery.min.js',
-            '/* smoke-test stub — real jQuery is fetched by tools/download-vendor.sh at deploy time.\n'
-            + '   This file exists only so an unreachable CDN falls back to a harmless no-op\n'
-            + '   script instead of index.php\'s own HTML (see smoke.spec.js header). */\n',
-        ],
-        [
-            'appWeb/public_html/vendor/bootstrap/bootstrap.bundle.min.js',
-            '/* smoke-test stub — real Bootstrap JS is fetched by tools/download-vendor.sh at deploy\n'
-            + '   time. Same rationale as the jquery.min.js stub above. */\n',
-        ],
-    ];
-    for (const [rel, content] of stubs) {
-        const abs = path.join(REPO_ROOT, rel);
-        if (fs.existsSync(abs)) { continue; }
-        fs.mkdirSync(path.dirname(abs), { recursive: true });
-        fs.writeFileSync(abs, content);
-    }
-}
+/* The vendor-stub writer, the CSP host parser and the two third-party
+   predicates live once in browser-helpers.js, shared with polish.spec.js. */
+import {
+    ensureVendorStubs,
+    thirdPartyHostsFromCsp,
+    isThirdPartyLoadFailure,
+    isBootstrapMissingConsequence,
+} from './browser-helpers.js';
 
 /**
  * Is this console `error` message one of a SHORT, individually-justified
@@ -157,15 +132,15 @@ function isKnownBenignConsoleError(msg, thirdPartyHosts) {
     const text = msg.text();
     const url = msg.location().url || '';
 
-    /* 1. A THIRD-PARTY CDN resource (Bootstrap/jQuery/Font Awesome/
-       Animate.css/analytics — exactly the hosts THIS page's own CSP
+    /* 1. A THIRD-PARTY CDN resource (Bootstrap/Font Awesome/
+       analytics — exactly the hosts THIS page's own CSP
        script-src/style-src allow-lists, read from the live response, never
        hand-copied) failed to load. That is a network fact about a host we
        don't control, not a defect in this app's own module graph — see the
        "THIRD-PARTY CDN NOTE" above. Scoped to those exact hosts (not "any
        net::ERR_*"), so an unexpected SAME-origin network failure still
        fails the test. */
-    if (/^Failed to load resource:/.test(text) && thirdPartyHosts.some((h) => url.includes(h))) {
+    if (isThirdPartyLoadFailure(msg, thirdPartyHosts)) {
         return true;
     }
 
@@ -176,7 +151,7 @@ function isKnownBenignConsoleError(msg, thirdPartyHosts) {
        non-fatal console.error — confirmed there is never a matching
        `pageerror` for it, i.e. the app keeps running. A third-party-global-
        missing symptom, not a first-party module/CSP boot failure. */
-    if (text.includes('[iHymns] Initialisation error') && text.includes('bootstrap is not defined')) {
+    if (isBootstrapMissingConsequence(msg)) {
         return true;
     }
 
@@ -209,22 +184,16 @@ function isKnownBenignConsoleError(msg, thirdPartyHosts) {
        (a future authenticated smoke would be its own test). Scoped to the
        user_settings endpoint AND status 401 specifically, so a 401 on any
        OTHER endpoint — a genuine auth/session regression — still fails.
+       Now DORMANT like #3: list-sort.js no longer sends this request when
+       no sign-in token is stored, so an anonymous load should never see it
+       (polish.spec.js deliberately does NOT allow it, as the guard for that
+       fix). Kept here defensively, unchanged.
        https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401 */
     if (/Failed to load resource:.*\b401\b/.test(text) && /[?&]action=user_settings\b/.test(url)) {
         return true;
     }
 
     return false;
-}
-
-/** Parse `https://host` origins out of a CSP directive value string. */
-function thirdPartyHostsFromCsp(cspHeader) {
-    if (!cspHeader) { return []; }
-    const hosts = new Set();
-    for (const m of cspHeader.matchAll(/https:\/\/([a-z0-9.-]+)/gi)) {
-        hosts.add(m[1]);
-    }
-    return [...hosts];
 }
 
 test.beforeAll(() => {

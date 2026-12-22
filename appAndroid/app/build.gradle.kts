@@ -178,7 +178,7 @@ dependencies {
     // When using the BOM, individual Compose dependencies do not specify
     // a version — the BOM provides it automatically.
     // =========================================================================
-    val composeBom = platform("androidx.compose:compose-bom:2026.08.00")
+    val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
     implementation(composeBom)
     androidTestImplementation(composeBom)
 
@@ -220,14 +220,14 @@ dependencies {
     // used to navigate between screens (home, songbook, song detail, search,
     // favourites, help).
     // =========================================================================
-    implementation("androidx.navigation:navigation-compose:2.10.0")
+    implementation("androidx.navigation:navigation-compose:2.10.2")
 
     // =========================================================================
     // ANDROIDX CORE LIBRARIES
     // =========================================================================
 
     // Core KTX — Kotlin extensions for Android framework APIs
-    implementation("androidx.core:core-ktx:1.19.0")
+    implementation("androidx.core:core-ktx:1.20.0")
 
     // Activity Compose — ComponentActivity integration with Compose setContent
     implementation("androidx.activity:activity-compose:1.13.0")
@@ -245,7 +245,7 @@ dependencies {
     // classes. This is a compile-time code generation approach (no reflection)
     // which provides excellent performance and small APK size.
     // =========================================================================
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
 
     // =========================================================================
     // ANDROID TV — Leanback Library

@@ -31,6 +31,7 @@ declare(strict_types=1);
  */
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'slug-field.php';   /* #1870 — ihymns_slug_advanced_field() */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'db_mysql.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'publisher_helpers.php';
 /* The shared validate/persist/merge/delete cores. Both this page's POST
@@ -46,9 +47,7 @@ if (!isAuthenticated()) {
 }
 $currentUser = getCurrentUser();
 if (!$currentUser || !userHasEntitlement('manage_publishers', $currentUser['role'] ?? null)) {
-    http_response_code(403);
-    echo '<!DOCTYPE html><html><body><h1>403 — manage_publishers required</h1></body></html>';
-    exit;
+    adminDenyEntitlement('manage_publishers');
 }
 $activePage = 'publishers';
 
@@ -113,21 +112,10 @@ if ($hasSchema
     $limit   = max(1, min(50, (int)($_GET['limit'] ?? 20)));
     $exclude = (int)($_GET['exclude'] ?? 0);
     try {
-        $sql = 'SELECT Id, Name, Slug, Kind FROM tblPublishers WHERE IsActive = 1';
-        $params = [];
-        $types  = '';
-        if ($q !== '') { $sql .= ' AND Name LIKE ?'; $params[] = '%' . $q . '%'; $types .= 's'; }
-        if ($exclude > 0) { $sql .= ' AND Id <> ?'; $params[] = $exclude; $types .= 'i'; }
-        $sql .= ' ORDER BY Name ASC LIMIT ?'; $params[] = $limit; $types .= 'i';
-        $stmt = $db->prepare($sql);
-        $stmt->bind_param($types, ...$params);
-        $stmt->execute();
-        $res = $stmt->get_result();
-        $out = [];
-        while ($row = $res->fetch_assoc()) {
-            $out[] = ['id' => (int)$row['Id'], 'name' => (string)$row['Name'], 'slug' => (string)$row['Slug'], 'kind' => (string)$row['Kind']];
-        }
-        $stmt->close();
+        /* #1864 — delegates to the ONE shared query core (rule #22); this
+           page's own inline SQL (the superset the core was extracted from)
+           is gone. */
+        $out = publisherSearchRows($db, $q, $limit, $exclude > 0 ? $exclude : null);
         echo json_encode(['suggestions' => $out], JSON_UNESCAPED_UNICODE);
     } catch (\Throwable $e) {
         error_log('[publishers publisher_search] ' . $e->getMessage());
@@ -140,9 +128,7 @@ if ($hasSchema
 /* ---- POST actions — all gated by validateCsrfRequest(). ---- */
 if ($hasSchema && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     if (!validateCsrfRequest((string)($_POST['csrf_token'] ?? ''))) {
-        http_response_code(403);
-        echo 'Invalid CSRF token';
-        exit;
+        adminDenyCsrf();
     }
     $action = (string)($_POST['action'] ?? '');
 
@@ -341,7 +327,7 @@ if ($hasSchema) {
     <?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-nav.php'; ?>
 
     <div class="container-admin py-4">
-        <h1 class="h4 mb-3"><i class="bi bi-building me-2"></i>Publishers</h1>
+        <h1 class="h4 mb-3"><i aria-hidden="true" class="bi bi-building me-2"></i>Publishers</h1>
         <p class="text-secondary small mb-4">
             A <strong>Publisher</strong> is the person or company that published a songbook. Keep
             publishers here — with imprints grouped under their parent company, an optional link to a
@@ -366,7 +352,7 @@ if ($hasSchema) {
                     The <code>tblPublishers</code> table hasn't been created on this database yet (#93).
                 </p>
                 <a href="/manage/setup-database" class="btn btn-amber btn-sm">
-                    <i class="bi bi-database-gear me-1"></i>Run /manage/setup-database
+                    <i aria-hidden="true" class="bi bi-database-gear me-1"></i>Run /manage/setup-database
                 </a>
             </div>
         <?php else: ?>
@@ -374,22 +360,22 @@ if ($hasSchema) {
         <!-- Publishers list -->
         <div class="card-admin p-3 mb-4">
             <div class="d-flex justify-content-between align-items-center mb-3">
-                <h2 class="h6 mb-0"><i class="bi bi-list-ul me-2"></i>Existing publishers</h2>
+                <h2 class="h6 mb-0"><i aria-hidden="true" class="bi bi-list-ul me-2"></i>Existing publishers</h2>
                 <button type="button" class="btn btn-outline-warning btn-sm" data-bs-toggle="modal" data-bs-target="#publisherMergeModal">
-                    <i class="bi bi-shuffle me-1"></i>Merge publishers
+                    <i aria-hidden="true" class="bi bi-shuffle me-1"></i>Merge publishers
                 </button>
             </div>
             <table class="table table-sm align-middle cp-sortable mb-0 admin-table-responsive">
                 <thead>
                     <tr class="text-muted small">
-                        <th data-col-priority="primary"   data-sort-key="name"      data-sort-type="text">Name</th>
-                        <th data-col-priority="secondary" data-sort-key="kind"      data-sort-type="text">Kind</th>
-                        <th data-col-priority="tertiary"  data-sort-key="parent"    data-sort-type="text">Parent</th>
-                        <th data-col-priority="tertiary"  data-sort-key="city"      data-sort-type="text">City</th>
-                        <th data-col-priority="primary"   data-sort-key="songbooks" data-sort-type="number" class="text-center">Songbooks</th>
-                        <th data-col-priority="tertiary"  data-sort-key="aliases"   data-sort-type="number" class="text-center">Aliases</th>
-                        <th data-col-priority="secondary" data-sort-key="active"    data-sort-type="text" class="text-center">Active</th>
-                        <th data-col-priority="primary"   class="text-end">Actions</th>
+                        <th scope="col" data-col-priority="primary"   data-sort-key="name"      data-sort-type="text">Name</th>
+                        <th scope="col" data-col-priority="secondary" data-sort-key="kind"      data-sort-type="text">Kind</th>
+                        <th scope="col" data-col-priority="tertiary"  data-sort-key="parent"    data-sort-type="text">Parent</th>
+                        <th scope="col" data-col-priority="tertiary"  data-sort-key="city"      data-sort-type="text">City</th>
+                        <th scope="col" data-col-priority="primary"   data-sort-key="songbooks" data-sort-type="number" class="text-center">Songbooks</th>
+                        <th scope="col" data-col-priority="tertiary"  data-sort-key="aliases"   data-sort-type="number" class="text-center">Aliases</th>
+                        <th scope="col" data-col-priority="secondary" data-sort-key="active"    data-sort-type="text" class="text-center">Active</th>
+                        <th scope="col" data-col-priority="primary"   class="text-end">Actions</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -444,21 +430,21 @@ if ($hasSchema) {
                             <td data-col-priority="tertiary" class="text-center"><?= (int)$r['AliasCount'] ?></td>
                             <td data-col-priority="secondary" class="text-center">
                                 <?php if ($r['IsActive']): ?>
-                                    <i class="bi bi-check-circle-fill text-success" title="Active"></i>
+                                    <i aria-hidden="true" class="bi bi-check-circle-fill text-success" title="Active"></i>
                                 <?php else: ?>
-                                    <i class="bi bi-slash-circle text-muted" title="Hidden from pickers"></i>
+                                    <i aria-hidden="true" class="bi bi-slash-circle text-muted" title="Hidden from pickers"></i>
                                 <?php endif; ?>
                             </td>
                             <td data-col-priority="primary" class="text-end text-nowrap">
                                 <button type="button" class="btn btn-sm btn-outline-info"
                                         onclick="openPublisherEditModal(<?= htmlspecialchars((string)$rowJson, ENT_QUOTES, 'UTF-8') ?>)"
                                         title="Edit publisher + aliases">
-                                    <i class="bi bi-pencil"></i>
+                                    <i aria-hidden="true" class="bi bi-pencil"></i>
                                 </button>
                                 <button type="button" class="btn btn-sm btn-outline-danger"
                                         onclick="openPublisherDeleteModal(<?= htmlspecialchars((string)$deleteJson, ENT_QUOTES, 'UTF-8') ?>)"
                                         title="Delete publisher (books keep their free-text Publisher)">
-                                    <i class="bi bi-trash"></i>
+                                    <i aria-hidden="true" class="bi bi-trash"></i>
                                 </button>
                             </td>
                         </tr>
@@ -474,19 +460,25 @@ if ($hasSchema) {
         <form method="POST" class="card-admin p-3 mb-4">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
             <input type="hidden" name="action" value="create">
-            <h2 class="h6 mb-3"><i class="bi bi-plus-circle me-2"></i>Add a publisher</h2>
+            <h2 class="h6 mb-3"><i aria-hidden="true" class="bi bi-plus-circle me-2"></i>Add a publisher</h2>
             <div class="row g-2">
                 <div class="col-sm-5">
-                    <label class="form-label small">Name</label>
-                    <input type="text" name="name" class="form-control form-control-sm" maxlength="255" required placeholder="e.g. Praise Trust">
+                    <label class="form-label small" for="create-publisher-name">Name</label>
+                    <input type="text" name="name" id="create-publisher-name" class="form-control form-control-sm" maxlength="255" required placeholder="e.g. Praise Trust">
                 </div>
                 <div class="col-sm-3">
-                    <label class="form-label small">Slug <small class="text-muted">(auto)</small></label>
-                    <input type="text" name="slug" class="form-control form-control-sm" maxlength="120" pattern="[a-z0-9-]+" placeholder="praise-trust">
+                    <?= ihymns_slug_advanced_field([
+                        'rowLabelClass' => 'form-label small',
+                        'value'       => '',
+                        'maxlength'   => 120,
+                        'pattern'     => '[a-z0-9-]+',
+                        'placeholder' => 'praise-trust',
+                        'small'       => true,
+                    ]) ?>
                 </div>
                 <div class="col-sm-4">
-                    <label class="form-label small">Kind</label>
-                    <select name="kind" class="form-select form-select-sm">
+                    <label class="form-label small" for="create-publisher-kind">Kind</label>
+                    <select name="kind" id="create-publisher-kind" class="form-select form-select-sm">
                         <?php foreach (IHYMNS_PUBLISHER_KINDS as $k => $label): ?>
                             <option value="<?= htmlspecialchars($k) ?>"><?= htmlspecialchars($label) ?></option>
                         <?php endforeach; ?>
@@ -495,38 +487,41 @@ if ($hasSchema) {
             </div>
             <div class="row g-2 mt-2">
                 <div class="col-sm-6">
-                    <label class="form-label small">Subtitle <small class="text-muted">(optional)</small></label>
-                    <input type="text" name="subtitle" class="form-control form-control-sm" maxlength="255">
+                    <label class="form-label small" for="create-publisher-subtitle">Subtitle <small class="text-muted">(optional)</small></label>
+                    <input type="text" name="subtitle" id="create-publisher-subtitle" class="form-control form-control-sm" maxlength="255">
                 </div>
                 <div class="col-sm-6">
-                    <label class="form-label small">Disambiguation <small class="text-muted">(optional)</small></label>
-                    <input type="text" name="disambiguation" class="form-control form-control-sm" maxlength="255" placeholder="Distinguish same-named publishers">
+                    <label class="form-label small" for="create-publisher-disambiguation">Disambiguation <small class="text-muted">(optional)</small></label>
+                    <input type="text" name="disambiguation" id="create-publisher-disambiguation" class="form-control form-control-sm" maxlength="255" placeholder="Distinguish same-named publishers">
                 </div>
             </div>
             <div class="row g-2 mt-2">
                 <div class="col-sm-3">
-                    <label class="form-label small">IPI <small class="text-muted">(optional)</small></label>
-                    <input type="text" name="ipi" class="form-control form-control-sm" maxlength="20">
+                    <label class="form-label small" for="create-publisher-ipi">IPI <small class="text-muted">(optional)</small></label>
+                    <input type="text" name="ipi" id="create-publisher-ipi" class="form-control form-control-sm" maxlength="20">
                 </div>
                 <div class="col-sm-3">
-                    <label class="form-label small">ISNI <small class="text-muted">(optional)</small></label>
-                    <input type="text" name="isni" class="form-control form-control-sm" maxlength="20">
+                    <label class="form-label small" for="create-publisher-isni">ISNI <small class="text-muted">(optional)</small></label>
+                    <input type="text" name="isni" id="create-publisher-isni" class="form-control form-control-sm" maxlength="20">
                 </div>
-                <div class="col-sm-6 d-flex align-items-end">
-                    <div class="form-check">
-                        <input type="checkbox" name="is_active" id="create-publisher-active" class="form-check-input" value="1" checked>
-                        <label class="form-check-label small" for="create-publisher-active">Active (shown in pickers)</label>
+                <div class="col-sm-6">
+                    <span class="form-label small admin-label-spacer" aria-hidden="true"></span>
+                    <div class="admin-form-check-line">
+                        <div class="form-check">
+                            <input type="checkbox" name="is_active" id="create-publisher-active" class="form-check-input" value="1" checked>
+                            <label class="form-check-label small" for="create-publisher-active">Active (shown in pickers)</label>
+                        </div>
                     </div>
                 </div>
             </div>
             <div class="row g-2 mt-2">
                 <div class="col-12">
-                    <label class="form-label small">Notes <small class="text-muted">(optional)</small></label>
-                    <textarea name="notes" class="form-control form-control-sm" rows="2" maxlength="2000"></textarea>
+                    <label class="form-label small" for="create-publisher-notes">Notes <small class="text-muted">(optional)</small></label>
+                    <textarea name="notes" id="create-publisher-notes" class="form-control form-control-sm" rows="2" maxlength="2000"></textarea>
                 </div>
             </div>
             <button type="submit" class="btn btn-amber btn-sm mt-3">
-                <i class="bi bi-plus me-1"></i>Create publisher
+                <i aria-hidden="true" class="bi bi-plus me-1"></i>Create publisher
             </button>
             <p class="form-text small mt-2 mb-0">
                 Link a person, set a parent/imprint, a city and aliases via the <em>Edit</em> button after creating.
@@ -534,7 +529,8 @@ if ($hasSchema) {
         </form>
 
         <!-- Edit Modal -->
-        <div class="modal fade" id="publisherEditModal" tabindex="-1">
+        <!-- a11y audit G2 follow-up (2026-08-30, M6 pattern): wire the modal-title heading to the dialog. -->
+        <div class="modal fade" id="publisherEditModal" tabindex="-1" aria-labelledby="publisherEditModal-label">
             <div class="modal-dialog modal-xl">
                 <div class="modal-content" style="background: var(--ih-surface); color: var(--ih-text); border-color: var(--ih-border);">
                     <form method="POST" id="publisher-edit-form">
@@ -542,22 +538,28 @@ if ($hasSchema) {
                         <input type="hidden" name="action" value="update">
                         <input type="hidden" name="id" id="edit-publisher-id">
                         <div class="modal-header" style="border-color: var(--ih-border);">
-                            <h5 class="modal-title"><i class="bi bi-pencil me-2"></i>Edit publisher — <span id="edit-publisher-name-label"></span></h5>
-                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                            <h5 class="modal-title" id="publisherEditModal-label"><i aria-hidden="true" class="bi bi-pencil me-2"></i>Edit publisher — <span id="edit-publisher-name-label"></span></h5>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                         </div>
                         <div class="modal-body">
                             <div class="row g-2 mb-3">
                                 <div class="col-md-5">
-                                    <label class="form-label">Name</label>
+                                    <label class="form-label" for="edit-publisher-name">Name</label>
                                     <input type="text" name="name" id="edit-publisher-name" class="form-control" maxlength="255" required>
                                 </div>
                                 <div class="col-md-3">
-                                    <label class="form-label">Slug</label>
-                                    <input type="text" name="slug" id="edit-publisher-slug" class="form-control" maxlength="120" pattern="[a-z0-9-]+">
-                                    <div class="form-text small">Changing this changes <code>/publisher/&lt;slug&gt;</code> — old links still resolve via the name/alias fallback.</div>
+                                    <?= ihymns_slug_advanced_field([
+                                        'rowLabelClass' => 'form-label',
+                                        'id'        => 'edit-publisher-slug',
+                                        'value'     => '',
+                                        'maxlength' => 120,
+                                        'pattern'   => '[a-z0-9-]+',
+                                        'small'     => false,
+                                        'help'      => 'Changing this changes <code>/publisher/&lt;slug&gt;</code> — old links still resolve via the name/alias fallback.',
+                                    ]) ?>
                                 </div>
                                 <div class="col-md-4">
-                                    <label class="form-label">Kind</label>
+                                    <label class="form-label" for="edit-publisher-kind">Kind</label>
                                     <select name="kind" id="edit-publisher-kind" class="form-select">
                                         <?php foreach (IHYMNS_PUBLISHER_KINDS as $k => $label): ?>
                                             <option value="<?= htmlspecialchars($k) ?>"><?= htmlspecialchars($label) ?></option>
@@ -567,21 +569,21 @@ if ($hasSchema) {
                             </div>
                             <div class="row g-2 mb-3">
                                 <div class="col-md-6">
-                                    <label class="form-label">Subtitle <small class="text-muted">(opt.)</small></label>
+                                    <label class="form-label" for="edit-publisher-subtitle">Subtitle <small class="text-muted">(opt.)</small></label>
                                     <input type="text" name="subtitle" id="edit-publisher-subtitle" class="form-control" maxlength="255">
                                 </div>
                                 <div class="col-md-6">
-                                    <label class="form-label">Disambiguation <small class="text-muted">(opt.)</small></label>
+                                    <label class="form-label" for="edit-publisher-disambiguation">Disambiguation <small class="text-muted">(opt.)</small></label>
                                     <input type="text" name="disambiguation" id="edit-publisher-disambiguation" class="form-control" maxlength="255">
                                 </div>
                             </div>
                             <div class="row g-2 mb-3">
                                 <div class="col-md-3">
-                                    <label class="form-label">IPI <small class="text-muted">(opt.)</small></label>
+                                    <label class="form-label" for="edit-publisher-ipi">IPI <small class="text-muted">(opt.)</small></label>
                                     <input type="text" name="ipi" id="edit-publisher-ipi" class="form-control" maxlength="20">
                                 </div>
                                 <div class="col-md-3">
-                                    <label class="form-label">ISNI <small class="text-muted">(opt.)</small></label>
+                                    <label class="form-label" for="edit-publisher-isni">ISNI <small class="text-muted">(opt.)</small></label>
                                     <input type="text" name="isni" id="edit-publisher-isni" class="form-control" maxlength="20">
                                 </div>
                                 <div class="col-md-6 d-flex align-items-end">
@@ -595,7 +597,7 @@ if ($hasSchema) {
                             <div class="row g-2 mb-3">
                                 <?php if ($gates['hasMusicians']): ?>
                                 <div class="col-md-6">
-                                    <label class="form-label">Link to person <small class="text-muted">(opt.)</small></label>
+                                    <label class="form-label" for="edit-publisher-musician-name">Link to person <small class="text-muted">(opt.)</small></label>
                                     <input type="text" id="edit-publisher-musician-name" class="form-control"
                                            list="edit-publisher-musician-datalist" autocomplete="off"
                                            placeholder="Type a musician's name…">
@@ -605,7 +607,7 @@ if ($hasSchema) {
                                 </div>
                                 <?php endif; ?>
                                 <div class="col-md-6">
-                                    <label class="form-label">Parent publisher / imprint of <small class="text-muted">(opt.)</small></label>
+                                    <label class="form-label" for="edit-publisher-parent-name">Parent publisher / imprint of <small class="text-muted">(opt.)</small></label>
                                     <input type="text" id="edit-publisher-parent-name" class="form-control"
                                            list="edit-publisher-parent-datalist" autocomplete="off"
                                            placeholder="Type a parent publisher's name…">
@@ -618,7 +620,7 @@ if ($hasSchema) {
                             <?php if ($gates['hasPlaces']): ?>
                             <div class="row g-2 mb-3">
                                 <div class="col-md-6">
-                                    <label class="form-label">City <small class="text-muted">(opt.)</small></label>
+                                    <label class="form-label" for="edit-publisher-city">City <small class="text-muted">(opt.)</small></label>
                                     <input type="text" name="city_name" id="edit-publisher-city" class="form-control js-place-search" autocomplete="off" maxlength="255" placeholder="e.g. London">
                                     <input type="hidden" name="city_id" id="edit-publisher-city-id">
                                     <div class="form-text small">Place of publication.</div>
@@ -628,27 +630,27 @@ if ($hasSchema) {
 
                             <div class="row g-2 mb-3">
                                 <div class="col-12">
-                                    <label class="form-label">Notes <small class="text-muted">(opt.)</small></label>
+                                    <label class="form-label" for="edit-publisher-notes">Notes <small class="text-muted">(opt.)</small></label>
                                     <textarea name="notes" id="edit-publisher-notes" class="form-control" rows="2" maxlength="2000"></textarea>
                                 </div>
                             </div>
 
                             <?php if ($gates['hasAliases']): ?>
                             <hr>
-                            <h6 class="mb-2"><i class="bi bi-tags me-2"></i>Aliases</h6>
+                            <h6 class="mb-2"><i aria-hidden="true" class="bi bi-tags me-2"></i>Aliases</h6>
                             <p class="form-text small mt-0 mb-2">
                                 Former or alternate names this publisher is known by — each resolves
                                 <code>/publisher/&lt;alias-slug&gt;</code> to this same publisher.
                             </p>
                             <div id="edit-publisher-aliases-rows" class="vstack gap-2 mb-2"></div>
                             <button type="button" class="btn btn-outline-info btn-sm mb-3" id="edit-publisher-alias-add-btn">
-                                <i class="bi bi-plus-lg me-1"></i>Add alias
+                                <i aria-hidden="true" class="bi bi-plus-lg me-1"></i>Add alias
                             </button>
                             <?php endif; ?>
                         </div>
                         <div class="modal-footer" style="border-color: var(--ih-border);">
                             <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
-                            <button type="submit" class="btn btn-amber btn-sm"><i class="bi bi-check-lg me-1"></i>Save changes</button>
+                            <button type="submit" class="btn btn-amber btn-sm"><i aria-hidden="true" class="bi bi-check-lg me-1"></i>Save changes</button>
                         </div>
                     </form>
                 </div>
@@ -656,7 +658,8 @@ if ($hasSchema) {
         </div>
 
         <!-- Delete Modal -->
-        <div class="modal fade" id="publisherDeleteModal" tabindex="-1">
+        <!-- a11y audit G2 follow-up (2026-08-30) — see the publisherEditModal comment above. -->
+        <div class="modal fade" id="publisherDeleteModal" tabindex="-1" aria-labelledby="publisherDeleteModal-label">
             <div class="modal-dialog">
                 <div class="modal-content" style="background: var(--ih-surface); color: var(--ih-text); border-color: var(--ih-border);">
                     <form method="POST">
@@ -664,8 +667,8 @@ if ($hasSchema) {
                         <input type="hidden" name="action" value="delete">
                         <input type="hidden" name="id" id="delete-publisher-id">
                         <div class="modal-header" style="border-color: var(--ih-border);">
-                            <h5 class="modal-title text-danger"><i class="bi bi-exclamation-triangle me-2"></i>Delete publisher</h5>
-                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                            <h5 class="modal-title text-danger" id="publisherDeleteModal-label"><i aria-hidden="true" class="bi bi-exclamation-triangle me-2"></i>Delete publisher</h5>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                         </div>
                         <div class="modal-body">
                             <p>Delete <strong id="delete-publisher-name-label"></strong>?</p>
@@ -674,7 +677,7 @@ if ($hasSchema) {
                         </div>
                         <div class="modal-footer" style="border-color: var(--ih-border);">
                             <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
-                            <button type="submit" class="btn btn-danger btn-sm"><i class="bi bi-trash me-1"></i>Delete</button>
+                            <button type="submit" class="btn btn-danger btn-sm"><i aria-hidden="true" class="bi bi-trash me-1"></i>Delete</button>
                         </div>
                     </form>
                 </div>
@@ -682,15 +685,16 @@ if ($hasSchema) {
         </div>
 
         <!-- Merge Modal -->
-        <div class="modal fade" id="publisherMergeModal" tabindex="-1">
+        <!-- a11y audit G2 follow-up (2026-08-30) — see the publisherEditModal comment above. -->
+        <div class="modal fade" id="publisherMergeModal" tabindex="-1" aria-labelledby="publisherMergeModal-label">
             <div class="modal-dialog">
                 <div class="modal-content" style="background: var(--ih-surface); color: var(--ih-text); border-color: var(--ih-border);">
                     <form method="POST">
                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                         <input type="hidden" name="action" value="merge">
                         <div class="modal-header" style="border-color: var(--ih-border);">
-                            <h5 class="modal-title"><i class="bi bi-shuffle me-2"></i>Merge publishers</h5>
-                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                            <h5 class="modal-title" id="publisherMergeModal-label"><i aria-hidden="true" class="bi bi-shuffle me-2"></i>Merge publishers</h5>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                         </div>
                         <div class="modal-body">
                             <p class="small text-muted">
@@ -699,27 +703,38 @@ if ($hasSchema) {
                                 target; the source is deleted. This cannot be undone.
                             </p>
                             <div class="mb-3">
-                                <label class="form-label small">Source (merged away)</label>
-                                <select name="source_id" class="form-select form-select-sm" required>
+                                <label class="form-label small" for="merge-source-id">Source (merged away)</label>
+                                <select name="source_id" id="merge-source-id" class="form-select form-select-sm" required>
                                     <option value="">— choose —</option>
                                     <?php foreach ($rows as $r): ?>
                                         <option value="<?= (int)$r['Id'] ?>"><?= htmlspecialchars((string)$r['Name']) ?></option>
                                     <?php endforeach; ?>
                                 </select>
                             </div>
+                            <!-- #1868 (rule #43) — the target used to be a second
+                                 `<select>` rendering EVERY publisher (doesn't scale, and
+                                 nothing stopped picking the same row as source until
+                                 submit). Now a live-search picker over the shared
+                                 publisherSearchRows() core (rule #22), with its
+                                 `excludeId` arm bound to whichever publisher is
+                                 currently chosen as Source — the source can never
+                                 appear as a target candidate, so "merge a publisher
+                                 into itself" is unreachable through this UI, not just
+                                 server-rejected. Search-select ONLY: no create arm,
+                                 the merge continues through the EXISTING
+                                 publisherAdminMerge() unchanged (below). -->
                             <div class="mb-3">
-                                <label class="form-label small">Target (survives)</label>
-                                <select name="target_id" class="form-select form-select-sm" required>
-                                    <option value="">— choose —</option>
-                                    <?php foreach ($rows as $r): ?>
-                                        <option value="<?= (int)$r['Id'] ?>"><?= htmlspecialchars((string)$r['Name']) ?></option>
-                                    <?php endforeach; ?>
-                                </select>
+                                <label class="form-label small" for="merge-target-name">Target (survives)</label>
+                                <input type="hidden" name="target_id" id="merge-target-id" value="">
+                                <input type="text" id="merge-target-name" class="form-control form-control-sm"
+                                       placeholder="Search publishers by name…" autocomplete="off" required
+                                       aria-label="Search for the target publisher this merge keeps">
+                                <div class="form-text small">Excludes the source publisher chosen above.</div>
                             </div>
                         </div>
                         <div class="modal-footer" style="border-color: var(--ih-border);">
                             <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
-                            <button type="submit" class="btn btn-warning btn-sm"><i class="bi bi-shuffle me-1"></i>Merge</button>
+                            <button type="submit" class="btn btn-warning btn-sm"><i aria-hidden="true" class="bi bi-shuffle me-1"></i>Merge</button>
                         </div>
                     </form>
                 </div>
@@ -786,6 +801,49 @@ if ($hasSchema) {
         <?php endif; ?>
         wireTypeahead('edit-publisher-parent-name', 'edit-publisher-parent-id', 'edit-publisher-parent-datalist', '?action=publisher_search');
 
+        /* #1868 (rule #43) — Merge-target picker: search-select ONLY, no
+           create arm. Reuses THIS page's own ?action=publisher_search
+           (which delegates to publisherSearchRows(), rule #22) with its
+           `exclude` arm bound to the Source select's LIVE value — read
+           inside the searchUrl callback on every keystroke (not snapshotted
+           at attach() time), so changing Source mid-search still excludes
+           correctly. pickMode:'value': the pick fills the input + hidden id
+           with no network call of its own; the merge form's own POST is the
+           ONE commit, and publisherAdminMerge() (unchanged, server-side)
+           re-verifies both ids exist before doing anything destructive. */
+        if (window.iHymnsPlaceSearch) {
+            const mergeSourceSel  = document.getElementById('merge-source-id');
+            const mergeTargetName = document.getElementById('merge-target-name');
+            const mergeTargetId   = document.getElementById('merge-target-id');
+            if (mergeSourceSel && mergeTargetName && mergeTargetId) {
+                window.iHymnsPlaceSearch.attach(mergeTargetName, {
+                    hiddenIdInput: mergeTargetId,
+                    minChars: 2,
+                    pickMode: 'value',
+                    noun: { singular: 'publisher', plural: 'publishers' },
+                    searchUrl: (q) => '?action=publisher_search&q=' + encodeURIComponent(q)
+                        + '&limit=10'
+                        + (mergeSourceSel.value ? '&exclude=' + encodeURIComponent(mergeSourceSel.value) : ''),
+                    parseResults: (d) => (d.suggestions || []).map((s) => ({
+                        id: s.id,
+                        display_name: s.name,
+                        hint: s.kind || '',
+                    })),
+                });
+                /* Changing Source after a Target was already picked could
+                   leave a stale pick now equal to the new Source — the
+                   server still rejects sourceId === targetId, but clear the
+                   target proactively so the UI never shows a doomed pick. */
+                mergeSourceSel.addEventListener('change', () => {
+                    if (mergeTargetId.value && mergeTargetId.value === mergeSourceSel.value) {
+                        mergeTargetName.value = '';
+                        mergeTargetId.value = '';
+                        mergeTargetId.dispatchEvent(new Event('change', { bubbles: true }));
+                    }
+                });
+            }
+        }
+
         <?php if ($gates['hasPlaces']): ?>
         if (window.iHymnsPlaceSearch) {
             const cityVisible = document.getElementById('edit-publisher-city');
@@ -813,7 +871,7 @@ if ($hasSchema) {
             const rm = document.createElement('button');
             rm.type = 'button';
             rm.className = 'btn btn-outline-danger';
-            rm.innerHTML = '<i class="bi bi-x-lg"></i>';
+            rm.innerHTML = '<i aria-hidden="true" class="bi bi-x-lg"></i>';
             rm.addEventListener('click', () => row.remove());
             row.appendChild(input);
             row.appendChild(rm);

@@ -1,30 +1,15 @@
-# appApple/.gitignore
-#
-# ELI5: Files XcodeGen/Xcode/SwiftPM regenerate every time, so we never
-# commit them — commit `project.yml` (and the Swift sources) instead, and
-# regenerate with `Scripts/bootstrap.sh`.
-#
-# DETAILED: Per strategy §1.1: "gitignore the generated .xcodeproj." The
-# same reasoning extends to every other build-tool-generated artifact under
-# `appApple/` — none of these are hand-authored, all of them are
-# byte-for-byte reproducible from `project.yml` + the Swift sources, and
-# committing them would just create merge-conflict noise with zero
-# information content (a coding agent — or a human — reviewing a diff of a
-# regenerated binary-ish `.xcodeproj` learns nothing `project.yml`'s own
-# diff didn't already say more clearly).
-
-# The Xcode project XcodeGen generates from project.yml.
-*.xcodeproj/
-
+# Native project and required configuration are source (owner, 2026-10-22).
+# Personal state and build products remain ignored.
 # Per-user Xcode workspace state (breakpoints, window layout, ...) — never
 # meaningful to another contributor or CI.
 xcuserdata/
 *.xcuserstate
 
-# XcodeGen-generated Info.plist files (written fresh by `xcodegen generate`
-# whenever a target's `info:` property is present — see iHymnsWidgets in
-# project.yml).
-Apps/**/Generated/
+# Keep only the required native configuration files in the former generated paths.
+Apps/**/Generated/*
+!Apps/iHymns/Generated/Info.plist
+!Apps/iHymns/Generated/iHymns.entitlements
+!Apps/iHymnsWidgets/Generated/Info.plist
 
 # SwiftPM build output for the iHymnsKit package (`swift build`/`swift
 # test` artifacts) and its resolved-version lockfile churn during local
@@ -48,3 +33,13 @@ fastlane/test_output/
 
 # macOS Finder noise.
 .DS_Store
+
+# Root policy ignores workspace bundles; include the native project's portable files.
+!/iHymns.xcodeproj/project.xcworkspace/
+/iHymns.xcodeproj/project.xcworkspace/*
+!/iHymns.xcodeproj/project.xcworkspace/contents.xcworkspacedata
+!/iHymns.xcodeproj/project.xcworkspace/xcshareddata/
+/iHymns.xcodeproj/project.xcworkspace/xcshareddata/*
+!/iHymns.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/
+/iHymns.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/*
+!/iHymns.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved

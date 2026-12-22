@@ -17,8 +17,7 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEP
 requireAuth();
 $currentUser = getCurrentUser();
 if (!$currentUser || !userHasEntitlement('verify_songs', $currentUser['role'] ?? null)) {
-    http_response_code(403);
-    exit('Access denied. The verify_songs entitlement is required.');
+    adminDenyEntitlement('verify_songs');
 }
 
 $activePage = 'revisions';
@@ -213,7 +212,7 @@ try {
     </div>
 
     <p class="small text-muted mt-3 mb-0">
-        <i class="bi bi-info-circle me-1"></i>
+        <i aria-hidden="true" class="bi bi-info-circle me-1"></i>
         This table shows the 200 most recent matching rows. Full diffs and
         the restore action live in the editor's History modal (click
         <strong>Open in editor</strong> on any row).

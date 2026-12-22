@@ -17,8 +17,20 @@
 - **Fix:** If you see the generic message, it's worth a retry — the server likely never got the request. If you instead see a specific "not found" / "removed" card, that's the correct explanation, not an error to troubleshoot
 
 #### Search returns no results
-- **Cause:** Fuse.js's client-side search index may not have loaded
-- **Fix:** Clear browser cache and reload. Check the browser console for errors on the search request
+- **Cause:** Search is a live request to the server on every keystroke, so a genuinely empty result
+  means either the words really do not match anything, or the request never reached the database —
+  a dropped connection, or the site sitting in its maintenance state
+- **Fix:** Check your connection first. If other pages are loading, look at whether the site is
+  showing its "temporarily unavailable" message, which is what a database outage produces (a clean
+  503, never stale results). Clearing the browser cache does not help here — there is nothing cached
+  to clear
+
+> **Corrected 2026-09-08.** This entry used to blame "Fuse.js's client-side search index" not having
+> loaded, and prescribe clearing the browser cache. That cannot help, because there is no client-side
+> index: Fuse.js and the whole browser-side song corpus were removed in WS-J #1020, and search has
+> been a live MySQL full-text query ever since (`js/modules/search.js` says so in its own header).
+> A remedy that cannot work is worse than no remedy — it sends someone off clearing caches while the
+> real cause goes unexamined.
 
 #### "Access denied" when accessing the Song Editor
 - **Cause:** Your user account doesn't have the `editor` role or above
@@ -57,8 +69,20 @@
 - **Fix:** Put both devices on the exact same site address. If they already are, the session may simply have expired — see [[Live Follow & Service Mode]] for the freshness/lifetime rules
 
 #### MIDI audio not playing
-- **Cause:** Browser may not support MIDI playback, or the MIDI file is missing
-- **Fix:** MIDI playback requires Web MIDI API support. Not all songbooks have MIDI files (only CP, JP, MP)
+- **Cause:** Either the song simply has no MIDI file, or the small music library the app uses to play
+  one failed to load
+- **Fix:** Not all songbooks have MIDI files — only CP, JP and MP do. If the song does have one,
+  reload the page (a hard reload if you can) and check the browser console: the app downloads the
+  `.mid` file, reads the notes out of it itself, and plays them through a synthesiser built on the
+  browser's Web Audio support using the Tone.js library, which is fetched on first use. A blocked or
+  failed Tone.js download is the usual culprit
+
+> **Corrected 2026-09-08.** This entry used to say "MIDI playback requires Web MIDI API support".
+> It does not, and saying so would wrongly tell most people their browser cannot play MIDI — the Web
+> MIDI API is for talking to physical MIDI hardware and is absent from Safari and Firefox.
+> `js/modules/audio.js` spells the real pipeline out and explains why the app deliberately does
+> **not** test for native MIDI support: doing so "would give a false negative on every modern browser
+> even though our synth-based playback works fine" (#602).
 
 ### Live Follow / Service Mode
 
@@ -116,6 +140,28 @@ iHymns is **MySQL-only** — there is no SQLite fallback and no runtime JSON cop
 - **Cause:** Historically, deploys could wipe `data/audio/` and `data/music/` — fixed in #1584, which excludes both from the docroot mirror
 - **Fix:** Confirm you're on a build after #1584. If media is still missing, it's a data problem, not a deploy-exclusion problem
 
+### Deployment and pull requests
+
+#### A pull request opened by a workflow shows its checks as "waiting" or "action required"
+- **Cause:** GitHub holds the checks on pull requests opened with a workflow's built-in token until a person approves them or pushes to the branch (#2127)
+- **Fix:** A person approves the run in the Actions tab, or pushes a real change to that pull request's branch. Do not push an empty commit
+
+#### The deploy shows "Failed to push version bump after 5 attempts"
+- **Cause:** The branch rules on `alpha` refuse the bot's version commit (#2143)
+- **Effect:** None on the site. The deploy itself succeeded; the displayed version number just does not move
+
+#### A pull request's branch has disappeared
+- **Cause:** The auto-merge workflow deletes the branch after merging (#2174). This is intended.
+- **Fix:** Nothing is lost; the work is in `alpha`. To change it, start a new branch from `alpha`
+
+#### Running the account database steps (after the account rewrite, #2180)
+1. Check the MySQL version and take a backup first.
+2. On `/manage/setup-database` on alpha, run the **"Account and profile foundation"** card (B1). It is safe to run more than once.
+3. The **privacy blanking** card (B2) is manual and cannot be undone except from the backup. Run it as a dry run first, confirm once, and only after the change that stops recording who made each search is live on production.
+
+#### A push to `alpha` ran no deploy
+- **Cause:** Deploys only run when the push changes `appWeb/**` or `deploy.yml`. Documentation-only pushes do not
+
 ### Native Apps (iOS / Android)
 
 #### App shows no songs
@@ -158,10 +204,22 @@ A: See [[User Accounts & Roles]]. In short: User = setlist sync, Editor = edit s
 A: Ask an Admin or Global Admin to assign you the `editor` role via `/manage/users`.
 
 **Q: I forgot my password. What do I do?**
-A: Click "Forgot password?" on the sign-in modal. Enter your username or email to receive a reset token. In the current version, the token is displayed directly (email delivery coming soon).
+A: Click "Forgot password?" on the sign-in box and enter your username or email address. A reset link
+is emailed to the address on the account. Nothing is shown on screen — the page gives you the same
+confirmation either way, on purpose, so that it can't be used to find out whether an account exists.
+The link is good for an hour and works once. If it does not arrive, check your spam folder; if it
+still hasn't, an admin can see whether the message went out in the activity log.
 
 **Q: Can I change my username?**
-A: Not currently. Usernames are permanent and lowercase.
+A: Yes — go to Settings and use the "Change username" form. You confirm with your current password,
+and the new name has to follow the same rules as registration: lowercase, 3 to 100 characters, made
+up of letters, numbers, underscores, dots and hyphens, and not already taken by somebody else.
+
+> **Corrected 2026-09-08.** These two answers were both wrong. The first said the reset token was
+> "displayed directly (email delivery coming soon)" — email delivery has been live for some time
+> (`api.php:4995` sends through `EmailService`), and telling somebody not to check their inbox is
+> about the most user-facing way a stale document can fail. The second said usernames were permanent;
+> the `auth_change_username` action and its Settings form have both existed for a while.
 
 **Q: Who is the Global Admin?**
 A: The first person to create an account (either via `/manage/setup` or the public registration API) automatically becomes the Global Admin.
@@ -169,7 +227,7 @@ A: The first person to create an account (either via `/manage/setup` or the publ
 ### Setlists
 
 **Q: How many setlists can I have?**
-A: Up to 50 setlists per user account, with up to 200 songs per setlist.
+A: As many as you like — the owner deliberately removed the old 50-setlist ceiling (#1661), so a setlist only goes away when you delete it or an expiry date you set passes. The one real limit is 200 songs *within* a single setlist; pushing more than that is refused outright (HTTP 413) rather than silently dropping the extra songs. See [[Setlists & Arrangements]] for detail.
 
 **Q: Can I share a setlist without an account?**
 A: Yes. The "Share" feature generates a public link that anyone can import, no account needed.
@@ -180,16 +238,35 @@ A: They let you reorder song components (verses, choruses, bridges, etc.) for a 
 **Q: Do shared setlists include custom arrangements?**
 A: Yes. Custom arrangements are included in shared setlist links and preserved when imported.
 
+**Q: A shared live set-list link says it's "no longer shared" — why?**
+A: A shared **live** set-list link stops serving once the set-list's own expiry passes (#1699). Previously a live share honoured only the link's own expiry and ignored the underlying set-list's, so an expired set-list could keep serving on the anonymous share/social surfaces; now an expired one resolves to "no longer shared" (empty/410) — no data is deleted, the owner still has it.
+
 ### Technical
 
 **Q: What browsers are supported?**
 A: Any modern browser with ES module support: Chrome 80+, Firefox 78+, Safari 14+, Edge 80+.
 
 **Q: What PHP version is required?**
-A: PHP 8.5+ with the `mysqli` extension. There is no PDO or SQLite dependency — PDO was fully removed from the codebase.
+A: PHP 8.4 or 8.5, with the `mysqli` extension (PHP 8.6 is prepared and checked as advisory in CI). Those are the two versions CI runs the whole PHP test
+suite against (`.github/workflows/test.yml`), so they are the pair that is actually proven to work.
+There is no PDO or SQLite dependency — PDO was fully removed from the codebase.
+
+> **Corrected 2026-09-08.** This answer said "PHP 8.5+", which would turn away a perfectly good
+> 8.4 host that CI tests on every run. Worth knowing that the repo currently carries three different
+> floors — this page said 8.5, CI proves 8.4 and 8.5, and `README.md` says 8.1+ (a number nothing in
+> CI exercises). The honest answer is the one CI can back.
 
 **Q: Can I use SQLite or SQL Server instead of MySQL?**
 A: No. MySQL 5.7+ / MariaDB 10.3+ is the only supported database, via `getDbMysqli()`. See [[Database & Migrations]].
 
 **Q: How do I run the song parser?**
-A: `npm run parse-songs` or `node tools/parse-songs.js`. This regenerates `data/songs.json` from the source files in `.SourceSongData/` — that file is a one-time migration input consumed by `appWeb/.sql/migrate-json.php`, not something the running app reads.
+A: `npm run parse-songs` or `node tools/parse-songs.js`. This reads the source files in `.SourceSongData/` and writes a gitignored `tmp/songs.json` local build artefact — not something the running app reads, and not part of setting up a fresh install any more (the one-time bootstrap script that used to consume it, `appWeb/.sql/migrate-json.php`, was retired in #1614; new song content goes in through the Song Editor's bulk importers instead).
+
+**Q: Why does a made-up URL like `/wp-admin` return 404 now?**
+A: That's deliberate (#1905). A path the app doesn't own — a `/wp-admin/` scanner probe, or any unknown URL — returns a real HTTP 404 instead of the old soft HTTP 200 with the app shell. Obvious scanner-bait is 404'd at the web-server edge; everything else is checked by the front controller against a valid-route list **derived from the app's own pages**, so a genuine new page is recognised automatically (a CI guard keeps that list in lockstep with the client router). A real iHymns page will not 404.
+
+**Q: What is the `X-Powered-By: iHymns/<version>` response header?**
+A: Part of a defensive hardening pass (#1906). The header now advertises our own `iHymns/<version>` identity, and the PHP runtime version is suppressed at source (`expose_php=Off`) so a scanner can't read the exact PHP build off the response. The same pass added security headers/CSP to the admin area and the social-card endpoint, per-email brute-force buckets, a session-fixation fix, and rate limits on several heavy public endpoints — all entirely behind the scenes, with no user-visible behaviour change.
+
+**Q: Why isn't beta/dev showing up on Google? / Why did pages drop out of search?**
+A: Almost certainly the new "Search engine visibility" card on `/manage/configuration` (#2024/#2025) — beta and dev are hidden from search engines by default (only production is listed out of the box), and an admin can also switch production off deliberately. Check that card first; the change takes days to weeks to be reflected in search results either way, since search engines only update on their next crawl of a page. See [[Deployment & CI-CD]]'s "Per-channel search-engine visibility" section for the full mechanics.

@@ -9,8 +9,8 @@
   and submission time.
 
   DETAILED: Covers the `iHymns` target — the universal iOS/iPadOS/macOS/
-  visionOS app shell (`appApple/project.yml`'s `iHymns` target,
-  `supportedDestinations: [iOS, macOS, visionOS]`). This is the ONLY app
+  visionOS app shell (the `iHymns` target in `appApple/iHymns.xcodeproj`,
+  whose `SUPPORTED_PLATFORMS` covers iOS, visionOS and macOS). This is the ONLY app
   shell that currently reaches any code using a "required reason" API (see
   the `NSPrivacyAccessedAPITypes` entry below) — `iHymnsTV`/`iHymnsWatch`
   still render only `PhaseZeroSkeletonView`, and `iHymnsWidgets` doesn't

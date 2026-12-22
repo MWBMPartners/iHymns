@@ -8,7 +8,9 @@
 > considered "done", and always before a session ends — so nothing drifts.
 >
 > Loaded as project policy via `.claude/CLAUDE.md` (§ "Standing consistency
-> tasks"). Last updated: 2026-06-05.
+> tasks"). Last updated: 2026-09-23 (added §7, Codex's `.OpenAI/` notes).
+> How the work is *run* — model choice, the Codex review loop, progress tables, AI fallback — lives in
+> `.claude/standing-directives.md`; this file is the paper-trail checklist.
 
 ## The after-work checklist
 
@@ -147,6 +149,16 @@ and one agent asked to "find bugs" defaults to whichever lens it thought of firs
 - `README.md` (version badge, features, structure, links), `CHANGELOG.md`
   (per `appWeb/CHANGELOG.md` + the platform changelogs), `DEV_NOTES.md`,
   `PROJECT_STATUS.md`, `Project_Plan.md`.
+- **`WHATS-NEW.md`** — the plain-language, user-facing release notes that feed
+  the in-app `/whats-new` page (house style: `.claude/whats-new-style.md`).
+  **Every push/PR that adds or changes something a *user* can see or do MUST add
+  a `- **Feature** — plain benefit` bullet** under the current
+  `## <MAJOR.MINOR> — <date>` heading (add a new heading when the version bumps —
+  rule #46). NO internals ever (file/table/endpoint names, issue numbers,
+  mechanisms) — that's a security requirement, not just style; those live in
+  `CHANGELOG.md`. Purely internal/dormant/refactor work collapses to nothing
+  here. This is the ONE user-facing doc that goes stale silently, so treat it as
+  part of shipping, not an afterthought.
 - `SECURITY.md` (disclosure policy + security model) and `LICENSING.md`
   (proprietary licence + third-party dependency licences) when security posture
   or dependencies change.
@@ -159,6 +171,18 @@ and one agent asked to "find bugs" defaults to whichever lens it thought of firs
 - **History** — `.claude/sessions/<date>-HANDOFF.md`: what landed (commit SHAs),
   issues touched, next steps, standing constraints.
 - `.claude/project-rules.md` for permanent expansions of conventions.
+
+### 7. Codex / OpenAI `.OpenAI/` notes (added 2026-09-23)
+- **Memory** — `.OpenAI/MEMORY.md`: the same kind of facts as `.claude/MEMORY.md`, written for Codex.
+- **Context** — `.OpenAI/CONTEXT.md` (and `AGENTS.md` at the repo root if a rule changed).
+- **History** — do NOT copy the handoff here. Both tools read the one handoff in
+  `.claude/sessions/`, so there is nothing to drift.
+
+### 8. Polish check (added 2026-10-05, #2142)
+- For any change a visitor can see, work through `.claude/polish-checklist.md` before calling it
+  done; do a full pass of the whole site at least once a month.
+- Report which items were not checked and why. `tests/test-polish-guard.js` already enforces the
+  mechanical items on every pull request, so this step is about what needs eyes.
 
 ## Annotation standard
 

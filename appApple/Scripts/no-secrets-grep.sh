@@ -16,22 +16,42 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"   # -> appApple/
 hits=0
 
-# 1. Any PEM private-key block.
-if grep -rInE -- "-----BEGIN([ A-Z]+)? PRIVATE KEY-----" \
-     --include='*.swift' --include='*.yml' --include='*.yaml' \
-     --include='*.plist' --include='*.xcconfig' --include='*.json' \
-     "$ROOT" 2>/dev/null; then
-    hits=1
-fi
+# WHERE grep's options go matters (#SECRETS): every option must come BEFORE the pattern. The old version put
+# `--include` after `--`, where grep reads it as a file name; that file never exists, grep exits 2 ("error"), and
+# `if grep …` treated that as "nothing found" — so this check could never fail. It also searched build/, including
+# the log it was writing, until the disk filled.
+#
+# Only `file:line` is printed, never the matched text, so a real secret is not copied into a log.
 
-# 2. A secret-named field assigned a long opaque literal (>= 20 chars).
-if grep -rInE -- \
-     "(secret|password|passwd|apikey|api_key|access_token|bearer|p8key)[\"' ]*[:=][\"' ]*[A-Za-z0-9/+_.-]{20,}" \
-     --include='*.swift' --include='*.yml' --include='*.yaml' \
-     --include='*.plist' --include='*.xcconfig' \
-     -i "$ROOT" 2>/dev/null; then
-    hits=1
-fi
+# scan <grep options…> — sets hits=1 on a match, and fails outright if grep itself fails.
+scan() {
+    local out status=0
+    out="$(grep -rInE --exclude-dir=build --exclude-dir=.build --exclude-dir=DerivedData "$@" "$ROOT")" || status=$?
+    case "$status" in
+        0) printf '%s\n' "$out" | cut -d: -f1,2; hits=1 ;;
+        1) ;;
+        *) echo "NO-SECRETS FAIL: the search itself failed (grep exit ${status}), so nothing was proved."; exit 1 ;;
+    esac
+}
+
+# 1. Any PEM private-key block, in ANY text file (an App Store Connect `.p8` key is the likeliest leak). The one
+#    exception is the header quoted between backticks, which is how a guide talks about it.
+scan -e '(^|[^`])-----BEGIN([ A-Z]+)? PRIVATE KEY-----'
+
+# 2. A secret-named field given a long opaque literal (>= 20 chars). `Tests/` is left out of this rule only: its
+#    made-up tokens are the test data. NOT caught: a property list (name and value sit on separate lines).
+NAMES='(secret|password|passwd|apikey|api_key|token|bearer|p8key)'
+VALUE='[A-Za-z0-9/+_=.-]{20,}'
+
+# 2a. Code and data files: the value must be a quoted literal, so `token: result.token` is not a hit. Covers
+#     `let apiKey: String = "…"`, `{"apiKey": "…"}` and a hard-coded "Bearer …" header.
+scan -i --exclude-dir=Tests --include='*.swift' --include='*.json' --include='*.plist' --include='*.entitlements' \
+     -e "${NAMES}[\"']?([[:space:]]*:[[:space:]]*String[?]?)?[[:space:]]*[:=][[:space:]]*[\"']${VALUE}" \
+     -e "[\"']Bearer ${VALUE}"
+
+# 2b. Settings files, where a value needs no quotes.
+scan -i --exclude-dir=Tests --include='*.yml' --include='*.yaml' --include='*.xcconfig' \
+     -e "${NAMES}[\"' ]*[:=][\"' ]*${VALUE}"
 
 if [ "$hits" -ne 0 ]; then
     echo "NO-SECRETS FAIL: a possible committed secret is shown above. Move it to Keychain / GitHub secrets."

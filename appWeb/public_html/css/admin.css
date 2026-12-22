@@ -136,6 +136,11 @@ a.btn:active {
     margin-right: auto;
     padding-left: 1.5rem;
     padding-right: 1.5rem;
+    /* #2203 — break a single very long word (e.g. "iOS/iPadOS/macOS/tvOS/…" on
+       the help page, which browsers will not split at a slash) rather than let
+       it push the page wider than the screen. Only a word that would otherwise
+       stick out is broken; normal text and tables are not affected. */
+    overflow-wrap: break-word;
 }
 
 /* ==========================================================================
@@ -505,6 +510,17 @@ body:has(.navbar-admin) {
 
 /* ==========================================================================
    BUTTONS — legacy .btn-amber kept for back-compat, re-coloured to accent
+
+   Light-theme contrast note (a11y audit A3/A4/A5, #2000, 2026-08-30): the
+   `[data-bs-theme="light"] .btn-amber` / `.text-warning` / `.text-info` /
+   `.btn-outline-warning` / `.btn-outline-info` contrast fixes live in
+   css/app.css, NOT here — every page that loads admin.css loads app.css
+   FIRST (manage/includes/head-libs.php and every bespoke-<head> admin
+   page), and app.css is also the file the equivalent PUBLIC pages
+   (settings.php, home.php) load, so one rule set there covers both
+   surfaces. A second copy here would just be a place for the two to
+   quietly drift apart (rule #35) — if you're hunting for those rules,
+   they're in app.css's "LIGHT-THEME BOOTSTRAP-TOKEN CONTRAST" section.
    ========================================================================== */
 
 .btn-amber {
@@ -777,8 +793,14 @@ body:has(.navbar-admin) {
     color: var(--text-primary);
     border-bottom-color: var(--card-border);
 }
+/* L5 (a11y audit 2026-08-30): the TEXT colour here was --accent-solid,
+   which measures 4.27:1 on this tab strip's --surface-bg (#f8fafc) — a
+   hair under the 4.5:1 text floor. --accent-text (css/app.css) is the
+   SAME token #2000's .btn-amber fix already introduced this exact darker
+   shade for; the border stays on --accent-solid since a border only
+   needs the 3:1 non-text floor (1.4.11), which it already clears. */
 .nav-tabs .nav-link.active {
-    color: var(--accent-solid);
+    color: var(--accent-text, var(--accent-solid));
     background-color: transparent;
     border-bottom: 2px solid var(--accent-solid);
 }
@@ -791,6 +813,17 @@ body:has(.navbar-admin) {
     color: var(--text-primary);
 }
 .form-control::placeholder { color: var(--text-muted); }
+/* L6 (a11y audit 2026-08-30): --text-muted in the DARK theme (#94a3b8)
+   measures 4.04:1 against this control's dark --surface-elevated
+   (#334155) — under the 4.5:1 text floor. A slightly lighter
+   dark-theme-ONLY placeholder colour clears it (#a3aec2 ≈ 4.6:1) without
+   touching --text-muted itself, which feeds ~11 other consumers the S2
+   pass already verified pass on THEIR surfaces (app.css:197's own
+   comment) — re-pointing the shared token would risk re-breaking those.
+   Declared after the base rule so it wins on source order + specificity
+   (attribute selector + class beats class alone).
+   @link https://www.w3.org/WAI/WCAG21/Understanding/contrast-minimum.html */
+[data-bs-theme="dark"] .form-control::placeholder { color: #a3aec2; }
 .form-control:focus,
 .form-select:focus {
     background-color: var(--surface-elevated);
@@ -953,10 +986,18 @@ body:has(.navbar-admin) {
 }
 .dynamic-list-row .form-control { flex: 1; }
 
+/* L9 (a11y audit 2026-08-30): the "×" glyph text-colour was #ef4444
+   (3.76:1 on white) — passes as an icon-glyph (1.4.11's 3:1 floor) but
+   fails if read as text (1.4.3's 4.5:1 floor). #dc2626 (Red 600, one
+   Tailwind step darker) measures ~4.5:1 on white and is used only here,
+   so it can't shift any other red in the app. Hover's filled state is
+   unchanged — it's a large, high-contrast white-on-red fill, not the
+   marginal at-rest case this fixes.
+   @link https://www.w3.org/WAI/WCAG21/Understanding/contrast-minimum.html */
 .btn-remove-row {
-    color: #ef4444;
+    color: #dc2626;
     background: transparent;
-    border: 1px solid #ef4444;
+    border: 1px solid #dc2626;
     border-radius: var(--radius-sm);
     padding: 0.25rem 0.5rem;
     font-size: 0.8rem;
@@ -1017,24 +1058,44 @@ body:has(.navbar-admin) {
    across both themes. Applied to every `.btn-info` admin button (Run
    User Migration, Run SongId Prefix Fixup, the catalogue inline-save
    buttons, etc.) without each site needing to switch variants.
+
+   H1 FIX (a11y audit 2026-08-30, owner decision D3-A): the ORIGINAL
+   at-rest background here, `#0aa6c4`, was never actually measured against
+   this rule's own white text — the doc-comment above claimed "WCAG-AA
+   contrast across both themes" but the real ratio is 2.89:1, well under
+   the 4.5:1 text floor (and even under the 3:1 large-text floor). Hover
+   (`#098fa8`) measured 3.81:1 — also failing. Every admin who reads this
+   button's label in EITHER theme was under-served (the colours are
+   hardcoded and theme-independent, so this affected both).
+
+   Fix: darken the AT-REST background to the shade this same rule set
+   already used for its `:active` state, `#098297` — no new colour enters
+   the palette. White-on-`#098297` measures 4.51:1 (WCAG 1.4.3 AA, just
+   clears 4.5). Hover darkens correspondingly to `#087888`, this rule's
+   former `:active`/border shade, which measures ~4.9:1. `:active` moves
+   one step further to `#076e7d` (~5.4:1) so the three states stay
+   visually ordered light→dark on press, and disabled reuses the same
+   at-rest colour (a disabled control is exempt from the contrast
+   requirement, but there's no reason to make it worse).
+   @link https://www.w3.org/WAI/WCAG21/Understanding/contrast-minimum.html
    ========================================================================== */
 .btn-info,
 .btn-info:focus-visible,
 .btn-info.disabled,
 .btn-info:disabled {
     --bs-btn-color:              #fff;
-    --bs-btn-bg:                 #0aa6c4;
-    --bs-btn-border-color:       #0aa6c4;
+    --bs-btn-bg:                 #098297;
+    --bs-btn-border-color:       #098297;
     --bs-btn-hover-color:        #fff;
-    --bs-btn-hover-bg:           #098fa8;
-    --bs-btn-hover-border-color: #098fa8;
-    --bs-btn-focus-shadow-rgb:   10, 166, 196;
+    --bs-btn-hover-bg:           #087888;
+    --bs-btn-hover-border-color: #087888;
+    --bs-btn-focus-shadow-rgb:   9, 130, 151;
     --bs-btn-active-color:       #fff;
-    --bs-btn-active-bg:          #098297;
-    --bs-btn-active-border-color:#087888;
+    --bs-btn-active-bg:          #076e7d;
+    --bs-btn-active-border-color:#076e7d;
     --bs-btn-disabled-color:     #fff;
-    --bs-btn-disabled-bg:        #0aa6c4;
-    --bs-btn-disabled-border-color:#0aa6c4;
+    --bs-btn-disabled-bg:        #098297;
+    --bs-btn-disabled-border-color:#098297;
 }
 
 /* ==========================================================================
@@ -1389,4 +1450,146 @@ body:has(.navbar-admin) .modal-content.bg-dark {
     background-color: var(--bs-tertiary-bg);
     border-radius: 0.375rem;
     padding: 0.125rem;
+}
+
+/* ==========================================================================
+   SLUG "ADVANCED" DISCLOSURE (#1870) — the shared collapsed slug-field
+   partial (manage/includes/slug-field.php::ihymns_slug_advanced_field()),
+   used on 11 inputs across 6 manage pages. A closed native <details> needs
+   no JS to look right; this is just the summary affordance + a touch of
+   breathing room for the revealed input so it doesn't sit flush against
+   whatever the form put above it.
+============================================================================= */
+.slug-advanced summary {
+    cursor: pointer;
+}
+.slug-advanced {
+    margin-top: 0.25rem;
+}
+.slug-advanced:not(.slug-advanced-inrow)[open] summary {
+    margin-bottom: 0.25rem;
+}
+/* #2203 — a slug field placed in a form row beside labelled boxes takes the
+   row's label look (the partial's 'rowLabelClass' option), so it needs no
+   extra gap above and no extra gap under its summary: opened, its input
+   then sits level with its neighbours' inputs. */
+.slug-advanced.slug-advanced-inrow {
+    margin-top: 0;
+}
+
+/* ==========================================================================
+   FORM ROWS WITH HELP TEXT (#2203) — "align-items-end" lines a row's columns
+   up along their BOTTOM edge. When one column has help text under its box
+   and the next has none, the boxes then end up at different heights (the
+   IntAppsAPI, CAPTCHA and Web Push cards were 21–64px out). The fix is to
+   line the columns up along the TOP instead (.admin-form-row), and to give
+   a column that has no label (a Save button, say) an invisible label-sized
+   line (.admin-label-spacer) so its control still starts on the same line
+   as its neighbours. The spacer carries the SAME classes as the row's real
+   labels (e.g. "form-label small") so it is exactly as tall as one; the
+   guard tests/test-form-row-alignment.js checks that.
+============================================================================= */
+.admin-form-row {
+    align-items: flex-start;
+}
+.admin-label-spacer {
+    display: block;
+    visibility: hidden;
+}
+.admin-label-spacer::before {
+    content: "\00a0";
+}
+/* A tick box that sits in a row beside small (-sm) inputs: a line as tall as
+   such an input, tick box centred in it, so it lines up with its neighbours
+   rather than hugging the top. */
+.admin-form-check-line {
+    display: flex;
+    align-items: center;
+    font-size: 0.875rem;
+    min-height: calc(1.5em + 0.5rem + 2px);
+}
+
+/* ==========================================================================
+   CARD HEADERS THAT HOLD A TITLE PLUS BUTTONS/BADGES (#2203) — a header that
+   is a one-line flex row pushes the whole page sideways on a phone when its
+   status badge is long (configuration was 406px wide at 360px; one badge
+   reads "Team ID not set (AASA uses placeholder)"). Letting the header, and
+   the group of buttons/badges inside it, wrap onto a second line fixes it.
+   At wide sizes everything still fits on one line, so nothing changes there.
+   Add the class to any new "card-header d-flex" (guard:
+   tests/test-admin-narrow-layout.js).
+============================================================================= */
+.admin-card-header {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+.admin-card-header > .d-flex {
+    flex-wrap: wrap;
+}
+
+/* ==========================================================================
+   ACCORDION HEADERS WITH SEVERAL PIECES (#2203) — missing-numbers shows, on
+   one line per songbook: a code badge, the songbook name, a count, a status
+   badge and Bootstrap's arrow. A name with one long word ("Miscellaneous")
+   cannot shrink, so on a phone the line ran 39px past the screen. Below
+   576px let the pieces wrap onto a second line. Add the class to any
+   accordion-button with three or more pieces (guard:
+   tests/test-admin-narrow-layout.js).
+============================================================================= */
+@media (max-width: 575.98px) {
+    .admin-accordion-summary {
+        flex-wrap: wrap;
+        row-gap: 0.25rem;
+    }
+}
+
+/* ==========================================================================
+   v2 EDITOR "WHO SINGS" PANEL (#2073 commit 7) — the Structure tab's per-
+   section voice-part / echo / rounds drawer (manage/editor/v2/voices-panel.js).
+   Sibling of the chords box + per-line enrichment panel right above it in
+   the same card (structure-tab.js's buildCard()); no new visual language,
+   just this feature's own class names against the SAME theme tokens the
+   rest of this file already uses (--surface-card/--surface-elevated/
+   --card-border/--text-muted/--radius-sm/--accent-solid), so it matches
+   whatever theme (light/dark/high-contrast) the admin session is in
+   without a single hardcoded colour here.
+
+   NEVER A COLOUR-ONLY CUE (mirrors the CLAUDE.md #24/#45 discipline this
+   codebase already applies to public-facing chips): an echoed/background
+   voice's own chip/span/legend rows carry the word "(echo)" in their TEXT
+   (voices-panel.js's own chip-label builders) — the dashed border below is
+   reinforcement for a sighted user, never the only signal.
+============================================================================ */
+.v2-voices-panel {
+    border-top: 1px dashed var(--card-border);
+    padding-top: 0.5rem;
+}
+.v2-voice-line-row {
+    border-radius: var(--radius-sm);
+    padding: 0.15rem 0.25rem;
+}
+.v2-voice-line-row:hover {
+    background-color: var(--surface-elevated);
+}
+.v2-voice-chip,
+.v2-voice-span-chip {
+    display: inline-flex;
+    align-items: center;
+}
+.v2-voice-chip--bg {
+    border: 1px dashed var(--card-border);
+    font-style: italic;
+}
+.v2-round-card {
+    background-color: var(--surface-elevated);
+    border: 1px solid var(--card-border);
+    border-radius: var(--radius-sm);
+}
+.v2-round-form {
+    background-color: var(--surface-elevated);
+    border: 1px solid var(--card-border);
+    border-radius: var(--radius-sm);
+}
+.v2-voice-legend-row .form-control {
+    background-color: var(--surface-card);
 }

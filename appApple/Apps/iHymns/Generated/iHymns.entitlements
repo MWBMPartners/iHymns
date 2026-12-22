@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>aps-environment</key>
+	<string>development</string>
+	<key>com.apple.developer.associated-domains</key>
+	<array>
+		<string>applinks:ihymns.app</string>
+		<string>applinks:www.ihymns.app</string>
+		<string>applinks:beta.ihymns.app</string>
+		<string>applinks:dev.ihymns.app</string>
+		<string>activitycontinuation:ihymns.app</string>
+		<string>activitycontinuation:www.ihymns.app</string>
+		<string>activitycontinuation:beta.ihymns.app</string>
+		<string>activitycontinuation:dev.ihymns.app</string>
+	</array>
+</dict>
+</plist>

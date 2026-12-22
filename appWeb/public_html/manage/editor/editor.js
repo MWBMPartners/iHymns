@@ -333,11 +333,12 @@ function renderSongList(filter) {
         renderSidebarBatch();
     }
 
-    /* Update the song-count badge in the sidebar header (full match count). */
-    var countEl = document.getElementById('song-count');
-    if (countEl) {
-        countEl.textContent = _sidebarVisible.length + ' / ' + songData.songs.length;
-    }
+    /* The song-count badge (#song-count) this used to update was removed from
+       the markup by #1180 — the sidebar header now shows the count a
+       different way — so this update is dead code left behind on purpose
+       ("editor.js still updates #song-count if present (guarded)", see the
+       #1180 comment in index.php). Deleted by the silent-wiring sweep; git
+       history has the old block if #song-count is ever reintroduced. */
 }
 
 /* Sidebar incremental-render state (#1180-B1). */
@@ -372,6 +373,11 @@ function buildSongListRow(song) {
         var cb = document.createElement('input');
         cb.type = 'checkbox';
         cb.className = 'form-check-input me-2 flex-shrink-0';
+        /* a11y audit M8 (WCAG 4.1.2, 2026-08-30): unlabelled — nested
+           inside an <a> row with no <label for>, so a screen reader
+           announced only "checkbox, not checked" with no indication of
+           which song it selects. */
+        cb.setAttribute('aria-label', 'Select ' + song.title);
         cb.dataset.songId = song.id;
         cb.checked = window._selectedIds && window._selectedIds.has(song.id);
         cb.addEventListener('click', function (e) { e.stopPropagation(); });
@@ -747,7 +753,10 @@ function _populateSongForm(song) {
        endpoints, and writes the composed tag back to the hidden
        #edit-language field. */
     if (window.editSongIetfPicker && typeof window.editSongIetfPicker.setTag === 'function') {
-        window.editSongIetfPicker.setTag(song.language || 'en');
+        /* #2132 — an unknown language (empty, or `und`, "not known") shows an
+           EMPTY picker, never a guessed English; saving an empty picker stores
+           `und` on the server. */
+        window.editSongIetfPicker.setTag(song.language && song.language !== 'und' ? song.language : '');
     }
 
     /* Populate the boolean checkboxes (#222, #225). */
@@ -921,7 +930,12 @@ function bindMetadataListeners() {
             if (!song) return;
             var hidden = document.getElementById('edit-language');
             if (!hidden) return;
-            song.language = hidden.value || 'en';
+            var next = hidden.value || '';   /* #2132 — empty means "not known" (the server stores und), never a guessed 'en' */
+            /* #2137 review — a focus change alone (no edit) must not mark the
+               song changed: the picker keeps a tag it cannot show unchanged,
+               and nothing should be saved unless the curator edits it. */
+            if (next === (song.language || '') || (next === '' && song.language === 'und')) return;   /* und is shown as empty boxes */
+            song.language = next;
             markModified(song.id);
         };
         ['input', 'change', 'blur'].forEach(function (eventType) {
@@ -994,6 +1008,9 @@ function renderComponents(song) {
         var typeSelect = document.createElement('select');
         typeSelect.className = 'form-select form-select-sm';
         typeSelect.style.width = '160px';
+        /* a11y audit M8 (WCAG 4.1.2, 2026-08-30): no label, no title, no
+           aria-label at all — a screen reader announced only "combo box". */
+        typeSelect.setAttribute('aria-label', 'Section type');
         COMPONENT_TYPES.forEach(function (t) {
             var opt = document.createElement('option');
             opt.value = t;
@@ -1016,6 +1033,10 @@ function renderComponents(song) {
         numInput.className = 'form-control form-control-sm';
         numInput.style.width = '110px';
         numInput.placeholder = '(optional)';
+        /* a11y audit M8 (WCAG 4.1.2, 2026-08-30): a placeholder is not an
+           accessible name — a screen reader announced only "spin button,
+           blank" with nothing to say what number this even is. */
+        numInput.setAttribute('aria-label', 'Section number (optional)');
         numInput.min = '0';
         numInput.value = (comp.number != null && comp.number > 0) ? comp.number : '';
         /* Live-bind number changes. */
@@ -1169,6 +1190,13 @@ function renderComponents(song) {
         textarea.className = 'form-control component-lyrics';
         textarea.rows = 1;  /* Seed at minimum; autoResizeTextarea grows it to content (#490). */
         textarea.placeholder = 'Enter lyrics here...';
+        /* a11y audit M8 (WCAG 4.1.2, 2026-08-30): the placeholder is
+           IDENTICAL across every component ("Enter lyrics here..."), so a
+           screen-reader user could not tell Verse 1's box apart from the
+           Chorus's — getComponentLabel() is the SAME "Type Number" label
+           already shown in this card's header (#491), reused here rather
+           than a second, divergent copy (rule #22). */
+        textarea.setAttribute('aria-label', getComponentLabel(comp) + ' lyrics');
         /* Convert lines array to newline-separated string for editing (#244). */
         textarea.value = Array.isArray(comp.lines) ? comp.lines.join('\n') : '';
         /* Live-bind lyrics changes — split back into lines array on every edit. */
@@ -1193,7 +1221,7 @@ function renderComponents(song) {
         var chordsToggle = document.createElement('button');
         chordsToggle.type = 'button';
         chordsToggle.className = 'btn btn-sm btn-link p-0 text-decoration-none';
-        chordsToggle.innerHTML = '<i class="bi bi-music-note-beamed me-1"></i>Chords';
+        chordsToggle.innerHTML = '<i class="bi bi-music-note-beamed me-1" aria-hidden="true"></i>Chords';
         var chordsBox = document.createElement('div');
         chordsBox.className = 'mt-1';
         chordsBox.style.display = hasChords ? '' : 'none';
@@ -1203,7 +1231,16 @@ function renderComponents(song) {
         chordsArea.placeholder = 'One line of chords per lyric line, e.g.  C    G    Am';
         chordsArea.value = componentChordsToText(comp);
         chordsArea.addEventListener('input', function () {
-            comp.chords = chordsArea.value.split('\n').map(function (l) { return l.trim(); });
+            /* #1968 P6 (commit C5) — RIGHT-trim only, never l.trim(). A stored chord cell is a
+               POSITIONED STRING (#299/#1094/chord_display.php's canonical display semantic, now
+               also PP7's own import/export shape, plan §2.2) — its LEADING whitespace is the
+               chord's column, not incidental padding. `l.trim()` silently destroyed that column
+               on every keystroke: typing/editing a PP7-imported line whose first chord sits at
+               column 12 (e.g. "            G") would save back as "G" (column 0), quietly
+               corrupting the positioned cell the moment a curator so much as opened this box.
+               Trailing whitespace IS still incidental (nothing renders past the last chord) and
+               stays stripped, matching every other per-line trim in this codebase. */
+            comp.chords = chordsArea.value.split('\n').map(function (l) { return l.replace(/\s+$/, ''); });
             markModified(song.id);
         });
         chordsToggle.addEventListener('click', function () {
@@ -1352,22 +1389,23 @@ function buildInlineIetfPicker(initialTag) {
     wrap.setAttribute('data-ietf-picker-id', id);
     /* Deliberately NOT setting data-initial-tag: we pre-fill via ctl.setTag(tag)
        below so we can expose its async completion as `ready` (#1345 review). The
-       module's setTag awaits the languages/script/region fetches before it
+       module's setTag awaits the language/script/region lookups before it
        populates the inputs + hidden output; reading getTag() before that resolves
        would mis-report '' and a fast Save could blank an existing tag.
-       Static structure mirroring partials/ietf-language-picker.php — the only
-       interpolation is `id` (generated, no user data) so innerHTML is XSS-safe. */
+       Static structure mirroring the module's own markup-contract doc-comment
+       (js/modules/ietf-language-picker.js header, #1907 live-search rework) — NO
+       `<datalist>`/`list=` any more, each subtag input carries a hidden `-code`
+       sibling instead. The only interpolation is `id` (generated, no user data)
+       so innerHTML is XSS-safe. */
     wrap.innerHTML =
         '<div class="row g-1">'
-      +   '<div class="col"><input type="text" class="form-control form-control-sm ietf-picker-language" list="ietf-lang-list-' + id + '" autocomplete="off" placeholder="Language"></div>'
-      +   '<div class="col"><input type="text" class="form-control form-control-sm ietf-picker-script" list="ietf-script-list-' + id + '" autocomplete="off" placeholder="Script (e.g. Latin)"></div>'
-      +   '<div class="col"><input type="text" class="form-control form-control-sm ietf-picker-region" list="ietf-region-list-' + id + '" autocomplete="off" placeholder="Region"></div>'
+      +   '<div class="col"><input type="text" class="form-control form-control-sm ietf-picker-language" autocomplete="off" placeholder="Language"><input type="hidden" class="ietf-picker-language-code"></div>'
+      +   '<div class="col"><input type="text" class="form-control form-control-sm ietf-picker-script" autocomplete="off" placeholder="Script (e.g. Latin)"><input type="hidden" class="ietf-picker-script-code"></div>'
+      +   '<div class="col"><input type="text" class="form-control form-control-sm ietf-picker-region" autocomplete="off" placeholder="Region"><input type="hidden" class="ietf-picker-region-code"></div>'
       + '</div>'
       + '<div class="form-text small mt-1">IETF tag: <code class="ietf-tag-preview">—</code> <span class="ietf-tag-display fst-italic ms-1"></span></div>'
-      + '<input type="hidden" class="ietf-tag-output" value="">'
-      + '<datalist id="ietf-lang-list-' + id + '"></datalist>'
-      + '<datalist id="ietf-script-list-' + id + '"></datalist>'
-      + '<datalist id="ietf-region-list-' + id + '"></datalist>';
+      + '<div class="ietf-picker-unknown-warning form-text text-warning-emphasis d-none"></div>'
+      + '<input type="hidden" class="ietf-tag-output" value="">';
 
     var ctl = window.bootIetfLanguagePicker(wrap);
     /* Pre-fill the seed tag and expose the async completion. Callers gate Save on
@@ -1440,7 +1478,7 @@ function buildEnrichmentPanel(song, comp) {
     var toggle = document.createElement('button');
     toggle.type = 'button';
     toggle.className = 'btn btn-sm btn-link p-0 text-decoration-none';
-    toggle.innerHTML = '<i class="bi bi-card-text me-1"></i>Per-line language, translations &amp; annotations';
+    toggle.innerHTML = '<i class="bi bi-card-text me-1" aria-hidden="true"></i>Per-line language, translations &amp; annotations';
     var box = document.createElement('div');
     box.className = 'mt-1';
     box.style.display = 'none';
@@ -1658,6 +1696,11 @@ function buildEnrichmentPanel(song, comp) {
 }
 
 function componentHeaderLabel(comp) {
+    /* #1860 Phase 5 Commit 8 (SD5) — custom-first: a curator-set comp.label
+       replaces the derived heading here too, same as every other display
+       site (rule #33). */
+    var custom = (comp && comp.label != null) ? String(comp.label).trim() : '';
+    if (custom !== '') { return custom; }
     var type = (comp && comp.type) ? String(comp.type) : 'verse';
     var cap = type.charAt(0).toUpperCase() + type.slice(1);
     var n = comp && comp.number;
@@ -2067,6 +2110,20 @@ function renderArrangementPool(song, pool, strip) {
 /**
  * Render the sequence strip. Each chip has a remove × and the whole
  * strip is SortableJS-reorderable. Lazy-loads SortableJS on first use.
+ *
+ * a11y audit M7 (WCAG 2.1.1, 2026-08-30, owner decision D2): this pool
+ * (below) and this strip are both MOUSE-ONLY — pool chips are plain
+ * `<span>`s with a click listener (not focusable, no role, no keyboard
+ * activation) and reordering here is SortableJS drag-only, the exact
+ * `<span>`-chip pattern #1644 fixed in the public setlist editor and
+ * #1991 fixed in v2's arrangement editor. The function IS keyboard-
+ * achievable via the "advanced text-mode" input, which mirrors this
+ * arrangement and accepts typed labels — but only through undiscoverable
+ * expert syntax. Owner decision D2 (cheap-fixes-only for the legacy v1
+ * editor, since v2 is the a11y-complete surface) chose NOT to rebuild
+ * this into real `<button>`s + move-left/right controls now; tracked so
+ * this gap retires with v1 rather than being silently forgotten or
+ * rebuilt later — see the v1-editor-sunset tracking issue.
  */
 function renderArrangementStrip(song, strip) {
     /* Resolve the effective arrangement: explicit or sequential fallback. */
@@ -2123,6 +2180,12 @@ function renderArrangementStrip(song, strip) {
 /**
  * Build a coloured chip DOM node for a component. Optionally includes
  * a ×-remove button in the right corner.
+ *
+ * a11y audit M7 (WCAG 2.1.1, owner decision D2, 2026-08-30): this chip is
+ * a plain <span> with only a click listener — not focusable, no role, no
+ * keyboard activation. See renderArrangementStrip()'s doc-comment above
+ * for the full finding and why this stays as-is (v1-editor-sunset
+ * tracking issue) rather than being rebuilt now.
  */
 function makeArrangementChip(comp, includeRemove) {
     var chip = document.createElement('span');
@@ -2432,8 +2495,8 @@ function refreshArrangementPresetAvailability(song) {
 /* Writers + Composers collapsed onto the shared chip-list helper
    that also drives Arrangers/Adaptors/Translators (#497). All five
    credit collections now get the #495 cross-collection autocomplete
-   for free — createDynamicInputRow() attaches a live-search popover
-   whenever a `creditKind` is passed through. */
+   for free — attachStructuredCreditAutocomplete() attaches a live-search
+   popover whenever a `creditKind` is passed through. */
 function renderWriters(song) {
     renderCreditChipList(song, 'writers',   'writers-container',   'Add Writer');
 }
@@ -2778,7 +2841,7 @@ function bindTagSearchInput() {
             var createItem = document.createElement('button');
             createItem.type = 'button';
             createItem.className = 'list-group-item list-group-item-action d-flex align-items-center gap-2';
-            createItem.innerHTML = '<i class="bi bi-plus-circle"></i> Create new tag: <strong>' +
+            createItem.innerHTML = '<i class="bi bi-plus-circle" aria-hidden="true"></i> Create new tag: <strong>' +
                 escapeHtmlSafe(q) + '</strong>';
             createItem.addEventListener('click', function () {
                 var song = findSongById(currentSongId);
@@ -2951,7 +3014,8 @@ function renderTranslations(song) {
         removeBtn.type = 'button';
         removeBtn.className = 'btn btn-sm btn-outline-danger';
         removeBtn.title = 'Remove translation link';
-        removeBtn.innerHTML = '<i class="bi bi-x-lg"></i>';
+        removeBtn.setAttribute('aria-label', 'Remove translation link');
+        removeBtn.innerHTML = '<i class="bi bi-x-lg" aria-hidden="true"></i>';
 
         row.appendChild(badge);
         row.appendChild(info);
@@ -2985,7 +3049,7 @@ function renderTranslations(song) {
             if (s.id === song.id) return; /* skip self */
             var opt = document.createElement('option');
             opt.value = s.id;
-            opt.textContent = s.title + ' (' + (s.language || 'en') + ')';
+            opt.textContent = s.title + ' (' + (s.language || 'und') + ')';   /* #2132 — und = language not known */
             datalist.appendChild(opt);
         });
     }
@@ -3034,7 +3098,14 @@ function initTranslationControls() {
             return;
         }
 
-        var targetLang = targetSong.language || 'en';
+        /* #2132 — a translation link is keyed by its language, so a target song
+           whose language is not known cannot be linked honestly: say so,
+           instead of recording it as English. */
+        var targetLang = targetSong.language || '';
+        if (targetLang === '' || targetLang === 'und') {
+            showToast('Set the language of ' + targetId + ' first: a translation link needs to know which language it is in.', 'warning');
+            return;
+        }
 
         /* #1626 — mirror the table's `uq_Translation (SourceSongId, TargetLanguage)`
            UNIQUE key in the UI: the DB can hold at most ONE translation of this song
@@ -3088,9 +3159,6 @@ function initTranslationControls() {
  *      would break the "linked songs appear on each other's page" promise
  *      until the second song was also saved.
  * ============================================================================ */
-
-/* Latest fetch result kept in-memory so render-only re-runs don't refetch. */
-var songLinksCache = { songId: null, links: [] };
 
 /* ==========================================================================
  *  SECTION — External website links per song (#833)
@@ -3284,7 +3352,6 @@ function renderSongLinks(song) {
            switched songs while the network call was in flight. */
         if (currentSongId !== song.id) return;
 
-        songLinksCache = { songId: song.id, links: data.links };
         container.innerHTML = '';
 
         if (!data.links.length) {
@@ -3316,7 +3383,8 @@ function renderSongLinks(song) {
                 removeBtn.type = 'button';
                 removeBtn.className = 'btn btn-sm btn-outline-danger';
                 removeBtn.title = 'Unlink this counterpart';
-                removeBtn.innerHTML = '<i class="bi bi-x-lg"></i>';
+                removeBtn.setAttribute('aria-label', 'Unlink this counterpart');
+                removeBtn.innerHTML = '<i class="bi bi-x-lg" aria-hidden="true"></i>';
                 removeBtn.addEventListener('click', function () {
                     removeSongLink(song.id, ln.songId);
                 });
@@ -3470,7 +3538,8 @@ function renderSongLinkSuggestions(song) {
                 linkBtn.type = 'button';
                 linkBtn.className = 'btn btn-sm btn-outline-success';
                 linkBtn.title = 'Link as the same hymn';
-                linkBtn.innerHTML = '<i class="bi bi-link-45deg"></i>';
+                linkBtn.setAttribute('aria-label', 'Link as the same hymn');
+                linkBtn.innerHTML = '<i class="bi bi-link-45deg" aria-hidden="true"></i>';
                 linkBtn.addEventListener('click', function () {
                     // #1855: extensionless — see addSongLink() above; a
                     // literal .php URL here would 301 and silently strip
@@ -3503,7 +3572,8 @@ function renderSongLinkSuggestions(song) {
                 dismissBtn.type = 'button';
                 dismissBtn.className = 'btn btn-sm btn-outline-secondary';
                 dismissBtn.title = 'Dismiss — different hymns';
-                dismissBtn.innerHTML = '<i class="bi bi-x-lg"></i>';
+                dismissBtn.setAttribute('aria-label', 'Dismiss — different hymns');
+                dismissBtn.innerHTML = '<i class="bi bi-x-lg" aria-hidden="true"></i>';
                 dismissBtn.addEventListener('click', function () {
                     // #1855: extensionless — see addSongLink() above; a
                     // literal .php URL here would 301 and silently strip
@@ -3659,10 +3729,8 @@ function creditEntryAsString(entry) {
  * People page); selecting a suggestion overwrites all three inputs
  * from the matched registry row.
  *
- * The legacy `createDynamicInputRow` single-input factory remains
- * for any non-credit dynamic-list use; this helper is the shape
- * Writers / Composers / Arrangers / Adaptors / Translators /
- * Artists all use post-#960.
+ * This helper is the shape Writers / Composers / Arrangers /
+ * Adaptors / Translators / Artists all use post-#960.
  * ------------------------------------------------------------------ */
 function createCreditNameRow(parts, onChange, onRemove, creditKind) {
     var row = document.createElement('div');
@@ -3716,16 +3784,15 @@ function createCreditNameRow(parts, onChange, onRemove, creditKind) {
     return row;
 }
 
-/* #1594 part 2 — module-scoped counter shared by BOTH credit-popover
-   flavours below (attachStructuredCreditAutocomplete and the legacy
-   attachCreditAutocomplete) so every popover instance on the page — a
-   song can show several Writer/Composer/Arranger rows at once, each
-   with its own popover — gets a globally-unique ARIA id prefix.
-   Mirrors place-search.js's own `instanceSeq`. */
+/* #1594 part 2 — module-scoped counter used by the structured credit
+   popover below (attachStructuredCreditAutocomplete) so every popover
+   instance on the page — a song can show several Writer/Composer/Arranger
+   rows at once, each with its own popover — gets a globally-unique ARIA id
+   prefix. Mirrors place-search.js's own `instanceSeq`. (The legacy
+   single-input flavour that also shared this counter was removed in #1874.) */
 var creditAutocompleteInstanceSeq = 0;
 
-/* Live-search popover for the structured Credit row. Mirrors
-   attachCreditAutocomplete (the legacy single-input one) but:
+/* Live-search popover for the structured Credit row:
      - Listens on TWO inputs (first + surname).
      - Sends q=<focused input value> to /api?action=credit_search.
      - Updates all three parts inputs from the chosen suggestion.
@@ -3903,216 +3970,6 @@ function attachStructuredCreditAutocomplete(row, parts, firstEl, surnameEl, kind
     });
 }
 
-/**
- * createDynamicInputRow(value, onChange, onRemove)
- * ------------------------------------------------
- * Factory function that builds a single input-group row used for both
- * writers and composers lists.
- *
- * @param {string}   value    - The current text value.
- * @param {Function} onChange - Called with the new value on every keystroke.
- * @param {Function} onRemove - Called when the remove button is clicked.
- * @returns {HTMLElement} The assembled input-group div.
- */
-function createDynamicInputRow(value, onChange, onRemove, creditKind) {
-    /* Wrapper div styled as a Bootstrap input group. */
-    var row = document.createElement('div');
-    row.className = 'input-group input-group-sm mb-1 position-relative credit-chip-row';
-
-    /* Text input. */
-    var input = document.createElement('input');
-    input.type = 'text';
-    input.className = 'form-control';
-    input.value = value;
-    input.autocomplete = 'off';
-    /* Live-bind every keystroke back to the data. */
-    input.addEventListener('input', function () {
-        onChange(input.value);
-    });
-
-    /* Remove button. */
-    var removeBtn = document.createElement('button');
-    removeBtn.type = 'button';
-    removeBtn.className = 'btn btn-outline-danger';
-    removeBtn.innerHTML = '&times;';
-    removeBtn.title = 'Remove';
-    removeBtn.addEventListener('click', function () {
-        onRemove();
-    });
-
-    /* Assemble the row. */
-    row.appendChild(input);
-    row.appendChild(removeBtn);
-
-    /* Attach the live-search popover (#495) when a credit kind is
-       passed. The popover queries /api?action=credit_search which
-       unions across all five credit tables so a "Fanny Crosby"
-       already used as a Writer surfaces when typing in Composers,
-       avoiding the dedupe drift problem described in the issue.
-
-       No-op when called without a kind (e.g. for non-credit dynamic
-       list uses), so the helper stays general. */
-    if (creditKind) {
-        attachCreditAutocomplete(input, row, creditKind, onChange);
-    }
-
-    return row;
-}
-
-/**
- * attachCreditAutocomplete(input, row, kind, onChange)
- * ----------------------------------------------------
- * Wire a chip input to the /api?action=credit_search endpoint so
- * typing surfaces a popover of matching stored-canonical spellings.
- * Clicking one rewrites the input to the exact stored form and fires
- * onChange so the song object picks it up. Escape / click-outside
- * dismiss; popover is constrained within the input-group row via
- * absolute positioning so long credit lists stay readable.
- */
-function attachCreditAutocomplete(input, row, kind, onChange) {
-    var popover = document.createElement('div');
-    popover.className = 'list-group position-absolute w-100 shadow d-none credit-suggestions-popover';
-    popover.style.zIndex = '1050';
-    popover.style.top = '100%';
-    popover.style.left = '0';
-    popover.style.maxHeight = '220px';
-    popover.style.overflowY = 'auto';
-    row.appendChild(popover);
-
-    var debounceTimer = null;
-    var currentSuggestions = [];
-    var activeIndex = -1;
-    /* Unique id prefix — see attachStructuredCreditAutocomplete's own
-       comment above for why (several credit chip rows can be on screen
-       at once, each with its own popover). Shares the same counter as
-       that function's popovers so ids never collide between the two
-       flavours either. */
-    var idPrefix = 'credit-legacy-' + (++creditAutocompleteInstanceSeq);
-
-    function isOpen() { return !popover.classList.contains('d-none'); }
-    function optionEls() { return Array.prototype.slice.call(popover.querySelectorAll('.list-group-item-action')); }
-
-    function close() {
-        popover.classList.add('d-none');
-        popover.innerHTML = '';
-        currentSuggestions = [];
-        activeIndex = -1;
-        if (window.iHymnsComboboxA11y) {
-            window.iHymnsComboboxA11y.applyComboboxAria({ input: input, panel: popover, items: [], activeIndex: -1, idPrefix: idPrefix, expanded: false });
-        }
-    }
-
-    /* Re-paint `currentSuggestions` at the CURRENT `activeIndex` — see
-       attachStructuredCreditAutocomplete's renderPanel() above for why
-       this must not reset the highlight (it's the `render` callback
-       handleComboboxKeydown calls on every arrow/Home/End press). */
-    function renderPanel() {
-        popover.innerHTML = '';
-        var suggestions = currentSuggestions;
-        if (!suggestions.length) { close(); return; }
-        suggestions.forEach(function (s, i) {
-            var item = document.createElement('button');
-            item.type = 'button';
-            item.className = 'list-group-item list-group-item-action d-flex justify-content-between align-items-center py-1';
-            item.classList.toggle('active', i === activeIndex);
-            var kindsBadge = (s.kinds && s.kinds.length)
-                ? '<small class="text-muted">' + escapeHtmlSafe(s.kinds.join(' · ')) + '</small>'
-                : '';
-            /* #958 — same coerce-to-integer pattern as the tag-search
-               sink above. `s.usage` from the credit_search API is a
-               count, but defence-in-depth: coerce before interpolation
-               so a stored-XSS via a string `usage` is impossible. */
-            var creditUsageNum = parseInt(s.usage, 10);
-            if (!Number.isFinite(creditUsageNum) || creditUsageNum < 0) creditUsageNum = 0;
-            item.innerHTML =
-                '<span><strong>' + escapeHtmlSafe(s.name) + '</strong> ' + kindsBadge + '</span>' +
-                '<span class="badge bg-secondary">' + creditUsageNum + '</span>';
-            item.addEventListener('click', function (e) {
-                e.preventDefault();
-                input.value = s.name;
-                onChange(s.name);
-                close();
-                input.focus();
-            });
-            popover.appendChild(item);
-        });
-        popover.classList.remove('d-none');
-        if (window.iHymnsComboboxA11y) {
-            window.iHymnsComboboxA11y.applyComboboxAria({
-                input: input, panel: popover, items: optionEls(),
-                activeIndex: activeIndex, idPrefix: idPrefix,
-            });
-        }
-    }
-
-    /* NEW result set — reset the highlight to the first row. */
-    function setSuggestions(suggestions) {
-        currentSuggestions = suggestions;
-        activeIndex = suggestions.length ? 0 : -1;
-        renderPanel();
-    }
-
-    function fetchSuggestions(q) {
-        /* `kind=any` unions all five tables so the same spelling
-           surfaces no matter which chip list the admin is editing. */
-        var url = EDITOR_API_URL + '?action=credit_search' +
-                  '&q='    + encodeURIComponent(q) +
-                  '&kind=any&limit=12';
-        fetch(url, { credentials: 'same-origin' })
-            .then(function (r) {
-                /* Surface non-2xx so a 401/404 doesn't silently look
-                   identical to an empty result set. (#593) */
-                if (!r.ok) {
-                    return r.text().then(function (body) {
-                        throw new Error('credit_search ' + r.status + ': ' + body.slice(0, 200));
-                    });
-                }
-                return r.json();
-            })
-            .then(function (data) {
-                setSuggestions(Array.isArray(data.suggestions) ? data.suggestions : []);
-            })
-            .catch(function (err) {
-                console.warn('[editor] credit_search failed:', err && err.message);
-                close();
-            });
-    }
-
-    input.addEventListener('input', function () {
-        clearTimeout(debounceTimer);
-        var q = input.value.trim();
-        if (q.length < 1) { close(); return; }
-        debounceTimer = setTimeout(function () { fetchSuggestions(q); }, 180);
-    });
-
-    /* #1594 part 2 — was Escape-only. */
-    input.addEventListener('keydown', function (e) {
-        if (!window.iHymnsComboboxA11y) {
-            if (e.key === 'Escape') close();
-            return;
-        }
-        window.iHymnsComboboxA11y.handleComboboxKeydown(e, {
-            isOpen: isOpen,
-            getItems: optionEls,
-            getActiveIndex: function () { return activeIndex; },
-            setActiveIndex: function (i) { activeIndex = i; },
-            render: renderPanel,
-            /* Reuse the row's own click listener rather than a second
-               copy of the pick logic — see combobox-a11y.js's
-               doc-comment for why every migrated call site does this. */
-            onCommit: function (i, el) { el.click(); },
-            onClose: close,
-        });
-    });
-
-    /* Dismiss on click outside this specific row. We register a
-       delegated handler only once per row — listener is cleaned up
-       implicitly when the row is removed from the DOM. */
-    document.addEventListener('click', function (e) {
-        if (!row.contains(e.target)) close();
-    });
-}
-
 /* ========================================================================
  *  SECTION 7 — JSON Validation & Save (#58)
  * ======================================================================== */
@@ -4258,10 +4115,68 @@ function exportCurrentSong() {
  *
  * Anything else surfaces a "use .json or .zip" toast.
  */
+
+/**
+ * sniffProContent(file) -> Promise<'pro7'|'pro6'|'chordpro'>
+ * ------------------------------------------------------------
+ * Content-sniffs a picked ".pro" upload's first ~4 KB to resolve the
+ * genuine three-way ambiguity between ProPresenter 7+'s binary protobuf, a
+ * mis-extensioned ProPresenter 6 XML export, and real ChordPro text
+ * (epic #1968 plan §3.1). This is a CLIENT-SIDE CONVENIENCE only — the
+ * server re-sniffs the SAME bytes authoritatively
+ * (_bulkImport_sniffProDialect() in includes/song_importers.php), so a
+ * wrong guess here can never corrupt data; it just sends the upload to a
+ * parser that then rejects it, same as picking the wrong format manually.
+ *
+ * Rule (mirrors the server sniff exactly):
+ *   - the sampled bytes decode as valid UTF-8 AND contain no control byte
+ *     outside \t \r \n:
+ *       - starts with '<?xml' (leading whitespace allowed) or contains
+ *         '<RVPresentationDocument' -> 'pro6'
+ *       - else -> 'chordpro'
+ *   - otherwise (invalid UTF-8, or a stray control byte — every real PP7
+ *     protobuf trips this within ~100 bytes) -> 'pro7'
+ *
+ * @param {File} file
+ * @returns {Promise<string>} resolves to 'pro7' | 'pro6' | 'chordpro'
+ * @see .claude/propresenter-interop-1968-plan.md §3.1
+ * @see appWeb/public_html/includes/song_importers.php  _bulkImport_sniffProDialect() — the authoritative server-side twin
+ */
+function sniffProContent(file) {
+    return file.slice(0, 4096).arrayBuffer().then(function (buf) {
+        var bytes = new Uint8Array(buf);
+        var text;
+        try {
+            // fatal:true makes decode() throw on any byte sequence that
+            // isn't valid UTF-8 — the same signal mb_check_encoding() gives
+            // the server-side sniff.
+            text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        } catch (e) {
+            return 'pro7'; // not valid UTF-8 -> binary protobuf
+        }
+        /* Control bytes other than \t(0x09) \r(0x0D) \n(0x0A), or the C1
+           DEL byte (0x7F) — a genuine text file (RTF/XML/ChordPro) never
+           contains these; protobuf's varint/length-delimited encoding
+           produces them constantly. */
+        if (/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/.test(text)) {
+            return 'pro7';
+        }
+        if (/^\s*<\?xml/.test(text) || text.indexOf('<RVPresentationDocument') !== -1) {
+            return 'pro6';
+        }
+        return 'chordpro';
+    });
+}
+
 function importJSON() {
     var input = document.createElement('input');
     input.type = 'file';
-    input.accept = '.json,.zip,.xml,.opensong,.pro6,.show,.db,.rtf,.txt,.pptx,.ppt,.cho,.chopro,.crd,.chord,.pro,application/json,application/zip,text/xml,application/xml,application/rtf,text/plain,application/vnd.openxmlformats-officedocument.presentationml.presentation';
+    /* epic #1968 — .probundle imports for real as of P2 (server handler
+       bulk_import_probundle); .proplaylist imports for real as of PR-3
+       (server handler bulk_import_proplaylist, plan §5.1) — both ZIP
+       containers with their own dedicated server handlers, so both are
+       routed straight through with no content sniff. */
+    input.accept = '.json,.zip,.xml,.opensong,.pro6,.show,.db,.rtf,.txt,.pptx,.ppt,.cho,.chopro,.crd,.chord,.pro,.probundle,.proplaylist,application/json,application/zip,text/xml,application/xml,application/rtf,text/plain,application/vnd.openxmlformats-officedocument.presentationml.presentation';
 
     input.addEventListener('change', function () {
         if (!input.files || !input.files[0]) return; // user cancelled
@@ -4293,11 +4208,60 @@ function importJSON() {
             /* FreeShow single-song export (#884). A folder of .show files
                exported as a .zip uses the ZIP path above instead. */
             importFreeShow(file);
-        } else if (lower.endsWith('.cho') || lower.endsWith('.chopro') || lower.endsWith('.crd') || lower.endsWith('.chord') || lower.endsWith('.pro')) {
-            /* ChordPro single-song import (#1264) — .cho/.chopro/.crd/.chord/.pro.
+        } else if (lower.endsWith('.cho') || lower.endsWith('.chopro') || lower.endsWith('.crd') || lower.endsWith('.chord')) {
+            /* ChordPro single-song import (#1264) — .cho/.chopro/.crd/.chord.
                Covers WorshipTools' hand-copied-from-Chords-tab export shape +
-               OnSong/OpenSong/SongBeamer interop. (.pro6 is matched earlier.) */
+               OnSong/OpenSong/SongBeamer interop. (.pro6 is matched earlier;
+               bare .pro is handled below — it's genuinely ambiguous with
+               ChordPro's own use of the extension, epic #1968.) */
             importChordPro(file);
+        } else if (lower.endsWith('.pro')) {
+            /* epic #1968 P0/P1 (plan §3.1) — '.pro' is genuinely ambiguous:
+               ChordPro's own documentation blesses the extension too, AND
+               ProPresenter 6/7+ both use it, so routing by extension alone
+               (the pre-#1968 behaviour: every '.pro' went straight to
+               importChordPro()) silently mis-parsed real PP7 files as text.
+               Content-sniff the first ~4 KB instead: binary (no valid UTF-8,
+               or a control byte outside \t\r\n — every real PP7 protobuf
+               trips this within ~100 bytes) -> ProPresenter 7+; clean text
+               starting with '<?xml' or containing '<RVPresentationDocument'
+               -> a mis-extensioned ProPresenter 6 export (imports gracefully
+               instead of erroring); anything else -> genuine ChordPro
+               (unchanged behaviour). This is a CONVENIENCE only — the server
+               re-sniffs the same way and authoritatively (api.php's
+               bulk_import_pro7 case decodes the actual protobuf), so a wrong
+               guess here can never corrupt data. */
+            sniffProContent(file).then(function (kind) {
+                if (kind === 'pro7') {
+                    importProPresenter7(file);
+                } else if (kind === 'pro6') {
+                    importPro6(file);
+                } else {
+                    importChordPro(file);
+                }
+            }).catch(function (err) {
+                try { console.warn('[importJSON] .pro content sniff failed, falling back to ChordPro:', err); } catch (_e) {}
+                importChordPro(file); // sniff itself failed — fall back to prior behaviour
+            });
+        } else if (lower.endsWith('.probundle')) {
+            /* epic #1968 P2 — ProPresenter 7+ bundle import (plan §4.2). A
+               `.probundle` is unambiguously ProPresenter's own ZIP
+               container (unlike bare `.pro`, no ChordPro/Pro6 sniff is
+               needed), so this uploads straight away — the server extracts
+               every `.pro` entry through the same P1 pipeline and reports
+               any media entries as warnings (media ingest is a later
+               phase, plan §6 / P4). */
+            importProbundle(file);
+        } else if (lower.endsWith('.proplaylist')) {
+            /* epic #1968 PR-3 (plan §5.1) — a `.proplaylist` is ProPresenter's
+               whole service order: a ZIP holding a service-order document
+               plus one `.pro` per embedded song plus whatever media those
+               songs use. Server handler bulk_import_proplaylist imports
+               every embedded song through the same P1 pipeline and builds
+               ONE iHymns set list in the running order the leader had —
+               unambiguous ZIP container, no content sniff needed (same
+               posture as .probundle immediately above). */
+            importProplaylist(file);
         } else if (lower.endsWith('.rtf') || lower.endsWith('.txt')) {
             /* Proclaim text/RTF single-song export (#1062). */
             importProclaim(file);
@@ -4317,8 +4281,9 @@ function importJSON() {
                 'Unsupported file type. Choose a .json corpus, a .zip archive ' +
                 '(.SourceSongData / OpenSong / OpenLyrics / ProPresenter 6 / ' +
                 'FreeShow / EasyWorship), an OpenLyrics or OpenSong .xml/.opensong, ' +
-                'a ProPresenter .pro6, a FreeShow .show, an EasyWorship Songs.db, a ' +
-                'Proclaim .txt/.rtf, or a ChordPro .cho/.pro/.chopro/.crd/.chord.',
+                'a ProPresenter .pro6 or .pro (6 or 7+ — auto-detected), a FreeShow ' +
+                '.show, an EasyWorship Songs.db, a Proclaim .txt/.rtf, or a ChordPro ' +
+                '.cho/.chopro/.crd/.chord.',
                 'danger'
             );
         }
@@ -4424,6 +4389,19 @@ function importSingleFileFormat(file, opts) {
             sx + ' existing.',
             'success'
         );
+        /* epic #1968 PR-3 — a `.proplaylist` import ALSO builds a set list;
+           every other importer never sets this key, so this stays a no-op
+           toast for them (rule #22: one generic summary handler, not a
+           forked one for the one format that returns an extra field). */
+        if (d.setlists_created > 0 && d.setlist && d.setlist.name) {
+            showToast(
+                'Set list "' + d.setlist.name + '" created with ' + d.setlist.songCount +
+                ' song' + (d.setlist.songCount === 1 ? '' : 's') +
+                (d.setlist.slotCount > 0 ? ' and ' + d.setlist.slotCount + ' running-order slot'
+                    + (d.setlist.slotCount === 1 ? '' : 's') : '') + '.',
+                'success'
+            );
+        }
         if (d.songs_failed > 0 || (d.errors && d.errors.length > 0)) {
             showToast(
                 'Note: ' + d.songs_failed + ' song' + (d.songs_failed === 1 ? '' : 's') +
@@ -4499,6 +4477,66 @@ function importPro6(file) {
         action:     'bulk_import_pro6',
         field:      'pro6',
         consoleTag: 'bulk_import_pro6',
+    });
+}
+
+/**
+ * importProPresenter7(file) — ProPresenter 7+ single-song .pro import
+ * (epic #1968 / #885). A .pro protobuf presentation is one song with no
+ * songbook, so the server files it under a "ProPresenter 7 Import" (PP7)
+ * songbook. Reached only after importJSON()'s change handler content-sniffs
+ * a ".pro" upload (sniffProContent()) and finds binary protobuf bytes — the
+ * SERVER re-sniffs the same way authoritatively, so this wrapper never runs
+ * against a file the server would reject as not-actually-PP7. A folder of
+ * .pro files exported as a .zip goes through importBulkZip() instead (the
+ * ZIP path applies the identical 3-way sniff per entry).
+ */
+function importProPresenter7(file) {
+    importSingleFileFormat(file, {
+        action:     'bulk_import_pro7',
+        field:      'pro7',
+        consoleTag: 'bulk_import_pro7',
+    });
+}
+
+/**
+ * importProbundle(file) — ProPresenter 7+ bundle (.probundle) import (epic
+ * #1968 P2). A `.probundle` is a ZIP holding one or more `.pro`
+ * presentations at its root plus whatever media they reference; the server
+ * (_bulkImport_processProbundle()) imports every `.pro` entry through the
+ * same single-file P1 pipeline and reports any media entries as warnings —
+ * media ingest itself is a later phase (plan §6 / P4), so nothing is
+ * ingested yet, but nothing is silently dropped either. Unlike bare `.pro`,
+ * a `.probundle` carries no ambiguity with another format, so importJSON()
+ * routes it here directly with no content sniff.
+ */
+function importProbundle(file) {
+    importSingleFileFormat(file, {
+        action:     'bulk_import_probundle',
+        field:      'probundle',
+        consoleTag: 'bulk_import_probundle',
+    });
+}
+
+/**
+ * importProplaylist(file) — ProPresenter 7+ playlist (.proplaylist) import
+ * (epic #1968 PR-3, plan §5.1). A `.proplaylist` is a ZIP holding a service
+ * order plus one `.pro` per embedded song plus whatever media those songs
+ * use; the server (_bulkImport_processProplaylist()) imports every embedded
+ * song through the same single-file P1 pipeline `importProbundle()` uses
+ * AND builds ONE iHymns set list in the leader's own running order —
+ * headers/placeholders become running-order slots, a referenced-but-not-
+ * embedded song resolves against the existing catalogue by title. Mirrors
+ * `importProbundle()` field-for-field; the only difference downstream is
+ * that the server summary also carries `setlists_created`/`setlist`, which
+ * `importSingleFileFormat()`'s generic toast surfaces alongside the usual
+ * song counts (see that function's own doc-comment).
+ */
+function importProplaylist(file) {
+    importSingleFileFormat(file, {
+        action:     'bulk_import_proplaylist',
+        field:      'proplaylist',
+        consoleTag: 'bulk_import_proplaylist',
     });
 }
 
@@ -4994,8 +5032,21 @@ function updateSaveUiState() {
     }
     var statusEl = document.getElementById('status-text');
     if (statusEl) {
-        statusEl.textContent = saving ? 'Auto-saving…'
-                             : (dirty ? 'Unsaved changes' : 'All changes saved');
+        var nextStatusText = saving ? 'Auto-saving…'
+                            : (dirty ? 'Unsaved changes' : 'All changes saved');
+        /* a11y audit M8/D2 (WCAG 4.1.3, 2026-08-30): #status-text is now
+           role="status" (index.php) so a screen reader announces it — but
+           markModified() calls this on EVERY keystroke while dirty, and
+           re-assigning the SAME string to .textContent still replaces the
+           text node, which a live region treats as a fresh mutation to
+           announce. Skip the write when nothing actually changed so a
+           screen-reader user typing lyrics doesn't hear "Unsaved changes"
+           on every keypress — only on the transitions that matter (saved
+           -> dirty -> saving -> saved again).
+           @link https://www.w3.org/WAI/WCAG21/Understanding/status-messages.html */
+        if (statusEl.textContent !== nextStatusText) {
+            statusEl.textContent = nextStatusText;
+        }
     }
 }
 
@@ -5290,16 +5341,6 @@ function setChecked(elementId, checked) {
     if (el) {
         el.checked = !!checked;
     }
-}
-
-/**
- * getVal(elementId)
- * -----------------
- * Returns the value of a form element by ID, or empty string if not found.
- */
-function getVal(elementId) {
-    var el = document.getElementById(elementId);
-    return el ? el.value : '';
 }
 
 /**
@@ -5621,7 +5662,7 @@ function addNewSong() {
         number: null,
         songbook: _miscBook ? _miscBook.id : '',
         songbookName: _miscBook ? (_miscBook.name || _miscBook.id) : '',
-        language: 'en',
+        language: '',       /* #2132 — not known until a curator picks it (stored as und), never a guessed 'en' */
         ccli: '',
         iswc: '',           /* #497 */
         tuneName: '',       /* #497 */
@@ -6051,7 +6092,7 @@ function reflowRender() {
 
         var body = document.createElement('div');
         body.className = 'card-body py-2';
-        bodyTextarea.className = 'form-control form-control-sm bg-dark text-light border-secondary reflow-text';
+        bodyTextarea.className = 'form-control form-control-sm border-secondary reflow-text';
         bodyTextarea.rows = Math.min(Math.max(block.lines.length, 2), 12);
         bodyTextarea.value = block.lines.join('\n');
         bodyTextarea.setAttribute('aria-label', 'Section lyrics');
@@ -6686,8 +6727,6 @@ function bindHistoryListener() {
  */
 function updateHistoryButtonState() {
     var hasSong  = !!currentSongId;
-    var hasSongs = (typeof songData !== 'undefined' && songData
-        && Array.isArray(songData.songs) && songData.songs.length > 0);
 
     var saveBtn = document.getElementById('btn-save');
     if (saveBtn) {
@@ -6714,8 +6753,8 @@ function openHistoryModal(songId) {
     var titleEl = document.getElementById('history-modal-title');
     if (!listEl || !detailEl) return;
 
-    if (titleEl) titleEl.innerHTML = '<i class="bi bi-clock-history me-2"></i>Revision history — ' + escapeHtml(songId);
-    listEl.innerHTML = '<div class="text-center p-3"><i class="bi bi-hourglass-split me-1"></i>Loading…</div>';
+    if (titleEl) titleEl.innerHTML = '<i class="bi bi-clock-history me-2" aria-hidden="true"></i>Revision history — ' + escapeHtml(songId);
+    listEl.innerHTML = '<div class="text-center p-3"><i class="bi bi-hourglass-split me-1" aria-hidden="true"></i>Loading…</div>';
     detailEl.innerHTML = '';
 
     var modalEl = document.getElementById('history-modal');
@@ -6750,7 +6789,7 @@ function renderHistoryList(revisions, listEl, detailEl) {
     revisions.forEach(function (rev) {
         var item = document.createElement('button');
         item.type = 'button';
-        item.className = 'list-group-item list-group-item-action bg-dark text-light border-secondary d-flex justify-content-between align-items-center';
+        item.className = 'list-group-item list-group-item-action border-secondary d-flex justify-content-between align-items-center';
         var badgeClass = rev.action === 'create' ? 'bg-success'
             : rev.action === 'restore' ? 'bg-info'
             : 'bg-secondary';

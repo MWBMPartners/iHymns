@@ -22,11 +22,11 @@
  */
 import { escapeHtml, verifiedBadge } from '../utils/html.js';
 import { toTitleCase } from '../utils/text.js';
-import { EVT_LANGUAGE_FILTER_CHANGED, STORAGE_LANGUAGE_FILTER } from '../constants.js';
+import { EVT_LANGUAGE_FILTER_CHANGED } from '../constants.js';
 /* #1031 — shared client: attaches X-Preferred-Languages + X-Requested-With
    on every same-origin request, replacing the old global fetch monkey-patch
    this module's `lang=` param used to depend on being installed elsewhere. */
-import { apiFetch } from '../utils/api-client.js';
+import { apiFetch, preferredLanguagesCsv } from '../utils/api-client.js';
 
 export class SongOfTheDay {
     /**
@@ -71,22 +71,19 @@ export class SongOfTheDay {
     }
 
     /**
-     * Read the active language-filter subtag set the same way the
-     * songbook-language-filter module does — single source of truth is
-     * localStorage[STORAGE_LANGUAGE_FILTER] (a JSON array of lowercase
-     * primary subtags). Returns [] when "All" is selected (no filter),
-     * and likewise on parse errors.
+     * The reader's saved language list — whole language tags (`pt-BR`, not
+     * just `pt`), highest priority first — read through api-client.js's
+     * preferredLanguagesCsv(), the same function that builds the
+     * X-Preferred-Languages header every other request sends. Returns []
+     * when "All" is selected (no filter), and likewise on parse errors.
+     *
+     * #2137 review — this used to keep only two- and three-letter codes
+     * (`/^[a-z]{2,3}$/`), so a saved `pt-BR, en` became `?lang=en`, and
+     * because `?lang=` wins over the header on the server, this card alone
+     * filtered as if Portuguese had never been chosen.
      */
     getActiveSubtags() {
-        try {
-            const raw = localStorage.getItem(STORAGE_LANGUAGE_FILTER);
-            if (!raw) return [];
-            const parsed = JSON.parse(raw);
-            if (!Array.isArray(parsed)) return [];
-            return parsed.filter(s => typeof s === 'string' && /^[a-z]{2,3}$/.test(s));
-        } catch (_e) {
-            return [];
-        }
+        return preferredLanguagesCsv().split(',').filter(Boolean);
     }
 
     /**
@@ -151,6 +148,10 @@ export class SongOfTheDay {
         const themeLabel = data.themeLabel || 'Song of the Day';
         const firstLine = data.firstLine || '';
 
+        /* Heading levels: the small theme label above the title is a plain
+           paragraph (it is not a section of its own — a lone <h6> there sat
+           between the page's <h1> and its first <h2>), and the song title is
+           an <h2> styled at the old <h5> size. */
         container.innerHTML = `
             <div class="card card-song-of-the-day mb-4">
                 <div class="card-body">
@@ -159,14 +160,14 @@ export class SongOfTheDay {
                             <i class="fa-solid fa-sun fa-lg" aria-hidden="true"></i>
                         </div>
                         <div class="flex-grow-1">
-                            <h6 class="text-muted mb-1 fw-semibold text-uppercase" style="font-size: 0.7rem; letter-spacing: 0.05em;">
+                            <p class="text-muted mb-1 fw-semibold text-uppercase" style="font-size: 0.7rem; letter-spacing: 0.05em; line-height: 1.2;">
                                 ${escapeHtml(themeLabel)}
-                            </h6>
+                            </p>
                             <a href="/song/${escapeHtml(song.id)}"
                                class="text-decoration-none"
                                data-navigate="song"
                                data-song-id="${escapeHtml(song.id)}">
-                                <h5 class="card-title mb-1">${escapeHtml(toTitleCase(song.title))}${verifiedBadge(song)}</h5>
+                                <h2 class="card-title h5 mb-1">${escapeHtml(toTitleCase(song.title))}${verifiedBadge(song)}</h2>
                             </a>
                             <p class="text-muted small mb-1">
                                 <span class="badge bg-body-secondary" data-songbook="${escapeHtml(song.songbook || '')}">${escapeHtml(song.songbook || '')}</span>

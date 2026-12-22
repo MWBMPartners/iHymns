@@ -57,11 +57,25 @@ enableDebugModeIfRequested();
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'config.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'infoAppVer.php';
+/* #1906 — brand X-Powered-By as "iHymns/<version>" (our identity, never the PHP
+   runtime version) on the API surface too, before any response is sent. */
+ihymns_emit_powered_by_header($app);
 /* #1201/#1761 — public/PWA API response-envelope helpers (apiContractVersion /
    apiEnvelopeWrap / apiEnvelopeError). Loaded early so sendJson() can wrap the
    v2 envelope; extracted from this file so the contract is unit-testable
    (tests/php/test-api-envelope.php) without running the dispatcher. */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'api_envelope.php';
+
+/* #2137 review round 7 (the sixth independent review) — songRelocateIsTransactionFatal(),
+   the ONE list of database errors that have already ended the caller's whole
+   transaction (a deadlock, a lock wait timeout, MariaDB's 1020). Every catch in
+   this file that a song save, the v2 editor, the works or songbooks admin page
+   or an importer can reach from inside its transaction starts by passing those
+   back to its caller (the full list is in DEV_NOTES.md). Loaded here, at the
+   top, so that check can always be a catch's first line. It lives in
+   transaction_fatal.php, which loads nothing else (song_relocate.php, its old
+   home, also loads the database layer). */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'transaction_fatal.php';
 
 /* =========================================================================
  * GLOBAL JSON ERROR HANDLER (#803)
@@ -189,6 +203,16 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 
    "Go Live" never started (latent since #1335; surfaced on first live use).
    Load it top-level so it is always defined for every endpoint. */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'rate_limit.php';
+/* #947/#340 — the dormant, provider-agnostic CAPTCHA core. Side-effect-free to
+   require (declares functions/constants only; opens no connection). Loaded
+   top-level so every gated endpoint below can call captchaGate() and the
+   app_status emit can call captchaClientConfig(). A no-op until an admin
+   configures a provider + both keys AND ticks a form on /manage/configuration. */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'captcha.php';
+/* #1148 — the ONE visible-song theme-count core (themeIndexCounts()), shared by
+   popular_tags, the /themes index page and the sitemap so a theme's count can
+   never disagree with the page it links to. Side-effect-free to require. */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'theme_index.php';
 /* #1448 — validation helpers for the first-party analytics ingestion
    endpoint (analyticsIngestValidateEvent()/analyticsIngestValidatePlatform()).
    Loaded top-level like its rate-limiting neighbours above. */
@@ -231,6 +255,9 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 
    over-cap user silently lost the tail of their collection. One helper, three
    call sites — never a per-handler copy of the decision. */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'user_sync.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'profile_sync_gate.php'; /* PR 2a: the per-site switch for the new account behaviour (off by default) */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'device_signin_gate.php'; /* PR 3 H2: the per-site switch for one sign-in per device (off by default) */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_history_provenance.php'; /* PR 2a: what a view is stamped with, and which views count */
 /* #1671 F5 — the ONE namespaced user-preference store. `user_settings` used to
    be a whole-blob replace, which cannot survive a second product sharing this
    database: whichever client saved last wiped the other's keys. The pure merge
@@ -239,6 +266,14 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 
    tblUserPreferences was deleted in the same change — two stores for one
    concept is a data-integrity trap, not a dormant feature. */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'user_settings.php';
+/* C2 (epic #2180): the per-channel brake every personal-data write checks first. */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'account_write_gate.php';
+/* Per-user song markup / notes (#1266 Phase 1) — vocab + pure validators +
+   read/write layer for a signed-in user's PRIVATE notes/highlights on a song
+   or lyric line. DORMANT: the three user_markup_* actions below are the only
+   callers anywhere in this codebase until Phase 2 (a separate later commit)
+   wires a client, so requiring this here changes no existing behaviour. */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'user_markup.php';
 /* Setlist collaboration access resolution (#1638). ONE implementation of
    "may this viewer read / write somebody else's setlist?", asked by the
    setlist_collab_* family — never re-decided inside a case body. Also hosts
@@ -265,6 +300,17 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 
    and the collaboration invite would have been the fourth. Best-effort by
    contract: a notification failure never fails the action that triggered it. */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'notifications.php';
+/* API-coverage batch 7 — Web Push (#311, #1671 F6). Required explicitly
+   rather than relied on transitively (rule #22): webPushBroadcast() /
+   webPushBuildPayload() / webPushKindValid() / webPushConfigured() back the
+   admin_notification_push_send / admin_notification_push_test actions
+   below, the same functions manage/notifications.php's push_send/push_test
+   handlers call. secretDecrypt()/secretIsEncrypted() (needed to read the
+   VAPID private key getAppSetting() transparently decrypts) are already
+   loaded transitively later in this same bootstrap section, via
+   webhooks.php's own secret_crypto.php require — this file only adds the
+   Web Push functions themselves. */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'web_push.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'activity_log.php';
 /* Mirror every uncaught \Throwable + PHP fatal into tblActivityLog
    so curators reading /manage/activity-log see every server-side
@@ -285,10 +331,83 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 
 /* Shared musicians helpers (#719 PR 2d). Link-type catalogue +
    normalisers + flag-columns probe. */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'musician_helpers.php';
+/* #1860 go-live — ilidStampNewRow() for admin_musician_add / admin_songbook_create below. */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'ilyrics_id.php';
+/* #1993 (rule #22) — the shared songbook CREATE validate+write core.
+   admin_songbook_create below now calls songbookAdminValidateCreate()/
+   …Create() — the SAME functions manage/songbooks.php's `create` case and
+   its new guided-wizard `wizard_create_songbook` case call — instead of
+   its own drifted inline copy (that copy was missing DisplayAbbr/
+   PublicationCity+Id/IsPublicDomain/OpenLibrary/the #1865 publisher-
+   registry seed the page already had, and still accepted a removed
+   `internet_archive_url` input — all fixed by this re-point). */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'songbook_admin.php';
 /* #1748 — the tune admin CRUD shared cores. The admin_tune_* actions below
    call these SAME functions manage/tunes.php's POST handlers call — one
    validation/persist/merge/delete core, two thin callers (rule #22/#35). */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'tune_admin.php';
+/* #2006 (epic #2002, plan §11 OD-2) — the content-restriction admin CRUD
+   shared core. admin_restriction_create/_delete below call the SAME
+   restrictionAdminValidate()/…Create()/…Delete() functions
+   manage/restrictions.php's POST handlers call — rule #22/#35. Before this
+   change the API twin ran its OWN inline INSERT/DELETE with NO vocabulary
+   validation at all; re-pointing it here closes that gap rather than
+   leaving it as a permanent, pre-existing fork. */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'restriction_admin.php';
+/* #93/#1765, API-coverage batch 4a (A1) — the publisher admin CRUD shared
+   cores. The admin_publisher_* actions below call these SAME functions
+   manage/publishers.php's POST handlers call — rule #22/#35, exactly the
+   tune_admin.php precedent immediately above. Also pulls in
+   publisher_helpers.php (IHYMNS_PUBLISHER_KINDS, slug fold) transitively. */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'publisher_admin.php';
+/* #1860 Phase 5 / API-coverage batch 4a (A2) — the Work-identity +
+   medley-composition shared cores. The admin_work_* actions below call
+   workSlugify()/workSlugEnsureUnique() for the scalar CRUD and the
+   cycle-guarded workMedley*() family for the ordered constituent list —
+   rule #22/#45, never a forked medley write. Also pulls in
+   identifier_normalize.php (ihymns_canonical_iswc()) transitively. */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'work_admin.php';
+/* #1988 — admin_work_external_links_replace's shared saver/loader
+   (saveExternalLinksForRow()/loadExternalLinksForRow()). Explicit here
+   rather than relying on the transitive pull-in via
+   external_link_type_admin.php below (rule #22 — the dependency this
+   action actually needs should be named, not accidental). */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'external_link_helpers.php';
+/* #1969 API-coverage batch 4b-i (A3/A4/A5) — the tag/catalogue/songbook-series
+   admin CRUD shared cores. The admin_tag_..., admin_catalogue_... and
+   admin_songbook_series_... actions below call these SAME functions
+   manage/tags.php, manage/catalogues.php and manage/songbook-series.php's
+   own POST handlers call — one validation/write core per entity, two thin
+   callers each (rule #22/#35). tag_admin.php also pulls in
+   song_similarity.php (#1216/#1222) transitively for the canonicalisation
+   suggestions read. */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'tag_admin.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'catalogue_admin.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'songbook_series_admin.php';
+/* API-coverage batch 4b-ii (A6/A7/A8) — the language/external-link-type/
+   print-template admin CRUD shared cores. The admin_language_...,
+   admin_external_link_type_... and admin_print_template_... /
+   admin_print_layout_... actions below call these SAME functions
+   manage/languages.php, manage/external-link-types.php and
+   manage/print-templates.php's own POST handlers call — one validation/
+   write core per entity, two thin callers each (rule #22/#35).
+   language_admin.php pulls in language_tag_audit.php transitively
+   (languageTagRemap()/languageTagAuditScan() — the ONE remap write core,
+   never re-forked). print_template_schema.php is required here at THIS
+   file's own top level (not inside a function) so its $BLOCK_SCHEMA /
+   $SHOWIF_CONDITIONS / $PAGE_OPTION_SCHEMA globals + ptSanitiseBlocks() /
+   ptSanitisePageOptions() are available to every case block below,
+   exactly as manage/print-templates.php's own top-level require does for
+   its switch (see that file's doc-block on why top-level require is
+   required); print_custom_layout.php is required here too (it was
+   previously required only inside the print_templates read case, which
+   would leave admin_print_layout_save/_delete undefined if requested
+   before that case ever ran — require_once makes the duplicate a no-op). */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'print_template_schema.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'print_custom_layout.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'language_admin.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'external_link_type_admin.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'print_template_admin.php';
 /* Shared schema-audit helpers (#719 PR 2d). Parser + migration
    scanner + comparer used by admin_schema_audit and
    admin_migrations_status read endpoints. */
@@ -312,7 +431,19 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 
  * handled by the JSON error handler above as a 503).
  * ========================================================================= */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'maintenance.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'webhooks.php';   /* #1909 — webhookEmit() for the setlist_share / service_session_* funnels (dormant no-op) */
 enforceMaintenanceForApi();
+
+/* Per-channel search-engine visibility (#2024/#2025) — same channel-off
+   signal index.php emits, added here too so the SPA's ?page= HTML
+   fragments and JSON responses carry it uniformly. These fragments aren't
+   independently discoverable documents (nothing links to /api?page=…,
+   they're not in the sitemap, and robots.txt already carries a blanket
+   Disallow: /api), but the header is one cheap call and the value is
+   CONSTANT per channel — so the $_cacheablePages shared-cache fragments
+   (rule #6) are unaffected by adding it. */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'search_visibility.php';
+searchVisibilityEmitNoindexHeader();
 
 /* Themed error-card renderer for the ?page= partials (song/songbook/work/…
    not-found etc.) so every in-SPA error state is one consistent card. */
@@ -437,6 +568,15 @@ $action = isset($_GET['action']) ? trim($_GET['action']) : null;
    so normalise before anything cache-key-shaped touches $page). */
 if ($page === 'person' || $page === 'people') {
     $page = 'musician';
+}
+/* #1148 — `page=themes` is canonical; `page=tags` is a forgiving alias
+   (the people/person, work/works convention). Normalised HERE, before the
+   $_cacheablePages membership check and the ETag cache key below, so the alias
+   shares the SAME cached fragment as the canonical value (two page values
+   hashing to two cache entries for identical content is the silent
+   cache-fragmentation bug the person/people fold above avoids). */
+if ($page === 'tags') {
+    $page = 'themes';
 }
 
 /* =========================================================================
@@ -613,6 +753,12 @@ if ($page !== null) {
            The query string carries the slug so /api?page=tag&slug=grace and
            &slug=worship hash to distinct ETags below. */
         'tag',
+        /* #1148 — the /themes A–Z index: same-for-everyone by construction (it
+           reads only tblSongTags ⋈ tblSongTagMap ⋈ tblSongs, no per-user data),
+           so it caches on the same terms as `tag`. The `tags` alias was folded
+           to `themes` above (before this membership check), so both spellings
+           share one cached fragment. */
+        'themes',
     ];
     $_shouldCachePage = in_array($page, $_cacheablePages, true);
     /* #1769 P3 — when content gating is ON, the page=song fragment is
@@ -635,9 +781,34 @@ if ($page !== null) {
         $_shouldCachePage = false;
         header('Cache-Control: private, no-store');
     }
-    if ($_shouldCachePage) {
-        ob_start();
-    }
+    /* #1710 — resolve the viewer ONCE so a fragment can render signed-in vs
+       signed-out copy server-side. Before this, `$currentUser` was simply
+       undefined in every fragment's scope (api.php never set it), so
+       settings.php's `!empty($currentUser)` was permanently false and a
+       signed-in user was told to "Sign in to sync across devices" on a page
+       they reached BY being signed in. The fix is deliberately general
+       (option 1 in #1710): any non-cacheable fragment that wants the viewer
+       can now read `$currentUser`, so the next reader doesn't re-hit the trap.
+
+       GATED ON `!$_shouldCachePage` (rule #6): a $_cacheablePages fragment is a
+       shared-cache response keyed by URL alone — personalising it would serve
+       one viewer's signed-in copy to everyone from the ETag/service-worker
+       cache. Cacheable pages therefore get `null` and NEVER a per-viewer render.
+       For the resolved (non-cacheable) path, getAuthenticatedUser() reads the
+       Bearer token OR the same-origin `ihymns_auth` cookie and returns null when
+       signed out — and returns null with ZERO DB cost for an anonymous visitor
+       (getAuthBearerToken() short-circuits on no token), so public non-cacheable
+       reads (publisher/tune/iswc) pay nothing unless a real token is present.
+       Shape is getAuthenticatedUser()'s (Id/Username/DisplayName/Role/Email);
+       consumers today use it only as a boolean (settings.php). Guarded by
+       tests/php/test-fragment-viewer-contract.php. */
+    $currentUser = $_shouldCachePage ? null : getAuthenticatedUser();
+    /* Every fragment is gathered in full before it is sent, so the developer
+       notes in its HTML comments can be removed first (the page shell does the
+       same — includes/html_comment_strip.php). Cacheable fragments also need
+       the whole body for their ETag below. */
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'html_comment_strip.php';
+    ob_start();
 
     /* Route to the appropriate page template */
     switch ($page) {
@@ -772,6 +943,16 @@ if ($page !== null) {
             require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pages' . DIRECTORY_SEPARATOR . 'tag.php';
             break;
 
+        case 'themes':
+            /* #1148 — the searchable /themes A–Z index (the follow-on to the
+               home Top-8 "Popular themes" strip; the `tags` alias was folded to
+               `themes` before the cache-key logic above). Shared-cache fragment
+               (in $_cacheablePages) — reads only the theme registry, no
+               per-user data. Renders its own empty-state when no themes exist
+               (an index with nothing in it is a 200, not a 404). */
+            require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pages' . DIRECTORY_SEPARATOR . 'themes.php';
+            break;
+
         case 'tune':
             /* #940 — /tune/<slug> public page listing every song that
                uses the named tune. Empty slug → friendly empty-state
@@ -852,8 +1033,8 @@ if ($page !== null) {
             break;
     }
 
+    $body = ihymnsStripHtmlComments((string)ob_get_clean());
     if ($_shouldCachePage) {
-        $body = (string)ob_get_clean();
         /* Include the query string so /api?page=song&id=CP-0001 and
            /api?page=song&id=CP-0002 hash to different ETags. */
         $etag = '"' . hash('xxh64', $page . '|' . ($_SERVER['QUERY_STRING'] ?? '') . '|' . $body) . '"';
@@ -864,8 +1045,8 @@ if ($page !== null) {
             http_response_code(304);
             exit;
         }
-        echo $body;
     }
+    echo $body;
 
     exit;
 }
@@ -979,14 +1160,19 @@ if ($action !== null) {
             if ($offset === 0) {
                 try {
                     $logDb = getDbMysqli();
-                    $uid   = null;
-                    $logAuth = getAuthenticatedUser();
-                    if ($logAuth) $uid = (int)$logAuth['Id'];
+                    /* A4 (epic #2180): the search text is recorded WITHOUT who
+                       typed it. This used to store the signed-in person's id
+                       next to every search, but nothing in the whole codebase
+                       ever read that id, and the privacy page tells people
+                       their recent searches stay on their own device. So the
+                       UserId column is simply not written any more (it stays
+                       NULL). Old rows are blanked later by the manual step B2.
+                       tests/php/test-privacy-minimisation.php guards this. */
                     $logStmt = $logDb->prepare(
-                        'INSERT INTO tblSearchQueries (Query, ResultCount, UserId) VALUES (?, ?, ?)'
+                        'INSERT INTO tblSearchQueries (Query, ResultCount) VALUES (?, ?)'
                     );
                     $resultCount = count($results);
-                    $logStmt->bind_param('sii', $query, $resultCount, $uid);
+                    $logStmt->bind_param('si', $query, $resultCount);
                     $logStmt->execute();
                     $logStmt->close();
                 } catch (\Throwable $_e) {
@@ -1011,6 +1197,8 @@ if ($action !== null) {
          * Parameters: songbook (required), number (required)
          * ----------------------------------------------------------------- */
         case 'search_num':
+            /* @lang-unfiltered: The reader typed an exact number in a named songbook — they asked for
+               that one slot, not for a pool to be narrowed on their behalf. */
             $bookId = isset($_GET['songbook']) ? trim($_GET['songbook']) : '';
             $number = isset($_GET['number'])   ? trim($_GET['number'])   : '';
 
@@ -1027,18 +1215,44 @@ if ($action !== null) {
             break;
 
         /* -----------------------------------------------------------------
-         * Random song — get a random song (optionally from a songbook)
-         * Parameters: songbook (optional)
+         * Random song — get a random song (optionally from a songbook),
+         * narrowed to the reader's preferred languages (#736 / #2069).
+         * Parameters: songbook (optional), lang (optional)
          * ----------------------------------------------------------------- */
         case 'random':
+            /* #1906 — `random` emits the SAME full song payload (lyric body +
+               media) as song_detail, so it gets the SAME 240/min corpus-walk
+               cap or it is a trivial bypass of it (a scraper loops
+               /api?action=random to harvest the corpus unbounded). Fail-open,
+               per-token/IP — matches the song_detail sibling below. */
+            enforceReadRateLimitKeyed('random', 240);
+
             $bookId = isset($_GET['songbook']) ? trim($_GET['songbook']) : null;
             if ($bookId === '') {
                 $bookId = null;
             }
 
-            $song = $songData->getRandomSong($bookId);
+            /* #2069 — Shuffle honours the preferred-language filter, like every
+               other public read does. The SPA already sends the choice on every
+               same-origin call as `X-Preferred-Languages` (rule #31); this line
+               is the reader on THIS path, which never had one — so "shuffle from
+               all songbooks" handed back songs in languages the reader had
+               explicitly filtered out. Same resolver + same helper as search /
+               songs_list / song_of_the_day, so the four cannot drift (rule #35);
+               untagged songs still always pass. */
+            $rndLangs = resolvePreferredLanguagesForRequest(getAuthenticatedUser());
+
+            $song = $songData->getRandomSong($bookId, $rndLangs);
             if ($song === null) {
-                sendJson(['error' => 'No songs available.'], 404);
+                /* Deliberately NOT a silent unfiltered re-roll (see the
+                   getRandomSong doc-block). Say WHICH constraint emptied the
+                   pool, so "nothing happened" is never the whole answer the
+                   reader gets — the client shows this text verbatim. */
+                sendJson([
+                    'error' => $rndLangs === []
+                        ? 'No songs available.'
+                        : 'No songs available in your chosen languages.',
+                ], 404);
             } else {
                 /* #1353 — `random` emits the SAME full song payload (lyric body
                    + media) as song_detail, so it gets the SAME tier gate or it
@@ -1083,6 +1297,12 @@ if ($action !== null) {
          *                     malformed.
          * ----------------------------------------------------------------- */
         case 'song_of_the_day':
+            /* #1906 — the daily pick runs a per-request DB selection and is
+               cache-bustable (?date/?hemisphere/?country), so throttle it like
+               the other heavy public reads. 120/min ≈ 2 req/s is generous for a
+               real client (one pick per app open) while stopping a date-walking
+               scraper. Fail-open + per-token (rule #26 NAT lesson). */
+            enforceReadRateLimitKeyed('song_of_the_day', 120);
             $sotdLangs = resolvePreferredLanguagesForRequest(getAuthenticatedUser());
 
             $sotdDate = new DateTimeImmutable('now');
@@ -1131,6 +1351,8 @@ if ($action !== null) {
            song_data is kept as an alias so existing clients keep working. */
         case 'song_detail':
         case 'song_data':
+            /* @lang-unfiltered: One song the reader named by id. Withholding it because of a language
+               preference would break every saved link, bookmark and shared URL. */
             /* #1354 — the per-song read. A native/casting client can pull many
                songs in a burst (a setlist preload), so 240/min ≈ 4 req/s is
                deliberately generous; it still stops a corpus-walking scraper.
@@ -1327,10 +1549,28 @@ if ($action !== null) {
          * the flag is off (the no-restriction default is allow).
          * ----------------------------------------------------------------- */
         case 'songbook_export':
-            /* #1354 — whole-songbook payload (heavy). Shares the 'bulk' budget
-               with bulk_songs/bulk_audio at 60/min: a full offline sync touches
-               each songbook a handful of times, well under the cap. Fail-open. */
-            enforceReadRateLimitKeyed('bulk', 60);
+            /* @lang-unfiltered: An export must be the COMPLETE book. A file that had silently dropped
+               songs is data loss the reader only discovers long after the download. */
+            /* #1571 — OWN 'export' budget, split out of the shared 'bulk'
+               bucket (#1354). ELI5: a curator clicking "Export this songbook"
+               must never have to wait behind a native app's background
+               offline sync — they're different people doing different
+               things, so they get different budgets.
+               DETAIL: 'songbook_export' used to share the 60/min 'bulk'
+               bucket with bulk_songs/bulk_audio; a PWA's offline sync
+               (bulk_songs/bulk_audio) running at the same moment a curator
+               exports a songbook could push the SAME counter over the cap
+               and 429 one or the other for no reason connected to abuse —
+               they were never competing for the same resource, just sharing
+               a label. `Scope` is a free VARCHAR bucket label (rule #20 —
+               "reserves room for new endpoint limits with NO further
+               migration", read_rate_limit.php:133), so the split is a
+               one-word change with zero schema impact. Limit stays 60/min —
+               this is about INDEPENDENCE, not tightening; nobody who passes
+               today can newly 429 (a caller who was under 60/min shared now
+               gets 60/min all to themselves). Fail-open (an un-migrated
+               tblReadRateLimit degrades to unlimited, unchanged). */
+            enforceReadRateLimitKeyed('export', 60);
             $abbr = isset($_GET['abbr']) ? strtoupper(trim((string)$_GET['abbr'])) : '';
             if ($abbr === '' || !preg_match('/^[A-Z0-9]{1,20}$/', $abbr)) {
                 sendJson(['error' => 'A valid songbook abbreviation is required.'], 400);
@@ -1629,6 +1869,8 @@ if ($action !== null) {
          * Parameters: slug (or id) — required, one of the two
          * ----------------------------------------------------------------- */
         case 'work':
+            /* @lang-unfiltered: One named work; showing the work's full contents is the whole point of
+               the page. */
             enforceReadRateLimitKeyed('work', 120);
             $workSlug   = isset($_GET['slug']) ? trim($_GET['slug']) : '';
             $workIdRaw  = isset($_GET['id']) ? trim($_GET['id']) : '';
@@ -1643,6 +1885,66 @@ if ($action !== null) {
             } else {
                 sendJson(['work' => $work]);
             }
+            break;
+
+        /* -----------------------------------------------------------------
+         * Get one Tune (#940/#1741, API-coverage batch 1 C3) — the
+         * registry row (when curated) plus every song that uses it, its
+         * composer/arranger/harmoniser/source credits, tunes sharing its
+         * metre, and its external links. JSON twin of the public
+         * `?page=tune&slug=…` HTML page — both call the SAME
+         * `tuneResolveDisplayData()` (includes/tune_helpers.php), not a
+         * forked read (rule #22). Naming/shape parallels `work` above.
+         * Parameters: slug (or id) — required, one of the two. `id` is an
+         * API-only direct-lookup mode the HTML page never uses (mirrors
+         * `work`/`musician`'s slug-or-id shape).
+         * ----------------------------------------------------------------- */
+        case 'tune':
+            enforceReadRateLimitKeyed('tune', 120);
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'tune_helpers.php';
+            $tuneReqSlug  = isset($_GET['slug']) ? trim((string)$_GET['slug']) : '';
+            $tuneReqIdRaw = isset($_GET['id']) ? trim((string)$_GET['id']) : '';
+            if ($tuneReqSlug === '' && $tuneReqIdRaw === '') {
+                sendJson(['error' => 'A tune slug or id is required.'], 400);
+                break;
+            }
+            $tuneReqId = ($tuneReqIdRaw !== '' && ctype_digit($tuneReqIdRaw)) ? (int)$tuneReqIdRaw : null;
+            $tuneResolved = tuneResolveDisplayData(getDbMysqli(), $tuneReqSlug, $tuneReqId);
+            if ($tuneResolved['tune'] === null && $tuneResolved['canonicalTune'] === '') {
+                sendJson(['error' => 'Tune not found.'], 404);
+                break;
+            }
+            $tuneOut = $tuneResolved['tune'];
+            sendJson([
+                'tune' => [
+                    'id'                 => $tuneOut !== null ? (int)$tuneOut['Id'] : null,
+                    'name'               => $tuneResolved['canonicalTune'],
+                    'slug'               => $tuneResolved['slug'],
+                    'subtitle'           => $tuneOut['Subtitle'] ?? null,
+                    'disambiguation'     => $tuneOut['Disambiguation'] ?? null,
+                    'meterCode'          => $tuneOut['MeterCode'] ?? null,
+                    'musicBrainzWorkMbid' => $tuneOut['MusicBrainzWorkMBID'] ?? null,
+                    'hymnaryTuneId'      => $tuneOut['HymnaryTuneId'] ?? null,
+                    'notes'              => $tuneOut['Notes'] ?? null,
+                    'registered'         => $tuneOut !== null,
+                ],
+                'totalSongs' => $tuneResolved['tuneTotalSongs'],
+                'songs'      => array_map(static function (array $r): array {
+                    return [
+                        'songId'      => (string)$r['SongId'],
+                        'number'      => $r['Number'] !== null ? (int)$r['Number'] : null,
+                        'title'       => (string)$r['Title'],
+                        'songbook'    => (string)$r['SongbookAbbr'],
+                        'songbookName' => (string)($r['SongbookName'] ?? ''),
+                        'language'    => $r['Language'] ?? null,
+                    ];
+                }, $tuneResolved['tuneRows']),
+                'credits'       => $tuneResolved['tuneCreditsByRole'],
+                'meterSiblings' => array_map(static function (array $r): array {
+                    return ['name' => (string)$r['Name'], 'slug' => (string)$r['Slug']];
+                }, $tuneResolved['tuneMeterSiblings']),
+                'links' => $tuneResolved['tuneLinks'],
+            ]);
             break;
 
         /* -----------------------------------------------------------------
@@ -1669,6 +1971,8 @@ if ($action !== null) {
          * ----------------------------------------------------------------- */
         case 'credit_person':
         case 'musician':
+            /* @lang-unfiltered: One named musician; showing that person's complete output is the whole
+               point of the page. */
             $_isLegacyPersonAction = ($action === 'credit_person');
             enforceReadRateLimitKeyed($_isLegacyPersonAction ? 'credit_person' : 'musician', 120);
             $personSlug     = isset($_GET['slug']) ? trim($_GET['slug']) : '';
@@ -1690,6 +1994,59 @@ if ($action !== null) {
             } else {
                 sendJson([($_isLegacyPersonAction ? 'person' : 'musician') => $person]);
             }
+            break;
+
+        /* -----------------------------------------------------------------
+         * Get one Publisher (#93/#1765, API-coverage batch 1 C4) — who
+         * they are (company/person/imprint), their parent publisher, and
+         * the songbooks they published. JSON twin of the public
+         * `?page=publisher&slug=…` HTML page — both call the SAME
+         * `publisherResolveDisplayData()` (includes/publisher_helpers.php),
+         * resolving exact-slug -> name-fold -> alias-fold (rule #37), not a
+         * forked read (rule #22).
+         * Parameters: slug — required.
+         * ----------------------------------------------------------------- */
+        case 'publisher_detail':
+            enforceReadRateLimitKeyed('publisher_detail', 120);
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'publisher_helpers.php';
+            $pubReqSlug = isset($_GET['slug']) ? trim((string)$_GET['slug']) : '';
+            if ($pubReqSlug === '') {
+                sendJson(['error' => 'A publisher slug is required.'], 400);
+                break;
+            }
+            $pubResolved = publisherResolveDisplayData(getDbMysqli(), $pubReqSlug);
+            $pubRow = $pubResolved['publisher'];
+            if ($pubRow === null) {
+                sendJson(['error' => 'Publisher not found.'], 404);
+                break;
+            }
+            sendJson([
+                'publisher' => [
+                    'id'             => (int)$pubRow['Id'],
+                    'name'           => (string)$pubRow['Name'],
+                    'slug'           => (string)$pubRow['Slug'],
+                    'kind'           => (string)$pubRow['Kind'],
+                    'subtitle'       => $pubRow['Subtitle'] ?? null,
+                    'disambiguation' => $pubRow['Disambiguation'] ?? null,
+                    'ipi'            => $pubRow['Ipi'] ?? null,
+                    'isni'           => $pubRow['Isni'] ?? null,
+                    'cityName'       => $pubRow['CityName'] ?? null,
+                    'notes'          => $pubRow['Notes'] ?? null,
+                    'parent'         => $pubResolved['parentPublisher'] !== null ? [
+                        'id'   => (int)$pubResolved['parentPublisher']['Id'],
+                        'name' => (string)$pubResolved['parentPublisher']['Name'],
+                        'slug' => (string)$pubResolved['parentPublisher']['Slug'],
+                    ] : null,
+                    'aliases' => array_values($pubResolved['aliases']),
+                ],
+                'songbooks' => array_map(static function (array $b): array {
+                    return [
+                        'abbreviation' => (string)$b['Abbreviation'],
+                        'name'         => (string)$b['Name'],
+                        'role'         => (string)$b['Role'],
+                    ];
+                }, $pubResolved['books']),
+            ]);
             break;
 
         /* -----------------------------------------------------------------
@@ -1768,17 +2125,90 @@ if ($action !== null) {
          * offline-only fallback. No pagination, no lyrics: one fetch.
          * ----------------------------------------------------------------- */
         case 'songs_index':
+            /* @lang-unfiltered: This IS the PWA's offline index — the client holds it and filters
+               locally (rule #17). Filtering it here would make "show all languages"
+               impossible offline, because the excluded songs would never be cached. */
             /* #1354 — the full slim corpus in one response (a few hundred KB).
                The SW precaches it once and rarely refetches, so 120/min is far
                above any real client yet caps a scraper polling it. Fail-open. */
             enforceReadRateLimitKeyed('songs_index', 120);
+            /* #1921 — version-signal conditional revalidation. ELI5: before
+               re-sending the whole catalogue index, ask "has ANYTHING
+               changed since the client's copy?" with two cheap COUNT/MAX
+               queries; if not, say so in four bytes (304) instead of the
+               whole payload. FAIL-OPEN: any miss, throw, or absent signal
+               serves today's full 200 (no ETag header at all) — this
+               conditional block can never make the endpoint WORSE than it
+               was before this feature existed. A 304 runs NO slim-index
+               query and sends NO body (rule #17: the cheapest read is the
+               one that never materialises). */
+            try {
+                require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'songs_index_etag.php';
+                $siSignal = songsIndexVersionSignal(getDbMysqli());
+                if ($siSignal !== null) {
+                    $siEtag = songsIndexEtag(
+                        $siSignal,
+                        apiContractVersion(),
+                        (string)($app["Application"]["Version"]["Repo"]["Commit"]["SHA"]["Short"] ?? ''),
+                        $songData->slimIndexShapeToken()
+                    );
+                    header('ETag: ' . $siEtag);
+                    /* Mirrors sendJson()'s OWN Cache-Control on the 200 path
+                       below (":no-cache, must-revalidate") — RFC 7232 §4.1
+                       says a 304 SHOULD carry the headers that would have
+                       gone on the 200, so this is the SAME policy on both
+                       responses, not a new one. */
+                    header('Cache-Control: no-cache, must-revalidate');
+                    if (songsIndexEtagMatches(trim((string)($_SERVER['HTTP_IF_NONE_MATCH'] ?? '')), $siEtag)) {
+                        http_response_code(304);
+                        exit;
+                    }
+                }
+            } catch (\Throwable $_e) {
+                /* fail-open — full payload below, exactly as before #1921 */
+            }
             sendJson(['songs' => $songData->getSongsSlimIndex()]);
+            break;
+
+        /* -----------------------------------------------------------------
+         * profile_schema (account/profile rewrite C5, epic #2180) - the list of
+         * every personal setting and its rules, for any client to download.
+         *
+         * GET only, PUBLIC (no sign-in: it describes rules, holds nobody's data),
+         * cacheable (`public, max-age=300`) with an ETag so a client that already
+         * has the current list is answered 304 with no body. The three
+         * server-only fields (storage, export, erase) never leave the server
+         * (profileRegistryPublic()). Apps bundle a snapshot for their first
+         * offline launch and refresh from here later (tests keep the snapshot
+         * equal to this answer, step C6).
+         * ----------------------------------------------------------------- */
+        case 'profile_schema':
+            if ($_SERVER['REQUEST_METHOD'] !== 'GET' && $_SERVER['REQUEST_METHOD'] !== 'HEAD') {
+                sendJson(['error' => 'GET method required.'], 405);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'profile_registry.php';
+            $psData = profileRegistryPublic();
+            /* An empty alias map must travel as `{}` (a map), not `[]` (a list). */
+            if ($psData['aliases'] === []) { $psData['aliases'] = new \stdClass(); }
+            /* The ETag covers the answer AND the response shape version (a v2 client
+               gets an envelope), so two shapes never share a tag. */
+            $psEtag = profileRegistryEtag($psData, apiContractVersion());
+            header('ETag: ' . $psEtag);
+            header('Cache-Control: public, max-age=300, must-revalidate');
+            if (trim((string)($_SERVER['HTTP_IF_NONE_MATCH'] ?? '')) === $psEtag) {
+                http_response_code(304);
+                exit;
+            }
+            sendJson($psData, 200, 'public, max-age=300, must-revalidate');
             break;
 
         /* -----------------------------------------------------------------
          * Get collection statistics
          * ----------------------------------------------------------------- */
         case 'stats':
+            /* @lang-unfiltered: Corpus-wide counts. A per-reader count would make the same number mean
+               something different for every visitor. */
             sendJson($songData->getStats());
             break;
 
@@ -1872,6 +2302,13 @@ if ($action !== null) {
                    from the raw-TTML query params. */
                 $matchPayload = is_array($payload) ? $payload : [];
                 if ($songId !== '') { $matchPayload['songId'] = $songId; }
+                /* #2132 — a song created from this TTML takes the document's own
+                   declared language (its root xml:lang, already read with the
+                   shared file reader) when the sender gave none, rather than the
+                   guessed 'en' it used to get. With neither, it is `und`. */
+                if (trim((string)($matchPayload['language'] ?? '')) === '' && ($parsed['language'] ?? null) !== null) {
+                    $matchPayload['language'] = $parsed['language'];
+                }
                 /* FULLTEXT seed text for a song created from this TTML. */
                 $lyricsText = implode("\n", array_map(static fn($l) => (string)($l['text'] ?? ''), $parsed['lines']));
 
@@ -1902,6 +2339,46 @@ if ($action !== null) {
                         'idsAdded'  => $enriched,
                         'status'    => $status,
                     ]);
+                }
+                /* #1135 — partner webhook, notifying a fire-and-forget pusher
+                   (e.g. MeedyaDL) of this submission's outcome. Dormant no-op
+                   until webhooks are enabled + something is subscribed.
+                     - ingest.linked: the resolve ladder (lyricsIngest_resolveSong()
+                       above) ATTACHED this submission to an EXISTING song
+                       (matched=true) rather than minting a provisional one —
+                       the "linked" outcome (#1135's tblSongLinks-flavoured
+                       wording doesn't apply: nothing in the ingest/resolve
+                       path writes tblSongLinks, confirmed by grep — this is
+                       the genuine identity-resolution "linked to" commit
+                       point instead).
+                     - ingest.approved / ingest.rejected: the ONLY place
+                       tblLyrics.Status ever resolves to 'approved' or
+                       'rejected' today (confirmed by grep across the whole
+                       tree) — there is no separate moderation/review-queue UI
+                       yet (tblLyricsReviewQueue is dormant #1066 Theme B
+                       schema with zero live callers), so this caller-declared
+                       $status IS the transition. ingest.conflicted is NOT
+                       emitted here or anywhere — see the registry doc-block
+                       in includes/webhook_events.php for why. */
+                if ($resolved['matched']) {
+                    webhookEmit('ingest.linked', [
+                        'song_id'       => $songId,
+                        'submission_id' => $result['lyricsId'],
+                        'ingest_source' => $source ?: 'applemusic-ttml',
+                    ], ['source' => 'lyrics_ingest', 'entity_id' => $songId]);
+                }
+                if ($status === 'approved') {
+                    webhookEmit('ingest.approved', [
+                        'song_id'       => $songId,
+                        'submission_id' => $result['lyricsId'],
+                        'ingest_source' => $source ?: 'applemusic-ttml',
+                    ], ['source' => 'lyrics_ingest', 'entity_id' => $songId]);
+                } elseif ($status === 'rejected') {
+                    webhookEmit('ingest.rejected', [
+                        'song_id'       => $songId,
+                        'submission_id' => $result['lyricsId'],
+                        'ingest_source' => $source ?: 'applemusic-ttml',
+                    ], ['source' => 'lyrics_ingest', 'entity_id' => $songId]);
                 }
                 $ingestResponse = [
                     'ok'                => true,
@@ -1936,6 +2413,8 @@ if ($action !== null) {
          * Requires: editor+ role (via bearer token or session)
          * ----------------------------------------------------------------- */
         case 'missing_songs':
+            /* @lang-unfiltered: Editor tool listing gaps in a book's numbering. Filtering the pool would
+               report songs that exist as missing — the opposite of what it is for. */
             $authUser = getAuthenticatedUser();
             if (!$authUser || !in_array($authUser['Role'], ['editor', 'admin', 'global_admin'])) {
                 sendJson(['error' => 'Editor access required.'], 403);
@@ -1965,6 +2444,9 @@ if ($action !== null) {
          * Response: { "songs": { "CP-0001": "<html>...", ... } }
          * ----------------------------------------------------------------- */
         case 'bulk_songs':
+            /* @lang-unfiltered: Offline sync of one named songbook. The cached copy must match the
+               online one, or a reader who later turns the filter off sees gaps they
+               cannot refetch while offline. */
             /* #1354 — renders an ENTIRE songbook's HTML; the heaviest read.
                60/min on the shared 'bulk' scope: the SW fetches one songbook at
                a time, so this caps a scraper looping every songbook without
@@ -2086,6 +2568,8 @@ if ($action !== null) {
          *   old "all if omitted" corpus scan was removed, #1010)
          * ----------------------------------------------------------------- */
         case 'bulk_audio':
+            /* @lang-unfiltered: The offline audio manifest for one named songbook — same reason as
+               bulk_songs above: the cached copy must match the online one. */
             /* #1354 — whole-songbook audio manifest. Shares the 'bulk' 60/min
                budget with bulk_songs/songbook_export (the SW fetches them
                together per songbook). Fail-open. */
@@ -2108,6 +2592,32 @@ if ($action !== null) {
                     'songId' => $sid,
                     'url'    => '/data/audio/' . rawurlencode($sid) . '.mp3',
                 ];
+            }
+
+            /* #1962 — append the tblSongMedia REGISTRY's own audio rows for
+               this songbook, alongside the legacy static-literal entries
+               above. ELI5: some songs' audio lives only in the curator
+               upload table now, not the old flat scrape-data file, so the
+               offline downloader needs BOTH lists to actually get every
+               song's audio. DETAILED: `getAudioMediaStreamUrls()` is the
+               thin public accessor SongData exposes over its private
+               `_songMediaMap()` specifically for this (rule #22 — no
+               parallel SELECT here). Scoped to THIS songbook's SongIds only
+               (rule #17 — never a whole-corpus scan) by reusing the ids
+               `getSongs($audioBook)` already fetched, so no second songbook
+               lookup is needed. A song can legitimately end up with BOTH a
+               `/data/audio/…` entry AND a `/song-media/…` entry (e.g. the
+               scrape file still exists AND a curator later uploaded a
+               replacement) — that's fine: they are two DIFFERENT URLs, so
+               MEDIA_CACHE simply holds both, and invariant (A) means
+               neither is ever silently dropped on the caller's behalf. The
+               downstream entity/tier filters below key on `songId`, which
+               every appended entry carries, so they apply unchanged. */
+            $audioAllSongIds = array_column($audioSongs, 'id');
+            if ($audioAllSongIds) {
+                foreach ($songData->getAudioMediaStreamUrls($audioAllSongIds) as $regEntry) {
+                    $manifest[] = $regEntry;
+                }
             }
 
             /* #1353 media protection — when content gating is ON, drop the audio
@@ -2172,6 +2682,23 @@ if ($action !== null) {
                     require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'audio_signing.php';
                     if (audioSigningEnabled()) {
                         foreach ($manifest as &$audioEntry) {
+                            /* #1962 — only sign the LEGACY `/data/audio/…`
+                               literal. A `/song-media/…` streamUrl already
+                               carries its own cache-busting `?song=&v=`
+                               query (SongData::_songMediaMap()) and is
+                               served by song-media.php's OWN independent
+                               gate (checkContentAccess() +
+                               contentGatingMediaAllowed(), song-media.php
+                               ~L241-261) — signing it here would be
+                               redundant AND audioSignedUrlFor() returns a
+                               `/audio/<SongId>.mp3?exp=…&sig=…` shape that
+                               would silently DISCARD the streamUrl's own
+                               `?song=&v=` query, breaking
+                               swSongbookFromMediaUrl()'s `?song=`-based
+                               attribution for that entry. */
+                            if (!str_starts_with((string)$audioEntry['url'], '/data/audio/')) {
+                                continue;
+                            }
                             $signed = audioSignedUrlFor((string)$audioEntry['songId']);
                             if ($signed !== null) {
                                 $audioEntry['url'] = $signed;
@@ -2205,6 +2732,10 @@ if ($action !== null) {
                 sendJson(['error' => 'POST method required.'], 405);
                 break;
             }
+            /* C2 (epic #2180): the per-channel emergency brake. When saving to accounts is
+               paused on this site, refuse with 409 `account_writes_off_here` BEFORE any
+               change is made. Reads, sign-in and sign-out are never gated. */
+            if (accountWritesRefuseIfOff()) { break; }
 
             /* Parse JSON request body */
             $rawBody = file_get_contents('php://input');
@@ -2542,6 +3073,18 @@ if ($action !== null) {
                 ]
             );
 
+            /* #1909 — partner webhook, only on the INITIAL mint (not an update of
+               an existing share). NEVER the token or the URL — the share token IS
+               the capability (rule #40); partners are told a share happened, not
+               handed the key. Dormant no-op until enabled. */
+            if (!$isUpdate) {
+                webhookEmit('setlist.shared', [
+                    'setlist_title' => $setlistName,
+                    'scope'         => $shareScope,
+                    'owner_org_id'  => null,
+                ], ['source' => 'api', 'entity_id' => $shareId]);
+            }
+
             /* #1791 G3/G4 — echo back what was actually STORED (not merely
                requested): editAudience may have been silently clamped to an
                org's enforced mandate, so the caller must be told the real
@@ -2799,10 +3342,19 @@ if ($action !== null) {
                registration POST 500'd with `Unknown column 'UserId' in
                'field list'`. The fallback below was already doing the
                rate-limit work correctly. */
+            /* #1906 — this 20/hour IP cap was DEAD: the read counted
+               tblLoginAttempts rows but the handler NEVER wrote one under this
+               action, so a registration flood (fresh random usernames, no email)
+               never tripped it — cost-12 bcrypt + row creation, unbounded. Fix:
+               (a) action-scope the read to Username='auth_register' (so a busy
+               login/reset IP no longer accidentally blocks signup), and (b)
+               record every registration attempt below so the counter grows and
+               the cap actually engages. Bound params (rule #5). */
             $clientIp = $_SERVER['REMOTE_ADDR'] ?? '';
             $stmt = $db->prepare(
-                'SELECT COUNT(*) FROM tblLoginAttempts
-                 WHERE IpAddress = ? AND AttemptedAt > DATE_SUB(NOW(), INTERVAL 1 HOUR)'
+                "SELECT COUNT(*) FROM tblLoginAttempts
+                 WHERE IpAddress = ? AND Username = 'auth_register'
+                   AND AttemptedAt > DATE_SUB(NOW(), INTERVAL 1 HOUR)"
             );
             $stmt->bind_param('s', $clientIp);
             $stmt->execute();
@@ -2813,9 +3365,27 @@ if ($action !== null) {
                 sendJson(['error' => 'Too many requests from this IP. Please try again later.'], 429);
                 break;
             }
+            /* Record THIS attempt so the cap above counts it for the next hour
+               (the write half that was missing). Every registration POST leaves
+               one row; outcome-independent (a flood is a flood). #1929 —
+               Action='auth_register' via the shared primitive
+               (includes/rate_limit.php), so a registration flood can no
+               longer inflate the unrelated LOGIN lockout for this IP. */
+            if ($clientIp !== '') {
+                loginAttemptsInsert($db, $clientIp, 'auth_register', false, 'auth_register');
+            }
 
             $rawBody = file_get_contents('php://input');
             $body = json_decode($rawBody, true);
+
+            /* CAPTCHA gate (#947/#340) — AFTER the per-IP registration cap +
+               record (so a flooding IP is bounded before any outbound verify
+               call) and BEFORE input validation / the uniqueness lookups /
+               password_hash() (so the 403 precedes every account-shaped
+               response AND the cost-12 bcrypt). Dormant no-op unless the
+               'registration' form is ticked + a provider configured. */
+            $cg = captchaGate('registration', $body[IHYMNS_CAPTCHA_BODY_KEY] ?? null);
+            if ($cg !== null) { sendJson($cg, 403); break; }
 
             $username    = mb_strtolower(trim($body['username'] ?? ''));
             $password    = $body['password'] ?? '';
@@ -2957,15 +3527,14 @@ if ($action !== null) {
                 break;
             }
 
-            /* Generate API token (64-character hex string, 30-day expiry) */
-            $token = bin2hex(random_bytes(32));
-            $expiresAtTs = time() + 30 * 86400;
-            $expiresAt   = gmdate('Y-m-d H:i:s', $expiresAtTs);
+            /* Generate API token (64-character hex string, 30-day expiry) through the
+               ONE token maker (C3, epic #2180). #1975 — device metadata (+ the web
+               auto-name UA fallback inside apiTokenDeviceMetaStore) so a brand-new
+               registration is never listed as "Unnamed device". Best-effort, never
+               blocks sign-up. */
+            $regDeviceMeta = apiTokenDeviceMetaFromBody($body);
+            $token = apiTokenMint($db, (int)$userId, $regDeviceMeta, 'password', $expiresAtTs);
             $tokenHash = hash('sha256', $token);
-            $stmt = $db->prepare('INSERT INTO tblApiTokens (Token, UserId, ExpiresAt) VALUES (?, ?, ?)');
-            $stmt->bind_param('sis', $tokenHash, $userId, $expiresAt);
-            $stmt->execute();
-            $stmt->close();
 
             /* Cross-subdomain cookie — keeps sign-in state on every
                *.ihymns.app subdomain and survives iOS ITP longer than
@@ -3075,19 +3644,15 @@ if ($action !== null) {
 
             $db = getDbMysqli();
 
-            /* Brute force protection: check recent failed attempts from this IP (#290) */
-            $stmt = $db->prepare(
-                'SELECT COUNT(*) FROM tblLoginAttempts
-                 WHERE IpAddress = ? AND Success = 0
-                 AND AttemptedAt > DATE_SUB(NOW(), INTERVAL 15 MINUTE)'
-            );
-            $stmt->bind_param('s', $clientIp);
-            $stmt->execute();
-            $row = $stmt->get_result()->fetch_row();
-            $stmt->close();
-            $recentFailures = (int)($row[0] ?? 0);
+            /* Brute force protection: check recent failed attempts from this IP (#290).
+               #1929 — action-scoped via the ONE shared helper (includes/rate_limit.php)
+               so an unrelated action (registration, service_join, …) writing into the
+               same generic tblLoginAttempts table can no longer inflate THIS lockout.
+               De-duplicates what used to be a byte-for-byte copy of this same query in
+               manage/includes/auth.php's attemptLogin(). */
+            $recentFailures = authLoginIpFailureCount($clientIp);
 
-            if ($recentFailures >= 10) {
+            if ($recentFailures >= IHYMNS_AUTH_IP_MAX) {
                 logActivity(
                     'auth.login',
                     'user',
@@ -3157,8 +3722,16 @@ if ($action !== null) {
              * that self-heals with no admin action, which is the standard
              * accepted balance against unbounded distributed guessing.
              * ============================================================= */
-            $loginAcctKey = 'acct:' . substr(hash('sha256', $username), 0, 40);
-            if (!checkRateLimit('auth_login_acct', $loginAcctKey, 20, 900, false)) {
+            /* #1027 — derive the per-account bucket key via the ONE shared
+               helper (includes/rate_limit.php), NOT a second inline copy. The
+               /manage login surface derives its key from the SAME function, so
+               an attacker cannot get two independent allowances by splitting
+               guesses across /api and /manage. $username is already
+               mb_strtolower(trim())'d above, so this is behaviour-identical to
+               the previous inline `'acct:' . substr(hash('sha256', $username), 0, 40)`
+               — proven by string equality in tests/php/test-auth-rate-limit.php. */
+            $loginAcctKey = authLoginAcctKey($username);
+            if (!checkRateLimit(IHYMNS_AUTH_ACCT_ACTION, $loginAcctKey, IHYMNS_AUTH_ACCT_MAX, IHYMNS_AUTH_ACCT_WINDOW, false)) {
                 logActivity(
                     'auth.login',
                     'user',
@@ -3171,6 +3744,15 @@ if ($action !== null) {
                 sendJson(['error' => 'Too many failed login attempts. Please try again later.'], 429);
                 break;
             }
+
+            /* CAPTCHA gate (#947/#340) — AFTER both rate-limit buckets (so a
+               hammering IP/account is 429'd without ever spending a verify
+               call) and BEFORE the user fetch + password_verify(). Dormant
+               no-op unless an admin has ticked the 'login' form AND configured
+               a provider. 403 { reason:'captcha_required' } — clients branch
+               on the status + reason, never the prose (rule #35). */
+            $cg = captchaGate('login', $body[IHYMNS_CAPTCHA_BODY_KEY] ?? null);
+            if ($cg !== null) { sendJson($cg, 403); break; }
 
             /* AvatarService (#616) only included when the column exists
                so a partly-migrated install can still log users in. */
@@ -3197,13 +3779,10 @@ if ($action !== null) {
                    slightly different things — tblLoginAttempts is
                    tight, indexed for fast brute-force lookup;
                    tblActivityLog carries richer context (RequestId,
-                   UA, reason). */
-                $stmt = $db->prepare(
-                    'INSERT INTO tblLoginAttempts (IpAddress, Username, Success) VALUES (?, ?, 0)'
-                );
-                $stmt->bind_param('ss', $clientIp, $username);
-                $stmt->execute();
-                $stmt->close();
+                   UA, reason). #1929 — Action='login' via the shared
+                   primitive (includes/rate_limit.php), so this row is
+                   counted by the action-scoped lockout read above. */
+                loginAttemptsInsert($db, $clientIp, $username, false, 'login');
 
                 /* #1027 — the SAME failure also counts toward the per-account
                    bucket checked at the top of this case. Written through the
@@ -3217,7 +3796,7 @@ if ($action !== null) {
                    advances identically for a real and an imaginary account —
                    that is what keeps the lockout from becoming a
                    username-existence oracle. */
-                recordRateLimitHit('auth_login_acct', $loginAcctKey, false);
+                recordRateLimitHit(IHYMNS_AUTH_ACCT_ACTION, $loginAcctKey, false);
 
                 logActivity(
                     'auth.login',
@@ -3248,13 +3827,9 @@ if ($action !== null) {
                 break;
             }
 
-            /* Log successful login attempt */
-            $stmt = $db->prepare(
-                'INSERT INTO tblLoginAttempts (IpAddress, Username, Success) VALUES (?, ?, 1)'
-            );
-            $stmt->bind_param('ss', $clientIp, $username);
-            $stmt->execute();
-            $stmt->close();
+            /* Log successful login attempt. #1929 — Action='login' via the
+               shared primitive (includes/rate_limit.php). */
+            loginAttemptsInsert($db, $clientIp, $username, true, 'login');
 
             /* Update last login timestamp and count */
             $userIdInt = (int)$user['Id'];
@@ -3265,24 +3840,16 @@ if ($action !== null) {
             $stmt->execute();
             $stmt->close();
 
-            /* Generate API token */
-            $token = bin2hex(random_bytes(32));
-            $expiresAtTs = time() + 30 * 86400;
-            $expiresAt   = gmdate('Y-m-d H:i:s', $expiresAtTs);
-            $tokenHash = hash('sha256', $token);
-            $stmt = $db->prepare('INSERT INTO tblApiTokens (Token, UserId, ExpiresAt) VALUES (?, ?, ?)');
-            $stmt->bind_param('sis', $tokenHash, $userIdInt, $expiresAt);
-            $stmt->execute();
-            $stmt->close();
-
-            /* #1409 — OPTIONAL device metadata (deviceName/platform/
+            /* Generate API token through the ONE token maker (C3, epic #2180).
+               #1409 — OPTIONAL device metadata (deviceName/platform/
                appVersion). Every field is genuinely optional: a client that
                omits them (every existing caller today) signs in
                byte-identically to before this change. Best-effort, never
                blocks sign-in on a write failure (see
                apiTokenDeviceMetaStore()'s docblock). */
             $deviceMeta = apiTokenDeviceMetaFromBody($body);
-            apiTokenDeviceMetaStore($db, $tokenHash, $deviceMeta['deviceName'], $deviceMeta['platform'], $deviceMeta['appVersion']);
+            $token = apiTokenMint($db, $userIdInt, $deviceMeta, 'password', $expiresAtTs);
+            $tokenHash = hash('sha256', $token);
 
             /* Cross-subdomain cookie (#390) */
             setAuthTokenCookie($token, $expiresAtTs);
@@ -3328,11 +3895,20 @@ if ($action !== null) {
             $authedUser = $token ? getAuthenticatedUser() : null;
             if ($token) {
                 $db = getDbMysqli();
-                $stmt = $db->prepare('DELETE FROM tblApiTokens WHERE Token = ?');
                 $tokenHash = hash('sha256', $token);
-                $stmt->bind_param('s', $tokenHash);
-                $stmt->execute();
-                $stmt->close();
+                /* A6 (epic #2180): read this session's platform BEFORE deleting
+                   its row. Apple push registrations are removed below only when
+                   this session is an Apple one. */
+                $signedOutPlatform = $authedUser
+                    ? apiTokenSessionPlatform($db, (int)$authedUser['Id'], $tokenHash, false)
+                    : null;
+                /* PR 3 H4/H5: through the door that ends a sign-in. A device's own sign-in (one with an
+                   install id) is kept as an ended marker, so the server can refuse to sign that install
+                   back in by its automatic key; a shared/older-app sign-in is deleted as before. A token
+                   that no longer names a live person has nothing to end (the sweep removes the row). */
+                if ($authedUser) {
+                    apiTokenSignOutHashes($db, (int)$authedUser['Id'], [$tokenHash]);
+                }
 
                 /* #1429 Audit-B F3b (strategy §3.2 "push tokens deleted on
                    sign-out/410") — a signed-out user's APNs/Live Activity
@@ -3341,16 +3917,23 @@ if ($action !== null) {
                    itself must NEVER 500 because of this best-effort
                    cleanup (mirrors live_activity_push.php's own "never let
                    a push-bridge failure surface" posture). */
+                /* A6: signing out of a WEB browser must not remove the person's
+                   iPhone notification registrations (it used to delete every
+                   Apple device's row). Step G4 later ties each registration to
+                   its own session. */
+                /* G4 (PR 2a): with the new account behaviour on, each registration is tied to
+                   the sign-in it was made under, so ONLY this session's registrations go (plus,
+                   for an Apple session, the older ones tied to no session). Off: exactly A6. */
                 if ($authedUser) {
                     try {
                         require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'apns.php';
-                        if (apnsTokensTableExists($db)) {
-                            $apnsUserId = (int)$authedUser['Id'];
-                            $delApns = $db->prepare('DELETE FROM tblApnsTokens WHERE UserId = ?');
-                            $delApns->bind_param('i', $apnsUserId);
-                            $delApns->execute();
-                            $delApns->close();
-                        }
+                        apnsDeleteForSessions(
+                            $db,
+                            (int)$authedUser['Id'],
+                            [$tokenHash],
+                            apiTokenSessionOwnsApplePush($signedOutPlatform),
+                            apnsPerSessionHere()   /* H2: either switch (device sign-in OR the account sync) ties push to one sign-in */
+                        );
                     } catch (\Throwable $e) {
                         error_log('[api/auth_logout] apns token cleanup failed: ' . $e->getMessage());
                     }
@@ -3476,10 +4059,22 @@ if ($action !== null) {
          * Sync setlists: merge local setlists with server-side storage.
          * Accepts the full array of local setlists and reconciles:
          *   - New setlists (by ID) are inserted
-         *   - Existing setlists are OVERWRITTEN by the payload (the upsert's
-         *     ON DUPLICATE KEY UPDATE is unconditional — there is no
-         *     "local version is newer" comparison; the previous wording of
-         *     this comment claimed one and was simply false, #1649)
+         *   - Existing setlists are upserted CONDITIONALLY (#1675/#1660). For a
+         *     client that sent a `since` watermark, each row runs a three-way
+         *     branch before the write:
+         *       (a) byte-identical content → SKIP (no write, no UpdatedAt bump)
+         *           so a routine push does not make every row read "newer" to
+         *           every other device (userSyncSetlistRowUnchanged);
+         *       (b) the stored row is newer than the client's watermark →
+         *           REFUSE the overwrite, keep the server row, and report it in
+         *           `conflicts` (userSyncRowNewerThanWatermark) — the row was
+         *           edited on another device since this client last absorbed;
+         *       (c) otherwise the existing ON DUPLICATE KEY UPDATE runs.
+         *     A client that sent NO watermark (the native apps) skips the whole
+         *     branch and keeps today's unconditional last-writer-wins, byte for
+         *     byte. This is the half #1660 asked for: the code now MATCHES this
+         *     comment (the earlier wording confessed an unconditional overwrite
+         *     — that confession is now history).
          *   - Server-only setlists are preserved in 'merge' mode, and in
          *     'replace' mode are deleted ONLY when userSyncDeletableIds()
          *     says it is safe (see includes/user_sync.php)
@@ -3513,7 +4108,10 @@ if ($action !== null) {
          *
          * Returns: { "setlists": [...], "syncedAt": "...",
          *            "truncated": false, "cap": null,
-         *            "tombstones": [{ id, deletedAt, reason }, …] }
+         *            "tombstones": [{ id, deletedAt, reason }, …],
+         *            "conflicts": [{ id, reason:"newer_on_server",
+         *                            serverUpdatedAt }, …]   // [] when none (#1675)
+         *          }
          * Requires: Authorization: Bearer <token>
          * ----------------------------------------------------------------- */
         case 'user_setlists_sync':
@@ -3527,6 +4125,13 @@ if ($action !== null) {
                 sendJson(['error' => 'Not authenticated.'], 401);
                 break;
             }
+            /* C2 (epic #2180): the per-channel emergency brake. When saving to accounts is
+               paused on this site, refuse with 409 `account_writes_off_here` BEFORE any
+               change is made - EXCEPT a plain "merge", which runs READ-ONLY ($readOnly)
+               so a person on a new device still sees their account data. Reads,
+               sign-in and sign-out are never gated. */
+            $readOnly = false;
+            if (accountWritesRefuseUnlessMergeRead($readOnly)) { break; }
 
             $rawBody = file_get_contents('php://input');
 
@@ -3540,6 +4145,12 @@ if ($action !== null) {
             if (userSyncBodyExceeds((string)$rawBody)) {
                 sendJson([
                     'error'    => 'Request too large. Your set lists were NOT changed.',
+                    /* #1662 — one branchable `reason` on every 413 in this
+                       family (rule #35: clients switch on status + reason, never
+                       on the human prose). Additive: a native decoder that reads
+                       only `error`/`maxBytes` ignores it (the `cap: null`
+                       precedent below). */
+                    'reason'   => 'body_too_large',
                     'maxBytes' => userSyncMaxBodyBytes(),
                 ], 413);
                 break;
@@ -3570,6 +4181,7 @@ if ($action !== null) {
                 if (is_array($planCheck) && setlistTemplatePlanExceedsCap($planCheck['plan'] ?? null)) {
                     sendJson([
                         'error'    => 'A set list plan has too many slots. Nothing was changed.',
+                        'reason'   => 'too_many_slots',   /* #1662 — see body_too_large above */
                         'maxSlots' => setlistTemplateMaxSlots(),
                     ], 413);
                     break 2;
@@ -3581,6 +4193,37 @@ if ($action !== null) {
                supports, not yet what this install can honour. */
             $clientProtocol2 = userSyncExplicitProtocol($body);
             $deletedIds      = userSyncSanitiseDeletedIds($body['deleted'] ?? null);
+
+            /* #1662 — THE SONGS CAP IS A REJECTION, NEVER A TRUNCATION (protocol 2).
+               ELI5: if any one set list in the payload holds more songs than the
+               limit, we refuse the WHOLE sync with a 413 and change nothing —
+               instead of the old behaviour of quietly keeping the first 200 and
+               dropping the rest where the user never sees it.
+
+               Raw count, BEFORE sanitising, mirroring the whole-body ceiling
+               above: the work is bounded before it is done, and the cap is on
+               what you SENT (a payload whose 201st entry is malformed is still
+               over-cap — the user has 201 songs on screen). The gate is the
+               client's protocol CLAIM (`$clientProtocol2`), unqualified by the
+               tombstone schema gate — a 413 rejection needs no table. Protocol-1
+               clients (the native apps — no `deleted` key) keep the historical
+               silent slice in the upsert loop below, byte-identical, until they
+               adopt protocol 2. `break 2` leaves the foreach AND the switch case,
+               exactly like the slot-cap guard above. */
+            if ($clientProtocol2) {
+                foreach ($localLists as $songsCheck) {
+                    if (is_array($songsCheck) && is_array($songsCheck['songs'] ?? null)
+                        && count($songsCheck['songs']) > setlistCollabMaxSongs()) {
+                        sendJson([
+                            'error'     => 'A set list has too many songs. Nothing was changed.',
+                            'reason'    => 'too_many_songs',
+                            'maxSongs'  => setlistCollabMaxSongs(),
+                            'setlistId' => userSyncSanitiseId($songsCheck['id'] ?? ''),
+                        ], 413);
+                        break 2;
+                    }
+                }
+            }
 
             /* Sync mode (WS-F #1018):
              *   'merge'   — union local + server, never delete (the safe
@@ -3603,6 +4246,55 @@ if ($action !== null) {
 
             $db = getDbMysqli();
             $userId = (int)$authUser['Id'];
+
+            /* READ-ONLY merge on a paused site: hand back what the account holds and
+               change NOTHING - no expiry clean-up, no deletes, no inserts. No `syncedAt`
+               (so the device does not record "I have seen everything up to now" and
+               arm its own deleting syncs) and no conflicts (nothing was written).
+               Expired lists are left out of the answer, using the same UTC clock and
+               rule the normal path uses to expire them. */
+            if ($readOnly) {
+                $roExpiry = userSyncExpiryReady($db);
+                $roSlots  = setlistSlotsColumnReady($db);
+                $stmt = $db->prepare(
+                    'SELECT SetlistId, Name, SongsJson, CreatedAt, UpdatedAt'
+                    . ($roExpiry ? ', ExpiresAt' : '') . ($roSlots ? ', SlotsJson' : '')
+                    . ' FROM tblUserSetlists WHERE UserId = ? ORDER BY UpdatedAt DESC'
+                );
+                $stmt->bind_param('i', $userId);
+                $stmt->execute();
+                $roRows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+                $stmt->close();
+                $roExpired = $roExpiry
+                    ? userSyncExpiredIds(
+                        array_map(static fn(array $r): array => ['id' => $r['SetlistId'], 'expiresAt' => $r['ExpiresAt'] ?? null], $roRows),
+                        userSyncUtcNow($db)
+                    )
+                    : [];
+                $roSetlists = [];
+                foreach ($roRows as $row) {
+                    if (in_array(userSyncSanitiseId($row['SetlistId']), $roExpired, true)) { continue; }
+                    $roSetlists[] = [
+                        'id'        => $row['SetlistId'],
+                        'name'      => $row['Name'],
+                        'songs'     => json_decode($row['SongsJson'], true) ?: [],
+                        'createdAt' => $row['CreatedAt'],
+                        'updatedAt' => $row['UpdatedAt'],
+                        'expiresAt' => $row['ExpiresAt'] ?? null,
+                        'plan'      => setlistTemplateDecodePlan($row['SlotsJson'] ?? null),
+                    ];
+                }
+                sendJson([
+                    'setlists'   => $roSetlists,
+                    'syncedAt'   => null,
+                    'truncated'  => false,
+                    'cap'        => null,
+                    'tombstones' => userSyncTombstoneList($db, $userId, $since),
+                    'conflicts'  => [],
+                    'readOnly'   => true,
+                ]);
+                break;
+            }
 
             /* #1661 — PROTOCOL 2 REQUIRES SOMEWHERE TO RECORD A DELETION.
                Migrations here are web-run, so between a deploy and someone
@@ -3680,7 +4372,19 @@ if ($action !== null) {
                itself is gone — $serverRows is read directly below. */
             $payloadIds = [];
 
-            $now = gmdate('Y-m-d H:i:s');
+            /* #1675 — the upsert's UpdatedAt is stamped from the DB's OWN clock
+               (userSyncNow = SELECT NOW()), NOT PHP UTC (gmdate), so a stored
+               row's timestamp shares a frame of reference with the `since`
+               watermark (also userSyncNow, :~3990) that the conflict guard (C3,
+               §3.4) will compare it against. Before this the two were minted by
+               different clocks — PHP UTC here vs the DB session's NOW() for the
+               watermark — so on a DB session behind UTC every row would read
+               NEWER than a watermark taken the same instant and the guard would
+               refuse every push. This is the exact change user_sync.php's
+               userSyncNow() doc-block reserved "for its own change". CreatedAt
+               inherits the same $now default it always did — no contract change,
+               just a same-frame clock. */
+            $now = userSyncNow($db);
 
             /* Upsert each local setlist. The (UserId, SetlistId) pair
                has a UNIQUE constraint on tblUserSetlists, so
@@ -3767,7 +4471,56 @@ if ($action !== null) {
                 }
             }
 
+            /* #2207 — THE SAME "PRESENT vs ABSENT" RULE, NOW FOR EXPIRY.
+               ------------------------------------------------------------------
+               ELI5: if the app told us about the expiry date we save what it
+               said (an empty value clears it); if it never mentioned expiry we
+               leave the saved date alone.
+
+               The statements above write `ExpiresAt = VALUES(ExpiresAt)`, which
+               is right for a client that sends the key (the web always does) but
+               wrong for one that does not know the field exists (the Apple app's
+               set list has no expiry): its sync would wipe an expiry set on the
+               web. So when the column is live and a row has NO `expiresAt` key
+               we use these two twins, whose INSERT leaves ExpiresAt out (a brand
+               new row then gets the column default, NULL) and whose UPDATE part
+               never touches it. COALESCE is deliberately NOT used: it would make
+               an expiry impossible to clear, the same trap as the plan above. */
+            $upsertKeepExpiry     = null;
+            $upsertPlanKeepExpiry = null;
+            if ($expiryReady) {
+                $upsertKeepExpiry = $db->prepare(
+                    'INSERT INTO tblUserSetlists (UserId, SetlistId, Name, SongsJson, CreatedAt, UpdatedAt)
+                     VALUES (?, ?, ?, ?, ?, ?)
+                     ON DUPLICATE KEY UPDATE
+                        Name      = VALUES(Name),
+                        SongsJson = VALUES(SongsJson),
+                        UpdatedAt = VALUES(UpdatedAt)'
+                );
+                if ($slotsReady) {
+                    $upsertPlanKeepExpiry = $db->prepare(
+                        'INSERT INTO tblUserSetlists (UserId, SetlistId, Name, SongsJson, CreatedAt, UpdatedAt, SlotsJson)
+                         VALUES (?, ?, ?, ?, ?, ?, ?)
+                         ON DUPLICATE KEY UPDATE
+                            Name      = VALUES(Name),
+                            SongsJson = VALUES(SongsJson),
+                            UpdatedAt = VALUES(UpdatedAt),
+                            SlotsJson = VALUES(SlotsJson)'
+                    );
+                }
+            }
+
             $resurrectionsRefused = 0;
+
+            /* #1675 — index the snapshot taken above (zero extra queries) so the
+               per-row conflict branch can read each stored row by id, and start
+               the conflict report. The clamp's "now" is $now (userSyncNow from
+               C2), the SAME value + read the watermark is minted from below. */
+            $serverMap = [];
+            foreach ($serverRows as $r) {
+                $serverMap[(string)$r['SetlistId']] = $r;
+            }
+            $conflicts = [];
 
             foreach ($localLists as $list) {
                 if (empty($list['id'])) continue;
@@ -3796,8 +4549,23 @@ if ($action !== null) {
                    inline) logic into includes/setlist_collab.php so the
                    collaborative write path writes the identical shape into the
                    identical column — behaviour unchanged, one implementation
-                   instead of two that could drift. */
-                $cleanSongs = setlistCollabSanitiseSongs($list['songs'] ?? null);
+                   instead of two that could drift.
+
+                   legacy-protocol1-slice (#1662) — the sanitiser no longer
+                   slices (it "deliberately owns no array_slice()"), so the
+                   ONLY songs-array slice left anywhere in the app is this one.
+                   Protocol-1 clients (the native apps — no `deleted` key) keep
+                   today's silent truncation BYTE-FOR-BYTE; protocol-2 clients
+                   were already 413'd above, so for them an over-cap payload
+                   never reaches here (this branch is structurally unreachable
+                   over-cap). Slice BEFORE sanitise deliberately — sanitise-
+                   then-slice would store different bytes than today whenever a
+                   malformed entry precedes index 200. */
+                $songsIn = $list['songs'] ?? null;
+                if (!$clientProtocol2 && is_array($songsIn)) {
+                    $songsIn = array_slice($songsIn, 0, setlistCollabMaxSongs());
+                }
+                $cleanSongs = setlistCollabSanitiseSongs($songsIn);
 
                 $songsJson = json_encode($cleanSongs, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
                 $createdAt = (string)($list['createdAt'] ?? $now);
@@ -3808,6 +4576,10 @@ if ($action !== null) {
                    is deliberate — reading a malformed value as an expiry
                    could delete a set list the user never dated. */
                 $expiresAt = $expiryReady ? userSyncParseTimestamp($list['expiresAt'] ?? null) : null;
+                /* #2207 — presence of the key, not its value: `expiresAt: null`
+                   means "clear it", a missing key means "no opinion, keep what
+                   is stored". Only meaningful when the column exists. */
+                $expiryStated = $expiryReady && array_key_exists('expiresAt', $list);
 
                 /* #301/#1671 F4 — see the $upsertPlan doc-block above for why
                    this is array_key_exists() and not isset(). `plan: null` is a
@@ -3815,26 +4587,83 @@ if ($action !== null) {
                    client that knows nothing about plans and must not clear
                    anything. */
                 $planStatement = ($upsertPlan !== null && array_key_exists('plan', $list));
+                /* #1675 — computed unconditionally (null when the client stated
+                   no plan) so the conflict no-op compare below can consult it
+                   BEFORE the execute. */
+                $planJson = $planStatement
+                    ? setlistTemplateEncodePlan(setlistTemplateSanitisePlan($list['plan']))
+                    : null;
+
+                /* #1675 — PER-ROW CONFLICT-SAFE UPSERT (three-way). The gate is
+                   $since !== null (any client that sent a watermark), in BOTH
+                   'merge' and 'replace' modes — the merge-mode first-login
+                   reconcile is the worst stale-overwrite window. A native (no
+                   `since`) skips the whole branch → today's unconditional
+                   last-writer-wins, byte-identical. */
+                $srv = $serverMap[$setlistId] ?? null;
+                if ($since !== null && $srv !== null) {
+                    /* (a) NO-OP SKIP — identical content writes nothing and
+                       bumps nothing. Load-bearing twice over: it stops a routine
+                       push refreshing every row's UpdatedAt (which would make
+                       ALL rows read "newer" to every other device and turn the
+                       guard below into a conflict factory), and it makes a
+                       post-conflict converged push settle silently (§3.5). */
+                    if (userSyncSetlistRowUnchanged(
+                            $srv, $name, $songsJson, $expiryStated, $expiresAt,
+                            $planStatement, $planJson)) {
+                        $payloadIds[] = $setlistId;
+                        continue;
+                    }
+                    /* (b) CONFLICT — the row changed server-side after this
+                       client's last absorb, so this push would overwrite work
+                       the client has never seen. Keep the server row (#1649
+                       err-toward-keeping) and REPORT the refusal. The response's
+                       merged read already carries the authoritative row, so the
+                       entry is a status, not a data carrier. A refused row is
+                       refused WHOLE — name, songs, expiry and plan withheld
+                       together (single continue), never a partial write. */
+                    if (userSyncRowNewerThanWatermark($since, (string)$srv['UpdatedAt'], $now)) {
+                        $conflicts[] = [
+                            'id'              => $setlistId,
+                            'reason'          => 'newer_on_server',
+                            'serverUpdatedAt' => substr((string)$srv['UpdatedAt'], 0, 19),
+                        ];
+                        $payloadIds[] = $setlistId;
+                        continue;
+                    }
+                    /* (c) otherwise fall through to the EXISTING upsert below. */
+                }
+
                 if ($planStatement) {
-                    $planJson = setlistTemplateEncodePlan(setlistTemplateSanitisePlan($list['plan']));
                     /* Type strings counted against the value list, not eyeballed:
                        8 values = 'i' + 7×'s'; 7 values = 'i' + 6×'s'. A
                        mismatch here is an ArgumentCountError at runtime, which
                        is why tests/php/test-setlist-templates.php asserts the
                        lengths against the placeholder counts in these very
                        statements rather than trusting the reading. */
-                    if ($expiryReady) {
+                    if ($expiryStated) {
                         $upsertPlan->bind_param('isssssss',
                             $userId, $setlistId, $name, $songsJson, $createdAt, $now, $expiresAt, $planJson);
+                        $upsertPlan->execute();
+                    } elseif ($expiryReady) {
+                        /* #2207 — expiry not mentioned: keep the stored one. */
+                        $upsertPlanKeepExpiry->bind_param('issssss',
+                            $userId, $setlistId, $name, $songsJson, $createdAt, $now, $planJson);
+                        $upsertPlanKeepExpiry->execute();
                     } else {
                         $upsertPlan->bind_param('issssss',
                             $userId, $setlistId, $name, $songsJson, $createdAt, $now, $planJson);
+                        $upsertPlan->execute();
                     }
-                    $upsertPlan->execute();
-                } elseif ($expiryReady) {
+                } elseif ($expiryStated) {
                     $upsert->bind_param('issssss',
                         $userId, $setlistId, $name, $songsJson, $createdAt, $now, $expiresAt);
                     $upsert->execute();
+                } elseif ($expiryReady) {
+                    /* #2207 — expiry not mentioned: keep the stored one. */
+                    $upsertKeepExpiry->bind_param('isssss',
+                        $userId, $setlistId, $name, $songsJson, $createdAt, $now);
+                    $upsertKeepExpiry->execute();
                 } else {
                     $upsert->bind_param('isssss',
                         $userId, $setlistId, $name, $songsJson, $createdAt, $now);
@@ -3849,6 +4678,8 @@ if ($action !== null) {
             /* #301/#1671 F4 — only prepared when the column exists, so the
                null check is the schema gate showing through, not defensiveness. */
             if ($upsertPlan !== null) { $upsertPlan->close(); }
+            if ($upsertKeepExpiry !== null) { $upsertKeepExpiry->close(); }
+            if ($upsertPlanKeepExpiry !== null) { $upsertPlanKeepExpiry->close(); }
 
             /* Authoritative replace (WS-F #1018, guarded #1649): server rows
                absent from the payload MAY represent a user deletion — but only
@@ -3871,7 +4702,10 @@ if ($action !== null) {
                    inference from absence is retired entirely for it. Legacy
                    clients (the native apps, which never send `deleted`) pass
                    false here and keep today's behaviour untouched. */
-                $explicitProtocol
+                $explicitProtocol,
+                /* A8 — no watermark and no explicit list means we delete
+                   nothing (the Easter scenario); switchable, default on. */
+                userSyncAbsenceDeleteRequiresSince()
             );
             $deleted = 0;
             if (count($deletableIds) > 0) {
@@ -3939,7 +4773,8 @@ if ($action !== null) {
                thing to look at if a user says "it keeps coming back" (or, more
                likely, "it won't come back"). */
             if ($deleted > 0 || $truncated || $tombstonedNow > 0
-                || $expiredIds !== [] || $resurrectionsRefused > 0) {
+                || $expiredIds !== [] || $resurrectionsRefused > 0
+                || count($conflicts) > 0) {
                 logActivity('setlists.sync', 'user', (string)$userId, [
                     'mode'                 => $syncMode,
                     /* Logged as the EFFECTIVE protocol, not the client's
@@ -3952,6 +4787,9 @@ if ($action !== null) {
                     'explicitDeleted'      => $tombstonedNow,
                     'expired'              => count($expiredIds),
                     'resurrectionsRefused' => $resurrectionsRefused,
+                    /* #1675 — a refused overwrite is precisely what a curator
+                       investigating "my edit vanished / won't save" needs. */
+                    'conflicts'            => count($conflicts),
                     'total'                => count($mergedSetlists),
                 ]);
             }
@@ -3973,6 +4811,14 @@ if ($action !== null) {
                 'cap'       => null,
                 /* #1661 — ids this client must drop from its local cache. */
                 'tombstones' => $tombstones,
+                /* #1675 — per-row overwrite refusals ({id, reason:'newer_on_server',
+                   serverUpdatedAt}), ALWAYS present, [] when none. Additive key —
+                   a native decoder that never reads it is unaffected (the cap:null
+                   precedent). The authoritative rows are already in `setlists`
+                   above; the client drops these ids from its local-wins side of
+                   the union so the refused edit is not resurrected and re-pushed
+                   (§3.5). */
+                'conflicts' => $conflicts,
             ]);
             break;
 
@@ -4072,6 +4918,10 @@ if ($action !== null) {
             }
 
             if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+                /* C2 (epic #2180): the per-channel emergency brake. When saving to accounts is
+                   paused on this site, refuse with 409 `account_writes_off_here` BEFORE any
+                   change is made. Reads, sign-in and sign-out are never gated. */
+                if (accountWritesRefuseIfOff()) { break; }
                 $rawBody = file_get_contents('php://input');
                 $body = json_decode($rawBody, true);
                 $settings = is_array($body) ? ($body['settings'] ?? null) : null;
@@ -4126,25 +4976,32 @@ if ($action !== null) {
                         break;
                     }
 
-                    /* Read-modify-write of ONE subtree. Not a transaction: the
-                       blob is per-user and a user's own devices racing each
-                       other is last-write-wins by design (identical to the
-                       legacy path). What the namespace buys is that a race
-                       between two PRODUCTS is no longer possible at all,
-                       because they never touch the same subtree. */
-                    $sel = $db->prepare('SELECT Settings FROM tblUsers WHERE Id = ?');
-                    $sel->bind_param('i', $authUserId);
-                    $sel->execute();
-                    $curRow = $sel->get_result()->fetch_row();
-                    $sel->close();
-                    $curRaw = (string)($curRow[0] ?? '');
-                    $current = $curRaw !== '' ? json_decode($curRaw, true) : [];
-                    if (!is_array($current)) { $current = []; }
+                    /* Read-modify-write of ONE subtree, through the ONE locked
+                       writer (account/profile rewrite A1, epic #2180).
+                       userSettingsMutate() locks this person's row, reads the
+                       whole box, lets us swap our shelf, writes it back and
+                       releases. Two saves landing at the same moment therefore
+                       take turns instead of one erasing the other.
+                       (The old comment here said a race was "no longer possible
+                       at all"; that was wrong. Two saves to DIFFERENT shelves
+                       that overlapped each wrote back their own stale copy of
+                       the whole box. That is what the lock fixes.)
 
-                    /* ONE decision function. The reason code — never the
-                       sentence — chooses the status, so a client branches on
-                       the HTTP status and never on our prose (rule #35). */
-                    $reason = userSettingsRejectReason($current, $nsPost, $settings);
+                       ONE decision function. The reason code, never the
+                       sentence, chooses the status, so a client branches on
+                       the HTTP status and never on our prose (rule #35).
+                       REJECTED, never truncated: a silently amputated payload
+                       is how #1649 / #1662 destroyed users' set lists. */
+                    $mutated = userSettingsMutate(
+                        $db,
+                        $authUserId,
+                        static function (array $current) use ($nsPost, $settings) {
+                            $reason = userSettingsRejectReason($current, $nsPost, $settings);
+                            if ($reason !== null) { return $reason; }
+                            return userSettingsMergeNamespace($current, $nsPost, $settings);
+                        }
+                    );
+                    $reason = $mutated['reason'];
                     if ($reason === 'invalid_namespace') {
                         sendJson(['error' => 'Invalid namespace.'], 400);
                         break;
@@ -4157,16 +5014,6 @@ if ($action !== null) {
                         sendJson(['error' => 'Stored settings would exceed the per-account limit.'], 413);
                         break;
                     }
-
-                    /* REJECTED, never truncated — a silently amputated payload
-                       is how #1649 / #1662 destroyed users' set lists. */
-                    $json = userSettingsEncode(
-                        userSettingsMergeNamespace($current, $nsPost, $settings)
-                    );
-                    $stmt = $db->prepare('UPDATE tblUsers SET Settings = ?, UpdatedAt = NOW() WHERE Id = ?');
-                    $stmt->bind_param('si', $json, $authUserId);
-                    $stmt->execute();
-                    $stmt->close();
                     sendJson(['ok' => true, 'namespace' => $nsPost]);
                     break;
                 }
@@ -4179,15 +5026,30 @@ if ($action !== null) {
                    sibling namespace. The isolation property only holds once
                    every writer is namespaced; migrating settings.js to
                    `namespace: 'ihymns.web'` is the remaining step. */
-                $json = json_encode($settings, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-                if (strlen($json) > 16384) {
+                /* A9 (epic #2180): the owner's switch to REFUSE whole-box saves.
+                   Default '1' = nothing changes. Set to '0' and a save that
+                   names no shelf is answered 409 `namespace_required` and
+                   nothing is stored, because it would wipe every other shelf
+                   (push choices, list sorts, card layouts, iLyricsDB). The
+                   reason code, not the sentence, is the contract (rule #35).
+                   Only the exact text '0' turns it off, so a missing row or a
+                   typo leaves things as they are. */
+                if (getAppSetting('user_settings_legacy_blob_writes', '1') === '0') {
+                    sendJson([
+                        'error'  => 'This save must name a namespace.',
+                        'reason' => 'namespace_required',
+                    ], 409);
+                    break;
+                }
+                if (strlen(userSettingsEncode($settings)) > 16384) {
                     sendJson(['error' => 'Settings payload too large.'], 413);
                     break;
                 }
-                $stmt = $db->prepare('UPDATE tblUsers SET Settings = ?, UpdatedAt = NOW() WHERE Id = ?');
-                $stmt->bind_param('si', $json, $authUserId);
-                $stmt->execute();
-                $stmt->close();
+                /* Still a whole-box replace, but now through the ONE locked
+                   writer (A1) so it cannot interleave with a shelf save. */
+                userSettingsMutate($db, $authUserId, static function (array $_current) use ($settings) {
+                    return $settings;
+                });
                 sendJson(['ok' => true]);
                 break;
             }
@@ -4283,6 +5145,15 @@ if ($action !== null) {
                     recordRateLimitHit('auth_forgot_password_id', $forgotIdKey);
                 }
             }
+
+            /* CAPTCHA gate (#947/#340) — AFTER the #1028 budgets (budget-first)
+               and BEFORE apiForgotPasswordDecision() / generatePasswordResetToken().
+               The 403 depends ONLY on the caller's own token — it is account-
+               INDEPENDENT — so the #898/#1028 anti-enumeration contract (the
+               byte-identical 200 for real vs imaginary accounts) is untouched.
+               Dormant no-op unless the 'password_reset' form is ticked. */
+            $cg = captchaGate('password_reset', $body[IHYMNS_CAPTCHA_BODY_KEY] ?? null);
+            if ($cg !== null) { sendJson($cg, 403); break; }
 
             $forgotDecision = apiForgotPasswordDecision($forgotIpOk, $forgotIdOk);
             if (!$forgotDecision['send']) {
@@ -4489,6 +5360,38 @@ if ($action !== null) {
                 break;
             }
 
+            /* PER-IP FLOOD CONTROL (residual gap closed with #340/#947's
+               account-security pack). Before this, the ONLY throttle on this
+               endpoint was the per-EMAIL 5/hr cap inside
+               generateEmailLoginToken() — so ONE address could trigger real
+               SMTP sends to an unbounded number of DISTINCT victims (5 per
+               victim per hour x any number of victims): inbox-spray abuse,
+               paid-sender cost, and sender-reputation damage. This mirrors
+               #1028's per-IP arm on auth_forgot_password: 15/hr per IP,
+               spend-only-when-allowed (the house pattern), FAIL-OPEN via the
+               shared limiter (a counter-table blip degrades to today's
+               behaviour). Unlike the per-identifier cap — which MUST stay a
+               silent generic 200 to avoid an account-existence oracle — this
+               bucket is keyed purely on the CALLER'S OWN address, so a visible
+               429 leaks nothing about any account. The per-email cap stays
+               exactly where it is, inside generateEmailLoginToken(). */
+            $reqIp = (string)($_SERVER['REMOTE_ADDR'] ?? '');
+            if ($reqIp !== '' && !checkRateLimit('auth_email_login_request_ip', $reqIp, 15, 3600, false)) {
+                logActivity('auth.login_email_request', '', '', ['reason' => 'rate_limited_ip'], 'failure');
+                sendJson(['error' => 'Too many requests. Please try again later.'], 429);
+                break;
+            }
+            if ($reqIp !== '') { recordRateLimitHit('auth_email_login_request_ip', $reqIp); }
+
+            /* CAPTCHA gate (#947/#340) — AFTER the per-IP budget above and
+               BEFORE generateEmailLoginToken() (so a refused request never mints
+               a token or pays for an SMTP send). Account-independent, like the
+               forgot-password gate, so the #1635 anti-enumeration 200 contract
+               is untouched. Dormant no-op unless the 'email_login' form is
+               ticked. */
+            $cg = captchaGate('email_login', $body[IHYMNS_CAPTCHA_BODY_KEY] ?? null);
+            if ($cg !== null) { sendJson($cg, 403); break; }
+
             /* THE ONE 200 BODY (#1635). Every non-error outcome of this
                endpoint answers with this exact array: address unknown,
                address registered-but-unverified, address ambiguous (a
@@ -4636,6 +5539,28 @@ if ($action !== null) {
                 }
             }
 
+            /* SECURITY (#1906) — the per-IP cap above is bypassable by a botnet
+               rotating source IPs, because the 6-digit code (~1M space, 10-min
+               life) is bound to the EMAIL, not the IP: <10 guesses/IP keeps the
+               per-IP window clear while thousands of IPs grind the code. Add a
+               PER-EMAIL failure bucket via the shared limiter (rule #22) that
+               counts across ALL IPs — 10 misses / 15 min per address caps total
+               guesses-per-code at ~10 of 1M (negligible). Fail-open (the shared
+               limiter degrades to allow on any error / un-migrated install). */
+            /* Hashed identifier key (44 chars) — the raw email would overflow the
+               VARCHAR(45) IpAddress bucket column and throw under STRICT; mirrors
+               apiForgotPasswordIdentifierKey()'s 'pwr:'+sha256[0..40] convention. */
+            $verifyEmailKey = ($isCodeMode && $verifyEmail !== '')
+                ? 'evc:' . substr(hash('sha256', mb_strtolower(trim($verifyEmail))), 0, 40)
+                : '';
+            if ($verifyEmailKey !== ''
+                && !checkRateLimit('email_verify_id', $verifyEmailKey, 10, 900, false)) {
+                logActivity('auth.login_email_verify', '', '',
+                    ['mode' => 'code', 'email' => $verifyEmail, 'reason' => 'rate_limited_email'], 'failure');
+                sendJson(['error' => 'Too many attempts. Please request a new code and try again later.'], 429);
+                break;
+            }
+
             $verified = null;
 
             if ($verifyToken !== '') {
@@ -4651,13 +5576,17 @@ if ($action !== null) {
 
             if ($verified === null) {
                 /* SECURITY: record a code-mode miss so the per-IP throttle above
-                   sees it (the counter reads Success=0, Username='email_verify'). */
+                   sees it (the counter reads Success=0, Username='email_verify').
+                   #1929 — Action='email_verify' via the shared primitive
+                   (includes/rate_limit.php). */
                 if ($isCodeMode && $verifyIp !== '') {
                     $db = getDbMysqli();
-                    $fa = $db->prepare("INSERT INTO tblLoginAttempts (IpAddress, Username, Success) VALUES (?, 'email_verify', 0)");
-                    $fa->bind_param('s', $verifyIp);
-                    $fa->execute();
-                    $fa->close();
+                    loginAttemptsInsert($db, $verifyIp, 'email_verify', false, 'email_verify');
+                }
+                /* SECURITY (#1906): and spend the PER-EMAIL failure budget so the
+                   distributed-across-IPs cap above fills regardless of source IP. */
+                if ($isCodeMode && $verifyEmailKey !== '') {
+                    recordRateLimitHit('email_verify_id', $verifyEmailKey, false);
                 }
                 logActivity(
                     'auth.login_email_verify',
@@ -4679,7 +5608,7 @@ if ($action !== null) {
                way as auth_login/auth_apple above (never required, best-
                effort, never blocks sign-in). */
             $deviceMeta = apiTokenDeviceMetaFromBody($body);
-            $loginResult = completeEmailLogin($verified['email'], $verified['userId'], $deviceMeta['deviceName'], $deviceMeta['platform'], $deviceMeta['appVersion']);
+            $loginResult = completeEmailLogin($verified['email'], $verified['userId'], $deviceMeta['deviceName'], $deviceMeta['platform'], $deviceMeta['appVersion'], $deviceMeta['deviceInstallId']);   /* H1: the install id travels with this sign-in too */
 
             /* Cross-subdomain auth cookie (#390) — completeEmailLogin()
                issues a 30-day token in tblApiTokens; mirror that lifetime
@@ -4688,16 +5617,14 @@ if ($action !== null) {
                 setAuthTokenCookie($loginResult['token'], time() + 30 * 86400);
             }
 
-            /* Log the successful login */
+            /* Log the successful login. #1929 — Action='login' via the shared
+               primitive: a completed email-verify sign-in IS a login, so it
+               should count toward the (rare, positive) login stats readers
+               that scope on Action='login' just like a password login does. */
             $clientIp = $_SERVER['REMOTE_ADDR'] ?? '';
             $db = getDbMysqli();
-            $stmt = $db->prepare(
-                'INSERT INTO tblLoginAttempts (IpAddress, Username, Success) VALUES (?, ?, 1)'
-            );
             $loginUsername = $loginResult['user']['username'];
-            $stmt->bind_param('ss', $clientIp, $loginUsername);
-            $stmt->execute();
-            $stmt->close();
+            loginAttemptsInsert($db, $clientIp, $loginUsername, true, 'login');
 
             /* Audit (#535). Mode + email captured so admins can answer
                "is the magic-link path being used at all?" Token never
@@ -4991,22 +5918,14 @@ if ($action !== null) {
                 }
             }
 
-            /* Mint the standard bearer token — byte-identical machinery to
-               auth_login (api.php ~2151). */
-            $token = bin2hex(random_bytes(32));
-            $expiresAtTs = time() + 30 * 86400;
-            $expiresAt   = gmdate('Y-m-d H:i:s', $expiresAtTs);
-            $tokenHash   = hash('sha256', $token);
-            $stmt = $db->prepare('INSERT INTO tblApiTokens (Token, UserId, ExpiresAt) VALUES (?, ?, ?)');
-            $stmt->bind_param('sis', $tokenHash, $userId, $expiresAt);
-            $stmt->execute();
-            $stmt->close();
-
-            /* #1409 — OPTIONAL device metadata, same discipline as
+            /* Mint the standard bearer token through the ONE token maker (C3,
+               epic #2180), the same machinery as auth_login.
+               #1409 — OPTIONAL device metadata, same discipline as
                auth_login above (never required, best-effort, never blocks
                sign-in). */
             $deviceMeta = apiTokenDeviceMetaFromBody($body);
-            apiTokenDeviceMetaStore($db, $tokenHash, $deviceMeta['deviceName'], $deviceMeta['platform'], $deviceMeta['appVersion']);
+            $token = apiTokenMint($db, (int)$userId, $deviceMeta, 'apple', $expiresAtTs);
+            $tokenHash = hash('sha256', $token);
 
             setAuthTokenCookie($token, $expiresAtTs);
 
@@ -5020,10 +5939,12 @@ if ($action !== null) {
             $stmt->execute();
             $stmt->close();
 
-            $stmt = $db->prepare("INSERT INTO tblLoginAttempts (IpAddress, Username, Success) VALUES (?, 'auth_apple', 1)");
-            $stmt->bind_param('s', $clientIp);
-            $stmt->execute();
-            $stmt->close();
+            /* #1929 — Action='login': a completed Sign in with Apple IS a
+               login, so it counts toward the Action-scoped login stats
+               readers just like a password login does. The Username
+               column keeps its historical 'auth_apple' sentinel value
+               (unchanged) — this row was never keyed on the real username. */
+            loginAttemptsInsert($db, $clientIp, 'auth_apple', true, 'login');
 
             $isPrivateRelayFlag = false;
             $claimEmailForFlag = is_string($claims['email'] ?? null) ? $claims['email'] : '';
@@ -5309,7 +6230,7 @@ if ($action !== null) {
                 /* Graceful empty list (mirrors auth_providers_list's own
                    degrade-to-empty convention above) rather than an error
                    for a read-only lookup. */
-                sendJson(['devices' => []]);
+                sendJson(['devices' => [], 'enrolKeys' => []]);
                 break;
             }
 
@@ -5317,9 +6238,13 @@ if ($action !== null) {
             $currentHash  = $currentToken !== null ? hash('sha256', $currentToken) : '';
 
             $now = gmdate('Y-m-d H:i:s');
+            /* PR 3 H5: how each sign-in was made and whether it belongs to one device, when the
+               foundation columns exist. Never the install id itself. */
+            $dlFoundation = apiTokensFoundationColumnsExist($db);
             $stmt = $db->prepare(
-                'SELECT Token, DeviceName, Platform, AppVersion, LastSeenAt, CreatedAt, ExpiresAt
-                   FROM tblApiTokens WHERE UserId = ? AND ExpiresAt > ?
+                'SELECT Token, DeviceName, Platform, AppVersion, LastSeenAt, CreatedAt, ExpiresAt'
+                . ($dlFoundation ? ', IssuedVia, (DeviceInstallId IS NOT NULL) AS BoundToDevice' : '')
+                . ' FROM tblApiTokens WHERE UserId = ? AND ExpiresAt > ?
                   ORDER BY COALESCE(LastSeenAt, CreatedAt) DESC'
             );
             $stmt->bind_param('is', $userId, $now);
@@ -5338,10 +6263,164 @@ if ($action !== null) {
                     'createdAt'  => $row['CreatedAt'],
                     'expiresAt'  => $row['ExpiresAt'],
                     'isCurrent'  => ($currentHash !== '' && hash_equals($tokenHash, $currentHash)),
+                    'issuedVia'  => $row['IssuedVia'] ?? null,
+                    'boundToDevice' => isset($row['BoundToDevice']) ? ((int)$row['BoundToDevice'] === 1) : false,
                 ];
             }, $rows);
 
-            sendJson(['devices' => $devices]);
+            /* PR 3 H5: the person's live automatic sign-in keys (platform and dates only, never the key). */
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'account_enrol_keys.php';
+            sendJson(['devices' => $devices, 'enrolKeys' => accountEnrolKeysSummary($db, $userId)]);
+            break;
+        }
+
+        /* =================================================================
+         * ONE SIGN-IN PER DEVICE (PR 3 step H5, epic #2180)
+         * Plan: .claude/account-profile-pr3-plan.md; rules live in
+         * includes/device_signin.php (these cases only check the request and
+         * answer with what that file returns). None of them ever sets a cookie.
+         * Status codes + `reason` words are the contract (rule #35); see the
+         * table in api-docs.yaml.
+         * ================================================================= */
+
+        /* A device holding the SHARED sign-in swaps it for its own (and, unless it says no, makes the
+           automatic sign-in key). The Authorization HEADER is required: a browser cookie must never
+           be able to mint an app token. */
+        case 'auth_device_enrol': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') { sendJson(['error' => 'POST method required.'], 405); break; }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'device_signin.php';
+            $body = json_decode(file_get_contents('php://input'), true);
+            if (!is_array($body)) { $body = []; }
+            if (!validateCsrfRequest(null)) { sendJson(['error' => 'Cross-origin request rejected.', 'reason' => 'csrf'], 403); break; }
+            $dsHeader = apiTokenBearerHeaderValue();
+            if ($dsHeader === null) { sendJson(['error' => 'A bearer sign-in header is required.', 'reason' => 'bearer_required'], 400); break; }
+            /* Security review finding 1: a request stamped by a browser can never be a native app asking for its own sign-in. */
+            if (deviceSigninRequestLooksLikeBrowser($_SERVER)) { $bx = deviceSigninBrowserRefusal(); sendJson($bx['body'], $bx['status']); break; }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) { sendJson(['error' => 'Not authenticated.', 'reason' => 'not_authenticated'], 401); break; }
+            $userId = (int)$authUser['Id'];
+            $db = getDbMysqli();
+            if (!deviceSigninEnabledHere()) { sendJson(deviceSigninDisabledBody(), 409); break; }
+            if (!deviceSigninActiveHere($db)) { sendJson(deviceSigninNotReadyBody(), 409); break; }
+            /* #1636 two-part rule: the check READS, the record WRITES, same per-person bucket. */
+            checkRateLimit('auth_device_enrol', '', 10, 3600, true, $userId);
+            recordRateLimitHit('auth_device_enrol', rateLimitKey('', $userId));
+            $ans = deviceSigninEnrol($db, $authUser, hash('sha256', $dsHeader), $body);
+            if ($ans['status'] === 200) {
+                $userRow = _authAppleFetchActiveUser($db, $userId);
+                $out = $ans['body'];
+                $out['user'] = apiAuthSuccessPayload((string)$out['token'], $userId, (string)$userRow['Username'], (string)$userRow['DisplayName'], (string)$userRow['Role'], $userRow['AvatarService'] ?? null)['user'];
+                /* The log line carries a short hash tag of the NEW sign-in, never a token or a key. */
+                logActivity('auth.device_enrol', 'user', (string)$userId, ['device' => $out['device']['id'], 'key_made' => isset($out['enrolKey'])], 'success', $userId);
+                sendJson($out);
+            } else {
+                logActivity('auth.device_enrol', 'user', (string)$userId, ['reason' => (string)($ans['body']['reason'] ?? '')], 'failure', $userId);
+                sendJson($ans['body'], $ans['status']);
+            }
+            break;
+        }
+
+        /* A device that already has its own sign-in makes (another) automatic sign-in key. */
+        case 'auth_enrol_key_create': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') { sendJson(['error' => 'POST method required.'], 405); break; }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'device_signin.php';
+            $body = json_decode(file_get_contents('php://input'), true);
+            if (!is_array($body)) { $body = []; }
+            if (!validateCsrfRequest(null)) { sendJson(['error' => 'Cross-origin request rejected.', 'reason' => 'csrf'], 403); break; }
+            $dsHeader = apiTokenBearerHeaderValue();
+            if ($dsHeader === null) { sendJson(['error' => 'A bearer sign-in header is required.', 'reason' => 'bearer_required'], 400); break; }
+            /* Security review finding 1: a request stamped by a browser can never be a native app asking for its own sign-in. */
+            if (deviceSigninRequestLooksLikeBrowser($_SERVER)) { $bx = deviceSigninBrowserRefusal(); sendJson($bx['body'], $bx['status']); break; }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) { sendJson(['error' => 'Not authenticated.', 'reason' => 'not_authenticated'], 401); break; }
+            $userId = (int)$authUser['Id'];
+            $db = getDbMysqli();
+            if (!deviceSigninEnabledHere()) { sendJson(deviceSigninDisabledBody(), 409); break; }
+            if (!deviceSigninActiveHere($db)) { sendJson(deviceSigninNotReadyBody(), 409); break; }
+            checkRateLimit('auth_enrol_key_create', '', 5, 3600, true, $userId);
+            recordRateLimitHit('auth_enrol_key_create', rateLimitKey('', $userId));
+            $ans = deviceSigninKeyCreate($db, $authUser, hash('sha256', $dsHeader), $body);
+            logActivity('auth.enrol_key_create', 'user', (string)$userId, $ans['status'] === 200 ? ['made' => true] : ['reason' => (string)($ans['body']['reason'] ?? '')], $ans['status'] === 200 ? 'success' : 'failure', $userId);
+            sendJson($ans['body'], $ans['status']);
+            break;
+        }
+
+        /* A brand-new device with NO sign-in swaps the automatic sign-in key for its own sign-in. */
+        case 'auth_enrol_key_redeem': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') { sendJson(['error' => 'POST method required.'], 405); break; }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'device_signin.php';
+            $body = json_decode(file_get_contents('php://input'), true);
+            if (!is_array($body)) { $body = []; }
+            if (!validateCsrfRequest(null)) { sendJson(['error' => 'Cross-origin request rejected.', 'reason' => 'csrf'], 403); break; }
+            $db = getDbMysqli();
+            if (!deviceSigninEnabledHere()) { sendJson(deviceSigninDisabledBody(), 409); break; }
+            if (!deviceSigninActiveHere($db)) { sendJson(deviceSigninNotReadyBody(), 409); break; }
+            /* 20 an hour per ADDRESS before the key is looked at (every try counts, so guessing is capped);
+               10 an hour per PERSON once the key has named one (recorded only when a sign-in is made). */
+            $redeemIp = (string)($_SERVER['REMOTE_ADDR'] ?? '');
+            checkRateLimit('auth_enrol_key_redeem', $redeemIp, 20, 3600, true, null);
+            recordRateLimitHit('auth_enrol_key_redeem', rateLimitKey($redeemIp, null));
+            $ans = deviceSigninRedeem($db, $body, [
+                'allowPerson'  => static fn(int $uid): bool => checkRateLimit('auth_enrol_key_redeem_person', '', 10, 3600, false, $uid),
+                'recordPerson' => static function (int $uid): void { recordRateLimitHit('auth_enrol_key_redeem_person', rateLimitKey('', $uid)); },
+            ]);
+            if ($ans['status'] === 200) {
+                $userId = (int)$ans['userId'];
+                $userRow = _authAppleFetchActiveUser($db, $userId);
+                $out = $ans['body'];
+                $out['user'] = apiAuthSuccessPayload((string)$out['token'], $userId, (string)$userRow['Username'], (string)$userRow['DisplayName'], (string)$userRow['Role'], $userRow['AvatarService'] ?? null)['user'];
+                logActivity('auth.enrol_key_redeem', 'user', (string)$userId, ['device' => $out['device']['id']], 'success', $userId);
+                sendJson($out);
+            } else {
+                /* No person is known on a refusal, and the log never learns which key was tried. */
+                logActivity('auth.enrol_key_redeem', 'user', '', ['reason' => (string)($ans['body']['reason'] ?? '')], 'failure');
+                sendJson($ans['body'], $ans['status']);
+            }
+            break;
+        }
+
+        /* "Turn off automatic sign-in": cancel every key the person holds. Never switched off. */
+        case 'auth_enrol_keys_revoke': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') { sendJson(['error' => 'POST method required.'], 405); break; }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'device_signin.php';
+            if (!validateCsrfRequest(null)) { sendJson(['error' => 'Cross-origin request rejected.', 'reason' => 'csrf'], 403); break; }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) { sendJson(['error' => 'Not authenticated.', 'reason' => 'not_authenticated'], 401); break; }
+            $userId = (int)$authUser['Id'];
+            checkRateLimit('auth_enrol_keys_revoke', '', 10, 3600, true, $userId);
+            recordRateLimitHit('auth_enrol_keys_revoke', rateLimitKey('', $userId));
+            $ans = deviceSigninKeysRevoke(getDbMysqli(), $userId);
+            logActivity('auth.enrol_keys_revoke', 'user', (string)$userId, ['revoked' => $ans['body']['revoked']], 'success', $userId);
+            sendJson($ans['body'], $ans['status']);
+            break;
+        }
+
+        /* Sign out everywhere. Works with a cookie or a header sign-in (the web button uses the cookie);
+           never switched off. `keepCurrent: true` keeps the sign-in that asked. */
+        case 'auth_signout_everywhere': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') { sendJson(['error' => 'POST method required.'], 405); break; }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'device_signin.php';
+            $body = json_decode(file_get_contents('php://input'), true);
+            if (!is_array($body)) { $body = []; }
+            if (!validateCsrfRequest(null)) { sendJson(['error' => 'Cross-origin request rejected.', 'reason' => 'csrf'], 403); break; }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) { sendJson(['error' => 'Not authenticated.', 'reason' => 'not_authenticated'], 401); break; }
+            $userId = (int)$authUser['Id'];
+            checkRateLimit('auth_signout_everywhere', '', 10, 3600, true, $userId);
+            recordRateLimitHit('auth_signout_everywhere', rateLimitKey('', $userId));
+            $dsToken = getAuthBearerToken();
+            $keepCurrent = ($body['keepCurrent'] ?? false) === true;
+            $ans = deviceSigninSignOutEverywhere(getDbMysqli(), $userId, $dsToken !== null ? hash('sha256', $dsToken) : null, $keepCurrent);
+            logActivity('auth.signout_everywhere', 'user', (string)$userId, ['tokens' => $ans['body']['tokensRevoked'], 'keys' => $ans['body']['enrolKeysRevoked'], 'kept_current' => $ans['body']['keptCurrent']], 'success', $userId);
+            if (!$ans['body']['keptCurrent']) {
+                clearAuthTokenCookie();   /* this browser is signed out too (clearing is not setting) */
+            }
+            sendJson($ans['body'], $ans['status']);
             break;
         }
 
@@ -5398,11 +6477,18 @@ if ($action !== null) {
                input, and a same-user prefix collision (astronomically
                unlikely at 64 bits) would only ever let someone sign out one
                of their OWN other devices — never cross a user boundary. */
-            $stmt = $db->prepare('DELETE FROM tblApiTokens WHERE UserId = ? AND Token LIKE CONCAT(?, "%")');
-            $stmt->bind_param('is', $userId, $deviceId);
-            $stmt->execute();
-            $revoked = $stmt->affected_rows > 0;
-            $stmt->close();
+            /* A6 (epic #2180): note the platform of the session being removed
+               BEFORE its row is deleted, so a stale browser can be removed from
+               the device list without stopping the iPhone's notifications. */
+            $signedOutPlatform = apiTokenSessionPlatform($db, $userId, $deviceId, true);
+            /* G4 (PR 2a): the FULL hashes for this prefix, read BEFORE the rows are deleted, so the
+               push registrations tied to exactly these sign-ins can be removed afterwards. */
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'apns.php';   /* apnsPerSessionHere() */
+            $deviceHashes = apiTokenHashesForDevicePrefix($db, $userId, $deviceId);
+            $signedOutHashes = apnsPerSessionHere() ? $deviceHashes : [];
+            /* PR 3 H4/H5: the door that ends sign-ins (own-only: the person's id is in every statement).
+               A device's own sign-in is kept as an ended marker; a shared one is deleted as before. */
+            $revoked = apiTokenSignOutHashes($db, $userId, $deviceHashes) > 0;
 
             logActivity('auth.device_signout', 'user', (string)$userId, ['found' => $revoked], $revoked ? 'success' : 'failure', $userId);
 
@@ -5417,12 +6503,13 @@ if ($action !== null) {
                of this best-effort cleanup. */
             try {
                 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'apns.php';
-                if (apnsTokensTableExists($db)) {
-                    $delApns = $db->prepare('DELETE FROM tblApnsTokens WHERE UserId = ?');
-                    $delApns->bind_param('i', $userId);
-                    $delApns->execute();
-                    $delApns->close();
-                }
+                apnsDeleteForSessions(
+                    $db,
+                    $userId,
+                    $signedOutHashes,
+                    apiTokenSessionOwnsApplePush($signedOutPlatform),
+                    apnsPerSessionHere()
+                );
             } catch (\Throwable $e) {
                 error_log('[api/device_signout] apns token cleanup failed: ' . $e->getMessage());
             }
@@ -5432,14 +6519,109 @@ if ($action !== null) {
         }
 
         /* =================================================================
+         * DEVICE RENAME (#1975) — set/clear a user-chosen friendly name on ONE
+         * of the caller's OWN signed-in devices. Mirrors device_signout's
+         * hardening exactly: POST-only, validateCsrfRequest() (same-origin),
+         * per-USER rate limit, and an UPDATE whose `UserId = ?` sits INSIDE the
+         * WHERE so it can only ever touch the caller's own token row. The
+         * device "id" is the same truncated hash prefix device_signout accepts
+         * — never the raw token, never the full hash. An empty name CLEARS the
+         * custom name (the row falls back to its platform/UA label).
+         * ================================================================= */
+        case 'device_rename': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
+
+            $body = json_decode(file_get_contents('php://input'), true);
+            if (!is_array($body)) { $body = []; }
+
+            $csrfToken = is_string($body['csrf_token'] ?? null) ? $body['csrf_token'] : null;
+            if (!validateCsrfRequest($csrfToken)) {
+                sendJson(['error' => 'Cross-origin request rejected.'], 403);
+                break;
+            }
+
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) {
+                sendJson(['error' => 'Not authenticated.'], 401);
+                break;
+            }
+            $userId = (int)$authUser['Id'];
+
+            /* Per-user rate limit (paired read+record, #1636) — same shape as
+               device_signout. Renaming is cheap but this stops a scripted flood. */
+            $renameIp = $_SERVER['REMOTE_ADDR'] ?? '';
+            checkRateLimit('device_rename', $renameIp, 60, 3600, true, $userId);
+            recordRateLimitHit('device_rename', rateLimitKey($renameIp, $userId));
+
+            $db = getDbMysqli();
+            if (!apiTokensDeviceMetaColumnsExist($db)) {
+                /* 409, distinguishable by STATUS (rule #35) from a 404 unknown
+                   device — the client shows "naming isn't available here". */
+                sendJson(['error' => 'Device naming is not available on this server.'], 409);
+                break;
+            }
+
+            $deviceId = is_string($body['id'] ?? null) ? strtolower(trim($body['id'])) : '';
+            if (!preg_match('/^[a-f0-9]{' . API_TOKEN_DEVICE_ID_LENGTH . '}$/', $deviceId)) {
+                sendJson(['error' => 'Invalid device id.'], 400);
+                break;
+            }
+
+            /* Shared cleaner (api_tokens.php) — the SAME normalisation the
+               sign-in body parser uses, so "" (clear) and the 120-cap can never
+               diverge between the two write paths. */
+            $newName = apiTokenCleanDeviceName($body['name'] ?? null);
+
+            /* Own-only + existence check up front: the UPDATE's affected_rows is
+               0 both for "not found" AND for "value unchanged", so a prior
+               SELECT is the only way to tell a 404 from a successful no-op. The
+               LIKE prefix is safe — $deviceId is regex-pinned to hex above. */
+            $chk = $db->prepare('SELECT 1 FROM tblApiTokens WHERE UserId = ? AND Token LIKE CONCAT(?, "%") LIMIT 1');
+            $chk->bind_param('is', $userId, $deviceId);
+            $chk->execute();
+            $exists = $chk->get_result()->num_rows > 0;
+            $chk->close();
+            if (!$exists) {
+                sendJson(['error' => 'Unknown device.'], 404);
+                break;
+            }
+
+            $upd = $db->prepare('UPDATE tblApiTokens SET DeviceName = ? WHERE UserId = ? AND Token LIKE CONCAT(?, "%")');
+            $upd->bind_param('sis', $newName, $userId, $deviceId);
+            $upd->execute();
+            $upd->close();
+
+            logActivity('auth.device_rename', 'user', (string)$userId, ['cleared' => ($newName === null)], 'success', $userId);
+
+            /* Echo the STORED value back so the client renders exactly what the
+               server kept (post-trim/cap), and knows whether it cleared. */
+            sendJson(['ok' => true, 'deviceName' => $newName]);
+            break;
+        }
+
+        /* =================================================================
          * APNs BRIDGE (#1410, Apple Phase-2 PR-13) — push-token registration
-         * ONLY. Entirely DORMANT: nothing in this codebase calls
-         * includes/apns.php's apnsSend() yet, and even a future caller that
-         * does gets a guaranteed `not_configured` no-op until an owner
-         * provisions a real Apple APNs Auth Key (see apns.php's file-header
-         * "NOT IN SCOPE" note — no admin-UI card ships in this change).
+         * ONLY. A future caller of includes/apns.php's apnsSend() gets a
+         * guaranteed `not_configured` no-op until an owner provisions a real
+         * Apple APNs Auth Key (see apns.php's file-header "NOT IN SCOPE"
+         * note — no admin-UI card ships in this change).
          * `tblApnsTokens` shipped live-dormant in #1511; every read/write
          * below is apnsTokensTableExists()-gated.
+         *
+         * (Corrected 2026-09-08: this said "nothing in this codebase calls
+         * apnsSend() yet". That was true when written and is not now — this
+         * very file reaches it from five call sites via
+         * liveActivitySessionPush() (includes/live_activity_push.php), which
+         * pushes Live Activity updates whenever a set-list's live session
+         * changes. Left as a correction rather than a silent reword, because
+         * a reader who believes "entirely dormant" would think an APNs key
+         * can be provisioned with no other effect than the registration
+         * endpoint above coming alive — in fact it also switches on live
+         * push traffic to real devices via a completely different code path.)
          * ================================================================= */
         case 'apns_register': {
             if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -5546,13 +6728,36 @@ if ($action !== null) {
             }
 
             try {
-                $ins = $db->prepare(
-                    'INSERT INTO tblApnsTokens (Kind, UserId, SessionId, PushToken, ApnsEnv, ExpiresAt)
-                     VALUES (?, ?, ?, ?, ?, ?)
-                     ON DUPLICATE KEY UPDATE Kind = VALUES(Kind), UserId = VALUES(UserId),
-                         SessionId = VALUES(SessionId), ApnsEnv = VALUES(ApnsEnv), ExpiresAt = VALUES(ExpiresAt)'
-                );
-                $ins->bind_param('siisss', $kind, $userId, $sessionId, $binToken, $apnsEnv, $sessionExpiresAt);
+                /* G4 (PR 2a): with the new account behaviour on, remember which sign-in this
+                   registration was made under (the hash of the session token, the same value the
+                   sign-in table stores), including when an existing registration is updated, so
+                   signing THAT session out removes only its own registration. Off, no session
+                   token, or the column not there yet: the previous statement. */
+                $apnsBearer = getAuthBearerToken();
+                $apnsSessionHash = ($apnsBearer !== null && $apnsBearer !== '') ? hash('sha256', $apnsBearer) : null;
+                if ($apnsSessionHash !== null && apnsPerSessionHere() && apnsTokenHashReady($db)) {
+                    $ins = $db->prepare(
+                        'INSERT INTO tblApnsTokens (Kind, UserId, SessionId, PushToken, ApnsEnv, ExpiresAt, ApiTokenHash)
+                         VALUES (?, ?, ?, ?, ?, ?, ?)
+                         ON DUPLICATE KEY UPDATE Kind = VALUES(Kind), UserId = VALUES(UserId),
+                             SessionId = VALUES(SessionId), ApnsEnv = VALUES(ApnsEnv), ExpiresAt = VALUES(ExpiresAt),
+                             ApiTokenHash = VALUES(ApiTokenHash)'
+                    );
+                    $ins->bind_param('siissss', $kind, $userId, $sessionId, $binToken, $apnsEnv, $sessionExpiresAt, $apnsSessionHash);
+                } else {
+                    /* The previous statement, with ONE addition once the column exists: a registration
+                       that is re-made without a sign-in to tie it to (the switch is off, or there is no
+                       session token) forgets any older tie. Otherwise it would stay tied to the
+                       PREVIOUS owner's session and could survive that person signing out. */
+                    $forgetTie = apnsTokenHashReady($db) ? ', ApiTokenHash = NULL' : '';
+                    $ins = $db->prepare(
+                        'INSERT INTO tblApnsTokens (Kind, UserId, SessionId, PushToken, ApnsEnv, ExpiresAt)
+                         VALUES (?, ?, ?, ?, ?, ?)
+                         ON DUPLICATE KEY UPDATE Kind = VALUES(Kind), UserId = VALUES(UserId),
+                             SessionId = VALUES(SessionId), ApnsEnv = VALUES(ApnsEnv), ExpiresAt = VALUES(ExpiresAt)' . $forgetTie
+                    );
+                    $ins->bind_param('siisss', $kind, $userId, $sessionId, $binToken, $apnsEnv, $sessionExpiresAt);
+                }
                 $ins->execute();
                 $ins->close();
             } catch (\Throwable $e) {
@@ -5631,6 +6836,154 @@ if ($action !== null) {
         }
 
         /* =================================================================
+         * ANDROID/FIREOS PUSH BRIDGE (API-coverage plan 2026-08-28, C1/X2)
+         * push-token registration ONLY — mirrors the APNs bridge block
+         * immediately above. Entirely DORMANT: nothing in this codebase
+         * calls includes/fcm.php's fcmSend() yet, and even a future caller
+         * that does gets a guaranteed no-op (`not_configured`, or today
+         * `not_implemented` — see fcm.php's file-header) until an owner
+         * provisions real FCM/ADM credentials. `tblPushTokens` ships
+         * live-dormant in the SAME change; every read/write below is
+         * pushTokensTableExists()-gated.
+         * ================================================================= */
+        case 'fcm_register': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'fcm.php';
+
+            $body = json_decode(file_get_contents('php://input'), true);
+            if (!is_array($body)) { $body = []; }
+
+            $csrfToken = is_string($body['csrf_token'] ?? null) ? $body['csrf_token'] : null;
+            if (!validateCsrfRequest($csrfToken)) {
+                sendJson(['error' => 'Cross-origin request rejected.'], 403);
+                break;
+            }
+
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) {
+                sendJson(['error' => 'Not authenticated.'], 401);
+                break;
+            }
+            $userId = (int)$authUser['Id'];
+
+            $db = getDbMysqli();
+            if (!pushTokensTableExists($db)) {
+                sendJson(['error' => 'Push notifications are not available yet.'], 503);
+                break;
+            }
+
+            /* Mirrors apns_register's per-user bucket (#1636 paired writer
+               convention). */
+            $fcmRegIp = $_SERVER['REMOTE_ADDR'] ?? '';
+            checkRateLimit('fcm_register', $fcmRegIp, 30, 3600, true, $userId);
+            recordRateLimitHit('fcm_register', rateLimitKey($fcmRegIp, $userId));
+
+            $provider = is_string($body['provider'] ?? null) ? strtolower(trim($body['provider'])) : '';
+            if (!in_array($provider, PUSH_TOKEN_PROVIDERS, true)) {
+                sendJson(['error' => 'provider is required and must be one of: ' . implode(', ', PUSH_TOKEN_PROVIDERS) . '.'], 400);
+                break;
+            }
+
+            /* Opaque FCM/ADM registration token — printable-ASCII, no
+               whitespace, bounded to the column width (VARCHAR(191), rule:
+               keeps the utf8mb4 UNIQUE index under the legacy 767-byte
+               InnoDB limit). Unlike an APNs token this is NOT hex — Google/
+               Amazon issue variable-shaped opaque strings, so the check is
+               a shape sanity check, not a format decode. */
+            $token = is_string($body['token'] ?? null) ? trim($body['token']) : '';
+            if ($token === '' || strlen($token) > 191 || !preg_match('/^[\x21-\x7E]+$/', $token)) {
+                sendJson(['error' => 'Invalid push token.'], 400);
+                break;
+            }
+
+            $platform = is_string($body['platform'] ?? null) ? trim($body['platform']) : '';
+            $platform = $platform !== '' ? substr($platform, 0, 20) : null;
+
+            $appVersion = is_string($body['app_version'] ?? null) ? trim($body['app_version']) : '';
+            $appVersion = $appVersion !== '' ? substr($appVersion, 0, 20) : null;
+
+            try {
+                $ins = $db->prepare(
+                    'INSERT INTO tblPushTokens (Provider, UserId, Token, Platform, AppVersion)
+                     VALUES (?, ?, ?, ?, ?)
+                     ON DUPLICATE KEY UPDATE UserId = VALUES(UserId), Platform = VALUES(Platform), AppVersion = VALUES(AppVersion)'
+                );
+                $ins->bind_param('sisss', $provider, $userId, $token, $platform, $appVersion);
+                $ins->execute();
+                $ins->close();
+            } catch (\Throwable $e) {
+                error_log('[api/fcm_register] ' . $e->getMessage());
+                sendJson(['error' => 'Could not register for push notifications, please retry.'], 503);
+                break;
+            }
+
+            /* §3.2 breadcrumb — IDs + fixed vocabulary only, NEVER the push
+               token in any form (fcm.php's file-header "SECURITY" note). */
+            logActivity('push.token.register', 'user', (string)$userId, ['provider' => $provider, 'platform' => $platform]);
+            sendJson(['ok' => true]);
+            break;
+        }
+
+        case 'fcm_unregister': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'fcm.php';
+
+            $body = json_decode(file_get_contents('php://input'), true);
+            if (!is_array($body)) { $body = []; }
+
+            /* CSRF (rule #29) — same standing rule as apns_unregister
+               applies uniformly to this state-changing authenticated
+               DELETE. */
+            $csrfToken = is_string($body['csrf_token'] ?? null) ? $body['csrf_token'] : null;
+            if (!validateCsrfRequest($csrfToken)) {
+                sendJson(['error' => 'Cross-origin request rejected.'], 403);
+                break;
+            }
+
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) {
+                sendJson(['error' => 'Not authenticated.'], 401);
+                break;
+            }
+            $userId = (int)$authUser['Id'];
+
+            $db = getDbMysqli();
+            if (!pushTokensTableExists($db)) {
+                sendJson(['ok' => true]); /* nothing to unregister on an un-migrated docroot */
+                break;
+            }
+
+            /* Mirrors apns_unregister's per-user bucket. */
+            $fcmUnregIp = $_SERVER['REMOTE_ADDR'] ?? '';
+            checkRateLimit('fcm_unregister', $fcmUnregIp, 30, 3600, true, $userId);
+            recordRateLimitHit('fcm_unregister', rateLimitKey($fcmUnregIp, $userId));
+
+            $token = is_string($body['token'] ?? null) ? trim($body['token']) : '';
+            if ($token === '' || strlen($token) > 191 || !preg_match('/^[\x21-\x7E]+$/', $token)) {
+                sendJson(['error' => 'Invalid push token.'], 400);
+                break;
+            }
+
+            $del = $db->prepare('DELETE FROM tblPushTokens WHERE UserId = ? AND Token = ?');
+            $del->bind_param('is', $userId, $token);
+            $del->execute();
+            $removed = $del->affected_rows > 0;
+            $del->close();
+
+            logActivity('push.token.unregister', 'user', (string)$userId, ['removed' => $removed]);
+            sendJson(['ok' => true]);
+            break;
+        }
+
+        /* =================================================================
          * USER FAVORITES — Server-side sync (#284)
          * ================================================================= */
 
@@ -5687,6 +7040,13 @@ if ($action !== null) {
                 sendJson(['error' => 'Not authenticated.'], 401);
                 break;
             }
+            /* C2 (epic #2180): the per-channel emergency brake. When saving to accounts is
+               paused on this site, refuse with 409 `account_writes_off_here` BEFORE any
+               change is made - EXCEPT a plain "merge", which runs READ-ONLY ($readOnly)
+               so a person on a new device still sees their account data. Reads,
+               sign-in and sign-out are never gated. */
+            $readOnly = false;
+            if (accountWritesRefuseUnlessMergeRead($readOnly)) { break; }
 
             $rawBody = file_get_contents('php://input');
             $body = json_decode($rawBody, true);
@@ -5709,6 +7069,52 @@ if ($action !== null) {
 
             $db = getDbMysqli();
             $userId = (int)$authUser['Id'];
+
+            /* PR 2a (epic #2180): the NEW rules - delete markers, `deleted` / `added` lists - apply
+               only when this site's switch is ticked (includes/profile_sync_gate.php). Off (the
+               default) means this handler behaves exactly as it did before. The markers also need
+               the B1 table: checked here, remembered for the request, and every marker call below
+               re-checks it. */
+            $psOn         = profileSyncEnabledHere();
+            $markersReady = $psOn && userSyncItemTombstonesReady($db);
+            /* A request that carries a `deleted` key (even `[]`) is "protocol 2": it names what the
+               person removed, so absence no longer means "deleted". */
+            $protocol2 = $psOn && userSyncExplicitProtocol($body);
+            $resolveSid = static function (string $s) use ($db): string {
+                return songPublicId_looksLikePublicId($s) ? (string)songPublicId_resolveToSongId($db, $s) : $s;
+            };
+            $deletedIds = $protocol2 ? userSyncCleanSongIdList($body['deleted'] ?? null, $resolveSid) : [];
+            $addedIds   = $protocol2 ? userSyncCleanSongIdList($body['added'] ?? null, $resolveSid) : [];
+
+            /* READ-ONLY merge on a paused site: return the stored favourites and change
+               NOTHING (no inserts, no deletes, no `syncedAt`, so the device does not
+               arm its deleting syncs). */
+            if ($readOnly) {
+                $stmt = $db->prepare(
+                    'SELECT SongId, Tags FROM tblUserFavorites WHERE UserId = ? ORDER BY CreatedAt DESC'
+                );
+                $stmt->bind_param('i', $userId);
+                $stmt->execute();
+                $roRows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+                $stmt->close();
+                $roReply = [
+                    'favorites' => array_map(static function ($row) {
+                        $t = $row['Tags'] !== null ? json_decode($row['Tags'], true) : [];
+                        return ['id' => $row['SongId'], 'tags' => is_array($t) ? array_values($t) : []];
+                    }, $roRows),
+                    'syncedAt'  => null,
+                    'truncated' => false,
+                    'cap'       => 500,
+                    'readOnly'  => true,
+                ];
+                if ($psOn) {
+                    /* A paused site still tells a device what was removed elsewhere (read only). */
+                    $roReply['tombstones'] = userSyncItemTombstoneList($db, $userId, 'favorite', $since);
+                    $roReply['protocol']   = 1;
+                }
+                sendJson($roReply);
+                break;
+            }
 
             /* Cap at 500 favourites, recording whether the cap BIT (#1649).
                Computed from the pre-slice count, because a truncated payload is
@@ -5750,6 +7156,46 @@ if ($action !== null) {
                 $localFavs[$sid] = $tags;
             }
 
+            /* PR 2a: with the markers table ready, everything from here to the commit is ONE
+               transaction under the person's row lock (the same lock the settings writer takes), so
+               a row and its delete marker can never exist together and two requests for one person
+               cannot interleave. Order inside it (plan 2a-3): explicit deletes, explicit adds,
+               read the markers, the old reads/absence deletes, upsert. */
+            try {
+            /* Inside the try, so a lock-wait timeout on the person's row can never leave a
+               transaction open: the catch below rolls back whatever was started. */
+            if ($markersReady) {
+                $db->begin_transaction();
+                userSyncLockPerson($db, $userId);
+            }
+
+            /* Explicit deletes (protocol 2). The marker is written EVEN WHEN NO ROW EXISTS (the delete
+               may be racing another device's add), then the row is removed. Before the B1 table
+               exists no marker is written but the row is still removed. */
+            $deleted = 0;
+            if ($deletedIds !== []) {
+                if ($markersReady) {
+                    /* Only songs that exist (or that the person really had) get a marker; a made-up id
+                       would only fill the person's notes list. Asked BEFORE the rows are deleted. */
+                    userSyncItemTombstoneWrite($db, $userId, 'favorite', userSyncKnownFavoriteIds($db, $userId, $deletedIds), userSyncNow($db), 'user');
+                }
+                $del = $db->prepare('DELETE FROM tblUserFavorites WHERE UserId = ? AND SongId = ?');
+                $delId = '';
+                $del->bind_param('is', $userId, $delId);
+                foreach ($deletedIds as $delId) {
+                    $del->execute();
+                    $deleted += $del->affected_rows;
+                }
+                $del->close();
+            }
+            /* Explicit adds: the person added these on purpose, so tear up their markers. Only ids that
+               are also in the payload (so a marker is never cleared without the row being saved). */
+            if ($markersReady && $addedIds !== []) {
+                userSyncItemTombstoneClear($db, $userId, 'favorite', array_values(array_intersect($addedIds, array_keys($localFavs))));
+            }
+            /* Read the markers AFTER the two steps above, so they already reflect them. */
+            $tombMap = $markersReady ? userSyncItemTombstoneMap($db, $userId, 'favorite') : [];
+
             /* Existing server favourites — id + tags (for the replace diff and
                the MERGE-mode tag union below). CreatedAt joins the SELECT for
                #1649's watermark guard: tblUserFavorites has no UpdatedAt, so
@@ -5769,6 +7215,21 @@ if ($action !== null) {
                 $serverTagMap[$r['SongId']] = is_array($decoded) ? $decoded : [];
             }
 
+            /* A row saved AFTER its delete marker was put there by older code that does not know
+               about markers (the live site before this change, a site with the switch off, a
+               cached old web page): the later save is the truth, so tear up the stale marker. Done
+               inside the lock, before the markers are used below. */
+            if ($markersReady && $tombMap !== []) {
+                $revived = userSyncItemTombstonesRevivedByRows(
+                    $tombMap,
+                    array_map(static fn(array $r): array => ['id' => (string)$r['SongId'], 'ts' => (string)$r['CreatedAt']], $serverRows)
+                );
+                if ($revived !== []) {
+                    userSyncItemTombstoneClear($db, $userId, 'favorite', $revived);
+                    $tombMap = array_diff_key($tombMap, array_flip($revived));
+                }
+            }
+
             /* Authoritative replace, guarded (#1649): delete server favourites
                the client no longer has — but ONLY when the payload was complete
                (not clipped by the 500 cap) and the row predates the client's
@@ -5783,9 +7244,10 @@ if ($action !== null) {
                 array_keys($localFavs),
                 $syncMode,
                 $truncated,
-                $since
+                $since,
+                $protocol2, /* a protocol-2 request names its deletions, so absence deletes nothing */
+                userSyncAbsenceDeleteRequiresSince() /* A8 */
             );
-            $deleted = 0;
             if (count($deletableIds) > 0) {
                 $del = $db->prepare('DELETE FROM tblUserFavorites WHERE UserId = ? AND SongId = ?');
                 $delId = '';
@@ -5795,6 +7257,17 @@ if ($action !== null) {
                     $deleted += $del->affected_rows;
                 }
                 $del->close();
+                /* An absence delete is a deletion too: leave a marker so a stale device cannot bring it back. */
+                if ($markersReady) {
+                    userSyncItemTombstoneWrite($db, $userId, 'favorite', $deletableIds, userSyncNow($db), 'user');
+                }
+            }
+
+            /* Which sent favourites may be saved? Those with no delete marker, plus deliberate adds
+               (see userSyncItemUpsertPlan()). With no markers the plan simply saves every one. */
+            $plan = userSyncItemUpsertPlan(array_map('strval', array_keys($localFavs)), $addedIds, $tombMap, $since, $protocol2);
+            if ($markersReady && $plan['clear'] !== []) {
+                userSyncItemTombstoneClear($db, $userId, 'favorite', $plan['clear']);
             }
 
             /* Upsert each payload favourite. Tags are only overwritten when
@@ -5810,7 +7283,8 @@ if ($action !== null) {
             $tagsBound = null;
             $upsert->bind_param('iss', $userId, $songIdBound, $tagsBound);
             $newlyAdded = 0;
-            foreach ($localFavs as $sid => $tags) {
+            foreach ($plan['upsert'] as $sid) {
+                $tags = $localFavs[$sid];
                 $songIdBound = $sid;
                 if ($syncMode === 'merge') {
                     /* MERGE = first-login reconcile: UNION the incoming tags
@@ -5839,6 +7313,10 @@ if ($action !== null) {
                     $upsert->execute();
                     if ($upsert->affected_rows === 1) $newlyAdded++; /* 1=insert, 2=update, 0=no change */
                 } catch (\Throwable $_e) {
+                    /* An error that ENDS the transaction must go up, never be skipped (PR 2a: this
+                       loop can now run inside one). Only then: with no transaction (the switch is off
+                       or the table is not there) one failed row is skipped exactly as before. */
+                    if ($markersReady && songRelocateIsTransactionFatal($_e)) { throw $_e; }
                     /* Orphan song id / transient error — skip, keep the batch. */
                 }
             }
@@ -5863,6 +7341,25 @@ if ($action !== null) {
                 return ['id' => $row['SongId'], 'tags' => is_array($t) ? array_values($t) : []];
             }, $finalRows);
 
+            /* The markers to hand back (so the device drops what was removed elsewhere), read inside
+               the same transaction. */
+            $replyTombstones = $markersReady
+                ? userSyncItemTombstonesWithoutLive(
+                    userSyncItemTombstoneList($db, $userId, 'favorite', $since),
+                    array_column($finalRows, 'SongId')
+                )
+                : [];
+
+            if ($markersReady) {
+                $db->commit();
+            }
+            } catch (\Throwable $_syncErr) {
+                if ($markersReady) {
+                    try { $db->rollback(); } catch (\Throwable $_r) { /* already gone */ }
+                }
+                throw $_syncErr;
+            }
+
             /* Audit (#535) — one row per sync, since the sync is the
                meaningful user action. `truncated` added by #1649: an over-cap
                sync is the single most useful thing to see in the log when a
@@ -5877,13 +7374,20 @@ if ($action !== null) {
                 ]);
             }
 
-            sendJson([
+            $favReply = [
                 'favorites' => $finalFavs,
                 /* #1649 — client stores this and returns it as `since`. */
                 'syncedAt'  => $syncedAt,
                 'truncated' => $truncated,
                 'cap'       => 500,
-            ]);
+            ];
+            if ($psOn) {
+                /* PR 2a: `protocol` is 2 when this request's `deleted` / `added` lists were honoured
+                   (a client clears the ids it sent only then); `tombstones` are removals made elsewhere. */
+                $favReply['tombstones'] = $replyTombstones;
+                $favReply['protocol']   = $protocol2 ? 2 : 1;
+            }
+            sendJson($favReply);
             break;
 
         /* -----------------------------------------------------------------
@@ -5903,6 +7407,10 @@ if ($action !== null) {
                 sendJson(['error' => 'Not authenticated.'], 401);
                 break;
             }
+            /* C2 (epic #2180): the per-channel emergency brake. When saving to accounts is
+               paused on this site, refuse with 409 `account_writes_off_here` BEFORE any
+               change is made. Reads, sign-in and sign-out are never gated. */
+            if (accountWritesRefuseIfOff()) { break; }
 
             $rawBody = file_get_contents('php://input');
             $body = json_decode($rawBody, true);
@@ -5922,12 +7430,36 @@ if ($action !== null) {
             }
 
             $db = getDbMysqli();
-            $stmt = $db->prepare('DELETE FROM tblUserFavorites WHERE UserId = ? AND SongId = ?');
             $authUserId = (int)$authUser['Id'];
-            $stmt->bind_param('is', $authUserId, $removeSongId);
-            $stmt->execute();
-            $affected = $stmt->affected_rows;
-            $stmt->close();
+            /* PR 2a (epic #2180): when this site's switch is ticked AND the B1 marker table exists, a
+               removal is also written down as a delete marker, under the person's row lock, so a
+               device with an older copy cannot bring the favourite back. Otherwise exactly as before. */
+            $markersReady = profileSyncEnabledHere() && userSyncItemTombstonesReady($db);
+            if ($markersReady) {
+                $db->begin_transaction();
+                try {
+                    userSyncLockPerson($db, $authUserId);
+                    /* A marker only for a song that exists or that the person really had (asked before the delete). */
+                    $removeMarkIds = userSyncKnownFavoriteIds($db, $authUserId, [$removeSongId]);
+                    $stmt = $db->prepare('DELETE FROM tblUserFavorites WHERE UserId = ? AND SongId = ?');
+                    $stmt->bind_param('is', $authUserId, $removeSongId);
+                    $stmt->execute();
+                    $affected = $stmt->affected_rows;
+                    $stmt->close();
+                    /* Written even when no row existed (the removal may be racing another device's add). */
+                    userSyncItemTombstoneWrite($db, $authUserId, 'favorite', $removeMarkIds, userSyncNow($db), 'user');
+                    $db->commit();
+                } catch (\Throwable $_rmErr) {
+                    try { $db->rollback(); } catch (\Throwable $_r) { /* already gone */ }
+                    throw $_rmErr;
+                }
+            } else {
+                $stmt = $db->prepare('DELETE FROM tblUserFavorites WHERE UserId = ? AND SongId = ?');
+                $stmt->bind_param('is', $authUserId, $removeSongId);
+                $stmt->execute();
+                $affected = $stmt->affected_rows;
+                $stmt->close();
+            }
             if ($affected > 0) {
                 logActivity('favorites.remove', 'song', $removeSongId, [], 'success', $authUserId);
             }
@@ -5990,6 +7522,13 @@ if ($action !== null) {
                 sendJson(['error' => 'Not authenticated.'], 401);
                 break;
             }
+            /* C2 (epic #2180): the per-channel emergency brake. When saving to accounts is
+               paused on this site, refuse with 409 `account_writes_off_here` BEFORE any
+               change is made - EXCEPT a plain "merge", which runs READ-ONLY ($readOnly)
+               so a person on a new device still sees their account data. Reads,
+               sign-in and sign-out are never gated. */
+            $readOnly = false;
+            if (accountWritesRefuseUnlessMergeRead($readOnly)) { break; }
 
             $rawBody = file_get_contents('php://input');
             $body = json_decode($rawBody, true);
@@ -6007,6 +7546,49 @@ if ($action !== null) {
             $db = getDbMysqli();
             $userId = (int)$authUser['Id'];
 
+            /* PR 2a (epic #2180): the same delete-marker rules as favorites_sync, for custom tags
+               (server side only; the web has no tag-removal screen yet). Applies only when this
+               site's switch is ticked; off means exactly the previous behaviour. */
+            $psOn         = profileSyncEnabledHere();
+            $markersReady = $psOn && userSyncItemTombstonesReady($db);
+            $protocol2    = $psOn && userSyncExplicitProtocol($body);
+            $cleanTagList = static function ($raw): array {
+                $out = [];
+                if (!is_array($raw)) { return []; }
+                foreach ($raw as $t) {
+                    if (!is_string($t)) { continue; }
+                    $t = mb_substr(trim($t), 0, 50);
+                    if ($t !== '') { $out[$t] = true; }
+                    if (count($out) >= 200) { break; }
+                }
+                return array_keys($out);
+            };
+            $deletedTags = $protocol2 ? $cleanTagList($body['deleted'] ?? null) : [];
+            $addedTags   = $protocol2 ? $cleanTagList($body['added'] ?? null) : [];
+
+            /* READ-ONLY merge on a paused site: return the stored tags and change
+               NOTHING (no inserts, no `syncedAt`). */
+            if ($readOnly) {
+                $stmt = $db->prepare('SELECT Tag FROM tblUserCustomTags WHERE UserId = ? ORDER BY Tag ASC');
+                $stmt->bind_param('i', $userId);
+                $stmt->execute();
+                $roTags = array_column($stmt->get_result()->fetch_all(MYSQLI_ASSOC), 'Tag');
+                $stmt->close();
+                $roTagReply = [
+                    'tags'      => $roTags,
+                    'syncedAt'  => null,
+                    'truncated' => false,
+                    'cap'       => 200,
+                    'readOnly'  => true,
+                ];
+                if ($psOn) {
+                    $roTagReply['tombstones'] = userSyncItemTombstoneList($db, $userId, 'custom_tag', $since);
+                    $roTagReply['protocol']   = 1;
+                }
+                sendJson($roTagReply);
+                break;
+            }
+
             /* Sanitise: trim, cap length at 50, drop empties, de-dupe,
                cap the pool at 200 tags. The 200-cap is applied to the DEDUPED
                list, so `truncated` correctly reports whether the user really
@@ -6023,12 +7605,58 @@ if ($action !== null) {
             $localTags = $capped['items'];
             $truncated = $capped['truncated'];
 
+            /* PR 2a: with the marker table ready, everything from here to the commit is ONE
+               transaction under the person's row lock (explicit deletes, explicit adds, read the
+               markers, absence deletes, insert). */
+            try {
+            /* Inside the try, so a lock-wait timeout on the person's row can never leave a
+               transaction open: the catch below rolls back whatever was started. */
+            if ($markersReady) {
+                $db->begin_transaction();
+                userSyncLockPerson($db, $userId);
+            }
+
+            $deleted = 0;
+            if ($deletedTags !== []) {
+                if ($markersReady) {
+                    userSyncItemTombstoneWrite($db, $userId, 'custom_tag', $deletedTags, userSyncNow($db), 'user');
+                }
+                $del = $db->prepare('DELETE FROM tblUserCustomTags WHERE UserId = ? AND Tag = ?');
+                $delTag = '';
+                $del->bind_param('is', $userId, $delTag);
+                foreach ($deletedTags as $delTag) {
+                    $del->execute();
+                    $deleted += $del->affected_rows;
+                }
+                $del->close();
+            }
+            if ($markersReady && $addedTags !== []) {
+                userSyncItemTombstoneClear($db, $userId, 'custom_tag', array_values(array_intersect($addedTags, $localTags)));
+            }
+            $tagTombMap = $markersReady ? userSyncItemTombstoneMap($db, $userId, 'custom_tag') : [];
+
+            /* Same as favourites: a tag saved AFTER its marker (by older code) beats the marker. */
+            if ($markersReady && $tagTombMap !== []) {
+                $stmt = $db->prepare('SELECT Tag, CreatedAt FROM tblUserCustomTags WHERE UserId = ?');
+                $stmt->bind_param('i', $userId);
+                $stmt->execute();
+                $tagAgeRows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+                $stmt->close();
+                $revivedTags = userSyncItemTombstonesRevivedByRows(
+                    $tagTombMap,
+                    array_map(static fn(array $r): array => ['id' => (string)$r['Tag'], 'ts' => (string)$r['CreatedAt']], $tagAgeRows)
+                );
+                if ($revivedTags !== []) {
+                    userSyncItemTombstoneClear($db, $userId, 'custom_tag', $revivedTags);
+                    $tagTombMap = array_diff_key($tagTombMap, array_flip($revivedTags));
+                }
+            }
+
             /* Replace: delete tags the client no longer has — subject to the
                shared #1649 guards (a truncated payload deletes nothing; a tag
                created after the client's `since` watermark is another device's
                and is kept). The SELECT stays inside the replace branch so merge
                mode still costs no extra query. */
-            $deleted = 0;
             if ($syncMode === 'replace') {
                 /* CreatedAt joins the SELECT for the watermark guard — it is
                    the only age signal tblUserCustomTags carries, and the DB
@@ -6048,7 +7676,9 @@ if ($action !== null) {
                     $localTags,
                     $syncMode,
                     $truncated,
-                    $since
+                    $since,
+                    $protocol2, /* a protocol-2 request names its deletions, so absence deletes nothing */
+                    userSyncAbsenceDeleteRequiresSince() /* A8 */
                 );
                 if (count($deletableTags) > 0) {
                     $del = $db->prepare('DELETE FROM tblUserCustomTags WHERE UserId = ? AND Tag = ?');
@@ -6059,14 +7689,24 @@ if ($action !== null) {
                         $deleted += $del->affected_rows;
                     }
                     $del->close();
+                    /* An absence delete is a deletion too: leave a marker. */
+                    if ($markersReady) {
+                        userSyncItemTombstoneWrite($db, $userId, 'custom_tag', $deletableTags, userSyncNow($db), 'user');
+                    }
                 }
+            }
+
+            /* Which sent tags may be saved? Those with no marker, plus deliberate adds. */
+            $tagPlan = userSyncItemUpsertPlan($localTags, $addedTags, $tagTombMap, $since, $protocol2);
+            if ($markersReady && $tagPlan['clear'] !== []) {
+                userSyncItemTombstoneClear($db, $userId, 'custom_tag', $tagPlan['clear']);
             }
 
             /* Insert any new tags (ignore duplicates). */
             $insert = $db->prepare('INSERT IGNORE INTO tblUserCustomTags (UserId, Tag) VALUES (?, ?)');
             $tagBound = '';
             $insert->bind_param('is', $userId, $tagBound);
-            foreach ($localTags as $t) {
+            foreach ($tagPlan['upsert'] as $t) {
                 $tagBound = $t;
                 $insert->execute();
             }
@@ -6082,6 +7722,20 @@ if ($action !== null) {
             $finalTags = array_column($stmt->get_result()->fetch_all(MYSQLI_ASSOC), 'Tag');
             $stmt->close();
 
+            $replyTagTombstones = $markersReady
+                ? userSyncItemTombstonesWithoutLive(userSyncItemTombstoneList($db, $userId, 'custom_tag', $since), $finalTags)
+                : [];
+
+            if ($markersReady) {
+                $db->commit();
+            }
+            } catch (\Throwable $_tagSyncErr) {
+                if ($markersReady) {
+                    try { $db->rollback(); } catch (\Throwable $_r) { /* already gone */ }
+                }
+                throw $_tagSyncErr;
+            }
+
             /* Audit (#1649) — this handler had no logging at all, unlike
                favorites.sync. A deleting or truncated tag sync is precisely
                what a curator needs to see when a user reports lost tags. */
@@ -6094,13 +7748,175 @@ if ($action !== null) {
                 ]);
             }
 
-            sendJson([
+            $tagReply = [
                 'tags'      => $finalTags,
                 /* #1649 — client stores this and returns it as `since`. */
                 'syncedAt'  => $syncedAt,
                 'truncated' => $truncated,
                 'cap'       => 200,
-            ]);
+            ];
+            if ($psOn) {
+                $tagReply['tombstones'] = $replyTagTombstones;
+                $tagReply['protocol']   = $protocol2 ? 2 : 1;
+            }
+            sendJson($tagReply);
+            break;
+
+        /* =================================================================
+         * PER-USER SONG MARKUP / NOTES — private notes + highlights (#1266
+         * Phase 1, dormant backend). A signed-in user's own margin notes on
+         * a song or a specific lyric line — NEVER published, NEVER visible
+         * to another user. Validation + persistence live in the ONE shared
+         * module includes/user_markup.php (required near the top of this
+         * file); this surface is on api.php (the public per-user pattern —
+         * getAuthenticatedUser() + 401, the global X-Requested-With CSRF
+         * gate above), NOT the editor-gated manage/editor/api2.php, because
+         * a congregant with no editor role must still be able to save a
+         * personal note.
+         *
+         * (Corrected 2026-09-08: this said "no client calls any of these
+         * three actions yet". That was true when written and is not now —
+         * `js/modules/song-markup.js` calls all three: `user_markup_list`
+         * at line 168, `user_markup_upsert` at lines 684/707, and
+         * `user_markup_delete` at lines 670/729, wiring up the note and
+         * highlight popover on the song page. Left as a correction rather
+         * than a silent reword, because a private per-user note is real
+         * user data now — anyone weighing a destructive change to this
+         * table should not read "dormant" and assume there is nothing to
+         * lose.)
+         * ================================================================= */
+
+        /* -----------------------------------------------------------------
+         * List the authenticated user's markup rows for one song.
+         * GET ?action=user_markup_list&songId=CP-0001
+         * Returns: { "markup": [ {...}, ... ] } — [] both when the table is
+         * un-migrated (fail-open read, rule #19) and when the user has none.
+         * ----------------------------------------------------------------- */
+        case 'user_markup_list':
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) {
+                sendJson(['error' => 'Not authenticated.'], 401);
+                break;
+            }
+
+            $markupSongId = trim((string)($_GET['songId'] ?? $_GET['song_id'] ?? ''));
+            if (!preg_match('/^[A-Za-z]+-\d+$/', $markupSongId)) {
+                sendJson(['error' => 'Invalid song ID.'], 400);
+                break;
+            }
+
+            $db = getDbMysqli();
+            $markupRows = userMarkupListForSong($db, (int)$authUser['Id'], $markupSongId);
+
+            sendJson(['markup' => $markupRows]);
+            break;
+
+        /* -----------------------------------------------------------------
+         * Create or update one markup row.
+         * POST body (JSON): { "songId": "CP-0001", "id"?: 123,
+         *   "kind"?: "note"|"highlight" (default "note"), "colour"?: "...",
+         *   "body"?: "...", "startLineId"?: 456, "endLineId"?: 789 }
+         * Status codes: 401 unauthenticated; 409 {reason:'not_migrated'} if
+         * tblUserSongMarkup is absent (rule #35 — status carries the kind of
+         * failure, never the client parsing this file's prose); 404 if
+         * songId doesn't resolve to a real, visible song; 422 on an invalid
+         * kind/colour/body/line-ownership/row-cap, or an `id` that doesn't
+         * belong to this user (folded into 422, not 404 — see
+         * userMarkupUpsert()'s doc-block on why that case is never
+         * distinguishable from "doesn't exist"); 200 with the RE-READ
+         * stored row.
+         * ----------------------------------------------------------------- */
+        case 'user_markup_upsert':
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) {
+                sendJson(['error' => 'Not authenticated.'], 401);
+                break;
+            }
+            /* C2 (epic #2180): the per-channel emergency brake. When saving to accounts is
+               paused on this site, refuse with 409 `account_writes_off_here` BEFORE any
+               change is made. Reads, sign-in and sign-out are never gated. */
+            if (accountWritesRefuseIfOff()) { break; }
+
+            $db = getDbMysqli();
+            if (!userMarkupTableReady($db)) {
+                sendJson(['error' => 'Song markup is not available on this server yet.', 'reason' => 'not_migrated'], 409);
+                break;
+            }
+
+            $markupBody = json_decode((string)file_get_contents('php://input'), true);
+            if (!is_array($markupBody)) {
+                sendJson(['error' => 'Invalid JSON body.'], 400);
+                break;
+            }
+
+            $markupSongId = trim((string)($markupBody['songId'] ?? $markupBody['song_id'] ?? ''));
+            if (!preg_match('/^[A-Za-z]+-\d+$/', $markupSongId)) {
+                sendJson(['error' => 'Invalid song ID.'], 400);
+                break;
+            }
+
+            try {
+                $markupRow = userMarkupUpsert($db, (int)$authUser['Id'], $markupSongId, $markupBody);
+            } catch (\InvalidArgumentException $e) {
+                sendJson(['error' => $e->getMessage()], 422);
+                break;
+            } catch (\RuntimeException $e) {
+                sendJson(['error' => $e->getMessage()], 404);
+                break;
+            }
+
+            /* No logActivity() here, deliberately — Body is the user's
+               PRIVATE note text and does not belong in the shared activity
+               log (mirrors the "never logActivity a note Body" contract in
+               includes/user_markup.php's doc-block). */
+            sendJson(['ok' => true, 'markup' => $markupRow]);
+            break;
+
+        /* -----------------------------------------------------------------
+         * Delete one of the authenticated user's markup rows.
+         * POST body (JSON): { "id": 123 }
+         * Ownership-scoped in the SQL WHERE clause itself (Id AND UserId);
+         * answers {ok:true} whether or not a row actually existed to delete,
+         * so a stale/foreign id cannot be used to probe for existence
+         * (mirrors favorites_remove).
+         * ----------------------------------------------------------------- */
+        case 'user_markup_delete':
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) {
+                sendJson(['error' => 'Not authenticated.'], 401);
+                break;
+            }
+            /* C2 (epic #2180): the per-channel emergency brake. When saving to accounts is
+               paused on this site, refuse with 409 `account_writes_off_here` BEFORE any
+               change is made. Reads, sign-in and sign-out are never gated. */
+            if (accountWritesRefuseIfOff()) { break; }
+
+            $db = getDbMysqli();
+            if (!userMarkupTableReady($db)) {
+                sendJson(['error' => 'Song markup is not available on this server yet.', 'reason' => 'not_migrated'], 409);
+                break;
+            }
+
+            $markupBody = json_decode((string)file_get_contents('php://input'), true);
+            $markupId   = is_array($markupBody) ? (int)($markupBody['id'] ?? 0) : 0;
+            if ($markupId <= 0) {
+                sendJson(['error' => 'A valid id is required.'], 400);
+                break;
+            }
+
+            userMarkupDelete($db, (int)$authUser['Id'], $markupId);
+
+            sendJson(['ok' => true]);
             break;
 
         /* =================================================================
@@ -6164,7 +7980,7 @@ if ($action !== null) {
             $reqTitle    = mb_substr(trim($body['title'] ?? ''), 0, 500);
             $reqSongbook = mb_substr(trim($body['songbook'] ?? ''), 0, 100);
             $reqNumber   = mb_substr(trim($body['song_number'] ?? ''), 0, 20);
-            $reqLanguage = mb_substr(trim($body['language'] ?? 'en'), 0, 10);
+            $reqLanguage = mb_substr(trim($body['language'] ?? 'en'), 0, 10);   /* #2134 — known: still defaults to 'en' and cuts to 10 characters; filed separately, not part of #2132 */
             $reqDetails  = mb_substr(trim($body['details'] ?? ''), 0, 2000);
             $reqEmail    = mb_substr(trim($body['contact_email'] ?? ''), 0, 255);
 
@@ -6430,6 +8246,46 @@ if ($action !== null) {
             break;
 
         /* -----------------------------------------------------------------
+         * BCP 47 subtag live search (BCP 47 registry plan §4.3, M2/M3)
+         *
+         * GET ?action=language_search|script_search|region_search|variant_search&q=<text>&limit=12
+         *   → {"suggestions":[{"code":"en","name":"English","nativeName":"English","scope":"individual"}]}
+         *
+         * Public (mirrors the `action=variants` precedent: registry data is
+         * public, native clients get parity, and the picker no longer
+         * depends on an admin-only /manage/songbooks URL from editor
+         * surfaces). ONE shared core, bcp47SubtagSearch() —
+         * includes/language_names.php — four thin cases differing only in
+         * `$kind`; never re-fork the query per subtag (rule #22).
+         *
+         * Replaces the WHOLE-CATALOGUE datalist the picker used to build
+         * from `action=languages` for every keystroke's suggestion set:
+         * `js/modules/ietf-language-picker.js` now calls these via
+         * `window.iHymnsPlaceSearch.attach()` (rule #43) instead. The
+         * bulk-dump actions (`languages`/`scripts`/`regions`/`variants`
+         * above) are UNCHANGED — they remain a documented native-client
+         * contract; only the picker's OWN typeahead moved to search.
+         *
+         * Empty `q` → `{"suggestions":[]}`. Un-migrated tables → `[]` +
+         * `note` (the existing sibling contract every action above already
+         * follows). tests/test-bcp47-search-endpoints.js asserts every
+         * emitted `action=*_search` literal in the tree has a matching
+         * case here (or the legacy songbooks.php alias).
+         * ----------------------------------------------------------------- */
+        case 'language_search':
+        case 'script_search':
+        case 'region_search':
+        case 'variant_search': {
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'language_names.php';
+            $db    = getDbMysqli();
+            $kind  = substr($action, 0, -strlen('_search'));   // 'language_search' -> 'language', etc.
+            $q     = trim((string)($_GET['q'] ?? ''));
+            $limit = max(1, min(50, (int)($_GET['limit'] ?? 12)));
+            sendJson(bcp47SubtagSearch($db, $kind, $q, $limit));
+            break;
+        }
+
+        /* -----------------------------------------------------------------
          * Get translations for a specific song
          * Parameters: id (required) — source song ID
          * ----------------------------------------------------------------- */
@@ -6454,17 +8310,21 @@ if ($action !== null) {
                for the sibling-translations lookup further down via
                $sourceId — bind by reference so $forwardId can be
                re-assigned for the second execute. */
+            /* #2137 — no JOIN to tblLanguages: the stored tag IS the language
+               (policy LANG-001). The old INNER JOIN dropped every translation
+               whose tag carried a region or script (`pt-BR`), because that
+               table holds bare codes only; names are added below from the
+               registry by resolveLanguageMeta(), used for the NAME alone. The
+               old ORDER BY l.Name is replaced by the reader's order below. */
             $stmt = $db->prepare(
                 'SELECT t.TranslatedSongId AS songId, t.TargetLanguage AS language,
                         t.Translator AS translator, t.Verified AS verified,
-                        l.Name AS languageName, l.NativeName AS languageNativeName,
                         s.Title AS title, s.Number AS number
                  FROM tblSongTranslations t
-                 JOIN tblLanguages l ON l.Code = t.TargetLanguage
                  JOIN tblSongs s ON s.SongId = t.TranslatedSongId
                  WHERE t.SourceSongId = ? AND ' . songVisibleSql($db, 's') . '
                    AND ' . songServableSql($db, 's') . '
-                 ORDER BY l.Name ASC'
+                 ORDER BY t.Id'
             );   /* #1694/#1765 — a hidden translation target, or one in a
                     disabled songbook, is not offered (the sibling pass below
                     re-executes THIS statement, so it is filtered by the same
@@ -6495,10 +8355,8 @@ if ($action !== null) {
                 if (empty($seen[$sourceId])) {
                     $stmtSrc = $db->prepare(
                         'SELECT s.SongId AS songId, s.Language AS language,
-                                s.Title AS title, s.Number AS number,
-                                l.Name AS languageName, l.NativeName AS languageNativeName
+                                s.Title AS title, s.Number AS number
                          FROM tblSongs s
-                         LEFT JOIN tblLanguages l ON l.Code = s.Language
                          WHERE s.SongId = ? AND ' . songVisibleSql($db, 's') . '
                            AND ' . songServableSql($db, 's')
                     );   /* #1694/#1765 — a hidden source song, or one in a
@@ -6511,6 +8369,9 @@ if ($action !== null) {
                         $src['translator'] = '';
                         $src['verified'] = false;
                         $src['number'] = (int)$src['number'];
+                        /* #2137 — the source of a translation cluster IS the
+                           original (policy LANG-010 / UI-030): it goes first. */
+                        $src['isOriginal'] = true;
                         $seen[$sourceId] = true;
                         $translations[] = $src;
                     }
@@ -6622,12 +8483,9 @@ if ($action !== null) {
                         "SELECT s.SongId      AS songId,
                                 s.Language    AS language,
                                 s.Title       AS title,
-                                s.Number      AS number,
-                                l.Name        AS languageName,
-                                l.NativeName  AS languageNativeName
+                                s.Number      AS number
                            FROM tblWorkSongs ws
                            JOIN tblSongs s ON s.SongId = ws.SongId
-                           LEFT JOIN tblLanguages l ON l.Code = s.Language
                           WHERE ws.WorkId IN ($placeholders)
                             AND " . songVisibleSql($db, 's') . "
                             AND " . songServableSql($db, 's')
@@ -6664,6 +8522,38 @@ if ($action !== null) {
                     $stmt->close();
                 }
             }
+
+            /* #2137 — names and order for THIS reader (the shared language
+               policy, Part B). Each row gets its language's English name
+               ("Portuguese (Brazil)"), its own name ("português") and its text
+               direction from resolveLanguageMeta() — which uses the registry
+               for the base language's NAME only — and `isOriginal` (false
+               unless set above). Then the list is ordered for the reader: the
+               languages they chose first, in their order (UI-020; this action
+               is not cached, and apiFetch sends their preferences in the
+               X-Preferred-Languages header), then the original, then the rest
+               alphabetically by name (UI-030, UI-040). */
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'language_names.php';
+            foreach ($translations as &$_tr) {
+                $_lang = trim((string)($_tr['language'] ?? ''));
+                $_tidy = mediaLanguageReady() ? mediaLanguageTagForStorage($_lang) : $_lang;
+                if (is_string($_tidy)) {
+                    $_tr['language'] = $_tidy;
+                }
+                $_meta = resolveLanguageMeta((string)$_tr['language']);
+                $_tr['languageName']       = $_meta['name'];
+                $_tr['languageNativeName'] = $_meta['nativeName'];
+                $_tr['textDirection']      = $_meta['dir'];
+                $_tr['isOriginal']         = !empty($_tr['isOriginal']);
+            }
+            unset($_tr, $_lang, $_tidy, $_meta);
+            $translations = mediaLanguageSortForReader(
+                $translations,
+                'language',
+                'isOriginal',
+                resolvePreferredLanguagesForRequest(getAuthenticatedUser()),
+                'resolveLanguageName'
+            );
 
             sendJson(['translations' => $translations, 'sourceId' => $translationSongId]);
             break;
@@ -6810,6 +8700,17 @@ if ($action !== null) {
                 $intAppsStatusPayload['remoteFeatures'] = $intAppsFeatures;
             }
 
+            /* #947/#340 — the dormant CAPTCHA client config (provider, public
+               site key, widget script URL, JS global, POST field, gated forms).
+               ABSENT key when unconfigured, exactly like remoteFeatures above,
+               so a dormant install's app_status is byte-identical (P1). NEVER
+               the secret — captchaClientConfig() cannot carry it. */
+            $captchaStatusPayload = [];
+            $captchaClient = captchaClientConfig();
+            if ($captchaClient !== null) {
+                $captchaStatusPayload['captcha'] = $captchaClient;
+            }
+
             sendJson([
                 'maintenance'         => $inMaintenance,
                 'maintenanceMessage'  => ($inMaintenance && function_exists('maintenanceMessage')) ? maintenanceMessage() : '',
@@ -6841,7 +8742,17 @@ if ($action !== null) {
                 'appleSiwaServicesId' => $appleWebEnabledForStatus
                     ? (string)(getAppSetting('apple_siwa_services_id', '') ?? '')
                     : null,
-            ] + $intAppsStatusPayload);
+                /* PR 3 H2 — the two per-site switches a native app needs to know about, as plain
+                   booleans (false when off, when it cannot be read, or when the database is not
+                   ready). An app that does not know these keys reads them as false, so an older app
+                   is unaffected. `deviceSignin`: one sign-in per device (swap, automatic sign-in key);
+                   `profileSync`: the account's new small-item sync (and the sign-out clearing). */
+                'deviceSignin'        => deviceSigninActiveHere($db),
+                'profileSync'         => (static function () use ($db): bool {
+                    require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'profile_sync.php';
+                    return profileSyncActiveHere($db);
+                })(),
+            ] + $intAppsStatusPayload + $captchaStatusPayload);
 
             /* #1725/#1730 — the gateway refresh happens AFTER the response is
                already on the wire, never on this endpoint's critical path.
@@ -6884,8 +8795,11 @@ if ($action !== null) {
          * a few dozen bytes and is cacheable for 5 minutes since
          * subtags rarely change.
          *
-         * Response: { subtags: ['en', 'es', 'fr', ...] }
-         *           (lowercase, sorted, de-duplicated)
+         * Response: { subtags: ['en', 'es', 'fr', ...],
+         *             names:   { en: 'English', es: 'Spanish', … } }
+         *           (subtags: lowercase, sorted, de-duplicated; names: #2137 —
+         *            each language's English name from the registry, so a
+         *            client can label a chip "Chinese" rather than "ZH")
          * ----------------------------------------------------------------- */
         case 'catalogue_language_subtags':
             $db = getDbMysqli();
@@ -6905,7 +8819,8 @@ if ($action !== null) {
                 if ($res) {
                     while ($r = $res->fetch_row()) {
                         $sub = (string)$r[0];
-                        if (preg_match('/^[a-z]{2,3}$/', $sub)) {
+                        /* #2132 — und / mul / zxx always pass the filter, so they are not a choice. */
+                        if (preg_match('/^[a-z]{2,3}$/', $sub) && !in_array($sub, IHYMNS_LANGUAGE_FILTER_ALWAYS_SHOWN, true)) {
                             $subtags[$sub] = true;
                         }
                     }
@@ -6938,7 +8853,7 @@ if ($action !== null) {
                     if ($res) {
                         while ($r = $res->fetch_row()) {
                             $sub = (string)$r[0];
-                            if (preg_match('/^[a-z]{2,3}$/', $sub)) {
+                            if (preg_match('/^[a-z]{2,3}$/', $sub) && !in_array($sub, IHYMNS_LANGUAGE_FILTER_ALWAYS_SHOWN, true)) {   /* #2132 */
                                 $subtags[$sub] = true;
                             }
                         }
@@ -6950,11 +8865,19 @@ if ($action !== null) {
             $list = array_keys($subtags);
             sort($list);
 
+            /* #2137 — each language's name, so the settings chips can show
+               "Chinese" instead of "ZH" (the shared policy's UI-010). */
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'language_names.php';
+            $names = [];
+            foreach ($list as $sub) {
+                $names[$sub] = resolveLanguageName($sub);
+            }
+
             /* Cache for 5 min (subtag set rarely changes). The Vary
                header is conservative — same result for every visitor
                regardless of auth state. */
             header('Cache-Control: public, max-age=300');
-            sendJson(['subtags' => $list]);
+            sendJson(['subtags' => $list, 'names' => (object)$names]);
             break;
 
         /* =================================================================
@@ -6979,6 +8902,10 @@ if ($action !== null) {
                 sendJson(['error' => 'Not authenticated.'], 401);
                 break;
             }
+            /* C2 (epic #2180): the per-channel emergency brake. When saving to accounts is
+               paused on this site, refuse with 409 `account_writes_off_here` BEFORE any
+               change is made. Reads, sign-in and sign-out are never gated. */
+            if (accountWritesRefuseIfOff()) { break; }
 
             $rawBody = file_get_contents('php://input');
             $body = json_decode($rawBody, true);
@@ -7036,6 +8963,10 @@ if ($action !== null) {
                 sendJson(['error' => 'Not authenticated.'], 401);
                 break;
             }
+            /* C2 (epic #2180): the per-channel emergency brake. When saving to accounts is
+               paused on this site, refuse with 409 `account_writes_off_here` BEFORE any
+               change is made. Reads, sign-in and sign-out are never gated. */
+            if (accountWritesRefuseIfOff()) { break; }
 
             $rawBody = file_get_contents('php://input');
             $body = json_decode($rawBody, true);
@@ -7108,6 +9039,10 @@ if ($action !== null) {
                 sendJson(['error' => 'Not authenticated.'], 401);
                 break;
             }
+            /* C2 (epic #2180): the per-channel emergency brake. When saving to accounts is
+               paused on this site, refuse with 409 `account_writes_off_here` BEFORE any
+               change is made. Reads, sign-in and sign-out are never gated. */
+            if (accountWritesRefuseIfOff()) { break; }
 
             $rawBody = file_get_contents('php://input');
             $body = json_decode($rawBody, true);
@@ -7147,10 +9082,13 @@ if ($action !== null) {
             /* Invalidate all OTHER tokens (keep the current one) */
             $currentToken = getAuthBearerToken();
             $currentTokenHash = hash('sha256', $currentToken);
-            $stmt = $db->prepare('DELETE FROM tblApiTokens WHERE UserId = ? AND Token != ?');
-            $stmt->bind_param('is', $authUserId, $currentTokenHash);
-            $stmt->execute();
-            $stmt->close();
+            /* PR 3 H4: the ONE door. It keeps this sign-in, but ALWAYS cancels the automatic sign-in keys
+               (a key left alive would sign the other devices straight back in) and removes the push
+               registrations tied to the other sign-ins. */
+            /* Review finding 7: where push is tied to a sign-in, also remove the registrations tied to none (they predate the
+               tie and may belong to a device the person wanted gone); the app re-registers on its next open. */
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'apns.php';
+            apiTokenRevokeAllForUser($db, $authUserId, $currentTokenHash, 'password_change', apnsPerSessionHere());
 
             sendJson(['ok' => true, 'message' => 'Password changed successfully.']);
             break;
@@ -7175,6 +9113,10 @@ if ($action !== null) {
                 sendJson(['error' => 'Not authenticated.'], 401);
                 break;
             }
+            /* C2 (epic #2180): the per-channel emergency brake. When saving to accounts is
+               paused on this site, refuse with 409 `account_writes_off_here` BEFORE any
+               change is made. Reads, sign-in and sign-out are never gated. */
+            if (accountWritesRefuseIfOff()) { break; }
 
             $rawBody = file_get_contents('php://input');
             $body = json_decode($rawBody, true);
@@ -7323,6 +9265,10 @@ if ($action !== null) {
                 sendJson(['error' => 'Not authenticated.'], 401);
                 break;
             }
+            /* C2 (epic #2180): the per-channel emergency brake. When saving to accounts is
+               paused on this site, refuse with 409 `account_writes_off_here` BEFORE any
+               change is made. Reads, sign-in and sign-out are never gated. */
+            if (accountWritesRefuseIfOff()) { break; }
             $authUserId = (int)$authUser['Id'];
             $db = getDbMysqli();
             $clientIp = $_SERVER['REMOTE_ADDR'] ?? '';
@@ -7685,15 +9631,17 @@ if ($action !== null) {
             }
 
             /* Mint the standard bearer token — byte-identical machinery to
-               auth_login (api.php ~2216) / auth_apple (api.php ~3286). */
-            $token       = bin2hex(random_bytes(32));
-            $expiresAtTs = time() + 30 * 86400;
-            $expiresAt   = gmdate('Y-m-d H:i:s', $expiresAtTs);
-            $tokenHash   = hash('sha256', $token);
-            $tstmt = $db->prepare('INSERT INTO tblApiTokens (Token, UserId, ExpiresAt) VALUES (?, ?, ?)');
-            $tstmt->bind_param('sis', $tokenHash, $userId, $expiresAt);
-            $tstmt->execute();
-            $tstmt->close();
+               auth_login (api.php ~2216) / auth_apple (api.php ~3286).
+               #1975 no-device-meta: this is the DEVICE-CODE pairing flow for
+               limited-input devices (a TV / set-top box), whose request UA is
+               not a browser — the web auto-name fallback would mislabel it, so
+               naming is left to that device's own client sending platform +
+               device name. Guarded by tests/php/test-api-token-device-meta.php. */
+            /* C3 (epic #2180): through the ONE token maker. `null` meta = no-device-meta
+               (the reason is the paragraph above). */
+            /* H1: only the install id is passed (NOT device details: the guard above stays), so a TV that pairs again
+               replaces its own earlier sign-in instead of adding a row. A missing/bad id is simply ignored. */
+            $token       = apiTokenMint($db, (int)$userId, null, 'device_code', $expiresAtTs, apiTokenCleanInstallId($body['deviceInstallId'] ?? null));
             setAuthTokenCookie($token, $expiresAtTs);
             $updLogin = $db->prepare('UPDATE tblUsers SET LastLoginAt = NOW(), LoginCount = LoginCount + 1 WHERE Id = ?');
             $updLogin->bind_param('i', $userId);
@@ -8389,30 +10337,30 @@ if ($action !== null) {
                 break;
             }
 
+            /* #2006 (plan §11 OD-2) — delegates to the SAME
+               restrictionAdminValidate()/…Create() core
+               manage/restrictions.php's `create` case calls, closing a
+               pre-existing gap: this action used to run its own inline
+               INSERT with NO vocabulary validation at all, so a native
+               client could store a restriction type/effect/priority the
+               evaluator (content_access.php) would silently never honour.
+               json_decode(..., true) can return null/non-array for a
+               malformed body — coerce to [] so restrictionAdminValidate()
+               (which only reads known string/int keys) sees an empty,
+               cleanly-rejected input rather than a warning. */
             $rawBody = file_get_contents('php://input');
             $body = json_decode($rawBody, true);
+            if (!is_array($body)) {
+                $body = [];
+            }
+            $result = restrictionAdminValidate($body);
+            if ($result['error'] !== null) {
+                sendJson(['error' => $result['error']], 422);
+                break;
+            }
 
             $db = getDbMysqli();
-            $stmt = $db->prepare(
-                'INSERT INTO tblContentRestrictions
-                 (EntityType, EntityId, RestrictionType, TargetType, TargetId, Effect, Priority, Reason)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-            );
-            /* Six string columns + Priority(int) + Reason(string). */
-            $entityType  = trim($body['entity_type']      ?? '');
-            $entityIdStr = trim($body['entity_id']        ?? '');
-            $restrType   = trim($body['restriction_type'] ?? '');
-            $targetType  = trim($body['target_type']      ?? '');
-            $targetIdStr = trim($body['target_id']        ?? '');
-            $effect      = trim($body['effect']           ?? 'deny');
-            $priority    = (int)($body['priority']        ?? 0);
-            $reason      = trim($body['reason']           ?? '');
-            $stmt->bind_param('ssssssis',
-                $entityType, $entityIdStr, $restrType, $targetType,
-                $targetIdStr, $effect, $priority, $reason);
-            $stmt->execute();
-            $newId = (int)$db->insert_id;
-            $stmt->close();
+            $newId = restrictionAdminCreate($db, $result['fields']);
 
             sendJson(['ok' => true, 'id' => $newId], 201);
             break;
@@ -8442,11 +10390,9 @@ if ($action !== null) {
                 break;
             }
 
+            /* #2006 — delegates to the shared core. */
             $db = getDbMysqli();
-            $stmt = $db->prepare('DELETE FROM tblContentRestrictions WHERE Id = ?');
-            $stmt->bind_param('i', $delId);
-            $stmt->execute();
-            $stmt->close();
+            restrictionAdminDelete($db, $delId);
 
             sendJson(['ok' => true]);
             break;
@@ -8491,6 +10437,10 @@ if ($action !== null) {
             }
             $authUser = getAuthenticatedUser();
             if (!$authUser) { sendJson(['error' => 'Auth required.'], 401); break; }
+            /* C2 (epic #2180): the per-channel emergency brake. When saving to accounts is
+               paused on this site, refuse with 409 `account_writes_off_here` BEFORE any
+               change is made. Reads, sign-in and sign-out are never gated. */
+            if (accountWritesRefuseIfOff()) { break; }
             $user = [
                 'id'       => $authUser['Id'] ?? null,
                 'role'     => $authUser['Role'] ?? null,
@@ -8521,6 +10471,10 @@ if ($action !== null) {
             }
             $authUser = getAuthenticatedUser();
             if (!$authUser) { sendJson(['error' => 'Auth required.'], 401); break; }
+            /* C2 (epic #2180): the per-channel emergency brake. When saving to accounts is
+               paused on this site, refuse with 409 `account_writes_off_here` BEFORE any
+               change is made. Reads, sign-in and sign-out are never gated. */
+            if (accountWritesRefuseIfOff()) { break; }
             $body    = json_decode((string)file_get_contents('php://input'), true) ?: [];
             $surface = (string)($body['surface'] ?? '');
             if (!in_array($surface, CARD_LAYOUT_SURFACES, true)) {
@@ -9258,6 +11212,7 @@ if ($action !== null) {
                      JOIN tblSongs s ON s.SongId = h.SongId
                      LEFT JOIN tblSongbooks sb ON sb.Abbreviation = s.SongbookAbbr
                      WHERE h.ViewedAt > DATE_SUB(NOW(), INTERVAL ? DAY)
+                       AND ' . songHistoryCountableSql($db, 'h') . '
                        AND ' . songVisibleSql($db, 's') . '
                        AND ' . songServableSql($db, 's') . '
                      GROUP BY h.SongId, s.Title, s.Number, s.SongbookAbbr, sb.Name, s.Language
@@ -9356,6 +11311,214 @@ if ($action !== null) {
             break;
 
         /* -----------------------------------------------------------------
+         * "Your most viewed" (account/profile rewrite PR 2a, step 2a-7, #2175)
+         *
+         * GET ?action=my_most_viewed&period=30d|90d|12m|all
+         *
+         * The signed-in person's OWN most-opened songs over a period. Counts all of
+         * their views (one account, everywhere). With no `period` the person's saved
+         * choice (profile item home.mostViewedPeriod) is used, else 12 months.
+         * Replies: 200 {songs:[{songId,title,number,songbook,songbookName,language,views}],
+         * period}; 400 {reason:'invalid_period'}; 401; 405; 409 {reason:'profile_sync_disabled'}
+         * (the new account behaviour is not switched on for this site); 429. Logic lives in
+         * includes/my_most_viewed.php.
+         * ----------------------------------------------------------------- */
+        case 'my_most_viewed':
+            if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+                sendJson(['error' => 'GET method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) {
+                sendJson(['error' => 'Not authenticated.'], 401);
+                break;
+            }
+            /* Dormant until an admin switches the new account behaviour on for this site. */
+            if (!profileSyncEnabledHere()) {
+                sendJson(profileSyncDisabledBody(), 409);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'my_most_viewed.php';
+            $mvUserId = (int)$authUser['Id'];
+            /* Per signed-in person; fails open (counting must never break a read). */
+            enforceReadRateLimit('my_most_viewed', MY_MOST_VIEWED_RATE_PER_MINUTE, 0, 'uid:' . $mvUserId);
+
+            $mvRaw = $_GET['period'] ?? null;
+            if ($mvRaw !== null && $mvRaw !== '' && !myMostViewedPeriodValid($mvRaw)) {
+                sendJson(['error' => 'Unknown period.', 'reason' => 'invalid_period'], 400);
+                break;
+            }
+            try {
+                $db = getDbMysqli();
+                $mvPeriod = ($mvRaw === null || $mvRaw === '') ? myMostViewedDefaultPeriod($db, $mvUserId) : (string)$mvRaw;
+                $mvSongs = myMostViewedRows($db, $mvUserId, $mvPeriod);
+                /* Language filter (#736): applied in memory after the LIMIT, like popular_songs. */
+                $_langPred = makeLanguageFilterPredicate(resolvePreferredLanguagesForRequest($authUser));
+                $mvSongs = array_slice(array_values(array_filter($mvSongs, $_langPred)), 0, MY_MOST_VIEWED_KEEP);
+                sendJson(['songs' => $mvSongs, 'period' => $mvPeriod]);
+            } catch (\Throwable $e) {
+                error_log('[api/my_most_viewed] ' . $e->getMessage());
+                sendJson(['songs' => [], 'period' => ($mvRaw !== null && $mvRaw !== '' ? (string)$mvRaw : MY_MOST_VIEWED_DEFAULT_PERIOD), 'fallback' => true]);
+            }
+            break;
+
+        /* -----------------------------------------------------------------
+         * profile_sync - one way to keep small personal items in step (PR 2b, 2b-3)
+         *
+         * The theme, text size, chord style, recent songbooks, a key and capo per
+         * song, and so on. A device sends only what it changed; the server keeps
+         * what the one registry allows, hands back what it refused, and numbers
+         * each accepted change so other devices can ask "what happened after N?".
+         *
+         *   GET  ?action=profile_sync&cursor=N       read
+         *   POST ?action=profile_sync                {schemaVersion, client:{platform,appVersion},
+         *                                             cursor, changes:[{section,key,op,value}]}
+         *        then reads, in the same reply.
+         * Replies:
+         *   200 {ok, cursor, more, resetCursor, schemaVersion, changes, rejected, applied}
+         *   400 {reason:'invalid_request'}; 401; 403; 405
+         *   409 {reason:'profile_sync_disabled'}  (not switched on for this site)
+         *       {reason:'profile_sync_not_ready'} (switched on, database objects not created yet)
+         *       {reason:'account_writes_off_here'} (POST only: saving is paused on this site; a GET still reads)
+         *   413 {reason:'body_too_large'} (over 64 KiB) or {reason:'too_many_changes'} (over 200)
+         *   429; 503 when the database cannot be used.
+         * All logic is in includes/profile_sync.php (rules #22, #48).
+         * ----------------------------------------------------------------- */
+        case 'profile_sync': {
+            $psMethod = $_SERVER['REQUEST_METHOD'];
+            if ($psMethod !== 'GET' && $psMethod !== 'POST') {
+                sendJson(['error' => 'GET or POST required.'], 405);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'profile_sync.php';
+            /* A POST changes saved data: same-origin check. Two things must be true of EVERY POST, a Bearer one included:
+               the global gate at the top of this file already demanded `X-Requested-With: XMLHttpRequest`, and
+               validateCsrfRequest() demands that header again and refuses an Origin / Referer from another host. There is
+               NO exemption for a Bearer request. A native app passes because it sends the header and sends no Origin (an
+               absent Origin is allowed); a browser page passes because both headers agree with the site. */
+            if ($psMethod === 'POST' && !validateCsrfRequest(null)) {
+                sendJson(['error' => 'Cross-origin request rejected.'], 403);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) {
+                sendJson(['error' => 'Not authenticated.'], 401);
+                break;
+            }
+            $psUserId = (int)$authUser['Id'];
+            /* Dormant until an admin switches the new account behaviour on for this site. */
+            if (!profileSyncEnabledHere()) {
+                sendJson(profileSyncDisabledBody(), 409);
+                break;
+            }
+            /* Saving is a change to a person's data, so the per-site "pause saving" brake applies to a POST (a GET still reads). */
+            if ($psMethod === 'POST' && accountWritesRefuseIfOff()) { break; }
+            /* Per signed-in person; fails open (counting must never break a sync). */
+            enforceReadRateLimit('profile_sync', PROFILE_SYNC_RATE_PER_MINUTE, 0, 'uid:' . $psUserId);
+
+            $psReq = ['status' => 200, 'cursor' => 0, 'changes' => [], 'platform' => null];
+            if ($psMethod === 'POST') {
+                /* Read at most one byte more than the limit, so a huge body is never held in memory. */
+                $psReq = profileSyncParseRequest((string)file_get_contents('php://input', false, null, 0, PROFILE_SYNC_MAX_BODY_BYTES + 1));
+            } else {
+                $psCursor = profileSyncParseCursor($_GET['cursor'] ?? null);
+                if ($psCursor === null) { $psReq = ['status' => 400, 'reason' => 'invalid_request']; } else { $psReq['cursor'] = $psCursor; }
+            }
+            if ($psReq['status'] !== 200) {
+                sendJson(['error' => 'The request could not be accepted.', 'reason' => $psReq['reason']], $psReq['status']);
+                break;
+            }
+            try {
+                $db = getDbMysqli();
+                if (!profileItemsReady($db)) {
+                    sendJson(profileSyncNotReadyBody(), 409);
+                    break;
+                }
+                $psApply = null;
+                if ($psMethod === 'POST') {
+                    $psApply = profileSyncApply($db, $psUserId, $psReq['changes'], $psReq['platform']);
+                } elseif (accountWritesAllowedHere()) {
+                    /* A read still shows a change an older app made to the old settings box (2b-4). It only takes
+                       the person's lock when the box has changed, and only where saving is allowed (it copies). */
+                    profileSyncBridgeStep($db, $psUserId, static function () use ($db, $psUserId): void {
+                        profileSyncReconcileIfChanged($db, $psUserId);
+                    });
+                }
+                $psPull = profileSyncPull($db, $psUserId, (int)$psReq['cursor']);
+                sendJson(profileSyncReply($psPull, $psApply));
+            } catch (\Throwable $e) {
+                error_log('[api/profile_sync] ' . $e->getMessage());
+                sendJson(['error' => 'Could not sync right now, please retry.', 'reason' => 'profile_sync_unavailable'], 503);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * account_export - "download everything we hold about you" (PR 2c-1, epic #2180)
+         *
+         * POST ?action=account_export  ->  a JSON file (attachment) holding the signed-in
+         * person's own account details and every table that links to them.
+         * Not behind the account-sync switch (owner decision): it only reads the person's
+         * own data. Replies:
+         *   200 the file (Content-Disposition: attachment)
+         *   401 not signed in; 403 not a same-origin request; 405 not a POST
+         *   429 more than 5 in an hour; 503 {reason:'account_export_unavailable'} when the database cannot be read
+         * Reads never change anything, so the "pause saving" brake does not apply.
+         * All logic is in includes/account_export.php (rules #22, #48).
+         * ----------------------------------------------------------------- */
+        case 'account_export': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'account_export.php';
+            /* A POST made with a cookie must be same-origin (rule #29); a Bearer one must still carry X-Requested-With. */
+            if (!validateCsrfRequest(null)) {
+                sendJson(['error' => 'Cross-origin request rejected.'], 403);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) {
+                sendJson(['error' => 'Not authenticated.'], 401);
+                break;
+            }
+            $aeUserId = (int)$authUser['Id'];
+            /* Per signed-in person, 5 an hour; fails open (counting must never break a download). The slot is used up
+               BEFORE the file is built (that is what protects the database from a flood) and is not given back if the
+               build fails, so a person who sees the "try again" message still has the other four. */
+            enforceReadRateLimit('account_export', 0, 0, 'uid:' . $aeUserId, ACCOUNT_EXPORT_RATE_PER_HOUR);
+            /* The file is written to a temporary file as it is read (see account_export.php: memory stays small), and
+               only sent once it is complete, so a failure still answers with a proper 503 and no half a file. */
+            $aeFile = null;
+            try {
+                $aeDb   = getDbMysqli();
+                $aeFile = tmpfile();
+                if ($aeFile === false) { throw new \RuntimeException('no temporary file'); }
+                accountExportStream($aeDb, $aeUserId, $aeFile);
+                $aeSize = (int)(fstat($aeFile)['size'] ?? 0);
+                rewind($aeFile);
+            } catch (\Throwable $e) {
+                if (is_resource($aeFile)) { fclose($aeFile); }
+                error_log('[api/account_export] ' . $e->getMessage());
+                sendJson(['error' => 'Could not build your data file right now, please try again.', 'reason' => 'account_export_unavailable'], 503);
+                break;
+            }
+            logActivity('account.export', 'user', (string)$aeUserId, ['bytes' => $aeSize], 'success');
+            if (!headers_sent()) {
+                header('Content-Type: application/json; charset=UTF-8');
+                header('Content-Disposition: attachment; filename="ihymns-account-export-' . gmdate('Ymd') . '.json"');
+                header('Cache-Control: no-store');
+                header('X-Content-Type-Options: nosniff');
+            }
+            while (ob_get_level() > 0) { ob_end_flush(); }   /* send straight out: a buffer would hold the whole file in memory again */
+            fpassthru($aeFile);
+            fclose($aeFile);
+            break;
+        }
+
+        /* -----------------------------------------------------------------
          * Batch existence check for a list of SongIds (#1329).
          * Public — only reveals whether already-public song ids still exist.
          * The client uses it to PRUNE songs that have been deleted from the
@@ -9447,7 +11610,40 @@ if ($action !== null) {
             }
 
             $authUser = getAuthenticatedUser();
-            $viewUserId = $authUser ? $authUser['Id'] : null;
+            /* C2 (epic #2180): when saving to accounts is paused on this site the view is
+               still counted, but WITHOUT the person (the same as an anonymous view), so a
+               test site cannot put views into a real person's history. */
+            $viewUserId = ($authUser && accountWritesAllowedHere()) ? $authUser['Id'] : null;
+
+            /* PR 2a (2a-6, owner decision 2026-11-23): with the new account behaviour switched on for
+               this site, recording views is limited per signed-in PERSON (or else per address). The
+               numbers live in ONE place (song_history_provenance.php). A 429 is simply ignored by the
+               apps (the view is fire-and-forget). Off, or the limiter's table missing: no limit. */
+            $viewProvenanceOn = profileSyncEnabledHere();
+            if ($viewProvenanceOn) {
+                /* Who is "the caller"? A person, else a live Service Mode device, else a device that
+                   sent its own id, else the address at a 10x ceiling (a congregation behind one church
+                   router must not be counted as one person, rule #26). See songViewRatePlan(). */
+                $viewPresence = (isset($_COOKIE['ihymns_sf_presence_token']) && is_string($_COOKIE['ihymns_sf_presence_token']))
+                    ? $_COOKIE['ihymns_sf_presence_token'] : '';
+                $viewPresenceLive = false;
+                if (!$authUser && $viewPresence !== '') {
+                    try {
+                        require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'service_mode.php';
+                        $viewPresenceLive = serviceMode_presenceTokenLive(getDbMysqli(), $viewPresence);
+                    } catch (\Throwable $_pe) { /* limiter lookups never block a view */ }
+                }
+                $viewDeviceId = is_array($body) && is_string($body['device_id'] ?? null) ? trim($body['device_id']) : '';
+                foreach (songViewRatePlan(
+                    $authUser ? (int)$authUser['Id'] : null,
+                    $viewPresence,
+                    $viewPresenceLive,
+                    $viewDeviceId,
+                    (string)($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0')
+                ) as $viewBucket) {
+                    enforceReadRateLimit($viewBucket['scope'], $viewBucket['perMin'], $viewBucket['perDay'], $viewBucket['key']);
+                }
+            }
 
             try {
                 $db = getDbMysqli();
@@ -9457,11 +11653,21 @@ if ($action !== null) {
                 if (songPublicId_looksLikePublicId($viewSongId)) {
                     $viewSongId = songPublicId_resolveToSongId($db, $viewSongId);
                 }
-                $stmt = $db->prepare(
-                    'INSERT INTO tblSongHistory (SongId, UserId) VALUES (?, ?)'
-                );
-                /* UserId(i nullable) — anonymous views OK. */
-                $stmt->bind_param('si', $viewSongId, $viewUserId);
+                if ($viewProvenanceOn && songHistoryProvenanceReady($db)) {
+                    /* Stamp where the view came from, so test sites and uploaded lists can be left
+                       out of "most popular" (see songHistoryCountableSql()). */
+                    $prov = songHistoryProvenanceValues(is_array($body) ? $body : null);
+                    $stmt = $db->prepare(
+                        'INSERT INTO tblSongHistory (SongId, UserId, Source, Channel, Platform) VALUES (?, ?, ?, ?, ?)'
+                    );
+                    $stmt->bind_param('sisss', $viewSongId, $viewUserId, $prov['source'], $prov['channel'], $prov['platform']);
+                } else {
+                    $stmt = $db->prepare(
+                        'INSERT INTO tblSongHistory (SongId, UserId) VALUES (?, ?)'
+                    );
+                    /* UserId(i nullable) — anonymous views OK. */
+                    $stmt->bind_param('si', $viewSongId, $viewUserId);
+                }
                 $stmt->execute();
                 $stmt->close();
                 sendJson(['ok' => true]);
@@ -9567,6 +11773,10 @@ if ($action !== null) {
                 sendJson(['error' => 'Not authenticated.'], 401);
                 break;
             }
+            /* C2 (epic #2180): the per-channel emergency brake. When saving to accounts is
+               paused on this site, refuse with 409 `account_writes_off_here` BEFORE any
+               change is made. Reads, sign-in and sign-out are never gated. */
+            if (accountWritesRefuseIfOff()) { break; }
 
             $rawBody = file_get_contents('php://input');
             $body = json_decode($rawBody, true);
@@ -9579,6 +11789,17 @@ if ($action !== null) {
             $db = getDbMysqli();
             $userId = (int)$authUser['Id'];
 
+            /* PR 2a (2a-6): with the new account behaviour on, an upload of old views is limited to a
+               few an hour per person, and each row is stamped as an UPLOAD so it never counts towards
+               "most popular". #1636's two-call contract: the check reads, the record writes. */
+            $backfillProvenanceOn = profileSyncEnabledHere();
+            if ($backfillProvenanceOn) {
+                $backfillIp = $_SERVER['REMOTE_ADDR'] ?? '';
+                checkRateLimit('song_history_backfill', $backfillIp, SONG_BACKFILL_RATE_PER_HOUR, 3600, true, $userId);
+                recordRateLimitHit('song_history_backfill', rateLimitKey($backfillIp, $userId));
+            }
+            $backfillStamped = $backfillProvenanceOn && songHistoryProvenanceReady($db);
+
             /* Insert with the client-supplied ViewedAt so the order is
                preserved. The client sends a UTC ISO-8601 string; we parse it
                to a UTC epoch and bind it through FROM_UNIXTIME(), so the value
@@ -9588,12 +11809,24 @@ if ($action !== null) {
                missing timestamp binds NULL → COALESCE → NOW(). Per-row
                try/catch skips orphan song ids (FK violation) without aborting
                the batch. Cap at 50 — the read path only surfaces 50 most recent. */
-            $insert = $db->prepare(
-                'INSERT INTO tblSongHistory (UserId, SongId, ViewedAt) VALUES (?, ?, COALESCE(FROM_UNIXTIME(?), NOW()))'
-            );
+            $backfillChannel  = ihymns_environment();
+            $backfillPlatform = songHistoryProvenanceValues($body)['platform'];
+            if ($backfillStamped) {
+                $insert = $db->prepare(
+                    "INSERT INTO tblSongHistory (UserId, SongId, ViewedAt, Source, Channel, Platform) VALUES (?, ?, COALESCE(FROM_UNIXTIME(?), NOW()), 'backfill', ?, ?)"
+                );
+            } else {
+                $insert = $db->prepare(
+                    'INSERT INTO tblSongHistory (UserId, SongId, ViewedAt) VALUES (?, ?, COALESCE(FROM_UNIXTIME(?), NOW()))'
+                );
+            }
             $sidBound = '';
             $epochBound = null;
-            $insert->bind_param('isi', $userId, $sidBound, $epochBound);
+            if ($backfillStamped) {
+                $insert->bind_param('isiss', $userId, $sidBound, $epochBound, $backfillChannel, $backfillPlatform);
+            } else {
+                $insert->bind_param('isi', $userId, $sidBound, $epochBound);
+            }
             $imported = 0;
             foreach (array_slice($body['views'], 0, 50) as $v) {
                 if (!is_array($v)) continue;
@@ -9638,9 +11871,19 @@ if ($action !== null) {
                 sendJson(['error' => 'Not authenticated.'], 401);
                 break;
             }
+            /* C2 (epic #2180): the per-channel emergency brake. When saving to accounts is
+               paused on this site, refuse with 409 `account_writes_off_here` BEFORE any
+               change is made. Reads, sign-in and sign-out are never gated. */
+            if (accountWritesRefuseIfOff()) { break; }
 
             $db = getDbMysqli();
-            $stmt = $db->prepare('DELETE FROM tblSongHistory WHERE UserId = ?');
+            /* A5 (epic #2180): "Clear history" removes the person's NAME from
+               their past views; it does not delete the view rows. A row with no
+               person still counts toward how popular a song is and toward the
+               organisation licence reports, which a delete used to lower
+               quietly. `cleared` still means "how many of your rows were
+               cleared". */
+            $stmt = $db->prepare('UPDATE tblSongHistory SET UserId = NULL WHERE UserId = ?');
             $authUserId = (int)$authUser['Id'];
             $stmt->bind_param('i', $authUserId);
             $stmt->execute();
@@ -9686,10 +11929,13 @@ if ($action !== null) {
          * Popular tags — the top-N themes ranked by usage, with song
          * counts (#1148). Powers the compact "Popular themes" home strip
          * that replaced the unbounded chip wall: the home page advertises
-         * the handful that matter; the full searchable index scales the
-         * long tail. Reuses the same COUNT(m.TagId) JOIN as manage/tags.php
-         * (INNER JOIN → only tags actually in use appear). DB-direct/scoped
-         * per CLAUDE.md rule #17 — never a whole-corpus load.
+         * the handful that matter; the full searchable /themes index scales
+         * the long tail. Sources its rows from the ONE visible-song count
+         * core (themeIndexCounts(), includes/theme_index.php), so the counts
+         * on this strip match what /tag/<slug> lists — soft-deleted songs and
+         * disabled songbooks excluded (#1694/#1765). INNER JOIN → only tags
+         * actually in use appear. DB-direct/scoped per CLAUDE.md rule #17 —
+         * never a whole-corpus load.
          * Parameters: limit (optional, default 8, clamped 1..50).
          * ----------------------------------------------------------------- */
         case 'popular_tags':
@@ -9697,26 +11943,22 @@ if ($action !== null) {
             $popularLimit = max(1, min(50, $popularLimit));
             try {
                 $db = getDbMysqli();
-                $stmt = $db->prepare(
-                    'SELECT t.Id AS id, t.Name AS name, t.Slug AS slug,
-                            COUNT(m.TagId) AS useCount
-                     FROM tblSongTags t
-                     JOIN tblSongTagMap m ON m.TagId = t.Id
-                     GROUP BY t.Id, t.Name, t.Slug
-                     ORDER BY useCount DESC, t.Name ASC
-                     LIMIT ?'
-                );
-                $stmt->bind_param('i', $popularLimit);
-                $stmt->execute();
-                $popular = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
-                $stmt->close();
-
-                foreach ($popular as &$pt) {
-                    $pt['id']       = (int)$pt['id'];
-                    $pt['useCount'] = (int)$pt['useCount'];
+                /* #1148 — source from the ONE visible-song count core so this
+                   strip's counts match what /tag/<slug> lists (soft-deleted
+                   songs + disabled songbooks excluded, #1694/#1765). The
+                   native/API response SHAPE is unchanged —
+                   {tags:[{id,name,slug,useCount}]}; the parentId/parentName the
+                   core also returns are deliberately NOT emitted here (additive
+                   contract). */
+                $popular = [];
+                foreach (themeIndexCounts($db, $popularLimit, 'popular') as $row) {
+                    $popular[] = [
+                        'id'       => (int)$row['id'],
+                        'name'     => (string)$row['name'],
+                        'slug'     => (string)$row['slug'],
+                        'useCount' => (int)$row['useCount'],
+                    ];
                 }
-                unset($pt);
-
                 sendJson(['tags' => $popular]);
             } catch (\Throwable $e) {
                 error_log('[api/popular_tags] ' . $e->getMessage());
@@ -9844,10 +12086,17 @@ if ($action !== null) {
          * ================================================================= */
 
         /* -----------------------------------------------------------------
-         * Get the authenticated user's saved preferred-language subtags
+         * Get the authenticated user's saved preferred languages
          * Requires: Bearer token
          *
-         * Response: { subtags: ["en","es"] }   (empty array = no filter)
+         * Response: { subtags: ["en","pt"], languages: ["pt-BR","en"] }
+         *           (empty arrays = no filter)
+         *
+         * #2137 — `languages` (new) is the saved list as the person chose it:
+         * whole language tags, highest priority first. `subtags` is unchanged
+         * in meaning for anything already reading it: the distinct BASE codes,
+         * sorted. (The stored list used to hold only base codes; old lists
+         * still read back correctly in both fields.)
          * ----------------------------------------------------------------- */
         case 'user_preferred_languages':
             $authUser = getAuthenticatedUser();
@@ -9872,6 +12121,9 @@ if ($action !== null) {
                 if (!$hasCol) {
                     sendJson([
                         'subtags'          => [],
+                        'languages'        => [],
+                        /* A3: nothing can be saved here yet, so "not set". */
+                        'isSet'            => false,
                         'migration_needed' => true,
                     ]);
                     break;
@@ -9886,16 +12138,27 @@ if ($action !== null) {
                 $row = $stmt->get_result()->fetch_row();
                 $stmt->close();
                 $raw = $row[0] ?? null;
-                $subtags = [];
+                $languages = [];
                 if ($raw) {
                     $decoded = json_decode($raw, true);
                     if (is_array($decoded)) {
-                        $subtags = parsePreferredLanguageSubtags(
+                        $languages = parsePreferredLanguageSubtags(
                             implode(',', array_map('strval', $decoded))
                         );
                     }
                 }
-                sendJson(['subtags' => $subtags]);
+                /* A3 (epic #2180): `isSet` tells a client whether the account
+                   was EVER given a choice. `[]` alone cannot say: it comes back
+                   both for "never saved" and for "chose all languages" (saving
+                   an empty list stores NULL on purpose, so both read as NULL
+                   here). A client that has a choice of its own, and is told
+                   `isSet: false`, sends its choice up instead of letting the
+                   empty answer wipe it. Older clients ignore the extra key. */
+                sendJson([
+                    'subtags'   => preferredLanguageBaseSubtags($languages),
+                    'languages' => $languages,
+                    'isSet'     => $raw !== null && $raw !== '',
+                ]);
             } catch (\Throwable $e) {
                 error_log('[user_preferred_languages] ' . $e->getMessage());
                 sendJson(['error' => 'Could not load preferred languages.'], 500);
@@ -9903,14 +12166,21 @@ if ($action !== null) {
             break;
 
         /* -----------------------------------------------------------------
-         * Save the authenticated user's preferred-language subtags
-         * POST body: { "subtags": ["en","es"] }   (empty array = no filter)
+         * Save the authenticated user's preferred languages
+         * POST body: { "languages": ["pt-BR","en"] }   (empty array = no filter)
+         *        or: { "subtags":   ["en","es"] }      (the older key; still accepted)
          * Requires: Bearer token
          *
-         * Server-side normalisation: invalid subtags are dropped, the
-         * list is lowercased, primary-subtag-only, and deduplicated
-         * (parsePreferredLanguageSubtags). Empty array clears the
-         * filter (returns the saved value as []).
+         * Server-side normalisation (parsePreferredLanguageSubtags): invalid
+         * entries are dropped, each tag is tidied by the shared language rule
+         * (`pt-br` → `pt-BR`), repeats removed, and the ORDER IS KEPT — it is
+         * the person's priority (#2137). It used to cut every entry to its
+         * base code and sort the list, losing both. Empty array clears the
+         * filter. At most 32 are kept — the first 32, in order (#2137 review
+         * round 4: every preference adds to the filter's SQL, so a longer
+         * list is cut where it is parsed). The response carries `languages`
+         * (as saved — so a caller can see if a list was cut) and `subtags`
+         * (the distinct base codes, sorted — the field's meaning is unchanged).
          * ----------------------------------------------------------------- */
         case 'user_preferred_languages_save':
             if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -9922,17 +12192,23 @@ if ($action !== null) {
                 sendJson(['error' => 'Not authenticated.'], 401);
                 break;
             }
+            /* C2 (epic #2180): the per-channel emergency brake. When saving to accounts is
+               paused on this site, refuse with 409 `account_writes_off_here` BEFORE any
+               change is made. Reads, sign-in and sign-out are never gated. */
+            if (accountWritesRefuseIfOff()) { break; }
 
             $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
-            $rawList = $body['subtags'] ?? [];
+            /* #2137 — `languages` is the new key (whole tags, in order);
+               `subtags` is still accepted from older clients. */
+            $rawList = $body['languages'] ?? $body['subtags'] ?? [];
             if (!is_array($rawList)) {
-                sendJson(['error' => 'subtags must be an array.'], 400);
+                sendJson(['error' => 'languages must be an array.'], 400);
                 break;
             }
 
             /* Run through the canonical parser so the saved value is
-               always a clean primary-subtag list. Invalid entries
-               are dropped silently. */
+               always a clean list of tags in the person's order. Invalid
+               entries are dropped silently. */
             $clean = parsePreferredLanguageSubtags(
                 implode(',', array_map('strval', $rawList))
             );
@@ -9967,7 +12243,11 @@ if ($action !== null) {
                 $stmt->bind_param('si', $store, $authUserId);
                 $stmt->execute();
                 $stmt->close();
-                sendJson(['ok' => true, 'subtags' => $clean]);
+                sendJson([
+                    'ok'        => true,
+                    'subtags'   => preferredLanguageBaseSubtags($clean),
+                    'languages' => $clean,
+                ]);
             } catch (\Throwable $e) {
                 error_log('[user_preferred_languages_save] ' . $e->getMessage());
                 sendJson(['error' => 'Could not save preferred languages.'], 500);
@@ -10002,36 +12282,68 @@ if ($action !== null) {
 
         /* =================================================================
          * SONG REVISIONS (#313)
+         *
+         * #2086 — both handlers below used to SELECT four columns that do
+         * not exist on tblSongRevisions at all (ChangesJson, Notes,
+         * ReviewedAt) and JOIN on a fifth (CreatedBy) that has also never
+         * existed — the real columns are PreviousData/NewData/UserId (see
+         * appWeb/.sql/schema.sql). Because the DB layer runs mysqli under
+         * MYSQLI_REPORT_STRICT, `prepare()` on a bad column reference
+         * THROWS rather than returning false, so both endpoints 500'd for
+         * every single caller, silently, since the day they were written —
+         * nothing in this repository calls either action, so nothing ever
+         * noticed.
+         *
+         * The two SELECTs below deliberately stay two PLAIN, fully-literal
+         * SQL strings rather than one runtime-shared constant/function: a
+         * separate pre-existing guard (tests/php/test-live-session-channel.
+         * php) walks every literal `->prepare()`/`->query()` argument in
+         * this file and requires each one to be plain, inline SQL text it
+         * can read directly — a shared constant referenced via `.`
+         * concatenation is exactly the shape it cannot follow, and reports
+         * as unparseable. Keeping both queries fully literal keeps THAT
+         * guard's own coverage total. What stops the two from silently
+         * drifting apart again instead is `tests/php/test-read-action-
+         * schema-columns.php`, added alongside this fix: it (a) checks
+         * every `alias.Column` reference in BOTH statements against the
+         * real schema.sql column list, so a wrong column in either one
+         * fails CI immediately rather than sitting unnoticed for months
+         * the way this one did, and (b) separately asserts the shared
+         * SELECT/FROM/JOIN portion below is BYTE-IDENTICAL between the two
+         * — a mechanism, not a comment (rule #35), for the one thing that
+         * actually needs to stay in sync.
          * ================================================================= */
 
         /* -----------------------------------------------------------------
-         * Get revision history for a song (editor+ only)
-         * Parameters: song_id (required)
+         * Get revision history for a song (verify_songs entitlement).
+         * Parameters: songId (required; song_id also accepted for back-compat
+         * with the one shape a caller might already be using).
          * ----------------------------------------------------------------- */
         case 'song_revisions':
             $authUser = getAuthenticatedUser();
-            if (!$authUser || !in_array($authUser['Role'], ['editor', 'admin', 'global_admin'])) {
-                sendJson(['error' => 'Editor access required.'], 403);
+            if (!$authUser || !userHasEntitlement('verify_songs', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The verify_songs entitlement is required.'], 403);
                 break;
             }
 
-            $revSongId = trim($_GET['song_id'] ?? '');
+            $revSongId = trim((string)($_GET['songId'] ?? $_GET['song_id'] ?? ''));
             if ($revSongId === '') {
-                sendJson(['error' => 'song_id is required.'], 400);
+                sendJson(['error' => 'songId is required.'], 400);
                 break;
             }
 
+            /* UserId is nullable (a user account can be deleted later — ON
+               DELETE SET NULL, see schema.sql), so this is a LEFT JOIN: an
+               old revision whose author's account is gone must still show
+               up, just with a null username, the same way manage/revisions.
+               php's own listing already does — never an INNER JOIN, which
+               would silently drop the row. */
             $db = getDbMysqli();
             $stmt = $db->prepare(
                 'SELECT r.Id AS id, r.SongId AS songId, r.Action AS action,
-                        r.Status AS status, r.ChangesJson AS changesJson,
-                        r.Notes AS notes, r.CreatedAt AS createdAt,
-                        r.ReviewedAt AS reviewedAt,
-                        u.Username AS username,
-                        rv.Username AS reviewedBy
+                        r.CreatedAt AS createdAt, u.Username AS username
                  FROM tblSongRevisions r
-                 JOIN tblUsers u ON u.Id = r.CreatedBy
-                 LEFT JOIN tblUsers rv ON rv.Id = r.ReviewedBy
+                 LEFT JOIN tblUsers u ON u.Id = r.UserId
                  WHERE r.SongId = ?
                  ORDER BY r.CreatedAt DESC
                  LIMIT 100'
@@ -10043,9 +12355,13 @@ if ($action !== null) {
 
             foreach ($revisions as &$rev) {
                 $rev['id'] = (int)$rev['id'];
-                if ($rev['changesJson'] !== null) {
-                    $rev['changesJson'] = json_decode($rev['changesJson'], true);
-                }
+                /* api-docs.yaml documents the reduced {id, action, createdAt,
+                   username} shape for this "lightweight" view — the caller
+                   already knows the songId they asked for, so it is dropped
+                   here even though the SELECT above (matching
+                   admin_pending_revisions, which DOES document songId)
+                   always fetches it. */
+                unset($rev['songId']);
             }
             unset($rev);
 
@@ -10053,40 +12369,41 @@ if ($action !== null) {
             break;
 
         /* -----------------------------------------------------------------
-         * Get all pending song revisions (admin+ only)
+         * Get all pending song revisions (verify_songs entitlement — the
+         * SAME check as song_revisions above and as manage/revisions.php's
+         * own gate; a bare admin-only role list here would have meant an
+         * editor who can already see this exact row inside the full,
+         * unfiltered /manage/revisions listing gets refused by the API for
+         * asking the SAME question with a status filter applied).
          * ----------------------------------------------------------------- */
         case 'admin_pending_revisions':
             $authUser = getAuthenticatedUser();
-            if (!$authUser || !in_array($authUser['Role'], ['admin', 'global_admin'])) {
-                sendJson(['error' => 'Admin access required.'], 403);
+            if (!$authUser || !userHasEntitlement('verify_songs', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The verify_songs entitlement is required.'], 403);
                 break;
             }
 
+            /* Same LEFT JOIN reasoning as song_revisions above. */
             $db = getDbMysqli();
             $stmt = $db->prepare(
                 'SELECT r.Id AS id, r.SongId AS songId, r.Action AS action,
-                        r.Status AS status, r.ChangesJson AS changesJson,
-                        r.Notes AS notes, r.CreatedAt AS createdAt,
-                        u.Username AS username
+                        r.CreatedAt AS createdAt, u.Username AS username
                  FROM tblSongRevisions r
-                 JOIN tblUsers u ON u.Id = r.CreatedBy
+                 LEFT JOIN tblUsers u ON u.Id = r.UserId
                  WHERE r.Status = \'pending\'
                  ORDER BY r.CreatedAt ASC
                  LIMIT 200'
             );
             $stmt->execute();
-            $revisions = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+            $pending = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
             $stmt->close();
 
-            foreach ($revisions as &$rev) {
+            foreach ($pending as &$rev) {
                 $rev['id'] = (int)$rev['id'];
-                if ($rev['changesJson'] !== null) {
-                    $rev['changesJson'] = json_decode($rev['changesJson'], true);
-                }
             }
             unset($rev);
 
-            sendJson(['revisions' => $revisions]);
+            sendJson(['pending' => $pending]);
             break;
 
         /* -----------------------------------------------------------------
@@ -10329,9 +12646,20 @@ if ($action !== null) {
                     break;
 
                 case 'csv':
+                    /* #1908 Commit 4 — api.php doesn't otherwise include
+                       csv_safe.php (unlike the other five CSV exporters, which
+                       already require_once it for ihymns_fputcsv()); the local
+                       require here is function_exists()-guarded inside
+                       csv_safe.php itself, so a double-require is harmless. */
+                    require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'csv_safe.php';
                     header('Content-Type: text/csv; charset=UTF-8');
                     header('Content-Disposition: attachment; filename="ihymns-export.csv"');
-                    $out = fopen('php://output', 'w');
+                    /* Shared emitter: opens the stream + writes the UTF-8 BOM
+                       so a downloaded .csv opens un-mojibaked in Excel. The
+                       raw fputcsv() calls below (not ihymns_fputcsv()) are
+                       untouched — that formula-escape posture is a separate,
+                       deliberate question per the #1908 plan §4 note. */
+                    $out = ihymns_csv_output_begin();
                     /* D4 (#1694): the is_deleted column exists only once the
                        migration has run — header and rows stay in lockstep so
                        an un-migrated export is byte-identical to before. */
@@ -10749,12 +13077,11 @@ if ($action !== null) {
             $db = getDbMysqli();
             $now = gmdate('Y-m-d H:i:s');
 
-            /* Expired API tokens */
-            $stmt = $db->prepare('DELETE FROM tblApiTokens WHERE ExpiresAt < ?');
-            $stmt->bind_param('s', $now);
-            $stmt->execute();
-            $deletedApiTokens = $stmt->affected_rows;
-            $stmt->close();
+            /* Expired API tokens (PR 3: a device's ended sign-in is kept as a marker for a while; and
+               automatic sign-in keys that ended over 30 days ago go too). */
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'api_tokens.php';
+            $deletedApiTokens = apiTokenSweepExpired($db);
+            accountEnrolKeysSweep($db);
 
             /* Expired or used email login tokens */
             $stmt = $db->prepare('DELETE FROM tblEmailLoginTokens WHERE ExpiresAt < ? OR Used = 1');
@@ -11149,6 +13476,10 @@ if ($action !== null) {
             }
             $authUser = getAuthenticatedUser();
             if (!$authUser) { sendJson(['error' => 'Unauthorized'], 401); break; }
+            /* C2 (epic #2180): the per-channel emergency brake. When saving to accounts is
+               paused on this site, refuse with 409 `account_writes_off_here` BEFORE any
+               change is made. Reads, sign-in and sign-out are never gated. */
+            if (accountWritesRefuseIfOff()) { break; }
 
             $body      = json_decode((string)file_get_contents('php://input'), true) ?? [];
             $setlistId = trim((string)($body['setlistId'] ?? ''));
@@ -11210,6 +13541,10 @@ if ($action !== null) {
             }
             $authUser = getAuthenticatedUser();
             if (!$authUser) { sendJson(['error' => 'Unauthorized'], 401); break; }
+            /* C2 (epic #2180): the per-channel emergency brake. When saving to accounts is
+               paused on this site, refuse with 409 `account_writes_off_here` BEFORE any
+               change is made. Reads, sign-in and sign-out are never gated. */
+            if (accountWritesRefuseIfOff()) { break; }
             $body = json_decode((string)file_get_contents('php://input'), true) ?? [];
             $setlistId = trim((string)($body['setlistId'] ?? ''));
             if ($setlistId === '') { sendJson(['error' => 'setlistId required.'], 400); break; }
@@ -11302,6 +13637,10 @@ if ($action !== null) {
             }
             $authUser = getAuthenticatedUser();
             if (!$authUser) { sendJson(['error' => 'Unauthorized'], 401); break; }
+            /* C2 (epic #2180): the per-channel emergency brake. When saving to accounts is
+               paused on this site, refuse with 409 `account_writes_off_here` BEFORE any
+               change is made. Reads, sign-in and sign-out are never gated. */
+            if (accountWritesRefuseIfOff()) { break; }
 
             /* Per-user rate limit (#321) — caps invite-spam at 20 per
                hour per signed-in user. checkRateLimit() returns true
@@ -11488,6 +13827,10 @@ if ($action !== null) {
             }
             $authUser = getAuthenticatedUser();
             if (!$authUser) { sendJson(['error' => 'Unauthorized'], 401); break; }
+            /* C2 (epic #2180): the per-channel emergency brake. When saving to accounts is
+               paused on this site, refuse with 409 `account_writes_off_here` BEFORE any
+               change is made. Reads, sign-in and sign-out are never gated. */
+            if (accountWritesRefuseIfOff()) { break; }
             $body = json_decode((string)file_get_contents('php://input'), true) ?? [];
             $setlistId = trim((string)($body['setlistId'] ?? ''));
             $collabId  = (int)($body['collaboratorId'] ?? 0);
@@ -11667,6 +14010,10 @@ if ($action !== null) {
             }
             $authUser = getAuthenticatedUser();
             if (!$authUser) { sendJson(['error' => 'Unauthorized'], 401); break; }
+            /* C2 (epic #2180): the per-channel emergency brake. When saving to accounts is
+               paused on this site, refuse with 409 `account_writes_off_here` BEFORE any
+               change is made. Reads, sign-in and sign-out are never gated. */
+            if (accountWritesRefuseIfOff()) { break; }
 
             $body = json_decode((string)file_get_contents('php://input'), true) ?? [];
             $setlistId = trim((string)($body['setlistId'] ?? ''));
@@ -11677,6 +14024,19 @@ if ($action !== null) {
             }
             if (!is_array($body['songs'] ?? null)) {
                 sendJson(['error' => 'songs (array) required.'], 400);
+                break;
+            }
+            /* #1662 — songs cap is a 413 rejection, never a slice. This is a
+               web-only collaborator surface (no native caller), so it is
+               UNCONDITIONAL — no protocol gate. Refused BEFORE any write, so a
+               staged over-cap array leaves the stored row untouched; the client
+               reverts to its last server-confirmed copy and toasts `maxSongs`. */
+            if (count($body['songs']) > setlistCollabMaxSongs()) {
+                sendJson([
+                    'error'    => 'This set list has too many songs. Nothing was changed.',
+                    'reason'   => 'too_many_songs',
+                    'maxSongs' => setlistCollabMaxSongs(),
+                ], 413);
                 break;
             }
             try {
@@ -11762,6 +14122,10 @@ if ($action !== null) {
                 sendJson(['error' => 'POST method required.'], 405);
                 break;
             }
+            /* C2 (epic #2180): the per-channel emergency brake. When saving to accounts is
+               paused on this site, refuse with 409 `account_writes_off_here` BEFORE any
+               change is made. Reads, sign-in and sign-out are never gated. */
+            if (accountWritesRefuseIfOff()) { break; }
             require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'SharedSetlist.php';
             if (!_sharedSetlistTokenColumns()) {
                 sendJson(['error' => 'Edit links are not available on this server yet.'], 409);
@@ -11780,6 +14144,18 @@ if ($action !== null) {
             $tokShareId = sharedSetlistSafeShareId((string)($tokBody['shareId'] ?? ''));
             if ($tokShareId === '') { sendJson(['error' => 'Invalid or missing share id.'], 400); break; }
             if (!is_array($tokBody['songs'] ?? null)) { sendJson(['error' => 'songs (array) required.'], 400); break; }
+            /* #1662 — songs cap is a 413 rejection, never a slice. Web-only
+               edit-link surface (no native caller) → unconditional, refused
+               before any write; the client reverts its staged copy + toasts
+               maxSongs from the response body (rule #35). */
+            if (count($tokBody['songs']) > setlistCollabMaxSongs()) {
+                sendJson([
+                    'error'    => 'This set list has too many songs. Nothing was changed.',
+                    'reason'   => 'too_many_songs',
+                    'maxSongs' => setlistCollabMaxSongs(),
+                ], 413);
+                break;
+            }
 
             /* (2) per-TOKEN rate limit — a NAT-shared congregation is one IP, so
                keying on the IP would throttle a whole room; the token is the
@@ -11980,6 +14356,10 @@ if ($action !== null) {
             }
             $rvUser = getAuthenticatedUser();
             if (!$rvUser) { sendJson(['error' => 'Unauthorized'], 401); break; }
+            /* C2 (epic #2180): the per-channel emergency brake. When saving to accounts is
+               paused on this site, refuse with 409 `account_writes_off_here` BEFORE any
+               change is made. Reads, sign-in and sign-out are never gated. */
+            if (accountWritesRefuseIfOff()) { break; }
             require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'SharedSetlist.php';
             if (!_sharedSetlistTokenColumns()) { sendJson(['error' => 'Not available yet.'], 409); break; }
             $rvBody = json_decode((string)file_get_contents('php://input'), true) ?? [];
@@ -12235,6 +14615,21 @@ if ($action !== null) {
                 $stmt->close();
                 if ((int)($row[0] ?? 0) >= $dailyCap) {
                     $respondErr('You have submitted several requests recently. Please try again tomorrow.', 429);
+                    break;
+                }
+
+                /* CAPTCHA gate (#947/#340) — AFTER the honeypot (which must keep
+                   returning silent fake success to a bot — a 403 would tip it
+                   off AND spend a verify call) and AFTER the daily cap (so verify
+                   volume is bounded), BEFORE the INSERT. The no-JS form fallback
+                   (#711) carries no token, so with 'song_request' enabled it
+                   takes the $respondErr redirect branch (an error banner on
+                   /request); the JS path gets the JSON body WITH the reason so
+                   the widget can reset (rule #35). Dormant no-op otherwise. */
+                $cg = captchaGate('song_request', $body[IHYMNS_CAPTCHA_BODY_KEY] ?? null);
+                if ($cg !== null) {
+                    if ($isFormPost) { $respondErr($cg['error'], 403); }   /* exits (302) */
+                    sendJson($cg, 403);                                    /* JS path — carries reason */
                     break;
                 }
 
@@ -12675,6 +15070,327 @@ if ($action !== null) {
             break;
 
         /* =================================================================
+         * ADMIN — NOTIFICATION BROADCAST (#289/#813/#1238,
+         * API-coverage batch 4a A9)
+         *
+         * JSON twin of /manage/notifications.php's 'compose' POST handler
+         * — audience targeting (single user / role / every signed-in
+         * user), plus the #1238 optional environment scope + expiry.
+         * Recipient resolution mirrors the page's own SQL exactly (neither
+         * is extracted into a shared core — page-local since #813). The
+         * actual row write DOES delegate to the ONE shared writer,
+         * notifyUser() (includes/notifications.php, required at the top
+         * of this file, #1638) — called once per recipient rather than
+         * re-forking its Environment/ExpiresAt-aware-vs-plain INSERT
+         * branching. This trades the page's own prepare-once/execute-many
+         * fan-out loop (a DELIBERATE, documented #1638 exception to
+         * notifyUser() for that page's specific performance need) for
+         * reusing the one write path — acceptable at this cap (5,000).
+         * Web Push broadcast (push_generate_keys/push_send/push_test) and
+         * single-row delete are OUT OF SCOPE for this batch: not
+         * requested, and a different concern (bytes over a transport, not
+         * an in-app notification row).
+         *
+         * Gate: userHasEntitlement('manage_notifications') — identical to
+         * manage/notifications.php's own page gate (rule #1587).
+         * ================================================================= */
+
+        /* -----------------------------------------------------------------
+         * Admin: broadcast an in-app notification
+         * POST body: { audience: 'user'|'role'|'all', target_user?,
+         *   target_role?, title (required), body (required), action_url?,
+         *   type? (default 'announcement'), environment? ('alpha'|'beta'|
+         *   'production'; omit/'' = all environments), expires_at?
+         *   (parseable date/time; omit/'' = never expires) }
+         * ----------------------------------------------------------------- */
+        case 'admin_notification_send': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_notifications', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            $db = getDbMysqli();
+
+            $body        = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $audience    = (string)($body['audience'] ?? '');
+            $userQuery   = trim((string)($body['target_user'] ?? ''));
+            $roleTarget  = (string)($body['target_role'] ?? '');
+            $title       = trim((string)($body['title'] ?? ''));
+            $noteBody    = trim((string)($body['body'] ?? ''));
+            $actionUrl   = trim((string)($body['action_url'] ?? ''));
+            $type        = trim((string)($body['type'] ?? 'announcement'));
+            $environment = (string)($body['environment'] ?? '');
+            $expiresAtIn = trim((string)($body['expires_at'] ?? ''));
+
+            if ($title === '' || mb_strlen($title) > 255) {
+                sendJson(['error' => 'Title is required and must be ≤ 255 characters.'], 400);
+                break;
+            }
+            if ($noteBody === '') {
+                sendJson(['error' => 'Body is required.'], 400);
+                break;
+            }
+            if (mb_strlen($noteBody) > 2000) {
+                sendJson(['error' => 'Body must be ≤ 2000 characters.'], 400);
+                break;
+            }
+            if ($actionUrl !== ''
+                && !preg_match('#^/[^/]#', $actionUrl)
+                && !preg_match('#^https://#i', $actionUrl)) {
+                sendJson(['error' => 'Action URL must be a /-rooted local path or an https:// URL.'], 400);
+                break;
+            }
+            if (!in_array($audience, ['user', 'role', 'all'], true)) {
+                sendJson(['error' => 'Pick an audience (user, role, or all).'], 400);
+                break;
+            }
+            $allowedTypes = ['announcement', 'maintenance', 'release', 'info'];
+            if (!in_array($type, $allowedTypes, true)) {
+                $type = 'announcement';
+            }
+            if (!in_array($environment, ['', 'alpha', 'beta', 'production'], true)) {
+                sendJson(['error' => 'Invalid environment scope.'], 400);
+                break;
+            }
+            $expiresAtSql = null;
+            if ($expiresAtIn !== '') {
+                $expTs = strtotime($expiresAtIn);
+                if ($expTs === false) {
+                    sendJson(['error' => 'Expiry date/time is not valid.'], 400);
+                    break;
+                }
+                if ($expTs <= time()) {
+                    sendJson(['error' => 'Expiry must be in the future.'], 400);
+                    break;
+                }
+                $expiresAtSql = date('Y-m-d H:i:s', $expTs);
+            }
+
+            /* Broadcast batch size cap — mirrors manage/notifications.php's
+               own NOTIFY_BROADCAST_MAX (#813; that constant is page-local,
+               not exported, so this is a second literal of the SAME value
+               rather than a shared reference — kept in sync by inspection). */
+            $broadcastMax = 5000;
+
+            $recipients = [];
+            if ($audience === 'user') {
+                if ($userQuery === '') { sendJson(['error' => 'Pick a target user.'], 400); break; }
+                $stmt = $db->prepare(
+                    'SELECT Id FROM tblUsers
+                      WHERE Username = ? OR Email = ? OR Id = ?
+                      LIMIT 1'
+                );
+                $idCandidate = ctype_digit($userQuery) ? (int)$userQuery : 0;
+                $stmt->bind_param('ssi', $userQuery, $userQuery, $idCandidate);
+                $stmt->execute();
+                $row = $stmt->get_result()->fetch_assoc();
+                $stmt->close();
+                if (!$row) { sendJson(['error' => 'No user matched "' . $userQuery . '".'], 404); break; }
+                $recipients = [(int)$row['Id']];
+            } elseif ($audience === 'role') {
+                $allowedRoles = ['user', 'editor', 'admin', 'global_admin'];
+                if (!in_array($roleTarget, $allowedRoles, true)) {
+                    sendJson(['error' => 'Pick a target role.'], 400);
+                    break;
+                }
+                $stmt = $db->prepare(
+                    'SELECT Id FROM tblUsers
+                      WHERE Role = ? AND COALESCE(IsActive, 1) = 1
+                      LIMIT ' . $broadcastMax
+                );
+                $stmt->bind_param('s', $roleTarget);
+                $stmt->execute();
+                $recipients = array_map(static fn($r) => (int)$r['Id'], $stmt->get_result()->fetch_all(MYSQLI_ASSOC));
+                $stmt->close();
+            } else { // 'all'
+                $res = $db->query(
+                    'SELECT Id FROM tblUsers WHERE COALESCE(IsActive, 1) = 1 LIMIT ' . $broadcastMax
+                );
+                $recipients = $res ? array_map(static fn($r) => (int)$r['Id'], $res->fetch_all(MYSQLI_ASSOC)) : [];
+                if ($res) { $res->close(); }
+            }
+            if (empty($recipients)) {
+                sendJson(['error' => 'No active recipients matched the audience.'], 400);
+                break;
+            }
+
+            try {
+                /* The ONE shared writer (includes/notifications.php) — it
+                   already handles the Environment/ExpiresAt-aware vs plain
+                   INSERT shape (notificationsHasScopeColumns()), the
+                   action-URL allow-list, and the mb_substr column-width
+                   clipping. Never a second copy of that branching here
+                   (rule #22). */
+                $count = 0;
+                foreach ($recipients as $uid) {
+                    if (notifyUser($db, $uid, $type, $title, $noteBody, $actionUrl, $environment, $expiresAtSql)) {
+                        $count++;
+                    }
+                }
+
+                logActivity('api.admin.notification.send', 'notification', '', [
+                    'audience'    => $audience,
+                    'target_role' => $audience === 'role' ? $roleTarget : null,
+                    'target_user' => $audience === 'user' ? $userQuery : null,
+                    'title'       => mb_substr($title, 0, 100),
+                    'recipients'  => $count,
+                    'type'        => $type,
+                ]);
+
+                sendJson(['ok' => true, 'recipients' => $count]);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.notification.send', 'notification', '', $e, ['title' => $title]);
+                error_log('[admin_notification_send] ' . $e->getMessage());
+                sendJson(['error' => 'Could not send notification.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * Admin: delete one in-app notification row
+         * POST body: { id }
+         *
+         * Mirrors /manage/notifications.php's `delete` handler exactly — a
+         * plain DELETE by Id, no ownership/ownership-of-recipient check
+         * (any holder of manage_notifications may delete any row, same as
+         * the page). API-coverage batch 7 — was flagged
+         * `web_only:GAP-notification-delete` by
+         * tests/php/test-manage-action-api-coverage.php until now.
+         * ----------------------------------------------------------------- */
+        case 'admin_notification_delete': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_notifications', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The manage_notifications entitlement is required.'], 403);
+                break;
+            }
+
+            $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $id   = (int)($body['id'] ?? 0);
+            if ($id <= 0) {
+                sendJson(['error' => 'Notification id required.'], 400);
+                break;
+            }
+
+            try {
+                $db   = getDbMysqli();
+                $stmt = $db->prepare('DELETE FROM tblNotifications WHERE Id = ?');
+                $stmt->bind_param('i', $id);
+                $stmt->execute();
+                $deleted = $stmt->affected_rows > 0;
+                $stmt->close();
+
+                logActivity('api.admin.notification.delete', 'notification', (string)$id, ['deleted' => $deleted]);
+                sendJson(['ok' => true, 'id' => $id, 'deleted' => $deleted]);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.notification.delete', 'notification', (string)$id, $e);
+                error_log('[admin_notification_delete] ' . $e->getMessage());
+                sendJson(['error' => 'Could not delete notification.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * Admin: Web Push broadcast / self-test (#311, #1671 F6)
+         * POST body: { push_kind? (default announcement), push_title,
+         *              push_body?, push_url? }
+         *
+         * Two actions, one shared body — mirrors /manage/notifications.php's
+         * `push_send`/`push_test` handlers, which are themselves one `if`
+         * distinguished only by which of the two action names posted.
+         * `admin_notification_push_send` broadcasts to every subscribed +
+         * opted-in device; `admin_notification_push_test` forces
+         * push_kind='test' and targets ONLY the caller's own subscriptions
+         * (a real push through the real pipeline, aimed at nobody else).
+         * DISTINCT from `admin_notification_send` above, which only ever
+         * writes the in-app tblNotifications row and never calls
+         * webPushBroadcast() — API-coverage batch 7 found no API twin for
+         * either push action at all (`web_only:GAP-webpush-broadcast`).
+         *
+         * `push_generate_keys` (VAPID key mint) is DELIBERATELY NOT ported —
+         * it is a one-time infra/secret action (generating over an existing
+         * key silently breaks every currently-subscribed device) rather
+         * than app functionality a native client would ever need to invoke;
+         * classified `web_only:infra-secret` and left that way.
+         * ----------------------------------------------------------------- */
+        case 'admin_notification_push_send':
+        case 'admin_notification_push_test': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_notifications', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The manage_notifications entitlement is required.'], 403);
+                break;
+            }
+            $isTest = ($action === 'admin_notification_push_test');
+
+            $body      = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $pushKind  = trim((string)($body['push_kind'] ?? 'announcement'));
+            $pushTitle = trim((string)($body['push_title'] ?? ''));
+            $pushBody  = trim((string)($body['push_body']  ?? ''));
+            $pushUrl   = trim((string)($body['push_url']   ?? ''));
+
+            if ($isTest) {
+                /* A test is a real push through the real pipeline — same
+                   kind registry, same encryption, same transport — aimed
+                   only at the caller's own devices. Mirrors the page's
+                   push_test branch exactly, including its default
+                   title/body. */
+                $pushKind  = 'test';
+                $pushTitle = $pushTitle !== '' ? $pushTitle : 'iHymns test notification';
+                $pushBody  = $pushBody  !== '' ? $pushBody  : 'If you can see this, push notifications are working.';
+            }
+
+            if (!webPushConfigured()) {
+                sendJson(['error' => 'Generate a VAPID keypair first — nothing can be sent without one.'], 409);
+                break;
+            }
+            if (!webPushKindValid($pushKind)) {
+                sendJson(['error' => 'Unknown notification kind.'], 400);
+                break;
+            }
+            if ($pushTitle === '') {
+                sendJson(['error' => 'A push notification needs a title.'], 400);
+                break;
+            }
+
+            try {
+                $db      = getDbMysqli();
+                $payload = webPushBuildPayload($pushKind, $pushTitle, $pushBody, $pushUrl);
+                $targets = $isTest ? [(int)($authUser['Id'] ?? 0)] : null;
+                $res     = webPushBroadcast($db, $pushKind, $payload, $targets);
+
+                logActivity('api.admin.notification.push_broadcast', 'notification', '', [
+                    'kind'    => $pushKind,
+                    'test'    => $isTest,
+                    'sent'    => $res['sent'],
+                    'failed'  => $res['failed'],
+                    'pruned'  => $res['pruned'],
+                    'skipped' => $res['skipped'],
+                ]);
+
+                sendJson(['ok' => true] + $res);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.notification.push_broadcast', 'notification', '', $e, [
+                    'kind' => $pushKind, 'test' => $isTest,
+                ]);
+                error_log('[admin_notification_push_send] ' . $e->getMessage());
+                sendJson(['error' => 'Push broadcast failed.'], 500);
+            }
+            break;
+        }
+
+        /* =================================================================
          * SONGBOOKS — admin CRUD parity (#719 PR 2a)
          *
          * Mirrors the web-admin POST handlers in /manage/songbooks.php so
@@ -12683,8 +15399,14 @@ if ($action !== null) {
          * to match the rest of /api.php; the underlying SQL writes the
          * same column set as the web admin.
          *
-         * Auth: admin / global_admin role only — same gate that grants the
-         * `manage_songbooks` entitlement (see includes/entitlements.php).
+         * Auth: userHasEntitlement('manage_songbooks', ...) — the SAME
+         * entitlement /manage/songbooks.php itself gates the whole page on
+         * (F2 entitlement-gate cleanup, API-coverage batch 7; previously a
+         * raw `in_array($Role, ['admin','global_admin'])` here, which meant
+         * an operator revoking `manage_songbooks` at /manage/entitlements
+         * silently left this API surface open). manage_songbooks defaults
+         * to exactly ['admin','global_admin'], so the admitted set is
+         * unchanged today (see includes/entitlements.php).
          *
          * Activity-log verb prefix is `api.admin.songbook.*` so a curator
          * scanning /manage/activity-log can tell API-driven changes apart
@@ -12715,160 +15437,109 @@ if ($action !== null) {
                 break;
             }
             $authUser = getAuthenticatedUser();
-            if (!$authUser || !in_array($authUser['Role'], ['admin', 'global_admin'])) {
+            /* F2 entitlement-gate cleanup (API-coverage batch 7) — see the
+               section doc-block above. */
+            if (!$authUser || !userHasEntitlement('manage_songbooks', $authUser['Role'] ?? null)) {
                 sendJson(['error' => 'Admin access required.'], 403);
                 break;
             }
 
             $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
 
-            $abbr     = trim((string)($body['abbreviation']  ?? ''));
-            $name     = trim((string)($body['name']          ?? ''));
-            $colour   = trim((string)($body['colour']        ?? ''));
-            $order    = (int)($body['display_order']         ?? 0);
-            $isOfficial = !empty($body['is_official']) ? 1 : 0;
-            $publisher  = trim((string)($body['publisher']        ?? '')) ?: null;
-            $pubYear    = trim((string)($body['publication_year'] ?? '')) ?: null;
-            $copyright  = trim((string)($body['copyright']        ?? '')) ?: null;
-            $affiliation= trim((string)($body['affiliation']      ?? '')) ?: null;
-
-            /* Optional language tag (#673 / #681). Cap to column width
-               (35 chars) before validating so a crafted-long tag can't
-               smuggle past the regex via mid-string truncation. */
-            $language   = trim((string)($body['language']         ?? '')) ?: null;
-            if ($language !== null) {
-                $language = mb_substr($language, 0, 35);
-                if ($e = validateSongbookBcp47($language)) {
-                    sendJson(['error' => $e], 400);
-                    break;
-                }
-            }
-
-            $websiteUrl   = trim((string)($body['website_url']         ?? '')) ?: null;
-            $iaUrl        = trim((string)($body['internet_archive_url']?? '')) ?: null;
-            $wikipediaUrl = trim((string)($body['wikipedia_url']       ?? '')) ?: null;
-            $wikidataId   = trim((string)($body['wikidata_id']         ?? '')) ?: null;
-            $oclcNumber   = trim((string)($body['oclc_number']         ?? '')) ?: null;
-            $ocnNumber    = trim((string)($body['ocn_number']          ?? '')) ?: null;
-            $lcpNumber    = trim((string)($body['lcp_number']          ?? '')) ?: null;
-            $isbn         = trim((string)($body['isbn']                ?? '')) ?: null;
-            $arkId        = trim((string)($body['ark_id']              ?? '')) ?: null;
-            $isniId       = trim((string)($body['isni_id']             ?? '')) ?: null;
-            $viafId       = trim((string)($body['viaf_id']             ?? '')) ?: null;
-            $lccn         = trim((string)($body['lccn']                ?? '')) ?: null;
-            $lcClass      = trim((string)($body['lc_class']            ?? '')) ?: null;
-
-            if ($e = validateSongbookAbbr($abbr)) {
-                sendJson(['error' => $e], 400);
-                break;
-            }
-            if ($name === '') {
-                sendJson(['error' => 'Name is required.'], 400);
-                break;
-            }
-            if ($e = validateSongbookColour($colour)) {
-                sendJson(['error' => $e], 400);
-                break;
-            }
-
             try {
                 $db = getDbMysqli();
 
-                /* Auto-colour fallback (#677) — palette helper lives in
-                   the manage tree because that's where the seed colours
-                   are documented. Lazy-loaded so the read paths above
-                   don't pay the include cost. */
-                if ($colour === '') {
-                    require_once __DIR__ . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR
-                               . 'includes'  . DIRECTORY_SEPARATOR . 'songbook-palette.php';
-                    $colour = pickAutoSongbookColour($db, $abbr);
-                }
-
-                /* @disabled-visible: admin surface + UNIQUE-key pre-check
-                   (#1765) — a disabled book's Abbreviation is still taken;
-                   filtering here would let a curator mint a colliding
-                   abbreviation and 500 on the INSERT's real UNIQUE
-                   constraint instead of getting this clean 409. */
-                $stmt = $db->prepare('SELECT Id FROM tblSongbooks WHERE Abbreviation = ?');
-                $stmt->bind_param('s', $abbr);
-                $stmt->execute();
-                $exists = $stmt->get_result()->fetch_row() !== null;
-                $stmt->close();
-                if ($exists) {
-                    sendJson(['error' => 'Abbreviation already exists.'], 409);
+                /* #1993 (rule #22) — re-pointed onto the SAME
+                   songbookAdminValidateCreate()/…Create() core
+                   manage/songbooks.php's `create` and `wizard_create_songbook`
+                   cases call. This is where the API gains parity it never
+                   had before: DisplayAbbr (#1332), PublicationCity +
+                   PublicationCityId, IsPublicDomain + the OpenLibrary id
+                   pair (#1765 Features 2/3), and the #1865 publisher-
+                   registry seed. It also STOPS honouring a posted
+                   `internet_archive_url` — the page dropped that input in
+                   #1765 Feature 7 and the shared core now hardcodes it
+                   null for every caller (api-docs.yaml's SongbookWriteInput
+                   updated in lockstep to match). */
+                [$fields, $err, $status, $errField] = songbookAdminValidateCreate($db, $body);
+                if ($err !== null) {
+                    sendJson(['error' => $err, 'field' => $errField], $status);
                     break;
                 }
 
-                $stmt = $db->prepare(
-                    'INSERT INTO tblSongbooks
-                        (Abbreviation, Name, DisplayOrder, Colour,
-                         IsOfficial, Publisher, PublicationYear, Copyright, Affiliation,
-                         Language,
-                         WebsiteUrl, InternetArchiveUrl, WikipediaUrl, WikidataId,
-                         OclcNumber, OcnNumber, LcpNumber, Isbn, ArkId, IsniId,
-                         ViafId, Lccn, LcClass)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,
-                             ?,
-                             ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-                );
-                /* 23-char type string mirrors the web admin save (#694
-                   regression check): ssis (Abbr,Name,Order,Colour) +
-                   isssss (IsOfficial,Publisher,Year,Copyright,Affiliation)
-                   + s (Language) + 13s (bibliographic identifiers). */
-                $orderInt = (int)($order ?: 0);
-                $stmt->bind_param(
-                    'ssisissssssssssssssssss',
-                    $abbr, $name, $orderInt, $colour,
-                    $isOfficial, $publisher, $pubYear, $copyright, $affiliation,
-                    $language,
-                    $websiteUrl, $iaUrl, $wikipediaUrl, $wikidataId,
-                    $oclcNumber, $ocnNumber, $lcpNumber, $isbn, $arkId, $isniId,
-                    $viafId, $lccn, $lcClass
-                );
-                $stmt->execute();
-                $newId = (int)$db->insert_id;
-                $stmt->close();
+                /* This case has no page-wide hoisted schema probes (unlike
+                   manage/songbooks.php's own $hasPublishersSchema/
+                   $hasPubDomainCol/$hasOpenLibraryCols, computed once per
+                   page-load) — compute the per-request equivalents here,
+                   reusing the SAME shared probes those hoists themselves
+                   call, never a second hand-rolled INFORMATION_SCHEMA copy. */
+                $apiHasPublishersSchema  = _publisherTableExists($db, 'tblSongbookPublishers');
+                $apiHasPubDomainCol      = placeColumnExists($db, 'tblSongbooks', 'IsPublicDomain');
+                $apiHasOpenLibraryCols   = placeColumnExists($db, 'tblSongbooks', 'OpenLibraryWorkId')
+                                        && placeColumnExists($db, 'tblSongbooks', 'OpenLibraryEditionId');
 
-                logActivity('api.admin.songbook.create', 'songbook', (string)$newId, [
-                    'abbreviation'    => $abbr,
-                    'name'            => $name,
-                    'display_order'   => $orderInt,
-                    'colour'          => $colour,
-                    'is_official'     => (bool)$isOfficial,
-                    'publisher'       => $publisher,
-                    'publication_year'=> $pubYear,
-                    'copyright'       => $copyright,
-                    'affiliation'     => $affiliation,
-                    'language'        => $language,
+                try {
+                    $created = songbookAdminCreate($db, $fields, [
+                        'hasPublishersSchema' => $apiHasPublishersSchema,
+                        'hasPubDomainCol'     => $apiHasPubDomainCol,
+                        'hasOpenLibraryCols'  => $apiHasOpenLibraryCols,
+                    ]);
+                } catch (SongbookAdminDuplicateAbbreviationException $e) {
+                    sendJson(['error' => $e->getMessage(), 'field' => 'abbreviation'], 409);
+                    break;
+                }
+
+                logActivity('api.admin.songbook.create', 'songbook', (string)$created['id'], [
+                    'abbreviation'    => $fields['abbr'],
+                    'name'            => $fields['name'],
+                    'display_order'   => $fields['order'],
+                    'colour'          => $created['colour'],
+                    'is_official'     => (bool)$fields['isOfficial'],
+                    'publisher'       => $fields['publisher'],
+                    'publisher_id'    => $apiHasPublishersSchema ? $created['publisherId'] : null,
+                    'publication_year'=> $fields['pubYear'],
+                    'copyright'       => $fields['copyright'],
+                    'affiliation'     => $fields['affiliation'],
+                    'language'        => $fields['language'],
+                    'is_public_domain'=> $apiHasPubDomainCol ? (bool)$fields['isPublicDomain'] : null,
                     'bibliographic'   => array_filter([
-                        'website_url'           => $websiteUrl,
-                        'internet_archive_url'  => $iaUrl,
-                        'wikipedia_url'         => $wikipediaUrl,
-                        'wikidata_id'           => $wikidataId,
-                        'oclc_number'           => $oclcNumber,
-                        'ocn_number'            => $ocnNumber,
-                        'lcp_number'            => $lcpNumber,
-                        'isbn'                  => $isbn,
-                        'ark_id'                => $arkId,
-                        'isni_id'               => $isniId,
-                        'viaf_id'               => $viafId,
-                        'lccn'                  => $lccn,
-                        'lc_class'              => $lcClass,
+                        'website_url'           => $fields['websiteUrl'],
+                        'wikipedia_url'         => $fields['wikipediaUrl'],
+                        'wikidata_id'           => $fields['wikidataId'],
+                        'oclc_number'           => $fields['oclcNumber'],
+                        'ocn_number'            => $fields['ocnNumber'],
+                        'lcp_number'            => $fields['lcpNumber'],
+                        'isbn'                  => $fields['isbn'],
+                        'ark_id'                => $fields['arkId'],
+                        'openlibrary_work_id'   => $fields['olWorkId'],
+                        'openlibrary_edition_id'=> $fields['olEditionId'],
+                        'isni_id'               => $fields['isniId'],
+                        'viaf_id'               => $fields['viafId'],
+                        'lccn'                  => $fields['lccn'],
+                        'lc_class'              => $fields['lcClass'],
                     ], fn($v) => $v !== null && $v !== ''),
                 ]);
 
                 /* Self-populate affiliation registry (#670). */
-                registerSongbookAffiliation($db, $affiliation);
+                registerSongbookAffiliation($db, $fields['affiliation']);
+                /* #961 — post-write songbook maintenance (orphan SongId-
+                   prefix sweep), same hook manage/songbooks.php's own
+                   create funnels already call — the API create path never
+                   had this before (#1993 parity fix). */
+                require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'songbook_maintenance.php';
+                songbookMaintenanceRun($db, 'api.songbooks.create');
 
                 sendJson([
                     'ok'           => true,
-                    'id'           => $newId,
-                    'abbreviation' => $abbr,
-                    'colour'       => $colour,
+                    'id'           => $created['id'],
+                    'abbreviation' => $fields['abbr'],
+                    'colour'       => $created['colour'],
+                    'displayAbbr'  => $fields['displayAbbr'],
+                    'publisherId'  => $apiHasPublishersSchema ? $created['publisherId'] : null,
                 ], 201);
             } catch (\Throwable $e) {
                 logActivityError('api.admin.songbook.create', 'songbook', '', $e, [
-                    'abbreviation' => $abbr,
+                    'abbreviation' => $body['abbreviation'] ?? null,
                 ]);
                 error_log('[admin_songbook_create] ' . $e->getMessage());
                 sendJson(['error' => 'Could not create songbook.'], 500);
@@ -12895,7 +15566,9 @@ if ($action !== null) {
                 break;
             }
             $authUser = getAuthenticatedUser();
-            if (!$authUser || !in_array($authUser['Role'], ['admin', 'global_admin'])) {
+            /* F2 entitlement-gate cleanup (API-coverage batch 7) — see the
+               section doc-block above. */
+            if (!$authUser || !userHasEntitlement('manage_songbooks', $authUser['Role'] ?? null)) {
                 sendJson(['error' => 'Admin access required.'], 403);
                 break;
             }
@@ -12918,13 +15591,11 @@ if ($action !== null) {
             $copyright   = trim((string)($body['copyright']        ?? '')) ?: null;
             $affiliation = trim((string)($body['affiliation']      ?? '')) ?: null;
 
-            $language    = trim((string)($body['language']         ?? '')) ?: null;
-            if ($language !== null) {
-                $language = mb_substr($language, 0, 35);
-                if ($e = validateSongbookBcp47($language)) {
-                    sendJson(['error' => $e], 400);
-                    break;
-                }
+            /* #2137 — tidied by the shared policy rule, never cut short. */
+            [$language, $e] = normaliseSongbookLanguage((string)($body['language'] ?? ''));
+            if ($e !== null) {
+                sendJson(['error' => $e], 400);
+                break;
             }
 
             $websiteUrl   = trim((string)($body['website_url']         ?? '')) ?: null;
@@ -12940,6 +15611,18 @@ if ($action !== null) {
             $viafId       = trim((string)($body['viaf_id']             ?? '')) ?: null;
             $lccn         = trim((string)($body['lccn']                ?? '')) ?: null;
             $lcClass      = trim((string)($body['lc_class']            ?? '')) ?: null;
+            /* #1765/A12 (API-coverage batch 4a) — reversible per-row
+               disable/enable, extending this EXISTING handler rather than
+               adding a new action (mirrors manage/songbooks.php's
+               'toggle_disable', delegated through the SAME
+               songbookDisableReady() gate that page's own $hasDisableCol
+               probe checks, includes/songbook_visibility.php). PRESENCE-
+               based, unlike every other field on this endpoint: the key
+               must be explicitly posted to touch the column at all — an
+               absent key leaves IsDisabled completely untouched (never
+               silently re-enables a book a caller wasn't managing). */
+            $hasIsDisabledKey = array_key_exists('is_disabled', $body);
+            $isDisabled       = $hasIsDisabledKey ? (!empty($body['is_disabled']) ? 1 : 0) : null;
 
             if ($name === '') {
                 sendJson(['error' => 'Name is required.'], 400);
@@ -12952,6 +15635,18 @@ if ($action !== null) {
 
             try {
                 $db = getDbMysqli();
+
+                /* A12 — the column may not exist yet (migrations are
+                   web-run, never auto-applied). Silently ignoring an
+                   EXPLICIT caller request would be the rule #30 silent-
+                   no-op class, so this is a hard 409 rather than a quiet
+                   skip; a caller who never mentions is_disabled is
+                   completely unaffected (rule #19 degrade-gracefully). */
+                require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'songbook_visibility.php';
+                if ($hasIsDisabledKey && !songbookDisableReady($db)) {
+                    sendJson(['error' => 'Disable/enable is not available yet — the publication-metadata migration has not been run on this install.'], 409);
+                    break;
+                }
 
                 /* Capture the full before-row for diff-aware audit logs (#535).
                    Match the web admin's SELECT shape exactly so the diff key set
@@ -12978,6 +15673,23 @@ if ($action !== null) {
                 if ($oldAbbr === '') {
                     sendJson(['error' => 'Songbook not found.'], 404);
                     break;
+                }
+
+                /* A12 — separate SELECT (never folded into the fixed
+                   23-column $existing query above): that query runs
+                   UNCONDITIONALLY on every call, including on an
+                   un-migrated install with no IsDisabled column, and
+                   mysqli's STRICT reporting throws on an unknown column
+                   (rule #9) — so this only ever runs once the presence
+                   check above has already confirmed the column exists. */
+                $oldIsDisabled = null;
+                if ($hasIsDisabledKey) {
+                    $disStmt = $db->prepare('SELECT IsDisabled FROM tblSongbooks WHERE Id = ?');
+                    $disStmt->bind_param('i', $id);
+                    $disStmt->execute();
+                    $disRow = $disStmt->get_result()->fetch_assoc();
+                    $disStmt->close();
+                    $oldIsDisabled = $disRow !== null ? (int)$disRow['IsDisabled'] : 0;
                 }
 
                 $abbrChanged = $newAbbr !== '' && $newAbbr !== $oldAbbr;
@@ -13041,6 +15753,18 @@ if ($action !== null) {
                             $stmt->close();
                         }
                     }
+
+                    /* A12 — separate UPDATE, same "only when the key was
+                       posted" gate as the fetch above; mirrors the
+                       abbreviation rename immediately above (also a
+                       separate, conditional UPDATE inside this same
+                       transaction). */
+                    if ($hasIsDisabledKey) {
+                        $stmt = $db->prepare('UPDATE tblSongbooks SET IsDisabled = ? WHERE Id = ?');
+                        $stmt->bind_param('ii', $isDisabled, $id);
+                        $stmt->execute();
+                        $stmt->close();
+                    }
                     $db->commit();
                 } catch (\Throwable $txErr) {
                     $db->rollback();
@@ -13075,6 +15799,16 @@ if ($action !== null) {
                     'Lccn'              => $lccn,
                     'LcClass'           => $lcClass,
                 ];
+                /* A12 — only enter the diff when the key was actually
+                   posted; $beforeRow has no 'IsDisabled' entry otherwise,
+                   so the loop below's array_key_exists($beforeRow) guard
+                   would skip an unconditionally-added 'IsDisabled' anyway,
+                   but injecting it conditionally keeps $beforeRow/$afterRow
+                   symmetric rather than relying on that guard silently. */
+                if ($hasIsDisabledKey) {
+                    $beforeRow['IsDisabled'] = $oldIsDisabled;
+                    $afterRow['IsDisabled']  = $isDisabled;
+                }
                 $changed = [];
                 foreach ($afterRow as $k => $v) {
                     if (!array_key_exists($k, $beforeRow ?? [])) continue;
@@ -13097,6 +15831,11 @@ if ($action !== null) {
                     'abbreviation'   => $abbrChanged ? $newAbbr : $oldAbbr,
                     'fields_changed' => $changed,
                     'songs_renamed'  => $alsoRename && $abbrChanged,
+                    /* A12 — the SERVER's truth (rule #35): the value just
+                       written when the caller posted the key, `null` when
+                       they didn't touch it (never fabricated from a value
+                       this call never read). */
+                    'is_disabled'    => $hasIsDisabledKey ? (bool)$isDisabled : null,
                 ]);
             } catch (\Throwable $e) {
                 logActivityError('api.admin.songbook.edit', 'songbook', (string)$id, $e);
@@ -13120,7 +15859,9 @@ if ($action !== null) {
                 break;
             }
             $authUser = getAuthenticatedUser();
-            if (!$authUser || !in_array($authUser['Role'], ['admin', 'global_admin'])) {
+            /* F2 entitlement-gate cleanup (API-coverage batch 7) — see the
+               section doc-block above. */
+            if (!$authUser || !userHasEntitlement('manage_songbooks', $authUser['Role'] ?? null)) {
                 sendJson(['error' => 'Admin access required.'], 403);
                 break;
             }
@@ -13305,7 +16046,18 @@ if ($action !== null) {
                 break;
             }
             $authUser = getAuthenticatedUser();
-            if (!$authUser || !in_array($authUser['Role'], ['admin', 'global_admin'])) {
+            /* F2 entitlement-gate cleanup (#1986) — swapped from the bare
+               in_array($authUser['Role'], ['admin','global_admin']) check to
+               userHasEntitlement('manage_songbooks', ...), matching
+               manage/songbooks.php's own page-level gate (rule #1587) — the
+               page's `reorder` case has no finer per-action check of its own
+               (unlike delete_cascade / auto_colour_fill / auto_colour_reassign
+               just below, which the page ALSO bare-checks and are deliberately
+               left alone). Equivalence: manage_songbooks defaults to
+               ['admin','global_admin'] — the admitted set is unchanged today;
+               a future revocation via /manage/entitlements now reaches this
+               endpoint too. */
+            if (!$authUser || !userHasEntitlement('manage_songbooks', $authUser['Role'] ?? null)) {
                 sendJson(['error' => 'Admin access required.'], 403);
                 break;
             }
@@ -13487,6 +16239,143 @@ if ($action !== null) {
             break;
         }
 
+        /* -----------------------------------------------------------------
+         * Admin: create a songbook from an uploaded MARCXML file
+         * (#1765 Feature 5, ported to the API by API-coverage batch 6b —
+         * .claude/api-coverage-2026-08-28.md §4.3 A17, owner-confirmed
+         * native-curator-app surface, Q1=yes)
+         *
+         * POST multipart/form-data:
+         *   marcxml_file  (required file field, <= 2 MB)
+         *   abbreviation  (required — MARCXML carries no Abbreviation; it
+         *                  IS the SongId prefix, rule #27, so the curator
+         *                  supplies it)
+         * Title (245 $a) + bibliographic fields/identifiers come from the
+         * file. MIRRORS manage/songbooks.php's `marcxml_import` POST
+         * handler exactly: parses via the shared includes/marcxml.php core
+         * through manage/includes/marcxml_admin.php's thin wiring — never a
+         * forked parser (rule #22). #1993 extracted a shared CREATE core
+         * (includes/songbook_admin.php) for admin_songbook_create above,
+         * but deliberately left THIS MARCXML funnel + its page sibling out
+         * of scope — see songbook_admin.php's own "SCOPE — MARCXML stays
+         * OUT" doc-block for why — so this case still mirrors the page's
+         * own small 4-column INSERT rather than the extracted core's
+         * 23-bind shape. A slightly-off identifier is skipped, not fatal —
+         * reported back in `skipped`/`unmapped` rather than failing the
+         * whole import.
+         * Returns 201 + new id/abbreviation/name/colour + any notes.
+         * ----------------------------------------------------------------- */
+        case 'admin_songbook_marcxml_import': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_songbooks', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR
+                       . 'includes'  . DIRECTORY_SEPARATOR . 'marcxml_admin.php';
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'places.php';
+
+            $parsed = marcxmlAdmin_parseUpload($_FILES['marcxml_file'] ?? [], 'songbook');
+            if (!$parsed['ok']) {
+                sendJson(['error' => $parsed['error']], 400);
+                break;
+            }
+            $abbr = strtoupper(trim((string)($_POST['abbreviation'] ?? '')));
+            $name = mb_substr(trim((string)($parsed['fields']['Name'] ?? '')), 0, 255);
+            if ($name === '') {
+                sendJson(['error' => 'The MARCXML record has no title (245 $a) to create a songbook from.'], 422);
+                break;
+            }
+            if ($e = validateSongbookAbbr($abbr)) {
+                sendJson(['error' => $e], 400);
+                break;
+            }
+
+            try {
+                $db = getDbMysqli();
+
+                /* @disabled-visible: admin surface (#1765) — same uniqueness
+                   pre-check as admin_songbook_create / the page's own import
+                   handler: a disabled book's Abbreviation is still taken. */
+                $chk = $db->prepare('SELECT Id FROM tblSongbooks WHERE Abbreviation = ?');
+                $chk->bind_param('s', $abbr);
+                $chk->execute();
+                $dupe = $chk->get_result()->fetch_row() !== null;
+                $chk->close();
+                if ($dupe) {
+                    sendJson(['error' => "Abbreviation '{$abbr}' already exists."], 409);
+                    break;
+                }
+
+                [$ids, $skipped] = marcxmlAdmin_cleanPublicationIdentifiers($parsed['fields'], [
+                    'Isbn' => 'isbn', 'ArkId' => 'ark',
+                    'OpenLibraryWorkId' => 'openlibrary-work', 'OpenLibraryEditionId' => 'openlibrary-edition',
+                ]);
+                $imPublisher = mb_substr((string)($parsed['fields']['Publisher'] ?? ''), 0, 255) ?: null;
+                $imYear      = mb_substr((string)($parsed['fields']['PublicationYear'] ?? ''), 0, 50) ?: null;
+                $imLang      = mb_substr((string)($parsed['fields']['Language'] ?? ''), 0, 35) ?: null;
+                $imLccn      = mb_substr((string)($parsed['fields']['Lccn'] ?? ''), 0, 20) ?: null;
+                $imOclc      = mb_substr((string)($parsed['fields']['OclcNumber'] ?? ''), 0, 30) ?: null;
+                $imIsbn      = $ids['Isbn']; $imArk = $ids['ArkId'];
+
+                require_once __DIR__ . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR
+                           . 'includes'  . DIRECTORY_SEPARATOR . 'songbook-palette.php';
+                $colour = pickAutoSongbookColour($db, $abbr);
+                $ins = $db->prepare('INSERT INTO tblSongbooks (Abbreviation, Name, DisplayOrder, Colour) VALUES (?, ?, 0, ?)');
+                $ins->bind_param('sss', $abbr, $name, $colour);
+                $ins->execute();
+                $newSongbookId = (int)$db->insert_id;
+                $ins->close();
+                /* #1860 go-live — mint this songbook's permanent IL-id (ILB…). */
+                ilidStampNewRow($db, 'songbook', $newSongbookId);
+
+                $upd = $db->prepare(
+                    'UPDATE tblSongbooks
+                        SET Publisher = ?, PublicationYear = ?, Language = ?, Isbn = ?, ArkId = ?, Lccn = ?, OclcNumber = ?
+                      WHERE Abbreviation = ?'
+                );
+                $upd->bind_param('ssssssss', $imPublisher, $imYear, $imLang, $imIsbn, $imArk, $imLccn, $imOclc, $abbr);
+                $upd->execute();
+                $upd->close();
+
+                $hasOpenLibraryCols = placeColumnExists($db, 'tblSongbooks', 'OpenLibraryWorkId')
+                    && placeColumnExists($db, 'tblSongbooks', 'OpenLibraryEditionId');
+                if ($hasOpenLibraryCols) {
+                    $imOlW = $ids['OpenLibraryWorkId']; $imOlE = $ids['OpenLibraryEditionId'];
+                    $upd2 = $db->prepare('UPDATE tblSongbooks SET OpenLibraryWorkId = ?, OpenLibraryEditionId = ? WHERE Abbreviation = ?');
+                    $upd2->bind_param('sss', $imOlW, $imOlE, $abbr);
+                    $upd2->execute();
+                    $upd2->close();
+                }
+
+                logActivity('api.admin.songbook.marcxml_import', 'songbook', $abbr, [
+                    'name' => $name, 'abbreviation' => $abbr,
+                ]);
+                require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'songbook_maintenance.php';
+                songbookMaintenanceRun($db, 'songbooks.marcxml_import');
+
+                sendJson([
+                    'ok'           => true,
+                    'id'           => $newSongbookId,
+                    'abbreviation' => $abbr,
+                    'name'         => $name,
+                    'colour'       => $colour,
+                    'skipped'      => $skipped,
+                    'unmapped'     => array_slice($parsed['unmapped'], 0, 12),
+                ], 201);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.songbook.marcxml_import', 'songbook', $abbr, $e);
+                error_log('[admin_songbook_marcxml_import] ' . $e->getMessage());
+                sendJson(['error' => 'Could not import songbook from MARCXML.'], 500);
+            }
+            break;
+        }
+
         /* =================================================================
          * USERS — admin CRUD parity (#719 PR 2b)
          *
@@ -13520,6 +16409,37 @@ if ($action !== null) {
             $authUser = getAuthenticatedUser();
             if (!$authUser || !in_array($authUser['Role'], ['admin', 'global_admin'])) {
                 sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+            /* Per-action entitlement (#1590, entitlement truth-up E1 — the
+             * odd one out of the admin_user_* family, added in the F2
+             * entitlement-gate cleanup, API-coverage batch 7). See the note
+             * on admin_user_update above for why this lives here AND on the
+             * page.
+             *
+             * WHY view_users, UNLIKE ITS SIX SIBLINGS: /manage/users.php's
+             * own `create` case deliberately has NO per-action entry in
+             * that page's $ACTION_ENTITLEMENTS map — its doc-comment there
+             * says so explicitly: there is no `create_users` entitlement,
+             * and reusing `edit_users` would make that checkbox's label
+             * ("Change profile / display name / email") untrue. So the
+             * page's ONLY gate on who may create a user is `view_users`,
+             * checked once at the top of the file before the POST switch is
+             * even reached. Matching the page exactly means matching THAT
+             * gate here, not inventing a new entitlement key.
+             *
+             * EQUIVALENCE — no live behaviour change. The raw gate
+             * immediately above admits exactly ['admin','global_admin'];
+             * `view_users`'s default map is that same pair. The raw check
+             * is deliberately KEPT rather than replaced, exactly as on
+             * admin_user_update: it also establishes $authUser, and this is
+             * now an AND of two conditions that agree today.
+             *
+             * @see appWeb/public_html/manage/users.php
+             * @see appWeb/public_html/includes/entitlements.php
+             */
+            if (!userHasEntitlement('view_users', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The view_users entitlement is required.'], 403);
                 break;
             }
 
@@ -14114,7 +17034,16 @@ if ($action !== null) {
                 break;
             }
             $authUser = getAuthenticatedUser();
-            if (!$authUser || !in_array($authUser['Role'], ['admin', 'global_admin'])) {
+            /* F2 entitlement-gate cleanup (#1986) — swapped from the bare
+               in_array($authUser['Role'], ['admin','global_admin']) check to
+               userHasEntitlement('manage_user_groups', ...), the SAME
+               (and only) gate manage/groups.php checks for the whole page —
+               that page has no finer per-action entitlement of its own
+               (rule #1587). Equivalence: manage_user_groups defaults to
+               ['admin','global_admin'] — the admitted set is unchanged
+               today; a future revocation via /manage/entitlements now
+               reaches this endpoint too. */
+            if (!$authUser || !userHasEntitlement('manage_user_groups', $authUser['Role'] ?? null)) {
                 sendJson(['error' => 'Admin access required.'], 403);
                 break;
             }
@@ -14188,7 +17117,10 @@ if ($action !== null) {
                 break;
             }
             $authUser = getAuthenticatedUser();
-            if (!$authUser || !in_array($authUser['Role'], ['admin', 'global_admin'])) {
+            /* F2 entitlement-gate cleanup (#1986) — see admin_group_create
+               above for the full rationale. Same swap, same page, same
+               equivalence proof. */
+            if (!$authUser || !userHasEntitlement('manage_user_groups', $authUser['Role'] ?? null)) {
                 sendJson(['error' => 'Admin access required.'], 403);
                 break;
             }
@@ -14278,7 +17210,10 @@ if ($action !== null) {
                 break;
             }
             $authUser = getAuthenticatedUser();
-            if (!$authUser || !in_array($authUser['Role'], ['admin', 'global_admin'])) {
+            /* F2 entitlement-gate cleanup (#1986) — see admin_group_create
+               above for the full rationale. Same swap, same page, same
+               equivalence proof. */
+            if (!$authUser || !userHasEntitlement('manage_user_groups', $authUser['Role'] ?? null)) {
                 sendJson(['error' => 'Admin access required.'], 403);
                 break;
             }
@@ -14346,7 +17281,10 @@ if ($action !== null) {
                 break;
             }
             $authUser = getAuthenticatedUser();
-            if (!$authUser || !in_array($authUser['Role'], ['admin', 'global_admin'])) {
+            /* F2 entitlement-gate cleanup (#1986) — see admin_group_create
+               above for the full rationale. Same swap, same page, same
+               equivalence proof. */
+            if (!$authUser || !userHasEntitlement('manage_user_groups', $authUser['Role'] ?? null)) {
                 sendJson(['error' => 'Admin access required.'], 403);
                 break;
             }
@@ -14416,7 +17354,10 @@ if ($action !== null) {
                 break;
             }
             $authUser = getAuthenticatedUser();
-            if (!$authUser || !in_array($authUser['Role'], ['admin', 'global_admin'])) {
+            /* F2 entitlement-gate cleanup (#1986) — see admin_group_create
+               above for the full rationale. Same swap, same page, same
+               equivalence proof. */
+            if (!$authUser || !userHasEntitlement('manage_user_groups', $authUser['Role'] ?? null)) {
                 sendJson(['error' => 'Admin access required.'], 403);
                 break;
             }
@@ -14890,10 +17831,34 @@ if ($action !== null) {
                 break;
             }
             $authUser = getAuthenticatedUser();
-            if (!$authUser || !in_array($authUser['Role'], ['admin', 'global_admin'])) {
+            /* F2 entitlement-gate cleanup (#1986) — swapped from the bare
+               in_array($authUser['Role'], ['admin','global_admin']) check to
+               userHasEntitlement('manage_organisations', ...), the SAME
+               top-of-file gate manage/organisations.php checks before its
+               whole POST switch is even reached (rule #1587). Equivalence:
+               manage_organisations defaults to ['admin','global_admin'] —
+               the admitted set is unchanged today; a future revocation via
+               /manage/entitlements now reaches this endpoint too.
+               FINER field-level gate (#1986, now CLOSED — see the
+               $canEditOrgLicences guard below): the page's `update` case
+               ALSO gates the licence_type/licence_number/additional_licences
+               fields on `manage_org_licences`, PRESERVING (not rejecting)
+               them when the caller lacks it (organisations.php ~L213/~L284).
+               This action previously wrote those fields unconditionally — a
+               caller with manage_organisations but NOT manage_org_licences
+               could change licences the page forbids them. Fixed below to
+               mirror the page exactly. */
+            if (!$authUser || !userHasEntitlement('manage_organisations', $authUser['Role'] ?? null)) {
                 sendJson(['error' => 'Admin access required.'], 403);
                 break;
             }
+            /* #1986 field-level parity — resolve the finer licence permission
+               once, up front (userHasEntitlement needs only the role). When a
+               caller may NOT edit licences the submitted licence_type is not
+               even validated (it will be discarded in favour of the stored
+               value below), matching the page, which never rejects a
+               description-only edit over a licence field the caller can't set. */
+            $canEditOrgLicences = userHasEntitlement('manage_org_licences', $authUser['Role'] ?? null);
 
             $body        = json_decode((string)file_get_contents('php://input'), true) ?: [];
             $id          = (int)($body['id'] ?? 0);
@@ -14905,21 +17870,31 @@ if ($action !== null) {
             $licenceNum  = trim((string)($body['licence_number'] ?? ''));
             $active      = !empty($body['is_active']) ? 1 : 0;
 
-            /* Same primary-licence allowlist organisations.php uses
-               (4 keys with `none` as the "no primary" sentinel). The
-               additional_licences set is validated against this same
-               keylist before INSERT. */
-            $licenceKeys = ['none', 'ihymns_basic', 'ihymns_pro', 'ccli'];
-
+            /* #1969 — the primary licence type + the additional_licences set are
+               now validated against the tblLicenceTypes REGISTRY (rule #9),
+               inside the try below where $db is available. The old hard-coded
+               4-key list here was MISSING `mrl` and `custom`, so this action
+               literally could not record an MRL licence — the headline example
+               in the issue. */
             if ($id <= 0)                                  { sendJson(['error' => 'Organisation id required.'], 400); break; }
             if ($name === '')                              { sendJson(['error' => 'Name is required.'], 400); break; }
             $slug = $slugInput !== '' ? slugifyOrganisationName($slugInput) : slugifyOrganisationName($name);
             if ($slug === '')                              { sendJson(['error' => 'Slug could not be derived — supply one explicitly.'], 400); break; }
-            if (!in_array($licenceType, $licenceKeys, true)) { sendJson(['error' => 'Unknown licence type.'], 400); break; }
             if ($parent === $id)                           { sendJson(['error' => 'An organisation cannot be its own parent.'], 400); break; }
 
             try {
                 $db = getDbMysqli();
+                require_once __DIR__ . '/includes/org_licence_admin.php';
+
+                /* #1969 — validate the primary type against the registry
+                   (allowing the `none` sentinel). #1986 — only when the caller
+                   may edit licences; otherwise the submitted type is ignored
+                   entirely (preserved from the stored row below), so validating
+                   it would spuriously 400 a legitimate description-only edit. */
+                if ($canEditOrgLicences && !orgLicenceValidateType($db, $licenceType, true)) {
+                    sendJson(['error' => 'Unknown licence type.'], 400);
+                    break;
+                }
 
                 $stmt = $db->prepare('SELECT Id FROM tblOrganisations WHERE Slug = ? AND Id <> ?');
                 $stmt->bind_param('si', $slug, $id);
@@ -14944,6 +17919,15 @@ if ($action !== null) {
                     break;
                 }
 
+                /* #1986 field-level parity — a caller without manage_org_licences
+                   keeps whatever licence the org already holds (PRESERVE, never
+                   reject and never blank), exactly as organisations.php ~L213
+                   does. The before-row read just above supplies the values. */
+                if (!$canEditOrgLicences) {
+                    $licenceType = (string)($beforeOrg['LicenceType']   ?? 'none');
+                    $licenceNum  = (string)($beforeOrg['LicenceNumber'] ?? '');
+                }
+
                 $parentOrNull = $parent ?: null;
                 $stmt = $db->prepare(
                     'UPDATE tblOrganisations
@@ -14958,43 +17942,22 @@ if ($action !== null) {
                 $stmt->execute();
                 $stmt->close();
 
-                /* Multi-licence sync (#640) — the submitted additional
-                   set REPLACES tblOrganisationLicences for the org; the
-                   primary licence_type is also folded in so the two
-                   surfaces stay coherent. Wrapped in a try/catch so a
-                   pre-migration deployment (no tblOrganisationLicences)
-                   silently no-ops the join writes. */
-                try {
-                    $picked = (array)($body['additional_licences'] ?? []);
-                    $picked = array_values(array_unique(array_filter(
-                        array_map('strval', $picked),
-                        static fn($k) => $k !== '' && $k !== 'none'
-                    )));
-                    if ($licenceType !== '' && $licenceType !== 'none' && !in_array($licenceType, $picked, true)) {
-                        $picked[] = $licenceType;
-                    }
-                    $picked = array_values(array_intersect($picked, $licenceKeys));
-
-                    $del = $db->prepare('DELETE FROM tblOrganisationLicences WHERE OrganisationId = ?');
-                    $del->bind_param('i', $id);
-                    $del->execute();
-                    $del->close();
-
-                    if (!empty($picked)) {
-                        $ins = $db->prepare(
-                            'INSERT INTO tblOrganisationLicences
-                                (OrganisationId, LicenceType, LicenceNumber)
-                             VALUES (?, ?, ?)'
-                        );
-                        foreach ($picked as $key) {
-                            $num = ($key === $licenceType && $licenceNum !== '') ? $licenceNum : null;
-                            $ins->bind_param('iss', $id, $key, $num);
-                            $ins->execute();
-                        }
-                        $ins->close();
-                    }
-                } catch (\Throwable $_e) {
-                    /* tblOrganisationLicences not yet created — silent no-op. */
+                /* #1969 — multi-licence sync via the shared core. The submitted
+                   `additional_licences` set is reconciled NON-DESTRUCTIVELY
+                   (orgLicenceSyncSet keeps every staying row's number/expiry/
+                   active/notes, inserts only new types, deletes only removed
+                   ones), with the primary folded in. This replaces the old
+                   DELETE-all + re-INSERT that wiped an org's licence metadata on
+                   every save, and it validates each type against the registry
+                   (so `mrl`/`custom` now work). No-ops on an un-migrated install.
+                   #1986 — only when the caller may edit licences; a curator with
+                   manage_organisations but not manage_org_licences must not be
+                   able to change the licence set at all (the primary fields are
+                   already preserved for them above), matching organisations.php
+                   ~L284 which likewise skips the sync for such a caller. */
+                if ($canEditOrgLicences) {
+                    $picked = array_map('strval', (array)($body['additional_licences'] ?? []));
+                    orgLicenceSyncSet($db, $id, $picked, $licenceType, $licenceNum);
                 }
 
                 $afterOrg = [
@@ -15028,6 +17991,170 @@ if ($action !== null) {
         }
 
         /* -----------------------------------------------------------------
+         * Admin: create an organisation (system-admin — #1996)
+         * POST body: {
+         *   name, slug?, parent_org_id?, description?, is_active?,
+         *   physical_city?, physical_city_id?,
+         *   licence_type?, licence_number?,
+         *   licences?: [{licence_type, licence_number?, expires_at?, is_active?, notes?}],
+         *   members?: [{user_id, member_role?}]
+         * }
+         * The native-app twin of manage/organisations.php's `create` case
+         * AND its new guided wizard's `wizard_create_organisation` JSON
+         * action — all THREE delegate to the SAME
+         * orgAdminValidateCreate()/orgAdminCreate() core
+         * (includes/organisation_admin.php, rule #22). DISTINCT from the
+         * pre-existing `organisation_create` action above: that one is the
+         * CONSUMER self-service endpoint (any authenticated user, auto-
+         * suffix-dedups the slug, drops licence/active/city entirely,
+         * inserts the caller as owner) — a deliberately different product,
+         * untouched here. No per-action validateCsrfRequest() — same as
+         * every other admin_organisation_* sibling in this family; the
+         * file's global X-Requested-With POST gate (top of file, ~L445)
+         * already covers every POST to this endpoint.
+         * ----------------------------------------------------------------- */
+        case 'admin_organisation_create': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            /* Gate parity (rule #1587) — the SAME entitlement key
+               manage/organisations.php gates the WHOLE page on, matching
+               admin_organisation_update immediately above. */
+            if (!$authUser || !userHasEntitlement('manage_organisations', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+            /* #1986 finer gate — resolved ONCE, up front, exactly like
+               admin_organisation_update's own $canEditOrgLicences above.
+               Threaded into orgAdminValidateCreate() (forces the PRIMARY
+               licence_type/number to 'none'/'' when false) and re-checked
+               explicitly again immediately below, before ANY
+               orgAdminApplyLicenceRows() call for the repeatable licence
+               rows — a caller with manage_organisations but not
+               manage_org_licences must not be able to set licences via
+               this endpoint either. */
+            $canEditOrgLicences = userHasEntitlement('manage_org_licences', $authUser['Role'] ?? null);
+
+            $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
+
+            try {
+                $db = getDbMysqli();
+                require_once __DIR__ . '/includes/organisation_admin.php';
+
+                [$fields, $err, $status, $errField] = orgAdminValidateCreate($db, $body, $canEditOrgLicences);
+                if ($err !== null) {
+                    sendJson(['error' => $err, 'field' => $errField], $status);
+                    break;
+                }
+
+                try {
+                    $created = orgAdminCreate($db, $fields);
+                } catch (OrgAdminDuplicateSlugException $e) {
+                    sendJson(['error' => $e->getMessage(), 'field' => 'slug'], 409);
+                    break;
+                }
+                $newOrgId = $created['id'];
+
+                logActivity('api.admin.organisation.create', 'organisation', (string)$newOrgId, [
+                    'name'           => $fields['name'],
+                    'slug'           => $fields['slug'],
+                    'parent_org_id'  => $fields['parent'],
+                    'licence_type'   => $fields['licenceType'],
+                    'is_active'      => (bool)$fields['active'],
+                ]);
+
+                /* Additional licence rows — same #1986 finer-gate discipline
+                   as manage/organisations.php's wizard branch: never called
+                   without checking $canEditOrgLicences immediately first.
+                   Post-create failures are REPORTED per-row, never rolled
+                   back — the org itself already committed. */
+                $licenceResults = [];
+                if ($canEditOrgLicences) {
+                    $rawLicences = is_array($body['licences'] ?? null) ? $body['licences'] : [];
+                    /* Security audit F2 — row-count DoS cap (IHYMNS_ORG_WIZARD_ROW_CAP,
+                       includes/organisation_admin.php). This JSON-body twin is
+                       bounded only by post_max_size, not a form's max_input_vars. */
+                    if (count($rawLicences) > IHYMNS_ORG_WIZARD_ROW_CAP) {
+                        sendJson(['error' => 'Too many licence rows in one request.'], 422);
+                        break;
+                    }
+                    $licenceRows = [];
+                    foreach ($rawLicences as $row) {
+                        if (!is_array($row)) { continue; }
+                        $t = trim((string)($row['licence_type'] ?? ''));
+                        if ($t === '' || $t === 'none') { continue; }
+                        $licenceRows[] = [
+                            'licence_type'   => $t,
+                            'licence_number' => (string)($row['licence_number'] ?? ''),
+                            'expires_at'     => (string)($row['expires_at']     ?? ''),
+                            'is_active'      => !empty($row['is_active']) ? 1 : 0,
+                            'notes'          => (string)($row['notes']         ?? ''),
+                        ];
+                    }
+                    if ($licenceRows) {
+                        $licenceResults = orgAdminApplyLicenceRows($db, $newOrgId, $licenceRows);
+                    }
+                }
+
+                /* Members — each row validated: role must be a real
+                   ORG_MEMBER_ROLES value, and the user id must name a real,
+                   ACTIVE tblUsers row (never trust a client-claimed id). */
+                $memberResults = [];
+                $rawMembers = is_array($body['members'] ?? null) ? $body['members'] : [];
+                /* Security audit F2 — row-count DoS cap (IHYMNS_ORG_WIZARD_ROW_CAP,
+                   includes/organisation_admin.php), same reasoning as the
+                   licence-row cap above. */
+                if (count($rawMembers) > IHYMNS_ORG_WIZARD_ROW_CAP) {
+                    sendJson(['error' => 'Too many member rows in one request.'], 422);
+                    break;
+                }
+                foreach ($rawMembers as $m) {
+                    if (!is_array($m)) { continue; }
+                    $memberUserId = (int)($m['user_id'] ?? 0);
+                    $memberRole   = (string)($m['member_role'] ?? 'member');
+                    if ($memberUserId <= 0) { continue; }
+                    if (!in_array($memberRole, ORG_MEMBER_ROLES, true)) {
+                        $memberResults[] = ['userId' => $memberUserId, 'ok' => false, 'error' => 'Unknown member role.'];
+                        continue;
+                    }
+                    $uStmt = $db->prepare('SELECT DisplayName, Username FROM tblUsers WHERE Id = ? AND IsActive = 1');
+                    $uStmt->bind_param('i', $memberUserId);
+                    $uStmt->execute();
+                    $uRow = $uStmt->get_result()->fetch_assoc();
+                    $uStmt->close();
+                    if (!$uRow) {
+                        $memberResults[] = ['userId' => $memberUserId, 'ok' => false, 'error' => 'User not found or inactive.'];
+                        continue;
+                    }
+                    orgAdminMemberAdd($db, $newOrgId, $memberUserId, $memberRole);
+                    logActivity('api.admin.organisation.member_add', 'organisation', (string)$newOrgId, [
+                        'user_id' => $memberUserId, 'role' => $memberRole, 'via' => 'admin_organisation_create',
+                    ]);
+                    $memberResults[] = [
+                        'userId' => $memberUserId, 'ok' => true,
+                        'label'  => $uRow['DisplayName'] ?: $uRow['Username'],
+                    ];
+                }
+
+                sendJson([
+                    'ok'       => true,
+                    'id'       => $newOrgId,
+                    'slug'     => $fields['slug'],
+                    'name'     => $fields['name'],
+                    'licences' => $licenceResults,
+                    'members'  => $memberResults,
+                ], 201);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.organisation.create', 'organisation', '', $e);
+                error_log('[admin_organisation_create] ' . $e->getMessage());
+                sendJson(['error' => 'Could not create organisation.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
          * Admin: delete an organisation
          * POST body: { id }
          * Refuses with 422 if any member is still listed OR any sub-org
@@ -15039,7 +18166,12 @@ if ($action !== null) {
                 break;
             }
             $authUser = getAuthenticatedUser();
-            if (!$authUser || !in_array($authUser['Role'], ['admin', 'global_admin'])) {
+            /* F2 entitlement-gate cleanup (#1986) — see
+               admin_organisation_update above for the full rationale. Same
+               swap, same page-level gate, same equivalence proof. The
+               page's `delete` case has no finer per-action check beyond the
+               page-level manage_organisations gate. */
+            if (!$authUser || !userHasEntitlement('manage_organisations', $authUser['Role'] ?? null)) {
                 sendJson(['error' => 'Admin access required.'], 403);
                 break;
             }
@@ -15122,7 +18254,12 @@ if ($action !== null) {
                 break;
             }
             $authUser = getAuthenticatedUser();
-            if (!$authUser || !in_array($authUser['Role'], ['admin', 'global_admin'])) {
+            /* F2 entitlement-gate cleanup (#1986) — see
+               admin_organisation_update above for the full rationale. Same
+               swap, same page-level gate, same equivalence proof. The
+               page's `add_member` case has no finer per-action check beyond
+               the page-level manage_organisations gate. */
+            if (!$authUser || !userHasEntitlement('manage_organisations', $authUser['Role'] ?? null)) {
                 sendJson(['error' => 'Admin access required.'], 403);
                 break;
             }
@@ -15143,14 +18280,12 @@ if ($action !== null) {
 
             try {
                 $db = getDbMysqli();
-                $stmt = $db->prepare(
-                    'INSERT INTO tblOrganisationMembers (UserId, OrgId, Role)
-                     VALUES (?, ?, ?)
-                     ON DUPLICATE KEY UPDATE Role = VALUES(Role)'
-                );
-                $stmt->bind_param('iis', $userId, $orgId, $role);
-                $stmt->execute();
-                $stmt->close();
+                /* #1996 (rule #22) — re-pointed onto the SAME
+                   orgAdminMemberAdd() core manage/organisations.php's
+                   `add_member` case now also calls; byte-identical
+                   3-column upsert. */
+                require_once __DIR__ . '/includes/organisation_admin.php';
+                orgAdminMemberAdd($db, $orgId, $userId, $role);
 
                 logActivity('api.admin.organisation.member_add', 'organisation', (string)$orgId, [
                     'user_id' => $userId,
@@ -15178,7 +18313,12 @@ if ($action !== null) {
                 break;
             }
             $authUser = getAuthenticatedUser();
-            if (!$authUser || !in_array($authUser['Role'], ['admin', 'global_admin'])) {
+            /* F2 entitlement-gate cleanup (#1986) — see
+               admin_organisation_update above for the full rationale. Same
+               swap, same page-level gate, same equivalence proof. The
+               page's `update_member_role` case has no finer per-action
+               check beyond the page-level manage_organisations gate. */
+            if (!$authUser || !userHasEntitlement('manage_organisations', $authUser['Role'] ?? null)) {
                 sendJson(['error' => 'Admin access required.'], 403);
                 break;
             }
@@ -15238,7 +18378,12 @@ if ($action !== null) {
                 break;
             }
             $authUser = getAuthenticatedUser();
-            if (!$authUser || !in_array($authUser['Role'], ['admin', 'global_admin'])) {
+            /* F2 entitlement-gate cleanup (#1986) — see
+               admin_organisation_update above for the full rationale. Same
+               swap, same page-level gate, same equivalence proof. The
+               page's `remove_member` case has no finer per-action check
+               beyond the page-level manage_organisations gate. */
+            if (!$authUser || !userHasEntitlement('manage_organisations', $authUser['Role'] ?? null)) {
                 sendJson(['error' => 'Admin access required.'], 403);
                 break;
             }
@@ -15548,36 +18693,27 @@ if ($action !== null) {
             $isActive      = !empty($body['is_active']) ? 1 : 0;
             $notes         = trim((string)($body['notes']         ?? '')) ?: null;
 
-            /* Same per-row licence-type allowlist /manage/my-organisations
-               uses (5 keys). Distinct from the system-admin update path
-               which uses the 4-key primary set with `none` sentinel. */
-            $licenceKeys = ['ccli', 'mrl', 'ihymns_basic', 'ihymns_pro', 'custom'];
-
             if (!userCanActOnOrg($authUser, $orgId)) {
                 sendJson(['error' => 'Not authorised on this organisation.'], 403);
                 break;
             }
-            if (!in_array($licenceType, $licenceKeys, true)) {
-                sendJson(['error' => 'Unknown licence type.'], 400);
-                break;
-            }
 
+            /* #1969 — licence-type validation + persist via the shared core
+               (registry-backed, rule #9 — the old hard-coded 5-key list is
+               gone). orgLicenceUpsert is the SAME INSERT … ON DUPLICATE KEY the
+               web page uses; both surfaces now share it. */
             try {
                 $db = getDbMysqli();
-                $stmt = $db->prepare(
-                    'INSERT INTO tblOrganisationLicences
-                        (OrganisationId, LicenceType, LicenceNumber, IsActive, ExpiresAt, Notes)
-                     VALUES (?, ?, ?, ?, ?, ?)
-                     ON DUPLICATE KEY UPDATE
-                        LicenceNumber = VALUES(LicenceNumber),
-                        IsActive      = VALUES(IsActive),
-                        ExpiresAt     = VALUES(ExpiresAt),
-                        Notes         = VALUES(Notes)'
-                );
-                $stmt->bind_param('ississ',
-                    $orgId, $licenceType, $licenceNumber, $isActive, $expiresAt, $notes);
-                $stmt->execute();
-                $stmt->close();
+                require_once __DIR__ . '/includes/org_licence_admin.php';
+                if (!orgLicenceValidateType($db, $licenceType)) {
+                    sendJson(['error' => 'Unknown licence type.'], 400);
+                    break;
+                }
+                $res = orgLicenceUpsert($db, $orgId, $licenceType, $body);
+                if (!$res['ok']) {
+                    sendJson(['error' => $res['error'] ?? 'Could not save licence.'], 500);
+                    break;
+                }
 
                 logActivity('api.org_admin.licence_add', 'organisation', (string)$orgId, [
                     'licence_type'   => $licenceType,
@@ -15637,6 +18773,11 @@ if ($action !== null) {
 
             try {
                 $db = getDbMysqli();
+                require_once __DIR__ . '/includes/org_licence_admin.php';
+
+                /* Keep the explicit ownership 404 (the core's UPDATE is already
+                   own-only, but affected_rows can't tell "not found" from "no
+                   change", and this action's contract 404s a foreign row). */
                 $stmt = $db->prepare(
                     'SELECT 1 FROM tblOrganisationLicences WHERE Id = ? AND OrganisationId = ?'
                 );
@@ -15649,14 +18790,12 @@ if ($action !== null) {
                     break;
                 }
 
-                $stmt = $db->prepare(
-                    'UPDATE tblOrganisationLicences
-                        SET LicenceNumber = ?, IsActive = ?, ExpiresAt = ?, Notes = ?
-                      WHERE Id = ?'
-                );
-                $stmt->bind_param('sissi', $licenceNumber, $isActive, $expiresAt, $notes, $licenceId);
-                $stmt->execute();
-                $stmt->close();
+                /* #1969 — the metadata UPDATE via the shared core (own-only). */
+                $res = orgLicenceUpdateById($db, $orgId, $licenceId, $body);
+                if (!$res['ok']) {
+                    sendJson(['error' => $res['error'] ?? 'Could not change licence.'], 500);
+                    break;
+                }
 
                 logActivity('api.org_admin.licence_change', 'organisation', (string)$orgId, [
                     'licence_id'     => $licenceId,
@@ -15706,22 +18845,20 @@ if ($action !== null) {
 
             try {
                 $db = getDbMysqli();
-                $stmt = $db->prepare(
-                    'SELECT 1 FROM tblOrganisationLicences WHERE Id = ? AND OrganisationId = ?'
-                );
-                $stmt->bind_param('ii', $licenceId, $orgId);
-                $stmt->execute();
-                $owns = $stmt->get_result()->fetch_row() !== null;
-                $stmt->close();
-                if (!$owns) {
+                require_once __DIR__ . '/includes/org_licence_admin.php';
+
+                /* #1969 — own-only delete via the shared core; `deleted` false
+                   means the row didn't exist / belongs to another org → the
+                   action's 404 contract. */
+                $res = orgLicenceDeleteById($db, $orgId, $licenceId);
+                if (!$res['ok']) {
+                    sendJson(['error' => $res['error'] ?? 'Could not remove licence.'], 500);
+                    break;
+                }
+                if (empty($res['deleted'])) {
                     sendJson(['error' => 'Licence row does not belong to that organisation.'], 404);
                     break;
                 }
-
-                $stmt = $db->prepare('DELETE FROM tblOrganisationLicences WHERE Id = ?');
-                $stmt->bind_param('i', $licenceId);
-                $stmt->execute();
-                $stmt->close();
 
                 logActivity('api.org_admin.licence_remove', 'organisation', (string)$orgId, [
                     'licence_id' => $licenceId,
@@ -15734,6 +18871,920 @@ if ($action !== null) {
                 ]);
                 error_log('[org_admin_licence_remove] ' . $e->getMessage());
                 sendJson(['error' => 'Could not remove licence.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * Org-admin: venue + service-schedule DISCOVERY (#1325/#1969,
+         * API-coverage batch 1 C2). Lists every organisation the caller
+         * administers (or, for global_admin/admin, every active org — the
+         * SAME "sees every org" allowance `manage/venues.php` itself has,
+         * since it is gated on the wider `manage_organisations`
+         * entitlement), each with its venues and each venue's recurring
+         * service schedules. Read-only twin of the gate
+         * `service_session_start` uses (a caller who can start a service
+         * at a venue can also discover which venues/schedules exist).
+         *
+         * The read queries are the shared includes/venue_admin.php core —
+         * the SAME functions `manage/venues.php` was re-pointed at in this
+         * same change (rule #22); this action is additive, no venue CRUD.
+         * ----------------------------------------------------------------- */
+        case 'org_venues': {
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) {
+                sendJson(['error' => 'Not authenticated.'], 401);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'venue_admin.php';
+
+            $role       = (string)($authUser['Role'] ?? '');
+            $userId     = (int)$authUser['Id'];
+            $isSuperOrg = ($role === 'global_admin' || $role === 'admin');
+
+            $db = getDbMysqli();
+            if (!venueAdminTablesExist($db)) {
+                /* Un-migrated install — dormant-degrading, same posture as
+                   manage/venues.php's own $schemaReady guard (rule #19). */
+                sendJson(['organisations' => []]);
+                break;
+            }
+
+            if ($isSuperOrg) {
+                $orgRes = $db->query('SELECT Id, Name FROM tblOrganisations WHERE IsActive = 1 ORDER BY Name ASC');
+                $orgPairs = $orgRes ? $orgRes->fetch_all(MYSQLI_ASSOC) : [];
+            } else {
+                $adminOrgIds = userIsOrgAdminOf($userId);
+                if ($adminOrgIds === []) {
+                    sendJson(['organisations' => []]);
+                    break;
+                }
+                /* Constant-count placeholder string from the admin-org id
+                   list (rule #5 — mirrors service-lead.php's own shape). */
+                $ph    = implode(',', array_fill(0, count($adminOrgIds), '?'));
+                $types = str_repeat('i', count($adminOrgIds));
+                $stmt  = $db->prepare("SELECT Id, Name FROM tblOrganisations WHERE Id IN ($ph) AND IsActive = 1 ORDER BY Name ASC");
+                $stmt->bind_param($types, ...$adminOrgIds);
+                $stmt->execute();
+                $orgPairs = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+                $stmt->close();
+            }
+
+            $orgsOut = [];
+            foreach ($orgPairs as $o) {
+                $oid = (int)$o['Id'];
+                $venuesOut = [];
+                foreach (venueAdminListForOrg($db, $oid) as $v) {
+                    $schedules = venueAdminSchedulesForVenue($db, (int)$v['Id'], (string)($v['TimeZone'] ?? 'UTC'));
+                    $venuesOut[] = [
+                        'id'           => (int)$v['Id'],
+                        'name'         => (string)$v['Name'],
+                        'addressLine'  => $v['AddressLine'] ?? null,
+                        'city'         => $v['City'] ?? null,
+                        'postcode'     => $v['Postcode'] ?? null,
+                        'countryCode'  => $v['CountryCode'] ?? null,
+                        'latitude'     => $v['Latitude'] !== null ? (float)$v['Latitude'] : null,
+                        'longitude'    => $v['Longitude'] !== null ? (float)$v['Longitude'] : null,
+                        'radiusMetres' => $v['RadiusMetres'] !== null ? (int)$v['RadiusMetres'] : null,
+                        'timeZone'     => (string)$v['TimeZone'],
+                        'isActive'     => (bool)$v['IsActive'],
+                        'schedules'    => array_map(static function (array $s): array {
+                            return [
+                                'id'             => (int)$s['Id'],
+                                'title'          => (string)$s['Title'],
+                                'dayOfWeek'      => (int)($s['DayOfWeek'] ?? 0),
+                                'startTime'      => (string)$s['StartTime'],
+                                'durationMins'   => (int)$s['DurationMins'],
+                                'recurrenceKind' => (string)$s['RecurrenceKind'],
+                                'timeZone'       => (string)$s['_EffTz'],
+                                'isActive'       => (bool)$s['IsActive'],
+                            ];
+                        }, $schedules),
+                    ];
+                }
+                $orgsOut[] = [
+                    'id'     => $oid,
+                    'name'   => (string)$o['Name'],
+                    'venues' => $venuesOut,
+                ];
+            }
+
+            sendJson(['organisations' => $orgsOut]);
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * Org-admin: MY organisation's CCLI usage report (#1861/#1969,
+         * API-coverage batch 1 C5). Per-song printed-copy/projected-use
+         * rows for the caller's own organisation, for their annual CCLI
+         * licence return. JSON twin of `manage/my-ccli-report.php` —
+         * SAME gate, SAME shared core (`includes/ccli_report.php`,
+         * `ccliReportOrgRows()`/`ccliReportResolveOrgScope()`/
+         * `ccliReportWindow()`), never a re-implementation (rule #22).
+         *
+         * ⚠ Gate deliberately has NO admin/global_admin bypass — mirrors
+         * manage/my-ccli-report.php's own doc-block: a system admin's
+         * "see every org" need is served by the separate system-wide
+         * `admin_*` surface, never this one. The structural isolation
+         * lives in ccliReportOrgRows() itself (refuses an empty org-id
+         * list) — see includes/ccli_report.php's doc-block.
+         *
+         * Parameters: org_id (optional — defaults to the caller's first
+         * administered org when omitted, same as the page), from/to
+         * (Y-m-d, optional — default last 30 days), show_all (optional —
+         * include songs without a CCLI number).
+         * ----------------------------------------------------------------- */
+        case 'org_ccli_report': {
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) {
+                sendJson(['error' => 'Not authenticated.'], 401);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'ccli_report.php';
+
+            if (!userHasEntitlement('view_org_ccli_report', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The view_org_ccli_report entitlement is required.'], 403);
+                break;
+            }
+
+            $userId = (int)$authUser['Id'];
+            /* THE membership lookup — the ONLY source of scope, exactly as
+               manage/my-ccli-report.php. Never widened by a role check. */
+            $allowedOrgIds = userIsOrgAdminOf($userId);
+            if ($allowedOrgIds === []) {
+                sendJson(['error' => 'You don\'t hold an admin or owner role on any organisation.'], 403);
+                break;
+            }
+
+            /* A non-scalar org_id[] is a malformed/forged request — treat
+               it as an invalid explicit selection (denied), same posture
+               as the page (rule: fail-closed, never a raw array into the
+               resolver's ?string parameter under strict_types). */
+            $rawOrg = $_GET['org_id'] ?? null;
+            $scope = is_array($rawOrg)
+                ? ['orgIds' => [], 'denied' => true]
+                : ccliReportResolveOrgScope($rawOrg, $allowedOrgIds);
+            if ($scope['denied']) {
+                sendJson(['error' => 'That organisation is not one you administer.'], 403);
+                break;
+            }
+            $orgIds = $scope['orgIds'];
+            $orgId  = $orgIds[0]; // always exactly one — a per-licence report is always one org at a time
+
+            $db = getDbMysqli();
+
+            $orgName = 'Organisation #' . $orgId;
+            try {
+                $stmt = $db->prepare('SELECT Name FROM tblOrganisations WHERE Id = ? LIMIT 1');
+                $stmt->bind_param('i', $orgId);
+                $stmt->execute();
+                $orgRow = $stmt->get_result()->fetch_assoc();
+                $stmt->close();
+                if ($orgRow && (string)($orgRow['Name'] ?? '') !== '') {
+                    $orgName = (string)$orgRow['Name'];
+                }
+            } catch (\Throwable $_e) {
+                // keep the "Organisation #N" fallback — never fatal over a display name
+            }
+
+            /* Active CCLI licence number(s), for the filing reference — the
+               SAME two-store read shape (#640 join table, legacy column
+               pair fallback) as manage/my-ccli-report.php. */
+            $ccliLicenceNumbers = [];
+            try {
+                $stmt = $db->prepare(
+                    "SELECT LicenceNumber FROM tblOrganisationLicences
+                      WHERE OrganisationId = ? AND LicenceType = 'ccli' AND IsActive = 1"
+                );
+                $stmt->bind_param('i', $orgId);
+                $stmt->execute();
+                foreach ($stmt->get_result()->fetch_all(MYSQLI_ASSOC) as $licRow) {
+                    $num = trim((string)($licRow['LicenceNumber'] ?? ''));
+                    if ($num !== '') {
+                        $ccliLicenceNumbers[] = $num;
+                    }
+                }
+                $stmt->close();
+            } catch (\Throwable $_e) {
+                // tblOrganisationLicences absent on an un-migrated install — fall through
+            }
+            if ($ccliLicenceNumbers === []) {
+                try {
+                    $stmt = $db->prepare('SELECT LicenceType, LicenceNumber FROM tblOrganisations WHERE Id = ? LIMIT 1');
+                    $stmt->bind_param('i', $orgId);
+                    $stmt->execute();
+                    $legacy = $stmt->get_result()->fetch_assoc();
+                    $stmt->close();
+                    if ($legacy && (string)($legacy['LicenceType'] ?? '') === 'ccli') {
+                        $num = trim((string)($legacy['LicenceNumber'] ?? ''));
+                        if ($num !== '') {
+                            $ccliLicenceNumbers[] = $num;
+                        }
+                    }
+                } catch (\Throwable $_e) {
+                    // ignore — response just carries an empty licence list
+                }
+            }
+
+            $window   = ccliReportWindow($_GET);
+            $fromDate = $window['from'];
+            $toDate   = $window['to'];
+            $showAll  = $window['showAll'];
+
+            try {
+                $rows = ccliReportOrgRows($db, $orgIds, $fromDate, $toDate, $showAll);
+            } catch (\Throwable $e) {
+                error_log('[api.org_ccli_report] query failed: ' . $e->getMessage());
+                logActivityError('api.org_ccli_report.load', 'organisation', (string)$orgId, $e, [
+                    'from' => $fromDate, 'to' => $toDate, 'show_all' => $showAll,
+                ]);
+                sendJson(['error' => 'The report is temporarily unavailable — the failure has been logged.'], 500);
+                break;
+            }
+
+            sendJson([
+                'orgId'              => $orgId,
+                'orgName'            => $orgName,
+                'ccliLicenceNumbers' => $ccliLicenceNumbers,
+                'from'               => $fromDate,
+                'to'                 => $toDate,
+                'showAll'            => $showAll,
+                'rows'               => $rows,
+            ]);
+            break;
+        }
+
+        /* =================================================================
+         * ORG-ADMIN SELF-SERVICE PARITY — API-coverage batch 3 (O1-O4,
+         * .claude/api-coverage-2026-08-28.md §4.2, #1969)
+         *
+         * Native/API twins of manage/my-organisations.php's own-org POST
+         * handlers (idle_timeout_update / setlist_edit_audience_update /
+         * logo_upload / logo_remove / logo_toggle / brand_save) and the
+         * WRITE half of manage/venues.php (venue_save/venue_delete/
+         * schedule_save/schedule_delete). Every action gates via the
+         * shared `userCanActOnOrg` helper (includes/organisation_validation.php,
+         * required at the top of this file) — system admin/global_admin, OR an
+         * admin/owner row on tblOrganisationMembers for the TARGET org_id —
+         * the SAME row-level check manage/my-organisations.php's own
+         * $canActOnOrg closure resolves to (owner Q4: org admins manage
+         * their own venues too, same gate). Every write DELEGATES to the
+         * SAME shared core the page uses (rule #22) — never a second
+         * validation/write path — and every response ECHOES the STORED
+         * value back (rule #35/#40), never an echo of the request.
+         * ================================================================= */
+
+        /* -----------------------------------------------------------------
+         * O1 — Org behaviour settings: Live-Follow leader-idle timeout
+         * (#1770) + set-list edit-link audience default/enforce (#1791).
+         * POST body: { org_id, live_idle_timeout_mins?, enforce_idle_timeout?,
+         *              setlist_edit_audience_choice?: 'none'|'default'|'require' }
+         * At least one settable-key GROUP must be present (idle-timeout's
+         * pair, and/or the audience choice) — a body with neither is a 400,
+         * not a silent no-op.
+         *
+         * Delegates to the SAME constants + dormancy gates
+         * manage/my-organisations.php's idle_timeout_update /
+         * setlist_edit_audience_update handlers use — never a re-typed
+         * clamp or allow-list: includes/service_mode.php's
+         * LIVE_FOLLOW_IDLE_TIMEOUT_MIN_MINUTES/_MAX_MINUTES +
+         * serviceMode_orgIdleColumnsExist(); includes/setlist_collab.php's
+         * setlistOrgAudienceColumnsExist(). (The plan doc names
+         * includes/SharedSetlist.php for the audience half; the actual
+         * shared core is includes/setlist_collab.php — SharedSetlist.php
+         * is the set-list SHARE-TOKEN core, a different concern. This
+         * comment corrects the citation for the next reader.)
+         * ----------------------------------------------------------------- */
+        case 'org_admin_settings_update': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) {
+                sendJson(['error' => 'Not authenticated.'], 401);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'service_mode.php';
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'setlist_collab.php';
+
+            $body  = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $orgId = (int)($body['org_id'] ?? 0);
+
+            if (!userCanActOnOrg($authUser, $orgId)) {
+                sendJson(['error' => 'Not authorised on this organisation.'], 403);
+                break;
+            }
+
+            $wantsIdle     = array_key_exists('live_idle_timeout_mins', $body) || array_key_exists('enforce_idle_timeout', $body);
+            $wantsAudience = array_key_exists('setlist_edit_audience_choice', $body);
+            if (!$wantsIdle && !$wantsAudience) {
+                sendJson(['error' => 'Nothing to save — supply live_idle_timeout_mins/enforce_idle_timeout and/or setlist_edit_audience_choice.'], 400);
+                break;
+            }
+
+            try {
+                $db = getDbMysqli();
+                $changed = [];
+
+                if ($wantsIdle) {
+                    if (!serviceMode_orgIdleColumnsExist($db)) {
+                        sendJson(['error' => 'Not available on this environment yet.'], 503);
+                        break;
+                    }
+                    /* Byte-identical clamp to manage/my-organisations.php's
+                       idle_timeout_update handler — empty minutes means "no
+                       override" (NULL), never a coerced 0. */
+                    $idleMinsRaw = trim((string)($body['live_idle_timeout_mins'] ?? ''));
+                    $idleMinsIn  = ($idleMinsRaw === '') ? null : filter_var($idleMinsRaw, FILTER_VALIDATE_INT);
+                    $idleMinsVal = ($idleMinsIn === null || $idleMinsIn === false)
+                        ? null
+                        : max(LIVE_FOLLOW_IDLE_TIMEOUT_MIN_MINUTES, min(LIVE_FOLLOW_IDLE_TIMEOUT_MAX_MINUTES, (int)$idleMinsIn));
+                    $idleEnforceVal = !empty($body['enforce_idle_timeout']) ? 1 : 0;
+
+                    $stmt = $db->prepare(
+                        'UPDATE tblOrganisations
+                            SET LiveIdleTimeoutMins = ?, EnforceIdleTimeout = ?
+                          WHERE Id = ?'
+                    );
+                    $stmt->bind_param('iii', $idleMinsVal, $idleEnforceVal, $orgId);
+                    $stmt->execute();
+                    $stmt->close();
+                    $changed[] = 'idle_timeout';
+                }
+
+                if ($wantsAudience) {
+                    if (!setlistOrgAudienceColumnsExist($db)) {
+                        sendJson(['error' => 'Not available on this environment yet.'], 503);
+                        break;
+                    }
+                    /* Byte-identical 3-way mapping to
+                       manage/my-organisations.php's
+                       setlist_edit_audience_update handler — the <select>
+                       there only ever offers these three choices, read as
+                       ONE combined field ('anyone' is never a meaningful
+                       org opinion — it's already the app-wide default). */
+                    $audienceChoice = (string)($body['setlist_edit_audience_choice'] ?? 'none');
+                    switch ($audienceChoice) {
+                        case 'require':
+                            $audienceVal = 'authenticated';
+                            $enforceVal  = 1;
+                            break;
+                        case 'default':
+                            $audienceVal = 'authenticated';
+                            $enforceVal  = 0;
+                            break;
+                        case 'none':
+                        default:
+                            $audienceVal = null;
+                            $enforceVal  = 0;
+                            break;
+                    }
+                    $stmt = $db->prepare(
+                        'UPDATE tblOrganisations
+                            SET SetlistEditAudience = ?, EnforceSetlistEditAudience = ?
+                          WHERE Id = ?'
+                    );
+                    $stmt->bind_param('sii', $audienceVal, $enforceVal, $orgId);
+                    $stmt->execute();
+                    $stmt->close();
+                    $changed[] = 'setlist_edit_audience';
+                }
+
+                logActivity('api.org_admin.settings_update', 'organisation', (string)$orgId, [
+                    'changed' => $changed,
+                ]);
+
+                /* Echo the STORED row back (rule #35/#40) — column-existence-
+                   tolerant per settings GROUP, so a partially-migrated
+                   install (e.g. #1770's columns applied, #1791's not) still
+                   returns whatever half is real instead of throwing under
+                   mysqli STRICT (rule #19). */
+                $selectCols = ['Id'];
+                if (serviceMode_orgIdleColumnsExist($db)) { $selectCols[] = 'LiveIdleTimeoutMins'; $selectCols[] = 'EnforceIdleTimeout'; }
+                if (setlistOrgAudienceColumnsExist($db))  { $selectCols[] = 'SetlistEditAudience'; $selectCols[] = 'EnforceSetlistEditAudience'; }
+                $stmt = $db->prepare('SELECT ' . implode(', ', $selectCols) . ' FROM tblOrganisations WHERE Id = ?');
+                $stmt->bind_param('i', $orgId);
+                $stmt->execute();
+                $row = $stmt->get_result()->fetch_assoc() ?: [];
+                $stmt->close();
+
+                sendJson([
+                    'ok'                        => true,
+                    'org_id'                    => $orgId,
+                    'liveIdleTimeoutMins'        => array_key_exists('LiveIdleTimeoutMins', $row) && $row['LiveIdleTimeoutMins'] !== null ? (int)$row['LiveIdleTimeoutMins'] : null,
+                    'enforceIdleTimeout'         => array_key_exists('EnforceIdleTimeout', $row) ? (bool)$row['EnforceIdleTimeout'] : false,
+                    'setlistEditAudience'        => array_key_exists('SetlistEditAudience', $row) ? $row['SetlistEditAudience'] : null,
+                    'enforceSetlistEditAudience' => array_key_exists('EnforceSetlistEditAudience', $row) ? (bool)$row['EnforceSetlistEditAudience'] : false,
+                ]);
+            } catch (\Throwable $e) {
+                logActivityError('api.org_admin.settings_update', 'organisation', (string)$orgId, $e);
+                error_log('[org_admin_settings_update] ' . $e->getMessage());
+                sendJson(['error' => 'Could not save organisation settings.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * O2a — Org logo upload (MULTIPART — mirrors manage/editor/api2.php's
+         * media_upload shape exactly: reads $_POST + $_FILES, NOT the JSON
+         * body; the top-of-file X-Requested-With CSRF gate still applies to
+         * a multipart POST the same as any other).
+         * POST fields: org_id, kind, variant? ('default'|'light'|'dark',
+         *              default 'default'), alt_text?, logo_file (the file).
+         * Delegates to includes/org_logo_admin.php's orgLogoValidateAndStage()
+         * (the SVG upload's ONLY path into ihymnsSanitizeSvg() — rule #42)
+         * + orgLogoUpsert(). $kind/$variant are validated against the ONE
+         * registry (includes/org_logo_helpers.php, already required at the
+         * top of this file) before any SQL runs.
+         * ----------------------------------------------------------------- */
+        case 'org_admin_logo_upload': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) {
+                sendJson(['error' => 'Not authenticated.'], 401);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'org_logo_admin.php';
+
+            $orgId   = (int)($_POST['org_id'] ?? 0);
+            $kind    = (string)($_POST['kind'] ?? '');
+            $variant = (string)($_POST['variant'] ?? 'default');
+            $altText = trim((string)($_POST['alt_text'] ?? '')) ?: null;
+
+            if (!userCanActOnOrg($authUser, $orgId)) {
+                sendJson(['error' => 'Not authorised on this organisation.'], 403);
+                break;
+            }
+            if (!in_array($kind, ihymnsOrgLogoKindKeys(), true)) {
+                sendJson(['error' => 'Unknown logo kind.'], 400);
+                break;
+            }
+            if (!in_array($variant, IHYMNS_ORG_LOGO_VARIANTS, true)) {
+                sendJson(['error' => 'Unknown logo variant.'], 400);
+                break;
+            }
+
+            $db = getDbMysqli();
+            if (!orgLogoTableExists($db)) {
+                sendJson(['error' => 'Not available on this environment yet.'], 503);
+                break;
+            }
+
+            $file    = $_FILES['logo_file'] ?? null;
+            $fileErr = is_array($file) ? (int)($file['error'] ?? UPLOAD_ERR_NO_FILE) : UPLOAD_ERR_NO_FILE;
+            if ($fileErr !== UPLOAD_ERR_OK) {
+                $msg = in_array($fileErr, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)
+                    ? 'That file is too large for a logo.'
+                    : 'Please choose a logo file to upload.';
+                sendJson(['error' => $msg, 'phpError' => $fileErr], 400);
+                break;
+            }
+
+            try {
+                $staged = orgLogoValidateAndStage((string)$file['tmp_name'], (int)$file['size']);
+                $userId = (int)$authUser['Id'];
+                orgLogoUpsert($db, $orgId, $kind, $variant, $staged, $altText, $userId);
+
+                logActivity('api.org_admin.logo_upload', 'organisation', (string)$orgId, [
+                    'kind' => $kind, 'variant' => $variant, 'mime' => $staged['mime'], 'bytes' => $staged['byteSize'],
+                ]);
+
+                sendJson(['ok' => true, 'org_id' => $orgId, 'logos' => _apiOrgLogoWireList($db, $orgId)]);
+            } catch (\RuntimeException $e) {
+                /* Plain-English validation reject (org_logo_admin.php's own
+                   §4.4 doc-block) — safe to show verbatim, never a stack trace. */
+                sendJson(['error' => $e->getMessage()], 400);
+            } catch (\Throwable $e) {
+                logActivityError('api.org_admin.logo_upload', 'organisation', (string)$orgId, $e, ['kind' => $kind]);
+                error_log('[org_admin_logo_upload] ' . $e->getMessage());
+                sendJson(['error' => 'Could not upload logo.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * O2b — Org logo remove.
+         * POST body: { org_id, kind, variant? (default 'default') }
+         * Removing the DEFAULT row cascades to its light/dark theme
+         * versions too (#1840 — mirrors manage/my-organisations.php's
+         * logo_remove handler exactly; an orphaned theme variant is the
+         * half-hidden-kind state this codebase refuses to mint).
+         * ----------------------------------------------------------------- */
+        case 'org_admin_logo_delete': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) {
+                sendJson(['error' => 'Not authenticated.'], 401);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'org_logo_admin.php';
+
+            $body    = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $orgId   = (int)($body['org_id'] ?? 0);
+            $kind    = (string)($body['kind'] ?? '');
+            $variant = (string)($body['variant'] ?? 'default');
+
+            if (!userCanActOnOrg($authUser, $orgId)) {
+                sendJson(['error' => 'Not authorised on this organisation.'], 403);
+                break;
+            }
+            if (!in_array($kind, ihymnsOrgLogoKindKeys(), true)) {
+                sendJson(['error' => 'Unknown logo kind.'], 400);
+                break;
+            }
+            if (!in_array($variant, IHYMNS_ORG_LOGO_VARIANTS, true)) {
+                sendJson(['error' => 'Unknown logo variant.'], 400);
+                break;
+            }
+
+            try {
+                $db = getDbMysqli();
+                if (!orgLogoTableExists($db)) {
+                    sendJson(['error' => 'Not available on this environment yet.'], 503);
+                    break;
+                }
+                if ($variant === 'default') {
+                    orgLogoDeleteKindAll($db, $orgId, $kind);
+                } else {
+                    orgLogoDelete($db, $orgId, $kind, $variant);
+                }
+
+                logActivity('api.org_admin.logo_remove', 'organisation', (string)$orgId, ['kind' => $kind, 'variant' => $variant]);
+
+                sendJson(['ok' => true, 'org_id' => $orgId, 'logos' => _apiOrgLogoWireList($db, $orgId)]);
+            } catch (\Throwable $e) {
+                logActivityError('api.org_admin.logo_remove', 'organisation', (string)$orgId, $e, ['kind' => $kind]);
+                error_log('[org_admin_logo_delete] ' . $e->getMessage());
+                sendJson(['error' => 'Could not remove logo.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * O2c — Org logo show/hide (KIND-level — every variant of the kind
+         * together, #1840; mirrors manage/my-organisations.php's
+         * logo_toggle handler exactly).
+         * POST body: { org_id, kind, active }
+         * ----------------------------------------------------------------- */
+        case 'org_admin_logo_set_active': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) {
+                sendJson(['error' => 'Not authenticated.'], 401);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'org_logo_admin.php';
+
+            $body   = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $orgId  = (int)($body['org_id'] ?? 0);
+            $kind   = (string)($body['kind'] ?? '');
+            $active = !empty($body['active']);
+
+            if (!userCanActOnOrg($authUser, $orgId)) {
+                sendJson(['error' => 'Not authorised on this organisation.'], 403);
+                break;
+            }
+            if (!in_array($kind, ihymnsOrgLogoKindKeys(), true)) {
+                sendJson(['error' => 'Unknown logo kind.'], 400);
+                break;
+            }
+
+            try {
+                $db = getDbMysqli();
+                if (!orgLogoTableExists($db)) {
+                    sendJson(['error' => 'Not available on this environment yet.'], 503);
+                    break;
+                }
+                orgLogoSetActiveKind($db, $orgId, $kind, $active);
+
+                logActivity('api.org_admin.logo_toggle', 'organisation', (string)$orgId, ['kind' => $kind, 'active' => $active]);
+
+                sendJson(['ok' => true, 'org_id' => $orgId, 'logos' => _apiOrgLogoWireList($db, $orgId)]);
+            } catch (\Throwable $e) {
+                logActivityError('api.org_admin.logo_toggle', 'organisation', (string)$orgId, $e, ['kind' => $kind]);
+                error_log('[org_admin_logo_set_active] ' . $e->getMessage());
+                sendJson(['error' => 'Could not update logo visibility.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * O3 — Org brand colour.
+         * POST body: { org_id, brand_colour }  ('' / null clears it)
+         * Delegates to ihymnsOrgBrandColourNormalise() — the ONE allowlist
+         * (includes/organisation_validation.php, rule #42) — never an
+         * inline hex parse. Echoes the NORMALISED value back.
+         * ----------------------------------------------------------------- */
+        case 'org_admin_brand_update': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) {
+                sendJson(['error' => 'Not authenticated.'], 401);
+                break;
+            }
+
+            $body      = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $orgId     = (int)($body['org_id'] ?? 0);
+            $rawColour = array_key_exists('brand_colour', $body) && $body['brand_colour'] !== null
+                ? (string)$body['brand_colour']
+                : null;
+
+            if (!userCanActOnOrg($authUser, $orgId)) {
+                sendJson(['error' => 'Not authorised on this organisation.'], 403);
+                break;
+            }
+
+            $normalised = ihymnsOrgBrandColourNormalise($rawColour);
+            if ($normalised === false) {
+                sendJson(['error' => "That doesn't look like a colour code — use a value like #6a1b9a."], 400);
+                break;
+            }
+
+            try {
+                $db = getDbMysqli();
+                if (!orgBrandColumnsExist($db)) {
+                    sendJson(['error' => 'Not available on this environment yet.'], 503);
+                    break;
+                }
+                orgSetBrandColour($db, $orgId, $normalised);
+
+                logActivity('api.org_admin.brand_save', 'organisation', (string)$orgId, ['colour' => $normalised]);
+
+                sendJson(['ok' => true, 'org_id' => $orgId, 'brandColour' => $normalised]);
+            } catch (\Throwable $e) {
+                logActivityError('api.org_admin.brand_save', 'organisation', (string)$orgId, $e);
+                error_log('[org_admin_brand_update] ' . $e->getMessage());
+                sendJson(['error' => 'Could not save brand colour.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * O4a — Venue create/update (the WRITE half of manage/venues.php;
+         * org_venues, API-coverage batch 1 C2, already covers the READ
+         * half). Delegates to includes/venue_admin.php's venueAdminSaveVenue()
+         * — the SAME core manage/venues.php's own venue_save POST handler
+         * was re-pointed at in this same commit (rule #22).
+         * POST body: venue_id? (0/absent creates), org_id, name,
+         *   address_line?, city?, postcode?, country_code?, timezone?,
+         *   place_id?, is_active?, latitude?, longitude?, radius_metres?.
+         * Gate (owner Q4 — org admins manage their own venues: yes):
+         * userCanActOnOrg() against BOTH the org_id in the request AND, for
+         * an update, the row's CURRENT owning org — an org admin may not
+         * reassign a venue they don't administer, nor move their own venue
+         * into an org they don't administer.
+         * ----------------------------------------------------------------- */
+        case 'org_admin_venue_save': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) {
+                sendJson(['error' => 'Not authenticated.'], 401);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'venue_admin.php';
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'places.php';
+
+            $body    = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $orgId   = (int)($body['org_id'] ?? 0);
+            $venueId = (int)($body['venue_id'] ?? 0);
+
+            if (!userCanActOnOrg($authUser, $orgId)) {
+                sendJson(['error' => 'Not authorised on this organisation.'], 403);
+                break;
+            }
+
+            try {
+                $db = getDbMysqli();
+                if (!venueAdminTablesExist($db)) {
+                    sendJson(['error' => 'Not available on this environment yet.'], 503);
+                    break;
+                }
+                if ($venueId > 0) {
+                    $existing = venueAdminGetVenue($db, $venueId);
+                    if ($existing === null) {
+                        sendJson(['error' => 'Venue not found.'], 404);
+                        break;
+                    }
+                    if (!userCanActOnOrg($authUser, (int)$existing['OrgId'])) {
+                        sendJson(['error' => 'Not authorised on this organisation.'], 403);
+                        break;
+                    }
+                }
+
+                $result = venueAdminSaveVenue($db, $body);
+                $venue  = venueAdminGetVenue($db, $result['id']);
+
+                logActivity(
+                    $result['created'] ? 'api.org_admin.venue_create' : 'api.org_admin.venue_edit',
+                    'organisation', (string)$result['orgId'], ['venue_id' => $result['id'], 'name' => $result['name']]
+                );
+
+                sendJson(['ok' => true, 'created' => $result['created'], 'venue' => _apiVenueWire($venue)]);
+            } catch (\RuntimeException $e) {
+                sendJson(['error' => $e->getMessage()], 400);
+            } catch (\Throwable $e) {
+                logActivityError('api.org_admin.venue_save', 'organisation', (string)$orgId, $e);
+                error_log('[org_admin_venue_save] ' . $e->getMessage());
+                sendJson(['error' => 'Could not save venue.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * O4b — Venue delete (CASCADE removes its schedules).
+         * POST body: { venue_id }
+         * ----------------------------------------------------------------- */
+        case 'org_admin_venue_delete': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) {
+                sendJson(['error' => 'Not authenticated.'], 401);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'venue_admin.php';
+
+            $body    = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $venueId = (int)($body['venue_id'] ?? 0);
+
+            try {
+                $db = getDbMysqli();
+                if (!venueAdminTablesExist($db)) {
+                    sendJson(['error' => 'Not available on this environment yet.'], 503);
+                    break;
+                }
+                $existing = venueAdminGetVenue($db, $venueId);
+                if ($existing === null) {
+                    sendJson(['error' => 'Venue not found.'], 404);
+                    break;
+                }
+                if (!userCanActOnOrg($authUser, (int)$existing['OrgId'])) {
+                    sendJson(['error' => 'Not authorised on this organisation.'], 403);
+                    break;
+                }
+
+                $deleted = venueAdminDeleteVenue($db, $venueId);
+
+                logActivity('api.org_admin.venue_delete', 'organisation', (string)($deleted['orgId'] ?? 0), [
+                    'venue_id' => $venueId, 'name' => $deleted['name'] ?? '',
+                ]);
+
+                sendJson(['ok' => true, 'venue_id' => $venueId]);
+            } catch (\RuntimeException $e) {
+                sendJson(['error' => $e->getMessage()], 400);
+            } catch (\Throwable $e) {
+                logActivityError('api.org_admin.venue_delete', 'organisation', (string)$venueId, $e);
+                error_log('[org_admin_venue_delete] ' . $e->getMessage());
+                sendJson(['error' => 'Could not delete venue.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * O4c — Service-schedule create/update. OrgId is ALWAYS DERIVED
+         * from the venue (venueAdminSaveSchedule() never trusts a posted
+         * org_id) — the gate below resolves the venue's org FIRST.
+         * POST body: venue_id, schedule_id? (0/absent creates), title?,
+         *   recurrence_kind?, start_time, duration_mins?, timezone?,
+         *   is_active?, day_of_week? (required unless one_off), nth?
+         *   (monthly_nth), one_off_date? (one_off), anchor_date?
+         *   (fortnightly), until_date?, exceptions?.
+         * ----------------------------------------------------------------- */
+        case 'org_admin_schedule_save': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) {
+                sendJson(['error' => 'Not authenticated.'], 401);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'venue_admin.php';
+
+            $body    = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $venueId = (int)($body['venue_id'] ?? 0);
+
+            try {
+                $db = getDbMysqli();
+                if (!venueAdminTablesExist($db)) {
+                    sendJson(['error' => 'Not available on this environment yet.'], 503);
+                    break;
+                }
+                $venue = venueAdminGetVenue($db, $venueId);
+                if ($venue === null) {
+                    sendJson(['error' => 'Unknown venue.'], 404);
+                    break;
+                }
+                if (!userCanActOnOrg($authUser, (int)$venue['OrgId'])) {
+                    sendJson(['error' => 'Not authorised on this organisation.'], 403);
+                    break;
+                }
+
+                /* Cross-tenant IDOR guard (security audit 2026-08-29, F1):
+                   on an UPDATE, the existing schedule may belong to a DIFFERENT
+                   org than the posted venue. Re-check the caller against the
+                   EXISTING row's current owning org too — otherwise an admin of
+                   org A could re-parent org B's schedule onto their own venue.
+                   Mirrors org_admin_venue_save's existing-venue double-check. */
+                $existingScheduleId = (int)($body['schedule_id'] ?? 0);
+                if ($existingScheduleId > 0) {
+                    $existingSchedule = venueAdminGetSchedule($db, $existingScheduleId);
+                    if ($existingSchedule === null) {
+                        sendJson(['error' => 'Schedule not found.'], 404);
+                        break;
+                    }
+                    if (!userCanActOnOrg($authUser, (int)$existingSchedule['OrgId'])) {
+                        sendJson(['error' => 'Not authorised on this organisation.'], 403);
+                        break;
+                    }
+                }
+
+                $result   = venueAdminSaveSchedule($db, $body);
+                $schedule = venueAdminGetSchedule($db, $result['id']);
+
+                logActivity(
+                    $result['created'] ? 'api.org_admin.schedule_create' : 'api.org_admin.schedule_edit',
+                    'organisation', (string)$result['orgId'], ['schedule_id' => $result['id'], 'venue_id' => $result['venueId']]
+                );
+
+                sendJson(['ok' => true, 'created' => $result['created'], 'schedule' => _apiScheduleWire($schedule)]);
+            } catch (\RuntimeException $e) {
+                sendJson(['error' => $e->getMessage()], 400);
+            } catch (\Throwable $e) {
+                logActivityError('api.org_admin.schedule_save', 'organisation', (string)$venueId, $e);
+                error_log('[org_admin_schedule_save] ' . $e->getMessage());
+                sendJson(['error' => 'Could not save service time.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * O4d — Service-schedule delete.
+         * POST body: { schedule_id }
+         * ----------------------------------------------------------------- */
+        case 'org_admin_schedule_delete': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) {
+                sendJson(['error' => 'Not authenticated.'], 401);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'venue_admin.php';
+
+            $body       = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $scheduleId = (int)($body['schedule_id'] ?? 0);
+
+            try {
+                $db = getDbMysqli();
+                if (!venueAdminTablesExist($db)) {
+                    sendJson(['error' => 'Not available on this environment yet.'], 503);
+                    break;
+                }
+                $existing = venueAdminGetSchedule($db, $scheduleId);
+                if ($existing === null) {
+                    sendJson(['error' => 'Service time not found.'], 404);
+                    break;
+                }
+                if (!userCanActOnOrg($authUser, (int)$existing['OrgId'])) {
+                    sendJson(['error' => 'Not authorised on this organisation.'], 403);
+                    break;
+                }
+
+                $deleted = venueAdminDeleteSchedule($db, $scheduleId);
+
+                logActivity('api.org_admin.schedule_delete', 'organisation', (string)($deleted['orgId'] ?? 0), [
+                    'schedule_id' => $scheduleId,
+                ]);
+
+                sendJson(['ok' => true, 'schedule_id' => $scheduleId]);
+            } catch (\RuntimeException $e) {
+                sendJson(['error' => $e->getMessage()], 400);
+            } catch (\Throwable $e) {
+                logActivityError('api.org_admin.schedule_delete', 'organisation', (string)$scheduleId, $e);
+                error_log('[org_admin_schedule_delete] ' . $e->getMessage());
+                sendJson(['error' => 'Could not delete service time.'], 500);
             }
             break;
         }
@@ -15778,7 +19829,17 @@ if ($action !== null) {
                 break;
             }
             $authUser = getAuthenticatedUser();
-            if (!$authUser || !in_array($authUser['Role'], ['admin', 'global_admin'])) {
+            /* F2 entitlement-gate cleanup (API-coverage batch 7) — swapped
+               from the raw `in_array($Role, ['admin','global_admin'])` to
+               the SAME entitlement /manage/musicians.php itself gates on
+               (top-of-file `userHasEntitlement('manage_musicians', ...)`,
+               covering every action on that page including `add`) — rule
+               #1587: an API twin must honour the same entitlements-page
+               override its sibling page does. manage_musicians defaults to
+               exactly ['admin','global_admin'], so the admitted set is
+               unchanged today; only a future override now actually reaches
+               this endpoint too. */
+            if (!$authUser || !userHasEntitlement('manage_musicians', $authUser['Role'] ?? null)) {
                 sendJson(['error' => 'Admin access required.'], 403);
                 break;
             }
@@ -15870,6 +19931,9 @@ if ($action !== null) {
                     $stmt->execute();
                     $newId = (int)$db->insert_id;
                     $stmt->close();
+                    /* #1860 go-live — mint this person's permanent IL-id
+                       (ILM…). One stamp covers both INSERT shapes above. */
+                    ilidStampNewRow($db, 'musician', $newId);
 
                     /* #1741 P4a — THE ONE flags/Type write funnel (rule
                        guard: tests/php/test-musician-profile-fields.php's
@@ -15974,7 +20038,10 @@ if ($action !== null) {
                 break;
             }
             $authUser = getAuthenticatedUser();
-            if (!$authUser || !in_array($authUser['Role'], ['admin', 'global_admin'])) {
+            /* F2 entitlement-gate cleanup (API-coverage batch 7) — see the
+               note on admin_musician_add above. Same swap, same
+               equivalence. */
+            if (!$authUser || !userHasEntitlement('manage_musicians', $authUser['Role'] ?? null)) {
                 sendJson(['error' => 'Admin access required.'], 403);
                 break;
             }
@@ -16168,7 +20235,10 @@ if ($action !== null) {
                 break;
             }
             $authUser = getAuthenticatedUser();
-            if (!$authUser || !in_array($authUser['Role'], ['admin', 'global_admin'])) {
+            /* F2 entitlement-gate cleanup (API-coverage batch 7) — see the
+               note on admin_musician_add above. Same swap, same
+               equivalence. */
+            if (!$authUser || !userHasEntitlement('manage_musicians', $authUser['Role'] ?? null)) {
                 sendJson(['error' => 'Admin access required.'], 403);
                 break;
             }
@@ -16274,7 +20344,10 @@ if ($action !== null) {
                 break;
             }
             $authUser = getAuthenticatedUser();
-            if (!$authUser || !in_array($authUser['Role'], ['admin', 'global_admin'])) {
+            /* F2 entitlement-gate cleanup (API-coverage batch 7) — see the
+               note on admin_musician_add above. Same swap, same
+               equivalence. */
+            if (!$authUser || !userHasEntitlement('manage_musicians', $authUser['Role'] ?? null)) {
                 sendJson(['error' => 'Admin access required.'], 403);
                 break;
             }
@@ -16398,7 +20471,10 @@ if ($action !== null) {
                 break;
             }
             $authUser = getAuthenticatedUser();
-            if (!$authUser || !in_array($authUser['Role'], ['admin', 'global_admin'])) {
+            /* F2 entitlement-gate cleanup (API-coverage batch 7) — see the
+               note on admin_musician_add above. Same swap, same
+               equivalence. */
+            if (!$authUser || !userHasEntitlement('manage_musicians', $authUser['Role'] ?? null)) {
                 sendJson(['error' => 'Admin access required.'], 403);
                 break;
             }
@@ -16470,23 +20546,256 @@ if ($action !== null) {
         }
 
         /* =================================================================
+         * MUSICIANS — registry grouping + relations (#1741 P4a), API-coverage
+         * batch 7
+         *
+         * Mirrors /manage/musicians.php's `add_member`/`remove_member`/
+         * `add_relation`/`remove_relation`/`bulk_register_unregistered`
+         * POST handlers — the five actions that postdated the 2026-08-28
+         * audit and were flagged `web_only:GAP-*` by
+         * tests/php/test-manage-action-api-coverage.php until now. Every
+         * write delegates to the SAME includes/musician_helpers.php cores
+         * the page calls (addMusicianRelation()/removeMusicianRelation()/
+         * removeMusicianGroupMember()/musicianBulkRegisterRemaining()) —
+         * never a forked SQL statement re-embedded here (rule #22).
+         *
+         * Activity-log verb prefix is `api.admin.musician.*`, matching the
+         * CRUD family immediately above.
+         * ================================================================= */
+
+        /* POST body: { group_id, member_id, date_from?, date_to?, note? } */
+        case 'admin_musician_member_add': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_musicians', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            $body     = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $groupId  = (int)($body['group_id']  ?? 0);
+            $memberId = (int)($body['member_id'] ?? 0);
+            /* Mirrors the page: an unparseable partial date is silently
+               dropped (null) rather than rejected — add_member has never
+               400'd on a bad date, only add() (the full registry form)
+               does. */
+            $pb = partialDateParse((string)($body['date_from'] ?? ''));
+            $pd = partialDateParse((string)($body['date_to']   ?? ''));
+            $dateFrom     = $pb['ok'] ? $pb['date']      : null;
+            $dateFromPrec = $pb['ok'] ? $pb['precision'] : null;
+            $dateTo       = $pd['ok'] ? $pd['date']      : null;
+            $dateToPrec   = $pd['ok'] ? $pd['precision'] : null;
+            $note = trim((string)($body['note'] ?? '')) ?: null;
+
+            try {
+                $db     = getDbMysqli();
+                $result = addMusicianRelation(
+                    $db, $groupId, $memberId, 'member',
+                    $dateFrom, $dateFromPrec, $dateTo, $dateToPrec, $note
+                );
+                if (!$result['ok']) {
+                    sendJson($result, 400);
+                    break;
+                }
+                logActivity('api.admin.musician.member_add', 'musician', (string)$groupId, [
+                    'group_id' => $groupId, 'member_id' => $memberId,
+                    'date_from' => $dateFrom, 'date_to' => $dateTo,
+                ]);
+                sendJson($result);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.musician.member_add', 'musician', (string)$groupId, $e);
+                error_log('[admin_musician_member_add] ' . $e->getMessage());
+                sendJson(['error' => 'Could not add member.'], 500);
+            }
+            break;
+        }
+
+        /* POST body: { group_id, member_id } */
+        case 'admin_musician_member_remove': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_musicians', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            $body     = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $groupId  = (int)($body['group_id']  ?? 0);
+            $memberId = (int)($body['member_id'] ?? 0);
+
+            try {
+                $db     = getDbMysqli();
+                $result = removeMusicianGroupMember($db, $groupId, $memberId);
+                if (!$result['ok']) {
+                    sendJson($result, 400);
+                    break;
+                }
+                logActivity('api.admin.musician.member_remove', 'musician', (string)$groupId, [
+                    'group_id' => $groupId, 'member_id' => $memberId,
+                ]);
+                sendJson($result);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.musician.member_remove', 'musician', (string)$groupId, $e);
+                error_log('[admin_musician_member_remove] ' . $e->getMessage());
+                sendJson(['error' => 'Could not remove member.'], 500);
+            }
+            break;
+        }
+
+        /* POST body: { subject_id, object_id, relation_type? (default 'portrays'), date_from?, date_to?, note? } */
+        case 'admin_musician_relation_add': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_musicians', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            $body         = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $subjectId    = (int)($body['subject_id'] ?? 0);
+            $objectId     = (int)($body['object_id']  ?? 0);
+            $relationType = trim((string)($body['relation_type'] ?? 'portrays'));
+            $pb = partialDateParse((string)($body['date_from'] ?? ''));
+            $pd = partialDateParse((string)($body['date_to']   ?? ''));
+            $dateFrom     = $pb['ok'] ? $pb['date']      : null;
+            $dateFromPrec = $pb['ok'] ? $pb['precision'] : null;
+            $dateTo       = $pd['ok'] ? $pd['date']      : null;
+            $dateToPrec   = $pd['ok'] ? $pd['precision'] : null;
+            $note = trim((string)($body['note'] ?? '')) ?: null;
+
+            try {
+                $db     = getDbMysqli();
+                $result = addMusicianRelation(
+                    $db, $subjectId, $objectId, $relationType,
+                    $dateFrom, $dateFromPrec, $dateTo, $dateToPrec, $note
+                );
+                if (!$result['ok']) {
+                    sendJson($result, 400);
+                    break;
+                }
+                logActivity('api.admin.musician.relation_add', 'musician', (string)$subjectId, [
+                    'subject_id' => $subjectId, 'object_id' => $objectId, 'relation_type' => $relationType,
+                    'date_from' => $dateFrom, 'date_to' => $dateTo,
+                ]);
+                sendJson($result);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.musician.relation_add', 'musician', (string)$subjectId, $e);
+                error_log('[admin_musician_relation_add] ' . $e->getMessage());
+                sendJson(['error' => 'Could not add relation.'], 500);
+            }
+            break;
+        }
+
+        /* POST body: { id } — the tblMusicianRelations row's own Id */
+        case 'admin_musician_relation_remove': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_musicians', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            $body       = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $relationId = (int)($body['id'] ?? 0);
+
+            try {
+                $db     = getDbMysqli();
+                $result = removeMusicianRelation($db, $relationId);
+                if (!$result['ok']) {
+                    sendJson($result, 400);
+                    break;
+                }
+                logActivity('api.admin.musician.relation_remove', 'musician', (string)$relationId, ['id' => $relationId]);
+                sendJson($result);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.musician.relation_remove', 'musician', (string)$relationId, $e);
+                error_log('[admin_musician_relation_remove] ' . $e->getMessage());
+                sendJson(['error' => 'Could not remove relation.'], 500);
+            }
+            break;
+        }
+
+        /* No request body — registers every cited-but-unregistered name and
+           reconciles byte-variant spellings against the registry (#1503 +
+           #1784). Mirrors the page's "Add all remaining (N)" banner button. */
+        case 'admin_musician_bulk_register': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_musicians', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            try {
+                $db  = getDbMysqli();
+                $run = musicianBulkRegisterRemaining($db);
+
+                logActivity('api.admin.musician.bulk_register', 'musician', '', [
+                    'bulk_run_id' => $run['bulk_run_id'],
+                    'registered'  => $run['registered'],
+                    'skipped'     => $run['skipped'],
+                    'candidates'  => $run['candidates'],
+                    'reconciled_rewritten' => $run['reconcile']['rewritten'],
+                    'reconciled_adopted'   => $run['reconcile']['adopted'],
+                    'reconciled_new'       => $run['reconcile']['registered'],
+                    'reconciled_ambiguous' => $run['reconcile']['ambiguous'],
+                ]);
+
+                sendJson([
+                    'ok'          => true,
+                    'bulk_run_id' => $run['bulk_run_id'],
+                    'registered'  => $run['registered'],
+                    'skipped'     => $run['skipped'],
+                    'candidates'  => $run['candidates'],
+                    'reconcile'   => $run['reconcile'],
+                ]);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.musician.bulk_register', 'musician', '', $e);
+                error_log('[admin_musician_bulk_register] ' . $e->getMessage());
+                sendJson(['error' => 'Bulk register failed.'], 500);
+            }
+            break;
+        }
+
+        /* =================================================================
          * TUNES — admin CRUD (#1748)
          *
          * Mirrors /manage/tunes.php's POST handlers. Every mutating
          * endpoint calls the SAME shared cores in includes/tune_admin.php
          * that page uses (rule #22/#35 — nothing to drift, unlike the
-         * musician family immediately above, which duplicates its logic
-         * between this file and manage/musicians.php — an acknowledged
-         * wart the build spec explicitly says not to copy).
+         * musician CRUD family immediately above (`admin_musician_add`/
+         * `_update`/`_rename`/`_merge`/`_delete`), which still duplicates
+         * its validation/persist logic between this file and
+         * manage/musicians.php — an acknowledged wart the build spec
+         * explicitly says not to copy; the registry-grouping/relations
+         * actions directly above THIS comment, added in API-coverage batch
+         * 7, do NOT share that wart — they delegate to
+         * includes/musician_helpers.php like the tune family does).
          *
-         * Gate: userHasEntitlement('manage_tunes') rather than the raw
-         * `in_array($Role, ['admin','global_admin'])` the musician family
-         * above uses — a DELIBERATE deviation (#1748 §4): the codebase is
-         * migrating role gates to userHasEntitlement() (api.php:8215's own
-         * migration note, every #1590-era action), which keeps this API
-         * gate identical to manage/tunes.php's page gate + admin-links.php's
-         * nav entry (#1587's spirit). manage_tunes defaults to exactly
-         * ['admin','global_admin'], so the admitted set is identical at
+         * Gate: userHasEntitlement('manage_tunes'), matching the musician
+         * CRUD family's own gate (F2 entitlement-gate cleanup, API-coverage
+         * batch 7 — that family used to gate on the raw
+         * `in_array($Role, ['admin','global_admin'])` this comment
+         * originally contrasted itself against; both families now use
+         * userHasEntitlement() so an operator's entitlements-page override
+         * is honoured on every admin write, not just the ones added after
+         * #1748). manage_tunes / manage_musicians both default to exactly
+         * ['admin','global_admin'], so the admitted set is unchanged at
          * ship time either way.
          *
          * Activity-log verb prefix is `api.admin.tune.*`. HTTP status IS
@@ -16768,6 +21077,2793 @@ if ($action !== null) {
                 logActivityError('api.admin.tune.delete', 'tune', (string)$id, $e);
                 error_log('[admin_tune_delete] ' . $e->getMessage());
                 sendJson(['error' => 'Could not delete tune.'], 500);
+            }
+            break;
+        }
+
+        /* =================================================================
+         * ADMIN — PUBLISHERS REGISTRY (#93/#1765, API-coverage batch 4a A1)
+         *
+         * Mirrors /manage/publishers.php's POST handlers. Every mutating
+         * endpoint calls the SAME shared cores in includes/publisher_admin.php
+         * that page uses (rule #22/#35 — nothing to drift), the exact
+         * admin_tune_* precedent immediately above — rule #37 literally
+         * anticipated "the future admin_publisher_* API".
+         *
+         * Gate: userHasEntitlement('manage_publishers') — identical to
+         * manage/publishers.php's own page gate (rule #1587).
+         *
+         * Activity-log verb prefix is `api.admin.publisher.*`. HTTP status
+         * IS the contract (rule #35): 400 validation, 403 gate, 404 unknown
+         * id, 409 uniqueness conflict, 503 registry not migrated yet,
+         * 200/201 ok.
+         *
+         * `aliases`: an array REPLACES the full list (empty array clears
+         * it); OMITTING the key leaves the existing list unchanged on
+         * update — the same contract admin_tune_update's aliases/credits
+         * already use. The page does not expose alias add/remove as
+         * separate actions (they are folded into create/update's
+         * `alias_names[]` field), so there is no separate
+         * admin_publisher_alias_add/remove here either. External-link
+         * editing stays PAGE-ONLY for now, the same scoping admin_tune_*
+         * already applies to tune external links.
+         * ================================================================= */
+
+        /* -----------------------------------------------------------------
+         * Admin: add a new publisher registry row
+         * POST body: { name (required), slug?, kind?, subtitle?,
+         *   disambiguation?, ipi?, isni?, city_name?, city_id?, musician_id?,
+         *   parent_id?, notes?, is_active?, aliases?: [string] }
+         * ----------------------------------------------------------------- */
+        case 'admin_publisher_create': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_publishers', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            $db = getDbMysqli();
+            if (!publisherTableExists($db)) {
+                sendJson(['error' => 'Publishers registry is not available on this environment yet.'], 503);
+                break;
+            }
+
+            $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            [$fields, $fieldError] = publisherAdminValidateFields($body);
+            if ($fieldError !== null) { sendJson(['error' => $fieldError], 400); break; }
+
+            $uniqError = publisherAdminCheckUniqueness($db, $fields, null);
+            if ($uniqError !== null) { sendJson(['error' => $uniqError], 409); break; }
+
+            $rawAliases = $body['aliases'] ?? [];
+            $aliasNames = is_array($rawAliases) ? array_map('strval', $rawAliases) : [];
+
+            try {
+                $gates = publisherAdminProbeGates($db);
+                $db->begin_transaction();
+                try {
+                    /* publisherAdminCreate() pairs the bare INSERT with the
+                       scalar-fields UPDATE and mints the ILP… id — see
+                       manage/publishers.php's `create` action for the
+                       identical call. */
+                    $newId = publisherAdminCreate($db, $fields, $gates);
+                    if ($gates['hasAliases'] && $aliasNames) {
+                        publisherAdminReplaceAliases($db, $newId, $aliasNames, $fields['name']);
+                    }
+                    $db->commit();
+                } catch (\Throwable $txErr) {
+                    $db->rollback();
+                    throw $txErr;
+                }
+
+                logActivity('api.admin.publisher.create', 'publisher', (string)$newId, [
+                    'name'        => $fields['name'],
+                    'kind'        => $fields['kind'],
+                    'alias_count' => count($aliasNames),
+                ]);
+
+                sendJson(['ok' => true, 'id' => $newId, 'name' => $fields['name']], 201);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.publisher.create', 'publisher', '', $e, ['name' => $fields['name'] ?? '']);
+                error_log('[admin_publisher_create] ' . $e->getMessage());
+                sendJson(['error' => 'Could not add publisher.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * Admin: update an existing publisher registry row (scalar fields +
+         * optionally replace aliases). Renaming cascades the free-text
+         * tblSongbooks.Publisher denorm mirror on this publisher's linked
+         * books (publisherAdminRenameCascade()) — the tune TuneName-cascade
+         * equivalent, no separate rename action needed.
+         * POST body: { id (required), name, slug?, kind?, subtitle?,
+         *   disambiguation?, ipi?, isni?, city_name?, city_id?, musician_id?,
+         *   parent_id?, notes?, is_active?, aliases?: [string] }
+         * ----------------------------------------------------------------- */
+        case 'admin_publisher_update': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_publishers', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            $db = getDbMysqli();
+            if (!publisherTableExists($db)) {
+                sendJson(['error' => 'Publishers registry is not available on this environment yet.'], 503);
+                break;
+            }
+
+            $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $id   = (int)($body['id'] ?? 0);
+            if ($id <= 0) { sendJson(['error' => 'Publisher id required.'], 400); break; }
+
+            [$fields, $fieldError] = publisherAdminValidateFields($body);
+            if ($fieldError !== null) { sendJson(['error' => $fieldError], 400); break; }
+
+            $uniqError = publisherAdminCheckUniqueness($db, $fields, $id);
+            if ($uniqError !== null) { sendJson(['error' => $uniqError], 409); break; }
+
+            $stmt = $db->prepare('SELECT Name FROM tblPublishers WHERE Id = ?');
+            $stmt->bind_param('i', $id);
+            $stmt->execute();
+            $before = $stmt->get_result()->fetch_assoc();
+            $stmt->close();
+            if (!$before) { sendJson(['error' => 'Publisher not found.'], 404); break; }
+            $oldName = (string)$before['Name'];
+
+            /* null (key absent) means "leave the alias list unchanged" —
+               the admin_tune_update contract; an explicit array (incl. []
+               to clear) replaces it. */
+            $rawAliases = $body['aliases'] ?? null;
+            $aliasNames = is_array($rawAliases) ? array_map('strval', $rawAliases) : null;
+
+            try {
+                $gates = publisherAdminProbeGates($db);
+                $db->begin_transaction();
+                try {
+                    publisherAdminPersistFields($db, $id, $fields, $gates);
+                    publisherAdminRenameCascade($db, $id, $oldName, $fields['name'], $gates);
+                    if ($gates['hasAliases'] && $aliasNames !== null) {
+                        publisherAdminReplaceAliases($db, $id, $aliasNames, $fields['name']);
+                    }
+                    $db->commit();
+                } catch (\Throwable $txErr) {
+                    $db->rollback();
+                    throw $txErr;
+                }
+
+                logActivity('api.admin.publisher.update', 'publisher', (string)$id, [
+                    'name'    => $fields['name'],
+                    'renamed' => $oldName !== $fields['name'],
+                ]);
+
+                sendJson(['ok' => true, 'id' => $id, 'name' => $fields['name']]);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.publisher.update', 'publisher', (string)$id, $e);
+                error_log('[admin_publisher_update] ' . $e->getMessage());
+                sendJson(['error' => 'Could not update publisher.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * Admin: delete a publisher registry row. tblSongbookPublishers /
+         * tblPublisherAliases / tblPublisherExternalLinks FKs are ON DELETE
+         * CASCADE; tblPublishers.ParentId is ON DELETE SET NULL (children
+         * become top-level) — so this needs no force gate, the same
+         * posture as admin_tune_delete.
+         * POST body: { id (required) }
+         * ----------------------------------------------------------------- */
+        case 'admin_publisher_delete': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_publishers', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            $db = getDbMysqli();
+            if (!publisherTableExists($db)) {
+                sendJson(['error' => 'Publishers registry is not available on this environment yet.'], 503);
+                break;
+            }
+
+            $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $id   = (int)($body['id'] ?? 0);
+            if ($id <= 0) { sendJson(['error' => 'Publisher id required.'], 400); break; }
+
+            try {
+                $gates = publisherAdminProbeGates($db);
+                $usage = publisherAdminUsageCounts($db, $id, $gates);
+                $name  = publisherAdminDelete($db, $id);
+                if ($name === null) { sendJson(['error' => 'Publisher not found.'], 404); break; }
+
+                logActivity('api.admin.publisher.delete', 'publisher', (string)$id, [
+                    'name'  => $name,
+                    'usage' => $usage,
+                ]);
+
+                sendJson([
+                    'ok'          => true,
+                    'id'          => $id,
+                    'name'        => $name,
+                    'usage_count' => $usage['songbookCount'] + $usage['childCount'] + $usage['aliasCount'] + $usage['linkCount'],
+                ]);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.publisher.delete', 'publisher', (string)$id, $e);
+                error_log('[admin_publisher_delete] ' . $e->getMessage());
+                sendJson(['error' => 'Could not delete publisher.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * Admin: merge two publisher registry rows (source -> target)
+         * POST body: { source_id (required), target_id (required) }
+         * ----------------------------------------------------------------- */
+        case 'admin_publisher_merge': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_publishers', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            $db = getDbMysqli();
+            if (!publisherTableExists($db)) {
+                sendJson(['error' => 'Publishers registry is not available on this environment yet.'], 503);
+                break;
+            }
+
+            $body     = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $sourceId = (int)($body['source_id'] ?? 0);
+            $targetId = (int)($body['target_id'] ?? 0);
+            if ($sourceId <= 0 || $targetId <= 0) {
+                sendJson(['error' => 'source_id and target_id required.'], 400);
+                break;
+            }
+            if ($sourceId === $targetId) {
+                sendJson(['error' => 'Source and target must be different publishers.'], 400);
+                break;
+            }
+
+            try {
+                $stmt = $db->prepare('SELECT Id FROM tblPublishers WHERE Id IN (?, ?)');
+                $stmt->bind_param('ii', $sourceId, $targetId);
+                $stmt->execute();
+                $foundIds = array_map('intval', array_column($stmt->get_result()->fetch_all(MYSQLI_ASSOC), 'Id'));
+                $stmt->close();
+                if (!in_array($sourceId, $foundIds, true)) { sendJson(['error' => 'Source publisher not found.'], 404); break; }
+                if (!in_array($targetId, $foundIds, true)) { sendJson(['error' => 'Target publisher not found.'], 404); break; }
+
+                $gates = publisherAdminProbeGates($db);
+                $db->begin_transaction();
+                try {
+                    $result = publisherAdminMerge($db, $sourceId, $targetId, $gates);
+                    $db->commit();
+                } catch (\Throwable $txErr) {
+                    $db->rollback();
+                    throw $txErr;
+                }
+
+                logActivity('api.admin.publisher.merge', 'publisher', (string)$targetId, [
+                    'source'             => $result['source'],
+                    'target'             => $result['target'],
+                    'books_repointed'    => $result['booksRepointed'],
+                    'children_repointed' => $result['childrenRepointed'],
+                    'aliases_moved'      => $result['aliasesMoved'],
+                    'links_moved'        => $result['linksMoved'],
+                ]);
+
+                sendJson([
+                    'ok'                 => true,
+                    'source_id'          => $sourceId,
+                    'target_id'          => $targetId,
+                    'books_repointed'    => $result['booksRepointed'],
+                    'children_repointed' => $result['childrenRepointed'],
+                    'aliases_moved'      => $result['aliasesMoved'],
+                    'links_moved'        => $result['linksMoved'],
+                ]);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.publisher.merge', 'publisher', (string)$targetId, $e);
+                error_log('[admin_publisher_merge] ' . $e->getMessage());
+                sendJson(['error' => 'Could not merge publishers.'], 500);
+            }
+            break;
+        }
+
+        /* =================================================================
+         * ADMIN — WORKS + MEDLEY COMPOSITION (#840/#1860 Phase 5,
+         * API-coverage batch 4a A2)
+         *
+         * Mirrors /manage/works.php's POST handlers for the CORE registry
+         * row (title/slug/ISWC/notes/parent) plus the medley constituent
+         * list. Gate: userHasEntitlement('manage_works') — identical to
+         * manage/works.php's own page gate (rule #1587).
+         *
+         * SCOPE (deliberate — mirrors admin_tune_*'s "external links stay
+         * page-only for now"): the #1741 P4b "extra" scalar fields
+         * (subtitle/CCLI/BOWI/tune name/first-published-year/copyright
+         * years+holder/MusicBrainz Work MBID), OriginCity, external links,
+         * and song-membership (tblWorkSongs) reconciliation are PAGE-ONLY
+         * for now — none of those are extracted into a shared core today
+         * (they live as page-local closures/probes in manage/works.php,
+         * never exported), and song<->work linking already has its own API
+         * path from the SONG side (api2's song_work_set /
+         * song_work_autolink, #1860 Phase 3). Porting the full page-local
+         * closure set is left for a follow-up once a genuine native
+         * consumer needs it, rather than re-typing ~150 lines of that
+         * page's own validation as a second copy (rule #22).
+         *
+         * Medley composition (`tblWorkComponents`) is a SEPARATE action,
+         * admin_work_medley_replace, delegating entirely to the
+         * cycle-guarded workMedley*() core (rule #45 — NEVER forked here).
+         *
+         * Activity-log verb prefix is `api.admin.work.*`. HTTP status IS
+         * the contract (rule #35): 400 validation, 403 gate, 404 unknown
+         * id, 409 uniqueness/cycle conflict, 503 table(s) not migrated
+         * yet, 200/201 ok.
+         * ================================================================= */
+
+        /* -----------------------------------------------------------------
+         * Admin: create a new Work registry row
+         * POST body: { title (required), slug?, iswc?, notes?, parent_id? }
+         * ----------------------------------------------------------------- */
+        case 'admin_work_create': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_works', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            $db = getDbMysqli();
+            if (!workAdminReady($db)) {
+                sendJson(['error' => 'Works registry is not available on this environment yet.'], 503);
+                break;
+            }
+            /* #1988 — the 11-column extras probe (includes/work_admin.php),
+               the SAME one manage/works.php's create action uses. */
+            $worksExtraCols = workExtraColumnsPresent($db);
+
+            $body   = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $title  = trim((string)($body['title'] ?? ''));
+            $slugIn = trim((string)($body['slug']  ?? ''));
+            $iswcIn = trim((string)($body['iswc']  ?? ''));
+            $notes  = trim((string)($body['notes'] ?? ''));
+            $parent = (int)($body['parent_id'] ?? 0);
+            /* #1988 — places adoption: composition origin (page parity —
+               manage/works.php's own create action). */
+            $originCity   = trim((string)($body['origin_city']    ?? '')) ?: null;
+            $originCityId = (int)($body['origin_city_id'] ?? 0) ?: null;
+
+            if ($title === '') { sendJson(['error' => 'Title is required.'], 400); break; }
+            $slug = $slugIn !== '' ? $slugIn : workSlugify($title);
+            if ($slug === '') { sendJson(['error' => 'Title has no usable slug characters — provide one explicitly.'], 400); break; }
+            $iswc = ihymns_canonical_iswc($iswcIn);
+            if ($iswc === null) { sendJson(['error' => 'ISWC must look like T-345.246.800-1 (10 digits).'], 400); break; }
+            $title = mb_substr($title, 0, 255);
+            $slug  = mb_substr($slug,  0, 80);
+            $notes = mb_substr($notes, 0, 65000);
+
+            /* #1988 — the #1741 P4b "extra" scalar fields + the
+               MusicBrainzWorkMBID rider, parsed + shape-validated BEFORE any
+               write (workParseExtraFields() — the SAME core
+               manage/works.php's create action delegates to, rule #22). No
+               carry-forward needed on CREATE — an absent key simply defaults
+               (page parity: a brand-new row has nothing to preserve). */
+            [$extraFields, $extraError] = workParseExtraFields($body);
+            if ($extraError !== null) { sendJson(['error' => $extraError], 400); break; }
+
+            $parentBind = $parent > 0 ? $parent : null;
+            if ($parentBind !== null && !workExists($db, $parentBind)) {
+                sendJson(['error' => 'Parent work not found.'], 400);
+                break;
+            }
+
+            try {
+                $stmt = $db->prepare('SELECT Id FROM tblWorks WHERE Slug = ?');
+                $stmt->bind_param('s', $slug);
+                $stmt->execute();
+                $slugTaken = $stmt->get_result()->fetch_row() !== null;
+                $stmt->close();
+                if ($slugTaken) { sendJson(['error' => "Slug '{$slug}' already taken."], 409); break; }
+
+                if ($iswc !== '') {
+                    $stmt = $db->prepare('SELECT Id FROM tblWorks WHERE Iswc = ?');
+                    $stmt->bind_param('s', $iswc);
+                    $stmt->execute();
+                    $iswcTaken = $stmt->get_result()->fetch_row() !== null;
+                    $stmt->close();
+                    if ($iswcTaken) { sendJson(['error' => "ISWC '{$iswc}' is already on another Work."], 409); break; }
+                }
+
+                /* #1988 — Ccli/Bowi/MusicBrainzWorkMBID uniqueness (page
+                   parity: manage/works.php's own create action). */
+                $extraUniqError = workCheckExtraUniqueness($db, $worksExtraCols, $extraFields, null);
+                if ($extraUniqError !== null) { sendJson(['error' => $extraUniqError], 409); break; }
+
+                $stmt = $db->prepare(
+                    'INSERT INTO tblWorks (ParentWorkId, Iswc, Title, Slug, Notes)
+                     VALUES (?, NULLIF(?, ""), ?, ?, NULLIF(?, ""))'
+                );
+                $stmt->bind_param('issss', $parentBind, $iswc, $title, $slug, $notes);
+                $stmt->execute();
+                $newId = (int)$db->insert_id;
+                $stmt->close();
+
+                /* #1860 go-live — mint this Work's permanent IL-id (ILW…),
+                   the same funnel manage/works.php's create action uses. */
+                ilidStampNewRow($db, 'work', $newId);
+
+                /* #1988 — place columns + the #1741 P4b extra fields, ONE
+                   separate column-gated UPDATE each (page parity — create
+                   has no explicit transaction on the page either, so this
+                   stays un-transacted here too). An un-migrated column
+                   degrades silently, never a 503 for extras —
+                   workAdminReady() above already gated the CORE
+                   tblWorks/tblWorkSongs schema. */
+                workPersistOriginCity($db, $newId, $originCity, $originCityId);
+                workPersistExtraFields($db, $worksExtraCols, $newId, $extraFields);
+
+                logActivity('api.admin.work.create', 'work', (string)$newId, [
+                    'title'       => $title,
+                    'slug'        => $slug,
+                    'iswc'        => $iswc,
+                    'parent_id'   => $parentBind,
+                    'origin_city' => $originCity,
+                    'subtitle'    => $extraFields['subtitle'],
+                    'ccli'        => $extraFields['ccli'],
+                    'bowi'        => $extraFields['bowi'],
+                    'tune_name'   => $extraFields['tuneName'],
+                ]);
+
+                sendJson(['ok' => true, 'id' => $newId, 'title' => $title, 'slug' => $slug, 'iswc' => $iswc], 201);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.work.create', 'work', '', $e, ['title' => $title]);
+                error_log('[admin_work_create] ' . $e->getMessage());
+                sendJson(['error' => 'Could not create work.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * Admin: update a Work's core scalar fields (title/slug/ISWC/notes/
+         * parent). Cycle-checked against the ParentWorkId self-FK chain —
+         * mirrors manage/works.php's own $cycleSafe closure byte-for-byte
+         * (no shared core exists for this walk; contrast the
+         * tblWorkComponents medley guard below, which DOES have one:
+         * workMedleyWouldCycle()).
+         * POST body: { id (required), title (required), slug?, iswc?,
+         *   notes?, parent_id? }
+         * ----------------------------------------------------------------- */
+        case 'admin_work_update': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_works', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            $db = getDbMysqli();
+            if (!workAdminReady($db)) {
+                sendJson(['error' => 'Works registry is not available on this environment yet.'], 503);
+                break;
+            }
+            /* #1988 — the 11-column extras probe (includes/work_admin.php),
+               the SAME one manage/works.php's update action uses. */
+            $worksExtraCols = workExtraColumnsPresent($db);
+
+            $body   = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $id     = (int)($body['id'] ?? 0);
+            $title  = trim((string)($body['title'] ?? ''));
+            $slugIn = trim((string)($body['slug']  ?? ''));
+            $iswcIn = trim((string)($body['iswc']  ?? ''));
+            $notes  = trim((string)($body['notes'] ?? ''));
+            $parent = (int)($body['parent_id'] ?? 0);
+            /* #1988 — places adoption: composition origin (page parity —
+               manage/works.php's own update action). */
+            $originCity   = trim((string)($body['origin_city']    ?? '')) ?: null;
+            $originCityId = (int)($body['origin_city_id'] ?? 0) ?: null;
+
+            if ($id <= 0)       { sendJson(['error' => 'Work id required.'], 400); break; }
+            if ($title === '')  { sendJson(['error' => 'Title is required.'], 400); break; }
+            $slug = $slugIn !== '' ? $slugIn : workSlugify($title);
+            if ($slug === '') { sendJson(['error' => 'Title has no usable slug characters.'], 400); break; }
+            $iswc = ihymns_canonical_iswc($iswcIn);
+            if ($iswc === null) { sendJson(['error' => 'ISWC must look like T-345.246.800-1.'], 400); break; }
+            $title = mb_substr($title, 0, 255);
+            $slug  = mb_substr($slug,  0, 80);
+            $notes = mb_substr($notes, 0, 65000);
+
+            /* #1988 — the #1741 P4b "extra" scalar fields + the
+               MusicBrainzWorkMBID rider, parsed + shape-validated BEFORE any
+               write (workParseExtraFields() — the SAME core
+               manage/works.php's update action delegates to, rule #22). */
+            [$extraFields, $extraError] = workParseExtraFields($body);
+            if ($extraError !== null) { sendJson(['error' => $extraError], 400); break; }
+
+            if (!workExists($db, $id)) { sendJson(['error' => 'Work not found.'], 404); break; }
+
+            /* #1988 decision — key-present-preserve carry for the NEW
+               extra/origin_city keys (never on create — an absent key
+               there simply defaults, page parity). A native client sending
+               only {id, ccli} must not silently wipe every other extra
+               field the way a full HTML form re-submitting every field
+               never has to worry about: read what is CURRENTLY stored
+               (column-gated — never a raw SELECT of an absent column, rule
+               #19), then overlay ONLY the keys the caller's body actually
+               NAMED via array_key_exists — an explicit null/"" clears a
+               field; an OMITTED key leaves the stored value untouched. */
+            $storedExtra = [
+                'subtitle' => '', 'disambiguation' => '', 'ccli' => '', 'bowi' => '',
+                'tuneName' => '', 'firstPublishedYear' => null, 'copyrightYears' => '',
+                'copyrightHolder' => '', 'copyrightHolderId' => null, 'musicBrainzWorkMbid' => '',
+            ];
+            $extraColMap = [
+                'Subtitle' => 'subtitle', 'Disambiguation' => 'disambiguation',
+                'Ccli' => 'ccli', 'Bowi' => 'bowi', 'TuneName' => 'tuneName',
+                'FirstPublishedYear' => 'firstPublishedYear', 'CopyrightYears' => 'copyrightYears',
+                'CopyrightHolder' => 'copyrightHolder', 'CopyrightHolderId' => 'copyrightHolderId',
+                'MusicBrainzWorkMBID' => 'musicBrainzWorkMbid',
+            ];
+            $selCols = [];
+            foreach ($extraColMap as $col => $key) {
+                if (isset($worksExtraCols[$col])) { $selCols[] = $col; }
+            }
+            if ($selCols) {
+                $selList = implode(', ', $selCols);
+                $stmt = $db->prepare("SELECT {$selList} FROM tblWorks WHERE Id = ? LIMIT 1");
+                $stmt->bind_param('i', $id);
+                $stmt->execute();
+                $rrow = $stmt->get_result()->fetch_assoc();
+                $stmt->close();
+                if ($rrow) {
+                    foreach ($extraColMap as $col => $key) {
+                        if (isset($worksExtraCols[$col])) {
+                            $storedExtra[$key] = $rrow[$col];
+                        }
+                    }
+                }
+            }
+            $storedOriginCity   = null;
+            $storedOriginCityId = null;
+            if (placeColumnExists($db, 'tblWorks', 'OriginCityId')) {
+                $stmt = $db->prepare('SELECT OriginCity, OriginCityId FROM tblWorks WHERE Id = ? LIMIT 1');
+                $stmt->bind_param('i', $id);
+                $stmt->execute();
+                $rrow = $stmt->get_result()->fetch_assoc();
+                $stmt->close();
+                if ($rrow) {
+                    $storedOriginCity   = $rrow['OriginCity'];
+                    $storedOriginCityId = $rrow['OriginCityId'] !== null ? (int)$rrow['OriginCityId'] : null;
+                }
+            }
+            $carryMap = [
+                'subtitle' => 'subtitle', 'disambiguation' => 'disambiguation', 'ccli' => 'ccli',
+                'bowi' => 'bowi', 'tune_name' => 'tuneName', 'first_published_year' => 'firstPublishedYear',
+                'copyright_years' => 'copyrightYears', 'copyright_holder' => 'copyrightHolder',
+                'copyright_holder_id' => 'copyrightHolderId', 'musicbrainz_work_mbid' => 'musicBrainzWorkMbid',
+            ];
+            foreach ($carryMap as $bodyKey => $fieldKey) {
+                if (!array_key_exists($bodyKey, $body)) {
+                    $extraFields[$fieldKey] = $storedExtra[$fieldKey];
+                }
+            }
+            if (!array_key_exists('origin_city', $body))    { $originCity   = $storedOriginCity; }
+            if (!array_key_exists('origin_city_id', $body)) { $originCityId = $storedOriginCityId; }
+
+            $parentBind = $parent > 0 ? $parent : null;
+            if ($parentBind !== null && !workExists($db, $parentBind)) {
+                sendJson(['error' => 'Parent work not found.'], 400);
+                break;
+            }
+
+            /* #1988 — consolidated into the shared workParentCycleSafe()
+               (includes/work_admin.php, rule #22): this closure and
+               manage/works.php's own $cycleSafe closure had independently
+               grown the exact same walk; both now delegate to the ONE core. */
+            if (!workParentCycleSafe($db, $id, $parentBind)) {
+                sendJson(['error' => 'Cannot set that parent — it would create a cycle.'], 409);
+                break;
+            }
+
+            try {
+                $stmt = $db->prepare('SELECT Id FROM tblWorks WHERE Slug = ? AND Id <> ?');
+                $stmt->bind_param('si', $slug, $id);
+                $stmt->execute();
+                $slugTaken = $stmt->get_result()->fetch_row() !== null;
+                $stmt->close();
+                if ($slugTaken) { sendJson(['error' => "Slug '{$slug}' already taken by another Work."], 409); break; }
+
+                if ($iswc !== '') {
+                    $stmt = $db->prepare('SELECT Id FROM tblWorks WHERE Iswc = ? AND Id <> ?');
+                    $stmt->bind_param('si', $iswc, $id);
+                    $stmt->execute();
+                    $iswcTaken = $stmt->get_result()->fetch_row() !== null;
+                    $stmt->close();
+                    if ($iswcTaken) { sendJson(['error' => "ISWC '{$iswc}' already on another Work."], 409); break; }
+                }
+
+                /* #1988 — Ccli/Bowi/MusicBrainzWorkMBID uniqueness, excluding
+                   self (page parity: manage/works.php's own update action). */
+                $extraUniqError = workCheckExtraUniqueness($db, $worksExtraCols, $extraFields, $id);
+                if ($extraUniqError !== null) { sendJson(['error' => $extraUniqError], 409); break; }
+
+                /* #1988 — wrap the multi-statement write in ONE transaction
+                   (page parity, manage/works.php's update action) so a
+                   mid-way failure rolls everything back together. */
+                $db->begin_transaction();
+                try {
+                    $stmt = $db->prepare(
+                        'UPDATE tblWorks
+                            SET ParentWorkId = ?, Iswc = NULLIF(?, ""),
+                                Title = ?, Slug = ?, Notes = NULLIF(?, "")
+                          WHERE Id = ?'
+                    );
+                    $stmt->bind_param('issssi', $parentBind, $iswc, $title, $slug, $notes, $id);
+                    $stmt->execute();
+                    $stmt->close();
+
+                    workPersistOriginCity($db, $id, $originCity, $originCityId);
+                    workPersistExtraFields($db, $worksExtraCols, $id, $extraFields);
+
+                    $db->commit();
+                } catch (\Throwable $txErr) {
+                    $db->rollback();
+                    throw $txErr;
+                }
+
+                logActivity('api.admin.work.update', 'work', (string)$id, [
+                    'title'       => $title,
+                    'slug'        => $slug,
+                    'iswc'        => $iswc,
+                    'parent_id'   => $parentBind,
+                    'origin_city' => $originCity,
+                    'subtitle'    => $extraFields['subtitle'],
+                    'ccli'        => $extraFields['ccli'],
+                    'bowi'        => $extraFields['bowi'],
+                    'tune_name'   => $extraFields['tuneName'],
+                ]);
+
+                sendJson(['ok' => true, 'id' => $id, 'title' => $title, 'slug' => $slug, 'iswc' => $iswc]);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.work.update', 'work', (string)$id, $e);
+                error_log('[admin_work_update] ' . $e->getMessage());
+                sendJson(['error' => 'Could not update work.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * Admin: delete a Work registry row.
+         * POST body: { id (required) }
+         * ----------------------------------------------------------------- */
+        case 'admin_work_delete': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_works', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            $db = getDbMysqli();
+            if (!workAdminReady($db)) {
+                sendJson(['error' => 'Works registry is not available on this environment yet.'], 503);
+                break;
+            }
+
+            $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $id   = (int)($body['id'] ?? 0);
+            if ($id <= 0) { sendJson(['error' => 'Work id required.'], 400); break; }
+
+            try {
+                $stmt = $db->prepare('SELECT Title FROM tblWorks WHERE Id = ?');
+                $stmt->bind_param('i', $id);
+                $stmt->execute();
+                $before = $stmt->get_result()->fetch_assoc();
+                $stmt->close();
+                if (!$before) { sendJson(['error' => 'Work not found.'], 404); break; }
+
+                /* Cascade rules (mirrors manage/works.php's delete action):
+                   - tblWorkSongs FK ON DELETE CASCADE -> memberships dropped.
+                   - tblWorkExternalLinks FK ON DELETE CASCADE -> links dropped.
+                   - tblWorkComponents.MedleyWorkId/ComponentWorkId FKs are
+                     BOTH ON DELETE CASCADE (schema.sql) -> this Work's
+                     medley membership in EITHER direction drops too.
+                   - tblWorks.ParentWorkId self-FK ON DELETE SET NULL ->
+                     child Works orphan rather than cascade-delete. */
+                $stmt = $db->prepare('DELETE FROM tblWorks WHERE Id = ?');
+                $stmt->bind_param('i', $id);
+                $stmt->execute();
+                $stmt->close();
+
+                logActivity('api.admin.work.delete', 'work', (string)$id, [
+                    'title' => (string)$before['Title'],
+                ]);
+
+                sendJson(['ok' => true, 'id' => $id, 'title' => (string)$before['Title']]);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.work.delete', 'work', (string)$id, $e);
+                error_log('[admin_work_delete] ' . $e->getMessage());
+                sendJson(['error' => 'Could not delete work.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * Admin: replace a medley Work's ENTIRE constituent list. Ordered,
+         * curator-authoritative — DELETE-then-reinsert via the ONE
+         * cycle-guarded write core, workMedleyReplace() (includes/
+         * work_admin.php), itself built out of workMedleyAttach() (rule
+         * #45 — self-link / exists / cycle guards live there, NEVER
+         * re-forked here). Posting an empty `constituents` array is a
+         * valid, deliberate "clear the medley" edit — mirrors
+         * manage/works.php's own reconcile.
+         * POST body: { id (required — the medley Work's id),
+         *   constituents: [{ work_id (required), sort_order?, note? }] }
+         * ----------------------------------------------------------------- */
+        case 'admin_work_medley_replace': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_works', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            $db = getDbMysqli();
+            if (!workAdminReady($db)) {
+                sendJson(['error' => 'Works registry is not available on this environment yet.'], 503);
+                break;
+            }
+
+            $body     = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $medleyId = (int)($body['id'] ?? 0);
+            if ($medleyId <= 0) { sendJson(['error' => 'Work id required.'], 400); break; }
+            if (!workExists($db, $medleyId)) { sendJson(['error' => 'Work not found.'], 404); break; }
+
+            if (!workMedleyReady($db)) {
+                sendJson(['error' => 'Medley composition is not available on this environment yet.'], 503);
+                break;
+            }
+
+            $rawRows = $body['constituents'] ?? [];
+            if (!is_array($rawRows)) { sendJson(['error' => 'constituents must be an array.'], 400); break; }
+
+            $rows = [];
+            foreach ($rawRows as $r) {
+                if (!is_array($r)) { continue; }
+                $rows[] = [
+                    'workId'    => (int)($r['work_id'] ?? 0),
+                    'sortOrder' => (int)($r['sort_order'] ?? 0),
+                    'note'      => isset($r['note']) ? (string)$r['note'] : null,
+                ];
+            }
+
+            try {
+                /* workMedleyReplace() itself skips + error_logs any invalid
+                   row (missing/self-link/unknown/would-cycle) rather than
+                   throwing — a single bad row must not cost the caller the
+                   whole save. Read the STORED list back afterwards (rule
+                   #35 — the response reflects what was actually written,
+                   not what was posted). */
+                $inserted     = workMedleyReplace($db, $medleyId, $rows);
+                $constituents = workMedleyConstituents($db, $medleyId);
+
+                logActivity('api.admin.work.medley_replace', 'work', (string)$medleyId, [
+                    'requested' => count($rows),
+                    'inserted'  => $inserted,
+                    'stored'    => count($constituents),
+                ]);
+
+                sendJson([
+                    'ok'           => true,
+                    'id'           => $medleyId,
+                    'inserted'     => $inserted,
+                    'constituents' => $constituents,
+                ]);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.work.medley_replace', 'work', (string)$medleyId, $e);
+                error_log('[admin_work_medley_replace] ' . $e->getMessage());
+                sendJson(['error' => 'Could not replace medley constituents.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * Admin: replace a Work's ENTIRE tblWorkSongs membership list
+         * (#1988, API-coverage epic #1983). Ordered, curator-authoritative
+         * — DELETE-then-reinsert via the shared workSongsReplace() core
+         * (includes/work_admin.php), the exact SQL shape
+         * manage/works.php's own update action delegates to (rule #22).
+         * Posting an empty `members` array is a valid, deliberate
+         * "clear membership" edit — mirrors admin_work_medley_replace's own
+         * posture for `constituents`.
+         * POST body: { id (required — the Work's id),
+         *   members: [{ song_id (required, <=20 chars), is_canonical?,
+         *              sort_order?, note? }] }
+         * ----------------------------------------------------------------- */
+        case 'admin_work_members_replace': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_works', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            $db = getDbMysqli();
+            if (!workAdminReady($db)) {
+                sendJson(['error' => 'Works registry is not available on this environment yet.'], 503);
+                break;
+            }
+
+            $body   = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $workId = (int)($body['id'] ?? 0);
+            if ($workId <= 0) { sendJson(['error' => 'Work id required.'], 400); break; }
+            if (!workExists($db, $workId)) { sendJson(['error' => 'Work not found.'], 404); break; }
+
+            $rawRows = $body['members'] ?? [];
+            if (!is_array($rawRows)) { sendJson(['error' => 'members must be an array.'], 400); break; }
+
+            /* Parse + clamp — byte-parity with manage/works.php's own
+               member reconciliation (trim/cap-20 song id, sort default
+               idx*10 clamped 0..65535, note cap 255). The parse/clamp
+               stays HERE per caller, same as the page — workSongsReplace()
+               owns only the DELETE+INSERT shape (rule #22). Deduped by
+               song id: the LAST row for a given id wins its
+               canonical/sort/note, but the POSITION (and so the default
+               sort order) is that of its FIRST occurrence — an assoc-array
+               key's iteration position doesn't move on re-assignment. */
+            $memberMap = [];
+            foreach ($rawRows as $idx => $r) {
+                if (!is_array($r)) { continue; }
+                $sid = mb_substr(trim((string)($r['song_id'] ?? '')), 0, 20);
+                if ($sid === '') { continue; }
+                $memberMap[$sid] = [
+                    'songId'      => $sid,
+                    'isCanonical' => !empty($r['is_canonical']),
+                    'sortOrder'   => isset($r['sort_order']) ? max(0, min(65535, (int)$r['sort_order'])) : ($idx * 10),
+                    'note'        => isset($r['note']) ? mb_substr((string)$r['note'], 0, 255) : '',
+                ];
+            }
+            $memberRows = array_values($memberMap);
+
+            /* Pre-validate every song id exists — a clean 400 naming the
+               offender, mirroring admin_work_create's parent-existence
+               check above, rather than letting the tblWorkSongs FK throw
+               a raw mysqli_sql_exception under STRICT (rule #19).
+               @disabled-visible: admin surface (#1765) — mirrors
+               manage/works.php's own song_search handler; a curator can
+               still link a song from a disabled/hidden songbook into a
+               Work through this API action. */
+            if ($memberRows) {
+                $songIds = array_column($memberRows, 'songId');
+                $ph      = implode(',', array_fill(0, count($songIds), '?'));
+                $stmt    = $db->prepare("SELECT SongId FROM tblSongs WHERE SongId IN ($ph)");
+                $types   = str_repeat('s', count($songIds));
+                $stmt->bind_param($types, ...$songIds);
+                $stmt->execute();
+                $res = $stmt->get_result();
+                $present = [];
+                while ($row = $res->fetch_assoc()) { $present[(string)$row['SongId']] = true; }
+                $stmt->close();
+                $missing = array_values(array_diff($songIds, array_keys($present)));
+                if ($missing) {
+                    sendJson(['error' => 'Unknown song id(s): ' . implode(', ', $missing) . '.'], 400);
+                    break;
+                }
+            }
+
+            try {
+                $db->begin_transaction();
+                try {
+                    $inserted = workSongsReplace($db, $workId, $memberRows);
+                    $db->commit();
+                } catch (\Throwable $txErr) {
+                    $db->rollback();
+                    throw $txErr;
+                }
+
+                /* Read the STORED list back (rule #35) — the page member-
+                   read shape (manage/works.php), scoped to this one Work. */
+                $stmt = $db->prepare(
+                    'SELECT ws.SongId, ws.IsCanonical, ws.SortOrder, ws.Note,
+                            s.Title AS SongTitle, s.SongbookAbbr, s.Number
+                       FROM tblWorkSongs ws
+                       JOIN tblSongs s ON s.SongId = ws.SongId
+                      WHERE ws.WorkId = ? AND ' . songVisibleSql($db, 's') . '
+                      ORDER BY ws.SortOrder ASC, s.SongbookAbbr ASC, s.Number ASC'
+                );
+                $stmt->bind_param('i', $workId);
+                $stmt->execute();
+                $res = $stmt->get_result();
+                $members = [];
+                while ($row = $res->fetch_assoc()) {
+                    $members[] = [
+                        'songId'      => (string)$row['SongId'],
+                        'title'       => (string)$row['SongTitle'],
+                        'songbook'    => (string)$row['SongbookAbbr'],
+                        'number'      => $row['Number'] !== null ? (int)$row['Number'] : null,
+                        'isCanonical' => (bool)$row['IsCanonical'],
+                        'sortOrder'   => (int)$row['SortOrder'],
+                        'note'        => (string)($row['Note'] ?? ''),
+                    ];
+                }
+                $stmt->close();
+
+                logActivity('api.admin.work.members_replace', 'work', (string)$workId, [
+                    'requested' => count($memberRows),
+                    'inserted'  => $inserted,
+                    'stored'    => count($members),
+                ]);
+
+                sendJson([
+                    'ok'       => true,
+                    'id'       => $workId,
+                    'inserted' => $inserted,
+                    'members'  => $members,
+                ]);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.work.members_replace', 'work', (string)$workId, $e);
+                error_log('[admin_work_members_replace] ' . $e->getMessage());
+                sendJson(['error' => 'Could not replace work members.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * Admin: replace a Work's ENTIRE tblWorkExternalLinks list
+         * (#1988, API-coverage epic #1983). DELETE-then-reinsert via the
+         * ONE shared external-links saver (includes/external_link_helpers.php
+         * — saveExternalLinksForRow()/loadExternalLinksForRow(), rule #22),
+         * the same core manage/works.php's update action and api2.php's
+         * link_save_all already delegate to — NO new saver here. The
+         * shared saver does NOT self-probe table existence (unlike
+         * loadExternalLinksForRow(), which does) and would throw under
+         * STRICT on an un-migrated install, so this action probes
+         * tblWorkExternalLinks itself first (page parity —
+         * manage/works.php's own $hasExtLinksSchema probe) and 503s rather
+         * than letting that throw surface as a raw 500. KEEPS the shared
+         * saver's existing quirks (silently skips an invalid row — bad
+         * type_id/url/length; never validates LinkTypeId.AppliesTo='work')
+         * — page parity, not "fixed" here (rule #35 applies to CROSS-FILE
+         * agreement, not to re-litigating an existing shared core's
+         * behaviour from a new caller).
+         * POST body: { id (required — the Work's id),
+         *   links: [{ type_id (required), url (required, http(s), <=2048),
+         *            note?, verified? }] }
+         * ----------------------------------------------------------------- */
+        case 'admin_work_external_links_replace': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_works', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            $db = getDbMysqli();
+            if (!workAdminReady($db)) {
+                sendJson(['error' => 'Works registry is not available on this environment yet.'], 503);
+                break;
+            }
+
+            $body   = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $workId = (int)($body['id'] ?? 0);
+            if ($workId <= 0) { sendJson(['error' => 'Work id required.'], 400); break; }
+            if (!workExists($db, $workId)) { sendJson(['error' => 'Work not found.'], 404); break; }
+
+            $hasExtLinksSchema = false;
+            try {
+                $r = $db->query(
+                    "SELECT 1 FROM INFORMATION_SCHEMA.TABLES
+                      WHERE TABLE_SCHEMA = DATABASE()
+                        AND TABLE_NAME   = 'tblWorkExternalLinks' LIMIT 1"
+                );
+                $hasExtLinksSchema = $r && $r->fetch_row() !== null;
+                if ($r) $r->close();
+            } catch (\Throwable $_e) { /* treated as absent below */ }
+            if (!$hasExtLinksSchema) {
+                sendJson(['error' => 'External links are not available on this environment yet.'], 503);
+                break;
+            }
+
+            $rawLinks = $body['links'] ?? [];
+            if (!is_array($rawLinks)) { sendJson(['error' => 'links must be an array.'], 400); break; }
+
+            /* Unzip rows into the parallel arrays the shared helper
+               expects (api2.php's link_save_all shape) — the helper
+               itself validates each row and skips invalid ones. */
+            $typeIds = []; $urls = []; $notes = []; $verified = [];
+            foreach ($rawLinks as $ln) {
+                if (!is_array($ln)) { continue; }
+                $typeIds[]  = (int)($ln['type_id'] ?? 0);
+                $urls[]     = (string)($ln['url'] ?? '');
+                $notes[]    = (string)($ln['note'] ?? '');
+                $verified[] = !empty($ln['verified']) ? 1 : 0;
+            }
+
+            try {
+                $db->begin_transaction();
+                try {
+                    $count = saveExternalLinksForRow(
+                        $db, 'tblWorkExternalLinks', 'WorkId', $workId,
+                        $typeIds, $urls, $notes, $verified
+                    );
+                    $db->commit();
+                } catch (\Throwable $txErr) {
+                    $db->rollback();
+                    throw $txErr;
+                }
+
+                $links = loadExternalLinksForRow($db, 'tblWorkExternalLinks', 'WorkId', $workId);
+
+                logActivity('api.admin.work.external_links_replace', 'work', (string)$workId, [
+                    'requested' => count($rawLinks),
+                    'count'     => $count,
+                ]);
+
+                sendJson([
+                    'ok'    => true,
+                    'id'    => $workId,
+                    'count' => $count,
+                    'links' => $links,
+                ]);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.work.external_links_replace', 'work', (string)$workId, $e);
+                error_log('[admin_work_external_links_replace] ' . $e->getMessage());
+                sendJson(['error' => 'Could not replace work external links.'], 500);
+            }
+            break;
+        }
+
+        /* =================================================================
+         * ADMIN — TAGS/THEMES CRUD + MERGE (#770/#1152/#1222,
+         * API-coverage batch 4b-i A3)
+         *
+         * Mirrors /manage/tags.php's POST handlers exactly, via the shared
+         * core includes/tag_admin.php (rule #22). The similarity SCORING
+         * maths for the canonicalisation suggestions stays the one shared
+         * includes/song_similarity.php scorer (#1216/#1222) — this file
+         * never re-forks it (rule #22's own red-flag list). Gate:
+         * userHasEntitlement('manage_tags') — identical to manage/tags.php's
+         * own page gate (rule #1587).
+         * ================================================================= */
+
+        /* -----------------------------------------------------------------
+         * Admin: create a tag/theme row
+         * POST body: { name (required), description? }
+         * ----------------------------------------------------------------- */
+        case 'admin_tag_create': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_tags', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            $db   = getDbMysqli();
+            $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            [$fields, $fieldError] = tagAdminValidateFields(
+                (string)($body['name'] ?? ''),
+                (string)($body['description'] ?? '')
+            );
+            if ($fieldError !== null) { sendJson(['error' => $fieldError], 400); break; }
+
+            try {
+                $newId = tagAdminCreate($db, $fields['name'], $fields['slug'], $fields['description']);
+
+                logActivity('api.admin.tag.create', 'tag', (string)$newId, [
+                    'name' => $fields['name'], 'slug' => $fields['slug'],
+                ]);
+                sendJson(['ok' => true, 'id' => $newId, 'name' => $fields['name']], 201);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.tag.create', 'tag', '', $e, ['name' => $fields['name'] ?? '']);
+                error_log('[admin_tag_create] ' . $e->getMessage());
+                sendJson(['error' => 'Could not create tag.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * Admin: update a tag/theme row's Name/Slug/Description
+         * POST body: { id (required), name (required), description? }
+         * ----------------------------------------------------------------- */
+        case 'admin_tag_update': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_tags', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            $db   = getDbMysqli();
+            $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $id   = (int)($body['id'] ?? 0);
+            if ($id <= 0) { sendJson(['error' => 'Tag id required.'], 400); break; }
+
+            [$fields, $fieldError] = tagAdminValidateFields(
+                (string)($body['name'] ?? ''),
+                (string)($body['description'] ?? '')
+            );
+            if ($fieldError !== null) { sendJson(['error' => $fieldError], 400); break; }
+
+            try {
+                $before = tagAdminFetch($db, $id);
+                if (!$before) { sendJson(['error' => 'Tag not found.'], 404); break; }
+
+                tagAdminUpdate($db, $id, $fields['name'], $fields['slug'], $fields['description']);
+
+                $changed = ((string)$before['Name'] !== $fields['name'])
+                    || ((string)$before['Slug'] !== $fields['slug'])
+                    || ((string)$before['Description'] !== $fields['description']);
+
+                logActivity('api.admin.tag.update', 'tag', (string)$id, [
+                    'name' => $fields['name'], 'changed' => $changed,
+                ]);
+                sendJson(['ok' => true, 'id' => $id, 'name' => $fields['name']]);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.tag.update', 'tag', (string)$id, $e);
+                error_log('[admin_tag_update] ' . $e->getMessage());
+                sendJson(['error' => 'Could not update tag.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * Admin: delete a tag/theme row. In-use (tblSongTagMap > 0) refuses
+         * with 409 unless `force` is sent — mirrors the page's two-step
+         * confirm.
+         * POST body: { id (required), force? }
+         * ----------------------------------------------------------------- */
+        case 'admin_tag_delete': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_tags', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            $db    = getDbMysqli();
+            $body  = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $id    = (int)($body['id'] ?? 0);
+            $force = !empty($body['force']);
+            if ($id <= 0) { sendJson(['error' => 'Tag id required.'], 400); break; }
+
+            $useCount = tagAdminUsageCount($db, $id);
+            if (!$force && $useCount > 0) {
+                sendJson([
+                    'error'          => 'Tag is in use.',
+                    'songs'          => $useCount,
+                    'requires_force' => true,
+                ], 409);
+                break;
+            }
+
+            try {
+                $db->begin_transaction();
+                try {
+                    $result = tagAdminDelete($db, $id);
+                    $db->commit();
+                } catch (\Throwable $txErr) {
+                    $db->rollback();
+                    throw $txErr;
+                }
+
+                if ($result['deleted'] === 0) { sendJson(['error' => 'Tag not found.'], 404); break; }
+
+                logActivity('api.admin.tag.delete', 'tag', (string)$id, [
+                    'forced' => $force ? 1 : 0, 'mappings' => $result['unmapped'],
+                ]);
+                sendJson(['ok' => true, 'id' => $id]);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.tag.delete', 'tag', (string)$id, $e);
+                error_log('[admin_tag_delete] ' . $e->getMessage());
+                sendJson(['error' => 'Could not delete tag.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * Admin: merge two tags (source -> target). Irreversible — source
+         * is deleted; every song mapped to source is repointed to target
+         * (a song already carrying both collapses to one mapping).
+         * POST body: { source_id (required), target_id (required) }
+         * ----------------------------------------------------------------- */
+        case 'admin_tag_merge': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_tags', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            $db       = getDbMysqli();
+            $body     = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $sourceId = (int)($body['source_id'] ?? 0);
+            $targetId = (int)($body['target_id'] ?? 0);
+            if ($sourceId <= 0 || $targetId <= 0 || $sourceId === $targetId) {
+                sendJson(['error' => 'source_id and target_id must be different tag ids.'], 400);
+                break;
+            }
+
+            $byId = tagAdminFetchNamesByIds($db, [$sourceId, $targetId]);
+            if (count($byId) !== 2) {
+                sendJson(['error' => 'One or both tags not found.'], 404);
+                break;
+            }
+
+            try {
+                $db->begin_transaction();
+                try {
+                    $result = tagAdminMerge($db, $sourceId, $targetId);
+                    $db->commit();
+                } catch (\Throwable $txErr) {
+                    $db->rollback();
+                    throw $txErr;
+                }
+
+                logActivity('api.admin.tag.merge', 'tag', (string)$targetId, [
+                    'source_id'   => $sourceId,
+                    'source_name' => $byId[$sourceId] ?? '',
+                    'target_name' => $byId[$targetId] ?? '',
+                    'repointed'   => $result['repointed'],
+                    'conflicts'   => $result['conflicts'],
+                ]);
+                sendJson([
+                    'ok'         => true,
+                    'source_id'  => $sourceId,
+                    'target_id'  => $targetId,
+                    'repointed'  => $result['repointed'],
+                    'conflicts'  => $result['conflicts'],
+                ]);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.tag.merge', 'tag', (string)$targetId, $e);
+                error_log('[admin_tag_merge] ' . $e->getMessage());
+                sendJson(['error' => 'Could not merge tags.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * Admin (READ): tag canonicalisation suggestions (#1222) — curator
+         * tags whose spelling closely matches a seeded standard CCLI/
+         * OpenLyrics theme, via the ONE shared song_similarity.php scorer.
+         * Never writes; curator confirms via admin_tag_merge. Returns an
+         * empty list (not an error) on an un-migrated install.
+         * GET (no body)
+         * ----------------------------------------------------------------- */
+        case 'admin_tag_canonical_suggestions': {
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_tags', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            $db = getDbMysqli();
+            try {
+                $suggestions = tagAdminCanonicalSuggestions($db);
+                sendJson(['suggestions' => $suggestions]);
+            } catch (\Throwable $e) {
+                error_log('[admin_tag_canonical_suggestions] ' . $e->getMessage());
+                sendJson(['error' => 'Could not compute canonicalisation suggestions.'], 500);
+            }
+            break;
+        }
+
+        /* =================================================================
+         * ADMIN — CATALOGUES / "COLLECTIONS" CRUD (#941/#1765,
+         * API-coverage batch 4b-i A4)
+         *
+         * Mirrors /manage/catalogues.php's `add`/`update`/`delete`/
+         * `add_member`/`remove_member` POST handlers, via the shared core
+         * includes/catalogue_admin.php (rule #22). `tblCatalogues`/
+         * `tblCatalogueSongs`/the `catalogue` entity-type string stay
+         * `catalogue` INTERNALLY — the Catalogue→Collection relabel is UI
+         * copy only (rule #24). The page's `marcxml_import` action is now
+         * ALSO covered here (API-coverage batch 6b, .claude/
+         * api-coverage-2026-08-28.md §4.3 A17 — owner-confirmed
+         * native-curator surface, Q1=yes) as `admin_catalogue_marcxml_import`
+         * below, written through this SAME catalogueAdminCreate()/
+         * catalogueAdminPersistPublicationIds() core; the page's own
+         * marcxml_import POST handler is unchanged (still self-contained,
+         * not re-pointed at this file — out of scope for this batch). Gate:
+         * userHasEntitlement('manage_songbooks') — identical to
+         * manage/catalogues.php's own page gate (rule #1587).
+         * ================================================================= */
+
+        /* -----------------------------------------------------------------
+         * Admin: create a catalogue ("Collection") row
+         * POST body: { title (required), slug?, description?, visibility?
+         *   (public|curated|admin_only, default public), sort_order?,
+         *   colour?, ark_id?, openlibrary_work_id?, openlibrary_edition_id? }
+         * ----------------------------------------------------------------- */
+        case 'admin_catalogue_create': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_songbooks', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            $db = getDbMysqli();
+            if (!catalogueAdminTableExists($db)) {
+                sendJson(['error' => 'Collections registry is not available on this environment yet.'], 503);
+                break;
+            }
+
+            $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            [$fields, $fieldError] = catalogueAdminValidateCreateFields($body);
+            if ($fieldError !== null) { sendJson(['error' => $fieldError], 400); break; }
+
+            [$pubIds, $pubError] = catalogueAdminValidatePublicationIds($body);
+            if ($pubError !== null) { sendJson(['error' => $pubError], 400); break; }
+
+            if (catalogueAdminSlugTaken($db, $fields['slug'])) {
+                sendJson(['error' => "A catalogue with slug '{$fields['slug']}' already exists."], 409);
+                break;
+            }
+
+            try {
+                /* catalogueAdminCreate() pairs the INSERT with minting this
+                   Collection's permanent IL-id (ILC…, #1860 go-live). */
+                $newId = catalogueAdminCreate($db, $fields);
+                if (catalogueAdminPubIdColumnsReady($db)) {
+                    catalogueAdminPersistPublicationIds($db, $newId, $pubIds);
+                }
+
+                logActivity('api.admin.catalogue.create', 'catalogue', (string)$newId, [
+                    'slug' => $fields['slug'], 'title' => $fields['title'], 'visibility' => $fields['visibility'],
+                ]);
+                sendJson(['ok' => true, 'id' => $newId, 'slug' => $fields['slug'], 'title' => $fields['title']], 201);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.catalogue.create', 'catalogue', '', $e, ['title' => $fields['title'] ?? '']);
+                error_log('[admin_catalogue_create] ' . $e->getMessage());
+                sendJson(['error' => 'Could not create catalogue.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * Admin: update a catalogue's scalar fields. NEVER touches Slug
+         * (the page's own `update` action never let a curator change it
+         * either — see includes/catalogue_admin.php's doc-block).
+         * POST body: { id (required), title (required), description?,
+         *   visibility?, sort_order?, colour?, ark_id?,
+         *   openlibrary_work_id?, openlibrary_edition_id? }
+         * ----------------------------------------------------------------- */
+        case 'admin_catalogue_update': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_songbooks', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            $db = getDbMysqli();
+            if (!catalogueAdminTableExists($db)) {
+                sendJson(['error' => 'Collections registry is not available on this environment yet.'], 503);
+                break;
+            }
+
+            $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $id   = (int)($body['id'] ?? 0);
+            if ($id <= 0) { sendJson(['error' => 'Catalogue id required.'], 400); break; }
+
+            [$fields, $fieldError] = catalogueAdminValidateUpdateFields($body);
+            if ($fieldError !== null) { sendJson(['error' => $fieldError], 400); break; }
+
+            [$pubIds, $pubError] = catalogueAdminValidatePublicationIds($body);
+            if ($pubError !== null) { sendJson(['error' => $pubError], 400); break; }
+
+            try {
+                $title = catalogueAdminFetchTitle($db, $id);
+                if ($title === null) { sendJson(['error' => 'Catalogue not found.'], 404); break; }
+
+                catalogueAdminUpdate($db, $id, $fields);
+                if (catalogueAdminPubIdColumnsReady($db)) {
+                    catalogueAdminPersistPublicationIds($db, $id, $pubIds);
+                }
+
+                logActivity('api.admin.catalogue.update', 'catalogue', (string)$id, [
+                    'title' => $fields['title'], 'visibility' => $fields['visibility'],
+                ]);
+                sendJson(['ok' => true, 'id' => $id, 'title' => $fields['title']]);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.catalogue.update', 'catalogue', (string)$id, $e);
+                error_log('[admin_catalogue_update] ' . $e->getMessage());
+                sendJson(['error' => 'Could not update catalogue.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * Admin: delete a catalogue row. tblCatalogueSongs cascades via its
+         * FK (ON DELETE CASCADE) — member songs themselves are untouched.
+         * POST body: { id (required) }
+         * ----------------------------------------------------------------- */
+        case 'admin_catalogue_delete': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_songbooks', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            $db = getDbMysqli();
+            if (!catalogueAdminTableExists($db)) {
+                sendJson(['error' => 'Collections registry is not available on this environment yet.'], 503);
+                break;
+            }
+
+            $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $id   = (int)($body['id'] ?? 0);
+            if ($id <= 0) { sendJson(['error' => 'Catalogue id required.'], 400); break; }
+
+            try {
+                $title = catalogueAdminFetchTitle($db, $id);
+                if ($title === null) { sendJson(['error' => 'Catalogue not found.'], 404); break; }
+
+                catalogueAdminDelete($db, $id);
+
+                logActivity('api.admin.catalogue.delete', 'catalogue', (string)$id, ['title' => $title]);
+                sendJson(['ok' => true, 'id' => $id, 'title' => $title]);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.catalogue.delete', 'catalogue', (string)$id, $e);
+                error_log('[admin_catalogue_delete] ' . $e->getMessage());
+                sendJson(['error' => 'Could not delete catalogue.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * Admin: add a song to a catalogue. SEARCH-SELECT ONLY (rule #43) —
+         * verifies song_id names a REAL, currently-visible tblSongs row
+         * (#1694/#1765) before writing; there is deliberately NO
+         * find-or-create fallback (songs are authored in the editor, never
+         * minted from here). Idempotent (INSERT IGNORE).
+         * POST body: { catalogue_id (required), song_id (required) }
+         * ----------------------------------------------------------------- */
+        case 'admin_catalogue_member_add': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_songbooks', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            $db = getDbMysqli();
+            if (!catalogueAdminTableExists($db)) {
+                sendJson(['error' => 'Collections registry is not available on this environment yet.'], 503);
+                break;
+            }
+
+            $body        = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $catalogueId = (int)($body['catalogue_id'] ?? 0);
+            $songId      = trim((string)($body['song_id'] ?? ''));
+            if ($catalogueId <= 0 || $songId === '') {
+                sendJson(['error' => 'catalogue_id and song_id required.'], 400);
+                break;
+            }
+
+            try {
+                $songTitle = catalogueAdminFindVisibleSongTitle($db, $songId);
+                if ($songTitle === null) { sendJson(['error' => 'That song could not be found.'], 404); break; }
+
+                $added = catalogueAdminAddMember($db, $catalogueId, $songId, (int)$authUser['Id']);
+
+                logActivity('api.admin.catalogue.member_add', 'catalogue', (string)$catalogueId, [
+                    'song_id' => $songId, 'added' => $added,
+                ]);
+                sendJson([
+                    'ok' => true, 'catalogue_id' => $catalogueId, 'song_id' => $songId,
+                    'added' => $added, 'title' => $songTitle,
+                ]);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.catalogue.member_add', 'catalogue', (string)$catalogueId, $e);
+                error_log('[admin_catalogue_member_add] ' . $e->getMessage());
+                sendJson(['error' => 'Could not add song to catalogue.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * Admin: remove a song from a catalogue.
+         * POST body: { catalogue_id (required), song_id (required) }
+         * ----------------------------------------------------------------- */
+        case 'admin_catalogue_member_remove': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_songbooks', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            $db = getDbMysqli();
+            if (!catalogueAdminTableExists($db)) {
+                sendJson(['error' => 'Collections registry is not available on this environment yet.'], 503);
+                break;
+            }
+
+            $body        = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $catalogueId = (int)($body['catalogue_id'] ?? 0);
+            $songId      = trim((string)($body['song_id'] ?? ''));
+            if ($catalogueId <= 0 || $songId === '') {
+                sendJson(['error' => 'catalogue_id and song_id required.'], 400);
+                break;
+            }
+
+            try {
+                $removed = catalogueAdminRemoveMember($db, $catalogueId, $songId);
+
+                logActivity('api.admin.catalogue.member_remove', 'catalogue', (string)$catalogueId, [
+                    'song_id' => $songId, 'removed' => $removed,
+                ]);
+                sendJson(['ok' => true, 'catalogue_id' => $catalogueId, 'song_id' => $songId, 'removed' => $removed]);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.catalogue.member_remove', 'catalogue', (string)$catalogueId, $e);
+                error_log('[admin_catalogue_member_remove] ' . $e->getMessage());
+                sendJson(['error' => 'Could not remove song from catalogue.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * Admin: create a catalogue ("Collection") from an uploaded MARCXML
+         * file (#1765 Feature 5, ported to the API by API-coverage batch
+         * 6b — .claude/api-coverage-2026-08-28.md §4.3 A17, owner-confirmed
+         * native-curator surface, Q1=yes)
+         *
+         * POST multipart/form-data: marcxml_file (required file field).
+         * Imported HIDDEN (Visibility=admin_only) so a curator reviews it
+         * before it goes public — mirrors manage/catalogues.php's
+         * `marcxml_import` POST handler exactly. Parses via the shared
+         * includes/marcxml.php core through manage/includes/
+         * marcxml_admin.php's thin wiring (rule #22); writes via the SAME
+         * catalogueAdminCreate()/catalogueAdminPersistPublicationIds() cores
+         * admin_catalogue_create/update already use above — never a forked
+         * INSERT. A slightly-off identifier is skipped, not fatal.
+         * Returns 201 + new id/slug/title + any skip/unmapped notes.
+         * ----------------------------------------------------------------- */
+        case 'admin_catalogue_marcxml_import': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_songbooks', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            $db = getDbMysqli();
+            if (!catalogueAdminTableExists($db)) {
+                sendJson(['error' => 'Collections registry is not available on this environment yet.'], 503);
+                break;
+            }
+
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR
+                       . 'includes'  . DIRECTORY_SEPARATOR . 'marcxml_admin.php';
+
+            $parsed = marcxmlAdmin_parseUpload($_FILES['marcxml_file'] ?? [], 'catalogue');
+            if (!$parsed['ok']) {
+                sendJson(['error' => $parsed['error']], 400);
+                break;
+            }
+            $title = trim((string)($parsed['fields']['Title'] ?? ''));
+            if ($title === '') {
+                sendJson(['error' => 'The MARCXML record has no title (245 $a) to create a Collection from.'], 422);
+                break;
+            }
+            $title = mb_substr($title, 0, 255);
+            [$ids, $skipped] = marcxmlAdmin_cleanPublicationIdentifiers($parsed['fields'], [
+                'ArkId' => 'ark', 'OpenLibraryWorkId' => 'openlibrary-work', 'OpenLibraryEditionId' => 'openlibrary-edition',
+            ]);
+
+            try {
+                $base = catalogueAdminSlugify($title); if ($base === '') { $base = 'collection'; }
+                $base = mb_substr($base, 0, 250);
+                $slug = $base; $suffix = 1;
+                while (catalogueAdminSlugTaken($db, $slug)) {
+                    $suffix++; $slug = $base . '-' . $suffix;
+                }
+
+                /* catalogueAdminCreate() pairs the INSERT with minting this
+                   Collection's permanent IL-id (ILC…, #1860 go-live). */
+                $newId = catalogueAdminCreate($db, [
+                    'title' => $title, 'slug' => $slug, 'description' => null,
+                    'visibility' => 'admin_only', 'sortOrder' => 0, 'colour' => '',
+                ]);
+                if (catalogueAdminPubIdColumnsReady($db)) {
+                    catalogueAdminPersistPublicationIds($db, $newId, [
+                        'ark' => $ids['ArkId'], 'olWork' => $ids['OpenLibraryWorkId'], 'olEdition' => $ids['OpenLibraryEditionId'],
+                    ]);
+                }
+
+                logActivity('api.admin.catalogue.marcxml_import', 'catalogue', (string)$newId, [
+                    'title' => $title, 'slug' => $slug,
+                ]);
+                sendJson([
+                    'ok'         => true,
+                    'id'         => $newId,
+                    'slug'       => $slug,
+                    'title'      => $title,
+                    'visibility' => 'admin_only',
+                    'skipped'    => $skipped,
+                    'unmapped'   => array_slice($parsed['unmapped'], 0, 12),
+                ], 201);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.catalogue.marcxml_import', 'catalogue', '', $e, ['title' => $title]);
+                error_log('[admin_catalogue_marcxml_import] ' . $e->getMessage());
+                sendJson(['error' => 'Could not import Collection from MARCXML.'], 500);
+            }
+            break;
+        }
+
+        /* =================================================================
+         * ADMIN — SONGBOOK SERIES CRUD (#782/#1765, API-coverage batch
+         * 4b-i A5)
+         *
+         * Mirrors /manage/songbook-series.php's `create`/`update`/`delete`
+         * POST handlers, via the shared core
+         * includes/songbook_series_admin.php (rule #22). The page's
+         * `marcxml_import` action is now ALSO covered here (API-coverage
+         * batch 6b, .claude/api-coverage-2026-08-28.md §4.3 A17 —
+         * owner-confirmed native-curator surface, Q1=yes) as
+         * `admin_songbook_series_marcxml_import` below, written through
+         * this SAME songbookSeriesAdminCreate()/
+         * songbookSeriesAdminPersistPublicationIds() core; the page's own
+         * marcxml_import POST handler is unchanged (still self-contained,
+         * not re-pointed at this file — out of scope for this batch).
+         * Gate: userHasEntitlement('manage_songbooks') —
+         * identical to manage/songbook-series.php's own page gate (rule
+         * #1587).
+         * ================================================================= */
+
+        /* -----------------------------------------------------------------
+         * Admin: create a songbook series row
+         * POST body: { name (required), slug?, description?, colour?,
+         *   isbn?, issn?, ark_id?, openlibrary_work_id?,
+         *   openlibrary_edition_id? }
+         * ----------------------------------------------------------------- */
+        case 'admin_songbook_series_create': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_songbooks', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            $db = getDbMysqli();
+            if (!songbookSeriesAdminTableExists($db)) {
+                sendJson(['error' => 'Songbook Series registry is not available on this environment yet.'], 503);
+                break;
+            }
+
+            $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            [$fields, $fieldError] = songbookSeriesAdminValidateCoreFields($body);
+            if ($fieldError !== null) { sendJson(['error' => $fieldError], 400); break; }
+
+            [$pubIds, $pubError] = songbookSeriesAdminValidatePublicationIds($body);
+            if ($pubError !== null) { sendJson(['error' => $pubError], 400); break; }
+
+            if (songbookSeriesAdminSlugTaken($db, $fields['slug'])) {
+                sendJson(['error' => "Slug '{$fields['slug']}' already taken — pick another."], 409);
+                break;
+            }
+
+            try {
+                $newId = songbookSeriesAdminCreate($db, $fields);
+                if (songbookSeriesAdminPubIdColumnsReady($db)) {
+                    songbookSeriesAdminPersistPublicationIds($db, $newId, $pubIds);
+                }
+
+                logActivity('api.admin.songbook_series.create', 'songbook_series', (string)$newId, [
+                    'name' => $fields['name'], 'slug' => $fields['slug'],
+                ]);
+                sendJson(['ok' => true, 'id' => $newId, 'name' => $fields['name'], 'slug' => $fields['slug']], 201);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.songbook_series.create', 'songbook_series', '', $e, ['name' => $fields['name'] ?? '']);
+                error_log('[admin_songbook_series_create] ' . $e->getMessage());
+                sendJson(['error' => 'Could not create songbook series.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * Admin: update a songbook series' scalar fields, optionally
+         * reconciling its membership list. `member_ids` OMITTED means
+         * "leave membership unchanged" (the same contract
+         * admin_publisher_update's `aliases` field already uses); an
+         * explicit array (incl. []) reconciles membership to EXACTLY that
+         * list — mirrors the page's edit-modal reconcile, which always
+         * resubmits the full current list.
+         * POST body: { id (required), name (required), slug?, description?,
+         *   colour?, isbn?, issn?, ark_id?, openlibrary_work_id?,
+         *   openlibrary_edition_id?, member_ids?: [songbook_id],
+         *   member_sort?: {songbook_id: sort_order} }
+         * ----------------------------------------------------------------- */
+        case 'admin_songbook_series_update': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_songbooks', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            $db = getDbMysqli();
+            if (!songbookSeriesAdminTableExists($db)) {
+                sendJson(['error' => 'Songbook Series registry is not available on this environment yet.'], 503);
+                break;
+            }
+
+            $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $id   = (int)($body['id'] ?? 0);
+            if ($id <= 0) { sendJson(['error' => 'Series id required.'], 400); break; }
+
+            [$fields, $fieldError] = songbookSeriesAdminValidateCoreFields($body);
+            if ($fieldError !== null) { sendJson(['error' => $fieldError], 400); break; }
+
+            [$pubIds, $pubError] = songbookSeriesAdminValidatePublicationIds($body);
+            if ($pubError !== null) { sendJson(['error' => $pubError], 400); break; }
+
+            $hasMembershipUpdate = array_key_exists('member_ids', $body);
+            $postedIds = []; $postedSrt = [];
+            if ($hasMembershipUpdate) {
+                [$postedIds, $postedSrt] = songbookSeriesAdminParseMemberPost(
+                    $body['member_ids'],
+                    $body['member_sort'] ?? []
+                );
+            }
+
+            try {
+                $before = songbookSeriesAdminFetch($db, $id);
+                if (!$before) { sendJson(['error' => 'Series not found.'], 404); break; }
+
+                if (songbookSeriesAdminSlugTaken($db, $fields['slug'], $id)) {
+                    sendJson(['error' => "Slug '{$fields['slug']}' already taken by another series."], 409);
+                    break;
+                }
+
+                $hasPubIdCols = songbookSeriesAdminPubIdColumnsReady($db);
+                $db->begin_transaction();
+                try {
+                    songbookSeriesAdminUpdate($db, $id, $fields);
+                    if ($hasPubIdCols) {
+                        songbookSeriesAdminPersistPublicationIds($db, $id, $pubIds);
+                    }
+                    if ($hasMembershipUpdate) {
+                        songbookSeriesAdminReplaceMembership($db, $id, $postedIds, $postedSrt);
+                    }
+                    $db->commit();
+                } catch (\Throwable $txErr) {
+                    $db->rollback();
+                    throw $txErr;
+                }
+
+                /* Read the CURRENT member list back (rule #35 — reflects
+                   what was actually stored, not what was posted; also the
+                   correct list when membership was left unchanged). */
+                $members = songbookSeriesAdminMembers($db, $id);
+
+                logActivity('api.admin.songbook_series.update', 'songbook_series', (string)$id, [
+                    'name' => $fields['name'], 'membership_updated' => $hasMembershipUpdate,
+                    'member_count' => count($members),
+                ]);
+                sendJson([
+                    'ok'      => true,
+                    'id'      => $id,
+                    'name'    => $fields['name'],
+                    'slug'    => $fields['slug'],
+                    'members' => $members,
+                ]);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.songbook_series.update', 'songbook_series', (string)$id, $e);
+                error_log('[admin_songbook_series_update] ' . $e->getMessage());
+                sendJson(['error' => 'Could not update songbook series.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * Admin: delete a songbook series row. tblSongbookSeriesMembership
+         * cascades via its FK (ON DELETE CASCADE) — member songbooks
+         * themselves are untouched.
+         * POST body: { id (required) }
+         * ----------------------------------------------------------------- */
+        case 'admin_songbook_series_delete': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_songbooks', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            $db = getDbMysqli();
+            if (!songbookSeriesAdminTableExists($db)) {
+                sendJson(['error' => 'Songbook Series registry is not available on this environment yet.'], 503);
+                break;
+            }
+
+            $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $id   = (int)($body['id'] ?? 0);
+            if ($id <= 0) { sendJson(['error' => 'Series id required.'], 400); break; }
+
+            try {
+                $row = songbookSeriesAdminFetch($db, $id);
+                if (!$row) { sendJson(['error' => 'Series not found.'], 404); break; }
+
+                songbookSeriesAdminDelete($db, $id);
+
+                logActivity('api.admin.songbook_series.delete', 'songbook_series', (string)$id, [
+                    'name' => (string)$row['Name'],
+                ]);
+                sendJson(['ok' => true, 'id' => $id, 'name' => (string)$row['Name']]);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.songbook_series.delete', 'songbook_series', (string)$id, $e);
+                error_log('[admin_songbook_series_delete] ' . $e->getMessage());
+                sendJson(['error' => 'Could not delete songbook series.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * Admin: create a songbook series from an uploaded MARCXML file
+         * (#1765 Feature 5, ported to the API by API-coverage batch 6b —
+         * .claude/api-coverage-2026-08-28.md §4.3 A17, owner-confirmed
+         * native-curator surface, Q1=yes)
+         *
+         * POST multipart/form-data: marcxml_file (required file field).
+         * Mirrors manage/songbook-series.php's `marcxml_import` POST
+         * handler exactly. Parses via the shared includes/marcxml.php core
+         * through manage/includes/marcxml_admin.php's thin wiring
+         * (rule #22); writes via the SAME songbookSeriesAdminCreate()/
+         * songbookSeriesAdminPersistPublicationIds() cores
+         * admin_songbook_series_create/update already use above — never a
+         * forked INSERT. A slightly-off identifier is skipped, not fatal.
+         * Returns 201 + new id/name/slug + any skip/unmapped notes.
+         * ----------------------------------------------------------------- */
+        case 'admin_songbook_series_marcxml_import': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_songbooks', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            $db = getDbMysqli();
+            if (!songbookSeriesAdminTableExists($db)) {
+                sendJson(['error' => 'Songbook Series registry is not available on this environment yet.'], 503);
+                break;
+            }
+
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR
+                       . 'includes'  . DIRECTORY_SEPARATOR . 'marcxml_admin.php';
+
+            $parsed = marcxmlAdmin_parseUpload($_FILES['marcxml_file'] ?? [], 'series');
+            if (!$parsed['ok']) {
+                sendJson(['error' => $parsed['error']], 400);
+                break;
+            }
+            $name = trim((string)($parsed['fields']['Name'] ?? ''));
+            if ($name === '') {
+                sendJson(['error' => 'The MARCXML record has no title (245 $a) to create a series from.'], 422);
+                break;
+            }
+            $name = mb_substr($name, 0, 120);
+            [$ids, $skipped] = marcxmlAdmin_cleanPublicationIdentifiers($parsed['fields'], [
+                'Isbn' => 'isbn', 'Issn' => 'issn', 'ArkId' => 'ark',
+                'OpenLibraryWorkId' => 'openlibrary-work', 'OpenLibraryEditionId' => 'openlibrary-edition',
+            ]);
+
+            try {
+                $base = songbookSeriesAdminSlugify($name); if ($base === '') { $base = 'series'; }
+                $base = mb_substr($base, 0, 112);
+                $slug = $base; $suffix = 1;
+                while (songbookSeriesAdminSlugTaken($db, $slug)) {
+                    $suffix++; $slug = $base . '-' . $suffix;
+                }
+
+                $newId = songbookSeriesAdminCreate($db, [
+                    'name' => $name, 'slug' => $slug, 'description' => '', 'colour' => '',
+                ]);
+                if (songbookSeriesAdminPubIdColumnsReady($db)) {
+                    songbookSeriesAdminPersistPublicationIds($db, $newId, [
+                        'isbn' => $ids['Isbn'], 'issn' => $ids['Issn'], 'ark' => $ids['ArkId'],
+                        'olWork' => $ids['OpenLibraryWorkId'], 'olEdition' => $ids['OpenLibraryEditionId'],
+                    ]);
+                }
+
+                logActivity('api.admin.songbook_series.marcxml_import', 'songbook_series', (string)$newId, [
+                    'name' => $name, 'slug' => $slug,
+                ]);
+                sendJson([
+                    'ok'       => true,
+                    'id'       => $newId,
+                    'name'     => $name,
+                    'slug'     => $slug,
+                    'skipped'  => $skipped,
+                    'unmapped' => array_slice($parsed['unmapped'], 0, 12),
+                ], 201);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.songbook_series.marcxml_import', 'songbook_series', '', $e, ['name' => $name]);
+                error_log('[admin_songbook_series_marcxml_import] ' . $e->getMessage());
+                sendJson(['error' => 'Could not import songbook series from MARCXML.'], 500);
+            }
+            break;
+        }
+
+        /* =================================================================
+         * ADMIN — LANGUAGE REGISTRY CRUD + REMAP (#681/#736/#738,
+         * API-coverage batch 4b-ii A6)
+         *
+         * Mirrors /manage/languages.php's `create`/`update`/`toggle_active`/
+         * `delete`/`remap_tag` POST handlers, via the shared core
+         * includes/language_admin.php (rule #22). The remap action's WRITE
+         * core stays includes/language_tag_audit.php's languageTagRemap()
+         * (already the ONE remap writer, unchanged by this batch) — its
+         * 'line-path' branch goes through lyricLinesEditableComponents() /
+         * lyricLinesWriteComponents(), NEVER a raw UPDATE against
+         * tblLyricLines.LanguageCode (rule #25). The PUBLIC language reads
+         * (`languages`/`scripts`/`regions`/`variants` + their `*_search`
+         * actions) are untouched by this batch. Gate:
+         * userHasEntitlement('manage_languages') — identical to
+         * manage/languages.php's own page gate (rule #1587).
+         * ================================================================= */
+
+        /* -----------------------------------------------------------------
+         * Admin: create a tblLanguages row
+         * POST body: { code (required), name (required), native_name?,
+         *   text_direction? (ltr|rtl, default ltr), scope? (default
+         *   individual), is_active? }
+         * ----------------------------------------------------------------- */
+        case 'admin_language_create': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_languages', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            $db   = getDbMysqli();
+            $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            [$fields, $fieldErrors] = languageAdminValidateFields(
+                (string)($body['code']           ?? ''),
+                (string)($body['name']           ?? ''),
+                (string)($body['native_name']    ?? ''),
+                (string)($body['text_direction'] ?? 'ltr'),
+                (string)($body['scope']          ?? 'individual')
+            );
+            if ($fieldErrors) { sendJson(['error' => 'Validation failed.', 'fields' => $fieldErrors], 400); break; }
+            $isActive = !empty($body['is_active']) ? 1 : 0;
+
+            try {
+                /* Check the Code isn't already taken — friendlier than
+                   waiting for the unique-key violation (matches the page). */
+                if (languageAdminCodeExists($db, $fields['code'])) {
+                    sendJson(['error' => 'A language with this code already exists.', 'fields' => ['code' => 'Already in use.']], 400);
+                    break;
+                }
+
+                languageAdminCreate($db, $fields['code'], $fields['name'], $fields['native'], $fields['textDir'], $fields['scope'], $isActive);
+
+                logActivity('api.admin.language.create', 'language', $fields['code'], [
+                    'name' => $fields['name'], 'native_name' => $fields['native'],
+                    'scope' => $fields['scope'], 'text_dir' => $fields['textDir'], 'is_active' => $isActive,
+                ]);
+                sendJson(['ok' => true, 'code' => $fields['code']], 201);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.language.create', 'language', $fields['code'] ?? '', $e);
+                error_log('[admin_language_create] ' . $e->getMessage());
+                sendJson(['error' => 'Could not create language.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * Admin: update a tblLanguages row's Name/NativeName/TextDirection/
+         * Scope/IsActive. Code is the PK — never rewritten (a "rename" is
+         * delete+create, matching the page's read-only Code field in edit
+         * mode).
+         * POST body: { code (required), name (required), native_name?,
+         *   text_direction?, scope?, is_active? }
+         * ----------------------------------------------------------------- */
+        case 'admin_language_update': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_languages', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            $db   = getDbMysqli();
+            $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            [$fields, $fieldErrors] = languageAdminValidateFields(
+                (string)($body['code']           ?? ''),
+                (string)($body['name']           ?? ''),
+                (string)($body['native_name']    ?? ''),
+                (string)($body['text_direction'] ?? 'ltr'),
+                (string)($body['scope']          ?? 'individual')
+            );
+            if ($fieldErrors) { sendJson(['error' => 'Validation failed.', 'fields' => $fieldErrors], 400); break; }
+            $isActive = !empty($body['is_active']) ? 1 : 0;
+
+            try {
+                /* Capture the before-state for the audit diff. */
+                $before = languageAdminFetch($db, $fields['code']);
+                if (!$before) { sendJson(['error' => 'Language not found.'], 404); break; }
+
+                languageAdminUpdate($db, $fields['code'], $fields['name'], $fields['native'], $fields['textDir'], $fields['scope'], $isActive);
+
+                $after = [
+                    'Name' => $fields['name'], 'NativeName' => $fields['native'],
+                    'TextDirection' => $fields['textDir'], 'Scope' => $fields['scope'],
+                    'IsActive' => $isActive,
+                ];
+                $diff = [];
+                foreach ($after as $k => $v) {
+                    if ((string)($before[$k] ?? '') !== (string)$v) {
+                        $diff[$k] = ['from' => $before[$k] ?? null, 'to' => $v];
+                    }
+                }
+
+                logActivity('api.admin.language.update', 'language', $fields['code'], ['diff' => $diff]);
+                sendJson(['ok' => true, 'code' => $fields['code'], 'changed' => count($diff)]);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.language.update', 'language', $fields['code'] ?? '', $e);
+                error_log('[admin_language_update] ' . $e->getMessage());
+                sendJson(['error' => 'Could not update language.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * Admin: cheap one-shot IsActive toggle — the table's per-row
+         * on/off switch.
+         * POST body: { code (required), is_active? }
+         * ----------------------------------------------------------------- */
+        case 'admin_language_toggle': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_languages', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            $db       = getDbMysqli();
+            $body     = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $code     = trim((string)($body['code'] ?? ''));
+            $isActive = !empty($body['is_active']) ? 1 : 0;
+            if ($code === '') { sendJson(['error' => 'Missing code.'], 400); break; }
+
+            try {
+                $touched = languageAdminToggleActive($db, $code, $isActive);
+                if ($touched === 0) {
+                    sendJson(['error' => 'Language not found, or value already matched.'], 404);
+                    break;
+                }
+
+                logActivity('api.admin.language.toggle', 'language', $code, ['is_active' => $isActive]);
+                sendJson(['ok' => true, 'code' => $code, 'is_active' => $isActive]);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.language.toggle', 'language', $code, $e);
+                error_log('[admin_language_toggle] ' . $e->getMessage());
+                sendJson(['error' => 'Could not toggle language.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * Admin: delete a tblLanguages row. In-use (songs/songbooks citing
+         * the code, incl. every `<code>-*` sub-tag) refuses with 409 unless
+         * `force` is sent — mirrors the page's two-step confirm.
+         * POST body: { code (required), force? }
+         * ----------------------------------------------------------------- */
+        case 'admin_language_delete': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_languages', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            $db    = getDbMysqli();
+            $body  = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $code  = trim((string)($body['code'] ?? ''));
+            $force = !empty($body['force']);
+            if ($code === '') { sendJson(['error' => 'Missing code.'], 400); break; }
+
+            try {
+                $usage = languageAdminUsageCounts($db, $code);
+                /* #2137 review — translation links count too. */
+                if (!$force && ($usage['songs'] + $usage['songbooks'] + $usage['translations']) > 0) {
+                    sendJson([
+                        'error'          => 'Language is in use.',
+                        'songs'          => $usage['songs'],
+                        'songbooks'      => $usage['songbooks'],
+                        'translations'   => $usage['translations'],
+                        'requires_force' => true,
+                    ], 409);
+                    break;
+                }
+
+                $deleted = languageAdminDelete($db, $code);
+                if ($deleted === 0) { sendJson(['error' => 'Language not found.'], 404); break; }
+
+                logActivity('api.admin.language.delete', 'language', $code, [
+                    'forced' => $force ? 1 : 0, 'songs_at_time' => $usage['songs'], 'sbooks_at_time' => $usage['songbooks'],
+                    'translations_at_time' => $usage['translations'],
+                ]);
+                sendJson(['ok' => true, 'code' => $code]);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.language.delete', 'language', $code, $e);
+                error_log('[admin_language_delete] ' . $e->getMessage());
+                sendJson(['error' => 'Could not delete language.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * Admin: remap every occurrence of `from_tag` to `to_tag` across
+         * every derived source (BCP 47 registry plan §5.3). Type-the-count
+         * confirm (#1218 guard shape) via the shared
+         * languageAdminRemapPreflight() glue (rule #22/#35) — the same
+         * 400/404/409 decisions manage/languages.php's remap_tag action
+         * makes. The actual write is languageTagRemap() (unchanged, ONE
+         * core, includes/language_tag_audit.php).
+         * POST body: { from_tag (required), to_tag (required),
+         *   confirm_total (required — must equal the LIVE usage total) }
+         * ----------------------------------------------------------------- */
+        case 'admin_language_remap_tag': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_languages', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            $db           = getDbMysqli();
+            $body         = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $fromTag      = trim((string)($body['from_tag'] ?? ''));
+            $toTag        = trim((string)($body['to_tag']   ?? ''));
+            $confirmTotal = $body['confirm_total'] ?? null;
+
+            try {
+                $pre = languageAdminRemapPreflight($db, $fromTag, $toTag, $confirmTotal);
+                if (!$pre['ok']) {
+                    $errBody = ['error' => $pre['error']];
+                    if ($pre['code'] === 409) {
+                        $errBody['live_total']       = $pre['liveTotal'];
+                        $errBody['requires_confirm'] = true;
+                    }
+                    sendJson($errBody, $pre['code']);
+                    break;
+                }
+
+                $result = languageTagRemap($db, $fromTag, $toTag);
+                if (!$result['ok']) { sendJson(['error' => $result['error']], 400); break; }
+
+                logActivity('api.admin.language.remap_tag', 'language', $fromTag, [
+                    'to' => $toTag, 'per_source' => $result['perSource'],
+                    'songs_touched' => $result['songsTouched'], 'songs_remaining' => $result['songsRemaining'],
+                ]);
+                sendJson([
+                    'ok'              => true,
+                    'from_tag'        => $fromTag,
+                    'to_tag'          => $toTag,
+                    'per_source'      => $result['perSource'],
+                    'songs_touched'   => $result['songsTouched'],
+                    'songs_remaining' => $result['songsRemaining'],
+                ]);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.language.remap_tag', 'language', $fromTag, $e);
+                error_log('[admin_language_remap_tag] ' . $e->getMessage());
+                sendJson(['error' => 'Could not remap language tag.'], 500);
+            }
+            break;
+        }
+
+        /* =================================================================
+         * ADMIN — EXTERNAL-LINK TYPES + URL PATTERNS (#845/#1748 §5.2,
+         * API-coverage batch 4b-ii A7, #1992 curator-mintable types)
+         *
+         * Mirrors /manage/external-link-types.php's write actions via the
+         * shared core includes/external_link_type_admin.php (rule #22):
+         *   - `admin_external_link_type_save`   flip an EXISTING type's
+         *     IsActive/AppliesTo AND wholesale-replace its URL patterns in
+         *     ONE write (mirrors the page's `save_type_patterns`).
+         *   - `admin_external_link_type_create` mint a BRAND-NEW type plus
+         *     its initial pattern batch (#1992 — mirrors the page's
+         *     `create_type` manual form AND its guided-wizard
+         *     `wizard_create_type` AJAX action; all three funnels call the
+         *     SAME externalLinkTypeAdminValidateNewType()/…Create()).
+         * Owner decision A (#1992) confirmed types ARE curator-mintable —
+         * this supersedes the earlier "no create/delete, curated content
+         * only" stance that used to sit here. Drives tblExternalLinkTypes +
+         * tblExternalLinkPatterns (rule #11/#12). Gate:
+         * userHasEntitlement('manage_external_link_types') — identical to
+         * the page's own gate on both actions (rule #1587).
+         * ================================================================= */
+
+        /* -----------------------------------------------------------------
+         * Admin: save a link type's IsActive/AppliesTo + replace its whole
+         * pattern list.
+         * POST body: { type_id (required), is_active?, applies_to?
+         *   (list<string>), patterns? (list<{host,path?,
+         *   match_subdomains?,priority?,note?,is_active?}>) }
+         * ----------------------------------------------------------------- */
+        case 'admin_external_link_type_save': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_external_link_types', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            $db = getDbMysqli();
+            $schemaReady = externalLinkTypeAdminSchemaReady($db);
+            if (!$schemaReady['patterns']) {
+                sendJson(['error' => 'External-link pattern registry is not available on this environment yet.'], 503);
+                break;
+            }
+
+            $body   = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $typeId = (int)($body['type_id'] ?? 0);
+            if ($typeId <= 0) { sendJson(['error' => 'Type id is required.'], 400); break; }
+            $isActive = !empty($body['is_active']) ? 1 : 0;
+
+            $postedApplies = $body['applies_to'] ?? [];
+            if (!is_array($postedApplies)) { $postedApplies = []; }
+
+            /* Transpose the JSON array-of-objects shape a native client
+               naturally sends into the SAME parallel-array shape
+               externalLinkTypeAdminNormalisePatterns() already accepts
+               (the page's own form-POST shape) — one normaliser, two
+               callers with different wire shapes (rule #22/#35). */
+            $rawPatterns = $body['patterns'] ?? [];
+            if (!is_array($rawPatterns)) { $rawPatterns = []; }
+            /* Security audit F2 — row-count DoS cap
+               (IHYMNS_EXTERNAL_LINK_PATTERN_ROW_CAP,
+               includes/external_link_type_admin.php), checked before the
+               transpose loop even runs — this JSON body is bounded only by
+               post_max_size, not a form's max_input_vars. */
+            if (count($rawPatterns) > IHYMNS_EXTERNAL_LINK_PATTERN_ROW_CAP) {
+                sendJson(['error' => 'Too many pattern rows in one request.'], 422);
+                break;
+            }
+            $pHosts = []; $pPaths = []; $pSubs = []; $pPrios = []; $pNotes = []; $pActive = [];
+            foreach ($rawPatterns as $p) {
+                if (!is_array($p)) { continue; }
+                $pHosts[]  = $p['host'] ?? '';
+                $pPaths[]  = $p['path'] ?? '';
+                $pSubs[]   = !empty($p['match_subdomains']) ? 1 : 0;
+                $pPrios[]  = $p['priority'] ?? 100;
+                $pNotes[]  = $p['note'] ?? '';
+                $pActive[] = !empty($p['is_active']) ? 1 : 0;
+            }
+
+            try {
+                $existingAppliesTo = externalLinkTypeAdminFetchAppliesTo($db, $typeId);
+                if ($existingAppliesTo === null) { sendJson(['error' => 'Link type not found.'], 404); break; }
+
+                $applies     = externalLinkTypeAdminResolveAppliesTo($postedApplies, $existingAppliesTo);
+                $patternRows = externalLinkTypeAdminNormalisePatterns($pHosts, $pPaths, $pSubs, $pPrios, $pNotes, $pActive);
+                $insertCount = externalLinkTypeAdminSave($db, $typeId, $isActive, $applies['value'], $patternRows);
+
+                logActivity('api.admin.external_link_type.save', 'external_link_type', (string)$typeId, [
+                    'is_active' => (bool)$isActive, 'pattern_count' => $insertCount, 'applies_to' => $applies['value'],
+                ]);
+                sendJson([
+                    'ok'                  => true,
+                    'id'                  => $typeId,
+                    'pattern_count'       => $insertCount,
+                    'applies_to'          => $applies['value'],
+                    'applies_to_warning'  => trim($applies['warning']),
+                ]);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.external_link_type.save', 'external_link_type', (string)$typeId, $e);
+                error_log('[admin_external_link_type_save] ' . $e->getMessage());
+                sendJson(['error' => 'Could not save external-link type.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * Admin: mint a BRAND-NEW link type + its initial pattern batch
+         * (#1992). Mirrors /manage/external-link-types.php's manual
+         * `create_type` form POST and its guided-wizard `wizard_create_type`
+         * AJAX action — all three funnels call the SAME
+         * externalLinkTypeAdminValidateNewType()/…Create() core (rule #22).
+         * POST body: { name (required), slug?, category (required),
+         *   icon_class?, applies_to (required, list<string>),
+         *   allow_multiple?, is_active?, patterns? (list<{host,path?,
+         *   match_subdomains?,priority?,note?,is_active?}>) }
+         * ----------------------------------------------------------------- */
+        case 'admin_external_link_type_create': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_external_link_types', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            $db = getDbMysqli();
+            $schemaReady = externalLinkTypeAdminSchemaReady($db);
+            if (!$schemaReady['types'] || !$schemaReady['patterns']) {
+                sendJson(['error' => 'External-link type registry is not available on this environment yet.'], 503);
+                break;
+            }
+
+            $body          = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $rawName       = (string)($body['name'] ?? '');
+            $rawSlug       = (string)($body['slug'] ?? '');
+            $rawCategory   = (string)($body['category'] ?? '');
+            $rawIconClass  = (string)($body['icon_class'] ?? '');
+            $postedApplies = $body['applies_to'] ?? [];
+            if (!is_array($postedApplies)) { $postedApplies = []; }
+            $allowMultiple = !empty($body['allow_multiple']) ? 1 : 0;
+            /* Default Active=ON when the caller omits the key entirely
+               (mirrors the manual form / wizard's own default-checked
+               switch) — only an EXPLICIT falsy value turns it off. */
+            $isActiveNew = array_key_exists('is_active', $body) ? (!empty($body['is_active']) ? 1 : 0) : 1;
+
+            [$fields, $validationError, $status] = externalLinkTypeAdminValidateNewType(
+                $db, $rawName, $rawSlug, $rawCategory, $rawIconClass, $postedApplies, $allowMultiple, $isActiveNew
+            );
+            if ($validationError !== null) {
+                sendJson(['error' => $validationError], $status);
+                break;
+            }
+
+            /* Transpose the JSON array-of-objects pattern shape into the
+               SAME parallel-array shape externalLinkTypeAdminNormalisePatterns()
+               already accepts — mirrors admin_external_link_type_save above
+               (rule #22/#35), never a second normaliser. */
+            $rawPatterns = $body['patterns'] ?? [];
+            if (!is_array($rawPatterns)) { $rawPatterns = []; }
+            /* Security audit F2 — row-count DoS cap
+               (IHYMNS_EXTERNAL_LINK_PATTERN_ROW_CAP,
+               includes/external_link_type_admin.php), checked before the
+               transpose loop even runs. */
+            if (count($rawPatterns) > IHYMNS_EXTERNAL_LINK_PATTERN_ROW_CAP) {
+                sendJson(['error' => 'Too many pattern rows in one request.'], 422);
+                break;
+            }
+            $pHosts = []; $pPaths = []; $pSubs = []; $pPrios = []; $pNotes = []; $pActive = [];
+            foreach ($rawPatterns as $p) {
+                if (!is_array($p)) { continue; }
+                $pHosts[]  = $p['host'] ?? '';
+                $pPaths[]  = $p['path'] ?? '';
+                $pSubs[]   = !empty($p['match_subdomains']) ? 1 : 0;
+                $pPrios[]  = $p['priority'] ?? 100;
+                $pNotes[]  = $p['note'] ?? '';
+                $pActive[] = !empty($p['is_active']) ? 1 : 0;
+            }
+            $patternRows = externalLinkTypeAdminNormalisePatterns($pHosts, $pPaths, $pSubs, $pPrios, $pNotes, $pActive);
+
+            try {
+                $newId = externalLinkTypeAdminCreate($db, $fields, $patternRows);
+
+                logActivity('api.admin.external_link_type.create', 'external_link_type', (string)$newId, [
+                    'slug' => $fields['slug'], 'name' => $fields['name'], 'pattern_count' => count($patternRows),
+                ]);
+                sendJson([
+                    'ok'            => true,
+                    'id'            => $newId,
+                    'slug'          => $fields['slug'],
+                    'name'          => $fields['name'],
+                    'pattern_count' => count($patternRows),
+                ]);
+            } catch (ExternalLinkTypeDuplicateSlugException $e) {
+                sendJson(['error' => $e->getMessage()], 409);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.external_link_type.create', 'external_link_type', $fields['slug'] ?? '', $e);
+                error_log('[admin_external_link_type_create] ' . $e->getMessage());
+                sendJson(['error' => 'Could not create external-link type.'], 500);
+            }
+            break;
+        }
+
+        /* =================================================================
+         * ADMIN — PRINT TEMPLATES CRUD + CUSTOM LAYOUT (#1350/#1767,
+         * API-coverage batch 4b-ii A8)
+         *
+         * Mirrors /manage/print-templates.php's `save`/`clone`/`delete`/
+         * `set_default`/`layout_save`/`layout_delete` POST handlers.
+         * The tblPrintTemplates scalar-row writes go through the shared
+         * core includes/print_template_admin.php (rule #22); block/page-
+         * option VALIDATION stays the ONE rulebook
+         * includes/print_template_schema.php ($BLOCK_SCHEMA/
+         * $SHOWIF_CONDITIONS/$PAGE_OPTION_SCHEMA/ptSanitiseBlocks()/
+         * ptSanitisePageOptions(), also shared with manage/print-pdf.php —
+         * rule #35). The custom full-page layout (`layout_save`/
+         * `layout_delete`) is ALREADY a single shared core —
+         * printCustomLayoutSave()/printCustomLayoutDelete()
+         * (includes/print_custom_layout.php) — called DIRECTLY here, never
+         * re-wrapped: printCustomLayoutSave() runs every upload through
+         * ihymnsSanitizeHtml($raw, 'layout') (rule #39) before it ever
+         * reaches storage. The page's `import` (paste-JSON) action is OUT
+         * OF SCOPE for this batch (.claude/api-coverage-2026-08-28.md §4.3
+         * A8 / §9 Batch 4 propose only these six). Gate:
+         * userHasEntitlement('manage_songbooks') — identical to the page's
+         * own gate (rule #1587).
+         * ================================================================= */
+
+        /* -----------------------------------------------------------------
+         * Admin: create or update a Scope='song' print template.
+         * POST body: { id? (0/absent = create), name (required),
+         *   blocks (required, array — or blocks_json, a JSON string, for
+         *   a form-POST-shaped caller), page_options? (or page_options_json),
+         *   is_active? }
+         * ----------------------------------------------------------------- */
+        case 'admin_print_template_save': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_songbooks', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            $db = getDbMysqli();
+            if (!printTemplateAdminTableExists($db)) {
+                sendJson(['error' => 'Print templates are not available on this environment yet.'], 503);
+                break;
+            }
+
+            $body     = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $id       = (int)($body['id'] ?? 0);
+            $isActive = !empty($body['is_active']) ? 1 : 0;
+
+            [$fields, $fieldError] = printTemplateAdminValidateContent(
+                (string)($body['name'] ?? ''),
+                $body['blocks']       ?? ($body['blocks_json']       ?? ''),
+                $body['page_options'] ?? ($body['page_options_json'] ?? ''),
+                $BLOCK_SCHEMA, $SHOWIF_CONDITIONS, $PAGE_OPTION_SCHEMA
+            );
+            if ($fieldError !== null) { sendJson(['error' => $fieldError], 400); break; }
+
+            try {
+                if ($id > 0) {
+                    /* UPDATE — scoped to 'song' so this can never touch
+                       another scope's rows. */
+                    $before = printTemplateAdminFetch($db, $id);
+                    if (!$before) { sendJson(['error' => 'Template not found.'], 404); break; }
+
+                    printTemplateAdminUpdate($db, $id, $fields['name'], $fields['blocksJson'], $fields['pageOptsJson'], $isActive);
+
+                    logActivity('api.admin.print_template.update', 'print_template', (string)$id, [
+                        'name' => $fields['name'], 'blocks' => $fields['blocksCount'], 'is_active' => (bool)$isActive,
+                    ]);
+                    sendJson(['ok' => true, 'id' => $id, 'name' => $fields['name'], 'blocks' => $fields['blocksCount']]);
+                } else {
+                    /* INSERT — Scope='song', OwnerId NULL (curated),
+                       SortOrder appended to the end of the list. */
+                    $newId = printTemplateAdminCreate($db, $fields['name'], $fields['blocksJson'], $fields['pageOptsJson'], $isActive, (int)$authUser['Id']);
+
+                    logActivity('api.admin.print_template.create', 'print_template', (string)$newId, [
+                        'name' => $fields['name'], 'blocks' => $fields['blocksCount'],
+                    ]);
+                    sendJson(['ok' => true, 'id' => $newId, 'name' => $fields['name'], 'blocks' => $fields['blocksCount']], 201);
+                }
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.print_template.save', 'print_template', (string)$id, $e);
+                error_log('[admin_print_template_save] ' . $e->getMessage());
+                sendJson(['error' => 'Could not save print template.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * Admin: clone a template into a fresh independent row (blocks +
+         * page options copied verbatim; the copy starts active, never
+         * default).
+         * POST body: { id (required — the source template) }
+         * ----------------------------------------------------------------- */
+        case 'admin_print_template_clone': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_songbooks', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            $db = getDbMysqli();
+            if (!printTemplateAdminTableExists($db)) {
+                sendJson(['error' => 'Print templates are not available on this environment yet.'], 503);
+                break;
+            }
+
+            $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $id   = (int)($body['id'] ?? 0);
+            if ($id <= 0) { sendJson(['error' => 'Template id required.'], 400); break; }
+
+            try {
+                $cloned = printTemplateAdminClone($db, $id, (int)$authUser['Id']);
+                if (!$cloned) { sendJson(['error' => 'Template not found.'], 404); break; }
+
+                logActivity('api.admin.print_template.clone', 'print_template', (string)$cloned['id'], [
+                    'source' => $id, 'name' => $cloned['name'],
+                ]);
+                sendJson(['ok' => true, 'id' => $cloned['id'], 'name' => $cloned['name'], 'source_id' => $id], 201);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.print_template.clone', 'print_template', (string)$id, $e);
+                error_log('[admin_print_template_clone] ' . $e->getMessage());
+                sendJson(['error' => 'Could not clone print template.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * Admin: delete a Scope='song' print template row.
+         * POST body: { id (required) }
+         * ----------------------------------------------------------------- */
+        case 'admin_print_template_delete': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_songbooks', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            $db = getDbMysqli();
+            if (!printTemplateAdminTableExists($db)) {
+                sendJson(['error' => 'Print templates are not available on this environment yet.'], 503);
+                break;
+            }
+
+            $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $id   = (int)($body['id'] ?? 0);
+            if ($id <= 0) { sendJson(['error' => 'Template id required.'], 400); break; }
+
+            try {
+                $deleted = printTemplateAdminDelete($db, $id);
+                if ($deleted === 0) { sendJson(['error' => 'Template not found.'], 404); break; }
+
+                logActivity('api.admin.print_template.delete', 'print_template', (string)$id, []);
+                sendJson(['ok' => true, 'id' => $id]);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.print_template.delete', 'print_template', (string)$id, $e);
+                error_log('[admin_print_template_delete] ' . $e->getMessage());
+                sendJson(['error' => 'Could not delete print template.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * Admin: make ONE template the system default (#1767 J). Clears
+         * IsDefault on every other song template first (a single default
+         * is the invariant) and forces the chosen one active.
+         * POST body: { id (required) }
+         * ----------------------------------------------------------------- */
+        case 'admin_print_template_set_default': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_songbooks', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            $db = getDbMysqli();
+            if (!printTemplateAdminTableExists($db)) {
+                sendJson(['error' => 'Print templates are not available on this environment yet.'], 503);
+                break;
+            }
+
+            $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $id   = (int)($body['id'] ?? 0);
+            if ($id <= 0) { sendJson(['error' => 'Template id required.'], 400); break; }
+
+            try {
+                /* Existence check BEFORE the write — printTemplateAdminSetDefault()'s
+                   own affected_rows isn't a reliable existence signal (a
+                   template that's ALREADY the default touches 0 rows on a
+                   re-run — see that function's doc-comment). */
+                if (!printTemplateAdminFetch($db, $id)) { sendJson(['error' => 'Template not found.'], 404); break; }
+
+                printTemplateAdminSetDefault($db, $id);
+
+                logActivity('api.admin.print_template.set_default', 'print_template', (string)$id, []);
+                sendJson(['ok' => true, 'id' => $id]);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.print_template.set_default', 'print_template', (string)$id, $e);
+                error_log('[admin_print_template_set_default] ' . $e->getMessage());
+                sendJson(['error' => 'Could not set default print template.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * Admin: save (create/replace) a template's custom full-page layout
+         * skin. THE ONE writer is printCustomLayoutSave()
+         * (includes/print_custom_layout.php) — this handler does no
+         * sanitisation/validation of its own; it only forwards the raw
+         * HTML and reports back whatever that ONE function decides
+         * (rule #39 — sanitised through ihymnsSanitizeHtml($raw,'layout')
+         * inside that function before it ever reaches storage).
+         * POST body: { id (required — an existing template), layout_html
+         *   (required) }
+         * ----------------------------------------------------------------- */
+        case 'admin_print_layout_save': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_songbooks', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            $db = getDbMysqli();
+            if (!printTemplateAdminTableExists($db)) {
+                sendJson(['error' => 'Print templates are not available on this environment yet.'], 503);
+                break;
+            }
+
+            $body    = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $id      = (int)($body['id'] ?? 0);
+            $rawHtml = (string)($body['layout_html'] ?? '');
+
+            try {
+                $result = printCustomLayoutSave($id, $rawHtml, (int)$authUser['Id']);
+                if (!$result['ok']) {
+                    sendJson(['error' => $result['error'] ?? 'Could not save the custom layout.'], 400);
+                    break;
+                }
+
+                logActivity('api.admin.print_template.layout_save', 'print_template', (string)$id, [
+                    'sizeBytes' => $result['sizeBytes'] ?? null,
+                ]);
+                sendJson(['ok' => true, 'id' => $id, 'size_bytes' => $result['sizeBytes'] ?? null]);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.print_template.layout_save', 'print_template', (string)$id, $e);
+                error_log('[admin_print_layout_save] ' . $e->getMessage());
+                sendJson(['error' => 'Could not save the custom layout.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * Admin: remove a template's custom layout (falls back to the
+         * standard document shell). THE ONE writer is
+         * printCustomLayoutDelete() (includes/print_custom_layout.php).
+         * POST body: { id (required) }
+         * ----------------------------------------------------------------- */
+        case 'admin_print_layout_delete': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_songbooks', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+
+            $db = getDbMysqli();
+            if (!printTemplateAdminTableExists($db)) {
+                sendJson(['error' => 'Print templates are not available on this environment yet.'], 503);
+                break;
+            }
+
+            $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $id   = (int)($body['id'] ?? 0);
+            if ($id <= 0) { sendJson(['error' => 'Template id required.'], 400); break; }
+
+            try {
+                $ok = printCustomLayoutDelete($id);
+                if (!$ok) { sendJson(['error' => 'Could not remove the custom layout.'], 500); break; }
+
+                logActivity('api.admin.print_template.layout_delete', 'print_template', (string)$id, []);
+                sendJson(['ok' => true, 'id' => $id]);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.print_template.layout_delete', 'print_template', (string)$id, $e);
+                error_log('[admin_print_layout_delete] ' . $e->getMessage());
+                sendJson(['error' => 'Could not remove the custom layout.'], 500);
             }
             break;
         }
@@ -17113,6 +24209,15 @@ if ($action !== null) {
          *
          * Global-admin only. POST + X-Requested-With per the standard
          * CSRF guard.
+         *
+         * THIN DELEGATE (BCP 47 registry plan §3.3, rule #35 — one
+         * mechanism): the actual fetch/sanity/write/re-import body used to
+         * live inline here. It is now `languageRegistryRefreshCore()` in
+         * `includes/language_registry_refresh.php`, shared with the new
+         * keyed `language-registry-refresh.php` endpoint the monthly
+         * GitHub Action pokes — so a fix here fixes both callers, and
+         * there is exactly ONE `$sources` URL map in the whole codebase
+         * (CI-guarded: tests/php/test-language-registry-refresh.php).
          * ----------------------------------------------------------------- */
         case 'admin_refresh_iana_cldr': {
             if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -17125,86 +24230,1611 @@ if ($action !== null) {
                 break;
             }
 
-            $dataDir = dirname(__DIR__, 1) . DIRECTORY_SEPARATOR . '.sql' . DIRECTORY_SEPARATOR . 'data';
-            if (!is_dir($dataDir) || !is_writable($dataDir)) {
-                sendJson([
-                    'error' => "Snapshot directory not writable: {$dataDir}",
-                ], 500);
-                break;
-            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'language_registry_refresh.php';
+            $result = languageRegistryRefreshCore();
 
-            /* Live URLs. The CLDR base hits the unicode-org/cldr-json
-               GitHub mirror raw content; IANA serves the registry as
-               a stable URL. Both are publicly fetchable, no auth. */
-            $sources = [
-                'iana-language-subtag-registry.txt'
-                    => 'https://www.iana.org/assignments/language-subtag-registry',
-                'cldr-en-languages.json'
-                    => 'https://raw.githubusercontent.com/unicode-org/cldr-json/main/cldr-json/cldr-localenames-full/main/en/languages.json',
-                'cldr-en-scripts.json'
-                    => 'https://raw.githubusercontent.com/unicode-org/cldr-json/main/cldr-json/cldr-localenames-full/main/en/scripts.json',
-                'cldr-en-territories.json'
-                    => 'https://raw.githubusercontent.com/unicode-org/cldr-json/main/cldr-json/cldr-localenames-full/main/en/territories.json',
-                'cldr-en-variants.json'
-                    => 'https://raw.githubusercontent.com/unicode-org/cldr-json/main/cldr-json/cldr-localenames-full/main/en/variants.json',
-            ];
-
-            $fetched = [];
-            $failed  = [];
-            foreach ($sources as $filename => $url) {
-                $ctx = stream_context_create([
-                    'http' => [
-                        'timeout'        => 30,
-                        'follow_location' => 1,
-                        'header'         => "User-Agent: iHymns-IANA-Refresh/1.0\r\n",
-                    ],
-                ]);
-                $body = @file_get_contents($url, false, $ctx);
-                if ($body === false || strlen($body) < 100) {
-                    $failed[] = $filename;
-                    continue;
-                }
-                $target = $dataDir . DIRECTORY_SEPARATOR . $filename;
-                if (@file_put_contents($target, $body) === false) {
-                    $failed[] = $filename . ' (write failed)';
-                    continue;
-                }
-                $fetched[] = $filename . ' (' . number_format(strlen($body)) . ' bytes)';
-            }
-
-            if (!empty($failed)) {
-                sendJson([
-                    'error'   => 'One or more source fetches failed.',
-                    'fetched' => $fetched,
-                    'failed'  => $failed,
-                    'hint'    => 'Check server outbound HTTPS connectivity. The bundled snapshots remain in place; pre-existing data is untouched.',
-                ], 502);
-                break;
-            }
-
-            /* Snapshots refreshed. Now re-run the migration so the DB
-               picks up new rows. Run as a sub-process include so the
-               migration's "echo" output is captured in our response
-               instead of streaming through. */
-            ob_start();
-            try {
-                define('IHYMNS_SETUP_DASHBOARD', true);
-                require __DIR__ . DIRECTORY_SEPARATOR . '..' . DIRECTORY_SEPARATOR . '.sql' . DIRECTORY_SEPARATOR . 'migrate-iana-language-subtag-registry.php';
-                $migOutput = ob_get_clean();
-            } catch (\Throwable $e) {
-                ob_end_clean();
-                sendJson([
-                    'error'   => 'Snapshots refreshed but migration re-run failed: ' . $e->getMessage(),
-                    'fetched' => $fetched,
-                ], 500);
+            if (!$result['ok']) {
+                /* Two distinct failure shapes the pre-hoist handler had:
+                   a directory-not-writable 500, or an upstream-fetch 502.
+                   Tell them apart by whether any fetch actually failed. */
+                $status = !empty($result['failed']) ? 502 : 500;
+                sendJson(array_filter([
+                    'error'   => $result['error'],
+                    'fetched' => $result['fetched'],
+                    'failed'  => $result['failed'] ?: null,
+                    'hint'    => !empty($result['failed'])
+                        ? 'Check server outbound HTTPS connectivity. The bundled snapshots remain in place; pre-existing data is untouched.'
+                        : null,
+                ], static fn($v) => $v !== null && $v !== []), $status);
                 break;
             }
 
             sendJson([
-                'ok'             => true,
-                'fetched'        => $fetched,
-                'migrationLog'   => $migOutput,
+                'ok'           => true,
+                'fetched'      => $result['fetched'],
+                'migrationLog' => $result['migrationLog'],
             ]);
+            break;
+        }
+
+        /* =================================================================
+         * API-COVERAGE BATCH 5 — curator workflows (#1969, plan
+         * `.claude/api-coverage-2026-08-28.md` §4.3/§9 A10/A11/A13/A14/A15/A16)
+         *
+         * Every gate below is the SAME entitlement the sibling manage/*.php
+         * page gates on (read from the page first, per the task's own
+         * instruction) — never a looser/tighter substitute. Every write
+         * delegates to a shared includes/*.php core the sibling page was
+         * re-pointed onto in this same batch (rule #22) — no forked SQL.
+         * ================================================================= */
+
+        /* -----------------------------------------------------------------
+         * A10 — Duplicate & counterpart songs (mirrors manage/duplicate-songs.php)
+         * Gates: merge/rebuild/auto_link = manage_duplicate_songs (the
+         * page's destructive/bulk-write gate); link/unlink =
+         * edit_songs (the page's curator gate). #1218's same-official-
+         * songbook force-guard is preserved EXACTLY inside
+         * duplicateSongMergeExecute() — never re-implemented or weakened
+         * here.
+         * ----------------------------------------------------------------- */
+
+        /* POST body: { survivor_id, duplicate_id, force?: bool }
+           force=1 is the #1218 §2 type-to-confirm escape hatch for a
+           same-official-songbook pair — the confirm ceremony itself lives
+           client-side; the server only re-checks the boolean + re-derives
+           the guard from the LIVE songbook rows, exactly as the page does. */
+        case 'admin_song_merge': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_duplicate_songs', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The manage_duplicate_songs entitlement is required.'], 403);
+                break;
+            }
+            $db   = getDbMysqli();
+            $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'duplicate_song_admin.php';
+
+            $survivor  = (string)($body['survivor_id']  ?? '');
+            $duplicate = (string)($body['duplicate_id'] ?? '');
+            $force     = !empty($body['force']);
+            $userId    = (int)($authUser['Id'] ?? 0) ?: null;
+
+            try {
+                $verdict = duplicateSongMergeExecute($db, $survivor, $duplicate, $force, $userId);
+                if (!$verdict['ok']) {
+                    sendJson(['error' => $verdict['error']], $verdict['status']);
+                    break;
+                }
+                logActivity('api.admin.song.merge', 'song', $verdict['survivorId'], [
+                    'merged_from' => $verdict['mergedFrom'],
+                    'tables'      => $verdict['tables'],
+                ]);
+                sendJson(['ok' => true, 'survivorId' => $verdict['survivorId'], 'mergedFrom' => $verdict['mergedFrom']]);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.song.merge', 'song', $duplicate, $e);
+                error_log('[admin_song_merge] ' . $e->getMessage());
+                sendJson(['error' => 'Merge failed.'], 500);
+            }
+            break;
+        }
+
+        /* POST body: { song_ids: [SongId, ...] (>= 2), note?: string }
+           Cluster-batch: links every id to the FIRST id in the list,
+           pairwise, via the shared per-song core includes/song_link_
+           admin.php's songLinkAdd() — a behavioural MIRROR of api2.php's
+           song_link_add (api2.php itself was out of scope for this batch
+           and keeps its own copy; see song_link_admin.php's doc-block) —
+           never a forked bulk algorithm within THIS batch's own scope
+           (rule #22). A pair that is already in two DIFFERENT counterpart
+           groups stops the batch with that pair's own 409 (status is the
+           contract, rule #35); every id linked before the failure stays
+           linked — a partial batch is reported, not silently rolled back,
+           since each pairwise link is its own already-committed
+           transaction. */
+        case 'admin_song_link': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('edit_songs', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The edit_songs entitlement is required.'], 403);
+                break;
+            }
+            $db   = getDbMysqli();
+            $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_link_admin.php';
+
+            $ids = $body['song_ids'] ?? [];
+            if (is_string($ids)) { $ids = explode(',', $ids); }
+            $ids = array_values(array_unique(array_filter(
+                array_map(static fn($v): string => trim((string)$v), (array)$ids),
+                static fn(string $v): bool => $v !== ''
+            )));
+            $note = trim((string)($body['note'] ?? ''));
+            if (count($ids) < 2) {
+                sendJson(['error' => 'Provide at least two song_ids to link.'], 400);
+                break;
+            }
+
+            try {
+                $userId  = (int)($authUser['Id'] ?? 0) ?: null;
+                $groupId = null;
+                $results = [];
+                $failure = null;
+                $n = count($ids);
+                for ($i = 1; $i < $n; $i++) {
+                    $r = songLinkAdd($db, $ids[0], $ids[$i], $note, $userId);
+                    if (!$r['ok']) {
+                        $failure = $r + ['songId' => $ids[$i]];
+                        break;
+                    }
+                    $groupId = $r['groupId'];
+                    $results[] = ['songId' => $ids[$i]] + array_diff_key($r, ['ok' => 1]);
+                }
+                if ($failure !== null) {
+                    sendJson(['error' => $failure['error'], 'song_id' => $failure['songId'], 'linked' => $results], $failure['status']);
+                    break;
+                }
+                logActivity('api.admin.song.link', 'song', $ids[0], ['groupId' => $groupId, 'members' => $ids]);
+                sendJson(['ok' => true, 'groupId' => $groupId, 'members' => $ids, 'results' => $results]);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.song.link', 'song', $ids[0] ?? '', $e);
+                error_log('[admin_song_link] ' . $e->getMessage());
+                sendJson(['error' => 'Link failed.'], 500);
+            }
+            break;
+        }
+
+        /* POST body: { song_ids: [SongId, ...] } (a single song_id is also
+           accepted for a one-song unlink). Cluster-batch removal — each id
+           is dropped from its OWN counterpart group independently via the
+           SAME per-song core (includes/song_link_admin.php's
+           songLinkRemove()) manage/duplicate-songs.php's own 'unlink'
+           action also calls — one remove implementation within this
+           batch's scope, and a behavioural MIRROR of api2.php's
+           song_link_remove (api2.php itself was out of scope this batch;
+           see song_link_admin.php's doc-block). */
+        case 'admin_song_unlink': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('edit_songs', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The edit_songs entitlement is required.'], 403);
+                break;
+            }
+            $db   = getDbMysqli();
+            $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_link_admin.php';
+
+            $ids = $body['song_ids'] ?? ($body['song_id'] ?? []);
+            if (is_string($ids)) { $ids = explode(',', $ids); }
+            $ids = array_values(array_unique(array_filter(
+                array_map(static fn($v): string => trim((string)$v), (array)$ids),
+                static fn(string $v): bool => $v !== ''
+            )));
+            if (count($ids) < 1) {
+                sendJson(['error' => 'Provide at least one song_id to unlink.'], 400);
+                break;
+            }
+
+            try {
+                $deleted = [];
+                foreach ($ids as $sid) {
+                    $r = songLinkRemove($db, null, $sid);
+                    $deleted[$sid] = (int)($r['deleted'] ?? 0);
+                }
+                logActivity('api.admin.song.unlink', 'song', $ids[0], ['song_ids' => $ids, 'deleted' => $deleted]);
+                sendJson(['ok' => true, 'deleted' => $deleted]);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.song.unlink', 'song', $ids[0] ?? '', $e);
+                error_log('[admin_song_unlink] ' . $e->getMessage());
+                sendJson(['error' => 'Unlink failed.'], 500);
+            }
+            break;
+        }
+
+        /* POST, no body — re-runs the fuzzy suggestion builder over the
+           whole catalogue (#1219). Mirrors manage/duplicate-songs.php's
+           'rebuild' action exactly (same shared core,
+           duplicateSongRebuildSuggestions()). Gate matches the page's
+           curator (edit_songs) gate — the page never required
+           manage_duplicate_songs for this read-scoring-only op. */
+        case 'admin_song_suggestions_rebuild': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('edit_songs', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The edit_songs entitlement is required.'], 403);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'duplicate_song_admin.php';
+
+            try {
+                $verdict = duplicateSongRebuildSuggestions();
+                if (!$verdict['ok']) {
+                    sendJson(['error' => $verdict['error']], $verdict['status']);
+                    break;
+                }
+                sendJson(['ok' => true, 'message' => $verdict['message']]);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.song.suggestions_rebuild', 'song', '', $e);
+                error_log('[admin_song_suggestions_rebuild] ' . $e->getMessage());
+                sendJson(['error' => 'Rebuild failed.'], 500);
+            }
+            break;
+        }
+
+        /* POST, no body — bulk-link cross-book songs sharing a hard id
+           (ISWC/CCLI/ISRC, #1125). Mirrors manage/duplicate-songs.php's
+           'auto_link' action exactly (shared core, duplicateSongAutoLink(),
+           itself a thin wrapper over the pre-existing
+           autoLinkHardIdCounterparts()). Gate = manage_duplicate_songs —
+           the page's own gate for this bulk, non-interactive write. */
+        case 'admin_song_auto_link': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_duplicate_songs', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The manage_duplicate_songs entitlement is required.'], 403);
+                break;
+            }
+            $db = getDbMysqli();
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'duplicate_song_admin.php';
+
+            try {
+                $userId  = (int)($authUser['Id'] ?? 0) ?: null;
+                $verdict = duplicateSongAutoLink($db, $userId);
+                if (!$verdict['ok']) {
+                    sendJson(['error' => $verdict['error']], $verdict['status']);
+                    break;
+                }
+                $r = array_diff_key($verdict, ['ok' => 1]);
+                logActivity('api.admin.song.link.auto', 'song', '', $r);
+                sendJson(['ok' => true] + $r);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.song.auto_link', 'song', '', $e);
+                error_log('[admin_song_auto_link] ' . $e->getMessage());
+                sendJson(['error' => 'Auto-link failed.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * #2073 commit 15 — Voice-part suggestions review queue (mirrors
+         * manage/vocal-parts-review.php). A batch scan (#2073 commit 14)
+         * already found old plain-text voice markers ("WOMEN",
+         * "MEN: You are holy,", "(echo)") sitting in songs' lyric TEXT and
+         * queued each one into tblVocalPartSuggestions as a SUGGESTION — a
+         * guess, never an applied change. These five actions are the ONLY
+         * way that queue is read or acted on; every one of them delegates
+         * to the ONE shared core, includes/vocal_part_review.php (rule
+         * #22 — no forked SQL, no re-implemented Accept/Undo logic here),
+         * exactly the functions the sibling manage/*.php page calls, so a
+         * native app reaches the identical capability. Gate = edit_songs
+         * for every action — the SAME entitlement the page itself checks
+         * (rule #1587): there is no admin-only tier here because nothing
+         * this queue does is irreversible (Undo always exists for an
+         * Accept). No per-action validateCsrfRequest() — like every other
+         * admin_* action in this switch (admin_song_merge/_link/_unlink/
+         * _auto_link immediately above), getAuthenticatedUser() here is
+         * Bearer-token-only (never a cookie session), which is already
+         * immune to CSRF by construction, and this file's own top-of-file
+         * X-Requested-With gate (~L470) covers every POST regardless.
+         * ----------------------------------------------------------------- */
+
+        /* GET query string: status?, confidence?, form?, songbook?, song_id?,
+           limit? (default 50, max 200), offset? (default 0). */
+        case 'admin_vocal_suggestion_list': {
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('edit_songs', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The edit_songs entitlement is required.'], 403);
+                break;
+            }
+            $db = getDbMysqli();
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'vocal_part_review.php';
+
+            if (!vocalPartReviewReady($db)) {
+                sendJson(['error' => 'The voice-part suggestions queue is not migrated on this install yet.'], 409);
+                break;
+            }
+
+            $filter = [];
+            foreach (['status', 'confidence', 'form', 'songbook', 'songId'] as $key) {
+                $raw = $_GET[$key] ?? ($key === 'songId' ? ($_GET['song_id'] ?? '') : '');
+                if (is_string($raw) && $raw !== '' && $raw !== 'all') {
+                    $filter[$key] = $raw;
+                }
+            }
+            $limit  = max(1, min(200, (int)($_GET['limit'] ?? 50)));
+            $offset = max(0, (int)($_GET['offset'] ?? 0));
+
+            try {
+                $rows = vocalPartReviewList($db, $filter, $limit + 1, $offset);
+                $hasMore = count($rows) > $limit;
+                if ($hasMore) {
+                    array_pop($rows);
+                }
+                sendJson(['ok' => true, 'suggestions' => $rows, 'hasMore' => $hasMore]);
+            } catch (\InvalidArgumentException $e) {
+                sendJson(['error' => $e->getMessage()], 400);
+            } catch (\Throwable $e) {
+                error_log('[admin_vocal_suggestion_list] ' . $e->getMessage());
+                sendJson(['error' => 'Could not load the queue.'], 500);
+            }
+            break;
+        }
+
+        /* POST body: { song_id, id, overrides?: { kind?, label?, isBackground? } } */
+        case 'admin_vocal_suggestion_accept': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('edit_songs', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The edit_songs entitlement is required.'], 403);
+                break;
+            }
+            $db   = getDbMysqli();
+            $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'vocal_part_review.php';
+
+            if (!vocalPartReviewReady($db)) {
+                sendJson(['error' => 'The voice-part suggestions queue is not migrated on this install yet.'], 409);
+                break;
+            }
+
+            $songId = trim((string)($body['song_id'] ?? ''));
+            $id     = (int)($body['id'] ?? 0);
+            $overrides = is_array($body['overrides'] ?? null) ? $body['overrides'] : [];
+            if ($songId === '' || $id <= 0) {
+                sendJson(['error' => 'song_id and id are required.'], 400);
+                break;
+            }
+
+            $userId = (int)($authUser['Id'] ?? 0) ?: null;
+            $db->begin_transaction();
+            try {
+                $result = vocalPartReviewAccept($db, $songId, $id, $userId, $overrides);
+                $db->commit();
+                logActivity('api.vocal.suggestion_accepted', 'song', $songId, ['suggestionId' => $id]);
+                sendJson(['ok' => true, 'suggestion' => $result]);
+            } catch (VocalPartReviewConflictException $e) {
+                $db->rollback();
+                sendJson(['error' => $e->getMessage(), 'reason' => $e->reason], 409);
+            } catch (\InvalidArgumentException $e) {
+                $db->rollback();
+                sendJson(['error' => $e->getMessage()], 400);
+            } catch (\RuntimeException $e) {
+                $db->rollback();
+                sendJson(['error' => $e->getMessage()], 404);
+            } catch (\Throwable $e) {
+                $db->rollback();
+                logActivityError('api.vocal.suggestion_accepted', 'song', $songId, $e);
+                error_log('[admin_vocal_suggestion_accept] ' . $e->getMessage());
+                sendJson(['error' => 'Accept failed.'], 500);
+            }
+            break;
+        }
+
+        /* POST body: { song_id, id } */
+        case 'admin_vocal_suggestion_dismiss': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('edit_songs', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The edit_songs entitlement is required.'], 403);
+                break;
+            }
+            $db   = getDbMysqli();
+            $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'vocal_part_review.php';
+
+            if (!vocalPartReviewReady($db)) {
+                sendJson(['error' => 'The voice-part suggestions queue is not migrated on this install yet.'], 409);
+                break;
+            }
+
+            $songId = trim((string)($body['song_id'] ?? ''));
+            $id     = (int)($body['id'] ?? 0);
+            if ($songId === '' || $id <= 0) {
+                sendJson(['error' => 'song_id and id are required.'], 400);
+                break;
+            }
+
+            $userId = (int)($authUser['Id'] ?? 0) ?: null;
+            try {
+                $result = vocalPartReviewDismiss($db, $songId, $id, $userId);
+                logActivity('api.vocal.suggestion_dismissed', 'song', $songId, ['suggestionId' => $id]);
+                sendJson(['ok' => true, 'suggestion' => $result]);
+            } catch (VocalPartReviewConflictException $e) {
+                sendJson(['error' => $e->getMessage(), 'reason' => $e->reason], 409);
+            } catch (\RuntimeException $e) {
+                sendJson(['error' => $e->getMessage()], 404);
+            } catch (\Throwable $e) {
+                logActivityError('api.vocal.suggestion_dismissed', 'song', $songId, $e);
+                error_log('[admin_vocal_suggestion_dismiss] ' . $e->getMessage());
+                sendJson(['error' => 'Dismiss failed.'], 500);
+            }
+            break;
+        }
+
+        /* POST body: { song_id, id } */
+        case 'admin_vocal_suggestion_undo': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('edit_songs', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The edit_songs entitlement is required.'], 403);
+                break;
+            }
+            $db   = getDbMysqli();
+            $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'vocal_part_review.php';
+
+            if (!vocalPartReviewReady($db)) {
+                sendJson(['error' => 'The voice-part suggestions queue is not migrated on this install yet.'], 409);
+                break;
+            }
+
+            $songId = trim((string)($body['song_id'] ?? ''));
+            $id     = (int)($body['id'] ?? 0);
+            if ($songId === '' || $id <= 0) {
+                sendJson(['error' => 'song_id and id are required.'], 400);
+                break;
+            }
+
+            $userId = (int)($authUser['Id'] ?? 0) ?: null;
+            $db->begin_transaction();
+            try {
+                $result = vocalPartReviewUndo($db, $songId, $id, $userId);
+                $db->commit();
+                logActivity('api.vocal.suggestion_undone', 'song', $songId, ['suggestionId' => $id]);
+                sendJson(['ok' => true, 'suggestion' => $result]);
+            } catch (VocalPartReviewConflictException $e) {
+                $db->rollback();
+                sendJson(['error' => $e->getMessage(), 'reason' => $e->reason], 409);
+            } catch (\RuntimeException $e) {
+                $db->rollback();
+                sendJson(['error' => $e->getMessage()], 404);
+            } catch (\Throwable $e) {
+                $db->rollback();
+                logActivityError('api.vocal.suggestion_undone', 'song', $songId, $e);
+                error_log('[admin_vocal_suggestion_undo] ' . $e->getMessage());
+                sendJson(['error' => 'Undo failed.'], 500);
+            }
+            break;
+        }
+
+        /* POST body: { song_id } — re-scan ONE song right now (mirrors the
+           page's per-row "Rescan" button; the whole-catalogue batch stays
+           web-only, appWeb/.sql/migrate-backfill-vocal-part-suggestions.php). */
+        case 'admin_vocal_suggestion_refresh_song': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('edit_songs', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The edit_songs entitlement is required.'], 403);
+                break;
+            }
+            $db   = getDbMysqli();
+            $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'vocal_part_review.php';
+
+            if (!vocalPartReviewReady($db)) {
+                sendJson(['error' => 'The voice-part suggestions queue is not migrated on this install yet.'], 409);
+                break;
+            }
+
+            $songId = trim((string)($body['song_id'] ?? ''));
+            if ($songId === '') {
+                sendJson(['error' => 'song_id is required.'], 400);
+                break;
+            }
+
+            try {
+                $counts = vocalPartReviewRefreshSong($db, $songId);
+                sendJson(['ok' => true, 'counts' => $counts]);
+            } catch (\Throwable $e) {
+                error_log('[admin_vocal_suggestion_refresh_song] ' . $e->getMessage());
+                sendJson(['error' => 'Rescan failed.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * A11 — Deleted songs restore/purge (mirrors manage/deleted-songs.php)
+         * Gates: restore = delete_songs (the page's own gate); purge =
+         * purge_songs (the page's separate, stricter per-action gate —
+         * D3 owner decision so a delete_songs-only role can never
+         * silently gain irreversible purge power). Both delegate to the
+         * ONE lifecycle core, includes/song_soft_delete.php, already
+         * shared with the page — no new core needed here.
+         * ----------------------------------------------------------------- */
+
+        /* POST body: { song_id } */
+        case 'admin_song_restore': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('delete_songs', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The delete_songs entitlement is required.'], 403);
+                break;
+            }
+            $db     = getDbMysqli();
+            $body   = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $songId = trim((string)($body['song_id'] ?? ''));
+            $userId = (int)($authUser['Id'] ?? 0) ?: null;
+
+            try {
+                $verdict = songRestore($db, $songId, $userId);
+                if (!$verdict['ok']) {
+                    sendJson(['error' => $verdict['error']], $verdict['status']);
+                    break;
+                }
+                logActivity('api.admin.song.restore', 'song', $songId, [
+                    'title'    => (string)($verdict['title'] ?? ''),
+                    'songbook' => (string)($verdict['songbook'] ?? ''),
+                ]);
+                sendJson(['ok' => true, 'songId' => $songId]);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.song.restore', 'song', $songId, $e);
+                error_log('[admin_song_restore] ' . $e->getMessage());
+                sendJson(['error' => 'Restore failed.'], 500);
+            }
+            break;
+        }
+
+        /* POST body: { song_id, confirm, redirect_to? }
+           `confirm` MUST equal `song_id` exactly (case-insensitive) — the
+           #1218 §2 type-to-confirm ceremony re-enforced server-side
+           (rule #29-adjacent: a client-side arm alone cannot be trusted;
+           a replayed/hand-built POST without the typed id is refused). */
+        case 'admin_song_purge': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('purge_songs', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The purge_songs entitlement is required.'], 403);
+                break;
+            }
+            $db      = getDbMysqli();
+            $body    = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $songId  = trim((string)($body['song_id'] ?? ''));
+            $confirm = trim((string)($body['confirm'] ?? ''));
+            if ($songId === '' || strcasecmp($confirm, $songId) !== 0) {
+                sendJson(['error' => 'Type the exact song id to confirm the purge.'], 400);
+                break;
+            }
+            $redirectTo = trim((string)($body['redirect_to'] ?? ''));
+            $userId     = (int)($authUser['Id'] ?? 0) ?: null;
+
+            try {
+                $verdict = songPurge($db, $songId, $userId, $redirectTo === '' ? null : $redirectTo);
+                if (!$verdict['ok']) {
+                    sendJson(['error' => $verdict['error']], $verdict['status']);
+                    break;
+                }
+                logActivity('api.admin.song.purge', 'song', $songId, [
+                    'title'       => (string)($verdict['title'] ?? ''),
+                    'songbook'    => (string)($verdict['songbook'] ?? ''),
+                    'redirect_to' => $verdict['redirectTo'] ?? '(tombstone)',
+                ]);
+                sendJson([
+                    'ok'         => true,
+                    'songId'     => $songId,
+                    'deleted'    => (int)($verdict['deleted'] ?? 0),
+                    'redirectTo' => $verdict['redirectTo'] ?? null,
+                ]);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.song.purge', 'song', $songId, $e);
+                error_log('[admin_song_purge] ' . $e->getMessage());
+                sendJson(['error' => 'Purge failed.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * A13 — Musician-duplicate dismiss/undismiss (mirrors
+         * manage/musician-duplicates.php). Gate = manage_musicians — the
+         * page's ONE uniform gate for view + dismiss + merge (admin_musician_
+         * merge already exists; never re-added here). Both delegate to the
+         * ONE shared core, includes/musician_duplicates.php.
+         * ----------------------------------------------------------------- */
+
+        /* POST body: { ids: "1,2,3" or [1,2,3], reason? } */
+        case 'admin_musician_duplicate_dismiss': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_musicians', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The manage_musicians entitlement is required.'], 403);
+                break;
+            }
+            $db   = getDbMysqli();
+            $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'musician_duplicates.php';
+
+            $idsRaw = $body['ids'] ?? [];
+            if (is_string($idsRaw)) { $idsRaw = explode(',', $idsRaw); }
+            $userId = (int)($authUser['Id'] ?? 0) ?: null;
+
+            try {
+                $result = musicianDuplicatesDismissCluster($db, (array)$idsRaw, $userId, (string)($body['reason'] ?? ''));
+                if (!$result['ok']) {
+                    sendJson(['error' => $result['error']], $result['status']);
+                    break;
+                }
+                logActivity('api.admin.musicians.dupe_dismiss', 'musician', (string)$result['ids'][0], [
+                    'ids' => $result['ids'], 'reason' => $result['reason'],
+                ]);
+                sendJson(['ok' => true, 'ids' => $result['ids'], 'reason' => $result['reason']]);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.musicians.dupe_dismiss', 'musician', '', $e);
+                error_log('[admin_musician_duplicate_dismiss] ' . $e->getMessage());
+                sendJson(['error' => 'Dismiss failed.'], 500);
+            }
+            break;
+        }
+
+        /* POST body: { id_a, id_b } */
+        case 'admin_musician_duplicate_undismiss': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_musicians', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The manage_musicians entitlement is required.'], 403);
+                break;
+            }
+            $db   = getDbMysqli();
+            $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'musician_duplicates.php';
+
+            try {
+                $result = musicianDuplicatesUndismissPair($db, (int)($body['id_a'] ?? 0), (int)($body['id_b'] ?? 0));
+                if (!$result['ok']) {
+                    sendJson(['error' => $result['error']], $result['status']);
+                    break;
+                }
+                logActivity('api.admin.musicians.dupe_undismiss', 'musician', (string)$result['idA'], [
+                    'id_a' => $result['idA'], 'id_b' => $result['idB'],
+                ]);
+                sendJson(['ok' => true, 'deleted' => $result['deleted']]);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.musicians.dupe_undismiss', 'musician', '', $e);
+                error_log('[admin_musician_duplicate_undismiss] ' . $e->getMessage());
+                sendJson(['error' => 'Undismiss failed.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * A14 — Analytics: top songs/books (mirrors manage/analytics.php's
+         * top_songs/top_books CSV-export panels; admin_analytics_searches
+         * already covers the search-query panels, and the public
+         * popular_songs action does NOT substitute — see the doc-block on
+         * analyticsTopSongs()/analyticsTopBooks() (includes/analytics_
+         * ingest.php) for exactly why: popular_songs filters through
+         * songVisibleSql()/songServableSql() + the caller's language
+         * filter, which an admin HISTORICAL report must not apply, and it
+         * has no book-level rollup at all. Gate = view_analytics — the
+         * page's own gate (not the bare admin-role check the older,
+         * pre-existing admin_analytics_searches/admin_data_health actions
+         * happen to use). GET ?range=7|30|90 (default 30). */
+        case 'admin_analytics_top': {
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('view_analytics', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The view_analytics entitlement is required.'], 403);
+                break;
+            }
+            $range = (int)($_GET['range'] ?? 30);
+            if (!in_array($range, [7, 30, 90], true)) { $range = 30; }
+            $since = (new DateTime("-{$range} days"))->format('Y-m-d H:i:s');
+
+            try {
+                $db = getDbMysqli();
+                $songRows = analyticsTopSongs($db, $since);
+                $bookRows = analyticsTopBooks($db, $since);
+
+                $songs = [];
+                foreach ($songRows as $r) {
+                    $songs[] = [
+                        'songId'      => (string)$r[0],
+                        'title'       => $r[1] !== null ? (string)$r[1] : null,
+                        'songbook'    => $r[2] !== null ? (string)$r[2] : null,
+                        'number'      => $r[3] !== null ? (int)$r[3] : null,
+                        'views'       => (int)$r[4],
+                    ];
+                }
+                $books = [];
+                foreach ($bookRows as $r) {
+                    $books[] = ['songbook' => (string)$r[0], 'views' => (int)$r[1]];
+                }
+
+                sendJson(['range' => $range, 'songs' => $songs, 'books' => $books]);
+            } catch (\Throwable $e) {
+                error_log('[admin_analytics_top] ' . $e->getMessage());
+                sendJson(['error' => 'Analytics unavailable.', 'songs' => [], 'books' => []], 503);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * A15 — Data-health "disconnect legacy fallbacks" write (mirrors
+         * manage/data-health.php's disconnect_fallbacks POST). Gate =
+         * drop_legacy_tables — the page's OWN gate (the older, pre-existing
+         * read-only admin_data_health action happens to use a bare
+         * admin-role check instead; this NEW write action matches the
+         * page it mirrors exactly, per the task's instruction). Delegates
+         * to the ONE shared core, includes/data_health_admin.php, whose
+         * op allow-list (rule #20) today recognises only
+         * 'disconnect_fallbacks'.
+         * ----------------------------------------------------------------- */
+
+        /* POST body: { op: "disconnect_fallbacks" } */
+        case 'admin_data_health_fix': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('drop_legacy_tables', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The drop_legacy_tables entitlement is required.'], 403);
+                break;
+            }
+            $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $op   = (string)($body['op'] ?? '');
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'data_health_admin.php';
+
+            try {
+                $result = dataHealthFixApply($op);
+                if (!$result['ok']) {
+                    sendJson(['error' => $result['error']], $result['status']);
+                    break;
+                }
+                $r = array_diff_key($result, ['ok' => 1]);
+                logActivity('api.admin.data_health.fix', 'system', $op, $r);
+                sendJson(['ok' => true, 'op' => $op] + $r);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.data_health.fix', 'system', $op, $e);
+                error_log('[admin_data_health_fix] ' . $e->getMessage());
+                sendJson(['error' => 'Fix failed.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * A16 — Activity-log IP geolocation backfill (mirrors
+         * manage/activity-log.php's ?action=geo AJAX endpoint). Gate =
+         * view_activity_log — the page's own gate (this endpoint only
+         * READS/caches geo data for rows the caller can already see; it
+         * never widens what's visible). Delegates to the ONE shared core,
+         * includes/activity_log_geo.php, already reused by the page.
+         * ----------------------------------------------------------------- */
+
+        /* POST body: { ips: "1.2.3.4,5.6.7.8" or [ips...] } (<=25/call) */
+        case 'admin_ip_geolocate': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('view_activity_log', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The view_activity_log entitlement is required.'], 403);
+                break;
+            }
+            $db   = getDbMysqli();
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'activity_log_geo.php';
+            if (!activityLogObsColumnsExist($db)) {
+                sendJson(['error' => 'Activity-log observability columns are not migrated on this install yet.'], 503);
+                break;
+            }
+            $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $ips  = $body['ips'] ?? [];
+            if (is_string($ips)) { $ips = explode(',', $ips); }
+
+            try {
+                $countries = activityLogGeoResolveIps($db, (array)$ips);
+                sendJson(['ok' => true, 'countries' => $countries]);
+            } catch (\Throwable $e) {
+                error_log('[admin_ip_geolocate] ' . $e->getMessage());
+                sendJson(['error' => 'Geolocation lookup failed.'], 500);
+            }
+            break;
+        }
+
+        /* =================================================================
+         * API-COVERAGE BATCH 6a — API-key + webhook administration (plan
+         * `.claude/api-coverage-2026-08-28.md` §4.3 A18/A19). Owner decision
+         * (Q5): expose the MANAGEMENT actions, under a strict SHOW-ONCE
+         * secret discipline — the one condition attached to approval.
+         *
+         * ⚠️ SHOW-ONCE SECRET DISCIPLINE (non-negotiable — read before
+         * touching anything in this section): a plaintext secret (an API
+         * key's value, a webhook signing secret) is returned by this API
+         * ONLY from the action that MINTS or ROTATES it — `admin_api_key_
+         * create`, `admin_api_key_approve_request`, `admin_webhook_create`,
+         * `admin_webhook_rotate_secret`. No other action below returns key
+         * material, and there is deliberately NO `admin_api_key_reveal*` /
+         * `admin_webhook_reveal*` action — `/manage/webhooks`'s own
+         * `reveal_secret` action is INTENTIONALLY NOT ported here; it stays
+         * web-only (session-auth, admin-eyes-on). Every write below
+         * delegates to the SAME shared core its sibling `manage/*.php` page
+         * already uses (rule #22) — `includes/api_keys.php`'s Admin CRUD
+         * core (A18, extracted from manage/api-keys.php's own inline logic
+         * in this batch — see that section's doc-block for why
+         * apiKeyAdminCreate()/apiKeyAdminRequestApprove() are the only two
+         * functions in the whole file capable of returning `rawKey`) and
+         * `includes/webhook_admin.php` (A19, pre-existing — manage/
+         * webhooks.php already delegated to it, so no extraction was
+         * needed; this batch only adds the API twin. The web page's
+         * reveal-existing-secret path was later retired entirely (#1987) —
+         * plaintext is shown once, at create/rotate only, page and API alike).
+         * ================================================================= */
+
+        /* -----------------------------------------------------------------
+         * A18 — API-key admin (mirrors manage/api-keys.php's manage-only
+         * actions). Gate = manage_api_keys — the page's own "$canManage"
+         * gate (its self-serve `request_api_keys` gate belongs to
+         * `api_key_request` below, not here). Delegates entirely to
+         * includes/api_keys.php's Admin CRUD core.
+         *
+         * POST body (JSON): { label, scope? } (scope defaults to
+         * 'lyrics:ingest', matching the page's own form default).
+         * ----------------------------------------------------------------- */
+        case 'admin_api_key_create': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_api_keys', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The manage_api_keys entitlement is required.'], 403);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'api_keys.php';
+            $akDb    = getDbMysqli();
+            $akBody  = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $akActor = isset($authUser['Id']) ? (int)$authUser['Id'] : null;
+
+            try {
+                $result = apiKeyAdminCreate(
+                    $akDb,
+                    (string)($akBody['label'] ?? ''),
+                    (string)($akBody['scope'] ?? 'lyrics:ingest'),
+                    $akActor
+                );
+                if (!$result['ok']) {
+                    sendJson(['error' => $result['error'], 'field' => $result['field'] ?? null], $result['status'] ?? 400);
+                    break;
+                }
+                logActivity('api.admin.apikey.create', 'api_key', (string)$result['id'], [
+                    'label' => $result['label'], 'scope' => $result['scope'], 'prefix' => $result['prefix'],
+                ]);
+                /* The raw key is returned ONCE — never retrievable again (show-once). */
+                sendJson([
+                    'ok'     => true,
+                    'id'     => $result['id'],
+                    'rawKey' => $result['rawKey'],
+                    'label'  => $result['label'],
+                    'scope'  => $result['scope'],
+                    'prefix' => $result['prefix'],
+                ], 201);
+            } catch (\Throwable $te) {
+                logActivityError('api.admin.apikey.create', 'api_key', '0', $te);
+                sendJson(['error' => 'Could not create the API key.'], 500);
+            }
+            break;
+        }
+
+        /* POST body (JSON): { id, active: bool } */
+        case 'admin_api_key_toggle': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_api_keys', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The manage_api_keys entitlement is required.'], 403);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'api_keys.php';
+            $akDb   = getDbMysqli();
+            $akBody = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $akId   = (int)($akBody['id'] ?? 0);
+
+            try {
+                $result = apiKeyAdminToggle($akDb, $akId, !empty($akBody['active']) ? 1 : 0);
+                if (!$result['ok']) { sendJson(['error' => $result['error']], $result['status'] ?? 400); break; }
+                logActivity('api.admin.apikey.toggle', 'api_key', (string)$result['id'], ['active' => $result['active']]);
+                sendJson(['ok' => true, 'id' => $result['id'], 'active' => $result['active']]);
+            } catch (\Throwable $te) {
+                logActivityError('api.admin.apikey.toggle', 'api_key', (string)$akId, $te);
+                sendJson(['error' => 'Could not toggle the API key.'], 500);
+            }
+            break;
+        }
+
+        /* POST body (JSON): { id } */
+        case 'admin_api_key_delete': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_api_keys', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The manage_api_keys entitlement is required.'], 403);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'api_keys.php';
+            $akDb   = getDbMysqli();
+            $akBody = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $akId   = (int)($akBody['id'] ?? 0);
+
+            try {
+                $result = apiKeyAdminDelete($akDb, $akId);
+                if (!$result['ok']) { sendJson(['error' => $result['error']], $result['status'] ?? 400); break; }
+                logActivity('api.admin.apikey.delete', 'api_key', (string)$result['id'], []);
+                sendJson(['ok' => true, 'id' => $result['id']]);
+            } catch (\Throwable $te) {
+                logActivityError('api.admin.apikey.delete', 'api_key', (string)$akId, $te);
+                sendJson(['error' => 'Could not delete the API key.'], 500);
+            }
+            break;
+        }
+
+        /* POST body (JSON): { id, per_min?: int|null, per_day?: int|null }
+           Omitted / null / '' clears the limit (no cap). */
+        case 'admin_api_key_set_limits': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_api_keys', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The manage_api_keys entitlement is required.'], 403);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'api_keys.php';
+            $akDb   = getDbMysqli();
+            $akBody = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $akId   = (int)($akBody['id'] ?? 0);
+            $perMinRaw = $akBody['per_min'] ?? null;
+            $perDayRaw = $akBody['per_day'] ?? null;
+            $akPerMin  = ($perMinRaw === null || $perMinRaw === '') ? null : max(0, (int)$perMinRaw);
+            $akPerDay  = ($perDayRaw === null || $perDayRaw === '') ? null : max(0, (int)$perDayRaw);
+
+            try {
+                $result = apiKeyAdminSetLimits($akDb, $akId, $akPerMin, $akPerDay);
+                if (!$result['ok']) { sendJson(['error' => $result['error']], $result['status'] ?? 400); break; }
+                logActivity('api.admin.apikey.set_limits', 'api_key', (string)$result['id'], [
+                    'perMin' => $result['perMin'], 'perDay' => $result['perDay'],
+                ]);
+                sendJson(['ok' => true, 'id' => $result['id'], 'perMin' => $result['perMin'], 'perDay' => $result['perDay']]);
+            } catch (\Throwable $te) {
+                logActivityError('api.admin.apikey.set_limits', 'api_key', (string)$akId, $te);
+                sendJson(['error' => 'Could not save the rate limits.'], 500);
+            }
+            break;
+        }
+
+        /* Self-serve request review — approve. POST body (JSON): { id }.
+           Mints the key with the request's own (fixed, safe) scope. */
+        case 'admin_api_key_approve_request': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_api_keys', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The manage_api_keys entitlement is required.'], 403);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'api_keys.php';
+            $akDb   = getDbMysqli();
+            $akBody = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $akId   = (int)($akBody['id'] ?? 0);
+            $akActor = isset($authUser['Id']) ? (int)$authUser['Id'] : null;
+
+            try {
+                $result = apiKeyAdminRequestApprove($akDb, $akId, $akActor);
+                if (!$result['ok']) { sendJson(['error' => $result['error']], $result['status'] ?? 400); break; }
+                logActivity('api.admin.apikey.approve_request', 'api_key_request', (string)$result['id'], [
+                    'keyId' => $result['keyId'], 'label' => $result['label'],
+                ]);
+                /* The raw key is returned ONCE — never retrievable again (show-once). */
+                sendJson([
+                    'ok'     => true,
+                    'id'     => $result['id'],
+                    'keyId'  => $result['keyId'],
+                    'rawKey' => $result['rawKey'],
+                    'label'  => $result['label'],
+                ]);
+            } catch (\Throwable $te) {
+                logActivityError('api.admin.apikey.approve_request', 'api_key_request', (string)$akId, $te);
+                sendJson(['error' => 'Could not approve the request.'], 500);
+            }
+            break;
+        }
+
+        /* Self-serve request review — reject. POST body (JSON): { id, note? } */
+        case 'admin_api_key_reject_request': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_api_keys', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The manage_api_keys entitlement is required.'], 403);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'api_keys.php';
+            $akDb    = getDbMysqli();
+            $akBody  = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $akId    = (int)($akBody['id'] ?? 0);
+            $akActor = isset($authUser['Id']) ? (int)$authUser['Id'] : null;
+
+            try {
+                $result = apiKeyAdminRequestReject($akDb, $akId, $akActor, (string)($akBody['note'] ?? ''));
+                if (!$result['ok']) { sendJson(['error' => $result['error']], $result['status'] ?? 400); break; }
+                logActivity('api.admin.apikey.reject_request', 'api_key_request', (string)$result['id'], ['note' => $result['note']]);
+                sendJson(['ok' => true, 'id' => $result['id']]);
+            } catch (\Throwable $te) {
+                logActivityError('api.admin.apikey.reject_request', 'api_key_request', (string)$akId, $te);
+                sendJson(['error' => 'Could not reject the request.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * A18 self-service — submit a request for a `catalogue:read` key.
+         * Gate = request_api_keys (DIFFERENT from every action above — the
+         * page's own two-tier manage/request split). No key material
+         * anywhere in this action; it only writes a pending review row.
+         * POST body (JSON): { label, justification? }
+         * ----------------------------------------------------------------- */
+        case 'api_key_request': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('request_api_keys', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The request_api_keys entitlement is required.'], 403);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'api_keys.php';
+            $akDb   = getDbMysqli();
+            $akBody = json_decode((string)file_get_contents('php://input'), true) ?: [];
+
+            try {
+                $result = apiKeyAdminRequestCreate(
+                    $akDb,
+                    (int)($authUser['Id'] ?? 0),
+                    (string)($akBody['label'] ?? ''),
+                    (string)($akBody['justification'] ?? '')
+                );
+                if (!$result['ok']) { sendJson(['error' => $result['error']], $result['status'] ?? 400); break; }
+                logActivity('api.admin.apikey.request', 'api_key_request', (string)$result['id'], [
+                    'label' => $result['label'], 'scope' => $result['scope'],
+                ]);
+                sendJson(['ok' => true, 'id' => $result['id']], 201);
+            } catch (\Throwable $te) {
+                logActivityError('api.admin.apikey.request', 'api_key_request', '0', $te);
+                sendJson(['error' => 'Could not submit the request.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * A19 — Webhook admin (mirrors manage/webhooks.php's real action
+         * set, EXCEPT `reveal_secret` — deliberately not ported, see the
+         * show-once banner above this section). Gate = manage_webhooks —
+         * the page's single-tier gate (no request/manage split, unlike
+         * A18). Delegates entirely to the PRE-EXISTING includes/
+         * webhook_admin.php core the page already used (no extraction
+         * needed here — only api-keys.php's page inlined its logic).
+         *
+         * Every action first checks webhookSchemaReady($db), exactly like
+         * the page's own pre-dispatch guard (webhooks.php line ~313) —
+         * most of the core's functions issue a raw SELECT/UPDATE against
+         * tblWebhookSubscriptions and would throw under mysqli's STRICT
+         * mode on an un-migrated install otherwise (rule #9).
+         * ----------------------------------------------------------------- */
+
+        /* POST body (JSON): { label, target_url, events } — events is the
+           SAME space-separated selector string webhookEventSelectorValid()
+           validates (a family wildcard like "song.*" or the literal "*"
+           matches everything). */
+        case 'admin_webhook_create': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_webhooks', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The manage_webhooks entitlement is required.'], 403);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'webhook_admin.php';
+            $whDb = getDbMysqli();
+            if (!webhookSchemaReady($whDb)) {
+                sendJson(['error' => 'Webhook tables are not migrated on this environment.'], 409);
+                break;
+            }
+            $whBody   = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $whUserId = isset($authUser['Id']) ? (int)$authUser['Id'] : null;
+
+            try {
+                $result = webhookSubscriptionCreate($whDb, [
+                    'label'      => (string)($whBody['label'] ?? ''),
+                    'target_url' => (string)($whBody['target_url'] ?? ''),
+                    'events'     => (string)($whBody['events'] ?? ''),
+                ], $whUserId);
+                if (!$result['ok']) { sendJson(['error' => $result['error']], 400); break; }
+                logActivity('api.admin.webhook.create', 'webhook', (string)$result['id'], [
+                    'label' => $whBody['label'] ?? '', 'events' => $whBody['events'] ?? '',
+                ]);
+                /* New signing secret returned ONCE — never retrievable again (show-once). */
+                sendJson(['ok' => true, 'id' => $result['id'], 'secret' => $result['secret']], 201);
+            } catch (\Throwable $te) {
+                logActivityError('api.admin.webhook.create', 'webhook', '0', $te);
+                sendJson(['error' => 'Could not create the subscription.'], 500);
+            }
+            break;
+        }
+
+        /* POST body (JSON): { id, label, target_url, events } — a changed
+           target_url re-opens verification, exactly like the page. */
+        case 'admin_webhook_update': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_webhooks', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The manage_webhooks entitlement is required.'], 403);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'webhook_admin.php';
+            $whDb = getDbMysqli();
+            if (!webhookSchemaReady($whDb)) {
+                sendJson(['error' => 'Webhook tables are not migrated on this environment.'], 409);
+                break;
+            }
+            $whBody   = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $whUserId = isset($authUser['Id']) ? (int)$authUser['Id'] : null;
+            $whId     = (int)($whBody['id'] ?? 0);
+            if ($whId <= 0) { sendJson(['error' => 'id is required.'], 400); break; }
+
+            try {
+                $result = webhookSubscriptionUpdate($whDb, $whId, [
+                    'label'      => (string)($whBody['label'] ?? ''),
+                    'target_url' => (string)($whBody['target_url'] ?? ''),
+                    'events'     => (string)($whBody['events'] ?? ''),
+                ], $whUserId);
+                if (!$result['ok']) { sendJson(['error' => $result['error']], 400); break; }
+                logActivity('api.admin.webhook.update', 'webhook', (string)$whId, [
+                    'label' => $whBody['label'] ?? '', 'events' => $whBody['events'] ?? '',
+                    'url_changed' => !empty($result['url_changed']),
+                ]);
+                sendJson(['ok' => true, 'url_changed' => !empty($result['url_changed'])]);
+            } catch (\Throwable $te) {
+                logActivityError('api.admin.webhook.update', 'webhook', (string)$whId, $te);
+                sendJson(['error' => 'Could not update the subscription.'], 500);
+            }
+            break;
+        }
+
+        /* Prove control of the target endpoint (echo-challenge handshake).
+           POST body (JSON): { id } */
+        case 'admin_webhook_verify': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_webhooks', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The manage_webhooks entitlement is required.'], 403);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'webhook_admin.php';
+            $whDb = getDbMysqli();
+            if (!webhookSchemaReady($whDb)) {
+                sendJson(['error' => 'Webhook tables are not migrated on this environment.'], 409);
+                break;
+            }
+            $whBody = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $whId   = (int)($whBody['id'] ?? 0);
+            if ($whId <= 0) { sendJson(['error' => 'id is required.'], 400); break; }
+
+            try {
+                $result = webhookSendVerification($whDb, $whId);
+                if (!$result['ok']) {
+                    sendJson(['error' => (string)($result['error'] ?? 'Verification failed.'), 'status' => $result['status'] ?? null], 422);
+                    break;
+                }
+                logActivity('api.admin.webhook.verify', 'webhook', (string)$whId, ['http_status' => $result['status'] ?? null]);
+                sendJson(['ok' => true, 'status' => $result['status'] ?? null]);
+            } catch (\Throwable $te) {
+                logActivityError('api.admin.webhook.verify', 'webhook', (string)$whId, $te);
+                sendJson(['error' => 'Verification failed.'], 500);
+            }
+            break;
+        }
+
+        /* POST body (JSON): { id } — cancels the subscription's queued deliveries. */
+        case 'admin_webhook_pause': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_webhooks', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The manage_webhooks entitlement is required.'], 403);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'webhook_admin.php';
+            $whDb = getDbMysqli();
+            if (!webhookSchemaReady($whDb)) {
+                sendJson(['error' => 'Webhook tables are not migrated on this environment.'], 409);
+                break;
+            }
+            $whBody = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $whId   = (int)($whBody['id'] ?? 0);
+            if ($whId <= 0) { sendJson(['error' => 'id is required.'], 400); break; }
+
+            try {
+                $result = webhookSubscriptionSetStatus($whDb, $whId, 'paused');
+                if (!$result['ok']) { sendJson(['error' => $result['error'] ?? 'Could not pause the subscription.'], 400); break; }
+                logActivity('api.admin.webhook.pause', 'webhook', (string)$whId, []);
+                sendJson(['ok' => true]);
+            } catch (\Throwable $te) {
+                logActivityError('api.admin.webhook.pause', 'webhook', (string)$whId, $te);
+                sendJson(['error' => 'Could not pause the subscription.'], 500);
+            }
+            break;
+        }
+
+        /* POST body (JSON): { id } — resuming re-opens verification
+           (Status becomes 'pending_verification', not 'active', exactly
+           like the page — call admin_webhook_verify next). */
+        case 'admin_webhook_resume': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_webhooks', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The manage_webhooks entitlement is required.'], 403);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'webhook_admin.php';
+            $whDb = getDbMysqli();
+            if (!webhookSchemaReady($whDb)) {
+                sendJson(['error' => 'Webhook tables are not migrated on this environment.'], 409);
+                break;
+            }
+            $whBody = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $whId   = (int)($whBody['id'] ?? 0);
+            if ($whId <= 0) { sendJson(['error' => 'id is required.'], 400); break; }
+
+            try {
+                $result = webhookSubscriptionSetStatus($whDb, $whId, 'active');
+                if (!$result['ok']) { sendJson(['error' => $result['error'] ?? 'Could not resume the subscription.'], 400); break; }
+                logActivity('api.admin.webhook.resume', 'webhook', (string)$whId, []);
+                sendJson(['ok' => true]);
+            } catch (\Throwable $te) {
+                logActivityError('api.admin.webhook.resume', 'webhook', (string)$whId, $te);
+                sendJson(['error' => 'Could not resume the subscription.'], 500);
+            }
+            break;
+        }
+
+        /* Mint a NEW signing secret; the previous one keeps working for the
+           #1909 24h grace window. POST body (JSON): { id } */
+        case 'admin_webhook_rotate_secret': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_webhooks', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The manage_webhooks entitlement is required.'], 403);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'webhook_admin.php';
+            $whDb = getDbMysqli();
+            if (!webhookSchemaReady($whDb)) {
+                sendJson(['error' => 'Webhook tables are not migrated on this environment.'], 409);
+                break;
+            }
+            $whBody = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $whId   = (int)($whBody['id'] ?? 0);
+            if ($whId <= 0) { sendJson(['error' => 'id is required.'], 400); break; }
+
+            try {
+                $result = webhookSubscriptionRotateSecret($whDb, $whId);
+                if (!$result['ok']) { sendJson(['error' => $result['error'] ?? 'Subscription not found.'], 404); break; }
+                /* NEVER the secret itself in the audit log Details. */
+                logActivity('api.admin.webhook.secret_rotate', 'webhook', (string)$whId, []);
+                /* New signing secret returned ONCE — never retrievable again (show-once). */
+                sendJson(['ok' => true, 'secret' => $result['secret']]);
+            } catch (\Throwable $te) {
+                logActivityError('api.admin.webhook.secret_rotate', 'webhook', (string)$whId, $te);
+                sendJson(['error' => 'Could not rotate the secret.'], 500);
+            }
+            break;
+        }
+
+        /* Queue a one-off `webhook.test` delivery. POST body (JSON): { id } */
+        case 'admin_webhook_send_test': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_webhooks', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The manage_webhooks entitlement is required.'], 403);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'webhook_admin.php';
+            $whDb = getDbMysqli();
+            if (!webhookSchemaReady($whDb)) {
+                sendJson(['error' => 'Webhook tables are not migrated on this environment.'], 409);
+                break;
+            }
+            $whBody = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $whId   = (int)($whBody['id'] ?? 0);
+            if ($whId <= 0) { sendJson(['error' => 'id is required.'], 400); break; }
+
+            try {
+                $note = 'Test delivery triggered by ' . (string)($authUser['Username'] ?? 'an admin') . ' via the API.';
+                $result = webhookEnqueueForSubscription($whDb, $whId, 'webhook.test', ['note' => $note], ['source' => 'api']);
+                if (!$result['ok']) { sendJson(['error' => $result['error'] ?? 'Could not queue a test event.'], 400); break; }
+                logActivity('api.admin.webhook.test', 'webhook', (string)$whId, ['delivery_id' => $result['delivery_id'] ?? null]);
+                sendJson(['ok' => true, 'delivery_id' => $result['delivery_id'] ?? null]);
+            } catch (\Throwable $te) {
+                logActivityError('api.admin.webhook.test', 'webhook', (string)$whId, $te);
+                sendJson(['error' => 'Could not queue a test event.'], 500);
+            }
+            break;
+        }
+
+        /* Permanently delete a subscription (its deliveries CASCADE away).
+           POST body (JSON): { id } */
+        case 'admin_webhook_delete': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_webhooks', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The manage_webhooks entitlement is required.'], 403);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'webhook_admin.php';
+            $whDb = getDbMysqli();
+            if (!webhookSchemaReady($whDb)) {
+                sendJson(['error' => 'Webhook tables are not migrated on this environment.'], 409);
+                break;
+            }
+            $whBody = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $whId   = (int)($whBody['id'] ?? 0);
+            if ($whId <= 0) { sendJson(['error' => 'id is required.'], 400); break; }
+
+            try {
+                $row = webhookSubscriptionGet($whDb, $whId);
+                if ($row === null) { sendJson(['error' => 'Subscription not found.'], 404); break; }
+                $result = webhookSubscriptionDelete($whDb, $whId);
+                if (!$result['ok']) { sendJson(['error' => 'Could not delete the subscription.'], 400); break; }
+                logActivity('api.admin.webhook.delete', 'webhook', (string)$whId, ['label' => $row['Label']]);
+                sendJson(['ok' => true]);
+            } catch (\Throwable $te) {
+                logActivityError('api.admin.webhook.delete', 'webhook', (string)$whId, $te);
+                sendJson(['error' => 'Could not delete the subscription.'], 500);
+            }
+            break;
+        }
+
+        /* Put a failed/dead/cancelled delivery back in the queue to retry
+           now. POST body (JSON): { delivery_id } */
+        case 'admin_webhook_redrive': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_webhooks', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The manage_webhooks entitlement is required.'], 403);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'webhook_admin.php';
+            $whDb = getDbMysqli();
+            if (!webhookSchemaReady($whDb)) {
+                sendJson(['error' => 'Webhook tables are not migrated on this environment.'], 409);
+                break;
+            }
+            $whBody       = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $whDeliveryId = (int)($whBody['delivery_id'] ?? 0);
+            if ($whDeliveryId <= 0) { sendJson(['error' => 'delivery_id is required.'], 400); break; }
+
+            try {
+                $result = webhookDeliveryRedrive($whDb, $whDeliveryId);
+                if (!$result['ok']) {
+                    sendJson(['error' => 'Could not re-drive — the delivery may no longer be in a retryable state.'], 409);
+                    break;
+                }
+                logActivity('api.admin.webhook.delivery_redrive', 'webhook', (string)$whDeliveryId, []);
+                sendJson(['ok' => true]);
+            } catch (\Throwable $te) {
+                logActivityError('api.admin.webhook.delivery_redrive', 'webhook', (string)$whDeliveryId, $te);
+                sendJson(['error' => 'Could not re-drive the delivery.'], 500);
+            }
+            break;
+        }
+
+        /* =================================================================
+         * ADMIN — INTERNET ARCHIVE OCR RECONCILE (#94 Phase 1, ported to
+         * the API by API-coverage batch 6b — .claude/
+         * api-coverage-2026-08-28.md §4.3 A17, owner-confirmed
+         * native-curator surface, Q1=yes)
+         *
+         * Assessed alongside the MARCXML imports above as one of A17's
+         * "genuinely multi-step / interactive tools" — UNLIKE the
+         * bulk-promote wizard (manage/musicians-bulk-promote.php, deferred
+         * — see this batch's report) and the family_manifest wizard
+         * (manage/songbooks.php, also deferred), this one turned out to be
+         * a genuinely clean single POST -> JSON-report call: an
+         * archive.org identifier + a songbook abbreviation in, a scored
+         * candidate report out, with no per-row human correction step and
+         * no server-side stored wizard state (every call recomputes the
+         * plan from the current DB, exactly like force_refresh does for
+         * the cache). Mirrors manage/ia-reconcile.php's POST 'run' handler
+         * exactly, delegating end-to-end to the SAME pure pipeline the
+         * page calls — includes/ia_client.php's iaCachedMetadata()/
+         * iaCachedFulltext() (SSRF-hardened archive.org fetch + DB cache)
+         * and includes/ia_reconcile.php's iaRecSegmentOcr()/
+         * iaRecSongFeatures()/iaRecScoreCandidates()/iaRecPersistRun()
+         * (rule #22) — never a forked fetch/segment/score copy.
+         *
+         * ZERO WRITES TO SONG CONTENT — the only write is audit
+         * bookkeeping (iaRecPersistRun(), itself table-existence-gated and
+         * best-effort: a pre-migration install still gets the report, just
+         * with `persisted: false`). Gate: edit_songs — identical to the
+         * page's own gate (curators who work the gap list can run audits
+         * themselves; there is no destructive action to gate more
+         * tightly, mirroring the page's own doc-block rationale).
+         *
+         * POST body: { identifier (required — an archive.org item id or a
+         *   details/download URL), songbook_abbr (required),
+         *   force_refresh? (bypass the DB cache) }
+         * ================================================================= */
+        case 'admin_ia_reconcile_run': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('edit_songs', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The edit_songs entitlement is required.'], 403);
+                break;
+            }
+
+            /* Required explicitly rather than leaning on a transitive pull
+               from elsewhere in this file (this file's own top-of-file
+               precedent, #1698's user_status.php comment) — a transitive
+               require is a dependency nothing states and nothing enforces. */
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'identifier_normalize.php';
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'ia_client.php';
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'ia_reconcile.php';
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'title_normalize.php';
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_similarity.php';
+
+            $body         = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $identifier   = ihymns_canonical_ia_identifier((string)($body['identifier'] ?? ''));
+            $songbookAbbr = trim((string)($body['songbook_abbr'] ?? ''));
+            $forceRefresh = !empty($body['force_refresh']);
+
+            if ($identifier === null || $identifier === '') {
+                sendJson(['error' => 'That does not look like a valid archive.org identifier or URL.'], 400);
+                break;
+            }
+            if ($songbookAbbr === '') {
+                sendJson(['error' => 'songbook_abbr is required.'], 400);
+                break;
+            }
+
+            $db = getDbMysqli();
+
+            /* @disabled-visible: admin surface (#94/#1765) — mirrors the
+               page's own doc-block: a disabled songbook stays fully
+               auditable here (owner decision); a curator reconciling a
+               disabled songbook against an archive.org scan is exactly as
+               legitimate as reconciling any other book. Validate songbook
+               existence via a bound lookup — never trust the posted
+               abbreviation blindly (rule #5); mirrors the page's own
+               against-the-picker-list check. */
+            $sbChk = $db->prepare('SELECT 1 FROM tblSongbooks WHERE Abbreviation = ? LIMIT 1');
+            $sbChk->bind_param('s', $songbookAbbr);
+            $sbChk->execute();
+            $songbookValid = $sbChk->get_result()->fetch_row() !== null;
+            $sbChk->close();
+            if (!$songbookValid) {
+                sendJson(['error' => 'Unknown songbook_abbr.'], 400);
+                break;
+            }
+
+            try {
+                /* A cold fetch + segment + score of a large book can exceed
+                   the default 30s on shared hosting; cached re-runs are
+                   seconds — same rationale as the page's own
+                   set_time_limit() call. */
+                @set_time_limit(300);
+
+                $metadata = iaCachedMetadata($db, $identifier, $forceRefresh);
+                $fulltext = $metadata !== null ? iaCachedFulltext($db, $identifier, $forceRefresh) : null;
+                if ($metadata === null || $fulltext === null) {
+                    sendJson(['error' => 'archive.org did not answer for "' . $identifier . '", the item has no OCR '
+                        . 'text file (_djvu.txt), or the response exceeded the size cap.'], 502);
+                    break;
+                }
+
+                $candidates = iaRecSegmentOcr($fulltext['text']);
+                if (!$candidates) {
+                    sendJson(['error' => 'The OCR text was fetched (' . strlen($fulltext['text']) . ' bytes) but could '
+                        . 'not be segmented into any hymn-shaped candidates.'], 422);
+                    break;
+                }
+
+                $songFeatures = iaRecSongFeatures($db, $songbookAbbr);
+                $reportResult = iaRecScoreCandidates($candidates, $songFeatures);
+                $persisted    = iaRecPersistRun($db, $identifier, $songbookAbbr, $fulltext['sha256'], $reportResult['candidates']);
+
+                logActivity('api.admin.ia_reconcile.run', 'songbook', $songbookAbbr, [
+                    'identifier' => $identifier,
+                    'candidates' => count($reportResult['candidates']),
+                    'gaps'       => $reportResult['summary']['counts']['gap'] ?? 0,
+                ]);
+                sendJson([
+                    'ok'           => true,
+                    'identifier'   => $identifier,
+                    'songbookAbbr' => $songbookAbbr,
+                    'fileName'     => $fulltext['fileName'],
+                    'fetchedAt'    => $fulltext['fetchedAt'],
+                    'persisted'    => $persisted,
+                    'summary'      => $reportResult['summary'],
+                    'candidates'   => $reportResult['candidates'],
+                ]);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.ia_reconcile.run', 'songbook', $songbookAbbr, $e);
+                error_log('[admin_ia_reconcile_run] ' . $e->getMessage());
+                sendJson(['error' => 'Could not run the reconcile audit.'], 500);
+            }
             break;
         }
 
@@ -18141,6 +26771,14 @@ if ($action !== null) {
                 'occurrence_date'  => $occDate,
                 'superseded'       => $superseded,
             ]);
+            /* #1909 — partner webhook (dormant no-op). NEVER the join code — the
+               venue rotating code IS proof-of-presence (rule #26). */
+            webhookEmit('service.started', [
+                'session_kind'    => 'service',
+                'org_id'          => $orgId,
+                'venue_id'        => $venueId,
+                'occurrence_date' => $occDate,
+            ], ['source' => 'api', 'entity_id' => (string)$newSessionId]);
             sendJson(['ok' => true, 'sessionId' => $newSessionId, 'code' => $code, 'occurrenceEnd' => $endUtc]);
             break;
         }
@@ -18230,6 +26868,12 @@ if ($action !== null) {
                     $db->commit();
                 } catch (\Throwable $e) { $db->rollback(); throw $e; }
                 logActivity('service.session.end', 'organisation', (string)$orgId, ['session_id' => $sessionId]);
+                /* #1909 — partner webhook (dormant no-op). Operator-initiated end. */
+                webhookEmit('service.ended', [
+                    'session_kind' => 'service',
+                    'org_id'       => $orgId,
+                    'ended_reason' => 'operator',
+                ], ['source' => 'api', 'entity_id' => (string)$sessionId]);
                 liveActivitySessionPush($db, $sessionId, 'end');
                 sendJson(['ok' => true]);
                 break;
@@ -18411,7 +27055,14 @@ if ($action !== null) {
                through the exact same path rather than a second copy (rule
                #26 I4 / plan guard G4). Fixture-diffed byte-identical: same
                SQL text, same statement order, same LastHeartbeatAt touch. */
-            $revision = serviceMode_applyBroadcast($db, $sessionId, $songId, $componentIndex, $stateJson);
+            /* #1897 W2 — usage context for the projected-usage log inside the
+               core. $userId is nullable (the #1408 control-token path); 'via'
+               is the same fixed 'bearer'|'control_token' vocabulary the
+               breadcrumb below uses. */
+            $revision = serviceMode_applyBroadcast($db, $sessionId, $songId, $componentIndex, $stateJson, [
+                'userId' => $userId,
+                'via'    => $viaControlToken ? 'control_token' : 'bearer',
+            ]);
 
             /* §3.2 — song-change only, never on a component-index-only nudge.
                'via' (#1408) is a fixed 'bearer'|'control_token' string —
@@ -19017,7 +27668,12 @@ if ($action !== null) {
 
             /* 6. Write — the ONE core, the SAME one the operator console
                writes through (rule #26 I4 / guard G4). */
-            $driveRevision = serviceMode_applyBroadcast($db, $driveSessionId, $effectiveSongId, $driveComponentIndex, $driveStateJson);
+            /* #1897 W2 — driver-key funnel has no user at all; 'via' extends
+               the existing 'bearer'|'control_token' vocabulary with 'driver_key'. */
+            $driveRevision = serviceMode_applyBroadcast($db, $driveSessionId, $effectiveSongId, $driveComponentIndex, $driveStateJson, [
+                'userId' => null,
+                'via'    => 'driver_key',
+            ]);
 
             /* 7. Breadcrumb — mirrors service_broadcast's own "song-change
                only" condition, extending the existing 'via' vocabulary
@@ -19193,6 +27849,76 @@ if ($action !== null) {
         }
 
         /* -----------------------------------------------------------------
+         * CAPTCHA WIDGET-HEALTH HINT (the outage grace window's early warning)
+         *
+         * ELI5: when a visitor's browser cannot load the human-check widget, it
+         * quietly tells us so — and all that does is make the server go and
+         * check the provider for itself, a bit sooner than it otherwise would.
+         *
+         * ⚠️ THIS ENDPOINT CAN NEVER LET ANYBODY THROUGH. It is the one place
+         * in this feature a CLIENT touches the outage machinery, so the rule
+         * matters most here: "the provider is down" and "a bot omitted the
+         * token" are indistinguishable if the evidence comes from the client,
+         * so a request-borne claim must never move an allow decision — it would
+         * be a one-line universal bypass the moment a bot copied it. What this
+         * case is allowed to do is exactly two things: increment a telemetry
+         * counter, and ASK THE SERVER TO LOOK. The looking
+         * (captchaHealthEnsureFresh) makes an outbound probe the server was
+         * entitled to make anyway, and the probe's verdict — not this request —
+         * is what any later admission derives from. The response is identical
+         * whatever the state, so it leaks nothing either.
+         * Guard-enforced: tests/php/test-captcha-gate.php §8 asserts this case
+         * body calls no decision function, and that captchaOutageDecision() has
+         * exactly ONE call site tree-wide (captchaGate).
+         *
+         * WHY IT EARNS ITS KEEP: the widget fails in the BROWSER seconds before
+         * the first token-less submission reaches us, and during a pure
+         * widget-load outage the server would otherwise observe nothing at all
+         * (token-less requests are refused with no network call). This turns
+         * "the window opens after someone is refused" into "the window is
+         * usually already open when they submit".
+         *
+         * NOT CSRF-GATED, deliberately: rule #29 targets state-changing writes,
+         * and the only state here is a rate-limited counter plus a probe with
+         * no user-visible effect. It must also remain callable from precisely
+         * the broken path that produces it.
+         *
+         * DORMANT-GATED: on an unconfigured install this 400s like any unknown
+         * action would — the endpoint does not observably exist.
+         * ----------------------------------------------------------------- */
+        case 'captcha_widget_health': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') { sendJson(['error' => 'POST method required.'], 405); break; }
+            if (captchaConfig() === null) { sendJson(['error' => 'Not available.'], 400); break; }
+
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'rate_limit.php';
+            $cwhIp = (string)($_SERVER['REMOTE_ADDR'] ?? '');
+            /* Per-IP so one address cannot fill tblLoginAttempts. Not per
+               presence/session — there is nothing to protect but the table. */
+            if (!checkRateLimit(CAPTCHA_RATE_ACTION_HINT, $cwhIp, CAPTCHA_HINT_MAX_PER_WINDOW, CAPTCHA_HINT_WINDOW_SECONDS)) {
+                sendJson(['ok' => true]);   /* same body as success — never a probe oracle */
+                break;
+            }
+            recordRateLimitHit(CAPTCHA_RATE_ACTION_HINT, $cwhIp);
+
+            /* The form key is read only to be VALIDATED and dropped: it exists
+               so a future admin surface can say WHICH form users are failing
+               on, and validating it keeps the wire contract honest today. It
+               reaches no decision and is not stored. */
+            $cwhBody = json_decode((string)file_get_contents('php://input'), true);
+            $cwhForm = is_array($cwhBody) ? trim((string)($cwhBody['form'] ?? '')) : '';
+            if ($cwhForm !== '' && !in_array($cwhForm, captchaFormKeys(), true)) {
+                sendJson(['error' => 'Unknown form.'], 400);
+                break;
+            }
+
+            captchaHealthNoteHint();                        /* telemetry counter only */
+            captchaHealthEnsureFresh((array)captchaConfig()); /* ask the server to LOOK */
+
+            sendJson(['ok' => true]);
+            break;
+        }
+
+        /* -----------------------------------------------------------------
          * Unknown action
          * ----------------------------------------------------------------- */
         default:
@@ -19255,12 +27981,15 @@ sendJson(['error' => 'Missing required parameter: page or action'], 400);
  * @param array $data       Data to encode as JSON
  * @param int   $statusCode HTTP status code (default: 200)
  */
-function sendJson(array $data, int $statusCode = 200): void
+function sendJson(array $data, int $statusCode = 200, ?string $cacheControl = null): void
 {
     http_response_code($statusCode);
     header('Content-Type: application/json; charset=UTF-8');
     header('X-Content-Type-Options: nosniff');
-    header('Cache-Control: no-cache, must-revalidate');
+    /* Every answer is "check with me first" unless the caller says otherwise. The
+       one caller that does (C5, `profile_schema`, a public list that changes only
+       when the code does) asks for a short shared cache plus an ETag. */
+    header('Cache-Control: ' . ($cacheControl ?? 'no-cache, must-revalidate'));
 
     $version = apiContractVersion();
     if ($version >= 2) {
@@ -19497,14 +28226,14 @@ function _authApplePlatformResolve($platformRaw): array
  * `auth.login_apple` failure row in tblActivityLog carrying ONLY the fixed
  * `$reason` code — never token/claim content (#1402 §2.7 — the client always
  * sees the SAME generic 401 message; the reason is for operator triage only).
+ * #1929 — Action='auth_apple' via the shared primitive
+ * (includes/rate_limit.php), so a flood of failed Apple-token verifies can no
+ * longer inflate the unrelated LOGIN lockout for this IP.
  */
 function _authAppleRecordFailure(\mysqli $db, string $clientIp, string $reason): void
 {
     try {
-        $stmt = $db->prepare("INSERT INTO tblLoginAttempts (IpAddress, Username, Success) VALUES (?, 'auth_apple', 0)");
-        $stmt->bind_param('s', $clientIp);
-        $stmt->execute();
-        $stmt->close();
+        loginAttemptsInsert($db, $clientIp, 'auth_apple', false, 'auth_apple');
     } catch (\Throwable $_e) {
         /* Best-effort — a rate-limit bookkeeping failure must never block
            the (already-failing) response from going out. */
@@ -19896,15 +28625,14 @@ function _accountDeleteHasAppleLink(\mysqli $db, int $userId): bool
  * tblLoginAttempts row (feeds the per-IP rate limit) plus an
  * `account.delete` failure row in tblActivityLog carrying ONLY the fixed
  * `$reason` code and the (already-known, non-PII) numeric user id — never a
- * password, code, or token value.
+ * password, code, or token value. #1929 — Action='account_delete' via the
+ * shared primitive (includes/rate_limit.php), so a flood of failed re-auth
+ * attempts can no longer inflate the unrelated LOGIN lockout for this IP.
  */
 function _accountDeleteRecordFailure(\mysqli $db, string $clientIp, int $userId, string $reason): void
 {
     try {
-        $stmt = $db->prepare("INSERT INTO tblLoginAttempts (IpAddress, Username, Success) VALUES (?, 'account_delete', 0)");
-        $stmt->bind_param('s', $clientIp);
-        $stmt->execute();
-        $stmt->close();
+        loginAttemptsInsert($db, $clientIp, 'account_delete', false, 'account_delete');
     } catch (\Throwable $_e) {
         /* Best-effort — a rate-limit bookkeeping failure must never block
            the (already-failing) response from going out. */
@@ -20293,6 +29021,93 @@ function _liveFollowCleanSongId(string $raw): string
     return mb_substr(preg_replace('/[^a-zA-Z0-9_\-]/', '', $raw), 0, 20);
 }
 
+/* =========================================================================
+ * ORG-ADMIN SELF-SERVICE (batch 3, O2/O4) — private wire-shape helpers
+ * ========================================================================= */
+
+/**
+ * Shape an organisation's logo rows for a JSON response. Field names
+ * (`kind`/`variant`/`v`/`alt`/`width`/`height`) match the `my_organisations`
+ * action's existing `logos` field (§6.3, #1830) EXACTLY — the same
+ * `{kind, variant, v}` triple `js/modules/org-logo.js`'s `orgLogoUrl()`
+ * already knows how to turn into a serving URL — plus the admin-only
+ * fields an EDITING surface needs that a public display doesn't
+ * (`mime`/`byteSize`/`isActive`; `my_organisations` pre-filters to
+ * active-only rows so never needs the flag on the wire, and this O2
+ * surface must show hidden rows too so a curator can un-hide them).
+ * NEVER the stored bytes (rule #42 — a logo is served as `<img src>`,
+ * built by the client from `kind`/`variant`/`v`, never inlined here).
+ * Used by the org_admin_logo_upload/_delete/_set_active actions to echo
+ * the STORED state back after a write (rule #35/#40).
+ */
+function _apiOrgLogoWireList(\mysqli $db, int $orgId): array
+{
+    return array_map(static function (array $l): array {
+        return [
+            'kind'     => (string)$l['Kind'],
+            'variant'  => (string)$l['Variant'],
+            'v'        => (string)$l['Sha256'],
+            'alt'      => $l['AltText'] !== null ? (string)$l['AltText'] : null,
+            'width'    => $l['Width']  !== null ? (int)$l['Width']  : null,
+            'height'   => $l['Height'] !== null ? (int)$l['Height'] : null,
+            'mime'     => (string)$l['Mime'],
+            'byteSize' => (int)$l['ByteSize'],
+            'isActive' => (bool)$l['IsActive'],
+        ];
+    }, orgLogoListForOrg($db, $orgId));
+}
+
+/**
+ * Shape one venue row (`venueAdminGetVenue()`'s shape) for a JSON
+ * response — the SAME per-field names the `org_venues` action (API-
+ * coverage batch 1, C2) already emits for a venue object, plus `orgId`
+ * (org_venues nests venues under their org so never needs it repeated; a
+ * single-venue write echo does). Used by the O4 org_admin_venue_save
+ * action to echo the STORED row back (rule #35/#40).
+ */
+function _apiVenueWire(?array $v): ?array
+{
+    if ($v === null) { return null; }
+    return [
+        'id'           => (int)$v['Id'],
+        'orgId'        => (int)$v['OrgId'],
+        'name'         => (string)$v['Name'],
+        'addressLine'  => $v['AddressLine'] ?? null,
+        'city'         => $v['City'] ?? null,
+        'postcode'     => $v['Postcode'] ?? null,
+        'countryCode'  => $v['CountryCode'] ?? null,
+        'latitude'     => $v['Latitude'] !== null ? (float)$v['Latitude'] : null,
+        'longitude'    => $v['Longitude'] !== null ? (float)$v['Longitude'] : null,
+        'radiusMetres' => $v['RadiusMetres'] !== null ? (int)$v['RadiusMetres'] : null,
+        'timeZone'     => (string)$v['TimeZone'],
+        'isActive'     => (bool)$v['IsActive'],
+    ];
+}
+
+/**
+ * Shape one service-schedule row (`venueAdminGetSchedule()`'s shape) for a
+ * JSON response — the SAME per-field names `org_venues` already emits for
+ * a schedule object, plus `orgId`/`venueId` (org_venues nests schedules
+ * under their venue so never needs either repeated). Used by the O4
+ * org_admin_schedule_save action.
+ */
+function _apiScheduleWire(?array $s): ?array
+{
+    if ($s === null) { return null; }
+    return [
+        'id'             => (int)$s['Id'],
+        'orgId'          => (int)$s['OrgId'],
+        'venueId'        => (int)$s['VenueId'],
+        'title'          => (string)$s['Title'],
+        'dayOfWeek'      => (int)($s['DayOfWeek'] ?? 0),
+        'startTime'      => (string)$s['StartTime'],
+        'durationMins'   => (int)$s['DurationMins'],
+        'recurrenceKind' => (string)$s['RecurrenceKind'],
+        'timeZone'       => (string)$s['_EffTz'],
+        'isActive'       => (bool)$s['IsActive'],
+    ];
+}
+
 /**
  * Extract a Bearer token from the Authorization header.
  *
@@ -20331,16 +29146,43 @@ function getAuthBearerToken(): ?string
  * request, we only bump when the current ExpiresAt is less than
  * (30 days - 1 day) from now — i.e. at most once per day per token.
  * Also refreshes the browser-side cookie lifetime so the two stay in sync.
+ *
+ * NEVER INSIDE A TRANSACTION, AND NEVER FAILS THE REQUEST (#2137 review
+ * round 9 — the eighth review's L1, the lead's decision 1). The slide is a
+ * best-effort write to the token's own row, and it can run inside somebody
+ * else's transaction: logActivity() works out who is signed in (through
+ * getAuthenticatedUser()) while a save's transaction is open. Since round 7
+ * its catch passed a deadlock or a lock wait timeout back — right inside a
+ * transaction, but outside one another request holding the token's row for a
+ * moment made getAuthenticatedUser() itself throw (so the request asking who
+ * is signed in failed), and cost logActivity() its activity row. Checked on
+ * MariaDB 11.8 and MySQL 8.4 before this change: both happened.
+ * So now, like the geo cache (ihymnsGeoCachePut()): while a transaction is
+ * open on the connection — or when that cannot be told — this writes nothing
+ * (the next request outside a transaction slides the token), asked with
+ * dbTransactionIsOpen() BEFORE the write; and the write therefore runs only
+ * outside a transaction, where an error on it has ended nothing but this one
+ * row, so its catch logs every error and carries on. That catch does not
+ * start with the shared guard and is on the allow-list of
+ * tests/php/test-transaction-catch-audit.php with this reason. Tested in
+ * tests/php/test-activity-log-outside-transaction.php (Part D).
+ *
+ * getAuthenticatedUser() calls this only when the slide is due (its own read
+ * of the token answers that, with the same comparison as the UPDATE below),
+ * so the "is a transaction open?" question costs nothing on the other days.
  */
 function slideAuthTokenExpiry(string $rawToken): void
 {
+    $db = getDbMysqli();   /* the connection getAuthenticatedUser() has just read the token with */
+    if (dbTransactionIsOpen($db) !== false) {
+        return;
+    }
     try {
         $hashedToken  = hash('sha256', $rawToken);
         $newExpiresTs = time() + 30 * 86400;
         $newExpiresAt = gmdate('Y-m-d H:i:s', $newExpiresTs);
         $threshold    = gmdate('Y-m-d H:i:s', time() + 29 * 86400);
 
-        $db = getDbMysqli();
         /* #1409 — LastSeenAt piggybacks on this SAME already-throttled
            UPDATE (fires at most once per ~24h of active use PER TOKEN)
            rather than a new per-request write. A "last active" column read
@@ -20357,11 +29199,16 @@ function slideAuthTokenExpiry(string $rawToken): void
            getAuthenticatedUser() itself once the extra per-request query is
            judged worth it — deliberately NOT done here. */
         $hasDeviceMetaCols = function_exists('apiTokensDeviceMetaColumnsExist') && apiTokensDeviceMetaColumnsExist($db);
+        /* Security review finding 2: only a sign-in that is STILL live may be renewed (`ExpiresAt > now`,
+           inside the same UPDATE so there is no gap). A sign-out sets the expiry to a second ago; without
+           this, a renewal that was already in flight would write a fresh 30 days over that ended row and
+           bring the sign-in back to life. */
+        $nowStr = gmdate('Y-m-d H:i:s');
         $sql = $hasDeviceMetaCols
-            ? 'UPDATE tblApiTokens SET ExpiresAt = ?, LastSeenAt = UTC_TIMESTAMP() WHERE Token = ? AND ExpiresAt < ?'
-            : 'UPDATE tblApiTokens SET ExpiresAt = ? WHERE Token = ? AND ExpiresAt < ?';
+            ? 'UPDATE tblApiTokens SET ExpiresAt = ?, LastSeenAt = UTC_TIMESTAMP() WHERE Token = ? AND ExpiresAt < ? AND ExpiresAt > ?'
+            : 'UPDATE tblApiTokens SET ExpiresAt = ? WHERE Token = ? AND ExpiresAt < ? AND ExpiresAt > ?';
         $stmt = $db->prepare($sql);
-        $stmt->bind_param('sss', $newExpiresAt, $hashedToken, $threshold);
+        $stmt->bind_param('ssss', $newExpiresAt, $hashedToken, $threshold, $nowStr);
         $stmt->execute();
         $bumped = $stmt->affected_rows > 0;
         $stmt->close();
@@ -20371,9 +29218,10 @@ function slideAuthTokenExpiry(string $rawToken): void
             setAuthTokenCookie($rawToken, $newExpiresTs);
         }
     } catch (\Throwable $e) {
-        /* Non-fatal: sliding expiry is best-effort. Logged so admins
-           notice if the UPDATE is failing systematically (e.g.,
-           tblApiTokens DDL drift). */
+        /* Non-fatal: sliding expiry is best-effort, and this runs only
+           outside a transaction (see above), so every error is logged and
+           walked past. Logged so admins notice if the UPDATE is failing
+           systematically (e.g., tblApiTokens DDL drift). */
         error_log('[api/slideAuthTokenExpiry] ' . $e->getMessage());
     }
 }
@@ -20409,26 +29257,37 @@ function getAuthenticatedUser(): ?array
     }
     $avatarSvcCol = $hasAvatarSvcCol ? ', u.AvatarService' : ', NULL AS AvatarService';
     $emailCol     = ', u.Email';
+    /* #2137 review round 9 — is the 30-day slide due (under 29 days left)?
+       The SAME comparison slideAuthTokenExpiry()'s UPDATE makes, read here
+       with the user so the slide (and its "is a transaction open?" question)
+       runs only on the day it can change something. Removed from the row
+       below, so callers see exactly the columns they did before. */
+    $slideThreshold = gmdate('Y-m-d H:i:s', time() + 29 * 86400);
 
     $stmt = $db->prepare(
         "SELECT u.Id, u.Username, u.DisplayName, u.Role
                 {$emailCol}
                 {$avatarSvcCol}
+                , (t.ExpiresAt < ?) AS _SlideDue
          FROM tblApiTokens t
          JOIN tblUsers u ON u.Id = t.UserId
          WHERE t.Token = ? AND t.ExpiresAt > ? AND u.IsActive = 1"
     );
-    $stmt->bind_param('ss', $hashedToken, $now);
+    $stmt->bind_param('sss', $slideThreshold, $hashedToken, $now);
     $stmt->execute();
     $user = $stmt->get_result()->fetch_assoc();
     $stmt->close();
 
     if (!$user) return null;
+    $slideDue = (int)($user['_SlideDue'] ?? 1) === 1;
+    unset($user['_SlideDue']);
 
     /* Sliding expiry (#390) — any active use extends the token 30 days,
        at most once per day per token. Keeps long-term users signed in
        without daily DB writes. */
-    slideAuthTokenExpiry($token);
+    if ($slideDue) {
+        slideAuthTokenExpiry($token);
+    }
 
     $user['Id'] = (int)$user['Id'];
     return $user;

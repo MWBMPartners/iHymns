@@ -11,10 +11,23 @@
 /* ── localStorage Keys ─────────────────────────────────────────────────── */
 
 /* Core data */
+/**
+ * The device details every BROWSER sign-in must send (login, register, emailed link or code, Apple on the web).
+ * ELI5: a browser says "I am the web" so the server never mistakes its sign-in for an Apple app's, and the
+ * "give this device its own sign-in" actions refuse it. Native apps send their own platform instead.
+ * A guard (tests/test-web-signin-platform.js) finds every browser sign-in call from the tree and fails if one
+ * leaves this out. Rule #55.
+ */
+export const WEB_DEVICE_DETAILS = Object.freeze({ platform: 'web' });
+
 export const STORAGE_FAVORITES      = 'ihymns_favorites';
 export const STORAGE_SETLISTS       = 'ihymns_setlists';
 export const STORAGE_HISTORY        = 'ihymns_history';
 export const STORAGE_SEARCH_HISTORY = 'ihymns_search_history';
+/* "Keep my recent searches in my account" (PR 2b, #2177; registry entry privacy.syncSearchHistory). 'true' when the
+   person switched it on, absent when off (the default). It decides whether the recent-searches list above travels to
+   the account at all. */
+export const STORAGE_SYNC_SEARCH_HISTORY = 'ihymns_sync_search_history';
 export const STORAGE_CUSTOM_TAGS    = 'ihymns_custom_tags';
 export const STORAGE_OWNER_ID       = 'ihymns_owner_id';
 
@@ -53,8 +66,16 @@ export const STORAGE_PLAYLIST_CONTEXT   = 'ihymns_playlist_context';
    share-id (legacy 8-hex OR a base64url capability token) and, crucially,
    does NOT match a legacy base64 blob (those carry `+`/`/`/`=` and run far
    longer than 64 chars) — so the shared page still routes an old inline-payload
-   link to parseLegacySharedSetlist(). Kept in sync with the PHP fold by the C6
-   guard (tests/php/test-setlist-share-tokens.php), not by this comment. */
+   link to parseLegacySharedSetlist().
+
+   Three separate places decide what a valid share code looks like: this one,
+   the server fold named above, and the `/setlist/shared/<code>` route in
+   index.php. What holds them together is not this comment — it is
+   tests/php/test-setlist-share-tokens.php, which reads all three out of the
+   tree on every run and makes them answer the same yes/no about the same list
+   of candidate codes. (Until #2110 that sentence named a guard that had never
+   been written, which is worse than saying nothing: a reviewer reads it and
+   reasonably stops checking.) */
 export const SHARE_ID_RE = /^[A-Za-z0-9_-]{6,64}$/;
 
 /* Status & consent */
@@ -86,6 +107,32 @@ export const STORAGE_AUTH_USER          = 'ihymns_auth_user';
 export const STORAGE_SETLISTS_SYNCED_AT  = 'ihymns_setlists_synced_at';
 export const STORAGE_FAVORITES_SYNCED_AT = 'ihymns_favorites_synced_at';
 
+/* Favourites the person added / removed ON PURPOSE on this device that the server has not yet
+   acknowledged (account/profile rewrite PR 2a, step 2a-4). The client half of the favourites delete
+   markers: the server distinguishes a protocol-2 client by the PRESENCE of a `deleted` key, and uses
+   `added` to tell "added back on purpose" from "an old copy that still holds it".
+   PERSISTED, like STORAGE_SETLISTS_DELETED, so a removal made offline (or just before the tab closed)
+   is still announced. Recorded even when signed out, capped at 500 each (newest kept). Both keys are
+   PERSONAL DATA (account-data-owner.js stashes and clears them with the favourites), and a sync clears
+   only the ids it actually sent. */
+export const STORAGE_FAVORITES_ADDED   = 'ihymns_favorites_added';
+export const STORAGE_FAVORITES_DELETED = 'ihymns_favorites_deleted';
+
+/* The period picked on the home page's "Your most viewed" card (30d | 90d | 12m | all). A device
+   choice for now (PR 2a, 2a-7); the registry entry home.mostViewedPeriod will carry it to the account. */
+export const STORAGE_MOST_VIEWED_PERIOD = 'ihymns_most_viewed_period';
+
+/* The profile sync's own bookkeeping (PR 2b, 2b-5; js/modules/profile-sync.js).
+   OUTBOX: the small personal changes this device has made and the server has not yet confirmed. It
+   survives a reload and being offline. CURSOR: how far this device has read the person's profile.
+   Both name the person they belong to INSIDE the stored value and are dropped when a different person
+   signs in on the same device (A7), so one person's pending changes are never sent to another's account.
+   SCHEMA: the last good copy of the server's list of personal settings (`profile_schema`) with its tag,
+   so the app still starts offline. None of the three travels in the shared settings cookie. */
+export const STORAGE_PROFILE_OUTBOX = 'ihymns_profile_outbox';
+export const STORAGE_PROFILE_CURSOR = 'ihymns_profile_cursor';
+export const STORAGE_PROFILE_SCHEMA = 'ihymns_profile_schema';
+
 /* Pending explicit set-list deletions (#1661) — the ids this device has
    deleted but not yet had acknowledged by a successful sync.
    PERSISTED, not in-memory, and that is the whole point: a deletion made
@@ -97,8 +144,63 @@ export const STORAGE_FAVORITES_SYNCED_AT = 'ihymns_favorites_synced_at';
    actually accepted (see UserAuth.syncSetlists). */
 export const STORAGE_SETLISTS_DELETED    = 'ihymns_setlists_deleted';
 
+/* "This store has edits the account has not been told about" marks (PR 2c review, epic #2180; js/modules/unsent-edits.js).
+   One per store: set lists, favourites (adds, removals and tag edits) and the custom-tag pool. The value is a stamp that
+   changes on every local edit; a push clears the mark only if the stamp is still the one it started with, so an edit made
+   while the push was in the air keeps the mark. Sign-out counts these as "not sent yet" (sign-out-guard.js). PERSONAL DATA:
+   stashed and cleared with the lists they describe (account-data-owner.js). */
+export const STORAGE_SETLISTS_UNSENT    = 'ihymns_setlists_unsent';
+export const STORAGE_FAVORITES_UNSENT   = 'ihymns_favorites_unsent';
+export const STORAGE_CUSTOM_TAGS_UNSENT = 'ihymns_custom_tags_unsent';
+
+/* Whose saved songs are currently on THIS device (account/profile rewrite A7,
+   epic #2180). The id of the account whose favourites, set lists, custom tags
+   and history the device's local copies belong to, recorded when that account's
+   data was last absorbed. If a DIFFERENT person signs in on the same device, the
+   previous person's data is moved aside (see js/modules/account-data-owner.js)
+   instead of being merged into the new account. DEVICE-LOCAL BY DESIGN: it names
+   an account, so it must never travel in the shared settings cookie (it is not
+   in settings-sync-registry.js, and the name contains "owner_id" so the
+   registry guard treats it as private). */
+export const STORAGE_DATA_OWNER_UID     = 'ihymns_data_owner_id';
+
+/* The one safe-keeping place for the previous person's data on a shared device
+   (A7). Full key is this prefix plus the account id; at most ONE exists. */
+export const STORAGE_STASH_PREFIX       = 'ihymns_stash_';
+
 /* Accessibility — Colour Vision Deficiency mode (#319) */
 export const STORAGE_CVD_MODE           = 'ihymns_cvd_mode';
+
+/* Accessibility — opt-in "accessible links" display mode (#1984, S1). Value
+   'on' | absent (default off — see rule #18: prose links have NO at-rest
+   colour/underline cue by default, which the owner deliberately reversed
+   #951/#952 for). When 'on', the global `<a>` (app.css Section 2.5) and
+   `.song-meta-link` gain an at-rest accent COLOUR (WCAG 1.4.1 "Use of
+   Colour") without reintroducing the banned underline/border. Mirrors
+   STORAGE_CVD_MODE exactly: independent of theme, read directly by
+   applyTheme() (not routed through Settings.get()/set()'s `ihymns_`-prefix
+   derivation) so admin-theme-init.php's synchronous mirror can read the
+   SAME literal key with no prefix mismatch. */
+export const STORAGE_LINK_EMPHASIS      = 'ihymns_link_emphasis';
+
+/* Keyboard shortcuts on/off (value 'true' | 'false'). One of the display
+   settings that follows a signed-in user between devices and, when the
+   cross-site sync is switched on, between iHymns's own sites (#2143). It was
+   typed out as a bare string in settings.js until the shared settings registry
+   (js/modules/settings-sync-registry.js) needed to import it. */
+export const STORAGE_KEYBOARD_SHORTCUTS = 'ihymns_keyboardShortcuts';
+
+/* #2143 — when each shared display setting was last changed on THIS site, as a
+   small JSON object { "<key>": <whole-number time stamp> }. Used by the
+   cross-site settings sync (js/modules/settings-sync-core.js) to tell which of
+   two copies of a setting is newer. DEVICE-LOCAL BY DESIGN: it is never in the
+   shared-settings registry, so it never travels between sites or into the
+   shared cookie. */
+export const STORAGE_XSITE_STAMPS       = 'ihymns_xsite_stamps';
+
+/* #2143 — set to '1' once the old `ihymns_sync` cookie has been read by the
+   rebuilt cookie sync, so that one-time import never repeats. Device-local. */
+export const STORAGE_XSITE_LEGACY_IMPORTED = 'ihymns_xsite_legacy_imported';
 
 /* Offline downloads — whether to also cache MIDI audio when bulk-saving songs.
    CANONICAL key, value '1' | '0'. */
@@ -119,6 +221,32 @@ export const STORAGE_OFFLINE_INCLUDE_AUDIO_LEGACY = 'ihymns_includeAudioOffline'
 
 /* Dynamic key prefix (appended with song ID) */
 export const STORAGE_TRANSPOSE_PREFIX   = 'ihymns_transpose_';
+
+/* #1270 — two-column chord-chart layout toggle. Deliberately a single GLOBAL
+   flag (not per-song like STORAGE_TRANSPOSE_PREFIX above): a guitarist who
+   prefers reading chord charts in two columns wants that on every song, not
+   re-toggled per page. Value '1' | absent (mirrors STORAGE_OFFLINE_INCLUDE_AUDIO's
+   canonical-key shape above — presence, not a stringly 'true'/'false'). */
+export const STORAGE_CHORD_COLUMNS      = 'ihymns_chord_columns';
+
+/* #1271 — per-song capo + octave DISPLAY overlay (per-song, like
+   STORAGE_TRANSPOSE_PREFIX above — NOT global like STORAGE_CHORD_COLUMNS,
+   since a capo/octave choice is specific to how one song is being played).
+   See js/modules/transpose.js composeChordDisplay() for how capo composes
+   with the transpose offset into what a chord shape shows; octave never
+   reaches that composition at all — it is display-only. */
+export const STORAGE_CAPO_PREFIX        = 'ihymns_capo_';
+export const STORAGE_OCTAVE_PREFIX      = 'ihymns_octave_';
+
+/* #1265 — chord-display notation. Deliberately GLOBAL (like
+   STORAGE_CHORD_COLUMNS above, NOT per-song like STORAGE_TRANSPOSE_PREFIX):
+   which notation a musician reads chords in ("I read Nashville numbers") is
+   a trait of the musician, not of any one song — stated explicitly in the
+   #1265 sub-decisions. Value 'letters' (default) | 'nashville' | 'solfege'
+   (movable-do) | 'solfege-fixed'. See js/utils/chord-notation.js for the
+   pure converters and transpose.js's renderChordToken() for the ONE
+   dispatcher that composes this pref with the existing offset/capo seam. */
+export const STORAGE_CHORD_NOTATION     = 'ihymns_chord_notation';
 
 /* #1770 §4.7 — Live Follow leader-idle timeout, the USER layer of the
    three-layer precedence chain (app default → org override → user
@@ -171,6 +299,16 @@ export const EVT_REFRESH_REQUESTED        = 'ihymns:refresh-requested';
 export const EVT_REFRESH_COMPLETE         = 'ihymns:refresh-complete';
 export const EVT_FETCH_FAILED             = 'ihymns:fetch-failed';
 export const EVT_FETCH_SUCCEEDED          = 'ihymns:fetch-succeeded';
+/* Account/profile rewrite C2 (epic #2180): fired on `window` by apiFetch() when
+   the server answers a same-origin request with 409 + reason
+   ACCOUNT_WRITES_OFF_REASON, meaning "saving to accounts is paused on this
+   site". app.js listens and shows ONE quiet notice per page load; the change
+   itself stays on the device. */
+export const EVT_ACCOUNT_WRITES_OFF       = 'ihymns:account-writes-off';
+/* The reason code the server puts on that 409. MUST equal ACCOUNT_WRITES_OFF_REASON in
+   includes/account_write_gate.php (tests/php/test-account-write-gate.php compares
+   them, rule #35). Clients branch on the 409 status and this code, never the sentence. */
+export const ACCOUNT_WRITES_OFF_REASON    = 'account_writes_off_here';
 export const EVT_LANGUAGE_FILTER_CHANGED  = 'ihymns:language-filter-changed';
 export const EVT_OFFLINE_SETTINGS_CHANGED = 'ihymns:offline-settings-changed';
 /* #1786 Option B — fired on `document` by list-sort.js every time a
@@ -182,6 +320,20 @@ export const EVT_OFFLINE_SETTINGS_CHANGED = 'ihymns:offline-settings-changed';
    the page; now that list-sort.js owns sorting, the strip has to learn
    about a re-order it didn't itself perform. */
 export const EVT_LIST_SORT_CHANGED = 'ihymns:list-sort-changed';
+/* #2143 — fired on `document` by the cross-site settings sync
+   (settings-sync.js) after it has changed one or more local display settings
+   because a newer value arrived from another iHymns site, `detail: { keys }`.
+   Dispatcher: CrossSiteSync.init() / its visibility handler. Listener:
+   settings.js, which re-applies theme, text size and the other visual
+   settings so the change shows at once. */
+export const EVT_XSITE_SETTINGS_APPLIED = 'ihymns:xsite-settings-applied';
+/* The profile sync (js/modules/profile-sync.js) wrote values it received from the person's account into
+   local storage. detail.keys = the storage keys it changed. Settings listens and re-applies what is visual. */
+export const EVT_PROFILE_APPLIED = 'ihymns:profile-applied';
+/* The profile sync switched between "doing the work" and "not doing it" (signed in or out, the person's own settings-sync
+   switch, or the site answering that it is off or not ready). detail.active = the new answer. Dispatcher: ProfileSync.refreshActive().
+   Listener: search-history-sync-row.js, so the "Keep my recent searches" row appears and disappears at once. */
+export const EVT_PROFILE_ACTIVE_CHANGED = 'ihymns:profile-active-changed';
 
 /* ── Songbook Name Lookup ─────────────────────────────────────────────── */
 
@@ -269,15 +421,22 @@ export async function loadSongbookRegistry(apiUrl) {
         const data = await res.json();
         for (const book of (data.songbooks || [])) {
             if (book && book.id) {
-                /* Only the NAME is kept. An `isOfficial` flag was stored here
-                   too, read by exactly one exported helper that nothing ever
-                   called — both removed in #1696. When #1531 part 2 is actually
-                   built it should shape this against the requirements it has
-                   then; the API still sends `isOfficial`, so re-adding it is one
-                   line. (Rule #20's reasoning, applied to JS: a helper written
-                   against guessed requirements is the same mistake as a guessed
-                   schema.) */
-                _SONGBOOK_REGISTRY.set(book.id, { name: book.name || '' });
+                /* #1531 part 2 — `isOfficial` re-added (it lived here once,
+                   was removed in #1696 as a no-caller orphan — see
+                   songbookIsOfficial() below for that history). The API has
+                   sent `isOfficial` all along (SongData::getSongbooks(),
+                   `b.IsOfficial AS isOfficial`, CLAUDE.md rule #24); this is
+                   the one line that reads it back into the client registry
+                   now that something actually consumes it. */
+                _SONGBOOK_REGISTRY.set(book.id, {
+                    name: book.name || '',
+                    /* Preserve "the API didn't send a boolean" as `undefined`
+                       rather than coercing it to `false` — songbookIsOfficial()
+                       below treats a non-boolean as unresolved and assumes
+                       Official (the safe default), which a stray `false`
+                       here would defeat. */
+                    isOfficial: typeof book.isOfficial === 'boolean' ? book.isOfficial : undefined,
+                });
             }
         }
     } catch {
@@ -291,16 +450,28 @@ export function songbookFullName(abbr) {
     return (entry && entry.name) || null;
 }
 
-/* songbookIsOfficial() lived here until #1696. It was written as the enabling
-   helper for #1531 part 2 ("Unofficial → show writing team") and its own
-   definition was the ONLY match in the entire tree — no caller, on any surface.
-   That is precisely the shape the orphan programme exists to remove: a
-   shipped-looking capability that does nothing, which reads to the next person
-   as though part 2 were half-built.
-
-   Worth noting WHY it survived so long: tests/php/test-orphan-inventory.php
-   derives its corpus from dispatch surfaces, schema tables and entitlement
-   labels, and a plain exported JS helper is none of those — the guard is
-   structurally blind to this class and honestly says so in its header. Whether
-   it should grow an unimported-export check is on the record in #1696 and is
-   NOT settled by this deletion. */
+/**
+ * Is this songbook Official (`tblSongbooks.IsOfficial = 1`, rule #24)?
+ *
+ * #1531 part 2 — re-added. A same-named helper lived here once, was removed
+ * in #1696 as a no-caller orphan ("a shipped-looking capability that does
+ * nothing" — see that issue), and the registry stopped carrying the flag at
+ * all. Re-adding it now that `js/modules/search.js` actually branches on it
+ * (italic writing-team credits for Unofficial books — callers test
+ * `!songbookIsOfficial(abbr)`) is the difference #1696 asked for: shape the
+ * helper against a REAL consumer, not a guessed one.
+ *
+ * @param {string} abbr Songbook abbreviation
+ * @returns {boolean} `true` for a genuinely Official book AND for an abbr the
+ *   registry hasn't loaded/resolved yet (assume-official is the safe
+ *   default: misreporting an OFFICIAL book as Unofficial would italicize
+ *   real songbook provenance, while the reverse just withholds the italic
+ *   affordance until the registry has loaded — matching songbookFullName()'s
+ *   same best-effort posture above). `false` only once the registry has
+ *   POSITIVELY resolved this abbr as Unofficial.
+ */
+export function songbookIsOfficial(abbr) {
+    const entry = _SONGBOOK_REGISTRY.get(abbr);
+    if (!entry || typeof entry.isOfficial !== 'boolean') return true;
+    return entry.isOfficial;
+}

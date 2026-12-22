@@ -24,9 +24,7 @@ if (!isAuthenticated()) {
 }
 $u = getCurrentUser();
 if (!$u || !hasRole((string)($u['role'] ?? ''), 'editor')) {
-    http_response_code(403);
-    echo '<!DOCTYPE html><html lang="en"><body><h1>403 — editor access required</h1></body></html>';
-    exit;
+    adminDenyRole('editor');
 }
 
 /* CSRF token api2.php validates (X-CSRF-Token header), emitted as a <meta> for
@@ -155,6 +153,56 @@ $recordingIdTypesForJs = array_map(
    seeds (licence_registry.php), so the pickers still populate. */
 require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'licence_registry.php';
 $licenceTypesForJs = licenceTypesForPicker(getDbMysqli());
+
+/* #1869 (epic #1863, rule #43's LAST item — registry SOURCING, not a
+   typeahead) — the song-part type vocabulary for the Structure tab's section
+   <select> (structure-tab.js), shipped the SAME "server-derive the vocab"
+   convention as the three registries above. songPartTypesForPicker() is
+   existence-gated (rule #19/#20) and returns [] — never throws — on an
+   un-migrated install, in which case structure-tab.js falls back to its own
+   small built-in list rather than this file carrying a second copy of it
+   (see includes/song_part_type_helpers.php's header for why the fallback
+   lives client-side only). */
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_part_type_helpers.php';
+$songPartTypesForJs = songPartTypesForPicker(getDbMysqli());
+
+/* #2073 commit 7 — the served voice-part vocabulary for the Structure
+   tab's "Who sings" panel (v2/voices-panel.js), shipped the SAME
+   "server-derive the vocab, no second list" convention as the registries
+   above (rule #35/#43): the panel's part `<select>` is built ONLY from
+   THIS list, never a hand-typed kind list of its own, so it can never
+   offer a kind `vocalPartsUpsert()` would then 400 on.
+   `vocalPartsKindsProjection()` (includes/vocal_parts.php) is a pure,
+   DB-free function — it always returns the full kind list regardless of
+   migration state, but a curator must not be able to PICK any of them on
+   an un-migrated install (every write would just 409), so this is gated
+   on `vocalPartsTablesReady()` the same way this file's own Structure-tab
+   hooks gate the whole panel — `[]` here is exactly what makes the panel
+   render its calm "not available on this install yet" notice instead of
+   a populated-but-doomed picker (mirrors `$songPartTypesForJs`'s own
+   un-migrated-install posture two lines up). */
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'vocal_parts.php';
+$vocalPartKindsForJs = vocalPartsTablesReady(getDbMysqli()) ? vocalPartsKindsProjection() : [];
+
+/* #1862 (epic #1863) — server-derived config for the Metadata tab's
+   public-domain suggestion hint, shipped the SAME "server-derive the vocab/
+   config, no second list" convention as the three registries above
+   (rule #35): the life-plus term is the ONE code constant
+   (includes/pd_suggest.php's IHYMNS_PD_LIFE_PLUS_YEARS, decision D4) and the
+   publication-year fallback threshold is the plain app setting
+   'pd_publication_year_threshold' (configurable at /manage/configuration,
+   default 1900, decision D3) — metadata-tab.js reads both from here rather
+   than hardcoding either, so the hint text and the server's own fold
+   (includes/pd_suggest.php's pdSuggestFold()) can never silently disagree. */
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pd_suggest.php';
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'maintenance.php';
+$pdSuggestForJs = [
+    'lifePlusYears'        => IHYMNS_PD_LIFE_PLUS_YEARS,
+    'publicationThreshold' => (int)getAppSetting(
+        IHYMNS_PD_PUBLICATION_THRESHOLD_SETTING_KEY,
+        (string)IHYMNS_PD_PUBLICATION_THRESHOLD_DEFAULT
+    ),
+];
 ?><!DOCTYPE html>
 <html lang="en">
 <head>
@@ -190,6 +238,16 @@ $licenceTypesForJs = licenceTypesForPicker(getDbMysqli());
     <?php require dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head-favicon.php'; ?>
 </head>
 <body class="p-0">
+    <!-- a11y audit L8 (WCAG 2.4.1 Bypass Blocks, 2026-08-30): this shell
+         already had an <h1> (below) but no skip link — same standalone-
+         shell reasoning as manage/editor/index.php's own copy (this page
+         deliberately doesn't include admin-nav.php, see the comment
+         below). -->
+    <a href="#v2-main"
+       class="visually-hidden-focusable position-absolute top-0 start-0 p-3 bg-primary text-white z-3"
+       id="skip-nav">
+        Skip to main content
+    </a>
     <?php
     /* Slim editor navbar (Issue A, #1856) — adapted from the legacy editor's
        (manage/editor/index.php:170-269) minus its Save/Revisions/Import
@@ -201,26 +259,26 @@ $licenceTypesForJs = licenceTypesForPicker(getDbMysqli());
     <nav class="navbar navbar-editor d-flex align-items-center">
         <a class="navbar-brand d-flex align-items-center gap-2" href="/manage/"
            title="Back to Admin Dashboard">
-            <i class="bi bi-music-note-beamed"></i>
+            <i aria-hidden="true" class="bi bi-music-note-beamed"></i>
             <span class="navbar-brand-text">iHymns Song Editor</span>
         </a>
         <div class="d-flex align-items-center gap-2 me-auto ms-2">
             <a href="/manage/" class="btn btn-sm btn-outline-secondary" title="Back to Admin Dashboard">
-                <i class="bi bi-speedometer2 me-1"></i>Dashboard
+                <i aria-hidden="true" class="bi bi-speedometer2 me-1"></i>Dashboard
             </a>
             <a href="/" class="btn btn-sm btn-outline-secondary" title="Back to the iHymns app home">
-                <i class="bi bi-house me-1"></i>Home
+                <i aria-hidden="true" class="bi bi-house me-1"></i>Home
             </a>
         </div>
         <div class="d-flex align-items-center gap-2">
             <?php if (hasRole((string)($u['role'] ?? ''), 'admin')): ?>
             <a href="/manage/users" class="btn btn-sm btn-outline-secondary me-1" title="User management">
-                <i class="bi bi-people me-1"></i>Users
+                <i aria-hidden="true" class="bi bi-people me-1"></i>Users
             </a>
             <?php endif; ?>
             <span class="text-muted small d-none d-md-inline me-1"><?= htmlspecialchars((string)($u['display_name'] ?? $u['username'] ?? '')) ?></span>
             <a href="/manage/logout" class="btn btn-sm btn-outline-secondary" title="Sign out">
-                <i class="bi bi-box-arrow-right me-1"></i>Logout
+                <i aria-hidden="true" class="bi bi-box-arrow-right me-1"></i>Logout
             </a>
         </div>
     </nav>
@@ -248,7 +306,7 @@ $licenceTypesForJs = licenceTypesForPicker(getDbMysqli());
         </aside>
         <div id="v2-grip" class="border-end border-start d-none d-lg-block" title="Drag to resize"></div>
 
-        <main class="flex-grow-1 overflow-auto p-3" style="min-width: 0;">
+        <main class="flex-grow-1 overflow-auto p-3" style="min-width: 0;" id="v2-main" tabindex="-1">
             <div class="d-flex align-items-center gap-2 mb-2 flex-wrap">
                 <?php /* #1845 — below lg the song list is the offcanvas drawer above,
                          not in-flow content; this is its only way in. Bootstrap's own
@@ -256,7 +314,7 @@ $licenceTypesForJs = licenceTypesForPicker(getDbMysqli());
                          OPEN it — only to close it programmatically, see the boot
                          script's hideSidebarPanel() below). */ ?>
                 <button type="button" class="btn btn-sm btn-outline-secondary d-lg-none" data-bs-toggle="offcanvas" data-bs-target="#v2-sidebar-panel" aria-controls="v2-sidebar-panel"><i class="bi bi-list" aria-hidden="true"></i><span class="ms-1">Songs</span></button>
-                <h1 class="h5 mb-0"><i class="bi bi-music-note-list me-2"></i>Song Editor <span class="badge bg-info">v2</span></h1>
+                <h1 class="h5 mb-0"><i aria-hidden="true" class="bi bi-music-note-list me-2"></i>Song Editor <span class="badge bg-info">v2</span></h1>
                 <div class="ms-auto d-flex gap-2 flex-wrap">
                     <?php /* #1846 — manual Save: flushes every tab's pending DEBOUNCED
                              writes early + confirms once they've settled. Autosave keeps
@@ -265,17 +323,24 @@ $licenceTypesForJs = licenceTypesForPicker(getDbMysqli());
                              loaded, and is enabled in loadSong() alongside the Duplicate
                              button reveal a few lines below. */ ?>
                     <button id="v2-save-btn" type="button" class="btn btn-sm btn-outline-success" disabled><i class="bi bi-check2-all me-1" aria-hidden="true"></i>Save</button>
-                    <button id="v2-new-btn" type="button" class="btn btn-sm btn-primary"><i class="bi bi-plus-lg me-1"></i>New</button>
+                    <button id="v2-new-btn" type="button" class="btn btn-sm btn-primary"><i aria-hidden="true" class="bi bi-plus-lg me-1"></i>New</button>
+                    <!-- #1997 — guided alternative to the plain New-song modal above,
+                         built on the shared stepper (js/modules/admin-wizard.js,
+                         #1992; see manage/venues.php's #1995 wizard for the closest
+                         analog). SEPARATE button + SEPARATE modal (#v2-new-wizard-
+                         modal, below) — #v2-new-btn/#v2-new-modal stay byte-
+                         identical, untouched by this addition. -->
+                    <button id="v2-new-wizard-btn" type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#v2-new-wizard-modal" title="Guided, step-by-step new song"><i aria-hidden="true" class="bi bi-magic me-1"></i>Guided</button>
                     <!-- #1783 — Duplicate the open song as a starting point for a new
                          songbook. Hidden until a song is loaded (shown in loadSong). -->
-                    <button id="v2-duplicate-btn" type="button" class="btn btn-sm btn-outline-primary d-none" title="Duplicate this song as a starting point for a new songbook"><i class="bi bi-files me-1"></i>Duplicate</button>
-                    <a href="/manage/editor/import2.php" class="btn btn-sm btn-outline-secondary"><i class="bi bi-upload me-1"></i>Import</a>
-                    <button id="v2-reflow-btn" type="button" class="btn btn-sm btn-outline-secondary"><i class="bi bi-text-paragraph me-1"></i>Reflow</button>
+                    <button id="v2-duplicate-btn" type="button" class="btn btn-sm btn-outline-primary d-none" title="Duplicate this song as a starting point for a new songbook"><i aria-hidden="true" class="bi bi-files me-1"></i>Duplicate</button>
+                    <a href="/manage/editor/import2.php" class="btn btn-sm btn-outline-secondary"><i aria-hidden="true" class="bi bi-upload me-1"></i>Import</a>
+                    <button id="v2-reflow-btn" type="button" class="btn btn-sm btn-outline-secondary"><i aria-hidden="true" class="bi bi-text-paragraph me-1"></i>Reflow</button>
                     <div class="dropdown">
-                        <button id="v2-export-btn" type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false"><i class="bi bi-download me-1"></i>Export</button>
+                        <button id="v2-export-btn" type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false"><i aria-hidden="true" class="bi bi-download me-1"></i>Export</button>
                         <ul class="dropdown-menu dropdown-menu-end" id="v2-export-menu"></ul>
                     </div>
-                    <button id="v2-delete-btn" type="button" class="btn btn-sm btn-outline-danger"><i class="bi bi-trash me-1"></i>Delete</button>
+                    <button id="v2-delete-btn" type="button" class="btn btn-sm btn-outline-danger"><i aria-hidden="true" class="bi bi-trash me-1"></i>Delete</button>
                     <?php /* #1601 — MUST carry ?legacy=1: /manage/editor/ now redirects
                              here, so a bare link would bounce straight back and read as
                              a broken button. */ ?>
@@ -287,9 +352,16 @@ $licenceTypesForJs = licenceTypesForPicker(getDbMysqli());
             <!-- Bulk-actions bar (shown when songs are selected in the sidebar's Select mode) -->
             <div id="v2-bulk-bar" class="alert alert-info py-2 px-3 d-none d-flex align-items-center gap-2 flex-wrap">
                 <span id="v2-bulk-count" class="small fw-semibold"></span>
-                <button id="v2-bulk-verify" type="button" class="btn btn-sm btn-outline-secondary"><i class="bi bi-check2-circle me-1"></i>Mark verified</button>
-                <button id="v2-bulk-tag" type="button" class="btn btn-sm btn-outline-secondary"><i class="bi bi-tag me-1"></i>Add tag…</button>
-                <button id="v2-bulk-untag" type="button" class="btn btn-sm btn-outline-secondary"><i class="bi bi-tag-fill me-1"></i>Remove tag…</button>
+                <button id="v2-bulk-verify" type="button" class="btn btn-sm btn-outline-secondary"><i aria-hidden="true" class="bi bi-check2-circle me-1"></i>Mark verified</button>
+                <button id="v2-bulk-tag" type="button" class="btn btn-sm btn-outline-secondary"><i aria-hidden="true" class="bi bi-tag me-1"></i>Add tag…</button>
+                <button id="v2-bulk-untag" type="button" class="btn btn-sm btn-outline-secondary"><i aria-hidden="true" class="bi bi-tag-fill me-1"></i>Remove tag…</button>
+                <!-- #1628 item 3 — the two remaining v1 bulk actions v2 was
+                     missing (move to a different songbook, delete) + a bulk
+                     Export so a curator can pull a format bundle for exactly
+                     the songs they've selected. -->
+                <button id="v2-bulk-move" type="button" class="btn btn-sm btn-outline-secondary"><i aria-hidden="true" class="bi bi-arrow-left-right me-1"></i>Move…</button>
+                <button id="v2-bulk-export" type="button" class="btn btn-sm btn-outline-secondary"><i aria-hidden="true" class="bi bi-download me-1"></i>Export…</button>
+                <button id="v2-bulk-delete" type="button" class="btn btn-sm btn-outline-danger"><i aria-hidden="true" class="bi bi-trash me-1"></i>Delete…</button>
                 <button id="v2-bulk-clear" type="button" class="btn btn-sm btn-outline-secondary ms-auto">Clear</button>
             </div>
 
@@ -297,14 +369,14 @@ $licenceTypesForJs = licenceTypesForPicker(getDbMysqli());
                      wrapped to 3 rows on a phone-width nav-tabs before this;
                      now they're one horizontally-scrollable row instead. */ ?>
             <ul class="nav nav-tabs mb-3 flex-nowrap overflow-x-auto" role="tablist">
-                <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#pane-structure" type="button"><i class="bi bi-list-ol me-1"></i>Structure</button></li>
-                <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#pane-metadata" type="button"><i class="bi bi-info-circle me-1"></i>Metadata</button></li>
-                <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#pane-credits" type="button"><i class="bi bi-people me-1"></i>Credits</button></li>
-                <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#pane-links" type="button"><i class="bi bi-link-45deg me-1"></i>Links</button></li>
-                <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#pane-tags" type="button"><i class="bi bi-tags me-1"></i>Tags</button></li>
-                <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#pane-media" type="button"><i class="bi bi-collection-play me-1"></i>Media</button></li>
-                <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#pane-preview" type="button"><i class="bi bi-eye me-1"></i>Preview</button></li>
-                <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#pane-revisions" type="button"><i class="bi bi-clock-history me-1"></i>Revisions</button></li>
+                <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#pane-structure" type="button"><i aria-hidden="true" class="bi bi-list-ol me-1"></i>Structure</button></li>
+                <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#pane-metadata" type="button"><i aria-hidden="true" class="bi bi-info-circle me-1"></i>Metadata</button></li>
+                <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#pane-credits" type="button"><i aria-hidden="true" class="bi bi-people me-1"></i>Credits</button></li>
+                <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#pane-links" type="button"><i aria-hidden="true" class="bi bi-link-45deg me-1"></i>Links</button></li>
+                <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#pane-tags" type="button"><i aria-hidden="true" class="bi bi-tags me-1"></i>Tags</button></li>
+                <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#pane-media" type="button"><i aria-hidden="true" class="bi bi-collection-play me-1"></i>Media</button></li>
+                <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#pane-preview" type="button"><i aria-hidden="true" class="bi bi-eye me-1"></i>Preview</button></li>
+                <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#pane-revisions" type="button"><i aria-hidden="true" class="bi bi-clock-history me-1"></i>Revisions</button></li>
             </ul>
             <div class="tab-content">
                 <div class="tab-pane fade show active" id="pane-structure"><div id="v2-structure"></div><div id="v2-arrangement" class="mt-3"></div></div>
@@ -320,11 +392,15 @@ $licenceTypesForJs = licenceTypesForPicker(getDbMysqli());
     </div>
 
     <!-- New song modal -->
-    <div class="modal fade" id="v2-new-modal" tabindex="-1" aria-hidden="true">
+    <!-- a11y audit M6 (WCAG 4.1.2/2.4.6, 2026-08-30): this modal had a
+         .modal-title heading but no id on it and no aria-labelledby on the
+         dialog — a screen reader entering it announced only "dialog" with
+         no name. Same fix as the three other plain modals below. -->
+    <div class="modal fade" id="v2-new-modal" tabindex="-1" aria-hidden="true" aria-labelledby="v2-new-modal-label">
         <div class="modal-dialog">
             <div class="modal-content">
                 <div class="modal-header">
-                    <h2 class="modal-title h6"><i class="bi bi-plus-lg me-1"></i>New song</h2>
+                    <h2 class="modal-title h6" id="v2-new-modal-label"><i aria-hidden="true" class="bi bi-plus-lg me-1"></i>New song</h2>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
@@ -347,14 +423,197 @@ $licenceTypesForJs = licenceTypesForPicker(getDbMysqli());
         </div>
     </div>
 
+    <?php /* #1997 — guided "New song" wizard. Server-rendered [data-wiz-step]
+             panes per js/modules/admin-wizard.js's markup contract (module
+             doc-block): each pane carries data-wiz-heading + a role="alert"
+             data-wiz-alert slot; [data-wiz-progress]/[data-wiz-next]/
+             [data-wiz-back] are the stepper's own generated trail + nav.
+             All domain logic (population, validation, the Finish sequence)
+             lives in manage/editor/v2/new-song-wizard.js — this markup is
+             deliberately inert without it (rule: framework here, behaviour
+             there). Inputs are id-prefixed (v2-nsw-*) and carry NO name=
+             attribute — nothing here is ever submitted as a classic HTML
+             form; every value is read by the module via getElementById. */ ?>
+    <div class="modal fade" id="v2-new-wizard-modal" tabindex="-1" aria-hidden="true" aria-labelledby="v2-new-wizard-modal-label" data-bs-backdrop="static">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title h6" id="v2-new-wizard-modal-label"><i aria-hidden="true" class="bi bi-magic me-1"></i>New song — guided</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div data-wiz-progress class="mb-3"></div>
+
+                    <section data-wiz-step data-wiz-label="Songbook">
+                        <h3 data-wiz-heading class="h6 mb-3">1. Which songbook?</h3>
+                        <div role="alert" data-wiz-alert class="alert alert-danger py-2" hidden></div>
+                        <div class="mb-0">
+                            <label class="form-label small mb-1" for="v2-nsw-songbook">Songbook</label>
+                            <select class="form-select form-select-sm" id="v2-nsw-songbook"></select>
+                        </div>
+                    </section>
+
+                    <section data-wiz-step data-wiz-label="Number" hidden>
+                        <h3 data-wiz-heading class="h6 mb-3">2. Song number <span class="text-muted small">(optional)</span></h3>
+                        <div role="alert" data-wiz-alert class="alert alert-danger py-2" hidden></div>
+                        <div class="mb-2">
+                            <label class="form-label small mb-1" for="v2-nsw-number">Number</label>
+                            <div class="d-flex gap-2 align-items-center flex-wrap">
+                                <input type="number" min="1" step="1" class="form-control form-control-sm" style="max-width: 9rem;" id="v2-nsw-number">
+                                <button type="button" class="btn btn-sm btn-outline-secondary text-nowrap" id="v2-nsw-next-free">Use next free</button>
+                            </div>
+                        </div>
+                        <div id="v2-nsw-avail" class="small" aria-live="polite" hidden></div>
+                    </section>
+
+                    <section data-wiz-step data-wiz-label="Title" hidden>
+                        <h3 data-wiz-heading class="h6 mb-3">3. Title</h3>
+                        <div role="alert" data-wiz-alert class="alert alert-danger py-2" hidden></div>
+                        <div class="mb-3">
+                            <label class="form-label small mb-1" for="v2-nsw-title">Title</label>
+                            <input type="text" class="form-control form-control-sm" id="v2-nsw-title" maxlength="500" placeholder="Song title" aria-required="true">
+                        </div>
+                        <div class="mb-0">
+                            <label class="form-label small mb-1" for="v2-nsw-alt-title-input">Also known as <span class="text-muted small">(optional)</span></label>
+                            <div class="d-flex gap-2">
+                                <input type="text" class="form-control form-control-sm" id="v2-nsw-alt-title-input" maxlength="500" placeholder="Another title this song is known by">
+                                <button type="button" class="btn btn-sm btn-outline-secondary text-nowrap" id="v2-nsw-alt-title-add">Add</button>
+                            </div>
+                            <ul class="list-unstyled d-flex flex-wrap gap-1 mt-2 mb-0" id="v2-nsw-alt-titles"></ul>
+                        </div>
+                    </section>
+
+                    <section data-wiz-step data-wiz-label="Structure" hidden>
+                        <h3 data-wiz-heading class="h6 mb-3">4. Starting structure <span class="text-muted small">(optional)</span></h3>
+                        <div role="alert" data-wiz-alert class="alert alert-danger py-2" hidden></div>
+                        <div class="row g-3">
+                            <div class="col-md-4">
+                                <label class="form-label small mb-1" for="v2-nsw-verses">Verses</label>
+                                <input type="number" min="0" max="10" step="1" class="form-control form-control-sm" id="v2-nsw-verses" value="3">
+                            </div>
+                            <div class="col-md-4 d-flex align-items-end">
+                                <div class="form-check">
+                                    <input type="checkbox" class="form-check-input" id="v2-nsw-chorus" checked>
+                                    <label class="form-check-label small" for="v2-nsw-chorus">Chorus</label>
+                                </div>
+                            </div>
+                            <div class="col-md-4 d-flex align-items-end">
+                                <div class="form-check">
+                                    <input type="checkbox" class="form-check-input" id="v2-nsw-bridge">
+                                    <label class="form-check-label small" for="v2-nsw-bridge">Bridge</label>
+                                </div>
+                            </div>
+                        </div>
+                        <p class="form-text small mb-0">Blank sections are added in order (Verse 1, Chorus, Verse 2…) — edit, reorder or add more on the Structure tab afterwards.</p>
+                    </section>
+
+                    <section data-wiz-step data-wiz-label="Review" hidden>
+                        <h3 data-wiz-heading class="h6 mb-3">5. Review &amp; create</h3>
+                        <div role="alert" data-wiz-alert class="alert alert-danger py-2" hidden></div>
+                        <dl class="row small mb-0" id="v2-nsw-review"></dl>
+                    </section>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-wiz-back hidden>Back</button>
+                    <button type="button" class="btn btn-sm btn-primary" data-wiz-next>Next</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bulk move modal (#1628 item 3) -->
+    <!-- a11y audit M6 — see the #v2-new-modal comment above. -->
+    <div class="modal fade" id="v2-bulk-move-modal" tabindex="-1" aria-hidden="true" aria-labelledby="v2-bulk-move-modal-label">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title h6" id="v2-bulk-move-modal-label"><i aria-hidden="true" class="bi bi-arrow-left-right me-1"></i>Move songs to a different songbook</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <p id="v2-bulk-move-count" class="small mb-2"></p>
+                    <div class="mb-2">
+                        <label class="form-label small mb-1" for="v2-bulk-move-songbook">Move to songbook</label>
+                        <select class="form-select form-select-sm" id="v2-bulk-move-songbook"></select>
+                    </div>
+                    <div class="alert alert-warning small py-2 mb-0">
+                        <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>
+                        Numbers will be cleared — renumber afterwards. Song ids change; old links redirect.
+                    </div>
+                    <div id="v2-bulk-move-err" class="text-danger small mt-2"></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-sm btn-primary" id="v2-bulk-move-go">Move</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bulk export modal (#1628 item 3) -->
+    <!-- a11y audit M6 — see the #v2-new-modal comment above. -->
+    <div class="modal fade" id="v2-bulk-export-modal" tabindex="-1" aria-hidden="true" aria-labelledby="v2-bulk-export-modal-label">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title h6" id="v2-bulk-export-modal-label"><i aria-hidden="true" class="bi bi-download me-1"></i>Export selected songs</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <p id="v2-bulk-export-count" class="small mb-2"></p>
+                    <div class="mb-2">
+                        <label class="form-label small mb-1" for="v2-bulk-export-format">Format</label>
+                        <select class="form-select form-select-sm" id="v2-bulk-export-format"></select>
+                    </div>
+                    <div id="v2-bulk-export-progress" class="text-muted small"></div>
+                    <div id="v2-bulk-export-err" class="text-danger small mt-2"></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-sm btn-primary" id="v2-bulk-export-go">Export</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bulk result modal — shared per-song failure list for Move / Delete /
+         Export (#1628 item 3). One modal rather than three near-identical
+         ones: the failure SHAPE ({id,error,status}) is the same across all
+         three actions. -->
+    <!-- a11y audit M6 — the heading id already existed (v2-bulk-result-
+         title, filled in by JS per action); it just wasn't wired to the
+         dialog itself via aria-labelledby. -->
+    <div class="modal fade" id="v2-bulk-result-modal" tabindex="-1" aria-hidden="true" aria-labelledby="v2-bulk-result-title">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title h6" id="v2-bulk-result-title"></h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <ul id="v2-bulk-result-list" class="small mb-0 ps-3"></ul>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-sm btn-primary" data-bs-dismiss="modal">Close</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <?php /* Bootstrap JS is emitted ONCE, by admin-footer.php below (#1676's
              shared emitter) — re-emitting here would double-load the bundle
              and double-register its delegated data-API listeners (#1856). */ ?>
 
-    <!-- Shared external-links modules (#833/#845) — classic globals the Links tab reuses. -->
+    <!-- Shared external-links modules (#833/#845) — classic globals the Links tab reuses.
+         #1950 — cache-bust with filemtime like every OTHER consumer of this pair
+         (editor/index.php:1698-1699, organisations.php, songbooks.php, musicians.php,
+         venues.php, works.php all do — see the #1594 note on place-search.js just
+         below). These two were the odd ones out with no `?v=` at all: a curator
+         with this file already cached kept running the stale copy across every
+         deploy, silently, with nothing to grep for. -->
     <script>window._iHymnsLinkTypes = <?= json_encode($linkTypesForSong, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
-    <script src="/js/modules/external-link-detect.js"></script>
-    <script src="/js/modules/external-links-editor.js"></script>
+    <script src="/js/modules/external-link-detect.js?v=<?= filemtime($_pubRoot . '/js/modules/external-link-detect.js') ?>"></script>
+    <script src="/js/modules/external-links-editor.js?v=<?= filemtime($_pubRoot . '/js/modules/external-links-editor.js') ?>"></script>
 
     <!-- #1741 P5b — recording/release/product external-ID vocabulary (slug -> {label,scope}
          only, no validate patterns — see the PHP-side doc-block above) for the Metadata
@@ -367,6 +626,27 @@ $licenceTypesForJs = licenceTypesForPicker(getDbMysqli());
          rights-panel.js pickers. Same emit shape + flags + "classic global registry map"
          convention as the two above. -->
     <script>window._iHymnsLicenceTypes = <?= json_encode($licenceTypesForJs, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
+
+    <!-- #1869 — song-part type vocabulary (list of {slug,name}, SortOrder-ordered) for
+         the Structure tab's section-type <select> (structure-tab.js). Same emit shape +
+         flags + "classic global registry map" convention as the three above. Emitted
+         BEFORE the `<script type="module">` block below (structure-tab.js reads this at
+         module-evaluation time, top-level) — [] on an un-migrated install, which
+         structure-tab.js treats as "use my own built-in fallback list", never an error. -->
+    <script>window._iHymnsSongPartTypes = <?= json_encode($songPartTypesForJs, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
+
+    <!-- #2073 commit 7 — voice-part kind vocabulary (list of
+         {key,label,description,gender,marker}, map order) for the Structure
+         tab's "Who sings" panel (v2/voices-panel.js). Same emit shape +
+         flags + "classic global registry map" convention as the four above
+         — [] on an un-migrated install, which the panel shows as its own
+         calm "not available on this install yet" notice, never an error. -->
+    <script>window._iHymnsVocalPartKinds = <?= json_encode($vocalPartKindsForJs, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
+
+    <!-- #1862 — public-domain suggestion config (life-plus term + publication-year
+         fallback threshold) for the Metadata tab's PD hint. Same emit shape + flags
+         + "classic global registry map" convention as the three registries above. -->
+    <script>window._iHymnsPdSuggest = <?= json_encode($pdSuggestForJs, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
 
     <!-- Place-search (geocoder) for the Composition-origin picker — window.iHymnsPlaceSearch.
          #1594 part 2 — cache-bust with filemtime like every OTHER consumer of this file
@@ -393,11 +673,24 @@ $licenceTypesForJs = licenceTypesForPicker(getDbMysqli());
          throws "protobufjs runtime not found" the first time it's invoked.
          #1788 — pp7-proto-static.js (CSP-safe `pbjs -t static` schema) loads
          between the runtime and the exporter; the exporter prefers it over the
-         old reflection descriptor whose lazy codegen the nonce CSP #117 refuses. -->
-    <script src="vendor/protobuf.min.js"></script>
-    <script src="protos/pp7-proto-static.js"></script>
-    <script src="propresenter-export.js"></script>
-    <script src="format-export.js"></script>
+         old reflection descriptor whose lazy codegen the nonce CSP #117 refuses.
+
+         #1950 — ALL FOUR of these were loaded with no `?v=` at all (unlike every
+         sibling tag on this page). A shipped fix to propresenter-export.js (this
+         exact file) landed on the server but a returning curator's browser kept
+         serving its cached pre-fix copy indefinitely — the export "didn't work"
+         even though the deploy had gone out, because nothing ever told the
+         browser the file had changed. filemtime() matches the established
+         convention immediately above (place-search.js / combobox-a11y.js) and
+         every sibling admin page (#1594): the query string changes whenever this
+         directory is redeployed, so a fixed export script actually reaches
+         browsers that already cached the old one. Order is unchanged — load
+         order (protobuf -> pp7-proto-static -> propresenter-export, #1567) is
+         independent of the query string appended to each src. -->
+    <script src="vendor/protobuf.min.js?v=<?= filemtime(__DIR__ . '/vendor/protobuf.min.js') ?>"></script>
+    <script src="protos/pp7-proto-static.js?v=<?= filemtime(__DIR__ . '/protos/pp7-proto-static.js') ?>"></script>
+    <script src="propresenter-export.js?v=<?= filemtime(__DIR__ . '/propresenter-export.js') ?>"></script>
+    <script src="format-export.js?v=<?= filemtime(__DIR__ . '/format-export.js') ?>"></script>
 
     <script type="module">
         import { createStore }       from './v2/store.js';
@@ -415,6 +708,7 @@ $licenceTypesForJs = licenceTypesForPicker(getDbMysqli());
         import { mountReflowModal }  from './v2/reflow-modal.js';
         import { mountExportMenu }   from './v2/export.js';
         import { mountRevisionsTab } from './v2/revisions-tab.js';
+        import { mountNewSongWizard } from './v2/new-song-wizard.js';
 
         const byId = (id) => document.getElementById(id);
         const initialSongId = <?= json_encode($songId) ?>;
@@ -463,7 +757,7 @@ $licenceTypesForJs = licenceTypesForPicker(getDbMysqli());
            is separate from the song scalars. structure-tab.js's per-component
            enrichment panel (enrichment-panel.js) reads + writes these two
            slices directly. */
-        const store = createStore({ song: {}, components: [], credits: {}, tags: [], links: [], media: [], lineTranslations: [], lineAnnotations: [], songbookRightsDefaults: null, pendingDuplicate: false });
+        const store = createStore({ song: {}, components: [], credits: {}, tags: [], links: [], media: [], lineTranslations: [], lineAnnotations: [], vocalParts: null, songbookRightsDefaults: null, pendingDuplicate: false });
         let teardowns = [];
         /* #1846 — flush functions registered by whichever mounted tabs hold a
            pending DEBOUNCED save (metadata / structure / credits / links /
@@ -588,6 +882,16 @@ $licenceTypesForJs = licenceTypesForPicker(getDbMysqli());
                    tab's per-line enrichment panel from having anything to show. */
                 store.set('lineTranslations', data.lineTranslations || []);
                 store.set('lineAnnotations', data.lineAnnotations || []);
+                /* #2073 commit 7 — the "who sings this line" bulk payload
+                   (parts/lineAssignments/spans/rounds, `ready`/`spansReady`/
+                   `roundsReady` gates), api2.php's `load_song` sidecar
+                   right next to `lineAnnotations` above (see that case's
+                   own doc-comment). `null` before the first load and on a
+                   response that somehow omits the key — voices-panel.js's
+                   own `vp()` already degrades a non-object slice to the
+                   all-empty, `ready:false` shape, so this never has to
+                   guess a default shape here. */
+                store.set('vocalParts', data.vocalParts || null);
                 /* #1769 P4 — the songbook's default rights keys, a prefill HINT
                    for the Metadata tab's rights panel (D4). null on an
                    un-migrated install, so the panel simply shows no hint. */
@@ -642,6 +946,23 @@ $licenceTypesForJs = licenceTypesForPicker(getDbMysqli());
 
         const sidebar = mountSidebar(byId('v2-sidebar'), { api: editorApi, toast, onSelect: (id) => { hideSidebarPanel(); loadSong(id); }, onSelectionChange: onSelChange });
 
+        /* #1997 — guided "New song" wizard. Mounted ONCE here (boot-level,
+           like mountSidebar() immediately above — NOT inside mountTabs(),
+           which re-runs per open song). ctx hands the wizard the SAME
+           sidebar accessors + loadSong the manual New-song handler and
+           runPrefill() already use below — it makes no server call this
+           file doesn't already make elsewhere. */
+        mountNewSongWizard({
+            api: editorApi,
+            getSongbooks: () => sidebar.getSongbooks(),
+            whenSongbooksReady: () => sidebar.whenLoaded(),
+            findByBookAndNumber: (abbr, num) => sidebar.findByBookAndNumber(abbr, num),
+            addSong: (stub) => sidebar.addSong(stub),
+            loadSong: (id) => loadSong(id),
+            toast,
+            status,
+        });
+
         /* ---- bulk actions (multi-select) ---- */
         byId('v2-bulk-clear').addEventListener('click', () => sidebar.clearSelection());
         byId('v2-bulk-verify').addEventListener('click', async () => {
@@ -689,6 +1010,253 @@ $licenceTypesForJs = licenceTypesForPicker(getDbMysqli());
                     n === 0 ? 'info' : 'success');
                 sidebar.clearSelection();
             } catch (e) { toast('Bulk untag failed: ' + e.message, 'danger'); }
+        });
+
+        /* ---- bulk move / delete / export (#1628 item 3) ----
+           The two remaining bulk actions v1 had that v2 shipped without,
+           plus a bulk Export the old editor never had at all. Both bulkMove
+           and bulkDelete answer PER-SONG verdicts (never all-or-nothing —
+           see api2.php's doc-block), so a partial failure on a 300-song
+           batch is visible rather than a single opaque error. */
+
+        const bulkResultModalEl = byId('v2-bulk-result-modal');
+        const bulkResultModal = (window.bootstrap && window.bootstrap.Modal) ? new window.bootstrap.Modal(bulkResultModalEl) : null;
+
+        /**
+         * Word one `failed[]` entry ({id,error,status}) for the shared result
+         * modal. Branches on `status` — the CONTRACT (rule #35) — never on
+         * the server's exact sentence, so a reworded error message can never
+         * silently degrade this to a blank/confusing line.
+         */
+        function bulkFailureWording(f) {
+            if (f.status === 404) { return 'not found (may already be gone)'; }
+            if (f.status === 409) { return 'not available on this install yet (needs a migration)'; }
+            return f.error || ('failed (HTTP ' + (f.status || '?') + ')');
+        }
+        function showBulkFailures(title, failed) {
+            byId('v2-bulk-result-title').textContent = title;
+            const list = byId('v2-bulk-result-list');
+            list.innerHTML = '';
+            (failed || []).forEach((f) => {
+                const li = document.createElement('li');
+                li.textContent = f.id + ' — ' + bulkFailureWording(f);
+                list.appendChild(li);
+            });
+            if (bulkResultModal) { bulkResultModal.show(); }
+        }
+
+        /* ---- bulk move ---- */
+        const bulkMoveModalEl = byId('v2-bulk-move-modal');
+        const bulkMoveModal = (window.bootstrap && window.bootstrap.Modal) ? new window.bootstrap.Modal(bulkMoveModalEl) : null;
+        byId('v2-bulk-move').addEventListener('click', () => {
+            const ids = sidebar.getSelectedIds();
+            if (!ids.length) { return; }
+            byId('v2-bulk-move-count').textContent = ids.length + ' song' + (ids.length === 1 ? '' : 's') + ' selected.';
+            const sel = byId('v2-bulk-move-songbook');
+            sel.innerHTML = '';
+            sidebar.getSongbooks().forEach((b) => {
+                const o = document.createElement('option');
+                o.value = b.abbr;
+                o.textContent = b.name + ' (' + b.abbr + ')';
+                sel.appendChild(o);
+            });
+            byId('v2-bulk-move-err').textContent = '';
+            if (bulkMoveModal) { bulkMoveModal.show(); }
+        });
+        byId('v2-bulk-move-go').addEventListener('click', async () => {
+            const ids = sidebar.getSelectedIds();
+            const target = byId('v2-bulk-move-songbook').value;
+            const errEl = byId('v2-bulk-move-err');
+            errEl.textContent = '';
+            if (!ids.length) { return; }
+            if (!target) { errEl.textContent = 'Pick a songbook.'; return; }
+            try {
+                const r = await editorApi.bulkMove(ids, target);
+                if (bulkMoveModal) { bulkMoveModal.hide(); }
+                const movedN = (r.moved || []).length;
+                const failedN = (r.failed || []).length;
+                toast(
+                    'Moved ' + movedN + ' of ' + ids.length + ' song(s) to ' + target + '.'
+                        + (failedN ? ' ' + failedN + ' failed.' : ''),
+                    failedN ? 'danger' : 'success'
+                );
+                /* #1628/A2 — option B RE-KEYS every moved SongId, so every id
+                   still in the selection is now stale. Clear it AND refresh
+                   the slim index UNCONDITIONALLY (not only on full success):
+                   a stale sidebar showing dead ids after a re-key is a
+                   silent data hazard, not a cosmetic one. */
+                sidebar.clearSelection();
+                try { await sidebar.refresh(); } catch (_e) {}
+                if (failedN) { showBulkFailures('Some songs could not be moved', r.failed); }
+            } catch (e) {
+                errEl.textContent = e.message;
+            }
+        });
+
+        /* ---- bulk delete ---- */
+        byId('v2-bulk-delete').addEventListener('click', async () => {
+            const ids = sidebar.getSelectedIds();
+            if (!ids.length) { return; }
+            if (!window.confirm(
+                'Delete ' + ids.length + ' selected song(s)?\n\n'
+                + 'They move to Deleted songs — restorable from /manage/deleted-songs; nothing is permanently removed.'
+            )) { return; }
+            try {
+                const r = await editorApi.bulkDelete(ids);
+                const deletedN = (r.deleted || []).length;
+                const failedN = (r.failed || []).length;
+                toast(
+                    'Deleted ' + deletedN + ' of ' + ids.length + ' song(s).'
+                        + (failedN ? ' ' + failedN + ' failed.' : ''),
+                    failedN ? 'danger' : 'success'
+                );
+                sidebar.clearSelection();
+                try { await sidebar.refresh(); } catch (_e) {}
+                if (failedN) { showBulkFailures('Some songs could not be deleted', r.failed); }
+            } catch (e) {
+                toast('Bulk delete failed: ' + e.message, 'danger');
+            }
+        });
+
+        /* ---- bulk export ----
+           Bounded by construction: the selection can never exceed the
+           sidebar's own RENDER_CAP (300, sidebar.js), and every song is
+           fetched by its OWN single-record load_song call, sequentially in
+           chunks of 5 — never a corpus/whole-songbook read (rule #17's
+           named anti-pattern is v1's _loadSongsFull()). */
+        const bulkExportModalEl = byId('v2-bulk-export-modal');
+        const bulkExportModal = (window.bootstrap && window.bootstrap.Modal) ? new window.bootstrap.Modal(bulkExportModalEl) : null;
+
+        /* "openSong" -> "Open Song" — a GENERIC camelCase -> Title Case
+           transform, not a typed format list: the picker's options come
+           from window.iHymnsFormatExport's OWN keys, never a name list this
+           file invents (mirrors format-export.js's own key set — never a
+           second copy of it). */
+        function prettyFormatKey(key) {
+            return String(key).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase());
+        }
+
+        /* Convert one load_song response into the flat {title, number,
+           songbook, writers[], components[…]} shape format-export.js's
+           exportSongbook() consumes — the SAME transform v2/export.js's
+           buildExportSong(store) does for the currently-open song, but
+           reading a PLAIN load_song response instead of the reactive store
+           (bulk export fetches songs that are not necessarily the one open
+           right now). Kept local rather than imported: export.js's version
+           reads the STORE and isn't exported as a standalone function, and
+           this commit's file scope is api-client.js / editor2.php /
+           api-docs.yaml only — extracting a shared pure adapter is a fine
+           follow-up next time export.js itself is touched. */
+        function flattenLoadedSongForExport(data) {
+            const s = data.song || {};
+            const credits = data.credits || {};
+            const names = (role) => (Array.isArray(credits[role]) ? credits[role] : [])
+                .map((c) => c.name).filter(Boolean);
+            const components = (data.components || []).slice()
+                .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0))
+                .map((c) => ({
+                    type:   c.type,
+                    number: c.number,
+                    lines:  Array.isArray(c.lines)  ? c.lines  : [],
+                    chords: Array.isArray(c.chords) ? c.chords : null,
+                }));
+            return {
+                id:           s.SongId || s.id || '',
+                title:        s.Title || '',
+                number:       (s.Number != null && s.Number !== '') ? s.Number : '',
+                songbook:     s.SongbookAbbr || '',
+                songbookName: s.SongbookName || s.SongbookAbbr || '',
+                language:     s.Language || '',
+                copyright:    s.Copyright || '',
+                ccli:         s.Ccli || '',
+                tuneName:     s.TuneName || '',
+                writers:      names('writers'),
+                composers:    names('composers'),
+                arrangers:    names('arrangers'),
+                artists:      names('artists'),
+                components:   components,
+            };
+        }
+
+        byId('v2-bulk-export').addEventListener('click', () => {
+            const ids = sidebar.getSelectedIds();
+            if (!ids.length) { return; }
+            byId('v2-bulk-export-count').textContent = ids.length + ' song' + (ids.length === 1 ? '' : 's') + ' selected.';
+            const sel = byId('v2-bulk-export-format');
+            sel.innerHTML = '';
+            const fmt = (window.iHymnsFormatExport && typeof window.iHymnsFormatExport === 'object') ? window.iHymnsFormatExport : {};
+            Object.keys(fmt)
+                .filter((k) => k !== '_internal' && fmt[k] && typeof fmt[k].exportSongbook === 'function')
+                .forEach((k) => {
+                    const o = document.createElement('option');
+                    o.value = k;
+                    o.textContent = prettyFormatKey(k);
+                    sel.appendChild(o);
+                });
+            byId('v2-bulk-export-progress').textContent = '';
+            const errEl = byId('v2-bulk-export-err');
+            errEl.textContent = sel.options.length ? '' : 'No bulk-capable export format is loaded.';
+            if (bulkExportModal) { bulkExportModal.show(); }
+        });
+
+        byId('v2-bulk-export-go').addEventListener('click', async () => {
+            const ids = sidebar.getSelectedIds();
+            const key = byId('v2-bulk-export-format').value;
+            const progressEl = byId('v2-bulk-export-progress');
+            const errEl = byId('v2-bulk-export-err');
+            errEl.textContent = '';
+            if (!ids.length || !key) { return; }
+            const fmt = window.iHymnsFormatExport && window.iHymnsFormatExport[key];
+            if (!fmt || typeof fmt.exportSongbook !== 'function') { errEl.textContent = 'That format is not available.'; return; }
+
+            const goBtn = byId('v2-bulk-export-go');
+            goBtn.disabled = true;
+            const songs  = [];
+            const failed = [];
+            /* SEQUENTIAL chunks of 5 — each chunk's fetches run concurrently,
+               but the NEXT chunk waits for this one to finish, so at most 5
+               single-record load_song reads are ever in flight at once. */
+            for (let i = 0; i < ids.length; i += 5) {
+                const chunk = ids.slice(i, i + 5);
+                progressEl.textContent = 'Loading ' + Math.min(i + chunk.length, ids.length) + ' of ' + ids.length + '…';
+                const results = await Promise.all(chunk.map((id) =>
+                    editorApi.loadSong(id)
+                        .then((data) => ({ id: id, ok: true, song: flattenLoadedSongForExport(data) }))
+                        .catch((e) => ({ id: id, ok: false, error: e.message, status: e.status }))
+                ));
+                results.forEach((r) => { if (r.ok) { songs.push(r.song); } else { failed.push(r); } });
+            }
+            goBtn.disabled = false;
+
+            if (!songs.length) {
+                progressEl.textContent = '';
+                errEl.textContent = 'None of the selected songs could be loaded.';
+                return;
+            }
+            try {
+                /* Same persisted "lines per slide" preference the single-song
+                   Export menu offers (export.js) — read directly rather than
+                   duplicating its whole control, since this modal's job is
+                   the format picker, not a second copy of that setting. */
+                const maxLinesPerSlide = (() => {
+                    try {
+                        const v = parseInt(window.localStorage.getItem('ihymns_export_lines_per_slide'), 10);
+                        return (!isNaN(v) && v > 0) ? Math.min(v, 20) : 0;
+                    } catch (_e) { return 0; }
+                })();
+                const r = fmt.exportSongbook(songs, { maxLinesPerSlide: maxLinesPerSlide });
+                progressEl.textContent = '';
+                if (bulkExportModal) { bulkExportModal.hide(); }
+                toast(
+                    'Exported ' + r.filename + ' (' + songs.length + ' song(s))'
+                        + (failed.length ? ', ' + failed.length + ' skipped' : '') + '.',
+                    failed.length ? 'danger' : 'success'
+                );
+                if (failed.length) { showBulkFailures('Some songs could not be loaded for export', failed); }
+            } catch (e) {
+                progressEl.textContent = '';
+                errEl.textContent = 'Export failed: ' + e.message;
+            }
         });
 
         /* ---- resizable sidebar (#1193) — drag the grip; width persists ----
@@ -852,7 +1420,7 @@ $licenceTypesForJs = licenceTypesForPicker(getDbMysqli());
                 const next = sidebar.getFirstId();
                 if (next) { loadSong(next); }
                 else {
-                    status('Song moved to Deleted songs (restorable). Create a New song or pick one.', 'success');
+                    status('Song moved to Deleted songs (restorable). Create a New song, pick one, or try Guided for a step-by-step start.', 'success');
                     /* #1851 FIX #7 — loadSong() enables Save + reveals
                        Duplicate for the song it loads, but nothing reversed
                        that after deleting the LAST song: both stayed
@@ -941,7 +1509,7 @@ $licenceTypesForJs = licenceTypesForPicker(getDbMysqli());
                it, and mountSidebar's load() is async. */
             sidebar.whenLoaded().then(() => runPrefill(prefillBook, prefillNumber()));
         } else {
-            status('Pick a song from the list, or create a New one.');
+            status('Pick a song from the list, create a New one, or try Guided for a step-by-step start.');
         }
     </script>
     <?php require dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-footer.php'; ?>

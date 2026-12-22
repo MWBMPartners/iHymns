@@ -347,6 +347,106 @@ declare(strict_types=1);
                 <i class="fa-solid fa-arrows-rotate me-1" aria-hidden="true"></i>
                 Refresh
             </button>
+
+            <!-- PR 3 H6 (one sign-in per device). Hidden until devices.js sees that this site has
+                 device sign-in switched on (config.deviceSignin.enabled); with it off the card is exactly
+                 what it was. The two button names are kept in js/modules/devices.js
+                 (SIGN_OUT_EVERYWHERE_LABEL, TURN_OFF_AUTO_SIGN_IN_LABEL) and the privacy page names them
+                 word for word (guard: tests/php/test-privacy-page-promises.php). -->
+            <div id="devices-everywhere" class="d-none mt-3 pt-3 border-top" data-devices-everywhere>
+                <div id="devices-keys-row" class="d-none mb-3">
+                    <div class="d-flex align-items-center gap-2">
+                        <span class="small flex-grow-1">Automatic sign-in for new Apple devices is on. Signing out any one of your devices cancels the current key.</span>
+                        <button type="button" class="btn btn-outline-secondary btn-sm flex-shrink-0" id="devices-keys-off-btn">Turn off</button>
+                    </div>
+                </div>
+                <button type="button" class="btn btn-outline-danger btn-sm" id="devices-everywhere-btn">
+                    <i class="fa-solid fa-right-from-bracket me-1" aria-hidden="true"></i>Sign out everywhere
+                </button>
+                <p class="text-muted small mt-2 mb-0">
+                    Signs out every device on your account, including this one. Each will need to sign in again.
+                </p>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============================================================
+         YOUR DATA (PR 2c, epic #2180)
+
+         ELI5: a button that downloads one file with everything the site
+         keeps about you, and a delete-my-account panel that asks twice.
+
+         Empty of script on purpose (rule #30): behaviour is wired by
+         js/modules/account-data.js, imported from router.js's
+         afterPageLoad(), which finds this card by [data-account-data-card].
+         Hidden until signed in (the module reveals it). Not behind the
+         account sync switch: the file only holds the signed-in person's
+         own data.
+         ============================================================ -->
+    <div class="card card-settings mb-3 d-none" id="settings-account-data-card" data-account-data-card>
+        <div class="card-body">
+            <h2 class="h6 mb-3">
+                <i class="fa-solid fa-file-arrow-down me-2" aria-hidden="true"></i>
+                Your data
+            </h2>
+            <p class="text-muted small">
+                Download one file that holds everything we keep about your
+                account: your details, favourites, set lists, settings and
+                history. Passwords, sign-in codes and keys are never in it.
+            </p>
+            <div id="account-data-msg" class="alert d-none py-2 small"></div>
+            <button type="button" class="btn btn-outline-primary btn-sm" id="account-export-btn">
+                <i class="fa-solid fa-download me-1" aria-hidden="true"></i>
+                Download everything we hold about you
+            </button>
+
+            <!-- DELETE MY ACCOUNT (PR 2c-2). A panel, not a pop-up, so it is easy to reach with a keyboard.
+                 Nothing is sent until the person has typed DELETE and given their password or an email code.
+                 The typed word is checked HERE, in the page: the server (account_delete) re-checks the password or
+                 the code, and only looks at a typed "DELETE" for an account that has no password, no email and no
+                 Apple sign-in to prove itself with (it does not re-check it for everybody else). -->
+            <hr class="my-3">
+            <h3 class="h6 text-danger">Delete my account</h3>
+            <p class="text-muted small">
+                This permanently removes your favourites, set lists, settings and history, and signs you out
+                everywhere. It cannot be undone. Set lists you have already shared with other people stay
+                visible to them, but can no longer be changed.
+            </p>
+            <button type="button" class="btn btn-outline-danger btn-sm" id="account-delete-open" aria-expanded="false" aria-controls="account-delete-panel">
+                <i class="fa-solid fa-trash me-1" aria-hidden="true"></i>
+                Delete my account&hellip;
+            </button>
+            <div id="account-delete-msg" class="alert d-none py-2 small mt-3"></div>
+            <div id="account-delete-panel" class="d-none mt-3" role="group" aria-labelledby="account-delete-heading">
+                <p class="small fw-semibold mb-2" id="account-delete-heading">To delete your account, prove it is you and confirm.</p>
+                <div class="mb-2">
+                    <label for="account-delete-password" class="form-label small mb-1">Your password</label>
+                    <input type="password" class="form-control form-control-sm" id="account-delete-password" autocomplete="current-password">
+                </div>
+                <details class="mb-2">
+                    <summary class="small">I do not have a password</summary>
+                    <div class="mt-2">
+                        <label for="account-delete-email" class="form-label small mb-1">Email address on your account</label>
+                        <input type="email" class="form-control form-control-sm mb-2" id="account-delete-email" autocomplete="email">
+                        <button type="button" class="btn btn-outline-secondary btn-sm mb-2" id="account-delete-send-code">Email me a code</button>
+                        <label for="account-delete-code" class="form-label small mb-1">The 6-digit code</label>
+                        <input type="text" class="form-control form-control-sm" id="account-delete-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6">
+                    </div>
+                </details>
+                <p class="text-muted small mb-2">
+                    Your account only signs in with Apple, and has no password or email address? This page cannot confirm
+                    it is you. Please delete your account in the iHymns app for iPhone, iPad or Apple TV instead
+                    (Account, then Danger Zone).
+                </p>
+                <div class="mb-3">
+                    <label for="account-delete-typed" class="form-label small mb-1">Type <strong>DELETE</strong> to confirm</label>
+                    <input type="text" class="form-control form-control-sm" id="account-delete-typed" autocomplete="off" autocapitalize="characters" spellcheck="false">
+                </div>
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-danger btn-sm" id="account-delete-go" disabled>Delete my account for good</button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" id="account-delete-cancel">Cancel</button>
+                </div>
+            </div>
         </div>
     </div>
 
@@ -405,18 +505,20 @@ declare(strict_types=1);
            a switch for a notification they can never receive is a promise the
            app cannot keep.
 
-           ⚠️ THE FILTER IS APPLIED CLIENT-SIDE, DELIBERATELY. This fragment
-           CANNOT resolve the viewer: `api.php` never sets `$currentUser`, so
-           every `$currentUser` reference in this file is undefined — which is
-           also why the language-sync paragraph below still says "Sign in to
-           sync" to users who are already signed in (a pre-existing bug, tracked
-           separately; not fixed here because it is unrelated and this is not
-           the commit to change auth plumbing in).
-           Filtering here on a variable that is always null would have hidden
-           the switch from EVERYONE, admins included — shipping a control nobody
-           can ever see, which is the silent-no-op class rule #30 exists about.
-           So the server states the REQUIREMENT and the client, which does know
-           the auth state, applies it (push-notifications.js). */
+           THE FILTER IS APPLIED CLIENT-SIDE, DELIBERATELY — but NOT because the
+           viewer is unresolvable. `$currentUser` IS now resolved by api.php for
+           non-cacheable fragments (settings is one — #1710), so the language-sync
+           copy below correctly distinguishes signed-in from signed-out. When
+           #1695 first shipped this, api.php set no `$currentUser` at all, so
+           every reference here was undefined; filtering on that always-null value
+           would have hidden the switch from EVERYONE, admins included — the
+           silent-no-op class rule #30 exists about. The push-kind filter stays
+           client-side even now: push-notifications.js knows the LIVE
+           entitlement/subscription state (not just the coarse `Role` on
+           `$currentUser`), and re-architecting a working client-side control onto
+           the server is out of scope for #1710. So the server states the
+           REQUIREMENT and the client, which knows the full auth state, applies
+           it (push-notifications.js). */
         $pushKindsJson   = (string)json_encode(
             array_map(
                 static fn(array $k): array => [
@@ -497,6 +599,24 @@ declare(strict_types=1);
                     </small>
                 </label>
             </div>
+
+            <!-- #2177: only shown (by js/modules/settings.js) where the new account sync is on for this site.
+                 Off by default; what you searched for stays on this device unless you switch it on. -->
+            <div class="form-check form-switch mt-2 mb-0 d-none" id="setting-sync-search-history-wrap">
+                <input class="form-check-input"
+                       type="checkbox"
+                       id="setting-sync-search-history"
+                       role="switch"
+                       aria-label="Keep my recent searches in my account">
+                <label class="form-check-label" for="setting-sync-search-history">
+                    <strong>Keep my recent searches in my account</strong>
+                    <small class="form-text text-muted d-block">
+                        Off unless you switch it on. When on, your last few searches
+                        follow you to your other devices. Switching it off removes
+                        them from your account (the ones on this device stay).
+                    </small>
+                </label>
+            </div>
         </div>
     </div>
 
@@ -520,7 +640,13 @@ declare(strict_types=1);
             <!-- Theme selection -->
             <div class="mb-3">
                 <label class="form-label fw-semibold">Theme</label>
-                <div class="d-flex flex-wrap gap-2" role="radiogroup" aria-label="Theme selection">
+                <?php /* a11y audit M5 (2026-08-28): role="radiogroup" requires role="radio"
+                         children with aria-checked — these are plain aria-pressed toggle
+                         buttons, so AT announced a radio group whose members weren't radios
+                         (broken group-position + selection semantics, arrow-key nav expected
+                         but absent). role="group" is the valid ARIA pattern for a set of
+                         aria-pressed buttons — no change to the JS state-syncing below. */ ?>
+                <div class="d-flex flex-wrap gap-2 theme-option-group" role="group" aria-label="Theme selection">
                     <button type="button" class="btn btn-theme-option" data-setting-theme="light" aria-pressed="false">
                         <i class="fa-solid fa-sun me-1" aria-hidden="true"></i> Light
                     </button>
@@ -554,6 +680,26 @@ declare(strict_types=1);
                 <small class="text-muted mt-1 d-block">
                     Adjusts the colour palette for users with colour vision deficiencies.
                 </small>
+            </div>
+
+            <!-- Accessible links — opt-in at-rest cue (#1984 S1; underline added #2027/D1
+                 so the mode reaches WCAG AA — colour alone couldn't on card surfaces). -->
+            <div class="mb-3">
+                <div class="form-check form-switch">
+                    <input class="form-check-input"
+                           type="checkbox"
+                           id="setting-link-emphasis"
+                           role="switch"
+                           aria-label="Emphasise links with an accent colour and underline">
+                    <label class="form-check-label" for="setting-link-emphasis">
+                        <strong>Emphasise Links</strong>
+                        <small class="text-muted d-block">
+                            Show links in an accent colour and underline them, so they stand out
+                            clearly from ordinary text. Off by default; links are otherwise
+                            identified by a colour shift on hover.
+                        </small>
+                    </label>
+                </div>
             </div>
 
             <!-- Default songbook (#96) -->
@@ -658,7 +804,11 @@ declare(strict_types=1);
             </h2>
 
             <p class="small text-muted mb-3">
-                Choose which languages you want to see across songbooks
+                <?php /* #2137 review round 5 — the site uses at most 32
+                         preferred languages; the picker below refuses a 33rd
+                         (js/modules/settings-language-filter.js), so say so
+                         up front. */ ?>
+                Choose up to 32 languages you want to see across songbooks
                 and song listings. Songbooks and songs without a
                 language tag always remain visible.
                 <?php if (!empty($currentUser)): ?>
@@ -720,7 +870,7 @@ declare(strict_types=1);
                         <option value="crossfade">Crossfade — pure opacity, no motion</option>
                         <option value="slide">Slide — directional horizontal slide</option>
                     </optgroup>
-                    <optgroup label="Modern (#865)">
+                    <optgroup label="Modern">
                         <option value="scale">Scale — gentle zoom with fade</option>
                         <option value="lift">Lift — page rises from below</option>
                         <option value="depth">Depth — cinematic recede &amp; emerge</option>
@@ -750,7 +900,7 @@ declare(strict_types=1);
             </div>
 
             <!-- Keyboard shortcuts toggle (#406) -->
-            <div class="form-check form-switch mb-0">
+            <div class="form-check form-switch mb-3">
                 <input class="form-check-input"
                        type="checkbox"
                        id="setting-keyboard-shortcuts"
@@ -761,6 +911,31 @@ declare(strict_types=1);
                     <small class="text-muted d-block">
                         Press <kbd>?</kbd> to view all shortcuts, <kbd>/</kbd> to focus search,
                         arrow keys to navigate songs, and more.
+                    </small>
+                </label>
+            </div>
+
+            <!-- Web MIDI foot-pedal input toggle (#1267). Mirrors the
+                 keyboard-shortcuts switch above exactly; settings.js hides
+                 this whole row (adds d-none) in browsers without
+                 navigator.requestMIDIAccess — the same
+                 hidden-when-unsupported posture audio.js already uses for
+                 its playback buttons (#602) — rather than showing a dead
+                 control. Default OFF: turning it ON is what triggers the
+                 browser's MIDI permission prompt (js/modules/midi-input.js),
+                 so nothing asks for that unprompted. -->
+            <div class="form-check form-switch mb-0">
+                <input class="form-check-input"
+                       type="checkbox"
+                       id="setting-midi-pedal"
+                       role="switch"
+                       aria-label="Enable Web MIDI foot pedal input">
+                <label class="form-check-label" for="setting-midi-pedal">
+                    <strong>Foot Pedal / MIDI Input</strong>
+                    <small class="text-muted d-block">
+                        Advance to the next or previous lyric section with a Bluetooth foot pedal or
+                        MIDI sustain pedal while reading or presenting. Asks for browser permission
+                        the first time you turn this on.
                     </small>
                 </label>
             </div>
@@ -826,7 +1001,7 @@ declare(strict_types=1);
                         </span>
                         <div class="offline-songbook-info">
                             <span class="small"><?= htmlspecialchars($book['name']) ?></span>
-                            <span class="text-muted small">(<?= $count ?> songs)</span>
+                            <span class="text-muted small">(<?= $count ?> <?= (int)$count === 1 ? 'song' : 'songs' ?>)</span>
                         </div>
                         <span class="text-muted small offline-songbook-size">~<?= $estSize ?></span>
                         <span class="small text-muted offline-songbook-status" data-songbook="<?= htmlspecialchars($book['id']) ?>"></span>
@@ -1026,13 +1201,38 @@ declare(strict_types=1);
                 <dt class="col-sm-4">Application</dt>
                 <dd class="col-sm-8"><?= htmlspecialchars($app["Application"]["Name"]) ?></dd>
 
+                <?php /* Version / Build / Channel / Commit / Date — the owner display
+                        contract's five labelled About rows (the versioning-scheme
+                        split + deliberate patch releases; see rule #46 in
+                        .claude/CLAUDE.md for the full contract). Version is now the
+                        bare marketing MAJOR.MINOR.PATCH — the channel badge that used
+                        to sit on this row moved to its own dedicated Channel row below
+                        so each row answers exactly one question. */ ?>
                 <dt class="col-sm-4">Version</dt>
+                <dd class="col-sm-8"><?= htmlspecialchars($app["Application"]["Version"]["Number"]) ?></dd>
+
+                <?php /* The per-commit build number, fully separate from the marketing
+                        Version above — it is NOT encoded in the version string any more
+                        (rule #35: two different views, read straight from Build.Number
+                        rather than re-parsed out of the version). NULL-guarded so it
+                        renders nothing on an un-injected checkout (local dev). */ ?>
+                <?php if (!empty($app["Application"]["Version"]["Build"]["Number"])): ?>
+                    <dt class="col-sm-4">Build</dt>
+                    <dd class="col-sm-8"><?= htmlspecialchars((string)$app["Application"]["Version"]["Build"]["Number"]) ?></dd>
+                <?php endif; ?>
+
+                <?php /* Channel — which deploy environment this copy is running on.
+                        "Production" is not a Development.Status VALUE (that field is
+                        NULL there, see infoAppVer.php) — it's what this row says on
+                        NULL, mirroring the admin footer's identical fallback. */ ?>
+                <dt class="col-sm-4">Channel</dt>
                 <dd class="col-sm-8">
-                    <?= htmlspecialchars($app["Application"]["Version"]["Number"]) ?>
                     <?php if ($app["Application"]["Version"]["Development"]["Status"]): ?>
                         <span class="badge bg-warning text-dark">
                             <?= htmlspecialchars($app["Application"]["Version"]["Development"]["Status"]) ?>
                         </span>
+                    <?php else: ?>
+                        Production
                     <?php endif; ?>
                 </dd>
 
@@ -1046,7 +1246,12 @@ declare(strict_types=1);
                 </dd>
 
                 <?php if ($app["Application"]["Version"]["Repo"]["Commit"]["SHA"]["Short"]): ?>
-                    <dt class="col-sm-4">Build</dt>
+                    <?php /* #1963 — relabelled "Build" -> "Commit". This row is the git
+                            commit SHA (linked to the commit on GitHub); it is DISTINCT from
+                            the numeric per-commit "Build" row added above. Two rows both
+                            labelled "Build" read as a bug — the SHA is the commit, so it is
+                            labelled as such. */ ?>
+                    <dt class="col-sm-4">Commit</dt>
                     <dd class="col-sm-8">
                         <?php if ($app["Application"]["Version"]["Repo"]["Commit"]["URL"]): ?>
                             <a href="<?= htmlspecialchars($app["Application"]["Version"]["Repo"]["Commit"]["URL"]) ?>"
@@ -1058,6 +1263,24 @@ declare(strict_types=1);
                             <?= htmlspecialchars($app["Application"]["Version"]["Repo"]["Commit"]["SHA"]["Short"]) ?>
                         <?php endif; ?>
                     </dd>
+                <?php endif; ?>
+
+                <?php
+                    /* Date — the deploy commit timestamp, relocated here from the public
+                       footer (where it used to show as a raw 14-digit blob) and rendered
+                       human-formatted. deploy.yml injects Repo.Commit.Date as
+                       "Y-m-d H:i:s" (step "Inject build info into infoAppVer.php"); parse
+                       that EXACT shape and fall back to the raw string if it ever changes
+                       (degrade, never blank). NULL-guarded like Commit above — both read
+                       the same deploy-injected field, so both go missing together on an
+                       un-injected local checkout. */
+                    $_aboutCommitDate = $app["Application"]["Version"]["Repo"]["Commit"]["Date"] ?? null;
+                    if ($_aboutCommitDate !== null):
+                        $_aboutDt = \DateTime::createFromFormat('Y-m-d H:i:s', (string)$_aboutCommitDate);
+                        $_aboutDateDisplay = $_aboutDt ? $_aboutDt->format('j M Y, H:i') : (string)$_aboutCommitDate;
+                ?>
+                    <dt class="col-sm-4">Date</dt>
+                    <dd class="col-sm-8"><?= htmlspecialchars($_aboutDateDisplay) ?></dd>
                 <?php endif; ?>
             </dl>
         </div>

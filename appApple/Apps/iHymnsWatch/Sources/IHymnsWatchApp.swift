@@ -5,8 +5,9 @@
 //
 // DETAILED: Bundle id `app.ihymns.watchkitapp` (the one Apple-forced
 // derivative bundle id besides the widgets extension — strategy §1.7) and
-// EMBEDDED into the `iHymns` app target (`project.yml`'s
-// `iHymns.dependencies` embeds this target with `destinationFilters: [iOS]`
+// EMBEDDED into the `iHymns` app target (that target's "Embed Watch
+// Content" build phase and its dependency on this target are both filtered
+// to iOS in `appApple/iHymns.xcodeproj`
 // — a watch companion embeds into the iOS binary specifically, not the
 // macOS/visionOS variants of the multiplatform target). Runs standalone at
 // runtime once installed (modern watchOS "single target app" model — no

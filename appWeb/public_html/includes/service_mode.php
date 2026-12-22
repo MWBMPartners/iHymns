@@ -289,6 +289,36 @@ function serviceMode_generateCode(int $len = 6): string
  * header doc-block; the existing `revision`/`StateRevision` counter already
  * IS that value for every reader.
  *
+ * #2073 — ROUNDS/CANON "you are here". A round (several voices singing the
+ * same words, staggered) needs its own tiny "which step are we on right
+ * now" fact riding alongside the ordinary song/section broadcast, so that
+ * (a) a Present-mode screen being driven remotely can be told which step to
+ * show, and (b) a congregant who picked a voice can be told "you're on line
+ * 3" via `js/modules/service-follow.js`. This is a FIFTH allow-listed key,
+ * additive exactly like `lineIndex`/`scrollPct`/`transposeOffset` above — an
+ * old client that never sends it is completely unaffected, and this
+ * function still needs NO migration (it is one more shape inside the same
+ * StateJson blob). See `.claude/vocal-parts-2073-plan.md` "Design pass 5"
+ * §4.4 for the full remote-drive design; the actual round SCHEDULE (which
+ * line each voice is on at a given step) is never sent over the wire — only
+ * the step NUMBER is. The receiving end re-derives the schedule itself from
+ * the round's own data (already on the page) via the pure, PHP-mirrored
+ * `lyricRoundTimeline()` (see `includes/lyric_rounds.php` and its JavaScript
+ * twin exported from `js/modules/present-mode.js`) — sending the already-
+ * expanded step list here would be needless weight on every single
+ * broadcast for a fact both ends can work out for free.
+ *
+ * ⚠️ CAVEAT FOR WHOEVER WIRES THE OPERATOR BUTTON THAT SENDS THIS: this
+ * function only cleans `state` — it has no say over `songId`/`componentIndex`.
+ * `serviceMode_applyBroadcast()`'s `UPDATE` binds those two positionally
+ * (`bind_param('sisi', $songId, $componentIndex, $stateJson, $sessionId)`),
+ * and mysqli binds a PHP `null` as SQL `NULL` regardless of the declared
+ * type — so a caller that broadcasts a round step WITHOUT also resending the
+ * session's current `songId`/`componentIndex` will silently blank the very
+ * song/section every congregant is following. Every round-step broadcast
+ * MUST carry the same `songId`/`componentIndex` the last ordinary broadcast
+ * used, unchanged.
+ *
  * @param mixed $state Decoded JSON body's `state` value (or absent/non-array).
  * @return string|null Compact JSON, or null when there is nothing valid to store.
  */
@@ -324,6 +354,48 @@ function serviceMode_cleanState(mixed $state): ?string
     }
     if (array_key_exists('transposeOffset', $state) && is_numeric($state['transposeOffset'])) {
         $clean['transposeOffset'] = max(-12, min(12, (int)$state['transposeOffset']));
+    }
+
+    /* #2073 — `round`: the ONLY nested shape this function accepts (every
+       other key above is a scalar). Anything that is not "a round id we can
+       trust" (a positive whole number) drops the WHOLE `round` key rather
+       than storing a half-formed one a reader would have to special-case —
+       matching this function's existing "the caller sent nothing usable"
+       posture for every other field. See this function's own doc-block for
+       why `startedAt`/`step` are the only clock the wire carries and why the
+       caller — not this function — is responsible for keeping songId /
+       componentIndex un-nulled alongside it. */
+    if (isset($state['round']) && is_array($state['round'])) {
+        $r = $state['round'];
+        $roundId = (isset($r['id']) && is_numeric($r['id'])) ? (int)$r['id'] : 0;
+        if ($roundId > 0) {
+            $clean['round'] = [
+                'id'      => $roundId,
+                /* Which step (0-based) of the round's timeline is showing
+                   right now; clamped the same way `lineIndex` above is. */
+                'step'    => (isset($r['step']) && is_numeric($r['step'])) ? max(0, min(9999, (int)$r['step'])) : 0,
+                /* Auto-advancing, or parked on one step for manual stepping? */
+                'playing' => !empty($r['playing']),
+                /* Server-clock epoch MILLISECONDS of this round's step 0, so
+                   every follower's local `atMs` maths starts from the SAME
+                   moment rather than each device's own "when I first saw
+                   this" — a non-numeric/zero/negative value degrades to
+                   null (no known start), which every reader treats as "step
+                   through manually", never as "start at the Unix epoch". */
+                'startedAt' => (isset($r['startedAt']) && is_numeric($r['startedAt']) && (int)$r['startedAt'] > 0)
+                    ? (int)$r['startedAt']
+                    : null,
+                /* Split panel (one column per voice) or a stacked single
+                   column — a per-viewer preference the operator's choice
+                   seeds but a congregant's own device is free to override
+                   locally (this is only the STARTING suggestion). Anything
+                   else typed here falls back to the one layout every device
+                   can render without CSS grid support. */
+                'layout'  => (isset($r['layout']) && in_array($r['layout'], ['split', 'stacked'], true))
+                    ? $r['layout']
+                    : 'split',
+            ];
+        }
     }
 
     if (!$clean) {
@@ -872,6 +944,30 @@ function serviceMode_presenceRole(\mysqli $db, string $presenceToken): string
         return $role === 'projector' ? 'projector' : 'congregant';
     } catch (\Throwable $_e) {
         return 'congregant';
+    }
+}
+
+/**
+ * Is this presence token live right now (a real, active, unexpired row)? Used to tell a genuine
+ * Service Mode device from someone who merely made a token up, e.g. for a per-device rate limit.
+ * Fails to false (never throws) on an un-migrated install or any lookup error.
+ */
+function serviceMode_presenceTokenLive(\mysqli $db, string $presenceToken): bool
+{
+    if (!preg_match('/^[A-Za-z0-9_\-]{43}$/', $presenceToken) || !serviceMode_presenceTableExists($db)) {
+        return false;
+    }
+    try {
+        $stmt = $db->prepare(
+            'SELECT 1 FROM tblServicePresence WHERE PresenceToken = ? AND IsActive = 1 AND ExpiresAt > UTC_TIMESTAMP() LIMIT 1'
+        );
+        $stmt->bind_param('s', $presenceToken);
+        $stmt->execute();
+        $live = $stmt->get_result()->fetch_row() !== null;
+        $stmt->close();
+        return $live;
+    } catch (\Throwable $_e) {
+        return false;
     }
 }
 
@@ -1774,15 +1870,25 @@ function serviceMode_liveFollowExtendAuthorize(\mysqli $db, int $hostUserId, int
  * IS the operator's heartbeat — no separate beat needed the same instant),
  * pushes a Live Activity 'update', and returns the POST-write revision.
  *
- * Extracted verbatim from `service_broadcast` (api.php) — same SQL text,
- * same statement order — so the extraction is a fixture-diffed no-op for
- * every existing caller; `service_drive` (§4.5) is simply the SECOND caller.
+ * The broadcast WRITE (UPDATE + revision re-read + Live Activity push) is
+ * extracted verbatim from `service_broadcast` (api.php) — same SQL text, same
+ * statement order — so that part is a fixture-diffed no-op for every existing
+ * caller; `service_drive` (§4.5) is simply the SECOND caller.
+ *
+ * #1897 W2 added, AROUND that unchanged write: (1) a fail-quiet PK pre-read of
+ * the session row BEFORE the UPDATE overwrites `CurrentSongId`, so a genuine
+ * song change is detectable afterwards, and (2) a try/catch-wrapped
+ * projected-usage log AFTER the write + push (#1860 fail-safe: a logging
+ * failure is an `error_log` line, NEVER a broken or delayed broadcast). The
+ * write itself is untouched — so it is NO LONGER byte-identical to the
+ * pre-#1897 body, only the write STATEMENTS are.
  *
  * DELIBERATELY NOT the same function `live_follow_update` uses: that
  * endpoint's WHERE is `SessionCode + HostUserId` (not a bare `Id`) and it
  * ALSO rolls `ExpiresAt` — folding it in would change semantics for a
  * different session KIND. Noted as a possible future convergence, not
- * forced here (plan §4.4).
+ * forced here (plan §4.4). That path is Quick-host, has no OrgId, and is
+ * deliberately NOT usage-logged (plan D3).
  *
  * @param \mysqli     $db
  * @param int         $sessionId
@@ -1790,12 +1896,41 @@ function serviceMode_liveFollowExtendAuthorize(\mysqli $db, int $hostUserId, int
  * @param int|null    $componentIndex
  * @param string|null $stateJson Pre-cleaned via serviceMode_cleanState() —
  *                                this function does NOT re-validate it.
+ * @param array       $usageCtx  #1897 W2 — optional caller context for the
+ *                                projected-usage log: userId(?int), via(string).
+ *                                The session's own row supplies everything else
+ *                                (OrgId, Channel, SetlistId, …) via the pre-read,
+ *                                so no caller can feed a stale/forged prior song.
  * @return int The StateRevision AFTER this write.
+ * @see includes/print_usage.php projectionUsageLog() — the gated writer this hooks
+ * @link #1897
  */
-function serviceMode_applyBroadcast(\mysqli $db, int $sessionId, ?string $songId, ?int $componentIndex, ?string $stateJson): int
+function serviceMode_applyBroadcast(\mysqli $db, int $sessionId, ?string $songId, ?int $componentIndex, ?string $stateJson, array $usageCtx = []): int
 {
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'live_activity_push.php';
 
+    /* #1897 W2 — pre-read the session row BEFORE the UPDATE overwrites
+       CurrentSongId, so a genuine song change is detectable afterwards.
+       Fail-quiet: a failed pre-read only disables the usage hook below, never
+       the broadcast. One PK SELECT per broadcast (operators post a handful a
+       minute) — the self-containment is worth it: no caller can feed a stale or
+       forged prior-song, and every future broadcaster inherits logging. */
+    $pre = null;
+    try {
+        $ps = $db->prepare(
+            'SELECT SessionKind, OrgId, SetlistId, VenueId, ScheduleId,
+                    OccurrenceDate, Channel, CurrentSongId
+               FROM tblLiveFollowSessions WHERE Id = ?'
+        );
+        $ps->bind_param('i', $sessionId);
+        $ps->execute();
+        $pre = $ps->get_result()->fetch_assoc();
+        $ps->close();
+    } catch (\Throwable $_e) {
+        $pre = null;
+    }
+
+    /* ---- UNCHANGED broadcast write (byte-identical statements + order) ---- */
     $upd = $db->prepare(
         'UPDATE tblLiveFollowSessions
             SET CurrentSongId = ?, CurrentComponentIndex = ?, StateJson = ?,
@@ -1815,6 +1950,33 @@ function serviceMode_applyBroadcast(\mysqli $db, int $sessionId, ?string $songId
     if (function_exists('liveActivitySessionPush')) {
         liveActivitySessionPush($db, $sessionId, 'update');
     }
+
+    /* #1897 W2 — projected-usage log. AFTER the write + push (log only what was
+       actually broadcast; a throw above means nothing was projected), fires
+       only on a GENUINE song change under a service-kind, org-anchored session.
+       #1860 posture: NOTHING in here may break or delay the broadcast — the
+       revision is already computed and is returned regardless. */
+    try {
+        if ($pre !== null
+            && (string)($pre['SessionKind'] ?? '') === 'service'
+            && $songId !== null
+            && (string)($pre['CurrentSongId'] ?? '') !== $songId
+            && (int)($pre['OrgId'] ?? 0) > 0) {
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'print_usage.php';
+            projectionUsageLog((int)$pre['OrgId'], $songId, $sessionId, [
+                'userId'         => isset($usageCtx['userId']) ? (int)$usageCtx['userId'] : null,
+                'via'            => (string)($usageCtx['via'] ?? 'unknown'),
+                'channel'        => (string)($pre['Channel'] ?? ''),
+                'setlistId'      => $pre['SetlistId'] ?? null,
+                'venueId'        => isset($pre['VenueId']) ? (int)$pre['VenueId'] : null,
+                'orgScheduleId'  => isset($pre['ScheduleId']) ? (int)$pre['ScheduleId'] : null,
+                'occurrenceDate' => $pre['OccurrenceDate'] ?? null,
+            ]);
+        }
+    } catch (\Throwable $e) {
+        error_log('[service_mode] projected-usage log failed: ' . $e->getMessage());
+    }
+
     return $revision;
 }
 

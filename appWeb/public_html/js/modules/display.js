@@ -5,11 +5,85 @@
  *
  * PURPOSE:
  * Provides per-song display controls: font size adjustment, line
- * spacing, verse number toggle, chorus highlighting, presentation
- * mode (fullscreen), and auto-scroll. Settings persist in localStorage.
+ * spacing, verse number toggle, chorus highlighting, and auto-scroll.
+ * Settings persist in localStorage.
+ *
+ * PRESENTATION MODE MOVED OUT (#1714 item 5, 2026-09): this file used to
+ * build its OWN full-screen presentation overlay — a whole-song scrolling
+ * clone with no arrow-key navigation — as a SEPARATE thing from
+ * present-mode.js's overlay (the "Present" toolbar button's one-section-
+ * at-a-time view with arrow keys, a focus trap, foot-pedal and swipe
+ * support). Two overlays meant the "P" key opened the worse one, and the
+ * global "B" key looked up an id (`#presentation-overlay`) that the good
+ * overlay never set — so blanking the screen silently did nothing while
+ * actually presenting. There is now exactly ONE presentation overlay
+ * (present-mode.js), and this file's job is just to call into it — the
+ * three thin wrappers below (`togglePresentationMode()`,
+ * `toggleBlankScreen()`, the presentation-button click in
+ * `bindToolbarEvents()`) and the presentation-aware half of `cleanup()`.
+ * They all dynamically `import('./present-mode.js')` rather than a static
+ * top-level import, so this file loading (eagerly, at app boot) does not
+ * also force-load the presentation module on every page that never
+ * presents anything — see `cleanup()`'s own comment for how it avoids
+ * paying that import even once on a typical navigation.
+ * @see js/modules/present-mode.js the ONE overlay, and its own header note
+ *      on the merge.
+ * @see tests/test-presentation-overlay-merge.js the tree-derived guard
+ *      that keeps this from splitting back into two overlays.
  */
-import { escapeHtml } from '../utils/html.js';
 import { STORAGE_DISPLAY } from '../constants.js';
+/* #1267 — jumpToSection()'s announce + reduce-motion handling deliberately
+   reuses the SAME two helpers service-follow.js's _scrollToComponent()
+   already uses for an almost-identical "scroll to a lyric section" job,
+   rather than a third private copy of either check (modularity rule). */
+import { announce } from '../utils/announce.js';
+import { prefersReducedMotion } from '../utils/motion.js';
+
+/**
+ * Pure helper for jumpToSection() below — given the top offsets of every
+ * lyric-component section (ascending, same coordinate space as scrollY)
+ * and the current scroll position, returns which section index a "next"
+ * (dir=1) or "previous" (dir=-1) command should land on. Exported
+ * standalone (rather than folded into jumpToSection itself) so
+ * tests/test-midi-input.js can exercise the maths without a DOM (#1267).
+ *
+ * ELI5: figures out which verse/chorus box you're currently looking at,
+ * then picks the one right after (or before) it — clamped so pressing
+ * "next" on the last section (or "previous" on the first) just stays put
+ * instead of running off the end of the list.
+ *
+ * Detail: "current section" is the LAST index whose top is at or before
+ * `scrollY` (within a small EPSILON tolerance for the sub-pixel rounding
+ * a smooth scrollIntoView() landing can leave behind) — i.e. whichever
+ * section's start you've most recently scrolled past. next/prev then
+ * move exactly one section from there, clamped to the array bounds,
+ * regardless of how far INTO that section the current scroll position
+ * actually is — so "next" always advances a whole section even if
+ * you're already most of the way down a long verse, and "previous"
+ * always returns to the section before the current one rather than
+ * back to the top of the current one.
+ *
+ * @param {number[]} tops Ascending top-offsets of each section, in the
+ *   same coordinate space as scrollY (see jumpToSection()'s own
+ *   coordinate note for how that space is built for each surface).
+ * @param {number} scrollY Current scroll position in that same space.
+ * @param {1|-1} dir +1 = next section, -1 = previous section.
+ * @returns {number|null} Target index, or null when there is nothing to
+ *   jump to (no sections) or dir is not exactly +1/-1.
+ */
+export function nextSectionIndex(tops, scrollY, dir) {
+    if (!Array.isArray(tops) || tops.length === 0) return null;
+    if (dir !== 1 && dir !== -1) return null;
+
+    const EPSILON = 2; /* px tolerance — see doc-comment above */
+    let current = 0;
+    for (let i = 0; i < tops.length; i++) {
+        if (tops[i] <= scrollY + EPSILON) current = i;
+        else break;
+    }
+
+    return Math.max(0, Math.min(tops.length - 1, current + dir));
+}
 
 export class Display {
     /**
@@ -27,8 +101,9 @@ export class Display {
         /** @type {boolean} Whether auto-scroll is active */
         this.autoScrollActive = false;
 
-        /** @type {number|null} setInterval id for the pre-service countdown (#1273) */
-        this.countdownTimer = null;
+        /* The pre-service countdown timer moved to present-mode.js with the
+           rest of presentation mode (#1714 item 5) — it lives there now,
+           scoped to one open overlay, not on this always-alive instance. */
 
         /** Default display preferences */
         this.defaults = {
@@ -190,8 +265,8 @@ export class Display {
                         aria-label="Decrease font size" title="Smaller text">
                     <i class="fa-solid fa-minus" aria-hidden="true"></i>
                 </button>
-                <span class="btn btn-outline-secondary disabled" id="display-font-label"
-                      aria-label="Current font size">${Math.round(fontSize * 100)}%</span>
+                <span class="btn btn-outline-secondary disabled" id="display-font-label" role="img"
+                      aria-label="Current font size: ${Math.round(fontSize * 100)}%">${Math.round(fontSize * 100)}%</span>
                 <button type="button" class="btn btn-outline-secondary" id="display-font-up"
                         aria-label="Increase font size" title="Larger text">
                     <i class="fa-solid fa-plus" aria-hidden="true"></i>
@@ -293,9 +368,14 @@ export class Display {
             this.toggleAutoScroll();
         });
 
-        /* Presentation mode */
+        /* Presentation mode (#1714 item 5) — this button and the "Present"
+           toolbar button (present-mode.js's own #btn-present) now open the
+           exact same overlay; see this file's header note. Dynamically
+           imported so this always-eager toolbar-binding code doesn't force
+           the presentation module to load on every song page visit, only
+           on the ones where someone actually asks to present. */
         document.getElementById('display-present-btn')?.addEventListener('click', () => {
-            this.enterPresentationMode(lyricsEl);
+            import('./present-mode.js').then((m) => m.openPresentMode());
         });
     }
 
@@ -337,16 +417,16 @@ export class Display {
     }
 
     /**
-     * Toggle presentation mode from keyboard (#125).
+     * Toggle presentation mode from the keyboard (#125) — the "P" key,
+     * wired in app.js's keydown switch. Delegates entirely to
+     * present-mode.js (#1714 item 5): that module decides whether to open
+     * or close, since it's the one holding the "is anything open right
+     * now?" state. Dynamically imported (not a static top-level import) so
+     * loading this always-eager module doesn't also force-load the
+     * presentation module for a page that never presents anything.
      */
     togglePresentationMode() {
-        const overlay = document.getElementById('presentation-overlay');
-        if (overlay) {
-            this.exitPresentationMode();
-        } else {
-            const lyricsEl = document.querySelector('.song-lyrics');
-            if (lyricsEl) this.enterPresentationMode(lyricsEl);
-        }
+        import('./present-mode.js').then((m) => m.togglePresentMode());
     }
 
     /** Apply font size to lyrics element */
@@ -358,7 +438,18 @@ export class Display {
     /** Update the font size label in the toolbar */
     updateFontLabel() {
         const label = document.getElementById('display-font-label');
-        if (label) label.textContent = Math.round(this.get('fontSize') * 100) + '%';
+        if (!label) return;
+        /* a11y audit M8 (2026-08-28): role="img" on this span means its
+           aria-label is now the ONLY thing assistive tech reads — the
+           visible textContent below is invisible to it. Both must be kept
+           in sync on every change, or a screen-reader user would be told a
+           value that stopped updating the moment the required role was
+           added (the fix would have made this WORSE than the unlabelled-
+           but-role-less span it replaced, which at least fell back to
+           reading the live text). */
+        const pct = Math.round(this.get('fontSize') * 100) + '%';
+        label.textContent = pct;
+        label.setAttribute('aria-label', `Current font size: ${pct}`);
     }
 
     /** Apply line spacing to lyrics element */
@@ -490,246 +581,92 @@ export class Display {
     }
 
     /* =====================================================================
-     * PRESENTATION MODE
+     * SECTION NAVIGATION (#1267 — hands-free foot-pedal / Web MIDI turns)
      * ===================================================================== */
 
     /**
-     * Enter presentation mode — fullscreen with large text.
-     * @param {HTMLElement} lyricsEl
+     * Jump to the next/previous lyric section (verse/chorus/bridge/...),
+     * scrolling it into view. THE one action funnel both hands-free input
+     * paths share (modularity rule): app.js's PageDown/PageUp keydown case
+     * (a Bluetooth foot pedal that emits real keystrokes) and
+     * midi-input.js's mapped 'next'/'prev' actions (raw Web MIDI hardware —
+     * no keystrokes at all) both call this method directly rather than
+     * each re-implementing the scroll/scan logic.
+     *
+     * Targets the in-page `.song-lyrics`. No-ops when it isn't there — this
+     * is called from global key/MIDI handlers with no per-page guard of
+     * their own beyond what they already check before calling it.
+     *
+     * Presentation mode is deliberately NOT one of the surfaces this
+     * targets (#1714 item 5): present-mode.js's overlay shows one section
+     * at a time and steps between them via its OWN PageDown/PageUp handling
+     * (its `onKey`), and both app.js's keydown case and midi-input.js's
+     * `_dispatch()` already check for that overlay FIRST and route to its
+     * own Prev/Next before ever reaching this method — see either of their
+     * own comments. This method's job is only the plain page.
+     *
+     * @param {1|-1} dir +1 = next section, -1 = previous section.
      */
-    enterPresentationMode(lyricsEl) {
-        const songPage = lyricsEl.closest('.page-song');
-        if (!songPage) return;
+    jumpToSection(dir) {
+        const surface = document.querySelector('.song-lyrics');
+        if (!surface) return;
 
-        /* Create presentation overlay */
-        document.getElementById('presentation-overlay')?.remove();
+        const comps = Array.from(surface.querySelectorAll('.lyric-component'));
+        if (comps.length === 0) return;
 
-        const overlay = document.createElement('div');
-        overlay.id = 'presentation-overlay';
-        overlay.className = 'presentation-overlay';
-        overlay.setAttribute('role', 'dialog');
-        overlay.setAttribute('aria-label', 'Presentation mode');
+        /* Coordinate space for nextSectionIndex(): the in-page lyrics scroll
+           the document, the same element startAutoScroll() above already
+           uses. */
+        const scrollY = window.scrollY || document.documentElement.scrollTop || 0;
+        const tops = comps.map((el) => el.getBoundingClientRect().top + scrollY);
 
-        /* Get song title */
-        const title = songPage.querySelector('h1')?.textContent.trim() || '';
-        const songNum = songPage.querySelector('.song-number-badge-lg')?.textContent.trim() || '';
+        const targetIdx = nextSectionIndex(tops, scrollY, dir);
+        if (targetIdx === null) return;
 
-        overlay.innerHTML = `
-            <div class="presentation-header">
-                <div class="presentation-title">
-                    ${songNum ? `<span class="presentation-number">${escapeHtml(songNum)}</span>` : ''}
-                    <span>${escapeHtml(title)}</span>
-                </div>
-                <div class="presentation-controls">
-                    <label class="visually-hidden" for="presentation-countdown-select">Pre-service countdown</label>
-                    <select class="form-select form-select-sm presentation-countdown-select"
-                            id="presentation-countdown-select" aria-label="Pre-service countdown">
-                        <option value="0">Countdown…</option>
-                        <option value="5">5 min</option>
-                        <option value="10">10 min</option>
-                        <option value="15">15 min</option>
-                        <option value="20">20 min</option>
-                    </select>
-                    <button type="button" class="btn btn-dark btn-sm" id="presentation-blank-btn"
-                            aria-pressed="false" aria-label="Blank the screen (press B)" title="Blank screen (B)">
-                        <i class="fa-solid fa-circle-half-stroke me-1" aria-hidden="true"></i> Blank
-                    </button>
-                    <button type="button" class="btn btn-light btn-sm" id="presentation-close-btn"
-                            aria-label="Exit presentation mode">
-                        <i class="fa-solid fa-compress me-1" aria-hidden="true"></i> Exit
-                    </button>
-                </div>
-            </div>
-            <div class="presentation-lyrics">
-                ${lyricsEl.innerHTML}
-            </div>
-            <div class="presentation-countdown" id="presentation-countdown" hidden
-                 title="Click to dismiss the countdown">
-                <div class="presentation-countdown-label">Service begins in</div>
-                <div class="presentation-countdown-time" id="presentation-countdown-time"
-                     role="timer" aria-live="off">0:00</div>
-            </div>`;
-
-        document.body.appendChild(overlay);
-
-        /* Protect lyrics in presentation mode too */
-        const presLyrics = overlay.querySelector('.presentation-lyrics');
-        if (presLyrics) this.protectLyrics(presLyrics);
-
-        /* Enter fullscreen */
-        if (overlay.requestFullscreen) {
-            overlay.requestFullscreen().catch(() => {
-                /* Fullscreen not available — still show overlay */
-            });
-        }
-
-        /* Add presentation class to body */
-        document.body.classList.add('presentation-active');
-
-        /* Close button */
-        overlay.querySelector('#presentation-close-btn')?.addEventListener('click', () => {
-            this.exitPresentationMode();
+        const target = comps[targetIdx];
+        /* Honour reduced motion (mirrors service-follow.js's
+           _scrollToComponent() — see that method's own comment for why
+           the OPTION, not just the CSS rule, has to be checked). */
+        target.scrollIntoView({
+            behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+            block: 'start',
         });
 
-        /* Blank/black screen toggle (#1273) — operator control; the "B" key
-           (wired in app.js) does the same hands-on-keyboard blackout. */
-        overlay.querySelector('#presentation-blank-btn')?.addEventListener('click', () => {
-            this.toggleBlankScreen();
-        });
-
-        /* Pre-service countdown (#1273) — picking a preset starts/replaces the
-           timer; the "Countdown…" option (value 0) clears it. */
-        overlay.querySelector('#presentation-countdown-select')?.addEventListener('change', (e) => {
-            const mins = parseInt(e.target.value, 10) || 0;
-            if (mins > 0) {
-                this.startCountdown(mins);
-            } else {
-                this.stopCountdown();
-            }
-        });
-
-        /* Tapping the countdown (e.g. on the projector/touch device) dismisses
-           it — Escape exits and "B" blanks regardless, via the key handlers. */
-        overlay.querySelector('#presentation-countdown')?.addEventListener('click', () => {
-            this.stopCountdown();
-        });
-
-        /* Escape key to close */
-        const escHandler = (e) => {
-            if (e.key === 'Escape') {
-                this.exitPresentationMode();
-                document.removeEventListener('keydown', escHandler);
-            }
-        };
-        document.addEventListener('keydown', escHandler);
-
-        /* Fullscreen change — exit if user exits fullscreen */
-        document.addEventListener('fullscreenchange', () => {
-            if (!document.fullscreenElement) {
-                this.exitPresentationMode();
-            }
-        }, { once: true });
-    }
-
-    /** Exit presentation mode */
-    exitPresentationMode() {
-        /* Clear any running pre-service countdown so its interval doesn't
-           keep firing after the overlay is gone (#1273). */
-        this.stopCountdown();
-
-        document.body.classList.remove('presentation-active');
-        document.getElementById('presentation-overlay')?.remove();
-
-        if (document.fullscreenElement) {
-            document.exitFullscreen().catch(() => {});
-        }
+        /* Announce the section change (WCAG 4.1.3) — a foot pedal or MIDI
+           controller turn is exactly as silent to a screen reader as the
+           scroll it produces; without this a blind user pressing the
+           pedal gets no confirmation anything happened. */
+        const label = (target.querySelector('.lyric-label')?.textContent || '').trim();
+        announce(label ? `Now at ${label}` : `Section ${targetIdx + 1} of ${comps.length}`);
     }
 
     /* =====================================================================
-     * PRESENTATION UTILITY SLIDES (#1273)
-     * Blank/black screen + a pre-service countdown — the live-operation
-     * controls worship presenters expect (ProPresenter / WorshipTools ship
-     * these). Pure client-side over the existing presentation overlay; no
-     * song data, no schema, no network.
+     * PRESENTATION MODE — moved to present-mode.js (#1714 item 5)
+     *
+     * `enterPresentationMode()`, `exitPresentationMode()`,
+     * `_closePresentation()`, `toggleBlankScreen()` (the old body),
+     * `startCountdown()`, `stopCountdown()` and `_formatCountdown()` all
+     * lived here, building this file's OWN full-screen overlay. They are
+     * gone outright, not deprecated in place — this file's header explains
+     * why, and present-mode.js is where the blank-screen control and the
+     * countdown live now (`toggleBlank()`/`startCountdown()`/
+     * `stopCountdown()`/`formatCountdown()` there). `togglePresentationMode()`
+     * above and `toggleBlankScreen()` below are the two thin callers that
+     * remain.
      * ===================================================================== */
 
     /**
-     * Toggle the blank/black screen in presentation mode.
-     *
-     * ELI5: hides the words behind a black screen so the congregation sees
-     * nothing between songs, then brings them back.
-     *
-     * Detailed: flips the `presentation-blank` class on the overlay (CSS
-     * blacks it out and hides the header/lyrics/countdown) and mirrors the
-     * state into the Blank button's `aria-pressed`. No-ops when not in
-     * presentation mode, so the bound "B" key is harmless on other pages.
-     * MDN: https://developer.mozilla.org/en-US/docs/Web/API/Element/classList
+     * Blank (or un-blank) the screen while presenting — the "B" key
+     * (app.js's keydown switch calls this unconditionally, everywhere, so
+     * it must stay a safe no-op off the song page). Delegates to
+     * present-mode.js's `toggleBlankScreen()`, which reaches the ONE open
+     * overlay directly (#1714 item 5) rather than this file's old approach
+     * of looking up `#presentation-overlay` by id — an id the OTHER,
+     * better overlay never set, which is exactly why "B" used to do
+     * nothing while presenting from the "Present" button.
      */
     toggleBlankScreen() {
-        const overlay = document.getElementById('presentation-overlay');
-        if (!overlay) return;
-
-        const blanked = overlay.classList.toggle('presentation-blank');
-
-        const btn = document.getElementById('presentation-blank-btn');
-        if (btn) btn.setAttribute('aria-pressed', blanked ? 'true' : 'false');
-    }
-
-    /**
-     * Start (or restart) a pre-service countdown overlay.
-     *
-     * ELI5: shows a big "Service begins in 5:00" timer that counts down to
-     * zero so people know when to be seated.
-     *
-     * Detailed: anchors on an absolute end timestamp (`Date.now() + minutes`)
-     * and recomputes the remaining seconds on every tick, so the display
-     * can't drift even when a tick is delayed or the tab is throttled. Ticks
-     * every 250ms for a crisp final second; on reaching zero it stops
-     * ticking but leaves "0:00" on screen. Replaces any prior run.
-     *
-     * @param {number} minutes Whole minutes to count down from (clamped 1–180).
-     */
-    startCountdown(minutes) {
-        const layer = document.getElementById('presentation-countdown');
-        const timeEl = document.getElementById('presentation-countdown-time');
-        if (!layer || !timeEl) return;
-
-        /* Clear any previous run first so presets replace cleanly. */
-        this.stopCountdown();
-
-        /* Clamp to a sane range so a stray value can't run away. */
-        const mins = Math.min(180, Math.max(1, Math.floor(minutes) || 0));
-        const endAt = Date.now() + mins * 60 * 1000;
-
-        const render = () => {
-            const remaining = Math.max(0, Math.round((endAt - Date.now()) / 1000));
-            timeEl.textContent = this._formatCountdown(remaining);
-            if (remaining <= 0 && this.countdownTimer) {
-                /* Reached zero — stop ticking but leave 0:00 displayed. */
-                clearInterval(this.countdownTimer);
-                this.countdownTimer = null;
-            }
-        };
-
-        layer.hidden = false;
-        render();
-        this.countdownTimer = setInterval(render, 250);
-    }
-
-    /**
-     * Stop the pre-service countdown and hide its overlay.
-     *
-     * ELI5: turns the countdown timer off.
-     *
-     * Detailed: clears the interval, hides the countdown layer, and resets
-     * the header `<select>` back to "Countdown…" so the control reflects the
-     * off state. Safe to call when nothing is running.
-     */
-    stopCountdown() {
-        if (this.countdownTimer) {
-            clearInterval(this.countdownTimer);
-            this.countdownTimer = null;
-        }
-        const layer = document.getElementById('presentation-countdown');
-        if (layer) layer.hidden = true;
-        const select = document.getElementById('presentation-countdown-select');
-        if (select) select.value = '0';
-    }
-
-    /**
-     * Format whole seconds as `M:SS` (or `H:MM:SS` past an hour).
-     * @param {number} totalSeconds
-     * @returns {string}
-     */
-    _formatCountdown(totalSeconds) {
-        const s = Math.max(0, totalSeconds);
-        const hours = Math.floor(s / 3600);
-        const mins = Math.floor((s % 3600) / 60);
-        const secs = s % 60;
-        const pad = (n) => String(n).padStart(2, '0');
-        return hours > 0
-            ? `${hours}:${pad(mins)}:${pad(secs)}`
-            : `${mins}:${pad(secs)}`;
+        import('./present-mode.js').then((m) => m.toggleBlankScreen());
     }
 
     /* =====================================================================
@@ -739,12 +676,24 @@ export class Display {
     /** Clean up when leaving a song page */
     cleanup() {
         this.stopAutoScroll();
-        this.exitPresentationMode();
+        /* #1714 item 5 — the ONE presentation overlay now lives entirely in
+           present-mode.js and is appended to <body>, OUTSIDE the swapped
+           #page-content (rule #32 in .claude/CLAUDE.md: anything fixed to
+           the screen outside the swapped page content must remove itself
+           on EVERY navigation, as its first action, before any early
+           return — a countdown or a round's auto-advance timer left
+           running behind a closed overlay is a real bug, not a cosmetic
+           one). router.js calls this cleanup() unconditionally on every
+           navigation.
+           The DOM check below, rather than an unconditional dynamic
+           import(), means the overwhelming majority of navigations (no
+           presentation overlay open) never pay for loading a module they
+           don't need — the overlay can only exist at all if present-mode.js
+           already ran once to build it, so on the rare navigation where it
+           DOES exist, the import is always a cache hit, not a fresh
+           network fetch. */
+        if (document.querySelector('.presentation-overlay')) {
+            import('./present-mode.js').then((m) => m.closePresentMode());
+        }
     }
-
-    /**
-     * Escape HTML to prevent XSS.
-     * @param {string} str
-     * @returns {string}
-     */
 }

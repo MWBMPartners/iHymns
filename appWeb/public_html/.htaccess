@@ -54,6 +54,30 @@ RewriteRule ^ - [R=404,L]
 # Block access to the includes directory entirely
 RewriteRule ^includes/ - [F,L]
 
+# Block direct HTTP access to internal Markdown docs (#1906).
+# MUST be an access-phase deny, not a RewriteRule: the /manage/ passthrough
+# (`RewriteRule ^manage/ - [L]` below) L-stops rewriting under /manage/, so a
+# rewrite-based block would MISS the at-risk files (manage/editor/*.md served as
+# static text/plain to anyone). A <FilesMatch>+Require runs in the authz phase,
+# which the rewrite [L] does not bypass, so it covers the whole docroot. No
+# client fetches a .md over HTTP (verified), so this breaks nothing.
+<FilesMatch "\.md$">
+    Require all denied
+</FilesMatch>
+
+# Block direct HTTP access to the CAPTCHA break-glass kill-file (#947/#340
+# outage fallback). Belt-and-braces: the file only ever lives in includes/,
+# which `RewriteRule ^includes/ - [F,L]` above already forbids outright. This
+# adds an ACCESS-PHASE deny keyed on the NAME, for the same reason #1906 gave
+# for the .md block: a rewrite-based deny can be L-stopped by an earlier
+# passthrough, whereas <FilesMatch>+Require runs in the authz phase and covers
+# the whole docroot wherever the file ends up. The file is always empty and
+# reveals nothing, but a 403 rather than a 200 means an outsider cannot even
+# probe whether the emergency switch is currently thrown.
+<FilesMatch "^CAPTCHA_DISABLED$">
+    Require all denied
+</FilesMatch>
+
 # Block access to hidden files (e.g., .gitkeep, .env)
 RewriteRule (^|/)\.(?!well-known) - [F,L]
 
@@ -68,6 +92,72 @@ RewriteRule ^api$ api.php [QSA,L]
 
 # /og-image → og-image.php (hides PHP extension from OG meta tags)
 RewriteRule ^og-image$ og-image.php [QSA,L]
+
+# /qr → qr.php, /org-logo → org-logo.php (routing-bug fix, rules #33/#38/#42)
+#
+# ELI5: these two standalone image endpoints were built to be reached by an
+# extensionless URL exactly like /og-image above — but the extensionless
+# ALIAS was never added here, so every <img src="/qr.php?..."> or
+# <img src="/org-logo.php?..."> the app emitted was a request whose raw
+# request line literally contained ".php", which the "BLOCK DIRECT ACCESS
+# TO PHP FILES" RewriteCond above (it reads %{THE_REQUEST}, the client's
+# ORIGINAL request line — unaffected by any rewrite below it) always 404s.
+# Every QR code and every organisation logo image was silently broken at
+# the routing layer from the day each endpoint shipped.
+#
+# WHY THIS FIXES IT: %{THE_REQUEST} never changes across an internal
+# rewrite/sub-request, so a request whose ORIGINAL text is "/qr" (no
+# ".php" anywhere in it) never trips the block condition, on this pass or
+# the internal sub-request pass that follows the rewrite below — the exact
+# mechanism that already makes /og-image work. The consumers
+# (js/modules/print.js, manage/service-projection.php, js/modules/
+# live-follow.js, js/modules/org-logo.js, includes/org_logo_helpers.php's
+# admin preview) were updated in the same change to emit /qr?... and
+# /org-logo?... — never the .php form — so this alias is now their only
+# route to the browser. tests/php/test-endpoint-routing.php parses this
+# file and asserts every emitted same-origin *.php-targeting URL in the
+# tree is actually routable, so a future endpoint that forgets this step
+# fails CI instead of shipping silently dead.
+#
+# @link https://httpd.apache.org/docs/current/mod/mod_rewrite.html#thecondpattern  THE_REQUEST semantics (why it is immune to the later rewrite)
+RewriteRule ^qr$       qr.php       [QSA,L]
+RewriteRule ^org-logo$ org-logo.php [QSA,L]
+
+# /webhook-drain → webhook-drain.php  (#1909)
+#
+# ELI5: a THIRD, independently-discovered instance of the SAME bug fixed
+# above — this endpoint's own doc-block WIRING section, `/manage/help.php`,
+# and the admin's own `/manage/configuration` webhook card ALL instructed
+# an operator to crontab `curl ".../webhook-drain.php?key=…"` every minute,
+# which has always 404'd for the identical %{THE_REQUEST}-vs-".php" reason.
+# The cron/uptime-monitor "accelerator" half of the outbound-webhooks outbox
+# (design §6.4) has therefore never actually run on any install that wired
+# it exactly as documented — retries were still eventually sent (the
+# post-flush pass that runs inline with each emitting request is the other,
+# unaffected half), just always at the slower, traffic-shaped pace the
+# endpoint's own doc-block describes as the CRON-LESS fallback.
+# @see appWeb/public_html/webhook-drain.php  the endpoint (+ its own doc-block)
+RewriteRule ^webhook-drain$ webhook-drain.php [QSA,L]
+
+# /language-registry-refresh → language-registry-refresh.php (BCP 47
+# registry plan §3, M1). Same shape, same reason, as the three aliases
+# immediately above — this is a NEW endpoint added WITH its alias from day
+# one (learning the /qr + /org-logo + /webhook-drain lesson rather than
+# repeating it a fourth time), so it has never been broken in the first
+# place. tests/php/test-endpoint-routing.php's check C would fail the
+# build if this line were ever missing while the endpoint's own consumers
+# (the language-registry-refresh.yml workflow, this file's own doc-block)
+# kept emitting the extensionless form.
+# @see appWeb/public_html/language-registry-refresh.php  the endpoint (+ its own doc-block)
+RewriteRule ^language-registry-refresh$ language-registry-refresh.php [QSA,L]
+
+# /opcache-bust → opcache-bust.php (the post-deploy cache clear in deploy.yml).
+# The fifth instance of the same lesson: deploy.yml asked for the .php address,
+# which the "block direct .php" rule answers with 404, so every deploy logged
+# "OPcache bust returned HTTP 404" and new code could lag until the cache aged
+# out. The endpoint still checks its own secret header.
+# @see appWeb/public_html/opcache-bust.php
+RewriteRule ^opcache-bust$ opcache-bust.php [QSA,L]
 
 # /song-media/<id> → song-media.php?id=<id>  (#853)
 # Gated streaming endpoint for tblSongMedia rows. The handler does
@@ -121,14 +211,65 @@ RewriteRule ^audio/([A-Za-z0-9]+-[0-9]+)\.mp3$ audio-media.php?id=$1 [QSA,L]
 RewriteRule ^service-worker\.js$ service-worker.js.php [L]
 
 # ==========================================================================
-# SITEMAP ROUTING (#151)
+# SITEMAP ROUTING (#151, extended for the sitemap-index hardening 2026-08-30)
 #
 # /sitemap.xml → sitemap.xml.php
 # The sitemap is generated dynamically by PHP to include all songs,
-# songbooks, writers, and static pages from the song database.
+# songbooks, musicians, and static pages from the song database.
+#
+# /sitemap.xml is now a sitemap INDEX; /sitemap-<section>[-<page>].xml are
+# its children (?section=<section>&page=<page>), served by the SAME file —
+# never a second generator (modularity rule). Extensionless-.xml request
+# lines never contain ".php", so the "BLOCK DIRECT ACCESS TO PHP FILES"
+# %{THE_REQUEST} rule above is never tripped by these — the same mechanism
+# that already makes /og-image, /qr and /org-logo work (see those rules'
+# own comments above for the full THE_REQUEST explanation). No QSA: a child
+# sitemap URL carries no legitimate extra query string.
 # ==========================================================================
 
 RewriteRule ^sitemap\.xml$ sitemap.xml.php [L]
+RewriteRule ^sitemap-([a-z]+)(?:-([0-9]+))?\.xml$ sitemap.xml.php?section=$1&page=$2 [L]
+
+# ==========================================================================
+# ROBOTS.TXT ROUTING (per-channel search-engine visibility, #2024/#2025)
+#
+# /robots.txt → robots.txt.php
+# robots.txt became dynamic (was a static file) so it can name only THIS
+# channel's own sitemap — never the other two channels' — and drop its
+# Sitemap: line entirely when an admin has switched this channel's
+# search-engine visibility off (/manage/configuration). See robots.txt.php's
+# own doc-block for the full "why dynamic now" reasoning and the never-5xx
+# contract that keeps this endpoint as safe as a static file would have
+# been.
+#
+# ORDER MATTERS: this rule sits BEFORE the "STATIC ASSET PASSTHROUGH"
+# section further down (which would otherwise serve an on-disk robots.txt
+# directly via %{REQUEST_FILENAME} -f) — so even if a stale static
+# robots.txt is ever left behind by an SFTP deploy that doesn't reliably
+# delete removed files, this rewrite wins and the stale file is harmless.
+# The static appWeb/public_html/robots.txt this replaces has been deleted
+# from the repo in the same commit that added this rule — two sources of
+# truth for one URL would only ever drift.
+#
+# /robots.txt contains no ".php", so the "BLOCK DIRECT ACCESS TO PHP FILES"
+# %{THE_REQUEST} rule above is never tripped by it — the same mechanism
+# that already makes /sitemap.xml, /og-image, /qr and /org-logo work.
+# ==========================================================================
+
+RewriteRule ^robots\.txt$ robots.txt.php [L]
+
+# ==========================================================================
+# ROOT ICONS — /favicon.ico and /apple-touch-icon(-precomposed).png
+#
+# Browsers, iPhones and link-preview tools ask for these at the site root
+# without reading the page's <link rel="icon"> tags. No file lives at those
+# addresses, so the requests used to fall through to the app itself (the
+# whole page, sent back with a 404). Point them at the real icons instead.
+# A PNG at a .ico address is fine: browsers read the file, not the name.
+# ==========================================================================
+
+RewriteRule ^favicon\.ico$ assets/icon-32.png [L]
+RewriteRule ^apple-touch-icon(-precomposed)?\.png$ assets/apple-touch-icon.png [L]
 
 # ==========================================================================
 # APPLE APP SITE ASSOCIATION ROUTING (#1401)
@@ -146,6 +287,29 @@ RewriteRule ^sitemap\.xml$ sitemap.xml.php [L]
 # ==========================================================================
 
 RewriteRule ^\.well-known/apple-app-site-association$ .well-known/apple-app-site-association.php [L]
+
+# ==========================================================================
+# DIRECTORY-LISTING KILL (#1906)
+# A request that maps to a real DIRECTORY with no index.php of its own has
+# no legitimate response — without this it would fall through the -d
+# passthrough below into mod_autoindex, and whether that lists the
+# directory's contents is a HOST default (+Indexes) we don't control.
+# Deliberately mod_rewrite, NOT `Options -Indexes`: the Options directive
+# 500s the ENTIRE site if the host's AllowOverride excludes `Options`
+# (an <IfModule> wrapper does NOT prevent that — the directive is still
+# parsed whenever the module is present), while mod_rewrite is already
+# load-bearing in this file. Directories WITH an index.php (/, /manage/…)
+# are excluded and keep working via DirectoryIndex.
+# `^.+` (not `^`) exempts the docroot itself. ErrorDocument 404 below
+# serves the themed SPA 404 body, matching #1905's contract.
+# NOTE (#1906 also asked about ServerSignature Off): NOT set here —
+# Apache's default is already Off, ServerTokens can't be set from
+# .htaccess at all, and with listings dead the signature has nowhere
+# user-visible left to render. Host check: `curl -sI /<nonexistent>`.
+# ==========================================================================
+RewriteCond %{REQUEST_FILENAME} -d
+RewriteCond %{REQUEST_FILENAME}/index.php !-f
+RewriteRule ^.+ - [R=404,L]
 
 # ==========================================================================
 # STATIC ASSET PASSTHROUGH
@@ -187,6 +351,32 @@ RewriteRule ^ - [L]
 # ==========================================================================
 
 RewriteRule ^(vendor|css|js|fonts)/ - [R=404,L]
+
+# ==========================================================================
+# BAD-BOT / SCANNER PROBE DENY-LIST (#1905)
+#
+# Extensionless, directory-style scanner probes — /wp-admin/, /wp-content/,
+# /wp-includes/…, /wordpress/, /phpmyadmin/, /administrator/, /adminer/,
+# /autodiscover/autodiscover.xml, /cgi-bin/… — have NO .php extension (so the
+# request-line ".php" 404 above misses them) and match no real asset prefix, so
+# without this they fall through to the SPA catch-all below and get index.php's
+# shell at HTTP 200 — telling a scanner the path is "valid" and logging as
+# request.success. This returns a real 404 before PHP even runs. [NC] is
+# load-bearing: scanners randomise case (WP-, PhpMyAdmin, ADMINISTRATOR).
+#
+# The eleven leading tokens are RESERVED probe prefixes — never begin a real SPA
+# route with one. CI (tests/php/test-route-allowlist-coverage.php) enforces that
+# no valid route segment starts with any of them, and that this alternation stays
+# byte-identical to its mirror in tests/browser/router.php (rule #35).
+#
+# Placement: AFTER the real-file/-dir passthrough above (so a genuine asset always
+# wins) and the vendor 404, BEFORE the SPA catch-all. index.php's own derived
+# allow-list (#1905, includes/spa_routes.php) is the UNIVERSAL backstop that 404s
+# every OTHER unknown path; this rule just short-circuits the highest-volume
+# families cheaply, before PHP runs.
+# ==========================================================================
+
+RewriteRule ^(wp-|wordpress|xmlrpc|phpmyadmin|adminer|dbadmin|mysqladmin|administrator|autodiscover|autoconfig|cgi-bin) - [R=404,L,NC]
 
 # ==========================================================================
 # SPA CATCH-ALL — Rewrite all other requests to index.php
@@ -274,6 +464,12 @@ RewriteRule ^ index.php [QSA,L]
     AddOutputFilterByType DEFLATE image/svg+xml
     AddOutputFilterByType DEFLATE font/woff
     AddOutputFilterByType DEFLATE application/font-sfnt
+    # Sitemap responses (~3MB uncompressed today, ~10:1 compressible) were
+    # never on this list — every /sitemap*.xml hit shipped uncompressed
+    # (2026-08-30 hardening).
+    AddOutputFilterByType DEFLATE application/xml
+    # /api-docs.yaml (over 1 MB of text) was also sent uncompressed.
+    AddOutputFilterByType DEFLATE application/yaml
 </IfModule>
 
 # ==========================================================================
@@ -323,6 +519,21 @@ RewriteRule ^ index.php [QSA,L]
     <FilesMatch "songs\.json$">
         Header set Cache-Control "public, max-age=3600"
     </FilesMatch>
+
+    # Sitemap (index + every child, 2026-08-30 hardening) — a later,
+    # more-specific same-scope directive wins over the blanket
+    # \.(html|php)$ "no-cache, no-store, must-revalidate" rule above, so
+    # this carves the sitemap out of it. Every request here — the index and
+    # every /sitemap-<section>[-<page>].xml child — internally targets this
+    # ONE file (see the SITEMAP ROUTING rewrite rules), so matching the
+    # basename is enough; matches PHP's own `Cache-Control: public,
+    # max-age=3600` (set only on a healthy 200/304 — see that file's
+    # conditional-GET block). Bare `set` (not `always set`) so a 4xx/5xx
+    # (404 unknown section, 503 DB outage) does NOT pick up a public-cache
+    # header — only a successful response does.
+    <FilesMatch "^sitemap\.xml\.php$">
+        Header set Cache-Control "public, max-age=3600"
+    </FilesMatch>
 </IfModule>
 
 # ==========================================================================
@@ -330,28 +541,50 @@ RewriteRule ^ index.php [QSA,L]
 # ==========================================================================
 
 <IfModule mod_headers.c>
-    # Prevent MIME type sniffing
-    Header set X-Content-Type-Options "nosniff"
+    # `always` (not bare `set`) so every directive attaches to ERROR responses
+    # too — a 403 channel-gate/maintenance page, a 503 DB-down page, and the
+    # #1905/#1906 404s are served via ErrorDocument, and a bare `Header set`
+    # writes only the onsuccess table (2xx/3xx), silently dropping these on 4xx/5xx.
+    # HSTS in particular MUST survive an error hit or a first-visit MITM isn't
+    # pinned to HTTPS. Cache directives (below) stay `set` — errors shouldn't cache.
 
-    # XSS Protection (legacy browsers)
-    Header set X-XSS-Protection "1; mode=block"
+    # X-Powered-By (#1906): brand it "iHymns/<version>" instead of leaking the PHP
+    # runtime version. The version is a deploy-injected PHP value, so PHP sets the
+    # branded header (index.php / api.php -> ihymns_emit_powered_by_header()); the
+    # PHP runtime version is suppressed at source by expose_php=Off (sibling
+    # .user.ini). This `edit` is the belt-and-braces for a mod_php host that
+    # ignores .user.ini: it rewrites ONLY a leaked "PHP/x.y" value to our bare
+    # name, and — because it matches on value, not blanket-unset — it leaves the
+    # PHP-set "iHymns/<version>" brand untouched (it doesn't match ^PHP/). On the
+    # normal FastCGI/FPM host expose_php=Off means there's nothing to rewrite.
+    Header always edit X-Powered-By "^PHP/.*$" "iHymns"
+
+    # Prevent MIME type sniffing
+    Header always set X-Content-Type-Options "nosniff"
+
+    # X-XSS-Protection: OWASP now advises "0" (#1906). The legacy "1; mode=block"
+    # auditor is removed from all modern browsers and has itself caused XSS /
+    # info-leak side channels; the enforcing nonce CSP (index.php, rule #30) is
+    # the real defence. "0" explicitly disables the legacy filter where honoured.
+    Header always set X-XSS-Protection "0"
 
     # Prevent clickjacking
-    Header set X-Frame-Options "SAMEORIGIN"
+    Header always set X-Frame-Options "SAMEORIGIN"
 
     # Referrer policy
-    Header set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
 
     # Permissions policy — disable unnecessary APIs
-    Header set Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=(), magnetometer=(), gyroscope=(), accelerometer=()"
+    Header always set Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=(), magnetometer=(), gyroscope=(), accelerometer=()"
 
     # HSTS — Enforce HTTPS (1 year, include subdomains)
-    Header set Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+    Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
 
     # Cross-Origin policies
-    Header set Cross-Origin-Opener-Policy "same-origin"
-    Header set Cross-Origin-Resource-Policy "same-origin"
+    Header always set Cross-Origin-Opener-Policy "same-origin"
+    Header always set Cross-Origin-Resource-Policy "same-origin"
 </IfModule>
+
 
 # ==========================================================================
 # ERROR HANDLING

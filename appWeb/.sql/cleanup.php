@@ -93,15 +93,40 @@ $totalDeleted = 0;
 
 /* 1. Expired API tokens */
 try {
-    $stmt = $db->prepare('DELETE FROM tblApiTokens WHERE ExpiresAt < ?');
-    $stmt->bind_param('s', $now);
-    $stmt->execute();
+    /* PR 3: a sign-in that belongs to one device (has a DeviceInstallId) is kept for 180 days after it
+       ends, as the "this device was signed out" note. 180 = API_TOKEN_ENDED_KEEP_DAYS in
+       includes/api_tokens.php (same duplication reason as the QR figure below: this script cannot
+       load that file, rule #41). A database without the column falls back to the plain sweep. */
+    try {
+        $oldest = gmdate('Y-m-d H:i:s', time() - 180 * 86400);
+        $stmt = $db->prepare('DELETE FROM tblApiTokens WHERE (DeviceInstallId IS NULL AND ExpiresAt < ?) OR (DeviceInstallId IS NOT NULL AND ExpiresAt < ?)');
+        $stmt->bind_param('ss', $now, $oldest);
+        $stmt->execute();
+    } catch (\mysqli_sql_exception $e) {
+        $stmt = $db->prepare('DELETE FROM tblApiTokens WHERE ExpiresAt < ?');
+        $stmt->bind_param('s', $now);
+        $stmt->execute();
+    }
     $count = $stmt->affected_rows;
     echo "tblApiTokens:          $count expired token(s) deleted\n";
     $totalDeleted += $count;
     $stmt->close();
 } catch (\mysqli_sql_exception $e) {
     echo "tblApiTokens:          ERROR — " . $e->getMessage() . "\n";
+}
+
+/* 1b. Automatic sign-in keys that ended (ran out or were cancelled) over 30 days ago (PR 3). */
+try {
+    $keyCut = gmdate('Y-m-d H:i:s', time() - 30 * 86400);
+    $stmt = $db->prepare('DELETE FROM tblAccountEnrolKeys WHERE ExpiresAt < ? OR (RevokedAt IS NOT NULL AND RevokedAt < ?)');
+    $stmt->bind_param('ss', $keyCut, $keyCut);
+    $stmt->execute();
+    $count = $stmt->affected_rows;
+    echo "tblAccountEnrolKeys:   $count ended key(s) deleted\n";
+    $totalDeleted += $count;
+    $stmt->close();
+} catch (\mysqli_sql_exception $e) {
+    echo "tblAccountEnrolKeys:   skipped (table not there yet)\n";
 }
 
 /* 2. Expired or used email login tokens */
@@ -191,6 +216,106 @@ try {
     }
 } catch (\mysqli_sql_exception $e) {
     echo "tblActivityLog:        ERROR — " . $e->getMessage() . "\n";
+}
+
+/* 6. QR image cache TTL prune (#1920).
+   ELI5: a QR code for a fixed link/text never changes, so we keep a copy of
+   it once CueRCode draws it — but a copy nobody's asked for in 90 days is
+   just disk space. This deletes those.
+   DETAIL: existence-gated (mirrors every other block in this file — a
+   missing table is caught by the surrounding try/catch and printed as an
+   informational line, never a fatal) so an un-migrated install is a clean
+   no-op. Time is SQL-side (DATE_SUB(UTC_TIMESTAMP(), …)) to match the UTC
+   frame CreatedAt was written in, exactly like block 4b above.
+   Deliberately INLINE rather than requiring includes/qr_cache.php's
+   qrCachePrune() (the "real" implementation, reused by any FUTURE in-process
+   caller that lives inside a docroot): this script runs from the un-renamed
+   appWeb/.sql/ sibling directory and — uniquely in this file — requires
+   NOTHING from appWeb/public_html/includes/ today. Reaching in from here
+   would be the exact cross-channel docroot-naming trap rule #41 exists to
+   prevent (alpha/beta deploy public_html_dev/public_html_beta, not
+   public_html, and this CLI cron has no IHYMNS_INCLUDES_DIR to resolve the
+   renamed sibling correctly). The 90-day figure is the SAME number as
+   QR_CACHE_TTL_DAYS in includes/qr_cache.php — that file's doc-block notes
+   this duplication and why it exists. */
+try {
+    $qrTtlDays = 90;
+    $stmt = $db->prepare('DELETE FROM tblQrCache WHERE CreatedAt < DATE_SUB(UTC_TIMESTAMP(), INTERVAL ? DAY)');
+    $stmt->bind_param('i', $qrTtlDays);
+    $stmt->execute();
+    $count = $stmt->affected_rows;
+    echo "tblQrCache:            $count expired QR image(s) deleted\n";
+    $totalDeleted += $count;
+    $stmt->close();
+} catch (\mysqli_sql_exception $e) {
+    echo "tblQrCache:            ERROR — " . $e->getMessage() . "\n";
+}
+
+/* 7. Outbound-webhooks retention prune (#1909).
+   The event ledger + delivery queue each stamp ExpiresAt at insert (enqueue + 30
+   days). This nightly sweep is the same work the /webhook-drain endpoint does
+   per pass, here for installs that already run cleanup.php on cron. Table-existence
+   guarded so an un-migrated install (the 3 docroots share ONE MySQL; migrations are
+   web-run) is a clean no-op rather than a fatal. Self-contained SQL — this CLI cron
+   deliberately reaches into NOTHING from includes/ (rule #41), so it does NOT call
+   includes/webhooks.php::webhookPruneExpired(); the DELETEs are inlined. Deliveries
+   are CASCADE-linked to events, but we prune both explicitly so a bounded sweep
+   makes steady progress on each. */
+try {
+    $probe = $db->query(
+        "SELECT COUNT(*) AS n FROM INFORMATION_SCHEMA.TABLES
+          WHERE TABLE_SCHEMA = DATABASE()
+            AND TABLE_NAME IN ('tblWebhookEvents','tblWebhookDeliveries')"
+    );
+    $haveWebhookTables = $probe && (int)($probe->fetch_assoc()['n'] ?? 0) === 2;
+    if ($probe) { $probe->close(); }
+
+    if ($haveWebhookTables) {
+        $stmt = $db->query('DELETE FROM tblWebhookDeliveries WHERE ExpiresAt < UTC_TIMESTAMP()');
+        $count = $db->affected_rows;
+        echo "tblWebhookDeliveries: $count expired delivery row(s) deleted\n";
+        $totalDeleted += $count;
+
+        $stmt = $db->query('DELETE FROM tblWebhookEvents WHERE ExpiresAt < UTC_TIMESTAMP()');
+        $count = $db->affected_rows;
+        echo "tblWebhookEvents:      $count expired event row(s) deleted\n";
+        $totalDeleted += $count;
+    } else {
+        echo "tblWebhook*:           un-migrated — skipped (no-op)\n";
+    }
+} catch (\mysqli_sql_exception $e) {
+    echo "tblWebhook*:           ERROR — " . $e->getMessage() . "\n";
+}
+
+/* 8. tblReadRateLimit windowed rate-limit counter prune (#1922).
+   ELI5: includes/read_rate_limit.php writes one row per (requester, endpoint,
+   minute-or-day window) it counts a public read against — nothing ever
+   deleted an old bucket, so the table only grew.
+   DETAIL: same single-table shape as the tblQrCache block (#6) above — a
+   recent, optional-migration table, existence-gated purely by the
+   surrounding try/catch (mysqli STRICT throws mysqli_sql_exception on a
+   missing table; caught below and printed as an informational line, so an
+   un-migrated install is a clean no-op — migrations aren't auto-applied,
+   rule #41). A bucket row is functionally dead the moment its own fixed
+   window rolls (every read in read_rate_limit.php matches on an exact,
+   currently-computed WindowStart — an old window is never looked at again),
+   so any retention here is pure margin; 30 days reuses the tblLoginAttempts
+   short-lived-counter horizon above (#4) rather than inventing a new one,
+   leaving comfortable room to inspect recent rate-limit activity without
+   letting the table grow unbounded. Filters on idx_WindowStart
+   (migrate-add-read-rate-limit.php); UTC_TIMESTAMP() matches the UTC frame
+   WindowStart is written in, exactly like block 4b/#6 above. */
+try {
+    $rateLimitRetentionDays = 30;
+    $stmt = $db->prepare('DELETE FROM tblReadRateLimit WHERE WindowStart < DATE_SUB(UTC_TIMESTAMP(), INTERVAL ? DAY)');
+    $stmt->bind_param('i', $rateLimitRetentionDays);
+    $stmt->execute();
+    $count = $stmt->affected_rows;
+    echo "tblReadRateLimit:      $count expired rate-limit counter(s) deleted\n";
+    $totalDeleted += $count;
+    $stmt->close();
+} catch (\mysqli_sql_exception $e) {
+    echo "tblReadRateLimit:      ERROR — " . $e->getMessage() . "\n";
 }
 
 echo str_repeat('-', 50) . "\n";
