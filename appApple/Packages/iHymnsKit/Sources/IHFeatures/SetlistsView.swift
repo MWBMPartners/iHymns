@@ -77,7 +77,7 @@ public struct SetlistsView: View {
                 }
             }
             .sheet(isPresented: $isPresentingLogin) {
-                LoginView(rootViewModel: rootViewModel)
+                LoginView(rootViewModel: rootViewModel).ihSheetScope()
             }
             .task {
                 await rootViewModel.loadSetlistsIfNeeded()

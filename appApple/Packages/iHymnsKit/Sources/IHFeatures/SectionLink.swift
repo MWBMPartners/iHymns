@@ -160,6 +160,16 @@ private struct StandaloneDestination<Value: Hashable, Destination: View>: ViewMo
 }
 
 extension View {
+    /// A sheet is its own little screen: it must not inherit "I am inside the iPhone and iPad shell", the list
+    /// column's link context or the song side's section from the screen that opened it, or a link inside the
+    /// sheet would change the section underneath it and a destination it needs would never be registered.
+    /// Apply it to the content of every `.sheet` that can hold song links (#2283 review).
+    func ihSheetScope() -> some View {
+        environment(\.isInAdaptiveShell, false)
+            .environment(\.sectionListContext, nil)
+            .environment(\.songSideSection, nil)
+    }
+
     func ihStandaloneDestination<Value: Hashable, Destination: View>(
         for type: Value.Type,
         @ViewBuilder destination: @escaping (Value) -> Destination

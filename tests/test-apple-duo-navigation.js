@@ -64,7 +64,34 @@ function listColumnFiles(paths, shell) {
     return files;
 }
 
-const rules = (shell, root, bar, paths, listFiles) => {
+/** Every source file that uses the section links or the section list (list-column screens AND the subviews they host). */
+function linkUserFiles(includeStandalone = false) {
+    return swiftFiles()
+        .filter((f) => f.includes('/Sources/IHFeatures/') && !f.includes('/Tests/') && !/SectionLink\.swift$/.test(f))
+        .map((f) => [f, stripSwift(read(f))])
+        .filter(([, src]) => (includeStandalone ? /\bIHSection(Link|DestinationLink|List)\b|ihStandaloneDestination\(/ : /\bIHSection(Link|DestinationLink|List)\b/).test(src));
+}
+
+/** The heads (text up to the opening brace) of every `IHSectionLink(` that sits inside an `IHSectionList(` block. */
+function linkHeadsInsideLists(src) {
+    const heads = [];
+    const re = /IHSectionList\([^{]*\)\s*\{/g;
+    let m;
+    while ((m = re.exec(src))) {
+        const block = braceBlock(src.slice(m.index), /IHSectionList\([^{]*\)\s*\{/);
+        const linkRe = /IHSectionLink\(([^{]*)\{/g;
+        let l;
+        while ((l = linkRe.exec(block))) heads.push(l[1]);
+    }
+    return heads;
+}
+
+/** For the sheet rule: every `.sheet(` in a file that shows song links must scope its content. */
+function sheetCounts(src) {
+    return [(src.match(/\.sheet\(/g) || []).length, (src.match(/\.ihSheetScope\(\)/g) || []).length];
+}
+
+const rules = (shell, root, bar, paths, listFiles, users = [], sectionLink = '', sheetUsers = []) => {
     const side = songSide(shell);
     const stack = braceBlock(side, /NavigationStack\(path:\s*navigationState\.pathBinding\(for:\s*section\)\)\s*\{/);
     const split = splitBlock(shell);
@@ -79,11 +106,21 @@ const rules = (shell, root, bar, paths, listFiles) => {
         ['the reading spread is per section and needs a song (no app-wide flag)', !/isSpreadReading/.test(shell) && /navigationState\.isSpread\(in:\s*section\)/.test(shell)],
         ['a screen leaving the song side ends that section\'s spread', /setSpread\(false,\s*in:\s*section\)/.test(shell)],
         ['the song side is rooted on the section\'s selection', /SectionRouteRoot\(route:\s*navigationState\.selection\[section\]/.test(stack)],
-        ['the split view binds preferredCompactColumn to the saved compact column', /preferredCompactColumn:\s*navigationState\.compactColumnBinding\(for:\s*section\)/.test(split)],
+        ['the split view binds preferredCompactColumn to the saved compact column', /preferredCompactColumn:\s*navigationState\.compactColumnBinding\(for:\s*section/.test(split)],
         ['the list column is given the section list context (so IHSectionLink records the pick)', /sectionListContext/.test(split)],
         ['the place is saved with @SceneStorage and restored', /@SceneStorage\(/.test(shell) && /restore\(into:\s*navigationState\)/.test(shell)],
         ['sign-out clears personal routes from the place', /clearPersonal\(in:\s*navigationState\)/.test(shell)],
+        ['the song side is re-created when the pick changes (.id on the selection)', /\.id\(navigationState\.selection\[section\]\)/.test(stack)],
+        ['Back clears the pick only for a COLLAPSED split view (shell passes the size class, state checks it)', /isCollapsed:\s*horizontalSizeClass\s*==\s*\.compact/.test(split) && /if isCollapsed\s*\{\s*self\.clearSelection/.test(paths)],
+        ['the place is saved after a pause, not on every pass, and when the app leaves the foreground', /scheduleSave\(\)/.test(shell) && /Task\.sleep\(/.test(shell) && /scenePhase/.test(shell) && !/onChange\(of:\s*SavedPlace\.capture/.test(shell)],
+        ['personal places are reconciled after the saved sign-in is known (signed out clears, signed in prunes)', /hasFinishedSessionRestore/.test(shell) && /clearPersonal\(in:/.test(shell) && /pruneSetlists\(in:/.test(shell) && /PersonalPlaceInputs/.test(shell)],
+        ['a sheet scope resets the shell, list context and song-side section', /func ihSheetScope\(\)/.test(sectionLink) && /isInAdaptiveShell,\s*false/.test(sectionLink) && /sectionListContext,\s*nil/.test(sectionLink) && /songSideSection,\s*nil/.test(sectionLink)],
+        ...sheetUsers.filter(([f, src]) => /\.sheet\(/.test(src) && /\bIHSection(Link|DestinationLink|List)\b|SongSummaryRow\(|SongRow\(/.test(src)).map(([f, src]) => ['every sheet in ' + f.split('/').pop() + ' scopes its content (ihSheetScope)', sheetCounts(src)[1] >= sheetCounts(src)[0]]),
         ['the list-column screens were found in the tree', listFiles.length >= 5],
+        ...users.map(([f, src]) => ['link user ' + f.split('/').pop() + ': no bare NavigationLink(value:) / NavigationLink { } outside tvOS', !/NavigationLink\s*\(\s*value:/.test(withoutTvOS(src)) && !/NavigationLink\s*\{/.test(withoutTvOS(src))]),
+        ...users.map(([f, src]) => ['link user ' + f.split('/').pop() + ': no bare List( / List { (rows go through IHSectionList)', !/\bList\s*[({]/.test(withoutTvOS(src).replace(/IHSectionList/g, ''))]),
+        ...users.map(([f, src]) => ['link user ' + f.split('/').pop() + ': a `kind: .row` link exists only inside IHSectionList, and every link in IHSectionList is `.row`',
+            (!/kind:\s*\.row/.test(src) || /IHSectionList\(/.test(src)) && linkHeadsInsideLists(src).every((h) => /kind:\s*\.row/.test(h))]),
         ...listFiles.map(([section, view, , src]) => ['list-column screen ' + view + ' (' + section + '): no bare NavigationLink(value:) or NavigationLink { }',
             !/NavigationLink\s*\(\s*value:/.test(withoutTvOS(src)) && !/NavigationLink\s*\{/.test(withoutTvOS(src))]),
         ...listFiles.map(([section, view, , src]) => ['list-column screen ' + view + ' (' + section + '): registers no destination of its own except through ihStandaloneDestination',
@@ -96,37 +133,52 @@ const rootSrc = load('RootContainerView.swift');
 const barSrc = load('NowPlayingBar.swift');
 const pathsSrc = load('AppNavigationState+Paths.swift');
 const listFiles = listColumnFiles(pathsSrc, shellSrc).map(([s, v, f]) => [s, v, f, stripSwift(read(f))]);
-const good = rules(shellSrc, rootSrc, barSrc, pathsSrc, listFiles);
+const users = linkUserFiles();
+const sheetUsers = linkUserFiles(true);
+const sectionLinkSrc = load('SectionLink.swift');
+const good = rules(shellSrc, rootSrc, barSrc, pathsSrc, listFiles, users, sectionLinkSrc, sheetUsers);
 good.forEach(([n, c]) => check(n, c));
 check('the five list sections are derived (home, songbooks, search, favorites, setlists)', JSON.stringify(listFiles.map((x) => x[0])) === JSON.stringify(['home', 'songbooks', 'search', 'favorites', 'setlists']));
 
-// Mutation proof on the REAL source: each edit below breaks exactly the rules named, so none can be green by accident.
+// Mutation proof on the REAL source: each edit below must break EXACTLY the rules named (by words in the rule's
+// name), so none can be green by accident and none breaks something it should not. Matching is by name, not by
+// position, so adding a rule never silently shifts what a mutation is checked against.
 const swapFile = (name, from, to) => listFiles.map((x) => (x[1] === name ? [x[0], x[1], x[2], x[3].replace(from, to)] : x));
+const swapUser = (file, from, to, from_ = users) => from_.map(([f, src]) => (f.endsWith('/' + file) ? [f, src.replace(from, to)] : [f, src]));
+const M = (name, expected, o = {}) => ({ name, expected, shell: o.shell ?? shellSrc, root: o.root ?? rootSrc, bar: o.bar ?? barSrc, paths: o.paths ?? pathsSrc, lf: o.lf ?? listFiles, us: o.us ?? users, sl: o.sl ?? sectionLinkSrc, su: o.su ?? sheetUsers });
 const mutations = [
-    ['song side unbound while another bound stack exists elsewhere in the file', [0, 1, 9], shellSrc.replace(/NavigationStack\(path:\s*navigationState\.pathBinding\(for:\s*section\)\)\s*\{\s*SectionRouteRoot/, 'NavigationStack { SectionRouteRoot'), rootSrc, barSrc, listFiles],
-    ['section destinations dropped from the song side', [1], shellSrc.replace(/\.ihSectionDestinations\(rootViewModel: viewModel\)/, ''), rootSrc, barSrc, listFiles],
-    ['sidebar toggle kept', [2], shellSrc.replace(/\.toolbar\(removing:\s*\.sidebarToggle\)/, ''), rootSrc, barSrc, listFiles],
-    ['deep link no longer uses show', [3], shellSrc, rootSrc.replace('navigationState.show(.song(songId), in: section)', 'presented = songId'), barSrc, listFiles],
-    ['tab accessory returns', [4], shellSrc + ' .tabViewBottomAccessory { }', rootSrc, barSrc, listFiles],
-    ['now-playing bar owns a sheet', [5], shellSrc, rootSrc, barSrc + ' .sheet(isPresented: x) {}', listFiles],
-    ['the app-wide sheet removed', [6], shellSrc, rootSrc.replace('$nowPlayingViewModel.isPresentingSongDetail', '$other'), barSrc, listFiles],
-    ['app-wide spread flag back', [7], shellSrc.replace('navigationState.isSpread(in: section)', 'navigationState.isSpreadReading'), rootSrc, barSrc, listFiles],
-    ['spread never ends', [8], shellSrc.replace('setSpread(false, in: section)', ''), rootSrc, barSrc, listFiles],
-    ['song side not rooted on the selection', [9], shellSrc.replace('SectionRouteRoot(route: navigationState.selection[section]', 'SectionRouteRoot(route: nil'), rootSrc, barSrc, listFiles],
-    ['compact column not bound', [10], shellSrc.replace('preferredCompactColumn: navigationState.compactColumnBinding(for: section)', 'preferredCompactColumn: .constant(.sidebar)'), rootSrc, barSrc, listFiles],
-    ['list context not given to the list column', [11], shellSrc.replace(/\.environment\(\\\.sectionListContext[^\n]*/, ''), rootSrc, barSrc, listFiles],
-    ['scene storage removed', [12], shellSrc.replace('@SceneStorage(', '@State('), rootSrc, barSrc, listFiles],
-    ['sign-out clearing removed', [13], shellSrc.replace('clearPersonal(in: navigationState)', ''), rootSrc, barSrc, listFiles],
-    ['a list screen goes back to a bare NavigationLink(value:)', [15], shellSrc, rootSrc, barSrc, swapFile('CatalogueListView', 'IHSectionLink(', 'NavigationLink(value: x) { } IHSectionLink(')],
-    ['a list screen registers its own destination', [20], shellSrc, rootSrc, barSrc, swapFile('HomeView', 'ihStandaloneDestination(', 'navigationDestination(')],
+    M('song side unbound while another bound stack exists elsewhere in the file', ['song side of a list section is a NavigationStack', 'registers the section destinations', 'rooted on the section\'s selection', 'created when the pick changes'], { shell: shellSrc.replace(/NavigationStack\(path:\s*navigationState\.pathBinding\(for:\s*section\)\)\s*\{\s*SectionRouteRoot/, 'NavigationStack { SectionRouteRoot') }),
+    M('section destinations dropped from the song side', ['registers the section destinations'], { shell: shellSrc.replace(/\.ihSectionDestinations\(rootViewModel: viewModel\)/, '') }),
+    M('sidebar toggle kept', ['sidebar toggle'], { shell: shellSrc.replace(/\.toolbar\(removing:\s*\.sidebarToggle\)/, '') }),
+    M('deep link no longer uses show', ['deep link opens through `show`'], { root: rootSrc.replace('navigationState.show(.song(songId), in: section)', 'presented = songId') }),
+    M('tab accessory returns', ['safe-area strip'], { shell: shellSrc + ' .tabViewBottomAccessory { }' }),
+    M('now-playing bar owns a sheet', ['now-playing bar owns no sheet'], { bar: barSrc + ' .sheet(isPresented: x) {}' }),
+    M('the app-wide sheet removed', ['app-wide now-playing song sheet'], { root: rootSrc.replace('$nowPlayingViewModel.isPresentingSongDetail', '$other') }),
+    M('app-wide spread flag back', ['reading spread is per section'], { shell: shellSrc.replace('navigationState.isSpread(in: section)', 'navigationState.isSpreadReading') }),
+    M('spread never ends', ['leaving the song side ends'], { shell: shellSrc.replace('setSpread(false, in: section)', '') }),
+    M('song side not rooted on the selection', ['rooted on the section\'s selection'], { shell: shellSrc.replace('SectionRouteRoot(route: navigationState.selection[section]', 'SectionRouteRoot(route: nil') }),
+    M('song side no longer re-created on a new pick', ['created when the pick changes'], { shell: shellSrc.replace('.id(navigationState.selection[section])', '') }),
+    M('compact column not bound', ['binds preferredCompactColumn', 'COLLAPSED split view'], { shell: shellSrc.replace('preferredCompactColumn: navigationState.compactColumnBinding(for: section, isCollapsed: horizontalSizeClass == .compact)', 'preferredCompactColumn: .constant(.sidebar)') }),
+    M('Back clears the pick on an open phone again', ['COLLAPSED split view'], { paths: pathsSrc.replace('if isCollapsed { self.clearSelection', 'if true { self.clearSelection') }),
+    M('shell stops passing the size class', ['COLLAPSED split view'], { shell: shellSrc.replace('isCollapsed: horizontalSizeClass == .compact', 'isCollapsed: true') }),
+    M('list context not given to the list column', ['list column is given the section list context'], { shell: shellSrc.replace(/\.environment\(\\\.sectionListContext[^\n]*/, '') }),
+    M('scene storage removed', ['@SceneStorage'], { shell: shellSrc.replace('@SceneStorage(', '@State(') }),
+    M('place saved on every pass again', ['saved after a pause'], { shell: shellSrc.replace('.onChange(of: "\\(navigationState.selectedSection.rawValue)', '.onChange(of: SavedPlace.capture(from: navigationState)') }),
+    M('sign-out clearing removed', ['sign-out clears personal routes', 'personal places are reconciled'], { shell: shellSrc.replace(/clearPersonal\(in:\s*navigationState\)/g, '') }),
+    M('set list pruning removed', ['personal places are reconciled'], { shell: shellSrc.replace(/pruneSetlists\(in:[^)]*\)/, '') }),
+    M('sheet scope stops resetting the shell flag', ['sheet scope resets'], { sl: sectionLinkSrc.replace('isInAdaptiveShell, false', 'isInAdaptiveShell, true') }),
+    M('a sheet loses its scope (Set list detail)', ['every sheet in SetlistDetailView.swift'], { su: swapUser('SetlistDetailView.swift', '.ihSheetScope()', '', sheetUsers) }),
+    M('a list screen goes back to a bare NavigationLink(value:)', ['link user CatalogueListView.swift: no bare NavigationLink'], { us: swapUser('CatalogueListView.swift', 'IHSectionLink(', 'NavigationLink(value: x) { } IHSectionLink(') }),
+    M('a list screen swaps IHSectionList( back to List(', ['link user CatalogueListView.swift: no bare List', 'link user CatalogueListView.swift: a `kind: .row`'], { us: swapUser('CatalogueListView.swift', 'IHSectionList(', 'List(') }),
+    M('a row link becomes a card link inside the list', ['link user CatalogueListView.swift: a `kind: .row`'], { us: swapUser('CatalogueListView.swift', 'kind: .row', 'kind: .card') }),
+    M('a hosted subview (related songs shelf) uses a bare NavigationLink', ['link user RelatedSongsShelfView.swift: no bare NavigationLink'], { us: swapUser('RelatedSongsShelfView.swift', 'IHSectionLink(', 'NavigationLink(value: x) { } IHSectionLink(') }),
+    M('a list screen registers its own destination', ['list-column screen HomeView (home): registers no destination'], { lf: swapFile('HomeView', 'ihStandaloneDestination(', 'navigationDestination(') }),
 ];
-for (const [name, expected, sh, ro, ba, lf] of mutations) {
-    const failed = rules(sh, ro, ba, pathsSrc, lf).flatMap(([, c], i) => (c ? [] : [i]));
-    // The two last mutations hit one screen: compare by "some expected index of that kind failed" instead of an exact list.
-    const exact = expected[0] < 15;
-    const ok = exact ? JSON.stringify(failed) === JSON.stringify(expected)
-        : failed.length === 1 && failed[0] >= 15;
-    check('mutation: ' + name + ' -> breaks ' + (exact ? 'rule ' + expected.map((i) => i + 1).join('+') : 'exactly one list-screen rule'), ok);
+for (const m of mutations) {
+    const failed = rules(m.shell, m.root, m.bar, m.paths, m.lf, m.us, m.sl, m.su).filter(([, c]) => !c).map(([n]) => n);
+    const ok = failed.length === m.expected.length && m.expected.every((e) => failed.some((n) => n.includes(e)));
+    if (!ok) console.log('      failed rules: ' + JSON.stringify(failed));
+    check('mutation: ' + m.name + ' -> breaks ' + m.expected.length + ' named rule(s)', ok);
 }
 // Self-test: the rules must fail on a broken sample.
 const broken = rules('TabView { Text("x") }.tabViewBottomAccessory { }', '', '.sheet(isPresented: x) {}', '', []);

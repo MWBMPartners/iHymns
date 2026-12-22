@@ -1,6 +1,6 @@
 # Plan: full, proper iPhone Duo support (#2283)
 
-**Date:** 2026-12-22 · **Status:** plan only, nothing built · **Decision this carries out:** D-021 (`docs/decisions/021-iphone-duo-is-a-real-apple-device.md`), which corrects the "Duo" part of D-014.
+**Date:** 2026-12-22 · **Status:** built (see closing line) · **Decision this carries out:** D-021 (`docs/decisions/021-iphone-duo-is-a-real-apple-device.md`), which corrects the "Duo" part of D-014.
 **Planned by:** Opus (Phase 2). **Built by:** Sonnet or Haiku, as each step in section 12 says. Reviews: Opus plus Codex (rule A6).
 **Owner additions folded in (2026-12-22):** second-screen support and the outer (closed) screen as first-class cases, not only the open inner screen; Apple's new layout design and current design language; and "Language", covered here as both the design language (section 8) and the places where languages and translations affect layout (section 9).
 
@@ -380,3 +380,7 @@ Recommendation: A: it is the SDK's real "second screen" and the owner asked for 
 | A. Yes, in phase 3 (**recommended**) | e.g. a set list in one window and a different song in another; also turns on multiple windows on iPad. Needs per-window navigation (M size) |
 | B. No | one window only; still fully supported in split screen with other apps |
 Recommendation: A, after phases 1-2. Reply: "A" or "B".
+
+---
+
+**Closing line:** Shipped on the local branch `chore/llm-rules-v3.7.0` (not pushed) as the commits listed on issue #2283 (phases 1-3 and the keep-place work); seen on the iPhone Duo and iPad simulators only, real devices not yet checked. Historical from here.

@@ -15,3 +15,5 @@
 **Where:** Issue #2280 (plan and build). Store text and screenshots use only public-domain songs (#2275, #2276).
 
 **Supersedes:** Narrows D-017 (D-017's "web is not changed" no longer holds: the words/music rule applies to the web too).
+
+**Superseded in part by:** D-019

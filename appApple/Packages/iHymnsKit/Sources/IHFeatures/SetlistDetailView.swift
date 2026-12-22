@@ -63,7 +63,7 @@ public struct SetlistDetailView: View {
             }
             .toolbar { toolbarContent }
             .sheet(isPresented: $isPresentingAddSongsSheet) {
-                addSongsSheet
+                addSongsSheet.ihSheetScope()
             }
             .alert(
                 "Couldn't Share Setlist",
@@ -162,7 +162,7 @@ public struct SetlistDetailView: View {
                     // the swipe-revealed one instead of forking a second row.
                     #if os(tvOS)
                     HStack {
-                        NavigationLink(value: SongPagerRequest(songId: entry.songId, context: context)) {
+                        NavigationLink(value: SongPagerRequest(songId: entry.songId, context: context, setlistId: setlistId)) {
                             SongSummaryRow(entry.summary)
                         }
                         Button(role: .destructive) {
@@ -172,7 +172,7 @@ public struct SetlistDetailView: View {
                         }
                     }
                     #else
-                    NavigationLink(value: SongPagerRequest(songId: entry.songId, context: context)) {
+                    NavigationLink(value: SongPagerRequest(songId: entry.songId, context: context, setlistId: setlistId)) {
                         SongSummaryRow(entry.summary)
                     }
                     .swipeActions(edge: .trailing) {

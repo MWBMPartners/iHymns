@@ -221,6 +221,8 @@ public final class AppRootViewModel {
     /// `internal` (not `private`) — that method lives in the extension file.
     @ObservationIgnored
     var hasAttemptedSessionRestore = false
+    /// True once the saved sign-in has been looked at and `sessionState` agrees with it (#2283: set lists are only pruned after this).
+    public internal(set) var hasFinishedSessionRestore = false
 
     /// `internal` (not `private`) — `AppRootViewModel+Auth.swift` calls
     /// `sessionController.signIn(...)`/`.signOut()` directly, and

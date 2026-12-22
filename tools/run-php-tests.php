@@ -155,6 +155,15 @@ $php     = PHP_BINARY ?: 'php';
 $passed  = [];
 $failed  = [];
 
+/* Some suites read every file in the repository and need more than PHP's usual 128 MB (#2222: two of them
+   stopped with "Allowed memory size exhausted" on a Mac). Raise the limit for the test processes ONLY when
+   this machine's limit is lower; an unlimited (-1) or larger setting is left as it is. */
+$memoryArgs = [];
+$limit = trim((string) ini_get('memory_limit'));
+if ($limit !== '-1' && ini_parse_quantity($limit) < ini_parse_quantity('1G')) {
+    $memoryArgs = ['-d', 'memory_limit=1G'];
+}
+
 foreach ($files as $file) {
     $name = basename($file);
 
@@ -163,7 +172,7 @@ foreach ($files as $file) {
        and stub globals, so a single shared process would fatal on redeclare
        and mask every suite after the first. */
     $descriptors = [1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
-    $proc = proc_open([$php, $file], $descriptors, $pipes, $root);
+    $proc = proc_open([$php, ...$memoryArgs, $file], $descriptors, $pipes, $root);
 
     if (!is_resource($proc)) {
         $failed[$name] = "could not spawn a process for {$name}";

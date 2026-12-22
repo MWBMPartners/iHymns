@@ -11,3 +11,5 @@
 **Where:** To build, tracked in issue (see #2280): the app's store channels must send a "public-domain only" setting to the server, the server must enforce it for every app endpoint, and the apps must not cache anything else. Store text (#2276) and screenshots (#2275) must use confirmed public-domain songs only.
 
 **Supersedes:** nothing. Interacts with the dormant content gating (rule #28), `LyricsPublicDomain`/`MusicPublicDomain` columns, and `includes/pd_suggest.php` (suggestions only).
+
+**Superseded in part by:** D-018

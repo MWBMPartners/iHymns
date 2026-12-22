@@ -832,9 +832,7 @@ $transformFilesByTable = ddlScanTransformFiles($migrationFiles);
  * missing `ON UPDATE CASCADE` on one FK each (harmless on a running install
  * — MySQL just won't cascade a SongId rename, which this app never does —
  * but still worth a follow-up ALTER so a fresh install and a migrated one
- * agree). tblLyricLineVocalParts/tblLyricWordVocalParts are in a migration
- * this task was explicitly told not to touch (a sibling piece of work
- * already has it open) — grandfathering, not fixing, is deliberate there.
+ * agree).
  * (tblOrganisationLicences — the entry that WAS here and was genuinely
  * risky, a DATE-vs-DATETIME expiry that gates CCLI access — is resolved:
  * #2078's migrate-reconcile-organisation-licences-schema.php is a LATER,
