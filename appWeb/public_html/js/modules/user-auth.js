@@ -22,6 +22,7 @@ import {
 import { performAppleSignIn } from './apple-signin.js';
 import { reconcileDataOwner, recordDataOwner, protectOnUnplannedSignOut, clearPersonalDataAtSignOut, removeStash } from './account-data-owner.js';
 import { signOutGuardActive, confirmSignOut } from './sign-out-guard.js';
+import { observeContentScope, onSignOutContentScope } from './content-scope.js';   /* #2280 */
 import { apiFetch } from '../utils/api-client.js';
 /* #947/#340 — dormant CAPTCHA widget, wired into the four gated auth forms
    (registration / login / password_reset / email_login) below. No-op unless
@@ -79,6 +80,8 @@ export class UserAuth {
                 });
                 if (!r.ok) throw new Error('HTTP ' + r.status);
                 this._appStatus = await r.json();
+                /* #2280 — the public-domain rule's viewer type (absent while the rule is off). */
+                try { observeContentScope(this._appStatus && this._appStatus.contentScope); } catch { /* best effort */ }
             } catch (_e) {
                 /* Permissive default for email — keep current behaviour (the
                    server-side 503 is still the safety net). Sign in with
@@ -497,6 +500,7 @@ export class UserAuth {
            means there is no cache to clear. */
         try {
             navigator.serviceWorker?.controller?.postMessage({ type: 'CLEAR_USER_CACHES' });
+            onSignOutContentScope();   /* #2280 — a licensed viewer's saved songs must not stay for whoever signs in next */
         } catch {
             /* Non-critical — never let cache cleanup break sign-out. */
         }
@@ -517,6 +521,7 @@ export class UserAuth {
         } catch (e) { console.warn('[user-auth] could not clear saved data after deleting the account:', e); }
         this.clearCredentials({ planned: true });
         try { navigator.serviceWorker?.controller?.postMessage({ type: 'CLEAR_USER_CACHES' }); } catch { /* best effort */ }
+        try { onSignOutContentScope(); } catch { /* best effort */ }   /* #2280 */
     }
 
     /**
@@ -551,6 +556,8 @@ export class UserAuth {
             }
 
             const data = await res.json();
+            /* #2280 — viewer type may have changed (licence gained or lost). */
+            try { observeContentScope(data && data.contentScope); } catch { /* best effort */ }
             if (data.user) {
                 /* Update cached user info + notify any listeners so UI
                    matches the latest server-reported role / display name. */

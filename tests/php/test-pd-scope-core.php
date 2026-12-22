@@ -81,8 +81,8 @@ t('not restricted => 1=1 (no-op)',                             songAudienceSql($
 echo "5. the wiring exists in the tree\n";
 $src = static fn(string $p): string => (string)file_get_contents($root . '/' . $p);
 t('SongData::_visible adds the audience predicate',             str_contains($src('includes/SongData.php'), 'songAudienceSql($this->db, $alias, true)'));
-t('song-media.php checks the song before serving bytes',        str_contains($src('song-media.php'), 'pdScopeMediaAllowed('));
-t('audio-media.php checks the song before serving bytes',       str_contains($src('audio-media.php'), 'pdScopeMediaAllowed('));
+t('song-media.php checks the song before serving bytes',        preg_match('/^if \(!pdScopeMediaAllowed\(/m', $src('song-media.php')) === 1);
+t('audio-media.php checks the song before serving bytes',       preg_match('/\$pdAllowed = pdScopeMediaAllowed\(/', $src('audio-media.php')) === 1);
 t('content gating runs the pre-pass',                           str_contains($src('includes/content_gating.php'), 'pdScopeApplyForGating('));
 t('bulk_audio filters the manifest',                            str_contains($src('api.php'), 'songMusicAudienceSql('));
 t('songs_index ETag carries the viewer type',                   str_contains($src('api.php'), "'|scope:'"));
