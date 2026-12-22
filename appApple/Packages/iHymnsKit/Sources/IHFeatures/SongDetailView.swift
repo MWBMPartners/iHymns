@@ -171,10 +171,12 @@ public struct SongDetailView: View {
                 translations: enrichmentIndex.translations(forLineId: line.id),
                 annotations: enrichmentIndex.annotations(forLineId: line.id)
             )
+            .ihSheetScope()
         }
         .sheet(isPresented: $isPresentingAddToSetlist) {
             if let entry = setlistEntry {
                 AddToSetlistSheet(rootViewModel: rootViewModel, song: entry)
+                    .ihSheetScope()
             }
         }
         // #1445 — the "Compare With…" toolbar button + picker + push;
@@ -188,6 +190,8 @@ public struct SongDetailView: View {
             rootViewModel: rootViewModel,
             comparisonTargetId: $comparisonTargetId
         ))
+        // #2283 steps 13/14 — "Show on Screen" and "Open in New Window" (one modifier, like Compare above).
+        .songPresentationActions(songId: songId, title: navigationTitleText, isLoaded: isPrimaryLoaded)
     }
 
     /// Whether the primary load has succeeded — `SongCompareEntryModifier`'s

@@ -12,7 +12,9 @@ with none of the behind-the-scenes technical detail.
 
 ## 1.4.0 — 28 September 2026
 
-- **Your place is kept on iPhone Duo** — The song you tapped stays on screen when you open or close the phone, and when you leave the app and come back. Back still takes you to the list.
+- **Your place is kept on iPhone Duo** — The song you tapped stays on screen when you open or close the phone, and when you leave the app and come back (but not after you force-quit it). On a closed phone, Back takes you to the list and forgets the song; on an open phone, Back takes you to the songbook's songs and keeps your place.
+- **Show words on a projector or TV** — On iPhone and iPad, tap More at the bottom of a song, then Show on Screen, to put the words on a projector, TV or AirPlay screen while your phone becomes the remote. Only confirmed public-domain songs can be shown this way.
+- **Two windows on iPad and iPhone Duo** — Tap More, then Open in New Window, to read a different song or a set list beside the first.
 - **Tidier Settings on a phone** — The four theme buttons now sit in a neat
   two-by-two grid, and each songbook in your offline list keeps its download
   and remove buttons side by side instead of the remove button dropping onto a

@@ -3,6 +3,13 @@
 ## [1.7.0] — 2026-12-22
 
 - feat(apple): **a song tapped in a list is kept when an iPhone Duo opens or closes** (#2283, D-023) — list screens now use Apple's list-selection pattern (`SectionRoute`, `IHSectionLink`/`IHSectionList`, `AppNavigationState.selection`/`compactColumn`); the place is saved with `@SceneStorage` and forgotten on force-quit. Also: read-only companion loader, per-section Spread, Duo UI tests (`appApple/UITests/DuoPoseTests.swift`) and a rewritten mutation-proven guard `tests/test-apple-duo-navigation.js`.
+- Security (#2125): the two `private_html` deploy steps now also hide their server path without its trailing slash, and no longer name the path in their last log line.
+- Tests (#2099): the voice display check's note about Present mode now says what is really missing (a voice label on ordinary slides; the rounds projector exists), and the check fails if that stops being true.
+- Tests (#2098): three column comments in the vocal-parts migration now match `schema.sql`, and the two out-of-date exceptions for them are gone from the schema comparison check. Comment text only; an install that already ran the migration is not changed.
+- Tidy-up (#2145): the songbooks admin page no longer loads a list of languages that nothing used, and the language check no longer needs an exception for it.
+- Security (#2111): webhooks and the email-test warning now use the one shared private-address check; the two private copies are gone. A web address containing `%` is refused for webhooks.
+- Tests (#2222): the PHP test runner raises the memory limit when the machine's own limit is too low.
+
 - build(apple): **the Apple app's Xcode project is now kept in the repository and edited directly; XcodeGen is no longer used** — `appApple/iHymns.xcodeproj`, its shared schemes, Info.plists and entitlements are tracked, the old `project.yml` is archived under `appApple/dev-docs/build-history/`, and the visionOS glass card uses the native API (`appApple/dev-docs/Native-Xcode-Migration.md`).
 
 ## [1.6.0] — 2026-11-28
@@ -1864,6 +1871,7 @@ dormant, and forward-looking (rule #20); content gating stays entirely dormant b
 ---
 
 ## [Unreleased]
+- feat(diagnostics): download the SQL result as CSV or TSV from /manage/diagnostics (PR #2284)
 
 ### 📋 Added — 2026-04-05
 

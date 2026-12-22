@@ -15,3 +15,5 @@
 **Where:** Issue #2280; the free-tier change is a migration plus the `TIER_CAPS` registry (rule #28), and affects the web site as well as the apps.
 
 **Supersedes:** The free-tier setting in `appWeb/.sql/schema.sql` (not a register entry). Refines D-018.
+
+**Superseded in part by:** D-020

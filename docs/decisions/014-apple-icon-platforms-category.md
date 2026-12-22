@@ -11,3 +11,5 @@
 **Where:** Issues #2274 (icon), #2276 (store text), #2278 (platforms); `appApple/dev-docs/Apple-Credentials-Setup-Guide.md`.
 
 **Supersedes:** nothing.
+
+**Superseded in part by:** D-021

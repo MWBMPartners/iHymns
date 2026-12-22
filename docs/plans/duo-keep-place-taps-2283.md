@@ -1,6 +1,6 @@
 # Plan: keep the song you TAPPED when an iPhone Duo opens or closes, and after a relaunch (#2283)
 
-**Date:** 2026-12-22 · **Status:** plan only, nothing built · **Carries out:** D-021 / D-022 (OD-2 "one adapting layout") and the owner's answer "Ask for a different design" to the question "only songs opened by a link are saved; accept?".
+**Date:** 2026-12-22 · **Status:** built (see closing line) · **Carries out:** D-021 / D-022 (OD-2 "one adapting layout") and the owner's answer "Ask for a different design" to the question "only songs opened by a link are saved; accept?".
 **Planned by:** Opus, high effort (Phase 2). **Built by:** Sonnet or Haiku as each step in section 7 says. **Reviews:** Opus plus Codex (rule A6).
 **Parent plan:** `docs/plans/iphone-duo-2283.md` section 3.1.
 
@@ -219,3 +219,7 @@ A: the tapped item becomes the song side's starting screen, using Apple's list-s
 
 **Q2 · After a force-quit from the app switcher, should iHymns still reopen the last song?** *Does not block; trivially changeable.*
 A: No, start fresh on Home after a force-quit, but restore after every other kind of close; Apple's normal behaviour, and per window, so it suits two windows later (**recommended**). B: Yes, always reopen the last song, even after a force-quit (saved in the app's own settings, one place for the whole app).
+
+---
+
+**Closing line:** Shipped (design A, D-023) on the local branch `chore/llm-rules-v3.7.0` (not pushed) in commits c70f5c07, 5e754141, ba282a84, 67a192ee, c2270e5a plus the review fixes listed on issue #2283. Historical from here.

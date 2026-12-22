@@ -33,6 +33,8 @@ struct AdaptiveTabShell: View {
     /// background; Apple's convention is that a force-quit forgets it, D-023).
     @SceneStorage("ihymns.place") private var savedPlaceData: Data?
     @State private var didRestorePlace = false
+    @State private var saveTask: Task<Void, Never>?
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         TabView(selection: $navigationState.selectedSection) {
@@ -48,26 +50,13 @@ struct AdaptiveTabShell: View {
         // Remember the place for the next launch, and put it back once when the shell first appears
         // (before any link from launch, which always wins: `restore` skips what a link already chose).
         .onAppear { restorePlaceOnce() }
-        .onChange(of: SavedPlace.capture(from: navigationState)) { _, place in
-            savedPlaceData = place.encoded()
-            #if DEBUG
-            // UI tests cannot make the system end the app and bring scene storage back, so a Debug-only copy
-            // in UserDefaults lets them prove the restore path (encode, decode, restore, show) end to end.
-            if ProcessInfo.processInfo.arguments.contains("-IHYMNS_PLACE_TO_DEFAULTS") {
-                UserDefaults.standard.set(place.encoded(), forKey: "ihymns.place.debug")
-            }
-            #endif
-        }
-        // A set list that was deleted elsewhere is dropped quietly once the set lists are known.
-        .onChange(of: viewModel.setlists.map(\.id)) { _, ids in
-            if viewModel.hasLoadedSetlistsFromCache, viewModel.sessionState.isSignedIn {
-                SavedPlace.pruneSetlists(in: navigationState, existingIds: Set(ids))
-            }
-        }
-        // Set lists are personal: leaving the account clears them from the remembered place.
-        .onChange(of: viewModel.sessionState.isSignedIn) { _, signedIn in
-            if !signedIn { SavedPlace.clearPersonal(in: navigationState) }
-        }
+        // The cheap readout of the place changes only when something worth saving changed; it is saved after a
+        // short pause so a burst of changes (a swipe through songs) is encoded once, not on every pass.
+        .onChange(of: "\(navigationState.selectedSection.rawValue)|\(navigationState.placeDescription)") { scheduleSave() }
+        .onChange(of: scenePhase) { _, phase in if phase != .active { saveNow() } }
+        // Set lists are personal. Once the saved sign-in has been looked at, a signed-out launch clears them from
+        // the remembered place, a signed-in one drops those that no longer exist (on every relevant change).
+        .onChange(of: PersonalPlaceInputs(viewModel: viewModel), initial: true) { reconcilePersonalPlace() }
         #if DEBUG
         .overlay(alignment: .topLeading) {
             VStack(alignment: .leading, spacing: 0) {
@@ -91,6 +80,38 @@ struct AdaptiveTabShell: View {
         }
         #endif
         SavedPlace.decoded(data)?.restore(into: navigationState)
+        reconcilePersonalPlace()
+    }
+
+    private func scheduleSave() {
+        saveTask?.cancel()
+        saveTask = Task {
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            saveNow()
+        }
+    }
+
+    private func saveNow() {
+        saveTask?.cancel()
+        let place = SavedPlace.capture(from: navigationState)
+        savedPlaceData = place.encoded()
+        #if DEBUG
+        // UI tests cannot make the system end the app and bring scene storage back, so a Debug-only copy
+        // in UserDefaults lets them prove the restore path (encode, decode, restore, show) end to end.
+        if ProcessInfo.processInfo.arguments.contains("-IHYMNS_PLACE_TO_DEFAULTS") {
+            UserDefaults.standard.set(place.encoded(), forKey: "ihymns.place.debug")
+        }
+        #endif
+    }
+
+    private func reconcilePersonalPlace() {
+        guard viewModel.hasFinishedSessionRestore else { return }
+        if !viewModel.sessionState.isSignedIn {
+            SavedPlace.clearPersonal(in: navigationState)
+        } else if viewModel.hasLoadedSetlistsFromCache {
+            SavedPlace.pruneSetlists(in: navigationState, existingIds: Set(viewModel.setlists.map(\.id)))
+        }
     }
 
     @ViewBuilder
@@ -118,6 +139,22 @@ struct AdaptiveTabShell: View {
     }
 }
 
+/// Everything `reconcilePersonalPlace` reads, so the shell re-checks when any of it changes.
+private struct PersonalPlaceInputs: Equatable {
+    let finishedRestore: Bool
+    let signedIn: Bool
+    let loadedSetlists: Bool
+    let setlistIds: [String]
+
+    @MainActor
+    init(viewModel: AppRootViewModel) {
+        finishedRestore = viewModel.hasFinishedSessionRestore
+        signedIn = viewModel.sessionState.isSignedIn
+        loadedSetlists = viewModel.hasLoadedSetlistsFromCache
+        setlistIds = viewModel.setlists.map(\.id)
+    }
+}
+
 /// One list section: the list on one side, the song on the other (a plain phone stack when narrow).
 ///
 /// The song side starts with what the reader picked (`navigationState.selection[section]`), and screens
@@ -132,11 +169,13 @@ private struct ListAndSongSplit<Root: View>: View {
     @Bindable var navigationState: AppNavigationState
     @ViewBuilder let root: () -> Root
     @State private var columnVisibility = NavigationSplitViewVisibility.all
+    /// A closed phone is compact width (one column on screen); an open Duo or an iPad is not.
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     var body: some View {
         NavigationSplitView(
             columnVisibility: $columnVisibility,
-            preferredCompactColumn: navigationState.compactColumnBinding(for: section)
+            preferredCompactColumn: navigationState.compactColumnBinding(for: section, isCollapsed: horizontalSizeClass == .compact)
         ) {
             // The tab view already has a sidebar button; this column's own "Hide Sidebar" button
             // looked the same and did something different (hid the list), so it is removed (#2283,

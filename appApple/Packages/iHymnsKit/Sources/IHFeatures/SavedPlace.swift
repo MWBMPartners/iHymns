@@ -24,8 +24,23 @@ public struct SavedPlace: Codable, Equatable, Sendable {
     /// One JSON blob per section (key: the section's raw value).
     public var selections: [String: Data] = [:]
     public var paths: [String: Data] = [:]
+    /// Sections whose pushed screens could not be written down (`NavigationPath.codable` was `nil`, which
+    /// happens when a value of a type that is not `Codable` was pushed). The pick is still kept; only the
+    /// screens on top of it are lost, and this list says so out loud instead of dropping them silently.
+    public var unsavedPathSections: [String] = []
 
     public init() {}
+
+    private enum CodingKeys: String, CodingKey { case version, selectedSection, selections, paths, unsavedPathSections }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        version = try c.decodeIfPresent(Int.self, forKey: .version) ?? SavedPlace.currentVersion
+        selectedSection = try c.decodeIfPresent(RootSection.self, forKey: .selectedSection)
+        selections = try c.decodeIfPresent([String: Data].self, forKey: .selections) ?? [:]
+        paths = try c.decodeIfPresent([String: Data].self, forKey: .paths) ?? [:]
+        unsavedPathSections = try c.decodeIfPresent([String].self, forKey: .unsavedPathSections) ?? []
+    }
 
     // MARK: - Capture and restore
 
@@ -38,9 +53,12 @@ public struct SavedPlace: Codable, Equatable, Sendable {
             if let route = state.selection[section], let data = try? JSONEncoder().encode(route) {
                 place.selections[section.rawValue] = data
             }
-            if let path = state.paths[section], !path.isEmpty,
-               let representation = path.codable, let data = try? JSONEncoder().encode(representation) {
-                place.paths[section.rawValue] = data
+            if let path = state.paths[section], !path.isEmpty {
+                if let representation = path.codable, let data = try? JSONEncoder().encode(representation) {
+                    place.paths[section.rawValue] = data
+                } else {
+                    place.unsavedPathSections.append(section.rawValue)
+                }
             }
         }
         return place
@@ -86,8 +104,12 @@ public struct SavedPlace: Codable, Equatable, Sendable {
     @MainActor
     public static func pruneSetlists(in state: AppNavigationState, existingIds: Set<String>) {
         for section in RootSection.allCases {
-            if case .setlist(let id)? = state.selection[section], !existingIds.contains(id) {
+            switch state.selection[section] {
+            case .setlist(let id)? where !existingIds.contains(id):
                 state.clearSelection(section)
+            case .pager(let request)? where request.setlistId.map({ !existingIds.contains($0) }) ?? false:
+                state.clearSelection(section)
+            default: break
             }
         }
     }
@@ -97,6 +119,7 @@ public struct SavedPlace: Codable, Equatable, Sendable {
     public static func clearPersonal(in state: AppNavigationState) {
         for section in RootSection.allCases {
             if state.selection[section]?.isPersonal == true { state.clearSelection(section) }
+            if case .pager(let request)? = state.selection[section], request.setlistId != nil { state.clearSelection(section) }
         }
         state.popToRoot(.setlists)
     }

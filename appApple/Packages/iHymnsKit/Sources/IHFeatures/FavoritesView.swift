@@ -41,7 +41,7 @@ public struct FavoritesView: View {
                 SongDetailView(songId: songId, rootViewModel: rootViewModel)
             }
             .sheet(isPresented: $isPresentingLogin) {
-                LoginView(rootViewModel: rootViewModel)
+                LoginView(rootViewModel: rootViewModel).ihSheetScope()
             }
             .task {
                 await rootViewModel.loadFavoritesIfNeeded()
