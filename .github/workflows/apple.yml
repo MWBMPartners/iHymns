@@ -67,16 +67,23 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Select the newest Xcode 27
+      - name: Select the newest stable Xcode 27.1 or later
         run: |
-          # iPhone Duo support (#2283, D-022 OD-1) uses tools that only exist in
-          # the iOS 27.1 SDK or later, so this check needs Xcode 27.
-          # Pick the highest-numbered Xcode 27 installed on the runner.
-          # If there is none, stop here with a clear message. Falling back to
-          # Xcode 26 would only fail later with confusing "unknown type" errors.
-          XCODE_APP="$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -1)"
+          # iPhone Duo support (#2283, D-022 OD-1) uses tools that only exist in the
+          # iOS 27.1 SDK or later, so this check needs a STABLE Xcode 27.1 or newer.
+          # Rules: only /Applications/Xcode_27.<minor>[.<patch>].app (no beta, RC or
+          # "release candidate" names), minor 1 or higher, highest version wins.
+          # If none matches, stop here loudly. Falling back to Xcode 26 or a beta
+          # would only fail later with confusing "unknown type" errors.
+          XCODE_APP=""
+          for app in $(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V); do
+            name="$(basename "$app" .app)"
+            if echo "$name" | grep -Eq '^Xcode_27\.([1-9][0-9]*)(\.[0-9]+)?$'; then
+              XCODE_APP="$app"
+            fi
+          done
           if [ -z "$XCODE_APP" ]; then
-            echo "::error::No Xcode 27 is installed on this runner. iHymns needs Xcode 27.1 or later for iPhone Duo support (#2283). Installed:"
+            echo "::error::No stable Xcode 27.1 or later is installed on this runner (beta names are ignored). iHymns needs it for iPhone Duo support (#2283). Installed:"
             ls -d /Applications/Xcode*.app || true
             exit 1
           fi
