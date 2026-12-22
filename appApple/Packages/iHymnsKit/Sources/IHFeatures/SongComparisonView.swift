@@ -112,9 +112,18 @@ public struct SongComparisonView: View {
 
     // MARK: - Side-by-side (regular width)
 
+    /// #2283 — where an iPhone Duo's fold is (none elsewhere). The gap between song A and song B is
+    /// widened to at least the fold's width, so A stays wholly on the left page and B on the right.
+    @State private var fold = IHFoldInfo.none
+
     private var sideBySideContent: some View {
         ScrollView {
-            Grid(alignment: .topLeading, verticalSpacing: 16) {
+            Grid(
+                alignment: .topLeading,
+                // `nil` keeps the system's normal gap everywhere there is no active fold.
+                horizontalSpacing: fold.width > 0 ? IHAdaptivePairRules.gapAvoidingFold(baseGap: 16, foldWidth: fold.width) : nil,
+                verticalSpacing: 16
+            ) {
                 GridRow {
                     titleCard(for: viewModel.primaryDetail)
                     titleCard(for: viewModel.secondaryDetail)
@@ -129,6 +138,7 @@ public struct SongComparisonView: View {
             }
             .padding()
         }
+        .ihReadFold(into: $fold)
     }
 
     // MARK: - Paged (compact width)
