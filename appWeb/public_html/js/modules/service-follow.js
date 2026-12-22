@@ -234,7 +234,7 @@ export class ServiceFollow {
             this._startPolling();
             this.app.showToast('You’re following the service.', 'success');
             this._syncRoundState(r.data.state);
-            this._applyState(r.data.currentSongId, r.data.componentIndex);
+            this._applyState(r.data.currentSongId, r.data.componentIndex, r.data.songUnavailable === true);
         } catch (_e) {
             this.app.showToast('Could not join the service (network error).', 'danger');
         }
@@ -286,7 +286,7 @@ export class ServiceFollow {
             }
             if (d.changed === true) {
                 this._syncRoundState(d.state);
-                this._applyState(d.currentSongId, d.componentIndex);
+                this._applyState(d.currentSongId, d.componentIndex, d.songUnavailable === true);
             }
         } catch (_e) {
             /* transient — retry next tick */
@@ -297,7 +297,13 @@ export class ServiceFollow {
 
     /* Navigate to the service's current song (if different); section scroll is
        applied after the song-page render. */
-    _applyState(songId, componentIndex) {
+    _applyState(songId, componentIndex, songUnavailable = false) {
+        /* #2280 (O5) — the leader is on a song this device may not see (public-domain rule).
+           The server says so with `songUnavailable`; never navigate to a page that would 404. */
+        if (songUnavailable) {
+            this.app.showToast('Song not available here.', 'info');
+            return;
+        }
         const idx = (typeof componentIndex === 'number' && componentIndex >= 0) ? componentIndex : null;
         if (!songId) { return; }
         const page = document.querySelector('.page-song');

@@ -282,3 +282,45 @@ if (!function_exists('pdConfirmColsReady')) {
         return ['ok' => true, 'http' => 200, 'changed' => $changed];
     }
 }
+
+if (!function_exists('pdConfirmStatus')) {
+
+    /**
+     * What the editor shows next to the two public-domain ticks: for each of lyrics and music, is
+     * the tick CONFIRMED (flag is 1 AND a person stamped it), when, and by whom. Never throws:
+     * missing columns or any error give ready=false (the editor then shows nothing).
+     *
+     * @return array{ready:bool,lyrics:array,music:array,canConfirm:bool}
+     */
+    function pdConfirmStatus(\mysqli $db, string $songId, bool $canConfirm): array
+    {
+        $none = ['ready' => false, 'lyrics' => ['flag' => false, 'confirmed' => false, 'at' => null, 'by' => null],
+                 'music' => ['flag' => false, 'confirmed' => false, 'at' => null, 'by' => null], 'canConfirm' => $canConfirm];
+        try {
+            if (!pdConfirmColsReady($db)) { return $none; }
+            /* @deleted-visible: @disabled-visible: the editor shows the facts of the ONE song a curator opened (#2280). */
+            $st = $db->prepare(
+                'SELECT s.`LyricsPublicDomain`, s.`LyricsPdConfirmedAt`, lu.`DisplayName`,
+                        s.`MusicPublicDomain`,  s.`MusicPdConfirmedAt`,  mu.`DisplayName`
+                   FROM `tblSongs` s
+                   LEFT JOIN `tblUsers` lu ON lu.`Id` = s.`LyricsPdConfirmedBy`
+                   LEFT JOIN `tblUsers` mu ON mu.`Id` = s.`MusicPdConfirmedBy`
+                  WHERE s.`SongId` = ?'
+            );
+            $st->bind_param('s', $songId);
+            $st->execute();
+            $r = $st->get_result()->fetch_row();
+            $st->close();
+            if (!$r) { return $none; }
+            return [
+                'ready' => true,
+                'lyrics' => ['flag' => (int)$r[0] === 1, 'confirmed' => (int)$r[0] === 1 && $r[1] !== null, 'at' => $r[1], 'by' => $r[2]],
+                'music'  => ['flag' => (int)$r[3] === 1, 'confirmed' => (int)$r[3] === 1 && $r[4] !== null, 'at' => $r[4], 'by' => $r[5]],
+                'canConfirm' => $canConfirm,
+            ];
+        } catch (\Throwable $e) {
+            if (songRelocateIsTransactionFatal($e)) { throw $e; }
+            return $none;
+        }
+    }
+}

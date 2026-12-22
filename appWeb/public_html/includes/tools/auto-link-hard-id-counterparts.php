@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+/* @pd-scope-exempt-file: a staff batch tool that links counterparts; curators see every song (#2280). */
+
 /**
  * iHymns — Hard-key counterpart auto-promoter (#1125)
  *

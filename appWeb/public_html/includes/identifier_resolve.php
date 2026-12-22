@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+/* #2280 — the public-domain audience predicate (songAudienceSql). */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'pd_scope.php';
+
 /**
  * iHymns — Shared external-identifier resolver (#1741 P3)
  * ================================================================================
@@ -326,7 +329,7 @@ function _ihymns_resolve_songs(\mysqli $db, string $column, string $canonical, ?
            whose songbook has been disabled; see the parameter doc above. */
         $visibleSql = songVisibleSql($db, 's');
         if ($publicOnly) {
-            $visibleSql .= ' AND ' . songServableSql($db, 's');
+            $visibleSql .= ' AND ' . songServableSql($db, 's') . ' AND ' . songAudienceSql($db, 's');
         }
         $stmt = $db->prepare(_ihymns_resolve_songs_sql($column, $visibleSql, $useStore));
         if ($useStore) {

@@ -4695,6 +4695,7 @@ class SongData
            claim we can't prove; rule #28-C shape). It is a hardcoded constant
            from PHP source (rule #5 clause a), safe to embed. */
         require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_soft_delete.php';
+        /* @pd-scope-exempt: staff missing-numbers report; curators see every song (#2280). */
         $liveExpr = songVisibleSql($this->db, '');
 
         $stmt = $this->db->prepare(

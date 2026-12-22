@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+/* #2280 — the public-domain audience predicate (songAudienceSql). */
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'pd_scope.php';
+
 /**
  * iHymns — Songbook + song language filter (#679, picker UX #1149)
  *
@@ -103,7 +106,7 @@ try {
                FROM tblSongs
               WHERE Language IS NOT NULL AND Language <> ''
                 AND " . songVisibleSql($db, '') . "
-                AND " . songServableSql($db, '')
+                AND " . songServableSql($db, '') . ' AND ' . songAudienceSql($db, '')
         );
         $stmt->execute();
         $res = $stmt->get_result();

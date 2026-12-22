@@ -405,3 +405,57 @@ function pdScopeApplyForGating(array $song): array
     }
     return ['id' => (string)($song['id'] ?? ''), 'contentRestricted' => true, 'restrictionReason' => 'not_available'];
 }
+
+/**
+ * The ids, out of $ids, that the CURRENT viewer may not see ("Song not available", owner decision O5).
+ * Empty for a licensed viewer or when the rule is off (so the caller's answer is byte-identical).
+ * FAILS CLOSED: any error means every id is unavailable.
+ *
+ * @param  string[] $ids  SongIds the caller is about to show a title/number for
+ * @return string[]       the subset that must be shown as "Song not available"
+ */
+function pdScopeUnavailableSongIds(\mysqli $db, array $ids): array
+{
+    $ids = array_values(array_unique(array_filter(array_map('strval', $ids), static fn($v) => $v !== '')));
+    if ($ids === []) { return []; }
+    try {
+        if (!pdScopeRequestRestricted()) { return []; }
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_soft_delete.php';
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'songbook_visibility.php';
+        $seen = [];
+        foreach (array_chunk($ids, 200) as $chunk) {
+            $ph = implode(',', array_fill(0, count($chunk), '?'));
+            $sql = 'SELECT s.`SongId` FROM `tblSongs` s WHERE s.`SongId` IN (' . $ph . ') AND '
+                 . songVisibleSql($db, 's') . ' AND ' . songServableSql($db, 's') . ' AND ' . songAudienceSql($db, 's', true);
+            $st = $db->prepare($sql);
+            $st->bind_param(str_repeat('s', count($chunk)), ...$chunk);
+            $st->execute();
+            $res = $st->get_result();
+            while ($r = $res->fetch_row()) { $seen[(string)$r[0]] = true; }
+            $st->close();
+        }
+        return array_values(array_filter($ids, static fn($id) => !isset($seen[$id])));
+    } catch (\Throwable $e) {
+        error_log('[pd_scope] unavailable-song lookup failed, treating all as unavailable: ' . $e->getMessage());
+        return $ids;
+    }
+}
+
+/**
+ * Live Follow / Service Mode (owner decision O5, risk R6): when the song the host is on is one this
+ * follower may not see, the poll answer carries `songUnavailable: true` so the client shows
+ * "Song not available here" instead of a broken song page. Empty (so the answer is byte-identical)
+ * for a licensed viewer, with the rule off, or when no song is current. Fails closed: an error
+ * while checking a restricted viewer's song reports it unavailable.
+ *
+ * R6 CHECKED (2026-12-22): the broadcast `StateJson` is a CLOSED allow-list of numbers, booleans and
+ * one fixed word (serviceMode_cleanState: displayState, blank, lineIndex, scrollPct, transposeOffset,
+ * round). It cannot carry a title, so nothing else in a poll answer names a song.
+ *
+ * @return array<string,bool>
+ */
+function pdScopeFollowerSongFlag(\mysqli $db, mixed $songId): array
+{
+    if ($songId === null || $songId === '' || !is_string($songId)) { return []; }
+    return pdScopeUnavailableSongIds($db, [$songId]) === [] ? [] : ['songUnavailable' => true];
+}
