@@ -158,18 +158,17 @@ $h = static fn($v): string => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
                             <table class="table table-sm table-hover align-middle mb-0 cp-sortable admin-table-responsive" id="pd-review-table">
                                 <thead>
                                     <tr>
-                                        <th scope="col" data-col-priority="primary">Select</th>
                                         <th scope="col" data-col-priority="primary" data-sort-key="song" data-sort-type="text">Song</th>
                                         <th scope="col" data-col-priority="secondary" data-sort-key="words" data-sort-type="text">Words</th>
                                         <th scope="col" data-col-priority="secondary" data-sort-key="music" data-sort-type="text">Music</th>
-                                        <th scope="col" data-col-priority="tertiary">Copyright text</th>
-                                        <th scope="col" data-col-priority="tertiary">Date suggestion (not a confirmation)</th>
+                                        <th scope="col" data-col-priority="tertiary" data-sort-key="copyright" data-sort-type="text">Copyright text</th>
+                                        <th scope="col" data-col-priority="tertiary" data-sort-key="suggestion" data-sort-type="text">Date suggestion (not a confirmation)</th>
+                                        <th scope="col" data-col-priority="primary">Select</th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                 <?php foreach ($rows as $r): ?>
                                     <tr>
-                                        <td data-col-priority="primary"><input class="form-check-input" type="checkbox" name="song_ids[]" value="<?= $h($r['SongId']) ?>" aria-label="Select <?= $h($r['Title']) ?>"></td>
                                         <td data-col-priority="primary"><a href="/manage/editor/editor2?song=<?= $h(rawurlencode((string)$r['SongId'])) ?>"><?= $h($r['SongbookAbbr']) ?> <?= $h($r['Number']) ?> — <?= $h($r['Title']) ?></a></td>
                                         <td data-col-priority="secondary"><?= (int)$r['LyricsPublicDomain'] === 1 ? ($r['LyricsPdConfirmedAt'] ? 'Confirmed' : 'Ticked, not confirmed') : '—' ?></td>
                                         <td data-col-priority="secondary"><?= (int)$r['MusicPublicDomain'] === 1 ? ($r['MusicPdConfirmedAt'] ? 'Confirmed' : 'Ticked, not confirmed') : '—' ?></td>
@@ -178,6 +177,7 @@ $h = static fn($v): string => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
                                             <?= $r['LyricsPdFromYear'] !== null ? 'Words from ' . $h($r['LyricsPdFromYear']) : 'Words: unknown' ?> ·
                                             <?= $r['MusicPdFromYear'] !== null ? 'Music from ' . $h($r['MusicPdFromYear']) : 'Music: unknown' ?>
                                         </td>
+                                        <td data-col-priority="primary"><input class="form-check-input" type="checkbox" name="song_ids[]" value="<?= $h($r['SongId']) ?>" aria-label="Select <?= $h($r['Title']) ?>"></td>
                                     </tr>
                                 <?php endforeach; ?>
                                 </tbody>
