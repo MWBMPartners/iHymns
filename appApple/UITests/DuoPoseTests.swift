@@ -4,7 +4,8 @@
 // ELI5: Opens the app on a simulated iPhone Duo, folds and unfolds it, and checks that the song
 // you were reading is still there, that the list sits beside the words when it is open, that the
 // bottom bars are visible, and that the reading spread shows words plus a companion page. It also
-// takes a picture of each pose (kept in the test results; Scripts/duo-ui-tests.sh exports them).
+// takes a picture of each pose (kept in the test results; open the .xcresult in Xcode, or export the
+// attachments with `xcrun xcresulttool export attachments`).
 //
 // DETAILED (#2283, plan section 10, owner choice "repeatable UI tests"): the hinge angle is set with
 // `XCUIDevice.shared.hinge` (radians: 0 closed, about 1.6 half open, pi flat). Setting it only works on
@@ -13,6 +14,7 @@
 // https://developer.apple.com/documentation/xctest/xcuidevice
 import XCTest
 
+@MainActor
 final class DuoPoseTests: XCTestCase {
     private let closed: CGFloat = 0
     private let halfOpen: CGFloat = 1.8
@@ -20,7 +22,6 @@ final class DuoPoseTests: XCTestCase {
 
     // MARK: helpers
 
-    @MainActor
     private func launch(_ extra: [String] = [], requireHinge: Bool = true) throws -> XCUIApplication {
         if requireHinge { try XCTSkipIf(XCUIDevice.shared.hinge == nil, "Needs an iPhone Duo simulator (hinge).") }
         continueAfterFailure = false
@@ -33,7 +34,6 @@ final class DuoPoseTests: XCTestCase {
         return app
     }
 
-    @MainActor
     private func setHinge(_ angle: CGFloat) {
         XCUIDevice.shared.hinge?.angle = angle
         Thread.sleep(forTimeInterval: 3)
@@ -56,7 +56,6 @@ final class DuoPoseTests: XCTestCase {
 
     // MARK: the song survives the phone opening and closing
 
-    @MainActor
     func testSongSurvivesOpeningAndClosing() throws {
         let app = try launch(song5Link())
         XCTAssertTrue(lyric(app).waitForExistence(timeout: 10), "song visible while closed")
@@ -82,13 +81,12 @@ final class DuoPoseTests: XCTestCase {
 
     // MARK: a tap after a link replaces the song (no stale pushed screen)
 
-    @MainActor
     func testTappingAfterALinkShowsTheTappedSong() throws {
         let app = try launch(["-IHYMNS_DEMO_SCREEN", "song", "-IHYMNS_DEMO_SONG", "HYM-0005"])
         XCTAssertTrue(app.staticTexts["Abide with Me"].firstMatch.waitForExistence(timeout: 10))
         setHinge(flat)
         let sotd = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Song of the Day'")).firstMatch
-        if !sotd.waitForExistence(timeout: 5) { print("DBG-BUTTONS2:", app.buttons.allElementsBoundByIndex.map(\.label), app.debugDescription.prefix(3000)) }
+        XCTAssertTrue(sotd.waitForExistence(timeout: 5), "the Song of the Day card is there")
         sotd.tap()
         XCTAssertTrue(lyric(app).waitForExistence(timeout: 10), "the tapped song (Nearer, My God) is shown")
         XCTAssertTrue(depths(app).hasPrefix("depth 0,"), "the pushed link song was cleared by the tap")
@@ -96,7 +94,6 @@ final class DuoPoseTests: XCTestCase {
 
     // MARK: bottom bars are visible beside the vertical tab strip
 
-    @MainActor
     func testNowPlayingAndLiveBarsAreDrawn() throws {
         let app = try launch(["-IHYMNS_DEMO_NOWPLAYING", "-IHYMNS_DEMO_LIVE"])
         for pose in [closed, flat] {
@@ -106,20 +103,24 @@ final class DuoPoseTests: XCTestCase {
             XCTAssertTrue(title.waitForExistence(timeout: 10), "now-playing bar exists")
             XCTAssertTrue(app.staticTexts["Following live"].firstMatch.exists, "live banner exists")
             XCTAssertTrue(screen.contains(title.frame), "now-playing bar sits inside the screen")
+            XCTAssertTrue(title.isHittable, "now-playing bar is not covered by anything")
             shot(app, "duo-bars-\(pose == closed ? "closed" : "open")")
         }
+        // Tapping the bar must open the song sheet (and the sheet must show the playing song's words).
+        let bar = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Now playing'")).firstMatch
+        bar.tap()
+        XCTAssertTrue(app.staticTexts["Amazing grace! How sweet the sound"].firstMatch.waitForExistence(timeout: 10), "the sheet shows the playing song")
     }
 
     // MARK: reading spread: words plus a companion page
 
-    @MainActor
     func testReadingSpreadShowsWordsAndCompanion() throws {
         let app = try launch(song5Link() + ["-IHYMNS_DEMO_COMPANION"])
         setHinge(flat)
         XCTAssertTrue(lyric(app).waitForExistence(timeout: 10))
         let spread = app.buttons["Spread"].firstMatch
         if !spread.exists, app.buttons["More"].firstMatch.exists { app.buttons["More"].firstMatch.tap() }
-        if !spread.waitForExistence(timeout: 5) { print("DBG-BUTTONS:", app.buttons.allElementsBoundByIndex.map(\.label)) }
+        _ = spread.waitForExistence(timeout: 5)
         XCTAssertTrue(spread.exists, "Spread button is offered because a companion exists")
         let beforeX = lyric(app).frame.minX
         spread.tap()
@@ -136,7 +137,6 @@ final class DuoPoseTests: XCTestCase {
 
     // MARK: the spread is not offered when no companion exists
 
-    @MainActor
     func testNoSpreadWithoutCompanion() throws {
         let app = try launch(song5Link())
         setHinge(flat)
@@ -146,10 +146,8 @@ final class DuoPoseTests: XCTestCase {
 
     // MARK: iPad: one sidebar button
 
-    @MainActor
     func testIPadHasOneSidebarButton() throws {
-        try XCTSkipIf(XCUIDevice.shared.hinge != nil, "iPad only")
-        try XCTSkipIf(XCUIDevice.shared.orientation.isPortrait == false && UIDevice.current.userInterfaceIdiom != .pad, "iPad only")
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .pad, "iPad only")
         let app = try launch(requireHinge: false)
         let buttons = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'sidebar'"))
         XCTAssertEqual(buttons.count, 1, "exactly one sidebar button")

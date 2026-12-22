@@ -171,19 +171,20 @@ cmd_doctor() {
     printf 'Checking this Mac (nothing is installed or changed)\n'
 
     doctor_need git "install Xcode or the command line tools"
-    doctor_need xcodebuild "install Xcode 26 or newer from the App Store"
-    doctor_need xcrun "install Xcode 26 or newer from the App Store"
+    doctor_need xcodebuild "install Xcode 27.1 or newer from the App Store"
+    doctor_need xcrun "install Xcode 27.1 or newer from the App Store"
 
-    local xv major
+    local xv major minor
     xv="$(xcode_version)"
     if [ -n "$xv" ]; then
         major="${xv%%.*}"
-        # 26 is the oldest that can build the app; newer is allowed (#2217). The version is printed in the
-        # summary line, so a reader can see when it differs from the one CI uses.
-        if [ "$major" -ge 26 ] 2>/dev/null; then
-            printf '  ok       Xcode %s (CI uses Xcode 26)\n' "$xv"
+        minor="${xv#*.}"; minor="${minor%%.*}"
+        # iPhone Duo support (#2283) uses tools that only exist from Xcode 27.1, so that is the floor.
+        # Newer is allowed (#2217). The version is printed so a reader can see which one is selected.
+        if [ "$major" -gt 27 ] 2>/dev/null || { [ "$major" -eq 27 ] && [ "${minor:-0}" -ge 1 ]; } 2>/dev/null; then
+            printf '  ok       Xcode %s (27.1 or newer needed)\n' "$xv"
         else
-            printf '  MISSING  Xcode 26 or newer selected (found Xcode %s)\n' "$xv"
+            printf '  MISSING  Xcode 27.1 or newer selected (found Xcode %s)\n' "$xv"
             DOCTOR_PROBLEMS=$((DOCTOR_PROBLEMS + 1))
         fi
     fi
@@ -456,7 +457,7 @@ PY
 cmd_device() {
     local name="${1:-}"
     [ -n "$name" ] || die "device needs the device name, for example: check.sh device \"Jon's iPhone\""
-    have xcrun || die "xcrun not found (install Xcode 26 or newer)"
+    have xcrun || die "xcrun not found (install Xcode 27.1 or newer)"
     have python3 || die "python3 not found (run: check.sh doctor)"
     load_release_env
     require_setting APPLE_TEAM_ID "$APPLE_TEAM_ID"
@@ -536,7 +537,7 @@ cmd_release() {
         *) die "release needs one of: alpha, beta, rc, appstore" ;;
     esac
     have fastlane || die "fastlane not found (brew install fastlane)"
-    have xcodebuild || die "xcodebuild not found (install Xcode 26 or newer)"
+    have xcodebuild || die "xcodebuild not found (install Xcode 27.1 or newer)"
 
     release_git_guard "$branch"
 

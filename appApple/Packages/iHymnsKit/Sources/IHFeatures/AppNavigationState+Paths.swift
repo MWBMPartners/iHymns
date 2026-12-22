@@ -47,6 +47,37 @@ extension AppNavigationState {
     /// Takes every pushed screen off `section`, back to its list.
     public func popToRoot(_ section: RootSection) {
         paths[section] = nil
+        spreadSections.remove(section)
+    }
+
+    /// Whether a song (or any screen) is showing on the song side of `section`.
+    public func hasSongShowing(in section: RootSection) -> Bool {
+        depth(of: section) > 0
+    }
+
+    /// Whether the reading spread is on for `section` AND there is something to read. A list is never
+    /// hidden while the song side shows only the "Select a Song" placeholder.
+    public func isSpread(in section: RootSection) -> Bool {
+        spreadSections.contains(section) && hasSongShowing(in: section)
+    }
+
+    /// Switches the reading spread on or off for one section.
+    public func setSpread(_ on: Bool, in section: RootSection) {
+        if on { spreadSections.insert(section) } else { spreadSections.remove(section) }
+    }
+}
+
+/// Which section's song side a song screen is inside (#2283). `nil` everywhere else (a sheet, the Mac
+/// and Vision split, a pushed deep link): the reading-spread button is only offered where the list column
+/// it would hide really sits beside the song.
+private struct SongSideSectionKey: EnvironmentKey {
+    static let defaultValue: RootSection? = nil
+}
+
+extension EnvironmentValues {
+    var songSideSection: RootSection? {
+        get { self[SongSideSectionKey.self] }
+        set { self[SongSideSectionKey.self] = newValue }
     }
 }
 

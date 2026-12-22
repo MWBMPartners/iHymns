@@ -51,7 +51,8 @@ extension SongDetailView {
         )
     }
     var isSpread: Bool {
-        horizontalSizeClass == .regular && navigationState?.isSpreadReading == true && !companionKinds.isEmpty
+        guard horizontalSizeClass == .regular, let section = songSideSection, let navigationState else { return false }
+        return navigationState.isSpread(in: section) && !companionKinds.isEmpty
     }
 
     /// The words page of the spread: heading and lyrics only (credits, recordings, works and related

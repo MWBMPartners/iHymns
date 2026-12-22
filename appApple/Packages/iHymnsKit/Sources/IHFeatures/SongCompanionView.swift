@@ -157,7 +157,8 @@ private struct SongCompanionLyrics: View {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 120)
             }
         }
-        .task { await viewModel.loadIfNeeded() }
+        // Read-only on purpose: this song was not opened by the reader, so nothing may record it as viewed.
+        .task { await viewModel.loadForReadingOnly() }
     }
 }
 

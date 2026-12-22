@@ -512,7 +512,7 @@ There is **no `appApple/fastlane/metadata/` committed** — every field below is
 
 ### 2.4.1 Prerequisites & opening the project
 
-1. **Install Xcode 26** (App Store, or a signed-in download from developer.apple.com/download/applications). **Good** = `xcodebuild -version` in Terminal reports an Xcode 26.x version — the deployment target across every platform is **26.0** (`appApple/Config/Shared.xcconfig`), so an older Xcode cannot even build these targets.
+1. **Install Xcode 27.1 or newer** (App Store, or a signed-in download from developer.apple.com/download/applications). **Good** = `xcodebuild -version` in Terminal reports Xcode 27.1 or newer — the deployment target across every platform is still **26.0** (`appApple/Config/Shared.xcconfig`), but the iPhone Duo tools (#2283) only exist from Xcode 27.1, so an older Xcode cannot build these targets.
 2. **Install every Simulator runtime the targets need — all at 26.0.** Xcode menu → **Settings…** (⌘,) → the **Platforms** tab (this tab has been called "Components" in some older Xcode releases — same location, same purpose) → for **iOS**, **tvOS**, **watchOS**, and **visionOS**, click the download (⬇) icon next to the **26.0** entry if it isn't already marked installed.
    - **Good** = all four platforms show a green checkmark / "Installed" next to their 26.0 runtime, not a cloud/download icon.
    - The visionOS runtime is the largest download and the slowest simulator to boot later — budget extra time for it specifically.
