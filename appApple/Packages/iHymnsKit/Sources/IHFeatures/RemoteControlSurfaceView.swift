@@ -58,16 +58,27 @@ public struct RemoteControlSurfaceView: View {
     }
 
     public var body: some View {
-        ScrollView {
-            VStack(spacing: 16) {
-                headerCard
-                songCard
-                lineCard
-                displayCard
-                appearanceCard
-                mirrorCard
+        // #2283 step 12: on a wide screen (open Duo, iPad) the song and line
+        // controls sit beside the display, look and mirror cards; on a narrow
+        // screen the arrangement stacks them or shows one, so nothing is lost.
+        IHAdaptivePair(style: .split) {
+            ScrollView {
+                VStack(spacing: 16) {
+                    headerCard
+                    songCard
+                    lineCard
+                }
+                .padding()
             }
-            .padding()
+        } secondary: {
+            ScrollView {
+                VStack(spacing: 16) {
+                    displayCard
+                    appearanceCard
+                    mirrorCard
+                }
+                .padding()
+            }
         }
         .navigationTitle(tvName)
         .sheet(isPresented: $isPresentingSongPicker) {
