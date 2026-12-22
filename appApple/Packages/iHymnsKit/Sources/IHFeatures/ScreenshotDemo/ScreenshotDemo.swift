@@ -65,6 +65,21 @@ public enum ScreenshotDemo {
     }
     #endif
 
+    /// Apple TV: which tab to open (0 Project, 1 Songbooks, 2 Search, 4 Settings).
+    static var tvTab: Int {
+        switch argument("-IHYMNS_DEMO_SCREEN") {
+        case "songbooks": 1
+        case "search": 2
+        case "settings": 4
+        default: 0
+        }
+    }
+
+    /// Apple TV: a song to put on the big screen, when the "project" screen is asked for.
+    static var tvProjectedSong: SongID? {
+        argument("-IHYMNS_DEMO_SCREEN") == "song" ? SongID(rawValue: argument("-IHYMNS_DEMO_SONG") ?? "HYM-0001") : nil
+    }
+
     /// Moves the app to the requested screen once it has started.
     @MainActor
     public static func applyLaunchRoute(model: AppRootViewModel, navigation: AppNavigationState) {
