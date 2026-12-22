@@ -2046,6 +2046,28 @@ self.addEventListener('message', (event) => {
     }
 
     /*
+     * Empty every song-bearing cache when the kind of viewer changed (#2280, D-017).
+     *
+     * ELI5: under the public-domain rule the server shows signed-out and unlicensed viewers only
+     * confirmed public-domain songs. If this browser's viewer type changes (sign-in, sign-out,
+     * licence gained or lost) the saved copies were fetched for the OTHER kind, so they all go:
+     * the song index, pages, recent, saved and media. The app shell stays. The page then
+     * refetches what the new viewer may see. Sent by js/modules/content-scope.js.
+     */
+    if (event.data.type === 'CLEAR_SONG_CACHES') {
+        event.waitUntil((async () => {
+            for (const name of [INDEX_CACHE, PAGES_CACHE, RECENT_CACHE, SAVED_CACHE, MEDIA_CACHE]) {
+                try {
+                    await caches.delete(name);
+                } catch (err) {
+                    console.warn('[SW] CLEAR_SONG_CACHES failed for', name, err);
+                }
+            }
+            swLog('[SW] Song caches cleared (viewer type changed)');
+        })());
+    }
+
+    /*
      * Download songs for offline use via bulk API (#359 rewrite).
      *
      * Instead of fetching each song individually (3,612 requests!),

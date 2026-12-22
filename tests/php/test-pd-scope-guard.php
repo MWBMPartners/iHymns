@@ -17,8 +17,10 @@ declare(strict_types=1);
  * Staff pages under manage/ are skipped on purpose (curators must see what they curate), as are
  * the SongData methods that go through SongData::_visible() (covered by test-pd-scope-core.php).
  *
- * MUTATIONS RUN (each fails this test, then restored): see the "MUTATION LOG" at the foot of this
- * file's commit message in docs/HANDOFF.md; the live proof is the --self-check at section 3.
+ * MUTATIONS RUN (each fails this test, then restored):
+ *   M1 theme_index.php: drop songAudienceSql from $servable            -> section 1 names theme_index.php
+ *   M2 api.php tag-songs query: drop songAudienceSql                   -> section 1 names api.php
+ *   Section 3 plants a leaking query in a scratch folder and proves the scan reports it.
  */
 
 $root = dirname(__DIR__, 2) . '/appWeb/public_html';
