@@ -21,6 +21,11 @@ shot() { # name, appearance, extra args...
   sleep 6
   xcrun simctl io "$UDID" screenshot --type=png "$OUT/$name.png" >/dev/null 2>&1
 }
+if [ "$SCHEME" = iHymnsTV ]; then
+  shot 01-songs light
+  shot 02-songbooks light -IHYMNS_DEMO_SCREEN songbooks
+  exit 0
+fi
 shot 01-home-light light
 shot 02-songbooks-light light -IHYMNS_DEMO_SCREEN songbooks
 shot 03-song-light light -IHYMNS_DEMO_SCREEN song -IHYMNS_DEMO_SONG HYM-0001
