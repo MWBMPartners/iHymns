@@ -106,6 +106,7 @@
 // rebuilds the screen and loses the song. Mac and visionOS keep `splitView` below unchanged.
 import IHAppSupport
 import IHDesign
+import IHModels
 import SwiftUI
 
 /// The shared adaptive root: a Liquid Glass `TabView` on a compact-width
@@ -185,6 +186,13 @@ public struct RootContainerView: View {
             // Applied AFTER the inset: the inset's own content does not inherit an
             // environment value set before it, which crashed the app at launch.
             .environment(nowPlayingViewModel)
+            // The "go to the playing song" page, presented ONCE for the whole app (#2283): the bar can be
+            // drawn in more than one place at the same time, so it only sets a flag and does not own the sheet.
+            .sheet(isPresented: $nowPlayingViewModel.isPresentingSongDetail) {
+                if let song = nowPlayingViewModel.currentSong {
+                    NavigationStack { SongDetailView(songId: song.songId, rootViewModel: viewModel) }
+                }
+            }
             // #186 — a deep link lands in its own sheet regardless of which
             // platform layout is showing underneath (see this file's header
             // for why a sheet rather than a per-section `NavigationPath`).
@@ -193,7 +201,7 @@ public struct RootContainerView: View {
             }
             .onChange(of: incomingDeepLink) { _, newValue in
                 guard let newValue else { return }
-                presentedDeepLink = DeepLinkPresentation(link: newValue)
+                if !openInPlace(newValue) { presentedDeepLink = DeepLinkPresentation(link: newValue) }
                 incomingDeepLink = nil
             }
             // #185 — the Mac ⌘/ command (and a Settings row) flip this;
@@ -223,6 +231,20 @@ public struct RootContainerView: View {
                 OnboardingView { isPresentingOnboarding = false }
             }
             .onChange(of: scenePhase) { _, newPhase in viewModel.sceneBecameActive(newPhase == .active) }
+    }
+    /// #2283 — on iPhone and iPad a link to one song opens it in the song side of the current list
+    /// section (or Search if the current section is not a list), so the saved place, the layout and
+    /// an opened phone all agree. Everything else, and every Mac and Vision link, keeps the sheet.
+    private func openInPlace(_ link: DeepLink) -> Bool {
+        #if os(iOS)
+        guard case .song(let songId) = link else { return false }
+        let section = navigationState.selectedSection.hasListAndSongSplit ? navigationState.selectedSection : .search
+        navigationState.popToRoot(section)
+        navigationState.open(songId, in: section)
+        return true
+        #else
+        return false
+        #endif
     }
     private var liveStatusBanner: some View { LiveStatusBanner(rootViewModel: viewModel, navigationState: navigationState) }
     /// Persists `IHSettingsStore.hasSeenOnboarding = true` — see the
@@ -265,10 +287,9 @@ public struct RootContainerView: View {
 
     /// Runs once per launch (both `restoreSessionIfNeeded()` and
     /// `loadFavoritesIfNeeded()` are internally one-shot-guarded, so this is
-    /// safe to re-trigger on every `RootContainerView` re-appearance — e.g.
-    /// rotating a compact iPhone window between `tabbedRoot`/`splitView`
-    /// re-evaluates `body`, and therefore this `.task`, but never re-does
-    /// the actual work).
+    /// safe to re-trigger if `RootContainerView` ever appears again; the
+    /// iPhone and iPad shell is one container that is no longer rebuilt when
+    /// the width changes (#2283), so this normally runs once).
     ///
     /// ELI5: "The app just launched — check if we were already signed in,
     /// and load whatever favourites we already know about."
@@ -286,6 +307,16 @@ public struct RootContainerView: View {
     /// visible read-only while offline-signed-out" affordance) — belt and
     /// braces, not redundant plumbing.
     private func restoreAndSync() async {
+        #if DEBUG
+        // Debug-only switches so the UI tests can look at the bottom bars (#2283).
+        let launchArguments = ProcessInfo.processInfo.arguments
+        if launchArguments.contains("-IHYMNS_DEMO_NOWPLAYING"), let id = SongID(rawValue: "HYM-0001") {
+            nowPlayingViewModel.showForLayoutCheck(NowPlayingSongInfo(songId: id, title: "Amazing Grace", songbookAbbreviation: "HYM", number: 1))
+        }
+        if launchArguments.contains("-IHYMNS_DEMO_LIVE") {
+            viewModel.showLiveForLayoutCheck()
+        }
+        #endif
         await viewModel.restoreSessionIfNeeded()
         await viewModel.loadFavoritesIfNeeded()
         viewModel.resumeLiveIfPossible()

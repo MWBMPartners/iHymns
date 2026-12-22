@@ -52,7 +52,7 @@ export function swiftFiles() {
 
 /** App (non-test) Swift files: anything not under a `Tests/` folder. */
 export function appSwiftFiles() {
-    return swiftFiles().filter((f) => !/(^|\/)Tests\//.test(f));
+    return swiftFiles().filter((f) => !/(^|\/)(Tests|UITests)\//.test(f));
 }
 
 /** Read a repo-relative file. */

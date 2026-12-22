@@ -46,24 +46,10 @@ struct NowPlayingBar: View {
     var inTabAccessory = false
 
     @Environment(NowPlayingViewModel.self) private var nowPlayingViewModel
-    @State private var isPresentingSongDetail = false
 
     var body: some View {
         if let song = nowPlayingViewModel.currentSong {
             bar(for: song)
-                .sheet(isPresented: $isPresentingSongDetail) {
-                    // A fresh `NavigationStack` (mirroring
-                    // `DeepLinkDestinationView`'s identical "present the
-                    // destination in its OWN stack inside a sheet" shape,
-                    // `RootContainerView.swift`'s own header) — the simplest
-                    // way to reach "that song's page" regardless of which
-                    // of the SEVEN independent per-section `NavigationStack`s
-                    // happens to be active right now, without this bar
-                    // needing to know (or reach into) any of them.
-                    NavigationStack {
-                        SongDetailView(songId: song.songId, rootViewModel: rootViewModel)
-                    }
-                }
         }
     }
 
@@ -93,7 +79,7 @@ struct NowPlayingBar: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
-        .onTapGesture { isPresentingSongDetail = true }
+        .onTapGesture { nowPlayingViewModel.isPresentingSongDetail = true }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel("Now playing: \(song.title), \(song.songbookAbbreviation). Tap to return to the song.")
