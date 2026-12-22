@@ -81,6 +81,16 @@ public final class NowPlayingViewModel {
     /// while this is `nil`.
     public private(set) var currentSong: NowPlayingSongInfo?
 
+    /// Whether the "go to the playing song" page is showing. Kept HERE (one flag for the whole app) and
+    /// presented ONCE by `RootContainerView`, so a bar drawn in two places at the same time (the tab
+    /// view's bottom accessory can draw its content in more than one size) can never open it twice (#2283).
+    public var isPresentingSongDetail = false
+
+    #if DEBUG
+    /// Debug-only: shows the bar for a song without any audio, so the layout can be looked at (#2283).
+    func showForLayoutCheck(_ song: NowPlayingSongInfo) { currentSong = song }
+    #endif
+
     public init(player: SongAudioPlayerViewModel = SongAudioPlayerViewModel()) {
         self.player = player
     }

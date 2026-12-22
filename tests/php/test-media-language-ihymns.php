@@ -425,17 +425,9 @@ $fallbackMatchWhole = '/(?:language|lang)\w*[\'"]?\]?\s*(?:=>|=)\s*match\s*\([^;
    #2137 review round 5 — the WHOLE trimmed line must be equal, not merely
    contain the listed text: with "contains", a real fallback appended to the
    end of this line (`…, iswc: '', lang: x.lang || 'en',`) was excused along
-   with it (the fourth review's planted fault G02).
-     - manage/songbooks.php: when tblLanguages cannot be read, the page used
-       to offer a single CHOICE, English, in the songbook editor's language
-       dropdown. It is a list of options (a code and two names), not a
-       language given to a song or a songbook; nothing on the page reads
-       $languages any more. Round 8's widened guard (a keyed English value in
-       a list) found it; it is excused, not changed — removing the unused
-       variable is a separate tidy-up. */
+   with it (the fourth review's planted fault G02). */
 $enExempt = [
     'appWeb/public_html/js/modules/print.js' => "language: 'en', copyright: 'Public Domain', ccli: '22025', iswc: '',",
-    'appWeb/public_html/manage/songbooks.php' => "\$languages = [['Code' => 'en', 'Name' => 'English', 'NativeName' => 'English']];",
 ];
 /* The code on one line, as the guard reads it — comment-stripped (like this
    repo's other source guards): a doc comment may SHOW an example shape such
@@ -915,8 +907,9 @@ mliCheck('the SQL filter matches a pt-BR preference by its group (pt), and a pri
 $pred = makeLanguageFilterPredicate(['pt-BR']);
 mliCheck('the in-memory filter: a pt-BR preference keeps pt-PT and pt rows, drops es', $pred(['language' => 'pt-PT']) && $pred(['language' => 'pt']) && !$pred(['language' => 'es']));
 $tile = songbookTileLanguage(['language' => 'zh-hant', 'languages' => ['zh'], 'languageTags' => ['zh-Hans', 'zh-Hant']]);
-mliCheck('a songbook tile shows the WHOLE tag on its badge (ZH-HANT, not ZH), and keeps the filter group',
-    $tile['tag'] === 'zh-Hant' && $tile['badge'] === 'ZH-HANT' && $tile['groupsCsv'] === 'zh', mliShow($tile));
+mliCheck('a songbook tile badge shows only the main language (ZH, not ZH-HANT, owner decision 2026-12-08), while the whole tag stays in tag/tagsCsv for the filter',
+    $tile['tag'] === 'zh-Hant' && $tile['badge'] === 'ZH' && $tile['groupsCsv'] === 'zh' && str_contains($tile['tagsCsv'], 'zh-Hant'), mliShow($tile));
+mliCheck('an English-Latin-GB songbook badge is just EN', songbookTileLanguage(['language' => 'en-Latn-GB'])['badge'] === 'EN');
 mliCheck('a songbook whose language is not known shows no badge', songbookTileLanguage(['language' => 'und'])['badge'] === '');
 $songPage = (string)file_get_contents($repoRoot . '/appWeb/public_html/includes/pages/song.php');
 mliCheck("the song page orders its translation picker for a reader and tags each item for the browser's reordering",

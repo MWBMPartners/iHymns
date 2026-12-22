@@ -22,6 +22,7 @@
 // makes each row `.draggable`; the list below is the `.dropDestination`) —
 // tapping still works everywhere too, drag is a bonus, never the only path.
 import IHAPI
+import IHDesign
 import IHModels
 import SwiftUI
 
@@ -54,15 +55,15 @@ public struct SetlistDetailView: View {
             // screen's own rows now push `SongPagerRequest` below: anything
             // pushed from WITHIN a `SongDetailView` reached via either path
             // (e.g. its "Related Songs" shelf) still needs somewhere to land.
-            .navigationDestination(for: SongID.self) { songId in
+            .ihStandaloneDestination(for: SongID.self) { songId in
                 SongDetailView(songId: songId, rootViewModel: rootViewModel)
             }
-            .navigationDestination(for: SongPagerRequest.self) { request in
+            .ihStandaloneDestination(for: SongPagerRequest.self) { request in
                 SongPagerView(initialSongId: request.songId, context: request.context, rootViewModel: rootViewModel)
             }
             .toolbar { toolbarContent }
             .sheet(isPresented: $isPresentingAddSongsSheet) {
-                addSongsSheet
+                addSongsSheet.ihSheetScope()
             }
             .alert(
                 "Couldn't Share Setlist",
@@ -107,18 +108,21 @@ public struct SetlistDetailView: View {
 
     /// The regular-width "workbench": the reorderable list alongside a live
     /// catalogue browser pane you can tap OR drag songs from.
+    ///
+    /// #2283 — the two panes are an `IHAdaptivePair` (Apple's two-page container on iOS 27.1+), so on an
+    /// open iPhone Duo the set list is on one page and the catalogue on the other, never split by the
+    /// fold. The old fixed minimum widths (280 and 320) are gone: they needed 600 points and could not
+    /// fit in a half-width column.
     private func workbenchLayout(_ setlist: Setlist) -> some View {
-        HStack(spacing: 0) {
+        IHAdaptivePair {
             songsList(setlist)
-                .frame(minWidth: 280, maxWidth: .infinity)
-            Divider()
+        } secondary: {
             SetlistCatalogueBrowserView(
                 rootViewModel: rootViewModel,
                 existingSongIds: Set(setlist.songs.map(\.songId))
             ) { summary in
                 Task { await rootViewModel.addSong(SetlistSongEntry(summary: summary), to: setlistId) }
             }
-            .frame(minWidth: 320, maxWidth: .infinity)
         }
     }
 
@@ -158,7 +162,7 @@ public struct SetlistDetailView: View {
                     // the swipe-revealed one instead of forking a second row.
                     #if os(tvOS)
                     HStack {
-                        NavigationLink(value: SongPagerRequest(songId: entry.songId, context: context)) {
+                        NavigationLink(value: SongPagerRequest(songId: entry.songId, context: context, setlistId: setlistId)) {
                             SongSummaryRow(entry.summary)
                         }
                         Button(role: .destructive) {
@@ -168,7 +172,7 @@ public struct SetlistDetailView: View {
                         }
                     }
                     #else
-                    NavigationLink(value: SongPagerRequest(songId: entry.songId, context: context)) {
+                    NavigationLink(value: SongPagerRequest(songId: entry.songId, context: context, setlistId: setlistId)) {
                         SongSummaryRow(entry.summary)
                     }
                     .swipeActions(edge: .trailing) {

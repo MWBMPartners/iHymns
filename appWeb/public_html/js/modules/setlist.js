@@ -146,20 +146,29 @@ function renderArrangedComponentHtml(comp) {
  * @returns {string} HTML for the list-group rows (caller supplies the
  *          surrounding `<div id="…">` / `list-group` wrapper).
  */
+/**
+ * #2280 (O5) — the neutral wording for a song the viewer may not see (the server lists
+ * such songs in `unavailableSongs`; a store build only shows confirmed public-domain
+ * songs). No title, number or link is shown for it.
+ */
+const SONG_NOT_AVAILABLE_TEXT = 'Song not available';
+
 function sharedSetlistRowsHtml(songs, canEdit) {
     if (songs.length === 0) {
         return `<div class="text-center text-muted py-4"><p>This set list has no songs yet.</p></div>`;
     }
     return songs.map((song, index) => `
         <div class="list-group-item d-flex align-items-center gap-2 shared-detail-song"
-             data-song-id="${escapeHtml(String(song.id))}" data-index="${index}">
+             ${song.unavailable ? 'data-unavailable="1"' : ''} data-song-id="${escapeHtml(String(song.id))}" data-index="${index}">
             <span class="text-muted fw-bold me-1" style="min-width:24px">${index + 1}.</span>
-            <span class="song-number-badge" data-songbook="${escapeHtml(String(song.songbook || ''))}">${song.number ?? ''}</span>
+            ${song.unavailable
+                ? `<div class="flex-grow-1"><span class="text-muted fst-italic">${SONG_NOT_AVAILABLE_TEXT}</span></div>`
+                : `<span class="song-number-badge" data-songbook="${escapeHtml(String(song.songbook || ''))}">${song.number ?? ''}</span>
             <div class="flex-grow-1">
                 <a href="/song/${escapeHtml(String(song.id))}" data-navigate="song"
                    class="text-decoration-none">${escapeHtml(toTitleCase(song.title || String(song.id)))}</a>
                 <small class="text-muted d-block">${songbookLabel(song.songbook)}</small>
-            </div>
+            </div>`}
             ${canEdit ? `
             <button type="button" class="btn btn-sm btn-outline-secondary btn-shared-up"
                     data-index="${index}" ${index === 0 ? 'disabled' : ''} aria-label="Move up">
@@ -3652,6 +3661,8 @@ export class SetList {
             return {
                 name: data.name,
                 songIds: data.songs,
+                /* #2280 (O5) — ids the viewer may not see; present only when the public-domain rule applies. */
+                unavailableIds: Array.isArray(data.unavailableSongs) ? data.unavailableSongs.filter(v => typeof v === 'string') : [],
                 arrangements: data.arrangements || {},
                 /* #1380 — true when the server resolved the owner's CURRENT setlist
                    (a live link); the page can note "updates live" to the viewer. */
@@ -3902,9 +3913,15 @@ export class SetList {
 
         if (songsContainer) {
             if (isEditable && Array.isArray(sharedData.songsDetailed)) {
-                editableSongs = sharedData.songsDetailed.map(s => ({ ...s }));
+                editableSongs = sharedData.songsDetailed.map(s => (
+                    sharedData.unavailableIds.includes(String(s.id)) ? { id: s.id, unavailable: true } : { ...s }
+                ));
             } else {
-                songsContainer.innerHTML = sharedData.songIds.map((songId, index) => `
+                songsContainer.innerHTML = sharedData.songIds.map((songId, index) => sharedData.unavailableIds.includes(songId) ? `
+                    <div class="list-group-item d-flex align-items-center gap-2 song-unavailable" data-unavailable-song="${escapeHtml(songId)}">
+                        <span class="text-muted fw-bold me-1" style="min-width:24px">${index + 1}.</span>
+                        <div class="flex-grow-1"><span class="text-muted fst-italic">${SONG_NOT_AVAILABLE_TEXT}</span></div>
+                    </div>` : `
                     <div class="list-group-item d-flex align-items-center gap-2 shared-song-item"
                          data-song-id="${escapeHtml(songId)}">
                         <span class="text-muted fw-bold me-1" style="min-width:24px">${index + 1}.</span>
@@ -3929,7 +3946,7 @@ export class SetList {
         /* Enrich song items with metadata from the API — skipped for the edit
            surface, which already has full metadata from `songsDetailed`. */
         if (!editableSongs) {
-            this.enrichSharedSongItems(sharedData.songIds);
+            this.enrichSharedSongItems(sharedData.songIds.filter(id => !sharedData.unavailableIds.includes(id)));
         }
 
         /* #1533 — ARM ON TAP for a SHARED list. This is the case that could
@@ -3967,7 +3984,7 @@ export class SetList {
                 if (id && t && t !== id) titles[id] = t;
             });
             this.setPlaylistContext({
-                songIds:  sharedData.songIds,
+                songIds:  sharedData.songIds.filter(id => !sharedData.unavailableIds.includes(id)),
                 titles,
                 name:     sharedData.name,
                 source:   'shared',
@@ -3990,7 +4007,7 @@ export class SetList {
            (owner included; you can play your own shared list). No-op on an empty
            list. */
         document.getElementById('shared-setlist-start-btn')?.addEventListener('click', () => {
-            const firstId = sharedData.songIds && sharedData.songIds[0];
+            const firstId = (sharedData.songIds || []).find(id => !sharedData.unavailableIds.includes(id));
             if (!firstId) return;
             armSharedContext();
             this.app.router.navigate('/song/' + encodeURIComponent(firstId));

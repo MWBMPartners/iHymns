@@ -2,7 +2,7 @@ openapi: 3.0.3
 
 info:
   title: iHymns API
-  version: "1.6.0"
+  version: "1.8.0"
   description: |
     The iHymns API provides programmatic access to the iHymns hymn and song
     database. It powers the iHymns Progressive Web App (PWA), enabling song
@@ -3337,6 +3337,12 @@ paths:
         public-safe fields only (the owner id/email are never echoed); an
         `edit`-scope id additionally resolves `canWrite`/`lockReason` and, when
         writable, the editable `songsDetailed` shape.
+
+        **Public-domain rule (#2280).** When the rule is on for the viewer, a
+        song they may not see is left out of the song data, and its id is listed
+        in `unavailableSongs` (present only when non-empty) so the client can show
+        "Song not available" in its place. In an editable `songsDetailed` entry
+        such a song appears as `{id, unavailable: true}`.
       parameters:
         - name: action
           in: query
@@ -6390,6 +6396,14 @@ paths:
                     type: string
                     description: Message of the day (empty when unset).
                     example: ""
+                  contentScope:
+                    type: string
+                    enum: [public-domain, licensed]
+                    description: >-
+                      Present only when the public-domain rule is on for this
+                      request (#2280). `public-domain` = this viewer sees only
+                      confirmed public-domain songs; `licensed` = full catalogue.
+                      Clients empty their saved song data when it changes.
                   emailLoginEnabled:
                     type: boolean
                     description: True when an email service is configured (email_service != 'none').
@@ -17933,6 +17947,76 @@ paths:
         "409":
           description: The voice-part suggestions queue is not migrated on this install yet
 
+  /api.php?action=admin_pd_confirm:
+    get:
+      operationId: adminPdConfirmList
+      tags: [Admin — Public domain]
+      summary: List songs flagged public domain that no person has confirmed yet (#2280)
+      description: |
+        Mirrors `/manage/public-domain-review`. Returns songs whose public-domain tick is set
+        but not yet confirmed by a person, with the evidence (copyright text and the date-based
+        suggestion). A date-based suggestion never counts as confirmed (D-018). Needs the
+        `confirm_public_domain` entitlement.
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: action,   in: query, required: true, schema: { type: string, enum: [admin_pd_confirm] } }
+        - { name: songbook, in: query, required: false, schema: { type: string } }
+        - { name: limit,    in: query, required: false, schema: { type: integer, minimum: 1, maximum: 500, default: 200 } }
+        - { name: offset,   in: query, required: false, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        "200":
+          description: The review queue
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  songs: { type: array, items: { type: object } }
+        "403": { description: The confirm_public_domain entitlement is required }
+    post:
+      operationId: adminPdConfirmRun
+      tags: [Admin — Public domain]
+      summary: Confirm or un-confirm songs as public domain (#2280)
+      description: |
+        `confirm` and `unconfirm` take `song_ids` (at most 500) and `which` (`lyrics`, `music`
+        or `both`). `confirm_songbook` takes `songbook` and a `confirm` field that must equal
+        the songbook abbreviation exactly (the typed confirmation, enforced here too) and
+        confirms every flagged-but-unconfirmed song in it. Only songs already ticked public
+        domain are stamped. Each song changed is written to the activity log, and `unconfirm`
+        undoes a confirmation.
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: action, in: query, required: true, schema: { type: string, enum: [admin_pd_confirm] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [op]
+              properties:
+                op:       { type: string, enum: [confirm, unconfirm, confirm_songbook] }
+                song_ids: { type: array, items: { type: string } }
+                songbook: { type: string }
+                confirm:  { type: string }
+                which:    { type: string, enum: [lyrics, music, both], default: both }
+      responses:
+        "200":
+          description: Done
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:      { type: boolean, example: true }
+                  changed: { type: array, items: { type: string } }
+        "400": { description: No songs selected, or the typed confirmation did not match }
+        "403": { description: The confirm_public_domain entitlement is required }
+        "409": { description: The confirmation migration has not been applied on this install }
+        "422": { description: Bad `which`, or more than 500 songs }
+
   /api.php?action=admin_song_restore:
     post:
       operationId: adminSongRestore
@@ -21208,6 +21292,7 @@ paths:
                     description: Stateless per-follower token — pass as `token` to `live_follow_poll`.
                   hostDisplayName: { type: string }
                   currentSongId: { type: string, nullable: true }
+                  songUnavailable: { type: boolean, description: "Present and true only when the current song may not be shown to this viewer under the public-domain rule (#2280); the client shows a notice and does not open the song." }
                   componentIndex: { type: integer, nullable: true }
                   state:
                     $ref: "#/components/schemas/LiveSessionState"
@@ -21283,6 +21368,7 @@ paths:
                       failed — the join itself still succeeds either way.
                   hostDisplayName: { type: string }
                   currentSongId: { type: string, nullable: true }
+                  songUnavailable: { type: boolean, description: "Present and true only when the current song may not be shown to this viewer under the public-domain rule (#2280); the client shows a notice and does not open the song." }
                   componentIndex: { type: integer, nullable: true }
                   state:
                     $ref: "#/components/schemas/LiveSessionState"
@@ -21342,6 +21428,7 @@ paths:
                   active: { type: boolean }
                   changed: { type: boolean }
                   currentSongId: { type: string, nullable: true }
+                  songUnavailable: { type: boolean, description: "Present and true only when the current song may not be shown to this viewer under the public-domain rule (#2280); the client shows a notice and does not open the song." }
                   componentIndex: { type: integer, nullable: true }
                   state:
                     $ref: "#/components/schemas/LiveSessionState"
@@ -21692,6 +21779,7 @@ paths:
                     type: string
                     description: Opaque 43-char token — the gate key for `service_poll` / `service_leave` (and, when present as a cookie, the Phase-3 CCLI content unlock).
                   currentSongId: { type: string, nullable: true }
+                  songUnavailable: { type: boolean, description: "Present and true only when the current song may not be shown to this viewer under the public-domain rule (#2280); the client shows a notice and does not open the song." }
                   componentIndex: { type: integer, nullable: true }
                   state:
                     $ref: "#/components/schemas/LiveSessionState"
@@ -21749,6 +21837,7 @@ paths:
                   active: { type: boolean }
                   changed: { type: boolean }
                   currentSongId: { type: string, nullable: true }
+                  songUnavailable: { type: boolean, description: "Present and true only when the current song may not be shown to this viewer under the public-domain rule (#2280); the client shows a notice and does not open the song." }
                   componentIndex: { type: integer, nullable: true }
                   state:
                     $ref: "#/components/schemas/LiveSessionState"

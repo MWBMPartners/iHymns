@@ -1,25 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  PrivacyInfo.xcprivacy — `iHymnsTV` (tvOS shell), #1449.
+  PrivacyInfo.xcprivacy — `iHymnsTV` (tvOS shell), #1449, rewritten for #2278 (audit findings 7 and 8).
 
-  ELI5: Same idea as the main app's privacy form (see
-  `Apps/iHymns/Sources/PrivacyInfo.xcprivacy` for the full explanation) —
-  this one just covers the Apple TV app, which today does a lot less.
+  ELI5: Apple's privacy form for the Apple TV app. See `Apps/iHymns/Sources/PrivacyInfo.xcprivacy` for the full
+  explanation. The TV app used to show only a placeholder, so this form was empty. That is no longer true.
 
-  DETAILED: `IHymnsTVApp.swift` renders ONLY the shared
-  `PhaseZeroSkeletonView` placeholder (`IHFeatures/PhaseZeroSkeletonView.swift`
-  — confirmed by direct read: a static `SwiftUI.View` with no persistence
-  of any kind, no `UserDefaults`, no file/disk/boot-time API). It does NOT
-  reach `AppRootViewModel`/`RootContainerView`/`IHSettingsStore`/
-  `RecentSearchesStore`/`RecentlyViewedStore` at all — those are Phase 1
-  work (strategy §3.4). Every `NSPrivacyAccessedAPITypes` category was
-  independently re-checked for this target's actual reachable code (not
-  just copied from the main app's manifest) and found unused, so this
-  manifest is correctly EMPTY rather than declaring the main app's
-  UserDefaults usage speculatively. Update this file — adding the identical
-  `NSPrivacyAccessedAPICategoryUserDefaults`/`CA92.1` entry the main app's
-  manifest documents — the moment this shell starts composing
-  `IHSettingsStore`/`AppRootViewModel` for a real tvOS screen.
+  DETAILED: `IHymnsTVApp.swift` now builds the full app model (`AppRootViewModel`) and the shared settings store
+  (`IHSettingsStore`), which reads and writes `UserDefaults.standard`, one of Apple's "required reason" features.
+  Since May 2024 Apple refuses an upload that uses one without declaring it, so `CA92.1` ("only this app reads
+  what it wrote") is declared below. The shared code also signs people in, syncs favourites and set lists, reports
+  song views and (with consent) usage events, so the same four data types as the iPhone app are declared; see
+  that file for where each one comes from. None of it is tracking. The other required-reason categories were
+  checked against the code the TV app links and are unused.
 -->
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -29,8 +21,67 @@
     <key>NSPrivacyTrackingDomains</key>
     <array/>
     <key>NSPrivacyCollectedDataTypes</key>
-    <array/>
+    <array>
+        <dict>
+            <key>NSPrivacyCollectedDataType</key>
+            <string>NSPrivacyCollectedDataTypeEmailAddress</string>
+            <key>NSPrivacyCollectedDataTypeLinked</key>
+            <true/>
+            <key>NSPrivacyCollectedDataTypeTracking</key>
+            <false/>
+            <key>NSPrivacyCollectedDataTypePurposes</key>
+            <array>
+                <string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+            </array>
+        </dict>
+        <dict>
+            <key>NSPrivacyCollectedDataType</key>
+            <string>NSPrivacyCollectedDataTypeOtherUserContent</string>
+            <key>NSPrivacyCollectedDataTypeLinked</key>
+            <true/>
+            <key>NSPrivacyCollectedDataTypeTracking</key>
+            <false/>
+            <key>NSPrivacyCollectedDataTypePurposes</key>
+            <array>
+                <string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+            </array>
+        </dict>
+        <dict>
+            <key>NSPrivacyCollectedDataType</key>
+            <string>NSPrivacyCollectedDataTypeProductInteraction</string>
+            <key>NSPrivacyCollectedDataTypeLinked</key>
+            <true/>
+            <key>NSPrivacyCollectedDataTypeTracking</key>
+            <false/>
+            <key>NSPrivacyCollectedDataTypePurposes</key>
+            <array>
+                <string>NSPrivacyCollectedDataTypePurposeAnalytics</string>
+                <string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+            </array>
+        </dict>
+        <dict>
+            <key>NSPrivacyCollectedDataType</key>
+            <string>NSPrivacyCollectedDataTypeDeviceID</string>
+            <key>NSPrivacyCollectedDataTypeLinked</key>
+            <false/>
+            <key>NSPrivacyCollectedDataTypeTracking</key>
+            <false/>
+            <key>NSPrivacyCollectedDataTypePurposes</key>
+            <array>
+                <string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+            </array>
+        </dict>
+    </array>
     <key>NSPrivacyAccessedAPITypes</key>
-    <array/>
+    <array>
+        <dict>
+            <key>NSPrivacyAccessedAPIType</key>
+            <string>NSPrivacyAccessedAPICategoryUserDefaults</string>
+            <key>NSPrivacyAccessedAPITypeReasons</key>
+            <array>
+                <string>CA92.1</string>
+            </array>
+        </dict>
+    </array>
 </dict>
 </plist>

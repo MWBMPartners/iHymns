@@ -138,6 +138,7 @@ const EXPECTED_TOP_LEVEL_DIRS = new Map([
     ['.claude',     'Claude Code project context, rules, plans and session history'],
     ['.github',     'GitHub Actions workflows and repository configuration'],
     ['.importers',  'the song-scraper and importer scripts'],
+    ['.llm-rules',  'the owner\'s LLM Standing Rules, copied from the machine master (#2271, rule A13.6)'],
     /* #2135 — added 2026-09-23 on purpose (see that day's handoff) but never
        listed here, so this test went red on alpha from that commit onward. */
     ['.OpenAI',     "Codex's own notes for this repository (the one handoff stays in .claude/sessions/)"],

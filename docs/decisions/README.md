@@ -52,3 +52,17 @@ machine-detectable:
 | [D-006](006-disk-cleanup.md) | 2026-11-29 | Disk cleanup A, B, C, D, H | Done |
 | [D-007](007-push-apple-branch.md) | 2026-11-29 | Push the Apple branch and open its pull request | In force |
 | [D-008](008-do-not-wait-for-codex.md) | 2026-11-29 | Keep working without waiting for Codex | In force |
+| [D-010](010-tag-every-release.md) | 2026-12-21 | Tag every release per the machine rules (replaces rule #46's tag-free design) | In force, not yet built (#2270) |
+| [D-011](011-handoff-in-docs.md) | 2026-12-21 | Handoff lives in docs/HANDOFF.md | In force |
+| [D-012](012-machine-rules-win-on-models.md) | 2026-12-21 | Machine rules decide which model builds | In force |
+| [D-013](013-apple-testflight-channels.md) | 2026-12-21 | Apple builds are local; each branch has its own TestFlight / App Store audience | In force |
+| [D-014](014-apple-icon-platforms-category.md) | 2026-12-21 | Icon from web icon; Duo = adaptive layouts; homeOS later; Music/Reference 4+ | In force |
+| [D-015](015-apple-release-choices.md) | 2026-12-21 | Apple release choices: date-time build number (exception to A18), Mac both routes, Music category, per-channel server | In force |
+| [D-016](016-alpha-testers-both-groups.md) | 2026-12-21 | Alpha TestFlight: internal group plus private external group | In force |
+| [D-017](017-store-apps-public-domain-only.md) | 2026-12-21 | Store apps (Apple, Google Play, Fire OS) serve only confirmed public-domain songs | In force, not yet built (#2280) |
+| [D-018](018-public-domain-scope-and-rules.md) | 2026-12-21 | Public-domain scope: signed-out and reviewer see PD only; words-only shows words; music-only shows nothing; web and API too | In force, not yet built (#2280) |
+| [D-019](019-public-domain-who-is-licensed.md) | 2026-12-22 | Free tier becomes public-domain-only; live-service congregants and bulk confirm allowed; hidden songs show 'not available' | In force, not yet built (#2280) |
+| [D-020](020-free-tier-is-database-config.md) | 2026-12-22 | Free-tier change is a database setting edited on /manage/tiers, not code or a migration | In force |
+| [D-021](021-iphone-duo-is-a-real-apple-device.md) | 2026-12-22 | iPhone Duo gets full proper support per Apple's SDK (corrects D-014) | In force, built and seen on simulators; real-device check pending (#2283) |
+| [D-022](022-iphone-duo-plan-answers.md) | 2026-12-22 | Duo plan answers: Xcode 27 check, one adaptive layout, words plus companion page, projector output, two windows | In force, built; seen on simulators except projector/AirPlay output and a second window, which need a real device (#2283) |
+| [D-023](023-duo-keep-place-for-taps.md) | 2026-12-22 | A tapped song is kept across Duo open/close (list-selection design A; forgotten on force-quit) | In force, built and seen on the iPhone Duo and iPad simulators; real restore after a system kill not seen (#2283) |

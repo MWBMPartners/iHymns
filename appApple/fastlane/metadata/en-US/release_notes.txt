@@ -1,0 +1,1 @@
+First release of iHymns for Apple devices: songbooks, search, lyrics, favorites, setlists, offline saving, live sessions and Apple TV.

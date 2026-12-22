@@ -96,6 +96,10 @@ const ENTITLEMENTS = [
        can hand curators the recoverable delete while keeping the permanent
        one at admin+. */
     'purge_songs'          => ['admin', 'global_admin'],
+    /* `confirm_public_domain` (#2280, D-018) — a PERSON confirms a song's lyrics/music are
+       public domain. Admin+ by default: it is a legal judgement that decides what the store
+       apps and signed-out visitors may see. Re-aimable at /manage/entitlements. */
+    'confirm_public_domain' => ['admin', 'global_admin'],
     'bulk_edit_songs'      => ['editor', 'admin', 'global_admin'],
     'verify_songs'         => ['editor', 'admin', 'global_admin'],
 

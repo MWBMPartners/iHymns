@@ -35,11 +35,13 @@ public struct FavoritesView: View {
     public var body: some View {
         content
             .navigationTitle("Favourites")
-            .navigationDestination(for: SongID.self) { songId in
+            // #2283 — a list screen keeps the tab bar when the side strip is full.
+            .ihToolbarPrefers(.tabBar)
+            .ihStandaloneDestination(for: SongID.self) { songId in
                 SongDetailView(songId: songId, rootViewModel: rootViewModel)
             }
             .sheet(isPresented: $isPresentingLogin) {
-                LoginView(rootViewModel: rootViewModel)
+                LoginView(rootViewModel: rootViewModel).ihSheetScope()
             }
             .task {
                 await rootViewModel.loadFavoritesIfNeeded()
@@ -54,7 +56,7 @@ public struct FavoritesView: View {
         } else if rootViewModel.favorites.isEmpty {
             emptyView
         } else {
-            List(rootViewModel.favorites) { favorite in
+            IHSectionList(rootViewModel.favorites) { favorite in
                 // `.swipeActions` is UNAVAILABLE on tvOS (D-1, #1504's
                 // tvOS-build gate) — there's no touch/swipe gesture on that
                 // platform, so an explicit, always-visible destructive
@@ -72,7 +74,7 @@ public struct FavoritesView: View {
                     }
                 }
                 #else
-                NavigationLink(value: favorite.songId) {
+                IHSectionLink(.song(favorite.songId), legacy: favorite.songId, kind: .row) {
                     SongSummaryRow(displaySummary(for: favorite))
                 }
                 .swipeActions(edge: .trailing) {

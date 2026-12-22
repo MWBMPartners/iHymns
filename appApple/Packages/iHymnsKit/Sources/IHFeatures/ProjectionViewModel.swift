@@ -342,6 +342,20 @@ public final class ProjectionViewModel {
         IHLog.remote.notice("projection.select id=\(detail.songId.rawValue, privacy: .public)")
     }
 
+    /// Empties the screen: song, cached songs and freeze (phone presenter, D-017/#2283).
+    public func clearSong() {
+        fetchGeneration += 1
+        song = nil
+        songMap = ProjectionSongMap(componentLineCounts: [])
+        position = .none
+        preparedSongs = [:]
+        preparedOrder = []
+        frozenSnapshot = nil
+        displayState = .lyrics
+        isLoadingSong = false
+        publish()
+    }
+
     /// Inserts `detail` into `preparedSongs`, evicting the oldest cached
     /// entry once the cap-3 capacity (strategy §2.4.4) is exceeded.
     private func cachePrepared(_ detail: SongDetail, songId: SongID) {

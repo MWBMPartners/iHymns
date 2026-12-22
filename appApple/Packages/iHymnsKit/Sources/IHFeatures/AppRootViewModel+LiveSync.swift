@@ -262,3 +262,10 @@ extension AppRootViewModel {
         (4...12).contains(code.count) && code.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
     }
 }
+
+#if DEBUG
+extension AppRootViewModel {
+    /// Debug-only: pretends we are following a leader, so the live banner can be looked at (#2283).
+    func showLiveForLayoutCheck() { liveState = .followingLeader(hostDisplayName: "Demo leader", isFresh: true) }
+}
+#endif

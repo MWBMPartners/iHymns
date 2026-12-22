@@ -70,4 +70,12 @@ the details that make it look unfinished, and fix what you find:
 
 If the project can run an automatic check for any of this on every change, add one. In the report,
 list what you did **not** check and why. A clean result you didn't actually look for is not a pass.
+### Dependency updates: one pull request per branch
+
+When Dependabot, GitHub Security or you bring dependency updates (version updates, security fixes,
+lockfile refreshes), put **all the updates for one branch into a single pull request**. Several
+separate update PRs touch the same lockfile, so whichever merges first leaves the others conflicted
+and invites a merge race. Group them in the Dependabot settings (`patterns: ["*"]`, for version and
+security updates), and if several already exist, fold them into one and close the rest with a pointer
+to it. A different branch is a different PR. Unrelated, non-dependency work can be its own PR.
 <!-- END DEVICE RULES -->

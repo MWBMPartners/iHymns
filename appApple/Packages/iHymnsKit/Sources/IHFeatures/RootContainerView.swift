@@ -81,7 +81,8 @@
 // `NavigationStack`s below) — defaults to `.constant(nil)` so every existing
 // `RootContainerView(viewModel:)` call site (incl. tvOS/watchOS's own
 // `#else` branch, which never receives a real deep link) keeps compiling
-// unchanged.
+// unchanged. (#2283: on iPhone and iPad the per-section stacks are now one shared saved path, and a link to
+// one song is opened in place in the song side; only other links still use this sheet.)
 //
 // #1441 UPDATE — owns the ONE `NowPlayingViewModel` (mirrors
 // `settingsViewModel` below), `.environment(_:)`-injects it, renders
@@ -99,8 +100,14 @@
 // could ever programmatically switch tabs (a real gap this task's own audit
 // found: neither a Mac command NOR any other in-app affordance could jump
 // to, say, Search).
+//
+// #2283 UPDATE (iPhone Duo, D-022 OD-2) — on iOS the old "compact width = TabView, otherwise
+// NavigationSplitView" switch is GONE: `AdaptiveTabShell.swift` is one `.sidebarAdaptable`
+// `TabView` for every iPhone and iPad width, so opening or closing an iPhone Duo no longer
+// rebuilds the screen and loses the song. Mac and visionOS keep `splitView` below unchanged.
 import IHAppSupport
 import IHDesign
+import IHModels
 import SwiftUI
 
 /// The shared adaptive root: a Liquid Glass `TabView` on a compact-width
@@ -157,10 +164,6 @@ public struct RootContainerView: View {
         settingsViewModel.dyslexiaReadingModeEnabled ? .dyslexiaFriendly : .standard
     }
 
-    #if os(iOS)
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    #endif
-
     @Environment(\.scenePhase) private var scenePhase // PR-10: drives viewModel.setLiveScenePhaseActive(_:)
 
     public init(
@@ -176,18 +179,31 @@ public struct RootContainerView: View {
     public var body: some View {
         platformRoot
             // #1441 — every descendant reads the ONE shared player;
-            // `NowPlayingBar` renders nothing while idle.
-            .environment(nowPlayingViewModel)
+            // `NowPlayingBar` renders nothing while idle. On iOS (#2283) the bar is a bottom strip
+            // hosted by `AdaptiveTabShell` (the tab view's own accessory is not drawn beside the vertical tab
+            // strip); Mac and Vision keep this inset.
+            #if !os(iOS)
             .safeAreaInset(edge: .bottom) { NowPlayingBar(rootViewModel: viewModel) }
-            // #186 — a deep link lands in its own sheet regardless of which
-            // platform layout is showing underneath (see this file's header
-            // for why a sheet rather than a per-section `NavigationPath`).
+            #endif
+            // Applied AFTER the inset: the inset's own content does not inherit an
+            // environment value set before it, which crashed the app at launch.
+            .environment(nowPlayingViewModel)
+            .environment(navigationState)
+            // The "go to the playing song" page, presented ONCE for the whole app (#2283): the bar can be
+            // drawn in more than one place at the same time, so it only sets a flag and does not own the sheet.
+            .sheet(isPresented: $nowPlayingViewModel.isPresentingSongDetail) {
+                if let song = nowPlayingViewModel.currentSong {
+                    NavigationStack { SongDetailView(songId: song.songId, rootViewModel: viewModel) }
+                }
+            }
+            // #186 — a deep link lands in its own sheet on Mac and Vision, and for every link that is not
+            // one song on iPhone and iPad (#2283: one song is opened in place, see `openInPlace`).
             .sheet(item: $presentedDeepLink) { presentation in
                 DeepLinkDestinationView(link: presentation.link, rootViewModel: viewModel)
             }
             .onChange(of: incomingDeepLink) { _, newValue in
                 guard let newValue else { return }
-                presentedDeepLink = DeepLinkPresentation(link: newValue)
+                if !openInPlace(newValue) { presentedDeepLink = DeepLinkPresentation(link: newValue) }
                 incomingDeepLink = nil
             }
             // #185 — the Mac ⌘/ command (and a Settings row) flip this;
@@ -218,6 +234,25 @@ public struct RootContainerView: View {
             }
             .onChange(of: scenePhase) { _, newPhase in viewModel.sceneBecameActive(newPhase == .active) }
     }
+    /// #2283 — on iPhone and iPad a link to one song opens it in the song side of the current list
+    /// section (or Search if the current section is not a list), so the saved place, the layout and
+    /// an opened phone all agree. Everything else, and every Mac and Vision link, keeps the sheet.
+    private func openInPlace(_ link: DeepLink) -> Bool {
+        #if os(iOS)
+        guard case .song(let songId) = link else { return false }
+        // A song opened while a sheet this view owns is up would land hidden behind it, so those sheets are
+        // closed first (the now-playing song page, an earlier deep-link sheet, the shortcuts help).
+        // Sheets that belong to a single screen (add to set list, a line note) close with their screen.
+        nowPlayingViewModel.isPresentingSongDetail = false
+        presentedDeepLink = nil
+        navigationState.isPresentingKeyboardShortcutsHelp = false
+        let section = navigationState.selectedSection.hasListAndSongSplit ? navigationState.selectedSection : .search
+        navigationState.show(.song(songId), in: section)
+        return true
+        #else
+        return false
+        #endif
+    }
     private var liveStatusBanner: some View { LiveStatusBanner(rootViewModel: viewModel, navigationState: navigationState) }
     /// Persists `IHSettingsStore.hasSeenOnboarding = true` — see the
     /// `.sheet(onDismiss:)` call above for why this fires regardless of
@@ -234,13 +269,9 @@ public struct RootContainerView: View {
             .preferredColorScheme(settingsViewModel.theme.colorScheme)
             .ihAppearanceEnvironment(readingMode: readingMode, theme: settingsViewModel.theme)
         #elseif os(iOS)
-        Group {
-            if horizontalSizeClass == .compact {
-                tabbedRoot
-            } else {
-                splitView
-            }
-        }
+        // #2283 — ONE adaptive container (tab bar when narrow, sidebar plus list-and-song
+        // when wide), so opening or closing an iPhone Duo never swaps the view tree.
+        AdaptiveTabShell(viewModel: viewModel, navigationState: navigationState, settingsViewModel: settingsViewModel)
         .task { await restoreAndSync() }
         // #182 — the whole app honours the user's chosen theme. `nil`
         // (`.system`) lets SwiftUI follow the OS; `.light`/`.dark`/
@@ -263,10 +294,9 @@ public struct RootContainerView: View {
 
     /// Runs once per launch (both `restoreSessionIfNeeded()` and
     /// `loadFavoritesIfNeeded()` are internally one-shot-guarded, so this is
-    /// safe to re-trigger on every `RootContainerView` re-appearance — e.g.
-    /// rotating a compact iPhone window between `tabbedRoot`/`splitView`
-    /// re-evaluates `body`, and therefore this `.task`, but never re-does
-    /// the actual work).
+    /// safe to re-trigger if `RootContainerView` ever appears again; the
+    /// iPhone and iPad shell is one container that is no longer rebuilt when
+    /// the width changes (#2283), so this normally runs once).
     ///
     /// ELI5: "The app just launched — check if we were already signed in,
     /// and load whatever favourites we already know about."
@@ -284,68 +314,23 @@ public struct RootContainerView: View {
     /// visible read-only while offline-signed-out" affordance) — belt and
     /// braces, not redundant plumbing.
     private func restoreAndSync() async {
+        #if DEBUG
+        // Debug-only switches so the UI tests can look at the bottom bars (#2283).
+        let launchArguments = ProcessInfo.processInfo.arguments
+        if launchArguments.contains("-IHYMNS_DEMO_NOWPLAYING"), let id = SongID(rawValue: "HYM-0001") {
+            nowPlayingViewModel.showForLayoutCheck(NowPlayingSongInfo(songId: id, title: "Amazing Grace", songbookAbbreviation: "HYM", number: 1))
+        }
+        if launchArguments.contains("-IHYMNS_DEMO_LIVE") {
+            viewModel.showLiveForLayoutCheck()
+        }
+        #endif
         await viewModel.restoreSessionIfNeeded()
         await viewModel.loadFavoritesIfNeeded()
         viewModel.resumeLiveIfPossible()
     }
 
-    /// iPhone/compact-iPad root: one Liquid Glass `TabView` tab per
-    /// top-level screen, each hosting its OWN `NavigationStack` so pushing
-    /// a song from Home, the catalogue, OR a songbook's song list never
-    /// contends with a shared navigation path.
-    ///
-    /// #185 — now bound to `navigationState.selectedSection` (previously NO
-    /// `selection:` binding existed at all, so nothing could ever
-    /// programmatically switch tabs); each tab's `.tag(_:)` is what makes
-    /// that binding actually route to the right one.
-    private var tabbedRoot: some View {
-        TabView(selection: $navigationState.selectedSection) {
-            NavigationStack {
-                HomeView(rootViewModel: viewModel)
-            }
-            .tabItem { Label(RootSection.home.title, systemImage: RootSection.home.systemImage) }
-            .tag(RootSection.home)
-
-            NavigationStack {
-                SongbooksView(rootViewModel: viewModel)
-            }
-            .tabItem { Label(RootSection.songbooks.title, systemImage: RootSection.songbooks.systemImage) }
-            .tag(RootSection.songbooks)
-
-            NavigationStack {
-                CatalogueListView(viewModel: viewModel)
-            }
-            .tabItem { Label(RootSection.search.title, systemImage: RootSection.search.systemImage) }
-            .tag(RootSection.search)
-
-            NavigationStack {
-                FavoritesView(rootViewModel: viewModel)
-            }
-            .tabItem { Label(RootSection.favorites.title, systemImage: RootSection.favorites.systemImage) }
-            .tag(RootSection.favorites)
-
-            NavigationStack {
-                SetlistsView(rootViewModel: viewModel)
-            }
-            .tabItem { Label(RootSection.setlists.title, systemImage: RootSection.setlists.systemImage) }
-            .tag(RootSection.setlists)
-
-            NavigationStack {
-                LiveHubView(rootViewModel: viewModel)
-            }
-            .tabItem { Label(RootSection.live.title, systemImage: RootSection.live.systemImage) }
-            .tag(RootSection.live)
-
-            NavigationStack {
-                SettingsView(rootViewModel: viewModel, settings: settingsViewModel)
-            }
-            .tabItem { Label(RootSection.settings.title, systemImage: RootSection.settings.systemImage) }
-            .tag(RootSection.settings)
-        }
-        .safeAreaInset(edge: .bottom) { liveStatusBanner }
-    }
-
-    /// iPad(regular)/Mac/visionOS root: a 3-column `NavigationSplitView` —
+    #if os(macOS) || os(visionOS)
+    /// Mac/visionOS root: a 3-column `NavigationSplitView` —
     /// a section-picker SIDEBAR (#1437's "sidebar section" ask), the chosen
     /// section's own list as the CONTENT column, and the pushed song (or
     /// the placeholder) as the DETAIL column.
@@ -392,6 +377,7 @@ public struct RootContainerView: View {
         }
         .safeAreaInset(edge: .bottom) { liveStatusBanner }
     }
+    #endif
 }
 
 // `RootSection` (#185: moved to `AppNavigationState.swift`, and made

@@ -706,6 +706,19 @@ if ($action === 'health') {
     }
 }
 
+/* #2280 public-domain scope — when the rule is in force for this request, say which kind of
+   answer this is (clients empty their caches when it changes) and tell every cache that the
+   answer differs by it. Resolves the viewer once (memoised). Silent when the rule is off. */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pd_scope.php';
+try {
+    if (pdScopeRuleOn()) {
+        header('X-iHymns-Content-Scope: ' . pdScopeContentScopeLabel());
+        header('Vary: X-iHymns-Content-Scope', false);
+    }
+} catch (\Throwable $_pdE) {
+    header('X-iHymns-Content-Scope: public-domain');
+}
+
 /* Initialise the song data handler */
 try {
     $songData = new SongData();
@@ -778,6 +791,13 @@ if ($page !== null) {
         $_gatedSongFragment = function_exists('contentGatingEnabled') && contentGatingEnabled();
     }
     if ($_gatedSongFragment) {
+        $_shouldCachePage = false;
+        header('Cache-Control: private, no-store');
+    }
+    /* #2280 — a LICENSED viewer's fragment (rule in force) holds copyrighted titles and
+       numbers, so it must never enter a shared cache. A restricted viewer's keeps today's
+       caching: it only ever shows less, and its ETag is a hash of its own body. */
+    if (pdScopeRuleOn() && !pdScopeRequestRestricted()) {
         $_shouldCachePage = false;
         header('Cache-Control: private, no-store');
     }
@@ -1582,6 +1602,12 @@ if ($action !== null) {
                 $bid = strtoupper((string)($b['id'] ?? $b['abbreviation'] ?? ''));
                 if ($bid === $abbr) { $sbSongbook = $b; break; }
             }
+            /* #2280 — public-domain rule: a words-only song loses its music in an
+               export too (same pre-pass the single-song reads use). Visibility is
+               already applied by getSongs(). No-op for licensed viewers / rule off. */
+            if ($sbSongs && function_exists('pdScopeApplyForGating')) {
+                $sbSongs = array_values(array_map('pdScopeApplyForGating', $sbSongs));
+            }
             /* #1120/#1141 — per-action EXPORT gating (dormant unless the flag is on). */
             if ($sbSongs && function_exists('getAppSetting')
                 && getAppSetting('content_gating_enabled', '0') === '1') {
@@ -1695,7 +1721,7 @@ if ($action !== null) {
                   . "s.SongbookAbbr AS songbook, b.Name AS songbookName "
                   . "FROM tblSongs s LEFT JOIN tblSongbooks b ON b.Abbreviation = s.SongbookAbbr "
                   . "WHERE {$whereMatch} AND " . songVisibleSql($db, 's')   /* #1694 — hidden songs don't resolve */
-                  . " AND " . songServableSql($db, 's')   /* #1765 — nor songs in a disabled songbook */
+                  . " AND " . songServableSql($db, 's') . ' AND ' . songAudienceSql($db, 's')   /* #1765 — nor songs in a disabled songbook */
                   . " ORDER BY s.SongbookAbbr, s.Number LIMIT 50"
                 );
                 if ($useIsrcStore) {
@@ -1839,7 +1865,7 @@ if ($action !== null) {
                           WHERE l.GroupId = ?
                             AND l.SongId  <> ?
                             AND ' . songVisibleSql($db, 's') . '
-                            AND ' . songServableSql($db, 's') . '
+                            AND ' . songServableSql($db, 's') . ' AND ' . songAudienceSql($db, 's') . '
                           ORDER BY s.SongbookAbbr ASC, s.Number ASC'
                     );   /* #1694/#1765 — hidden counterparts, and counterparts in a disabled book, stay off the panel */
                     $stmt->bind_param('is', $groupId, $songId);
@@ -2149,7 +2175,11 @@ if ($action !== null) {
                     $siEtag = songsIndexEtag(
                         $siSignal,
                         apiContractVersion(),
-                        (string)($app["Application"]["Version"]["Repo"]["Commit"]["SHA"]["Short"] ?? ''),
+                        (string)($app["Application"]["Version"]["Repo"]["Commit"]["SHA"]["Short"] ?? '')
+                            /* #2280 — the viewer type is part of the tag when the rule is in force, so a
+                               device that cached the full index while licensed can never get a 304 for it
+                               after signing out. Nothing is appended when the rule is off. */
+                            . (pdScopeRuleOn() ? '|scope:' . pdScopeContentScopeLabel() : ''),
                         $songData->slimIndexShapeToken()
                     );
                     header('ETag: ' . $siEtag);
@@ -2488,6 +2518,12 @@ if ($action !== null) {
                 break;
             }
 
+            /* #2280 — public-domain rule: strip music from words-only songs before
+               rendering (visibility was applied inside getSongs()). Licensed viewers
+               and rule-off are untouched. */
+            if (function_exists('pdScopeApplyForGating')) {
+                $bulkSongs = array_values(array_map('pdScopeApplyForGating', $bulkSongs));
+            }
             $rendered = [];
             /* #1598 — this comment used to claim the loop below "already
                avoids getSongById() per song" and left it at that. That claim
@@ -2618,6 +2654,27 @@ if ($action !== null) {
                 foreach ($songData->getAudioMediaStreamUrls($audioAllSongIds) as $regEntry) {
                     $manifest[] = $regEntry;
                 }
+            }
+
+            /* #2280 public-domain scope — a restricted viewer is only ever handed audio for
+               songs whose lyrics AND music are confirmed public domain. Fails closed: if the
+               facts cannot be read the manifest is emptied. A no-op otherwise. */
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pd_scope.php';
+            if (pdScopeRequestRestricted()) {
+                $pdAudioKept = [];
+                try {
+                    $pdMusicSql = songMusicAudienceSql(getDbMysqli(), 's', true);
+                    foreach (array_values(array_unique(array_column($manifest, 'songId'))) as $pdSid) {
+                        $pdSt = getDbMysqli()->prepare("SELECT 1 FROM tblSongs s WHERE s.SongId = ? AND {$pdMusicSql} LIMIT 1");   /* @deleted-visible: @disabled-visible: audio manifest, ids come from an already-filtered list */
+                        $pdSt->bind_param('s', $pdSid);
+                        $pdSt->execute();
+                        if ($pdSt->get_result()->fetch_row()) { $pdAudioKept[$pdSid] = true; }
+                        $pdSt->close();
+                    }
+                } catch (\Throwable $_pdE) {
+                    $pdAudioKept = [];
+                }
+                $manifest = array_values(array_filter($manifest, static fn($m) => isset($pdAudioKept[$m['songId']])));
             }
 
             /* #1353 media protection — when content gating is ON, drop the audio
@@ -3245,6 +3302,22 @@ if ($action !== null) {
             ];
             if (!empty($wire['arrangements'])) {
                 $response['arrangements'] = $wire['arrangements'];
+            }
+            /* #2280 (O5) — under the public-domain rule, songs this viewer may not see are
+               named so the client shows "Song not available" with no title or number.
+               The key is added ONLY when there is something to name, so the answer is
+               byte-identical for licensed viewers and when the rule is off. A title a
+               writer's detailed list carries for such a song is blanked. */
+            $pdUnavailable = pdScopeUnavailableSongIds($db, array_map('strval', (array)$wire['songs']));
+            if ($pdUnavailable !== []) {
+                $response['unavailableSongs'] = $pdUnavailable;
+                if (!empty($wire['songsDetailed'])) {
+                    $wire['songsDetailed'] = array_map(
+                        static fn(array $d): array => in_array((string)($d['id'] ?? ''), $pdUnavailable, true)
+                            ? ['id' => (string)$d['id'], 'unavailable' => true] : $d,
+                        $wire['songsDetailed']
+                    );
+                }
             }
             /* The editable OBJECT shape is handed over ONLY to a writer — same
                data the view already exposes, so no new disclosure, but no reason
@@ -3975,6 +4048,7 @@ if ($action !== null) {
             }
 
             sendJson([
+                ...(pdScopeRuleOn() ? ['contentScope' => pdScopeContentScopeLabel()] : []),   /* #2280 */
                 'user' => [
                     'id'             => $authUser['Id'],
                     'username'       => $authUser['Username'],
@@ -8323,7 +8397,7 @@ if ($action !== null) {
                  FROM tblSongTranslations t
                  JOIN tblSongs s ON s.SongId = t.TranslatedSongId
                  WHERE t.SourceSongId = ? AND ' . songVisibleSql($db, 's') . '
-                   AND ' . songServableSql($db, 's') . '
+                   AND ' . songServableSql($db, 's') . ' AND ' . songAudienceSql($db, 's') . '
                  ORDER BY t.Id'
             );   /* #1694/#1765 — a hidden translation target, or one in a
                     disabled songbook, is not offered (the sibling pass below
@@ -8358,7 +8432,7 @@ if ($action !== null) {
                                 s.Title AS title, s.Number AS number
                          FROM tblSongs s
                          WHERE s.SongId = ? AND ' . songVisibleSql($db, 's') . '
-                           AND ' . songServableSql($db, 's')
+                           AND ' . songServableSql($db, 's') . ' AND ' . songAudienceSql($db, 's')
                     );   /* #1694/#1765 — a hidden source song, or one in a
                             disabled songbook, is not offered */
                     $stmtSrc->bind_param('s', $sourceId);
@@ -8488,7 +8562,7 @@ if ($action !== null) {
                            JOIN tblSongs s ON s.SongId = ws.SongId
                           WHERE ws.WorkId IN ($placeholders)
                             AND " . songVisibleSql($db, 's') . "
-                            AND " . songServableSql($db, 's')
+                            AND " . songServableSql($db, 's') . ' AND ' . songAudienceSql($db, 's')
                     );   /* #1694/#1765 — hidden Works members, or ones in a
                             disabled songbook, are not offered as translations */
                     $stmt->bind_param($types, ...$allWorkIds);
@@ -8725,6 +8799,9 @@ if ($action !== null) {
                    decide between a "lyrics protected" surface and a full
                    fetch (#1010 forward-looking content_gating_enabled flag). */
                 'contentGatingEnabled' => ($settings['content_gating_enabled'] ?? '0') === '1',
+                /* #2280 — 'public-domain' | 'licensed'. Present ONLY when the public-domain rule is in
+                   force for this request. Clients branch on this value, never on wording (rule #35). */
+                ...(pdScopeRuleOn() ? ['contentScope' => pdScopeContentScopeLabel()] : []),
                 /* #1470 W1 — whether Sign in with Apple for WEB is enabled on
                    THIS channel (Services ID configured AND channel allow-
                    listed). Dormant/false until manage/configuration.php's
@@ -8848,7 +8925,7 @@ if ($action !== null) {
                            FROM tblSongs
                           WHERE Language IS NOT NULL AND Language <> ''
                             AND " . songVisibleSql($db, '') . "
-                            AND " . songServableSql($db, '')
+                            AND " . songServableSql($db, '') . ' AND ' . songAudienceSql($db, '')
                     );
                     if ($res) {
                         while ($r = $res->fetch_row()) {
@@ -11214,7 +11291,7 @@ if ($action !== null) {
                      WHERE h.ViewedAt > DATE_SUB(NOW(), INTERVAL ? DAY)
                        AND ' . songHistoryCountableSql($db, 'h') . '
                        AND ' . songVisibleSql($db, 's') . '
-                       AND ' . songServableSql($db, 's') . '
+                       AND ' . songServableSql($db, 's') . ' AND ' . songAudienceSql($db, 's') . '
                      GROUP BY h.SongId, s.Title, s.Number, s.SongbookAbbr, sb.Name, s.Language
                      ORDER BY views DESC
                      LIMIT ?'
@@ -11285,7 +11362,7 @@ if ($action !== null) {
                      LEFT JOIN tblSongbooks sb ON sb.Abbreviation = s.SongbookAbbr
                      WHERE h.UserId = ?
                        AND ' . songVisibleSql($db, 's') . '
-                       AND ' . songServableSql($db, 's') . '
+                       AND ' . songServableSql($db, 's') . ' AND ' . songAudienceSql($db, 's') . '
                      GROUP BY h.SongId, s.Title, s.Number, s.SongbookAbbr, sb.Name, s.Language
                      ORDER BY MAX(h.ViewedAt) DESC
                      LIMIT 50'
@@ -11562,6 +11639,7 @@ if ($action !== null) {
                    songVisibleSql() (soft-DELETE) stays — that IS the endpoint's
                    purpose (above) — only the #1765 disabled-book predicate is
                    deliberately withheld. */
+                /* @pd-scope-exempt: songs_exist: a person's own saved ids; pruning must not delete favourites of songs they may not see (#2280). */
                 $stmt  = $db->prepare("SELECT SongId FROM tblSongs WHERE SongId IN ($ph) AND " . songVisibleSql($db, ''));
                 $stmt->bind_param($types, ...$existIds);
                 $stmt->execute();
@@ -12005,7 +12083,7 @@ if ($action !== null) {
                      FROM tblSongTagMap tm
                      JOIN tblSongs s ON s.SongId = tm.SongId
                      WHERE tm.TagId = ? AND ' . songVisibleSql($db, 's') . '
-                       AND ' . songServableSql($db, 's') . '
+                       AND ' . songServableSql($db, 's') . ' AND ' . songAudienceSql($db, 's') . '
                      ORDER BY s.Title ASC'
                 );   /* #1694/#1765 — a theme page lists visible songs only,
                         and only from songbooks that aren't disabled */
@@ -12440,7 +12518,7 @@ if ($action !== null) {
                #1694 — filtered: related-songs FOR a hidden song answers 404,
                matching the song page itself. #1765 — same for a song in a
                disabled songbook. */
-            $stmt = $db->prepare('SELECT SongId, SongbookAbbr FROM tblSongs WHERE SongId = ? AND ' . songVisibleSql($db, '') . ' AND ' . songServableSql($db, ''));
+            $stmt = $db->prepare('SELECT SongId, SongbookAbbr FROM tblSongs WHERE SongId = ? AND ' . songVisibleSql($db, '') . ' AND ' . songServableSql($db, '') . ' AND ' . songAudienceSql($db, ''));
             $stmt->bind_param('s', $songId);
             $stmt->execute();
             $sourceSong = $stmt->get_result()->fetch_assoc();
@@ -12461,7 +12539,7 @@ if ($action !== null) {
                  JOIN tblSongWriters w2 ON w2.Name = w1.Name AND w2.SongId != w1.SongId
                  JOIN tblSongs s ON s.SongId = w2.SongId
                  WHERE w1.SongId = ? AND ' . songVisibleSql($db, 's') . '
-                   AND ' . songServableSql($db, 's') . '
+                   AND ' . songServableSql($db, 's') . ' AND ' . songAudienceSql($db, 's') . '
                  LIMIT 20'
             );   /* #1694/#1765 — hidden songs, or ones in a disabled songbook, are never recommended */
             $stmt->bind_param('s', $songId);
@@ -12483,7 +12561,7 @@ if ($action !== null) {
                  JOIN tblSongComposers c2 ON c2.Name = c1.Name AND c2.SongId != c1.SongId
                  JOIN tblSongs s ON s.SongId = c2.SongId
                  WHERE c1.SongId = ? AND ' . songVisibleSql($db, 's') . '
-                   AND ' . songServableSql($db, 's') . '
+                   AND ' . songServableSql($db, 's') . ' AND ' . songAudienceSql($db, 's') . '
                  LIMIT 20'
             );   /* #1694/#1765 — hidden songs, or ones in a disabled songbook, are never recommended */
             $stmt->bind_param('s', $songId);
@@ -12506,7 +12584,7 @@ if ($action !== null) {
                  JOIN tblSongs s ON s.SongId = tm2.SongId
                  JOIN tblSongTags t ON t.Id = tm1.TagId
                  WHERE tm1.SongId = ? AND ' . songVisibleSql($db, 's') . '
-                   AND ' . songServableSql($db, 's') . '
+                   AND ' . songServableSql($db, 's') . ' AND ' . songAudienceSql($db, 's') . '
                  LIMIT 20'
             );   /* #1694/#1765 — hidden songs, or ones in a disabled songbook, are never recommended */
             $stmt->bind_param('s', $songId);
@@ -12533,7 +12611,7 @@ if ($action !== null) {
                      FROM tblSongs s
                      WHERE s.SongbookAbbr = ? AND s.SongId NOT IN ($placeholders)
                        AND " . songVisibleSql($db, 's') . "
-                       AND " . songServableSql($db, 's') . "
+                       AND " . songServableSql($db, 's') . ' AND ' . songAudienceSql($db, 's') . "
                      ORDER BY RAND()
                      LIMIT " . (int)$remaining
                 );   /* #1694/#1765 — hidden songs, or ones in a disabled songbook, are never recommended */
@@ -12808,6 +12886,7 @@ if ($action !== null) {
                         SUM(HasAudio = 1) AS withAudio,
                         SUM(HasSheetMusic = 1) AS withSheetMusic,
                         SUM(Copyright != \'\') AS withCopyright
+                     /* @pd-scope-exempt: staff songbook health / work members; curators see every song (#2280). */
                      FROM tblSongs WHERE SongbookAbbr = ? AND ' . songVisibleSql($db, '')
                 );   /* #1694 — health counts describe the VISIBLE catalogue a
                         curator can act on (missing-numbers below is the
@@ -12824,6 +12903,7 @@ if ($action !== null) {
                     'SELECT COUNT(DISTINCT s.SongId)
                      FROM tblSongs s
                      JOIN tblSongWriters w ON w.SongId = s.SongId
+                     /* @pd-scope-exempt: staff songbook health / work members; curators see every song (#2280). */
                      WHERE s.SongbookAbbr = ? AND ' . songVisibleSql($db, 's')
                 );   /* #1694 — visible songs only, matching totalSongs above */
                 $stmt->bind_param('s', $abbr);
@@ -12837,6 +12917,7 @@ if ($action !== null) {
                     'SELECT COUNT(DISTINCT s.SongId)
                      FROM tblSongs s
                      JOIN tblSongComposers c ON c.SongId = s.SongId
+                     /* @pd-scope-exempt: staff songbook health / work members; curators see every song (#2280). */
                      WHERE s.SongbookAbbr = ? AND ' . songVisibleSql($db, 's')
                 );   /* #1694 — visible songs only, matching totalSongs above */
                 $stmt->bind_param('s', $abbr);
@@ -14442,7 +14523,7 @@ if ($action !== null) {
                    see; the current-value read below runs only past this gate).
                    #1765 — nor may a correction be filed against a song whose
                    songbook has been disabled. */
-                $stmt = $db->prepare('SELECT Title, SongbookAbbr FROM tblSongs WHERE SongId = ? AND ' . songVisibleSql($db, '') . ' AND ' . songServableSql($db, '') . ' LIMIT 1');
+                $stmt = $db->prepare('SELECT Title, SongbookAbbr FROM tblSongs WHERE SongId = ? AND ' . songVisibleSql($db, '') . ' AND ' . songServableSql($db, '') . ' AND ' . songAudienceSql($db, '') . ' LIMIT 1');
                 $stmt->bind_param('s', $cSongId);
                 $stmt->execute();
                 $songRow = $stmt->get_result()->fetch_assoc();
@@ -22001,6 +22082,7 @@ if ($action !== null) {
                             s.Title AS SongTitle, s.SongbookAbbr, s.Number
                        FROM tblWorkSongs ws
                        JOIN tblSongs s ON s.SongId = ws.SongId
+                      /* @pd-scope-exempt: staff songbook health / work members; curators see every song (#2280). */
                       WHERE ws.WorkId = ? AND ' . songVisibleSql($db, 's') . '
                       ORDER BY ws.SortOrder ASC, s.SongbookAbbr ASC, s.Number ASC'
                 );
@@ -24768,6 +24850,48 @@ if ($action !== null) {
          * shared with the page — no new core needed here.
          * ----------------------------------------------------------------- */
 
+        /* -----------------------------------------------------------------
+         * #2280 — public-domain confirmation (mirrors manage/public-domain-review.php).
+         * GET  ?action=admin_pd_confirm[&songbook=ABBR][&limit=][&offset=]  -> the review queue
+         * POST { op: confirm|unconfirm|confirm_songbook, song_ids[]|songbook+confirm, which }
+         * Gate: confirm_public_domain (the page's own gate). One core, includes/pd_confirm.php.
+         * ----------------------------------------------------------------- */
+        case 'admin_pd_confirm': {
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('confirm_public_domain', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The confirm_public_domain entitlement is required.'], 403);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pd_confirm.php';
+            $db = getDbMysqli();
+            $pdUid = (int)($authUser['Id'] ?? 0);
+            try {
+                if ($_SERVER['REQUEST_METHOD'] === 'GET') {
+                    sendJson(['songs' => pdConfirmReviewList($db, trim((string)($_GET['songbook'] ?? '')), (int)($_GET['limit'] ?? 200), (int)($_GET['offset'] ?? 0))]);
+                    break;
+                }
+                if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                    sendJson(['error' => 'GET or POST required.'], 405);
+                    break;
+                }
+                if (!validateCsrfRequest(null) && getAuthBearerToken() === null) {
+                    sendJson(['error' => 'CSRF check failed.'], 403);
+                    break;
+                }
+                $pdBody = json_decode((string)file_get_contents('php://input'), true) ?: [];
+                $pdRes  = pdConfirmRunOp($db, (string)($pdBody['op'] ?? ''), $pdBody, $pdUid);
+                if (!$pdRes['ok']) {
+                    sendJson(['error' => $pdRes['error'] ?? 'Failed.'], $pdRes['http']);
+                    break;
+                }
+                sendJson(['ok' => true, 'changed' => $pdRes['changed']]);
+            } catch (\Throwable $e) {
+                error_log('[admin_pd_confirm] ' . $e->getMessage());
+                sendJson(['error' => 'Failed.'], 500);
+            }
+            break;
+        }
+
         /* POST body: { song_id } */
         case 'admin_song_restore': {
             if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -25922,6 +26046,7 @@ if ($action !== null) {
                    (congregants would poll an id that 410s). An in-flight
                    session's CurrentSongId is untouched. #1765 — same for a
                    song whose songbook has been disabled. */
+                /* @pd-scope-exempt: a host (licensed church or operator) may broadcast any song; a follower's copy comes through the gated song read and shows "Song not available" when not allowed (#2280, O5). */
                 $chkSong = $db->prepare('SELECT 1 FROM tblSongs WHERE SongId = ? AND ' . songVisibleSql($db, '') . ' AND ' . songServableSql($db, '') . ' LIMIT 1');
                 $chkSong->bind_param('s', $songId);
                 $chkSong->execute();
@@ -26068,6 +26193,7 @@ if ($action !== null) {
             /* Reject an unknown songId before the CurrentSongId FK throws 1452 → 500.
                #1694 — filtered: a hidden song cannot be NEWLY broadcast.
                #1765 — same for a song whose songbook has been disabled. */
+            /* @pd-scope-exempt: a host (licensed church or operator) may broadcast any song; a follower's copy comes through the gated song read and shows "Song not available" when not allowed (#2280, O5). */
             $chkSong = $db->prepare('SELECT 1 FROM tblSongs WHERE SongId = ? AND ' . songVisibleSql($db, '') . ' AND ' . songServableSql($db, '') . ' LIMIT 1');
             $chkSong->bind_param('s', $songId);
             $chkSong->execute();
@@ -26555,7 +26681,7 @@ if ($action !== null) {
                 'componentIndex'  => $row['CurrentComponentIndex'] !== null ? (int)$row['CurrentComponentIndex'] : null,
                 'state'           => $row['StateJson'] !== null ? json_decode($row['StateJson'], true) : null,
                 'revision'        => (int)$row['StateRevision'],
-            ]);
+            ] + pdScopeFollowerSongFlag(getDbMysqli(), $row['CurrentSongId']));
             break;
         }
 
@@ -26621,7 +26747,7 @@ if ($action !== null) {
                 'componentIndex' => $row['CurrentComponentIndex'] !== null ? (int)$row['CurrentComponentIndex'] : null,
                 'state'          => $row['StateJson'] !== null ? json_decode($row['StateJson'], true) : null,
                 'revision'       => $rev,
-            ]);
+            ] + pdScopeFollowerSongFlag(getDbMysqli(), $row['CurrentSongId']));
             break;
         }
 
@@ -27038,6 +27164,7 @@ if ($action !== null) {
             if ($songId !== null) {
                 /* #1694 — filtered: a hidden song cannot be NEWLY broadcast.
                    #1765 — same for a song whose songbook has been disabled. */
+                /* @pd-scope-exempt: a host (licensed church or operator) may broadcast any song; a follower's copy comes through the gated song read and shows "Song not available" when not allowed (#2280, O5). */
                 $chk = $db->prepare('SELECT 1 FROM tblSongs WHERE SongId = ? AND ' . songVisibleSql($db, '') . ' AND ' . songServableSql($db, '') . ' LIMIT 1');
                 $chk->bind_param('s', $songId);
                 $chk->execute();
@@ -27241,7 +27368,7 @@ if ($action !== null) {
                 'componentIndex' => isset($m['CurrentComponentIndex']) ? (int)$m['CurrentComponentIndex'] : null,
                 'state' => isset($m['StateJson']) && $m['StateJson'] !== null ? json_decode((string)$m['StateJson'], true) : null,
                 'revision' => (int)($m['StateRevision'] ?? 0),
-            ]);
+            ] + pdScopeFollowerSongFlag(getDbMysqli(), $m['CurrentSongId'] ?? null));
             break;
         }
 
@@ -27321,7 +27448,7 @@ if ($action !== null) {
                 'componentIndex' => isset($row['CurrentComponentIndex']) ? (int)$row['CurrentComponentIndex'] : null,
                 'state' => isset($row['StateJson']) && $row['StateJson'] !== null ? json_decode((string)$row['StateJson'], true) : null,
                 'revision' => $revision,
-            ]);
+            ] + pdScopeFollowerSongFlag(getDbMysqli(), $row['CurrentSongId'] ?? null));
             break;
         }
 
@@ -27628,6 +27755,7 @@ if ($action !== null) {
             if ($driveSongId === '') {
                 $effectiveSongId = $driveSess['CurrentSongId'] !== null ? (string)$driveSess['CurrentSongId'] : null;
             } else {
+                /* @pd-scope-exempt: a host (licensed church or operator) may broadcast any song; a follower's copy comes through the gated song read and shows "Song not available" when not allowed (#2280, O5). */
                 $chkDrive = $db->prepare('SELECT 1 FROM tblSongs WHERE SongId = ? AND ' . songVisibleSql($db, '') . ' AND ' . songServableSql($db, '') . ' LIMIT 1');
                 $chkDrive->bind_param('s', $driveSongId);
                 $chkDrive->execute();

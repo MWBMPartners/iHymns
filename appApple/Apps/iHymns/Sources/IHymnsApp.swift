@@ -89,6 +89,12 @@
 // (an App Intent's `perform()` requesting navigation) — both funnel into the
 // SAME `handle(url:)`/`incomingDeepLink` pipeline a tapped Universal Link
 // already uses.
+// #2283 UPDATE (phase 3, steps 13 and 14) — the app no longer owns ONE navigation state for every window.
+// Each window is a `WindowRootView` (IHFeatures) with its own state; `WindowRegistry` holds the single
+// mailbox App Intents write to and forwards each request to the window used last; Mac menu commands act
+// on the focused window through `@FocusedValue`. `PhonePresenter` (iPhone/iPad, iOS 27.0+) puts the song
+// words on a projector / TV / AirPlay screen. Link handling (`onOpenURL`, web and Spotlight activities)
+// moved into `WindowRootView` unchanged, so a new window opened for a song shows that song.
 import AppIntents
 import CoreSpotlight
 import IHAPI
@@ -120,14 +126,31 @@ struct IHymnsApp: App {
         #if os(iOS)
         PhoneWatchRelayService.shared.activate()
         #endif
+        #if DEBUG
+        // Screenshot mode (issue #2275): Debug builds only, so Release builds
+        // contain no such switch. Feeds bundled public-domain demo songs.
+        let model = ScreenshotDemo.isEnabled
+            ? ScreenshotDemo.makeViewModel()
+            : AppRootViewModel.makeLive(environment: IHSettingsStore().apiEnvironmentOverride ?? .defaultForBuild)
+        #else
         let model = AppRootViewModel.makeLive(
             environment: IHSettingsStore().apiEnvironmentOverride ?? .defaultForBuild
         )
-        let navigation = AppNavigationState()
+        #endif
+        // #2283 step 14 — App Intents write to ONE "mailbox" state (registered below); the registry hands
+        // each request to the window used last. Every window builds its OWN navigation state.
+        let registry = WindowRegistry()
+        #if DEBUG
+        if ScreenshotDemo.isEnabled { ScreenshotDemo.applyLaunchRoute(model: model, navigation: registry.mailbox) }
+        #endif
         _rootViewModel = State(initialValue: model)
-        _navigationState = State(initialValue: navigation)
+        _windowRegistry = State(initialValue: registry)
+        // #2283 step 13 — the outside-screen presenter (iPhone/iPad, iOS 27.0+). Songs reach it only through
+        // `songDetail(id:)`, the normal API client, so what the server hides it never shows (D-017).
+        _phonePresenter = State(initialValue: PhonePresenter.isSupportedHere
+            ? PhonePresenter(fetchSongDetail: { id in try await model.songDetail(id: id) }) : nil)
         AppDependencyManager.shared.add(dependency: model)
-        AppDependencyManager.shared.add(dependency: navigation)
+        AppDependencyManager.shared.add(dependency: registry.mailbox)
     }
 
     /// The one `AppRootViewModel` this app run uses — built in `init()`
@@ -137,63 +160,18 @@ struct IHymnsApp: App {
     /// reasoning (dev/beta/prod, `apiEnvironmentOverride`) is unchanged.
     @State private var rootViewModel: AppRootViewModel
 
-    /// The most recently resolved inbound deep link — `nil` bound directly
-    /// to `RootContainerView.incomingDeepLink`, which presents it and
-    /// resets this back to `nil` once consumed (see that type's own doc
-    /// comment on why: so tapping the same link twice still re-presents).
-    @State private var incomingDeepLink: DeepLink?
+    /// Which windows exist, and the mailbox App Intents write to (#2283 step 14).
+    @State private var windowRegistry: WindowRegistry
 
-    /// #185 — the one `AppNavigationState` this app run uses, mirroring how
-    /// `rootViewModel` above is the one `AppRootViewModel`; also built in
-    /// `init()` now (#1415), for the identical `AppDependencyManager`
-    /// reason `rootViewModel` documents. Handed down to `RootContainerView`
-    /// AND read/written by this file's own `.commands` block below, so a
-    /// Mac menu click and a sidebar/tab tap change the exact same state.
-    @State private var navigationState: AppNavigationState
+    /// Shows the song words on a projector / TV / AirPlay screen (#2283 step 13); `nil` before iOS 27.0.
+    @State private var phonePresenter: PhonePresenter?
 
-    /// Lets `handle(url:)` hand an unresolved/undeep-linkable URL to the
-    /// system browser instead of the app silently swallowing it.
-    @Environment(\.openURL) private var openURL
+    /// The focused window's navigation state, for the Mac menu commands below.
+    @FocusedValue(\.ihWindowNavigation) private var navigationState
 
     var body: some Scene {
         WindowGroup {
-            // `.onOpenURL`/`.onContinueUserActivity` are `View` modifiers
-            // (not `Scene` ones) — attached to the content view itself
-            // rather than chained after `WindowGroup`, matching Apple's own
-            // documented placement for both.
-            RootContainerView(viewModel: rootViewModel, navigationState: navigationState, incomingDeepLink: $incomingDeepLink)
-                .onOpenURL { url in
-                    handle(url: url)
-                }
-                .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
-                    guard let url = activity.webpageURL else { return }
-                    handle(url: url)
-                }
-                // #1415 — a tapped Spotlight search result hands back its
-                // `uniqueIdentifier` via this SAME `NSUserActivity`
-                // mechanism (`CSSearchableItemActionType`);
-                // `SpotlightIndexer.tapURL(fromActivityUserInfo:)`
-                // (`IHAppSupport`) recovers the original song URL, which
-                // then flows through the EXACT SAME `handle(url:)` a
-                // Universal Link tap already uses.
-                .onContinueUserActivity(CSSearchableItemActionType) { activity in
-                    guard let url = SpotlightIndexer.tapURL(fromActivityUserInfo: activity.userInfo) else { return }
-                    handle(url: url)
-                }
-                // #1415 — an App Intent (running in-process, possibly
-                // before any UI was ever shown) sets `AppNavigationState
-                // .pendingDeepLink` as its ONE way to say "go here"; this
-                // mirrors that into the SAME `incomingDeepLink`
-                // presentation pipeline a tapped Universal Link/Spotlight
-                // result already uses, then clears it so running the SAME
-                // intent twice still re-presents (the identical reset
-                // `RootContainerView` already applies to `incomingDeepLink`
-                // itself).
-                .onChange(of: navigationState.pendingDeepLink) { _, newValue in
-                    guard let newValue else { return }
-                    incomingDeepLink = newValue
-                    navigationState.pendingDeepLink = nil
-                }
+            WindowRootView(rootViewModel: rootViewModel, registry: windowRegistry, presenter: phonePresenter)
         }
         #if os(macOS)
         .commands {
@@ -213,7 +191,7 @@ struct IHymnsApp: App {
                 // search field" (Safari, Mail, Xcode all use ⌘F for their
                 // own in-window find/search) — here it means "switch to the
                 // Search section," the closest equivalent this app has.
-                Button("Find") { navigationState.selectedSection = .search }
+                Button("Find") { navigationState?.selectedSection = .search }
                     .keyboardShortcut("f", modifiers: .command)
             }
             // `.after(.help)` APPENDS to the existing Help menu rather than
@@ -222,7 +200,7 @@ struct IHymnsApp: App {
             // for why ⌘/ rather than a bare "?" (typing a literal "?" into
             // the search field must never accidentally open this sheet).
             CommandGroup(after: .help) {
-                Button("Keyboard Shortcuts") { navigationState.isPresentingKeyboardShortcutsHelp = true }
+                Button("Keyboard Shortcuts") { navigationState?.isPresentingKeyboardShortcutsHelp = true }
                     .keyboardShortcut("/", modifiers: .command)
             }
         }
@@ -239,21 +217,8 @@ struct IHymnsApp: App {
     /// OUTER `.commands { }` scene modifier itself uses `@CommandsBuilder`.
     @ViewBuilder
     private func sectionCommand(_ section: RootSection) -> some View {
-        Button(section.title) { navigationState.selectedSection = section }
+        Button(section.title) { navigationState?.selectedSection = section }
             .keyboardShortcut(KeyEquivalent(section.keyboardShortcutDigit), modifiers: .command)
     }
     #endif
-
-    /// Resolves `url` through the router and either presents it in-app
-    /// (`incomingDeepLink`) or falls back to the system browser — see this
-    /// file's header for why any AASA-claimed-but-unrouted shape (`/live/*`
-    /// today) takes the browser path even though the app itself handled the
-    /// tap.
-    private func handle(url: URL) {
-        guard let link = DeepLinkRouter.resolve(url) else {
-            openURL(url)
-            return
-        }
-        incomingDeepLink = link
-    }
 }

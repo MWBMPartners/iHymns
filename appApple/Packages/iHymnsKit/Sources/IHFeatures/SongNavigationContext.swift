@@ -31,7 +31,7 @@ import IHModels
 /// tapped in from."
 ///
 /// ELI5: "Here's the order of songs you were browsing — which one's next?"
-public struct SongNavigationContext: Sendable, Hashable {
+public struct SongNavigationContext: Sendable, Hashable, Codable {
     /// The ordered song ids this context can page through, exactly as the
     /// originating list (songbook, setlist) presented them.
     public let songIds: [SongID]
@@ -70,12 +70,16 @@ public struct SongNavigationContext: Sendable, Hashable {
 ///
 /// ELI5: "Open this song, and remember what list it came from so I can page
 /// through the rest of it."
-public struct SongPagerRequest: Sendable, Hashable {
+public struct SongPagerRequest: Sendable, Hashable, Codable {
     public let songId: SongID
     public let context: SongNavigationContext
+    /// The set list this pager was opened from, so a remembered pager can be dropped once that set list is
+    /// deleted (#2283). `nil` for a songbook or a search. Older saved places have no such key and read as `nil`.
+    public let setlistId: String?
 
-    public init(songId: SongID, context: SongNavigationContext) {
+    public init(songId: SongID, context: SongNavigationContext, setlistId: String? = nil) {
         self.songId = songId
         self.context = context
+        self.setlistId = setlistId
     }
 }

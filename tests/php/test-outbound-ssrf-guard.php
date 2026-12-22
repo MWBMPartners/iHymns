@@ -214,6 +214,16 @@ ok('(a-2086-3) leading zeros do not count toward the length limit (still 127.0.0
  * left this whole file green. Boundaries are tested on both sides, and each IPv6
  * form that hides an IPv4 address is tested with a private AND a public hidden
  * address, so the check cannot pass by simply refusing everything in the prefix. */
+/* #2229 — ranges that are never a real public destination. */
+foreach (['::ffff:0:a00:1', '64:ff9b:1::1', '2001:0:4136:e378:8000:63bf:3fff:fdd2', '2001:db8::1', '2001:2::1',
+          '192.0.2.5', '198.51.100.1', '203.0.113.9', '198.18.0.1', '198.19.255.254'] as $_i2229) {
+    ok("(a-2229) $_i2229 is private", ihymnsHostResolvesPrivate($_i2229));
+}
+foreach (['::ffff:0:808:808', '2001:4860:4860::8888', '198.20.0.1', '8.8.8.8'] as $_p2229) {
+    ok("(a-2229) $_p2229 is still public", !ihymnsHostResolvesPrivate($_p2229));
+}
+ok('(a-2111-mapped-1) IPv4-mapped public (::ffff:8.8.8.8) is NOT private on any PHP version (8.6 filter refuses the whole block)', !ihymnsHostResolvesPrivate('::ffff:8.8.8.8'));
+ok('(a-2111-mapped-2) IPv4-mapped private (::ffff:10.0.0.1) is still private', ihymnsHostResolvesPrivate('::ffff:10.0.0.1'));
 ok('(a-2111-1) carrier-grade NAT 100.64.0.1 is private', ihymnsHostResolvesPrivate('100.64.0.1'));
 ok('(a-2111-2) the top of carrier-grade NAT, 100.127.255.254, is private', ihymnsHostResolvesPrivate('100.127.255.254'));
 ok('(a-2111-3) just below carrier-grade NAT, 100.63.255.255, is NOT private', !ihymnsHostResolvesPrivate('100.63.255.255'));
@@ -506,6 +516,15 @@ $cuercodeSrc = osgStripComments((string)file_get_contents($cuercodeFile));
 $intappsSrc  = osgStripComments((string)file_get_contents($intappsFile));
 $iaSrc       = osgStripComments((string)file_get_contents($iaFile));
 
+/* #2111 — webhooks are an outbound client too (the guard was derived from a list of
+   three and missed the fourth). webhooks.php must use the shared core, with no private
+   range list of its own. */
+$webhooksSrc = osgStripComments((string)file_get_contents($repo . '/appWeb/public_html/includes/webhooks.php'));
+ok('webhooks.php requires includes/network_guard.php', str_contains($webhooksSrc, "'network_guard.php'"));
+ok('webhookIpIsPublic() calls the SHARED ihymnsHostResolvesPrivate()',
+    (bool)preg_match('/function\s+webhookIpIsPublic\b(?:(?!\bfunction\s).)*?ihymnsHostResolvesPrivate\(/s', $webhooksSrc));
+ok('webhooks.php carries no private-range list of its own (no _webhookIpv4IsPublic, no 169.254 / 100.64 literals)',
+    !str_contains($webhooksSrc, '_webhookIpv4IsPublic') && !preg_match('/\b169\s*&&|\$b1\s*===\s*254|\$b1\s*>=\s*64/', $webhooksSrc));
 ok('cuercode_client.php requires includes/network_guard.php',
     str_contains($cuercodeSrc, "'network_guard.php'"));
 ok('intapps_client.php requires includes/network_guard.php',

@@ -269,6 +269,7 @@ export function mountMetadataTab(container, opts) {
        `song`-slice change, so this subscription is torn down and
        re-established with it — same reason as every teardown above. */
     let mediaLineOff = null;
+    let pdLineOff = null;   /* #2280 — unsubscribes the confirmation-line refresher */
     /* #1862 — reassigned inside render() (to refreshDerivedLines, a function
        declared in that scope) so save()'s echo-handling below — which lives
        in the OUTER mountMetadataTab scope, not inside render() — can still
@@ -307,6 +308,16 @@ export function mountMetadataTab(container, opts) {
                    the .catch() below and toast "could not save" about a save that
                    actually succeeded — a misleading error is worse than none. */
                 try { onSongIdChange(res.previousId, res.songId); } catch (_e) { /* shell owns its own errors */ }
+            }
+            /* #2280 — a public-domain tick was saved: re-read who has confirmed it, so the
+               confirmation line below the ticks tells the truth without a reload. A failure
+               here only leaves the line as it was. */
+            if (field === 'lyricsPublicDomain' || field === 'musicPublicDomain') {
+                fetch('/manage/editor/api2?action=load_song&id=' + encodeURIComponent(res && res.songId ? res.songId : songId), {
+                    credentials: 'same-origin', headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                }).then((r) => (r.ok ? r.json() : null)).then((d) => {
+                    if (d && d.pdConfirmation) { store.set('pdConfirmation', d.pdConfirmation); }
+                }).catch(() => {});
             }
             /* #1749 full unification — the server's `value` is the STORE's
                projected value for an isrc save, which can legitimately differ
@@ -539,6 +550,7 @@ export function mountMetadataTab(container, opts) {
         if (extIdsDetach) { try { extIdsDetach(); } catch (_e) {} extIdsDetach = null; }
         if (altTitlesDetach) { try { altTitlesDetach(); } catch (_e) {} altTitlesDetach = null; }
         if (mediaLineOff) { try { mediaLineOff(); } catch (_e) {} mediaLineOff = null; }
+        if (pdLineOff) { try { pdLineOff(); } catch (_e) {} pdLineOff = null; }
         container.innerHTML = '';
 
         /* #1862 — the three BLOCKS (issue §2): Identity, Composition IDs,
@@ -1511,6 +1523,63 @@ export function mountMetadataTab(container, opts) {
         rightsLineWrap.appendChild(rightsLine);
         publication.row.appendChild(rightsLineWrap);
 
+        /* ---- Public-domain CONFIRMATION line (#2280, D-017/D-018) ----
+           A tick alone does not put a song in front of signed-out visitors or the store
+           apps: a person with the confirm right must have CONFIRMED it. This line says
+           whether that has happened, and gives people who hold the right a one-click
+           button. Plain text only (textContent) — never markup from the server. */
+        const pdLineWrap = document.createElement('div');
+        pdLineWrap.className = 'col-12';
+        const pdLine = document.createElement('div');
+        pdLine.className = 'form-text small';
+        const pdBtn = document.createElement('button');
+        pdBtn.type = 'button';
+        pdBtn.className = 'btn btn-sm btn-outline-primary ms-2 d-none';
+        pdBtn.textContent = 'Confirm as public domain';
+        pdLine.appendChild(document.createElement('span'));
+        pdLine.appendChild(pdBtn);
+        pdLineWrap.appendChild(pdLine);
+        publication.row.appendChild(pdLineWrap);
+
+        function pdPart(label, p) {
+            if (!p || !p.flag) { return label + ': not ticked'; }
+            if (!p.confirmed) { return label + ': ticked, NOT confirmed'; }
+            const when = p.at ? String(p.at).slice(0, 10) : '';
+            return label + ': confirmed' + (p.by ? ' by ' + p.by : '') + (when ? ' on ' + when : '');
+        }
+        function refreshPdConfirmLine() {
+            const c = store.get('pdConfirmation');
+            const text = pdLine.firstChild;
+            if (!c || !c.ready) { pdLineWrap.classList.add('d-none'); return; }
+            pdLineWrap.classList.remove('d-none');
+            const needs = (c.lyrics.flag && !c.lyrics.confirmed) || (c.music.flag && !c.music.confirmed);
+            text.textContent = pdPart('Lyrics', c.lyrics) + ' · ' + pdPart('Music', c.music)
+                + (needs ? ' — until confirmed, signed-out visitors and the store apps do not see this part.' : '');
+            pdBtn.classList.toggle('d-none', !(needs && c.canConfirm));
+        }
+        pdBtn.addEventListener('click', () => {
+            pdBtn.disabled = true;
+            fetch('/api?action=admin_pd_confirm', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                body: JSON.stringify({ op: 'confirm', which: 'both', song_ids: [String(song.SongId || songId)] }),
+            }).then((r) => {
+                if (!r.ok) { throw new Error('status ' + r.status); }   /* the HTTP status is the contract (rule #35), never the sentence */
+                const c = store.get('pdConfirmation');
+                if (c) {
+                    const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
+                    ['lyrics', 'music'].forEach((k) => { if (c[k].flag && !c[k].confirmed) { c[k] = { ...c[k], confirmed: true, at: now, by: 'you' }; } });
+                    store.set('pdConfirmation', { ...c });
+                }
+                if (typeof toast === 'function') { toast('Confirmed as public domain.', 'success'); }
+            }).catch(() => {
+                if (typeof toast === 'function') { toast('Could not confirm. Check you hold the confirm right.', 'danger'); }
+            }).finally(() => { pdBtn.disabled = false; });
+        });
+        pdLineOff = store.subscribe('pdConfirmation', refreshPdConfirmLine);
+        refreshPdConfirmLine();
+
         /* ---- Derived media-availability line (#1862 issue §6) ----
            Replaces the deleted hasAudio/hasSheetMusic checkboxes: read-only,
            derived from the server union (includes/song_media_flags.php) —
@@ -1796,6 +1865,7 @@ export function mountMetadataTab(container, opts) {
         if (extIdsDetach) { try { extIdsDetach(); } catch (_e) {} extIdsDetach = null; }
         if (altTitlesDetach) { try { altTitlesDetach(); } catch (_e) {} altTitlesDetach = null; }
         if (mediaLineOff) { try { mediaLineOff(); } catch (_e) {} mediaLineOff = null; }
+        if (pdLineOff) { try { pdLineOff(); } catch (_e) {} pdLineOff = null; }
         container.innerHTML = '';
     };
 }

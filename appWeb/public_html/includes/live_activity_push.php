@@ -312,6 +312,11 @@ function liveActivitySessionPush(\mysqli $db, int $sessionId, string $event = 'u
            a song is CurrentSongId here it was already accepted as
            servable, so this push-title lookup does not need to re-ask
            (#1765). */
+        /* #2280 — one push reaches devices of BOTH kinds (licensed and restricted), so when the
+           public-domain rule is in force the title is shown only for a song whose lyrics are
+           CONFIRMED public domain; otherwise it is left blank. Rule off => '1=1', unchanged. */
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'pd_scope.php';
+        $pdTitleSql = pdScopeRuleOn() ? songAudienceSql($db, 't', true) : '1=1';
         $sStmt = $db->prepare(
             /* #1694 — the visibility predicate lives in the LEFT JOIN's ON
                clause, NOT the WHERE: in the WHERE it would turn the LEFT JOIN
@@ -319,7 +324,7 @@ function liveActivitySessionPush(\mysqli $db, int $sessionId, string $event = 'u
                hidden — killing the push instead of just blanking the title. */
             'SELECT s.CurrentSongId, s.CurrentComponentIndex, s.StateJson, s.StateRevision, s.IsActive, t.Title
                FROM tblLiveFollowSessions s
-               LEFT JOIN tblSongs t ON t.SongId = s.CurrentSongId AND ' . songVisibleSql($db, 't') . '
+               LEFT JOIN tblSongs t ON t.SongId = s.CurrentSongId AND ' . songVisibleSql($db, 't') . ' AND ' . $pdTitleSql . '
               WHERE s.Id = ? AND s.Channel = ?'
         );
         $sStmt->bind_param('is', $sessionId, $channel);

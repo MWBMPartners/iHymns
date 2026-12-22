@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+/* @pd-scope-exempt-file: recount and write path; folding the rule in would write wrong counts (#2280). */
+
 /**
  * iHymns — Songbook SongCount recompute (#1742)
  * ===============================================

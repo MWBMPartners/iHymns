@@ -62,6 +62,8 @@ public struct CatalogueListView: View {
     public var body: some View {
         content
             .navigationTitle("Songs")
+            // #2283 — a list screen keeps the tab bar when the side strip is full.
+            .ihToolbarPrefers(.tabBar)
             .searchable(text: $viewModel.searchText, prompt: "Search by title, number, or songbook")
             .searchSuggestions {
                 recentSearchSuggestions
@@ -69,7 +71,7 @@ public struct CatalogueListView: View {
             .onSubmit(of: .search) {
                 viewModel.commitCurrentSearch()
             }
-            .navigationDestination(for: SongID.self) { songId in
+            .ihStandaloneDestination(for: SongID.self) { songId in
                 SongDetailView(songId: songId, rootViewModel: viewModel)
             }
             .toolbar {
@@ -79,7 +81,7 @@ public struct CatalogueListView: View {
             }
             .task { await viewModel.loadCatalogueIfNeeded() }
             .sheet(isPresented: $isPresentingSongRequestForm) {
-                SongRequestView(rootViewModel: viewModel, prefillTitle: viewModel.searchText)
+                SongRequestView(rootViewModel: viewModel, prefillTitle: viewModel.searchText).ihSheetScope()
             }
     }
 
@@ -110,8 +112,8 @@ public struct CatalogueListView: View {
             } else if viewModel.filteredSongs.isEmpty {
                 emptyResultsView
             } else {
-                List(viewModel.filteredSongs) { song in
-                    NavigationLink(value: song.id) {
+                IHSectionList(viewModel.filteredSongs) { song in
+                    IHSectionLink(.song(song.id), legacy: song.id, kind: .row) {
                         SongSummaryRow(song)
                     }
                 }

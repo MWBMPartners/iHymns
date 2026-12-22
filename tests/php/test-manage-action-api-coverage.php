@@ -618,6 +618,7 @@ $MAPPING = [
            conceivable use for it (same class as every other action in
            this file — see this array's own doc-block just above). */
         'save_search_visibility'           => 'web_only:configuration-secrets',
+        'save_pd_scope'                    => 'web_only:configuration-secrets',
         'save_cross_site_sync'             => 'web_only:configuration-secrets',
     'save_account_writes'              => 'web_only:configuration-secrets',
         'save_webhooks'                    => 'web_only:configuration-secrets',
@@ -631,6 +632,12 @@ $MAPPING = [
     'deleted-songs.php' => [
         'purge'   => 'api:admin_song_purge',
         'restore' => 'api:admin_song_restore',
+    ],
+
+    'public-domain-review.php' => [
+        'pd_confirm'          => 'api:admin_pd_confirm',
+        'pd_confirm_songbook' => 'api:admin_pd_confirm',
+        'pd_unconfirm'        => 'api:admin_pd_confirm',
     ],
 
     'duplicate-songs.php' => [

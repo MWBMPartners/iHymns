@@ -290,9 +290,11 @@ function resolveLanguageMeta(string $code): array
  * tooltip, for one songbook.
  *
  * - `tag`       the songbook's own language tag, tidied ('' when none or not known);
- * - `badge`     the visual badge text: the whole tag upper-cased ("ZH-HANT",
- *               "PT-BR", "EN") — it used to be the base code only, which could
- *               not tell Simplified from Traditional Chinese;
+ * - `badge`     the visual badge text: only the main language, upper-cased
+ *               ("ZH", "PT", "EN"). Changed back to this by the owner on
+ *               2026-12-08 (#2137 had shown the whole tag, e.g. "EN-LATN-GB",
+ *               which was too detailed for a small card). The whole tag is still
+ *               in `tag`/`tagsCsv` and the full names are in the tooltip;
  * - `name`      the book language's full name ("Chinese (Traditional)"), for
  *               the tile's accessible name — never a bare code;
  * - `title`     the tooltip: the full names of every language the book's songs
@@ -333,7 +335,10 @@ function songbookTileLanguage(array $book): array
     }
     return [
         'tag'       => $tag,
-        'badge'     => $tag !== '' ? mb_strtoupper($tag) : '',
+        /* Owner decision 2026-12-08: the small card badge shows only the main language
+           (EN, ZH), not the whole tag (EN-LATN-GB). The whole tag still drives the
+           filter (tagsCsv) and the full names are in the tooltip (title). */
+        'badge'     => $tag !== '' ? mb_strtoupper(mediaLanguageGroup($tag)) : '',
         'name'      => $name,
         'title'     => $names !== [] ? implode(', ', $names) : $name,
         'groupsCsv' => implode(',', (array)($book['languages'] ?? [])),

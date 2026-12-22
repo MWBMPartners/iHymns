@@ -83,6 +83,14 @@ $sections = [
         'title' => 'Deleted Songs',
         'group' => 'Content',
     ],
+    /* #2280 — confirming that flagged songs really are public domain. Next to Deleted Songs: both are
+       per-song decisions that change what the public sees. */
+    [
+        'id'    => 'public-domain-review',
+        'icon'  => 'bi-patch-check',
+        'title' => 'Public-domain review',
+        'group' => 'Content',
+    ],
     [
         'id'    => 'missing-numbers',
         'icon'  => 'bi-binoculars',
@@ -907,6 +915,27 @@ foreach ($sections as $s) {
                     <div class="gotcha small">
                         <strong>Gotcha:</strong> Revisions are immutable. Restore creates a <em>new</em> revision rather than rewriting history, so the trail stays honest.
                     </div>
+                </section>
+
+                <section id="public-domain-review" class="help-section card-admin mb-4">
+                    <h2><i aria-hidden="true" class="bi bi-patch-check me-2"></i>Public-domain review</h2>
+                    <p class="role-badges">
+                        <span class="badge bg-warning text-dark">admin</span>
+                        <span class="badge bg-danger">Global Admin</span>
+                    </p>
+                    <p>
+                        Signed-out visitors, people without the right to see copyrighted songs, and the iPhone, iPad, Apple TV and
+                        Android store apps only see songs a <strong>person has confirmed</strong> are public domain. Ticking
+                        &ldquo;public domain&rdquo; in the editor records who ticked it and when (that is the confirmation); a
+                        suggestion worked out from dates never counts. This page lists songs that are ticked but not yet confirmed,
+                        with the evidence, so you can confirm them one at a time or &mdash; after typing the songbook&rsquo;s
+                        abbreviation &mdash; a whole songbook at once.
+                    </p>
+                    <ul>
+                        <li><strong>Words and music are separate.</strong> If only the words are confirmed, visitors see the words only (no chords, tune, sheet music, MIDI or audio). If only the music is confirmed, they see nothing.</li>
+                        <li>Every confirmation is logged song by song, and <strong>Remove confirmation</strong> undoes it.</li>
+                        <li>Which accounts see copyrighted songs is a setting on each tier (<a href="/manage/tiers">Tiers</a> &rarr; &ldquo;Copyrighted&rdquo;). Switch it off for the Free tier on every site.</li>
+                    </ul>
                 </section>
 
                 <section id="deleted-songs" class="help-section card-admin mb-4">
