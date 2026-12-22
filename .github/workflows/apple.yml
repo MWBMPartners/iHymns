@@ -67,10 +67,20 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Select Xcode 26
+      - name: Select the newest Xcode 27
         run: |
-          # Pin to an installed Xcode 26 toolchain (OS 26 SDKs = Liquid Glass).
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | head -1)" || true
+          # iPhone Duo support (#2283, D-022 OD-1) uses tools that only exist in
+          # the iOS 27.1 SDK or later, so this check needs Xcode 27.
+          # Pick the highest-numbered Xcode 27 installed on the runner.
+          # If there is none, stop here with a clear message. Falling back to
+          # Xcode 26 would only fail later with confusing "unknown type" errors.
+          XCODE_APP="$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -1)"
+          if [ -z "$XCODE_APP" ]; then
+            echo "::error::No Xcode 27 is installed on this runner. iHymns needs Xcode 27.1 or later for iPhone Duo support (#2283). Installed:"
+            ls -d /Applications/Xcode*.app || true
+            exit 1
+          fi
+          sudo xcode-select -s "$XCODE_APP"
           xcodebuild -version
           swift --version
 
