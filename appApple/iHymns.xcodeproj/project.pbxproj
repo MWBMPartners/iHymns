@@ -31,6 +31,7 @@
 		A1C0000000000000000000B1 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A1C0000000000000000000A1 /* Assets.xcassets */; };
 		A1C0000000000000000000B2 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A1C0000000000000000000A2 /* Assets.xcassets */; };
 		A1C0000000000000000000B3 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A1C0000000000000000000A3 /* Assets.xcassets */; };
+		B2C000000000000000000707 /* DuoPoseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C000000000000000000706 /* DuoPoseTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -47,6 +48,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = 8CE759FFA6201A6550AA9A34;
 			remoteInfo = iHymnsWatch;
+		};
+		B2C00000000000000000070A /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 347AF337FE281A9FE227D6E2 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 1304EFC52082DE82603F0341;
+			remoteInfo = iHymns;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -94,6 +102,8 @@
 		A1C0000000000000000000A1 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A1C0000000000000000000A2 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A1C0000000000000000000A3 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		B2C000000000000000000706 /* DuoPoseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuoPoseTests.swift; sourceTree = "<group>"; };
+		B2C000000000000000000702 /* iHymnsUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = iHymnsUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -135,6 +145,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B2C000000000000000000705 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -145,6 +162,7 @@
 				49573CA7641D8DE521D2B377 /* iHymnsTV.app */,
 				155FF396E00C2BDE83184B54 /* iHymnsWatch.app */,
 				A21E40FD2C04C82FA79F523B /* iHymnsWidgets.appex */,
+				B2C000000000000000000702 /* iHymnsUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -162,6 +180,7 @@
 			isa = PBXGroup;
 			children = (
 				D03557BBF63B009CBD0F5FA8 /* Apps */,
+				B2C000000000000000000708 /* UITests */,
 				C8C2EF869FDF0736C2306B31 /* Config */,
 				DA46C5CF7566C25228F8F931 /* Packages */,
 				0D670B85F4AF307908254DC7 /* Products */,
@@ -282,6 +301,14 @@
 			path = Resources;
 			sourceTree = "<group>";
 		};
+		B2C000000000000000000708 /* UITests */ = {
+			isa = PBXGroup;
+			children = (
+				B2C000000000000000000706 /* DuoPoseTests.swift */,
+			);
+			path = UITests;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -375,6 +402,24 @@
 			productReference = A21E40FD2C04C82FA79F523B /* iHymnsWidgets.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		B2C000000000000000000701 /* iHymnsUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B2C00000000000000000070B /* Build configuration list for PBXNativeTarget "iHymnsUITests" */;
+			buildPhases = (
+				B2C000000000000000000703 /* Sources */,
+				B2C000000000000000000705 /* Frameworks */,
+				B2C000000000000000000704 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				B2C000000000000000000709 /* PBXTargetDependency */,
+			);
+			name = iHymnsUITests;
+			productName = iHymnsUITests;
+			productReference = B2C000000000000000000702 /* iHymnsUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -384,6 +429,9 @@
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 1430;
 				TargetAttributes = {
+					B2C000000000000000000701 = {
+						TestTargetID = 1304EFC52082DE82603F0341;
+					};
 				};
 			};
 			buildConfigurationList = A14F32DCB767013035899B71 /* Build configuration list for PBXProject "iHymns" */;
@@ -407,6 +455,7 @@
 				D5C4A2A8F3CE5C3F556B0516 /* iHymnsTV */,
 				8CE759FFA6201A6550AA9A34 /* iHymnsWatch */,
 				DB5D6A6854C0BC3333FB552A /* iHymnsWidgets */,
+				B2C000000000000000000701 /* iHymnsUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -447,6 +496,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B2C000000000000000000704 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -483,6 +539,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B2C000000000000000000703 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B2C000000000000000000707 /* DuoPoseTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -501,6 +565,11 @@
 			);
 			target = DB5D6A6854C0BC3333FB552A /* iHymnsWidgets */;
 			targetProxy = 543B4FD2155D77721E31EDFF /* PBXContainerItemProxy */;
+		};
+		B2C000000000000000000709 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 1304EFC52082DE82603F0341 /* iHymns */;
+			targetProxy = B2C00000000000000000070A /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -782,6 +851,32 @@
 			};
 			name = Debug;
 		};
+		B2C00000000000000000070C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = app.ihymns.uitests;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = iHymns;
+			};
+			name = Debug;
+		};
+		B2C00000000000000000070D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = app.ihymns.uitests;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = iHymns;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -826,6 +921,15 @@
 			buildConfigurations = (
 				E2254289CCC677C1577230F1 /* Debug */,
 				A8362441998C574420B5E700 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		B2C00000000000000000070B /* Build configuration list for PBXNativeTarget "iHymnsUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B2C00000000000000000070C /* Debug */,
+				B2C00000000000000000070D /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
