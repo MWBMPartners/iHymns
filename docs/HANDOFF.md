@@ -1,6 +1,6 @@
 # Handoff — current state (overwritten each time; history is in `.claude/sessions/`)
 
-**Updated:** 2026-12-21 · **Main AI tool:** Claude Code · **Standards that apply:** B1–B4, B6, B7, B8, B9, B11–B14 (web, PHP, MySQL, Swift; Android/Kotlin later)
+**Updated:** 2026-12-22 · **Main AI tool:** Claude Code · **Standards that apply:** B1–B4, B6, B7, B8, B9, B11–B14 (web, PHP, MySQL, Swift; Android/Kotlin later)
 
 ## Where the work is
 - **Working branch:** `chore/llm-rules-v3.7.0` (local only, not pushed), branched from `alpha` at `ec339be2`.
@@ -15,6 +15,12 @@
 ## Waiting on the owner
 - Create the `release-candidate` branch on GitHub from `main` (blocked for AI tools by the settings).
 - Approval before any push, pull request, tag or upload.
+
+## Public-domain gating (#2280, D-017..D-020, built in part, not reviewed by a second AI tool)
+**Built (commits 2f1925a6, fb968082, 9073a56b, e1b9dd29, 64ea3e05, the songbook-counts, live-activity-title and Apple-header commits):** confirmation columns + migration (not run anywhere); one write core `includes/pd_confirm.php`; entitlement `confirm_public_domain` (admin+); `/manage/public-domain-review` + API `admin_pd_confirm`; scope core `includes/pd_scope.php` (restricted = signed out or no right to copyrighted songs; the tier's copyrighted-songs ability is read live from `tblAccessTiers`, error means restricted, no tier named in code, D-020); `SongData::_visible`, full-song payload, song/audio media bytes, bulk audio manifest, sitemap, songs_index ETag, shared-cache fragments, `X-iHymns-Content-Scope` + `Vary`, `contentScope` in `app_status`/`auth_me`, songbook list/counts, lock-screen title; channel card on `/manage/configuration` (`pd_scope_channels`, default none); Apple Release builds send `X-iHymns-Content-Scope: public-domain` (Info.plist `IHContentScope`).
+**NOT DONE (tracked on #2280):** raw-SQL public readers outside SongData (search snippets paths already covered; `songs_by_tag`, tune/work/writer pages, stats, my_most_viewed, song history, related songs, setlist titles) and the tree-derived PD guard that would enumerate them; set-list and live-session "Song not available" placeholder (O5); Live Follow `StateJson` check (R6); print/PDF and projection paths; service-worker and client cache emptying when `contentScope` changes; Apple/Android cache emptying (offline store, Spotlight, recents); Android header; per-song music strip for `songbook_export`/`bulk_songs` (they go through `contentGatingApply` only if gating is on); Editor2 status line; docs (WHATS-NEW, wiki, privacy/help copy, rule entry in `.claude/CLAUDE.md`, review-notes line); cross-tool review. No real database exists here: the migration, SQL predicates and endpoints were NOT run against MySQL.
+**Owner steps at deploy (per environment):** (1) run the "Public-domain confirmation (#2280)" card on `/manage/setup-database`; (2) on `/manage/tiers` set the **Free tier's "Copyrighted" ability OFF** (D-020: a database setting, no migration); also check `Public` is off and which paid tiers keep it on; (3) give admins `confirm_public_domain` (default admin+), then confirm songs on `/manage/public-domain-review` (nothing is auto-confirmed, so store apps show no songs until you do); (4) tick channels on `/manage/configuration` > "Public-domain songs only" (alpha first; production hides copyrighted songs from signed-out visitors and search); (5) make sure the Apple review account holds no licence and is in no organisation.
+Pre-existing failing checks, not caused by this work: `tests/test-decision-register.js` (supersede links on D-017..D-021), `tests/test-repo-toplevel.js`, memory limit in `test-ccli-resolver.php` and `test-orphan-inventory.php` under `tools/run-php-tests.php` (both pass with `-d memory_limit=-1`).
 
 ## Apple native readiness (phase 0 survey, 2026-12-21)
 - Xcode 27.3 on macOS 27.3; all SDKs installed (iOS, tvOS, watchOS, visionOS, macOS). CoreSimulator self-updated during the survey; `xcodebuild -list` now works.
