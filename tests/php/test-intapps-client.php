@@ -57,11 +57,12 @@ check('a channel-scoped allow-list (e.g. "alpha") never matches a DIFFERENT chan
 
 echo "\n2 — _intappsResolveUrl(): SSRF hardening (stress-test remedy 10)\n";
 
-$httpsOk = _intappsResolveUrl('https://api.mwbmpartners.ltd', '/v1/status', false);
-check('https:// to a real host resolves', $httpsOk !== null && $httpsOk[0] === 'https://api.mwbmpartners.ltd/v1/status');
+/* Literal public IP, not a name: the shared guard now fails CLOSED on a name it cannot look up (#2111 follow-up), so a name here would make this test depend on the network. */
+$httpsOk = _intappsResolveUrl('https://93.184.216.34', '/v1/status', false);
+check('https:// to a real host resolves', $httpsOk !== null && $httpsOk[0] === 'https://93.184.216.34/v1/status');
 
-$httpsPort = _intappsResolveUrl('https://api.mwbmpartners.ltd:8443', '/v1/status', false);
-check('https:// with an explicit port keeps the port', $httpsPort !== null && $httpsPort[0] === 'https://api.mwbmpartners.ltd:8443/v1/status');
+$httpsPort = _intappsResolveUrl('https://93.184.216.34:8443', '/v1/status', false);
+check('https:// with an explicit port keeps the port', $httpsPort !== null && $httpsPort[0] === 'https://93.184.216.34:8443/v1/status');
 
 check(
     'http:// to a NON-loopback host is refused even with the loopback knob ON',
@@ -80,10 +81,10 @@ $localhostOk = _intappsResolveUrl('http://localhost:8124', '/v1/status', true);
 check('the literal host "localhost" is treated as loopback too', $localhostOk !== null);
 check('a URL with no scheme is refused', _intappsResolveUrl('api.mwbmpartners.ltd', '/v1/status', false) === null);
 check('a URL with no host is refused', _intappsResolveUrl('https:///v1/status', '/v1/status', false) === null);
-check('a path without a leading slash is normalised to have one', _intappsResolveUrl('https://api.mwbmpartners.ltd', 'v1/status', false)[0] === 'https://api.mwbmpartners.ltd/v1/status');
+check('a path without a leading slash is normalised to have one', _intappsResolveUrl('https://93.184.216.34', 'v1/status', false)[0] === 'https://93.184.216.34/v1/status');
 check(
     'a stray path/query already present on base_url never leaks into the built URL — host-bound, not string-concatenated',
-    _intappsResolveUrl('https://api.mwbmpartners.ltd/some/other/path?x=1', '/v1/status', false)[0] === 'https://api.mwbmpartners.ltd/v1/status'
+    _intappsResolveUrl('https://93.184.216.34/some/other/path?x=1', '/v1/status', false)[0] === 'https://93.184.216.34/v1/status'
 );
 
 echo "\n3 — _intappsShapeValid(): stress-test remedy 4 (a well-formed envelope\n";

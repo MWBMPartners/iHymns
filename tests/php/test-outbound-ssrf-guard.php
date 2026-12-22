@@ -148,8 +148,8 @@ ok('(a5) RFC1918 172.16-31.x is private', ihymnsHostResolvesPrivate('172.20.3.4'
 ok('(a6) the cloud-metadata link-local address 169.254.169.254 is private',
     ihymnsHostResolvesPrivate('169.254.169.254'));
 ok('(a7) a real public IP (8.8.8.8) is NOT private', !ihymnsHostResolvesPrivate('8.8.8.8'));
-ok('(a8) an unresolvable hostname is NOT treated as private (fails toward "let the real HTTP attempt fail")',
-    !ihymnsHostResolvesPrivate('this-host-does-not-exist-ihymns-test.invalid'));
+ok('(a8) an unresolvable hostname is refused by the yes/no answer (fails CLOSED since the #2111 review follow-up)',
+    ihymnsHostResolvesPrivate('this-host-does-not-exist-ihymns-test.invalid'));
 ok('(a9) an empty host is NOT private (nothing to resolve)', !ihymnsHostResolvesPrivate(''));
 
 $guardSrc = (string)file_get_contents($guardFile);
@@ -323,7 +323,7 @@ $mutatedNoZoneRefusal = str_replace(
 ok('MUTATION setup sanity (a-2111-zone): the zone-id refusal was found in real source',
     $mutatedNoZoneRefusal !== $guardSrc);
 osgWithMutatedSiblingFile($mutatedNoZoneRefusal, $guardFile, function (string $tmp) use ($phpBin) {
-    $result = osgRunIsolated($phpBin, $tmp, "var_export(ihymnsHostResolvesPrivate('[::1%25lo0]'));");
+    $result = osgRunIsolated($phpBin, $tmp, "var_export(ihymnsHostCheck('[::1%25lo0]')['private']);");
     ok('MUTATION PROOF (a-2111-zone): without the zone-id refusal, [::1%25lo0] reads as NOT private',
         $result['code'] === 0 && trim($result['stdout']) === 'false');
 });
@@ -342,7 +342,7 @@ ok('MUTATION setup sanity (a-2111-narrow): the refusal was found in real source'
     $mutatedNarrowedRefusal !== $guardSrc);
 osgWithMutatedSiblingFile($mutatedNarrowedRefusal, $guardFile, function (string $tmp) use ($phpBin) {
     $result = osgRunIsolated($phpBin, $tmp,
-        "var_export([ihymnsHostResolvesPrivate('%31%32%37.0.0.1'), ihymnsHostResolvesPrivate('[::1%25lo0]')]);");
+        "var_export([ihymnsHostCheck('%31%32%37.0.0.1')['private'], ihymnsHostCheck('[::1%25lo0]')['private']]);");
     $got = preg_replace('/\s+/', '', $result['stdout']);
     ok('MUTATION PROOF (a-2111-narrow): with the refusal narrowed, %31%32%37.0.0.1 reads as NOT private while the zone id is still refused',
         $result['code'] === 0 && $got === 'array(0=>false,1=>true,)');
@@ -395,7 +395,7 @@ $mutatedNoBracketStrip = str_replace(
 ok('MUTATION setup sanity (a-F1a): the bracket-strip call removal actually matched real source',
     $mutatedNoBracketStrip !== $guardSrc);
 osgWithMutatedSiblingFile($mutatedNoBracketStrip, $guardFile, function (string $tmp) use ($phpBin) {
-    $result = osgRunIsolated($phpBin, $tmp, "var_export(ihymnsHostResolvesPrivate('[::1]'));");
+    $result = osgRunIsolated($phpBin, $tmp, "var_export(ihymnsHostCheck('[::1]')['private']);");
     ok('MUTATION PROOF (a-F1a): removing the bracket-strip reproduces the exact F-1 bypass ([::1] reads as NOT private)',
         $result['code'] === 0 && trim($result['stdout']) === 'false');
 });
@@ -444,7 +444,7 @@ if ($osgResolverDecodesHex) {
        . "cannot change the answer. Runs for real on Linux, which is what CI uses.\n";
 } else {
     osgWithMutatedSiblingFile($mutatedNoNumericIpv4, $guardFile, function (string $tmp) use ($phpBin) {
-        $result = osgRunIsolated($phpBin, $tmp, "var_export(ihymnsHostResolvesPrivate('0x7f000001'));");
+        $result = osgRunIsolated($phpBin, $tmp, "var_export(ihymnsHostCheck('0x7f000001')['private']);");
         ok('MUTATION PROOF (a-F1b): removing the numeric-IPv4 decode makes 0x7f000001 read as NOT private',
             $result['code'] === 0 && trim($result['stdout']) === 'false');
     });
@@ -465,8 +465,8 @@ ok('(b2) _cuercodeResolveUrl() refuses https to a loopback IP',
     _cuercodeResolveUrl('https://127.0.0.1/', '/api/v1/generate', false) === null);
 ok('(b3) _cuercodeResolveUrl() refuses https to an RFC1918 host',
     _cuercodeResolveUrl('https://10.1.2.3/', '/api/v1/generate', false) === null);
-ok('(b4) _cuercodeResolveUrl() still allows a real public https host',
-    _cuercodeResolveUrl('https://cuercode.net', '/api/v1/generate', false) !== null);
+ok('(b4) _cuercodeResolveUrl() still allows a public https address (a literal IP: a name that cannot be looked up is now refused, #2111 follow-up)',
+    _cuercodeResolveUrl('https://93.184.216.34', '/api/v1/generate', false) !== null);
 ok('(b5) _cuercodeResolveUrl() allows the metadata-shaped address when the loopback-allow knob is ON '
     . '(the documented local/test escape hatch)',
     _cuercodeResolveUrl('https://169.254.169.254/', '/api/v1/generate', true) !== null);
@@ -475,8 +475,8 @@ ok('(b6) _intappsResolveUrl() refuses https to the cloud-metadata address',
     _intappsResolveUrl('https://169.254.169.254/', '/v1/status', false) === null);
 ok('(b7) _intappsResolveUrl() refuses https to a loopback IP',
     _intappsResolveUrl('https://127.0.0.1/', '/v1/status', false) === null);
-ok('(b8) _intappsResolveUrl() still allows a real public https host',
-    _intappsResolveUrl('https://api.mwbmpartners.ltd', '/v1/status', false) !== null);
+ok('(b8) _intappsResolveUrl() still allows a public https address (a literal IP: a name that cannot be looked up is now refused, #2111 follow-up)',
+    _intappsResolveUrl('https://93.184.216.34', '/v1/status', false) !== null);
 ok('(b9) _intappsResolveUrl() allows the metadata-shaped address when the loopback-allow knob is ON',
     _intappsResolveUrl('https://169.254.169.254/', '/v1/status', true) !== null);
 

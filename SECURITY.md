@@ -225,6 +225,13 @@ These are enforced conventions; new code must follow them (see
   between the check and the connection cannot redirect it. A standing test
   reads every PHP file in the app and fails if it finds the tell-tale signs of
   another separate copy (it cannot recognise every way of writing one).
+  Follow-up (review of #2111): the check also refuses a host with a final
+  dot (`127.0.0.1.` reaches loopback through curl), a name it cannot look up
+  (it fails closed), and the `fec0::/10` and `192.88.99.0/24` ranges. Every
+  outbound call sets no proxy, so a server proxy variable cannot route around
+  the checked address. The webhook sender converts international names to
+  their plain-letters form before checking and pinning, and refuses the
+  delivery if curl connected to an address other than the pinned one.
 - **Organisation-logo SVG uploads are sanitised by a dedicated, stricter module**
   (#1830) — `includes/svg_sanitizer.php`, separate from and stricter than the
   print-layout sanitiser above (which correctly keeps blocking `<svg>` outright).

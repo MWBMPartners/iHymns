@@ -64,7 +64,10 @@ function webhookValidateTargetUrl(string $url): array
         return ['ok' => false, 'error' => 'Target URL must be an absolute URL with a host.'];
     }
     $scheme = strtolower((string)$parts['scheme']);
-    $host   = strtolower((string)$parts['host']);
+    $host   = ihymnsNormalizeHostName((string)$parts['host']);   /* same canonical form the sender dials (#2111) */
+    if ($host === null) {
+        return ['ok' => false, 'error' => 'Target URL must use a host name or an ordinary IP address.'];
+    }
     $allowLoopback = webhookAllowLoopback();
     $isLoopbackHost = in_array($host, ['127.0.0.1', '::1', 'localhost'], true);
     $port = isset($parts['port']) ? (int)$parts['port'] : ($scheme === 'https' ? 443 : 80);
@@ -105,6 +108,9 @@ function webhookValidateTargetUrl(string $url): array
  *  WHY: the per-host cap that blunts using us as a DDoS multiplier (design §7.4). */
 function webhookPerHostActiveCount(\mysqli $db, string $host, string $chan, int $excludeId = 0): int
 {
+    /* Same canonical spelling the saved TargetHost uses, so "Host." or capitals cannot
+       dodge the cap (#2111). A name that cannot be converted keeps its typed form. */
+    $host = ihymnsNormalizeHostName($host) ?? $host;
     $stmt = $db->prepare(
         "SELECT COUNT(*) FROM tblWebhookSubscriptions
           WHERE Channel = ? AND TargetHost = ? AND Status = 'active' AND Id <> ?"

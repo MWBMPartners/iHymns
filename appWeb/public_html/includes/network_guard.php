@@ -279,6 +279,10 @@ function _ihymnsAddressFilterVarMisses(string $ip): bool
             || ($b[0] === 198 && ($b[1] === 18 || $b[1] === 19))) {
             return true;
         }
+        /* 192.88.99.0/24 — the old 6to4 relay anycast block (RFC 7526, retired): never a real destination (#2111) */
+        if ($b[0] === 192 && $b[1] === 88 && $b[2] === 99) {
+            return true;
+        }
         /* 224.0.0.0/4 — multicast */
         return $b[0] >= 224 && $b[0] <= 239;
     }
@@ -287,6 +291,11 @@ function _ihymnsAddressFilterVarMisses(string $ip): bool
     }
     /* ff00::/8 — IPv6 multicast */
     if ($b[0] === 0xff) {
+        return true;
+    }
+    /* fec0::/10 — the old IPv6 "site-local" block (RFC 3879, deprecated). It was the
+       IPv6 twin of 10.x / 192.168.x, so it must be refused like them (#2111). */
+    if ($b[0] === 0xfe && ($b[1] & 0xc0) === 0xc0) {
         return true;
     }
     /* More ranges that are never a real public destination (#2229):
@@ -387,6 +396,55 @@ function ihymnsAddressIsPrivate(string $ip): bool
 }
 
 /**
+ * ELI5: are these two IP texts the same address? Compared as raw bytes, so capitals,
+ * zero-padding and an IPv6 spelling of one address all count as equal. (#2111)
+ */
+function ihymnsSameAddress(string $a, string $b): bool
+{
+    $pa = @inet_pton($a);
+    $pb = @inet_pton($b);
+    return $pa !== false && $pb !== false && $pa === $pb;
+}
+
+/**
+ * One spelling for a host NAME, so every comparison and every lookup sees the same text (#2111).
+ *
+ * ELI5: "Ihymns.App.", "ihymns.app" and "IHYMNS.APP" are one place. A name with
+ * accents ("bücher.example") is also written in a plain-letters form
+ * ("xn--bcher-kva.example") — curl always uses that plain form. This function
+ * turns any spelling into that one canonical form, so a check, a lookup, a pin
+ * and a comparison all talk about the same thing.
+ *
+ * WHAT IT DOES: trims spaces, removes ONE trailing dot (a name written with a
+ * final dot means the same place; two dots is not a valid name and is left alone
+ * so it fails), lower-cases, and converts a non-ASCII name with idn_to_ascii().
+ * It leaves square brackets and percent signs alone (other functions judge those).
+ *
+ * @param string $host A host as typed or as parse_url() gave it.
+ * @return string|null The canonical host, or null when the name has non-ASCII
+ *                     letters and cannot be converted (no `intl`, or invalid):
+ *                     the caller must REFUSE it, never guess.
+ */
+function ihymnsNormalizeHostName(string $host): ?string
+{
+    $host = trim($host);
+    if ($host !== '' && substr($host, -1) === '.') {
+        $host = substr($host, 0, -1);
+    }
+    if (preg_match('/[^\x00-\x7F]/', $host) === 1) {
+        if (!function_exists('idn_to_ascii')) {
+            return null;
+        }
+        $ascii = @idn_to_ascii($host, IDNA_NONTRANSITIONAL_TO_ASCII, INTL_IDNA_VARIANT_UTS46);
+        if (!is_string($ascii) || $ascii === '') {
+            return null;
+        }
+        $host = $ascii;
+    }
+    return strtolower($host);
+}
+
+/**
  * Look a host up, judge every address it leads to, and hand back both the
  * verdict and the addresses that were judged. (#2111)
  *
@@ -470,6 +528,16 @@ function ihymnsHostCheck(string $host): array
     if ($host === '') {
         return ['private' => false, 'ips' => []];
     }
+    /* One trailing dot (and an international name's xn-- form) is dealt with BEFORE
+       judging (#2111). "127.0.0.1." is not a valid IP text to PHP, so it used to fall
+       through to a DNS lookup, find nothing, and come back "not private" — while curl
+       reads it as 127.0.0.1 and connects to loopback. A name that cannot be turned
+       into its plain-letters form is refused. */
+    $normalised = ihymnsNormalizeHostName($host);
+    if ($normalised === null) {
+        return ['private' => true, 'ips' => []];
+    }
+    $host = $normalised;
     $host = ihymnsNormalizeHostLiteral($host);        /* F-1: [::1] -> ::1 before any classification */
     $ips = [];
     if (filter_var($host, FILTER_VALIDATE_IP)) {
@@ -539,5 +607,11 @@ function ihymnsHostCheck(string $host): array
  */
 function ihymnsHostResolvesPrivate(string $host): bool
 {
-    return ihymnsHostCheck($host)['private'];
+    $check = ihymnsHostCheck($host);
+    /* FAIL CLOSED (#2111): a non-empty host that gave no address at all is refused.
+       Before, "cannot look it up" meant "not private", which let a spelling PHP could
+       not read but curl could (such as "127.0.0.1.") straight through. The cost is that
+       a typo or a DNS outage is now refused here instead of failing later at connect:
+       the request would have failed anyway. */
+    return $check['private'] || ($check['ips'] === [] && trim($host) !== '');
 }

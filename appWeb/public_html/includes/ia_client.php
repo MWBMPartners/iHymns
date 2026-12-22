@@ -353,6 +353,8 @@ function _iaHttpGet(string $url, int $timeoutSeconds, int $maxBytes): ?array
 
     curl_setopt_array($ch, [
         CURLOPT_URL            => $url,
+        CURLOPT_PROXY          => '',   /* never via a proxy (#2111): a server proxy variable must not bypass the host check */
+        CURLOPT_NOPROXY        => '*',
         CURLOPT_HTTPGET        => true,
         CURLOPT_HTTPHEADER     => ['Accept: application/json, text/plain, */*'],
         CURLOPT_USERAGENT      => IA_USER_AGENT,

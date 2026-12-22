@@ -390,12 +390,41 @@ function webhookCheckTargetHost(string $host, bool $allowLoopbackHost): array
  */
 function webhookIsSelfHost(string $host): bool
 {
-    $host = strtolower($host);
+    /* One shared spelling (lower case, one trailing dot removed, international names
+       in their plain-letters form) so "ihymns.app." or "IHYMNS.APP" cannot dodge it (#2111).
+       A name that cannot be converted is not "self": the dial-time host check refuses it. */
+    $host = ihymnsNormalizeHostName($host);
+    if ($host === null) {
+        return false;
+    }
     if (in_array($host, WEBHOOK_CANONICAL_HOSTS, true)) {
         return true;
     }
-    $self = strtolower((string)($_SERVER['HTTP_HOST'] ?? ''));
-    return $self !== '' && $host === $self;
+    $self = ihymnsNormalizeHostName((string)($_SERVER['HTTP_HOST'] ?? ''));
+    return $self !== null && $self !== '' && $host === $self;
+}
+
+/**
+ * ELI5: build the URL curl will dial, with the canonical host in place of the typed
+ * one. Everything else (user info, port, path, query) is kept. (#2111)
+ *
+ * @param array<string,mixed> $parts parse_url() result.
+ */
+function webhookRebuildUrlWithHost(array $parts, string $host): string
+{
+    $url = strtolower((string)$parts['scheme']) . '://';
+    if (isset($parts['user'])) {
+        $url .= $parts['user'] . (isset($parts['pass']) ? ':' . $parts['pass'] : '') . '@';
+    }
+    $url .= (strpos($host, ':') !== false && $host[0] !== '[') ? '[' . $host . ']' : $host;
+    if (isset($parts['port'])) {
+        $url .= ':' . (int)$parts['port'];
+    }
+    $url .= (string)($parts['path'] ?? '');
+    if (isset($parts['query'])) {
+        $url .= '?' . $parts['query'];
+    }
+    return $url;
 }
 
 /**
@@ -421,7 +450,16 @@ function webhookHttpPost(string $url, string $body, array $headers): array
         return $result;
     }
     $scheme = strtolower((string)$parts['scheme']);
-    $host   = strtolower((string)$parts['host']);
+    /* One canonical host (#2111): lower case, one trailing dot removed, an international
+       name in its plain-letters (xn--) form. curl always converts to that form before it
+       looks at CURLOPT_RESOLVE, so the check AND the pin below must use it too, or curl
+       ignores the pin and looks the name up again (DNS rebinding). A non-ASCII name that
+       cannot be converted is refused. */
+    $host = ihymnsNormalizeHostName((string)$parts['host']);
+    if ($host === null) {
+        $result['err'] = 'host_form';
+        return $result;
+    }
     $isLoopbackHost = in_array($host, ['127.0.0.1', '::1', 'localhost'], true);
     $port   = isset($parts['port']) ? (int)$parts['port'] : ($scheme === 'https' ? 443 : 80);
 
@@ -464,6 +502,8 @@ function webhookHttpPost(string $url, string $body, array $headers): array
         $result['err'] = 'curl_init';
         return $result;
     }
+    /* Dial the canonical host, so the name curl pins on is the name we pinned (#2111). */
+    $dialUrl = webhookRebuildUrlWithHost($parts, $host);
     $buf = '';
     $cap = WEBHOOK_MAX_RESPONSE_BYTES;
     $writeFn = static function ($handle, string $chunk) use (&$buf, $cap): int {
@@ -474,7 +514,9 @@ function webhookHttpPost(string $url, string $body, array $headers): array
         return strlen($chunk);
     };
     curl_setopt_array($ch, [
-        CURLOPT_URL            => $url,
+        CURLOPT_URL            => $dialUrl,
+        CURLOPT_PROXY          => '',   /* never via a proxy: the pin below would not apply (#2111) */
+        CURLOPT_NOPROXY        => '*',
         CURLOPT_RESOLVE        => [$host . ':' . $port . ':' . $pinIp], /* connect to the checked address — defeats DNS rebinding */
         CURLOPT_POST           => true,
         CURLOPT_POSTFIELDS     => $body,
@@ -492,10 +534,20 @@ function webhookHttpPost(string $url, string $body, array $headers): array
     $errno  = curl_errno($ch);
     $errstr = curl_error($ch);
     $status = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $primaryIp = (string)curl_getinfo($ch, CURLINFO_PRIMARY_IP);
 
     $result['ms']     = (int)round((microtime(true) - $t0) * 1000);
     $result['status'] = $status;
     $result['body']   = $buf;
+    if ($primaryIp !== '' && !ihymnsSameAddress($primaryIp, $pinIp)) {
+        /* curl dialled somewhere other than the address we checked and pinned: the pin
+           was ignored. Report it as a failure and drop the response (#2111). */
+        $result['err']    = 'pin_mismatch';
+        $result['status'] = 0;
+        $result['body']   = '';
+        error_log('webhookHttpPost: connected to ' . $primaryIp . ' but pinned ' . $pinIp . ' for host ' . $host);
+        return $result;
+    }
     if ($errno !== 0) {
         /* Sanitised class only — never a response body, never a secret. */
         $result['err'] = 'curl_' . $errno . ($errstr !== '' ? ': ' . substr($errstr, 0, 120) : '');

@@ -638,6 +638,8 @@ function intappsRequest(string $method, string $path, ?string $rawBody = null): 
 
     curl_setopt_array($ch, [
         CURLOPT_URL            => $url,
+        CURLOPT_PROXY          => '',   /* never via a proxy (#2111): a server proxy variable must not bypass the host check */
+        CURLOPT_NOPROXY        => '*',
         CURLOPT_CUSTOMREQUEST  => $method,
         CURLOPT_HTTPHEADER     => $headers,
         CURLOPT_USERAGENT      => $config['user_agent'],

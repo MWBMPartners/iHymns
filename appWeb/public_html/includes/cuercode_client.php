@@ -352,6 +352,8 @@ function _cuercodeHttpExec(array $config, string $url, string $body): array
     };
     curl_setopt_array($ch, [
         CURLOPT_URL            => $url,
+        CURLOPT_PROXY          => '',   /* never via a proxy (#2111): a server proxy variable must not bypass the host check */
+        CURLOPT_NOPROXY        => '*',
         CURLOPT_POST           => true,
         CURLOPT_POSTFIELDS     => $body,
         CURLOPT_HTTPHEADER     => [
