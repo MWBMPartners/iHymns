@@ -398,10 +398,171 @@ function serviceMode_cleanState(mixed $state): ?string
         }
     }
 
+    /* #2305 W5 — `run`: where the leader is in a running service (set-list
+       Service mode, D-037). Its own cleaner so the shape lives in ONE place. */
+    $run = serviceMode_cleanRun($state['run'] ?? null);
+    if ($run !== null) {
+        $clean['run'] = $run;
+    }
+
     if (!$clean) {
         return null;
     }
     return json_encode($clean, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+}
+
+/**
+ * Clean a free-text step name ("Prayer", "Sermon") for the `run` block.
+ * Control and invisible-format characters are removed, ends trimmed, and the
+ * result cut to 60 characters. It is shown by followers as plain text, never
+ * as markup.
+ */
+function serviceMode_cleanRunLabel(mixed $label): string
+{
+    if (!is_string($label)) { return ''; }
+    $label = preg_replace('/[\p{Cc}\p{Cf}]/u', '', $label) ?? '';
+    return mb_substr(trim($label), 0, 60);
+}
+
+/**
+ * #2305 W5 (D-037 / D-038) — clean the leader's `run` block: "song 3 of 7,
+ * and this is what comes next".
+ *
+ * Accepted shape (anything else is dropped; a bad whole block is dropped
+ * whole, so a reader never meets half of one):
+ *   position  1-based whole number, 1..9999 (required)
+ *   total     whole number, position..9999 (required)
+ *   showOrder the leader's "Show the order" switch; absent means true
+ *   current   optional {kind:'song'} or {kind:'cue', label}
+ *   next      optional {kind:'song', songId} or {kind:'cue', label}
+ *
+ * ⚠️ `next.songId` is stored here so the SERVER can look the title up when a
+ * follower asks. It must never reach a follower: every place that sends a
+ * stored state to a follower goes through serviceMode_followerState(), which
+ * removes it (guarded by tests/php/test-service-run-followers.php).
+ *
+ * @return array<string,mixed>|null
+ */
+function serviceMode_cleanRun(mixed $run): ?array
+{
+    if (!is_array($run)) { return null; }
+    foreach (['position', 'total'] as $k) {
+        if (!isset($run[$k]) || !is_numeric($run[$k])) { return null; }
+    }
+    $position = (int)$run['position'];
+    $total    = (int)$run['total'];
+    if ($position < 1 || $total < $position || $total > 9999) { return null; }
+
+    $out = [
+        'position'  => $position,
+        'total'     => $total,
+        'showOrder' => !array_key_exists('showOrder', $run) || (bool)$run['showOrder'],
+    ];
+
+    foreach (['current', 'next'] as $slot) {
+        $item = $run[$slot] ?? null;
+        if (!is_array($item) || !isset($item['kind']) || !is_string($item['kind'])) { continue; }
+        if ($item['kind'] === 'cue') {
+            $out[$slot] = ['kind' => 'cue', 'label' => serviceMode_cleanRunLabel($item['label'] ?? '')];
+        } elseif ($item['kind'] === 'song') {
+            if ($slot === 'current') {
+                $out[$slot] = ['kind' => 'song'];
+            } elseif (isset($item['songId']) && is_string($item['songId'])
+                && preg_match('/^[A-Za-z0-9_\-]{1,20}$/', $item['songId'])) {
+                $out[$slot] = ['kind' => 'song', 'songId' => $item['songId']];
+            }
+        }
+    }
+    return $out;
+}
+
+/**
+ * PURE: the follower's view of a stored `run` block. Never carries a song id.
+ * A next song shows a title only when `$nextTitle` is given (the caller has
+ * checked the public-domain and licence rules); otherwise it is
+ * {kind:'song', available:false}, which the client shows as "Next: song 4 of 7"
+ * (D-038).
+ *
+ * @param array<string,mixed> $run
+ * @return array<string,mixed>
+ */
+function serviceMode_followerRunShape(array $run, ?string $nextTitle): array
+{
+    $out = [
+        'position'  => (int)($run['position'] ?? 0),
+        'total'     => (int)($run['total'] ?? 0),
+        'showOrder' => !array_key_exists('showOrder', $run) || (bool)$run['showOrder'],
+    ];
+    $cur = $run['current'] ?? null;
+    if (is_array($cur) && ($cur['kind'] ?? '') === 'cue') {
+        $out['current'] = ['kind' => 'cue', 'label' => (string)($cur['label'] ?? '')];
+    } elseif (is_array($cur) && ($cur['kind'] ?? '') === 'song') {
+        $out['current'] = ['kind' => 'song'];
+    }
+    $next = $run['next'] ?? null;
+    if (is_array($next) && ($next['kind'] ?? '') === 'cue') {
+        $out['next'] = ['kind' => 'cue', 'label' => (string)($next['label'] ?? '')];
+    } elseif (is_array($next) && ($next['kind'] ?? '') === 'song') {
+        $out['next'] = ($nextTitle !== null && $nextTitle !== '')
+            ? ['kind' => 'song', 'available' => true, 'title' => $nextTitle]
+            : ['kind' => 'song', 'available' => false];
+    }
+    return $out;
+}
+
+/**
+ * The title of the next song, or null when this follower may not be told it
+ * (public-domain-only viewing, rule #57, D-017) or the song is gone. It uses
+ * the SAME visible / servable / audience predicates as every other public song
+ * read (pd_scope.php), in ONE query that both checks and fetches, so the title
+ * cannot be read without the check. FAILS CLOSED: any error gives null.
+ */
+function serviceMode_followerNextTitle(\mysqli $db, string $songId): ?string
+{
+    try {
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_soft_delete.php';
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'songbook_visibility.php';
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'pd_scope.php';
+        $sql = 'SELECT s.`Title` FROM `tblSongs` s WHERE s.`SongId` = ? AND '
+             . songVisibleSql($db, 's') . ' AND ' . songServableSql($db, 's') . ' AND ' . songAudienceSql($db, 's')
+             . ' LIMIT 1';
+        $st = $db->prepare($sql);
+        $st->bind_param('s', $songId);
+        $st->execute();
+        $row = $st->get_result()->fetch_assoc();
+        $st->close();
+        $title = is_array($row) ? (string)($row['Title'] ?? '') : '';
+        return $title !== '' ? $title : null;
+    } catch (\Throwable $e) {
+        error_log('[service_mode] follower next-title lookup failed, withholding: ' . $e->getMessage());
+        return null;
+    }
+}
+
+/**
+ * THE ONE way a stored broadcast state is turned into what a follower is sent
+ * (service_join / service_poll / live_follow_join / live_follow_poll). Without
+ * a `run` block the decoded state is returned unchanged. With one, the next
+ * song's id is removed and its title is added only after the public-domain and
+ * licence check. `Channel` filtering stays in each caller's own session query.
+ *
+ * @return array<string,mixed>|null
+ */
+function serviceMode_followerState(\mysqli $db, mixed $stateJson): ?array
+{
+    if (!is_string($stateJson) || $stateJson === '') { return null; }
+    $state = json_decode($stateJson, true);
+    if (!is_array($state)) { return null; }
+    if (!array_key_exists('run', $state)) { return $state; }
+    $run = $state['run'];
+    if (!is_array($run)) { unset($state['run']); return $state; }
+    $title = null;
+    $nextId = $run['next']['songId'] ?? null;
+    if (is_array($run['next'] ?? null) && ($run['next']['kind'] ?? '') === 'song' && is_string($nextId) && $nextId !== '') {
+        $title = serviceMode_followerNextTitle($db, $nextId);
+    }
+    $state['run'] = serviceMode_followerRunShape($run, $title);
+    return $state;
 }
 
 /**

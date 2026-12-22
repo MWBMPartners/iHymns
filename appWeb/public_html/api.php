@@ -26679,7 +26679,7 @@ if ($action !== null) {
                 'hostDisplayName' => (string)($row['HostName'] ?? ''),
                 'currentSongId'   => $row['CurrentSongId'],
                 'componentIndex'  => $row['CurrentComponentIndex'] !== null ? (int)$row['CurrentComponentIndex'] : null,
-                'state'           => $row['StateJson'] !== null ? json_decode($row['StateJson'], true) : null,
+                'state'           => serviceMode_followerState(getDbMysqli(), $row['StateJson']),
                 'revision'        => (int)$row['StateRevision'],
             ] + pdScopeFollowerSongFlag(getDbMysqli(), $row['CurrentSongId']));
             break;
@@ -26745,7 +26745,7 @@ if ($action !== null) {
                 'changed'        => true,
                 'currentSongId'  => $row['CurrentSongId'],
                 'componentIndex' => $row['CurrentComponentIndex'] !== null ? (int)$row['CurrentComponentIndex'] : null,
-                'state'          => $row['StateJson'] !== null ? json_decode($row['StateJson'], true) : null,
+                'state'          => serviceMode_followerState(getDbMysqli(), $row['StateJson']),
                 'revision'       => $rev,
             ] + pdScopeFollowerSongFlag(getDbMysqli(), $row['CurrentSongId']));
             break;
@@ -27366,7 +27366,7 @@ if ($action !== null) {
                 'pollIntervalMs' => serviceMode_pollIntervalMs($joinRole),
                 'currentSongId' => $m['CurrentSongId'] ?? null,
                 'componentIndex' => isset($m['CurrentComponentIndex']) ? (int)$m['CurrentComponentIndex'] : null,
-                'state' => isset($m['StateJson']) && $m['StateJson'] !== null ? json_decode((string)$m['StateJson'], true) : null,
+                'state' => serviceMode_followerState(getDbMysqli(), $m['StateJson'] ?? null),
                 'revision' => (int)($m['StateRevision'] ?? 0),
             ] + pdScopeFollowerSongFlag(getDbMysqli(), $m['CurrentSongId'] ?? null));
             break;
@@ -27446,7 +27446,7 @@ if ($action !== null) {
                 'changed' => true,
                 'currentSongId' => $row['CurrentSongId'] ?? null,
                 'componentIndex' => isset($row['CurrentComponentIndex']) ? (int)$row['CurrentComponentIndex'] : null,
-                'state' => isset($row['StateJson']) && $row['StateJson'] !== null ? json_decode((string)$row['StateJson'], true) : null,
+                'state' => serviceMode_followerState(getDbMysqli(), $row['StateJson'] ?? null),
                 'revision' => $revision,
             ] + pdScopeFollowerSongFlag(getDbMysqli(), $row['CurrentSongId'] ?? null));
             break;

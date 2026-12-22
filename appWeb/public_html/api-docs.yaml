@@ -29369,4 +29369,25 @@ components:
           minimum: -12
           maximum: 12
           description: Semitone transpose offset, clamped to [-12, 12].
+        run:
+          type: object
+          description: |
+            (#2305, D-037/D-038) Where the leader is in a running set-list
+            service. Sent by the leader as `position` (1-based), `total`,
+            optional `showOrder` (default true), optional `current`
+            (`{kind: song}` or `{kind: cue, label}`) and `next` (`{kind: song,
+            songId}` or `{kind: cue, label}`). A block with a bad position or
+            total is dropped whole. **Followers never receive `next.songId`.**
+            A follower receives `next` as `{kind: cue, label}`, or for a song
+            `{kind: song, available: true, title}` only when the public-domain
+            and licence rules let that follower see the song, otherwise
+            `{kind: song, available: false}` (shown as "Next: song 4 of 7"
+            with no title). The same check and the same `Channel` wall as the
+            current-song fields apply.
+          properties:
+            position: { type: integer, minimum: 1, maximum: 9999 }
+            total: { type: integer, minimum: 1, maximum: 9999 }
+            showOrder: { type: boolean }
+            current: { type: object }
+            next: { type: object }
 
