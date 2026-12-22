@@ -5012,23 +5012,33 @@ body.reduce-motion .theme-chip:focus-visible {
 }
 
 .playlist-bar-btn {
-    flex-shrink: 0;
+    flex: 1 1 0;
+    min-width: 44px;               /* 44px touch target (#2305, WCAG 2.5.8 / Apple HIG) */
+    min-height: 44px;
     border-radius: var(--radius-pill);
-    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-align: start;
+    line-height: 1.15;
 }
 
-/* The "Next: <title>" label is the first thing to go when space is tight —
-   the chevron still says which way it goes. */
+/* The "Next: <title>" label shows the whole title on up to two lines instead
+   of cutting it at 12 or 6 characters (#2305). */
 .playlist-bar-btn-label {
-    display: inline-block;
-    max-width: 12ch;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
     overflow: hidden;
-    text-overflow: ellipsis;
-    vertical-align: bottom;
+    overflow-wrap: anywhere;
+    white-space: normal;
 }
 
 .playlist-bar-exit {
     flex-shrink: 0;
+    min-width: 44px;
+    min-height: 44px;
     padding: 0 0.35rem;
     color: var(--bs-secondary-color, #6c757d);
     text-decoration: none;
@@ -5048,12 +5058,39 @@ body.has-playlist-bar .song-navigation {
     display: none;
 }
 
+/* End-of-list screen (#2305): a fixed overlay on <body>, torn down first on
+   every navigation (rule #32). */
+.setlist-end-screen {
+    position: fixed;
+    inset: 0;
+    z-index: 1045;                 /* above the bar (1035), below modals (1055) */
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    background-color: rgba(0, 0, 0, 0.6);
+}
+.setlist-end-card {
+    max-width: 28rem;
+    width: 100%;
+    padding: 1.5rem;
+    border-radius: var(--radius-lg, 0.75rem);
+    background-color: var(--bs-body-bg, #fff);
+    color: var(--bs-body-color, #212529);
+    box-shadow: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.3);
+}
+.setlist-end-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+.setlist-end-btn {
+    flex: 1 1 auto;
+    min-width: 44px;
+    min-height: 44px;
+}
+
 @media (max-width: 420px) {
-    /* On the narrowest phones drop the next-song title entirely rather than
-       let the bar wrap into two lines or overflow the viewport. */
-    .playlist-bar-btn-label {
-        max-width: 6ch;
-    }
     .playlist-bar-name {
         max-width: 14ch;
     }

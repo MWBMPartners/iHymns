@@ -125,42 +125,46 @@ function extractBody(source, anchor) {
     return source.slice(anchorIdx, endIdx + 1);
 }
 
-/** Describes setlist.js's wake-lock wiring, given its raw source text. */
+/** Describes setlist.js's wake-lock wiring, given its raw source text.
+ *  #2305: the lock is held while a SET is active (on any page), not while the
+ *  bar happens to be on screen, so the acquire/release live in ONE method,
+ *  _syncWakeLock(), that the render method, setPlaylistContext() and
+ *  clearPlaylistContext() all call. */
 function setlistWakeLockChecks(rawSrc) {
     const src = stripBlockComments(rawSrc);
     const render = extractBody(src, 'renderSongNavigation() {');
     const clear = extractBody(src, 'clearPlaylistContext() {');
+    const arm = extractBody(src, 'setPlaylistContext(ctx) {');
+    const sync = extractBody(src, '_syncWakeLock() {');
 
     const removeIdx  = render ? render.indexOf("getElementById('setlist-song-nav')?.remove()") : -1;
     const noNavIdx   = render ? render.indexOf('if (!nav)') : -1;
-    const releaseIdx = render ? render.indexOf('releaseWakeLock(') : -1;
+    const syncInNoNav = render && noNavIdx !== -1 ? render.indexOf('this._syncWakeLock()', noNavIdx) : -1;
     const appendIdx  = render ? render.indexOf('document.body.appendChild(navEl)') : -1;
-    const acquireIdx = render ? render.indexOf('acquireWakeLock(') : -1;
+    const syncAfterAppend = render && appendIdx !== -1 ? render.indexOf('this._syncWakeLock()', appendIdx) : -1;
 
     return {
         importsHelper: /import\s*\{\s*acquireWakeLock\s*,\s*releaseWakeLock\s*\}\s*from\s*['"]\.\.\/utils\/wake-lock\.js['"]/.test(src),
         renderFound: render !== null,
         clearFound: clear !== null,
-        renderReleases: releaseIdx !== -1,
-        renderAcquires: acquireIdx !== -1,
-        /* The bar's own removal, and the branch that decides no new bar is
-           coming (so the lock should be let go), must both come before the
-           release call — the "same teardown" rule #32 asks for. */
-        removeBeforeRelease: removeIdx !== -1 && noNavIdx !== -1 && releaseIdx !== -1
-            && removeIdx < noNavIdx && noNavIdx < releaseIdx,
-        /* The lock must only be asked for once the bar is actually on
-           screen — never ahead of document.body.appendChild(navEl). */
-        acquireAfterAppend: appendIdx !== -1 && acquireIdx !== -1 && appendIdx < acquireIdx,
-        /* Both sides must read/write the SAME flag — a second, driftable
-           flag (or a raw unconditional call) is exactly the router's
-           double-call race this flag exists to prevent (see the
-           constructor's own _wakeLockHeld doc-comment). */
-        renderFlagGated: render
-            ? /this\._wakeLockHeld\s*=\s*false;\s*releaseWakeLock\(\)/.test(render)
-              && /this\._wakeLockHeld\s*=\s*true;\s*acquireWakeLock\(\)/.test(render)
-            : false,
-        clearReleases: clear ? /releaseWakeLock\(/.test(clear) : false,
-        clearFlagGated: clear ? /this\._wakeLockHeld\s*=\s*false;\s*releaseWakeLock\(\)/.test(clear) : false,
+        syncFound: sync !== null,
+        /* The ONE place that asks and lets go, both behind the same flag. */
+        syncAcquires: sync ? /this\._wakeLockHeld\s*=\s*true;\s*acquireWakeLock\(\)/.test(sync) : false,
+        syncReleases: sync ? /this\._wakeLockHeld\s*=\s*false;\s*releaseWakeLock\(\)/.test(sync) : false,
+        /* "A set is active" is read from the stored context, not from the bar. */
+        syncReadsContext: sync ? /getPlaylistContext\(\)/.test(sync) : false,
+        /* The end of the local day lets the screen sleep again. */
+        syncHasMidnight: sync ? /msUntilLocalMidnight\(/.test(sync) : false,
+        /* The render method no longer calls release/acquire itself (a second,
+           driftable copy of the flag logic), only the shared method. */
+        renderNoRawCalls: render ? !/acquireWakeLock\(|releaseWakeLock\(/.test(render) : false,
+        /* On a page with no bar (e.g. /setlist) the render method must call the
+           shared method, NOT release: that is what keeps the screen awake there. */
+        removeBeforeSyncInNoNav: removeIdx !== -1 && noNavIdx !== -1 && syncInNoNav !== -1
+            && removeIdx < noNavIdx && noNavIdx < syncInNoNav,
+        syncAfterAppend: appendIdx !== -1 && syncAfterAppend !== -1,
+        armSyncs: arm ? /this\._syncWakeLock\(\)/.test(arm) : false,
+        clearSyncs: clear ? /this\._syncWakeLock\(\)/.test(clear) : false,
     };
 }
 
@@ -261,18 +265,60 @@ async function main() {
     const sl = setlistWakeLockChecks(setlistSrc);
     check('imports acquireWakeLock/releaseWakeLock from the ONE shared helper',
         () => assert.ok(sl.importsHelper));
-    check('renderSongNavigation() calls releaseWakeLock()', () => assert.ok(sl.renderReleases));
-    check('renderSongNavigation() calls acquireWakeLock()', () => assert.ok(sl.renderAcquires));
-    check('...the bar is removed, and "nothing to show" decided, BEFORE the release (rule #32 — same teardown)',
-        () => assert.ok(sl.removeBeforeRelease));
-    check('...the lock is only requested AFTER the bar is actually appended to the page',
-        () => assert.ok(sl.acquireAfterAppend));
-    check('...both calls are gated on the SAME _wakeLockHeld flag, never a second driftable copy',
-        () => assert.ok(sl.renderFlagGated));
-    check('clearPlaylistContext() ("Leave set list playback") also releases the lock',
-        () => assert.ok(sl.clearReleases));
-    check('...gated on the same flag renderSongNavigation() uses',
-        () => assert.ok(sl.clearFlagGated));
+    check('_syncWakeLock() is the ONE place that acquires, behind the _wakeLockHeld flag', () => assert.ok(sl.syncAcquires));
+    check('_syncWakeLock() is the ONE place that releases, behind the same flag', () => assert.ok(sl.syncReleases));
+    check('...whether a set is active is read from the stored context, not from the bar', () => assert.ok(sl.syncReadsContext));
+    check('...the keep-awake ends at the end of the local day', () => assert.ok(sl.syncHasMidnight));
+    check('renderSongNavigation() makes no raw acquire/release call of its own', () => assert.ok(sl.renderNoRawCalls));
+    check('...on a page with no bar (/setlist) it calls the shared method AFTER the teardown, never a bare release (rule #32)',
+        () => assert.ok(sl.removeBeforeSyncInNoNav));
+    check('...and after the bar is appended', () => assert.ok(sl.syncAfterAppend));
+    check('setPlaylistContext() (arming, also from /setlist) syncs the lock', () => assert.ok(sl.armSyncs));
+    check('clearPlaylistContext() ("Leave", end screen) syncs the lock, so it is released', () => assert.ok(sl.clearSyncs));
+
+    /* BEHAVIOUR of the real _syncWakeLock source, run with stand-ins. */
+    console.log('\nsetlist.js — _syncWakeLock() behaviour (the real source, run)\n');
+    const syncSrc = extractBody(stripBlockComments(setlistSrc), '_syncWakeLock() {');
+    function makeSync() {
+        const calls = { acquire: 0, release: 0, cleared: 0, timers: [] };
+        const fn = new Function('acquireWakeLock', 'releaseWakeLock', 'msUntilLocalMidnight', 'setTimeout', 'clearTimeout',
+            'return function ' + syncSrc.replace('_syncWakeLock()', 'sync()'));
+        const sync = fn(
+            () => { calls.acquire++; }, () => { calls.release++; }, () => 12345,
+            (f, ms) => { calls.timers.push({ f, ms }); return calls.timers.length; }, () => {});
+        const self = {
+            _wakeLockHeld: false, _midnightTimer: null, ctx: null,
+            getPlaylistContext() { return this.ctx; },
+            clearPlaylistContext() { this.ctx = null; calls.cleared++; this.sync(); },
+            app: { showToast() {} },
+        };
+        self.sync = () => sync.call(self);
+        return { self, calls };
+    }
+    let h = makeSync();
+    h.self.ctx = { songIds: ['A-1'] };
+    h.self.sync();
+    check('a set is active on the set list page (no bar, no song): the screen is held', () => assert.strictEqual(h.calls.acquire, 1));
+    h.self.sync(); h.self.sync();
+    check('repeated calls (the router calls twice per navigation) do not ask again', () => assert.strictEqual(h.calls.acquire, 1));
+    check('the end-of-day timer was set to the time to midnight', () => assert.strictEqual(h.calls.timers[0].ms, 12345));
+    h.self.ctx = null; h.self.sync();
+    check('leaving the set releases it, once', () => assert.strictEqual(h.calls.release, 1));
+    h.self.sync();
+    check('...and never releases twice', () => assert.strictEqual(h.calls.release, 1));
+    h = makeSync(); h.self.ctx = { songIds: ['A-1'] }; h.self.sync();
+    h.calls.timers[0].f();
+    check('at midnight the set ends and the lock is released', () => assert.ok(h.calls.cleared === 1 && h.calls.release === 1));
+
+    /* Present opened inside a set shares the counting helper. */
+    st = installFakeBrowser();
+    m = await load(7);
+    await m.acquireWakeLock();          /* the set */
+    await m.acquireWakeLock();          /* Present opens */
+    await m.releaseWakeLock();          /* Present closes */
+    check('Present opened and closed inside a set keeps the set\'s hold', () => assert.strictEqual(st.releases, 0));
+    await m.releaseWakeLock();          /* the set ends */
+    check('...and ending the set then releases it', () => assert.strictEqual(st.releases, 1));
 
     console.log('\nmanage/service-projection.php — the projector never sleeps mid-service (#2079)\n');
     const projectionSrc = fs.readFileSync(PROJECTION_PATH, 'utf8');
@@ -311,35 +357,29 @@ async function main() {
         (s) => s.replace("import { acquireWakeLock, releaseWakeLock } from '../utils/wake-lock.js';", ''),
         setlistWakeLockChecks, 'importsHelper');
 
-    mustFlip('deleting the acquire call out of renderSongNavigation() drops that check', setlistSrc,
-        (s) => s.replace(
-            "        if (!this._wakeLockHeld) {\n            this._wakeLockHeld = true;\n            acquireWakeLock();\n        }\n\n        /* A tap on Previous",
-            "        /* A tap on Previous"
-        ),
-        setlistWakeLockChecks, 'renderAcquires');
+    mustFlip('deleting the acquire out of _syncWakeLock() drops that check', setlistSrc,
+        (s) => s.replace('this._wakeLockHeld = true;\n            acquireWakeLock();', 'this._wakeLockHeld = true;'),
+        setlistWakeLockChecks, 'syncAcquires');
 
-    mustFlip('deleting the release out of renderSongNavigation()\'s "nothing to show" branch drops that check', setlistSrc,
-        (s) => s.replace(
-            "            if (this._wakeLockHeld) {\n                this._wakeLockHeld = false;\n                releaseWakeLock();\n            }\n            return;",
-            '            return;'
-        ),
-        setlistWakeLockChecks, 'renderReleases');
+    mustFlip('deleting the release out of _syncWakeLock() drops that check', setlistSrc,
+        (s) => s.replace('this._wakeLockHeld = false;\n            releaseWakeLock();', 'this._wakeLockHeld = false;'),
+        setlistWakeLockChecks, 'syncReleases');
 
-    mustFlip('deleting the release out of clearPlaylistContext() drops that check', setlistSrc,
-        (s) => s.replace(
-            "        if (this._wakeLockHeld) {\n            this._wakeLockHeld = false;\n            releaseWakeLock();\n        }\n    }\n\n    /**\n     * Render set list navigation bar",
-            '    }\n\n    /**\n     * Render set list navigation bar'
-        ),
-        setlistWakeLockChecks, 'clearReleases');
+    mustFlip('putting a bare release back in the render method (drops the lock on /setlist) trips the no-raw-calls check', setlistSrc,
+        (s) => s.replace('            this._syncWakeLock();\n            this._syncLiveCheck();\n            return;', '            releaseWakeLock();\n            return;'),
+        setlistWakeLockChecks, 'renderNoRawCalls');
 
-    mustFlip('moving the acquire call ahead of the DOM append trips the ordering check', setlistSrc,
-        (s) => s
-            .replace(
-                "        if (!this._wakeLockHeld) {\n            this._wakeLockHeld = true;\n            acquireWakeLock();\n        }\n\n        navEl.querySelector('.playlist-bar-exit')",
-                "        navEl.querySelector('.playlist-bar-exit')"
-            )
-            .replace('document.body.appendChild(navEl);', 'acquireWakeLock();\n        document.body.appendChild(navEl);'),
-        setlistWakeLockChecks, 'acquireAfterAppend');
+    mustFlip('dropping the sync from clearPlaylistContext() trips that check', setlistSrc,
+        (s) => s.replace('        this._syncWakeLock();\n        this._syncLiveCheck();\n    }\n\n    /**\n     * Hold the screen', '    }\n\n    /**\n     * Hold the screen'),
+        setlistWakeLockChecks, 'clearSyncs');
+
+    mustFlip('dropping the sync from setPlaylistContext() trips that check', setlistSrc,
+        (s) => s.replace('        this._syncWakeLock();\n        this._syncLiveCheck();\n    }\n', '    }\n'),
+        setlistWakeLockChecks, 'armSyncs');
+
+    mustFlip('removing the end-of-day timer trips that check', setlistSrc,
+        (s) => s.replace('msUntilLocalMidnight(new Date())', '86400000'),
+        setlistWakeLockChecks, 'syncHasMidnight');
 
     mustFlip('deleting service-projection.php\'s import drops the import check', projectionSrc,
         (s) => s.replace("import { acquireWakeLock, releaseWakeLock } from '/js/utils/wake-lock.js';", ''),

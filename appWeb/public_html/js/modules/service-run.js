@@ -109,3 +109,74 @@ export function stepPlace(order, index, direction) {
     if (!target) return { status: direction === 'prev' ? 'start' : 'end' };
     return { status: 'moved', index: target.index, song: target };
 }
+
+/**
+ * Work out where the person is after the running order changed (#2305, D-038 Q1).
+ *
+ * ELI5: someone re-ordered the set list while you are on a song. This says
+ * which slot of the NEW order is "your" song, so you stay on it.
+ *
+ * Detail: the answer is by POSITION plus WHICH COPY of the song it is, never
+ * the song id alone (rule #51).
+ *   1. If the song appears the same number of times as before, your copy keeps
+ *      its copy number (second copy stays the second copy, wherever it moved).
+ *   2. If the number of copies changed, a copy number no longer means the same
+ *      thing, so the copy NEAREST your old slot is used (ties go to the earlier
+ *      one). Never the first copy by default.
+ *   3. If the song is no longer in the order at all it is "removed": index -1,
+ *      and nothing is guessed (a neighbour is NOT silently chosen).
+ *
+ * @param {Array} oldOrder  Order you were following
+ * @param {number} oldIndex Your slot in it
+ * @param {Array} newOrder  The order as it is now
+ * @returns {{status:'same'|'moved'|'removed'|'unknown', index:number}}
+ */
+export function reconcilePlace(oldOrder, oldIndex, newOrder) {
+    if (!Array.isArray(oldOrder) || !Array.isArray(newOrder)
+        || !Number.isInteger(oldIndex) || !oldOrder[oldIndex]) {
+        return { status: 'unknown', index: -1 };
+    }
+    const cur = oldOrder[oldIndex];
+    const candidates = newOrder.filter((slot) => slot.id === cur.id);
+    if (candidates.length === 0) return { status: 'removed', index: -1 };
+    let pick;
+    if (candidates.length === cur.copies) {
+        pick = candidates.find((slot) => slot.copy === cur.copy);
+    }
+    if (!pick) {
+        pick = candidates.reduce((best, slot) => (
+            Math.abs(slot.index - oldIndex) < Math.abs(best.index - oldIndex) ? slot : best
+        ), candidates[0]);
+    }
+    return { status: pick.index === oldIndex ? 'same' : 'moved', index: pick.index };
+}
+
+/**
+ * Say what the person should be told about a changed order.
+ *
+ * @returns {{kind:'removed'}|{kind:'last'}|{kind:'next', title:string}|null}
+ *   null = nothing they would notice (the song after theirs is unchanged).
+ */
+export function describeOrderChange(oldOrder, oldIndex, newOrder, newIndex) {
+    if (newIndex < 0) {
+        return Array.isArray(oldOrder) && oldOrder[oldIndex] ? { kind: 'removed' } : null;
+    }
+    const before = oldOrder && oldOrder[oldIndex + 1] ? oldOrder[oldIndex + 1] : null;
+    const after = newOrder && newOrder[newIndex + 1] ? newOrder[newIndex + 1] : null;
+    if (!before && !after) return null;
+    if (before && after && before.id === after.id) return null;
+    if (!after) return { kind: 'last' };
+    return { kind: 'next', title: after.title || after.id };
+}
+
+/**
+ * Milliseconds from `now` to the next local midnight (the end of the local
+ * day, when a service is over and the screen may sleep again).
+ * @param {Date} [now]
+ * @returns {number}
+ */
+export function msUntilLocalMidnight(now) {
+    const t = now instanceof Date ? now : new Date();
+    const next = new Date(t.getFullYear(), t.getMonth(), t.getDate() + 1, 0, 0, 0, 0);
+    return Math.max(1000, next.getTime() - t.getTime());
+}

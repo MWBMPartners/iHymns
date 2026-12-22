@@ -12,6 +12,7 @@ with none of the behind-the-scenes technical detail.
 
 ## 1.4.0 — 28 September 2026
 
+- **Your set list keeps up with changes, and tells you when it ends** — If the order of a set list is changed on another device while you are singing from it, you stay on your song and see a short note such as "Order changed: Next is now Amazing Grace". Pressing Next on the last song now shows an "End of the set list" screen instead of doing nothing. The Previous, Next and Leave buttons are bigger and easier to tap, a song's full title fits on two lines, and your screen stays awake for as long as you are following a set list, even on the set list page.
 - **Swipe and arrow keys follow your set list** — While you are following a set list, swiping sideways or pressing the left and right arrow keys now moves to the previous or next song in your set (not the songbook's neighbouring song), and only one pair of Previous and Next buttons is shown. The arrow keys work for set lists even if keyboard shortcuts are switched off, and a song that appears twice keeps the right place.
 - **Your changes wait until you press Save** — When you edit a song, tune, publisher or work, nothing is stored until you press Save (or Ctrl/Cmd+S). If you try to leave with unsaved changes you are asked first, and a copy is kept privately on your device in case your browser closes. A new song is only created when you first save it.
 - **Undo a delete** — After you delete a musician, tune, publisher, link or credit, an Undo button stays on screen for 10 seconds.

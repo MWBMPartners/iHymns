@@ -302,6 +302,8 @@ export const CACHE_MEDIA        = 'iHymns-media-v1';
    pre-existing names already used it).
    https://developer.mozilla.org/docs/Web/API/EventTarget/addEventListener */
 export const EVT_AUTH_CHANGED             = 'ihymns:auth-changed';
+/* #2305 — the stored set lists changed (a local edit, or a sync brought another device's order in). */
+export const EVT_SETLISTS_CHANGED         = 'ihymns:setlists-changed';
 export const EVT_REFRESH_REQUESTED        = 'ihymns:refresh-requested';
 export const EVT_REFRESH_COMPLETE         = 'ihymns:refresh-complete';
 export const EVT_FETCH_FAILED             = 'ihymns:fetch-failed';

@@ -21,7 +21,7 @@ import { confirmDialog } from '../utils/confirm-dialog.js';
 import { toTitleCase } from '../utils/text.js';
 import { escapeHtml, verifiedBadge } from '../utils/html.js';
 import { shortTag, fullLabel, typeColor, typeTextColor } from '../utils/components.js';
-import { STORAGE_SETLISTS, STORAGE_SETLISTS_DELETED, STORAGE_SETLISTS_UNSENT, STORAGE_OWNER_ID, STORAGE_AUTH_TOKEN, STORAGE_PLAYLIST_CONTEXT, SHARE_ID_RE, songbookLabel, songbookFullName, SONGBOOK_NAMES, EVT_AUTH_CHANGED } from '../constants.js';
+import { STORAGE_SETLISTS, STORAGE_SETLISTS_DELETED, STORAGE_SETLISTS_UNSENT, STORAGE_OWNER_ID, STORAGE_AUTH_TOKEN, STORAGE_PLAYLIST_CONTEXT, SHARE_ID_RE, songbookLabel, songbookFullName, SONGBOOK_NAMES, EVT_AUTH_CHANGED, EVT_SETLISTS_CHANGED } from '../constants.js';
 import { apiFetch } from '../utils/api-client.js';
 import { readUnsent, markUnsent, clearUnsentIf } from './unsent-edits.js';
 import { offlineQueue } from './offline-queue.js';
@@ -34,7 +34,7 @@ import { formatInstant } from '../utils/datetime.js';
    (Deliberately not naming those two methods here WITH their parentheses —
    see the caution note above the class constructor, below, for why.) */
 import { acquireWakeLock, releaseWakeLock } from '../utils/wake-lock.js';
-import { buildRunningOrder, findPlace, describePlace, stepPlace } from './service-run.js';
+import { buildRunningOrder, findPlace, describePlace, stepPlace, reconcilePlace, describeOrderChange, msUntilLocalMidnight } from './service-run.js';
 import { loadTemplates, pickPrintTemplate, fetchSong, renderTemplateBodyHtml, printCss, applyCustomLayout, downloadPrintPdf, printUsageContextFor, promptForCopies, pdfFilenameFor, hideBrokenPrintImages } from './print.js';
 /* #2073 commit 8 — "who sings this line" (voice parts + echo). The song_detail
    payload already carries each component's sparse `voices`/`voiceSpans` keys
@@ -588,10 +588,19 @@ export class SetList {
          *  calling that render method twice back to back is exactly as
          *  safe as calling it once. */
         this._wakeLockHeld = false;
+
+        /** @type {?number} timer id of the quiet 30-second re-check (#2305, D-038 Q1) */
+        this._liveTimer = null;
+        /** @type {?number} timer id that ends the keep-awake at the end of the local day */
+        this._midnightTimer = null;
+        /** @type {boolean} true while a live (no page change) re-draw of the bar runs */
+        this._liveRender = false;
     }
 
     /** Initialise — re-render the sync bar whenever auth state flips. */
     init() {
+        /* #2305 — the stored set lists changed: re-read the running order. */
+        document.addEventListener(EVT_SETLISTS_CHANGED, () => this._onSetlistsChanged());
         document.addEventListener(EVT_AUTH_CHANGED, () => {
             /* Only re-render if the sync bar is currently in the DOM. */
             if (document.getElementById('setlist-sync-bar')) {
@@ -644,6 +653,11 @@ export class SetList {
     saveAll(lists, { sync = true } = {}) {
         localStorage.setItem(this.storageKey, JSON.stringify(lists));
         this.app.syncStorage(this.storageKey);
+        /* #2305 — tell the playback bar the stored order may have changed
+           (a local edit, or another device's order arriving through a sync). */
+        if (typeof document !== 'undefined' && typeof CustomEvent === 'function') {
+            document.dispatchEvent(new CustomEvent(EVT_SETLISTS_CHANGED));
+        }
         if (sync) {
             /* PR 2c review: a local edit the account has not heard about. Marked BEFORE the push is even scheduled, so
                sign-out can tell "never reached the account" from "reached it" however the push ends (offline, a server
@@ -2729,6 +2743,7 @@ export class SetList {
      */
     stepInSet(direction) {
         const songId = document.querySelector('.page-song')?.dataset.songId;
+        if (songId) this._noteOrderChange(this._refreshPlayback(songId));
         const nav = songId ? this.getNavigation(songId) : null;
         if (!nav) return null;
         const ctx = this.getPlaylistContext();
@@ -2745,7 +2760,11 @@ export class SetList {
         } else {
             target = direction === 'prev' ? nav.prev : nav.next;
         }
-        if (!target) return 'end';
+        if (!target) {
+            /* Next on the last song: say the list is finished (#2305). */
+            if (direction === 'next') this.showEndScreen();
+            return 'end';
+        }
         this._rememberPlace(target.index);
         this.app.router.navigate(`/song/${target.id}`);
         return 'moved';
@@ -2822,6 +2841,10 @@ export class SetList {
         if (ctx.source === 'own' && ctx.sourceId) {
             this.activeSetListId = ctx.sourceId;
         }
+        /* Armed from any page (including the set list page): keep the screen
+           awake and start the quiet re-check from this moment (#2305). */
+        this._syncWakeLock();
+        this._syncLiveCheck();
     }
 
     /**
@@ -2850,21 +2873,182 @@ export class SetList {
             sessionStorage.removeItem(STORAGE_PLAYLIST_CONTEXT);
         } catch (_e) { /* nothing to do */ }
         this.activeSetListId = null;
+        this._removeEndScreen();
         document.getElementById('setlist-song-nav')?.remove();
         document.body.classList.remove('has-playlist-bar');
-        /* Let the screen sleep normally again (#2079). This is the OTHER
-           place the bar disappears besides the render method's own
-           teardown below (see that method's own doc-comment for why it
-           isn't named here with its parentheses) — the "Leave set list
-           playback" button calls this directly, with no navigation in
-           between — so it needs the same paired release. Flag-gated (see
-           the constructor's doc-comment on
-           _wakeLockHeld) so this is a no-op if the bar somehow wasn't
-           holding the lock. */
-        if (this._wakeLockHeld) {
+        /* Let the screen sleep normally again and stop the quiet re-check
+           (#2079, #2305). This is the OTHER place playback ends besides the
+           router's per-navigation teardown — the "Leave set list playback"
+           button, the end screen and the end of the day call it directly,
+           with no navigation in between. */
+        this._syncWakeLock();
+        this._syncLiveCheck();
+    }
+
+    /**
+     * Hold the screen awake while a set is active, on ANY page (#2305, D-037).
+     *
+     * ELI5: from the moment a set is armed until it is left, the screen stays
+     * on — also on the set list page and between songs — and it lets go at the
+     * end of the local day.
+     *
+     * Flag-gated (see the constructor's note on the wake-lock flag) so the
+     * router's repeated calls neither release nor re-request the lock. The
+     * counting helper is shared with Present, so opening and closing Present
+     * inside a set never releases this hold.
+     * @private
+     */
+    _syncWakeLock() {
+        const want = this.getPlaylistContext() !== null;
+        if (want && !this._wakeLockHeld) {
+            this._wakeLockHeld = true;
+            acquireWakeLock();
+            clearTimeout(this._midnightTimer);
+            this._midnightTimer = setTimeout(() => {
+                this.clearPlaylistContext();
+                this.app.showToast?.('The set list ended with the day.', 'info', 3000);
+            }, msUntilLocalMidnight(new Date()));
+        } else if (!want && this._wakeLockHeld) {
             this._wakeLockHeld = false;
             releaseWakeLock();
+            clearTimeout(this._midnightTimer);
+            this._midnightTimer = null;
         }
+    }
+
+    /**
+     * The quiet 30-second re-check, only while one of the user's own set
+     * lists is being followed (D-038 Q1). It asks the existing set list sync
+     * for the account's copy; if another device changed the order, the sync
+     * saves it and the saved-lists event re-draws the bar (no new endpoint).
+     * @private
+     */
+    _syncLiveCheck() {
+        const ctx = this.getPlaylistContext();
+        const want = !!(ctx && ctx.source === 'own' && ctx.sourceId);
+        if (want && this._liveTimer === null) {
+            this._liveTimer = setInterval(() => {
+                if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+                const auth = this.app?.userAuth;
+                if (!auth?.isLoggedIn?.()) return;
+                try { Promise.resolve(auth.triggerSetlistSync(true)).catch(() => {}); } catch (_e) { /* try again in 30 s */ }
+            }, 30000);
+        } else if (!want && this._liveTimer !== null) {
+            clearInterval(this._liveTimer);
+            this._liveTimer = null;
+        }
+    }
+
+    /**
+     * Re-read the running order from the STORED set list and keep the person
+     * on their song (#2305). Position plus which copy, never the song id
+     * alone (rule #51; the maths is service-run.js reconcilePlace).
+     *
+     * @param {string} songId The song on screen
+     * @returns {?object} what changed for the person (describeOrderChange), or null
+     * @private
+     */
+    _refreshPlayback(songId) {
+        const ctx = this.getPlaylistContext();
+        if (!ctx || ctx.source !== 'own' || !ctx.sourceId) return null;
+        const list = this.getById(ctx.sourceId);
+        if (!list || !Array.isArray(list.songs)) return null;
+        const ids = list.songs.map((x) => x && x.id).filter((id) => typeof id === 'string' && id !== '');
+        if (ids.length === 0) return null;
+        if (ids.length === ctx.songIds.length && ids.every((id, i) => id === ctx.songIds[i])) return null;
+        const titles = {};
+        for (const x of list.songs) { if (x && x.id) titles[x.id] = x.title || ''; }
+        const oldOrder = buildRunningOrder(ctx.songIds, ctx.titles);
+        const newOrder = buildRunningOrder(ids, titles);
+        const oldPlace = songId ? findPlace(oldOrder, songId, ctx.place) : -1;
+        const result = oldPlace >= 0 ? reconcilePlace(oldOrder, oldPlace, newOrder) : { status: 'unknown', index: -1 };
+        const next = { ...ctx, songIds: ids, titles, name: list.name || ctx.name };
+        if (result.index >= 0) next.place = result.index; else delete next.place;
+        this.setPlaylistContext(next);
+        return oldPlace >= 0 ? describeOrderChange(oldOrder, oldPlace, newOrder, result.index) : null;
+    }
+
+    /** Tell the person what changed, in a short toast. @private */
+    _noteOrderChange(change) {
+        if (!change) return;
+        let msg;
+        if (change.kind === 'removed') msg = 'This song was taken out of the set list.';
+        else if (change.kind === 'last') msg = 'Order changed: this is now the last song.';
+        else msg = `Order changed: Next is now ${toTitleCase(change.title)}`;
+        this.app.showToast?.(msg, 'info', 4000);
+    }
+
+    /**
+     * The stored lists changed (local edit or sync): re-draw the bar in place.
+     * @private
+     */
+    _onSetlistsChanged() {
+        if (!this.getPlaylistContext()) return;
+        const songId = document.querySelector('.page-song')?.dataset.songId;
+        if (document.getElementById('setlist-end-screen')) {
+            /* On the end screen: just bring the stored order up to date. */
+            this._refreshPlayback(songId);
+            return;
+        }
+        if (!songId) return;
+        this._liveRender = true;
+        try { this.renderSongNavigation(); } finally { this._liveRender = false; }
+    }
+
+    /**
+     * End-of-list screen (#2305): shown when Next is pressed on the last song.
+     * A fixed overlay on <body>, so — rule #32 — the render method above
+     * removes it FIRST on every navigation. Keyboard: focus is kept inside it
+     * and Escape closes it (staying on the last song).
+     */
+    showEndScreen() {
+        this._removeEndScreen();
+        const ctx = this.getPlaylistContext();
+        const name = ctx?.name || 'the set list';
+        const el = document.createElement('div');
+        el.id = 'setlist-end-screen';
+        el.className = 'setlist-end-screen';
+        el.setAttribute('role', 'dialog');
+        el.setAttribute('aria-modal', 'true');
+        el.setAttribute('aria-labelledby', 'setlist-end-title');
+        el.innerHTML = `
+            <div class="setlist-end-card">
+                <h2 id="setlist-end-title" class="h4">End of the set list</h2>
+                <p class="mb-3">That was the last song of &ldquo;${escapeHtml(name)}&rdquo;.</p>
+                <div class="setlist-end-actions">
+                    <button type="button" class="btn btn-primary setlist-end-btn" data-end-action="back">Back to the set list</button>
+                    <button type="button" class="btn btn-outline-secondary setlist-end-btn" data-end-action="leave">Leave</button>
+                </div>
+            </div>`;
+        const opener = document.activeElement;
+        const close = () => {
+            el.remove();
+            if (opener && typeof opener.focus === 'function' && document.contains(opener)) opener.focus();
+        };
+        el.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); return; }
+            if (e.key !== 'Tab') { e.stopPropagation(); return; }
+            const btns = [...el.querySelectorAll('button')];
+            const first = btns[0], last = btns[btns.length - 1];
+            if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+            else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+        });
+        el.querySelector('[data-end-action="back"]').addEventListener('click', () => {
+            el.remove();
+            this.app.router.navigate('/setlist');
+        });
+        el.querySelector('[data-end-action="leave"]').addEventListener('click', () => {
+            this.clearPlaylistContext();
+            this.app.showToast?.('Left set list playback.', 'info', 2000);
+        });
+        document.body.appendChild(el);
+        el.querySelector('button')?.focus();
+        this._announce(`End of the set list. That was the last song of ${name}.`);
+    }
+
+    /** Remove the end-of-list screen if it is showing. @private */
+    _removeEndScreen() {
+        document.getElementById('setlist-end-screen')?.remove();
     }
 
     /**
@@ -2872,6 +3056,10 @@ export class SetList {
      * Called by router after song page loads.
      */
     renderSongNavigation() {
+        /* The end-of-list overlay is also fixed on <body>: it goes first, on
+           every navigation (rule #32). A live re-draw (the order changed while
+           the person is on the page) never reaches here with the overlay up. */
+        this._removeEndScreen();
         /* CLEAR FIRST, UNCONDITIONALLY. Since #1533 the bar is fixed-position
            on <body>, so it survives an SPA content swap that would have
            removed an in-flow element. Every early return below must therefore
@@ -2883,20 +3071,16 @@ export class SetList {
 
         const songPage = document.querySelector('.page-song');
         const songId = songPage?.dataset.songId;
+        /* Re-read the order from the stored set list on EVERY draw (#2305). */
+        const orderChange = songId ? this._refreshPlayback(songId) : null;
         const nav = songId ? this.getNavigation(songId) : null;
 
         if (!nav) {
-            /* Nothing to show on this page (not a song page, no song id, or
-               no active set list) — let the screen sleep again if the
-               bar we just tore down above had been holding it awake
-               (#2079). This is the "same teardown" the bar's own removal
-               happens in, which is exactly where the paired release needs
-               to sit — see the constructor's _wakeLockHeld doc-comment for
-               why it's flag-gated rather than unconditional. */
-            if (this._wakeLockHeld) {
-                this._wakeLockHeld = false;
-                releaseWakeLock();
-            }
+            /* Nothing to show on this page. The screen stays awake while a
+               set is still active (even on /setlist) and is let go only when
+               the set is left (#2305) — _syncWakeLock decides. */
+            this._syncWakeLock();
+            this._syncLiveCheck();
             return;
         }
 
@@ -2913,6 +3097,7 @@ export class SetList {
             ? `Next: ${toTitleCase(nav.next.title)}`
             : 'Next';
 
+        const atEnd = !nav.next;
         const btn = (song, dir, label) => (song
             ? `<a href="/song/${escapeHtml(song.id)}" data-navigate="song"
                   class="btn btn-sm btn-primary playlist-bar-btn"
@@ -2925,22 +3110,29 @@ export class SetList {
             /* Disabled at the ends. A <button disabled> (not a styled <a>) so
                it is genuinely un-focusable and screen readers announce the
                state — an <a> without href is skipped by some ATs entirely. */
+            : (dir === 'next'
+            /* Last song: Next stays pressable and opens the end screen. */
+            ? `<button type="button" class="btn btn-primary playlist-bar-btn" data-playlist-end
+                       aria-label="Last song — finish the set list">
+                 <span class="playlist-bar-btn-label">${escapeHtml(label)}</span>
+                 <i class="fa-solid fa-flag-checkered ms-1" aria-hidden="true"></i>
+               </button>`
             : `<button type="button" class="btn btn-sm btn-outline-secondary playlist-bar-btn" disabled
-                       aria-label="${dir === 'prev' ? 'No previous song' : 'No next song'} — ${dir === 'prev' ? 'start' : 'end'} of set list">
+                       aria-label="No previous song — start of set list">
                  ${dir === 'prev' ? '<i class="fa-solid fa-chevron-left me-1" aria-hidden="true"></i>' : ''}
                  <span class="playlist-bar-btn-label">${escapeHtml(label)}</span>
                  ${dir === 'next' ? '<i class="fa-solid fa-chevron-right ms-1" aria-hidden="true"></i>' : ''}
-               </button>`);
+               </button>`));
 
         navEl.innerHTML = `
-            ${btn(nav.prev, 'prev', 'Prev')}
+            ${btn(nav.prev, 'prev', nav.prev?.title ? `Prev: ${toTitleCase(nav.prev.title)}` : 'Prev')}
             <div class="playlist-bar-meta">
                 <span class="playlist-bar-name">
                     <i class="fa-solid fa-list-ol me-1" aria-hidden="true"></i>${escapeHtml(nav.listName)}
                 </span>
                 <span class="playlist-bar-pos">${nav.position} of ${nav.total}</span>
             </div>
-            ${btn(nav.next, 'next', nextLabel)}
+            ${btn(nav.next, 'next', atEnd ? 'End of list' : nextLabel)}
             <button type="button" class="btn btn-sm btn-link playlist-bar-exit"
                     aria-label="Leave set list playback">
                 <i class="fa-solid fa-xmark" aria-hidden="true"></i>
@@ -2951,20 +3143,14 @@ export class SetList {
            line — a fixed bar with no matching padding is the classic way to
            make the final verse unreadable. */
         document.body.classList.add('has-playlist-bar');
-        /* Keep the screen awake for as long as the bar is showing (#2079) —
-           a phone or tablet propped up to drive a whole service would
-           otherwise dim and lock mid-song. Paired with the release in the
-           `if (!nav)` branch above and in clearPlaylistContext(); flag-gated
-           (see the constructor's _wakeLockHeld doc-comment) so re-rendering
-           the SAME bar (router.js calls this method twice per song
-           navigation) does not release and re-request the lock. Deliberately
-           NOT awaited — the request can be refused (low battery, an
-           unsupported browser) and the bar must render exactly the same
-           either way. */
-        if (!this._wakeLockHeld) {
-            this._wakeLockHeld = true;
-            acquireWakeLock();
-        }
+        /* Keep the screen awake while a set is active (#2079, #2305) and
+           run the quiet re-check. Both are flag-gated, so the router's two
+           calls per navigation neither release nor re-request. Not awaited:
+           a refused request must not change how the bar looks. */
+        this._syncWakeLock();
+        this._syncLiveCheck();
+
+        navEl.querySelector('[data-playlist-end]')?.addEventListener('click', () => this.showEndScreen());
 
         /* A tap on Previous / Next records the slot it leads to (a repeated
            song keeps its copy); the link itself still navigates as before. */
@@ -2976,6 +3162,11 @@ export class SetList {
             this.clearPlaylistContext();
             this.app.showToast('Left set list playback.', 'info', 2000);
         });
+
+        this._noteOrderChange(orderChange);
+        /* A live re-draw changes only the bar: the song on screen is the same,
+           so it is neither announced again nor re-arranged. */
+        if (this._liveRender) return;
 
         this._announce(`${toTitleCase(document.querySelector('.page-song h1')?.textContent?.trim() || 'Song')}. `
             + `${nav.position} of ${nav.total} in ${nav.listName}.`);

@@ -85,11 +85,70 @@ test('a repeated song keeps its copy', async ({ page }) => {
     await expect(page).toHaveURL(/\/song\/C-3$/);
 });
 
-test('at the end of the set, Next does nothing (it does not fall into the songbook)', async ({ page }) => {
+test('at the end of the set, Next shows the end-of-list screen (it does not fall into the songbook)', async ({ page }) => {
     await openSongInSet(page, { ids: ['CP-1', 'CP-2'], place: 1 });
     await page.keyboard.press('ArrowRight');
-    await page.waitForTimeout(400);
+    await expect(page.locator('#setlist-end-screen')).toBeVisible();
     await expect(page).toHaveURL(/\/song\/CP-2$/);
+});
+
+// ---- W1b (#2305): live order, end screen, big buttons, wake lock ----
+
+test('the end screen: Tab stays inside it, Escape closes it', async ({ page }) => {
+    await openSongInSet(page, { ids: ['CP-1', 'CP-2'], place: 1 });
+    await page.locator('[data-playlist-end]').click();
+    await expect(page.locator('#setlist-end-screen')).toBeVisible();
+    for (let i = 0; i < 5; i++) await page.keyboard.press('Tab');
+    expect(await page.evaluate(() => !!document.activeElement.closest('#setlist-end-screen'))).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#setlist-end-screen')).toHaveCount(0);
+    await expect(page).toHaveURL(/\/song\/CP-2$/);
+});
+
+test('the end screen never survives a navigation', async ({ page }) => {
+    await openSongInSet(page, { ids: ['CP-1', 'CP-2'], place: 1 });
+    await page.locator('[data-playlist-end]').click();
+    await expect(page.locator('#setlist-end-screen')).toBeVisible();
+    await page.evaluate(() => window.history.pushState({}, '', '/song/CP-1'));
+    await page.goBack();
+    await page.evaluate(() => document.dispatchEvent(new CustomEvent('ihymns:setlists-changed')));
+    await page.locator('#setlist-end-screen [data-end-action="leave"]').click();
+    await expect(page.locator('#setlist-end-screen')).toHaveCount(0);
+    await expect(page.locator('#setlist-song-nav')).toHaveCount(0);
+});
+
+test('set bar buttons are at least 44px tall and wide', async ({ page }) => {
+    await openSongInSet(page, { ids: ['CP-1', 'CP-2', 'MP-9'], place: 1 });
+    for (const sel of ['[data-playlist-nav="prev"]', '[data-playlist-nav="next"]', '.playlist-bar-exit']) {
+        const box = await page.locator(sel).boundingBox();
+        expect(box.height).toBeGreaterThanOrEqual(43.5);
+        expect(box.width).toBeGreaterThanOrEqual(43.5);
+    }
+});
+
+test('another device re-orders the set: the person stays on their song and is told', async ({ page }) => {
+    const list = (ids) => [{ id: 'x', name: 'Sunday', songs: ids.map((id) => ({ id, title: 'Song ' + id })), updatedAt: new Date().toISOString() }];
+    await page.addInitScript(([k, v]) => localStorage.setItem(k, JSON.stringify(v)), ['ihymns_setlists', list(['CP-1', 'CP-2', 'MP-9'])]);
+    await openSongInSet(page, { ids: ['CP-1', 'CP-2', 'MP-9'], place: 1 });
+    await page.evaluate((v) => {
+        localStorage.setItem('ihymns_setlists', JSON.stringify(v));
+        document.dispatchEvent(new CustomEvent('ihymns:setlists-changed'));
+    }, list(['CP-1', 'MP-9', 'CP-2']));
+    await expect(page.locator('#setlist-song-nav .playlist-bar-pos')).toHaveText('3 of 3');
+    await expect(page).toHaveURL(/\/song\/CP-2$/);
+});
+
+test('the screen wake lock is requested while a set is active, also on the set list page', async ({ page }) => {
+    await page.addInitScript(() => {
+        window.__wl = 0;
+        Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: {
+            request: async () => { window.__wl++; return { released: false, release: async () => {}, addEventListener() {} }; },
+        } });
+    });
+    await openSongInSet(page, { ids: ['CP-1', 'CP-2'], place: 0 });
+    await expect.poll(() => page.evaluate(() => window.__wl)).toBeGreaterThan(0);
+    await page.goto('/setlist');
+    expect(await page.evaluate(() => window.__wl)).toBeGreaterThan(0);
 });
 
 test('a song that is not in the set uses the songbook neighbour', async ({ page }) => {

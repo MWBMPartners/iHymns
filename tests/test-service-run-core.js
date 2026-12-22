@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const MOD = join(here, '..', 'appWeb', 'public_html', 'js', 'modules', 'service-run.js');
-const { buildRunningOrder, findPlace, describePlace, stepPlace } = await import(pathToFileURL(MOD).href);
+const { buildRunningOrder, findPlace, describePlace, stepPlace, reconcilePlace, describeOrderChange, msUntilLocalMidnight } = await import(pathToFileURL(MOD).href);
 
 let passed = 0, failed = 0;
 const failures = [];
@@ -61,6 +61,46 @@ check('one-song set: both ends at once',
     stepPlace(buildRunningOrder(['A-1']), 0, 'next').status === 'end'
     && stepPlace(buildRunningOrder(['A-1']), 0, 'prev').status === 'start');
 check('describePlace refuses a bad slot', describePlace(order, -1) === null && describePlace(order, 3) === null);
+
+console.log('\n5 — the order changed while someone is on a song (W1b, D-038 Q1)');
+const T = { A: 'Alpha', B: 'Bravo', C: 'Charlie', D: 'Delta', X: 'Xray' };
+const o = (ids) => buildRunningOrder(ids, T);
+{
+    const old = o(['A', 'B', 'C']);
+    check('nothing changed: same slot', reconcilePlace(old, 1, o(['A', 'B', 'C'])).status === 'same');
+    const removed = reconcilePlace(old, 1, o(['A', 'C']));
+    check('the song on screen was removed: no slot is guessed', removed.status === 'removed' && removed.index === -1);
+    check('...and the person is told it was taken out', describeOrderChange(old, 1, o(['A', 'C']), -1).kind === 'removed');
+    const moved = reconcilePlace(old, 1, o(['B', 'A', 'C']));
+    check('the song moved: the person follows it', moved.status === 'moved' && moved.index === 0);
+    check('a song added before theirs shifts their slot', reconcilePlace(old, 1, o(['X', 'A', 'B', 'C'])).index === 2);
+    check('the song after theirs changed: told "Next is now Charlie"',
+        (() => { const c = describeOrderChange(old, 0, o(['A', 'C', 'B']), 0); return c.kind === 'next' && c.title === 'Charlie'; })());
+    check('nothing after theirs changed: no toast', describeOrderChange(old, 0, o(['A', 'B', 'X']), 0) === null);
+    check('they became the last song: told so', describeOrderChange(old, 1, o(['A', 'B']), 1).kind === 'last');
+    check('the id is used when a title is unknown', describeOrderChange(o(['A', 'B']), 0, buildRunningOrder(['A', 'Q-9']), 0).title === 'Q-9');
+    check('a bad place is "unknown"', reconcilePlace(old, 9, o(['A'])).status === 'unknown' && reconcilePlace(null, 0, []).status === 'unknown');
+}
+console.log('\n6 — duplicated songs keep their COPY through a change (rule #51)');
+{
+    const old = o(['A', 'B', 'A', 'C']);              /* on the SECOND A (slot 2) */
+    const ins = reconcilePlace(old, 2, o(['X', 'A', 'B', 'A', 'C']));
+    check('a song added in front: still the second copy (slot 3), not the first', ins.index === 3);
+    const swap = reconcilePlace(old, 2, o(['A', 'A', 'B', 'C']));
+    check('copies re-ordered: second copy follows (slot 1)', swap.index === 1);
+    const lostFirst = reconcilePlace(old, 2, o(['B', 'A', 'C']));
+    check('the FIRST copy was deleted: the remaining A is theirs (slot 1)', lostFirst.index === 1 && lostFirst.status === 'moved');
+    const lostSecond = reconcilePlace(old, 2, o(['A', 'B', 'C']));
+    check('their copy was deleted (one A left): the nearest A, never silently a neighbour', lostSecond.index === 0);
+    const wasFirst = reconcilePlace(old, 0, o(['B', 'A', 'C', 'A']));
+    check('the first copy moved later: it is still the first copy (slot 1)', wasFirst.index === 1);
+}
+console.log('\n7 — the end of the local day');
+{
+    const ms = msUntilLocalMidnight(new Date(2026, 11, 22, 23, 0, 0));
+    check('23:00 is an hour from midnight', ms === 3600000);
+    check('never zero or negative', msUntilLocalMidnight(new Date(2026, 11, 22, 23, 59, 59, 999)) >= 1000);
+}
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) { for (const f of failures) console.error(`  - ${f}`); process.exit(1); }
