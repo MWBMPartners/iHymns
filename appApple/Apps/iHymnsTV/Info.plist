@@ -5,6 +5,8 @@
 <dict>
 	<key>IHAPIChannel</key>
 	<string>$(IH_API_CHANNEL)</string>
+	<key>IHContentScope</key>
+	<string>$(IH_CONTENT_SCOPE)</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>

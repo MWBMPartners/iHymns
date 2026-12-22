@@ -20,6 +20,8 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>IHAPIChannel</key>
 	<string>$(IH_API_CHANNEL)</string>
+	<key>IHContentScope</key>
+	<string>$(IH_CONTENT_SCOPE)</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_ihymns-remote._tcp</string>
