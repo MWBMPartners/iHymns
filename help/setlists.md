@@ -55,6 +55,8 @@ For running a real service, open your set list and tap **Start service** (or tap
 - **End service** asks "End service?" first, so a stray tap cannot end it. Your place is remembered: until the end of that day, **Resume service** appears on the set list page and takes you back to where you were.
 - If the order is changed on another device while you are singing, you stay on your song and see a short note such as "Order changed: Next is now Amazing Grace" (it can take about 30 seconds to arrive).
 
+- **Pedal, clicker and keys work in two steps.** A foot pedal, a presentation clicker, **Page Down**, **Space** and the left and right arrow keys scroll the song a screenful at a time. When there is nothing more to scroll, the first press shows a note such as **End of song. Next: Amazing Grace — press again**, and the second press moves to the next song — so a stray press at the bottom can never take you away from the words. (**Shift+Space** and **Page Up** go back the same way.) The **Previous** and **Next** buttons and a swipe change song straight away. If you would rather have the old verse-by-verse jumping, choose **Jump verse by verse** under **Settings → Pedal and keys in a service**.
+
 Service mode is for your own set lists. Everything is large enough to tap comfortably, works with a keyboard or screen reader, and your screen stays awake until you end the service. Signing out clears the remembered place from the device.
 
 ---

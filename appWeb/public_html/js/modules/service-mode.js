@@ -25,10 +25,15 @@
 import { escapeHtml } from '../utils/html.js';
 
 /** Every element id this file puts on <body>. Removed together, first, on every navigation. */
-export const SERVICE_OVERLAY_IDS = ['service-top-strip', 'service-back-strip', 'service-list-sheet', 'service-end-confirm'];
+export const SERVICE_OVERLAY_IDS = ['service-top-strip', 'service-back-strip', 'service-list-sheet', 'service-end-confirm', 'service-edge-prompt'];
+
+/** Timer that hides the "press again" note; cleared with everything else. */
+let edgePromptTimer = null;
 
 /** Remove every service overlay and the body class that makes room for the strip. */
 export function teardownServiceUi() {
+    clearTimeout(edgePromptTimer);
+    edgePromptTimer = null;
     for (const id of SERVICE_OVERLAY_IDS) document.getElementById(id)?.remove();
     document.body.classList.remove('has-service-strip');
 }
@@ -154,4 +159,31 @@ export function openEndConfirm(p) {
     el.querySelector('[data-service-confirm]').addEventListener('click', () => { el.remove(); p.onConfirm(); });
     /* The safe choice has focus first, so an accidental Enter does not end the service. */
     el.querySelector('[data-service-cancel]').focus();
+}
+
+/**
+ * The "End of song. Next: … press again" note (two-level controls, W2b).
+ * A live-region status, shown above the bottom bar; it never takes focus and
+ * ignores taps, so it cannot get in the way of the lyrics or the buttons.
+ * It hides itself after `ms`, and is removed with every other piece.
+ *
+ * @param {{text:string, ms:number}} p
+ */
+export function showEdgePrompt(p) {
+    hideEdgePrompt();
+    const el = document.createElement('div');
+    el.id = 'service-edge-prompt';
+    el.className = 'service-edge-prompt';
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
+    el.textContent = p.text;
+    document.body.appendChild(el);
+    edgePromptTimer = setTimeout(hideEdgePrompt, p.ms);
+}
+
+/** Hide the "press again" note now. */
+export function hideEdgePrompt() {
+    clearTimeout(edgePromptTimer);
+    edgePromptTimer = null;
+    document.getElementById('service-edge-prompt')?.remove();
 }

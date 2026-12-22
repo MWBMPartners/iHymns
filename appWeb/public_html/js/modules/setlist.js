@@ -35,8 +35,10 @@ import { formatInstant } from '../utils/datetime.js';
    see the caution note above the class constructor, below, for why.) */
 import { acquireWakeLock, releaseWakeLock } from '../utils/wake-lock.js';
 import { buildRunningOrder, findPlace, describePlace, stepPlace, reconcilePlace, describeOrderChange, msUntilLocalMidnight,
-    serviceStart, serviceParse, serviceAtPlace, serviceEnd, serviceIsRunning, serviceCanResume, serviceStripText } from './service-run.js';
-import { teardownServiceUi, renderTopStrip, renderBackStrip, openListSheet, openEndConfirm } from './service-mode.js';
+    serviceStart, serviceParse, serviceAtPlace, serviceEnd, serviceIsRunning, serviceCanResume, serviceStripText,
+    screenfulTarget, turnDecide, edgePromptText, TURN_WINDOW_MS } from './service-run.js';
+import { teardownServiceUi, renderTopStrip, renderBackStrip, openListSheet, openEndConfirm, showEdgePrompt, hideEdgePrompt } from './service-mode.js';
+import { prefersReducedMotion } from '../utils/motion.js';
 import { loadTemplates, pickPrintTemplate, fetchSong, renderTemplateBodyHtml, printCss, applyCustomLayout, downloadPrintPdf, printUsageContextFor, promptForCopies, pdfFilenameFor, hideBrokenPrintImages } from './print.js';
 /* #2073 commit 8 — "who sings this line" (voice parts + echo). The song_detail
    payload already carries each component's sparse `voices`/`voiceSpans` keys
@@ -2795,6 +2797,67 @@ export class SetList {
     }
 
     /**
+     * Two-level controls for a running service (#2305, D-037, D-038 item 4).
+     *
+     * ELI5: pedal, clicker, Page Down, Space and the arrow keys scroll a
+     * screenful. At the end of the song the first press asks "End of song.
+     * Next: … press again" and the second moves on. Returns true when the
+     * press was used (the caller then stops it doing anything else), false
+     * when it is not ours — no service running, not a song page, a dialog or
+     * Present is open, or the person chose verse-by-verse jumping in Settings
+     * (#1267), in which case the old behaviour carries on untouched.
+     *
+     * @param {'next'|'prev'} direction
+     * @param {{repeat?:boolean}} [opts] `repeat` = a held key, ignored
+     * @returns {boolean}
+     */
+    serviceTurn(direction, opts = {}) {
+        if (direction !== 'next' && direction !== 'prev') return false;
+        if (!this._runningService()) return false;
+        if (this.app?.settings?.get?.('pedalTurn') === 'section') return false;
+        const page = document.querySelector('.page-song');
+        if (!page) return false;
+        if (document.querySelector('.presentation-overlay, #service-list-sheet, #service-end-confirm, .setlist-end-screen')) return false;
+        /* A held pedal repeats; one deliberate press is one step. */
+        if (opts.repeat) return true;
+
+        const scroller = document.scrollingElement || document.documentElement;
+        const bar = (id) => document.getElementById(id)?.offsetHeight || 0;
+        const header = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--header-height')) || 0;
+        const here = screenfulTarget({
+            scrollTop: scroller.scrollTop,
+            viewport: window.innerHeight,
+            scrollHeight: scroller.scrollHeight,
+            covered: header + bar('service-top-strip') + bar('setlist-song-nav'),
+        }, direction);
+
+        const nav = this.getNavigation(page.dataset.songId);
+        const target = nav ? (direction === 'next' ? nav.next : nav.prev) : null;
+        const decision = turnDecide({
+            dir: direction, atEdge: here.atEdge, hasTarget: direction === 'next' || !!target,
+            armed: this._turnArmed || null, now: Date.now(), windowMs: TURN_WINDOW_MS,
+        });
+        this._turnArmed = decision.armed;
+
+        if (decision.action === 'scroll') {
+            hideEdgePrompt();
+            scroller.scrollTo({ top: here.top, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+        } else if (decision.action === 'prompt') {
+            const text = edgePromptText({
+                dir: direction,
+                title: target?.title ? toTitleCase(target.title) : null,
+                isLast: direction === 'next' && !target,
+            });
+            showEdgePrompt({ text, ms: TURN_WINDOW_MS });
+            this._announce(text);
+        } else if (decision.action === 'step') {
+            hideEdgePrompt();
+            this.stepInSet(direction);
+        }
+        return true;
+    }
+
+    /**
      * Remember which slot the person moved to, so a repeated song keeps the
      * right copy. Stored beside the order in the same session entry.
      * @param {number} index
@@ -3196,6 +3259,7 @@ export class SetList {
            question) are fixed on <body> too: gone first, on every navigation,
            before any early return (rule #32). */
         teardownServiceUi();
+        this._turnArmed = null;
         /* CLEAR FIRST, UNCONDITIONALLY. Since #1533 the bar is fixed-position
            on <body>, so it survives an SPA content swap that would have
            removed an in-flow element. Every early return below must therefore

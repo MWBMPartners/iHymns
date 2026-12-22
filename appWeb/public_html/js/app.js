@@ -31,6 +31,7 @@ import { History } from './modules/history.js';
 import { SetList } from './modules/setlist.js';
 import { UserAuth } from './modules/user-auth.js';
 import { Display } from './modules/display.js';
+import { serviceKeyDirection } from './modules/service-run.js';
 import { MidiInput } from './modules/midi-input.js';   /* #1267 — Web MIDI foot pedal, default OFF */
 import { LiveFollow } from './modules/live-follow.js';
 import { ServiceFollow } from './modules/service-follow.js';
@@ -529,6 +530,24 @@ class iHymnsApp {
             /* Don't trigger shortcuts when typing in inputs */
             const tag = (e.target.tagName || '').toLowerCase();
             if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+
+            /* Two-level controls in a running service (#2305, D-037, plan W2b):
+               pedal / clicker / Page Down / Space / arrows scroll a screenful,
+               and at the end of the song the first press asks "press again".
+               Before the arrow block and the "keyboard shortcuts" setting on
+               purpose — it is a service control, not an optional shortcut. A
+               press that is not the service's (no service running, Settings
+               says verse-by-verse, a dialog is open) falls through untouched
+               to the old handlers below. The MIDI pedal reaches the same
+               method from midi-input.js, so there is one rule. */
+            const turnDir = serviceKeyDirection(e);
+            if (turnDir && !this._arrowKeyIsForSomeoneElse(e)
+                && !(e.key === ' ' && e.target instanceof HTMLElement
+                    && e.target.closest('button, a[href], summary, [role="button"], [role="switch"], [role="checkbox"]'))
+                && this.setList?.serviceTurn?.(turnDir, { repeat: e.repeat })) {
+                e.preventDefault();
+                return;
+            }
 
             /* ← / → while the set list bar is showing (#2305). Handled BEFORE the
                "keyboard shortcuts" setting below on purpose: following a set

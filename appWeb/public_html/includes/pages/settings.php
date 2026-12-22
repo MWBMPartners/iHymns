@@ -939,6 +939,24 @@ declare(strict_types=1);
                     </small>
                 </label>
             </div>
+
+            <!-- What a pedal or key press does in a running service
+                 (#2305, D-038 item 4). Only used while a service is running
+                 (Set Lists -> Start service); everywhere else a pedal keeps
+                 turning verses (#1267). -->
+            <div class="mt-3">
+                <label for="setting-pedal-turn" class="form-label fw-semibold">
+                    Pedal and keys in a service
+                </label>
+                <select class="form-select" id="setting-pedal-turn" aria-label="What a pedal or key press does during a service">
+                    <option value="screen">Scroll a screenful, then press again for the next song</option>
+                    <option value="section">Jump verse by verse</option>
+                </select>
+                <small class="text-muted mt-1 d-block">
+                    Applies to a pedal, a clicker, Page Down, Space and the arrow keys while
+                    a service is running.
+                </small>
+            </div>
         </div>
     </div>
 

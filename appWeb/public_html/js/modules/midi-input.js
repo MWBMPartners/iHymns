@@ -250,6 +250,12 @@ export class MidiInput {
             return;
         }
 
+        /* A running service has two-level controls (#2305, plan W2b): scroll a
+           screenful, then "press again" to change song. The same method the
+           keys use, so a pedal and a keyboard cannot disagree. It answers
+           false when it is not a service, or Settings says verse-by-verse. */
+        if (this.app.setList?.serviceTurn?.(action)) return;
+
         if (document.querySelector('.song-lyrics') && this.app.display) {
             this.app.display.jumpToSection(action === 'next' ? 1 : -1);
         }

@@ -272,3 +272,104 @@ export function serviceStripText(p) {
     bits.push(p.position >= p.total ? 'Last song' : (p.nextTitle ? `Next: ${p.nextTitle}` : 'Next song'));
     return bits.join(' \u00b7 ');
 }
+
+/* =========================================================================
+ * Two-level controls (#2305, D-037, D-038 item 4, plan phase W2b)
+ *
+ * ELI5: in a service the pedal, a clicker, Page Down, Space and the arrow
+ * keys do two jobs. Press once and the song scrolls a screenful. When there
+ * is no more to scroll, the first press only says "End of song. Next: …
+ * press again", and the SECOND press moves on. That way a stray press at the
+ * bottom of a song can never lose the lyrics. The on-screen Next/Previous
+ * buttons and a swipe change song straight away (the "first level").
+ *
+ * Detail: pure functions only — numbers and a small "armed" record in and
+ * out; the page code measures the screen and does the scrolling.
+ * ========================================================================= */
+
+/** How long a "press again" question stays open, in milliseconds. */
+export const TURN_WINDOW_MS = 8000;
+
+/** The overlap kept between two screenfuls, in pixels (about two lines of lyrics). */
+export const SCREENFUL_OVERLAP_PX = 48;
+
+/**
+ * Which way does a key press turn the service? Null when the key is not one
+ * of the pedal / clicker keys, or a modifier makes it someone else's shortcut.
+ *
+ * @param {{key:string, shiftKey?:boolean, altKey?:boolean, ctrlKey?:boolean, metaKey?:boolean}} e
+ * @returns {'next'|'prev'|null}
+ */
+export function serviceKeyDirection(e) {
+    if (!e || e.altKey || e.ctrlKey || e.metaKey) return null;
+    switch (e.key) {
+        case 'PageDown':
+        case 'ArrowRight':
+            return e.shiftKey ? null : 'next';
+        case 'PageUp':
+        case 'ArrowLeft':
+            return e.shiftKey ? null : 'prev';
+        case ' ':
+            return e.shiftKey ? 'prev' : 'next';
+        default:
+            return null;
+    }
+}
+
+/**
+ * One screenful from where the page is now.
+ *
+ * @param {{scrollTop:number, viewport:number, scrollHeight:number, covered?:number, overlap?:number}} m
+ *   `covered` = pixels hidden under fixed bars (header, strip, bottom bar).
+ * @param {'next'|'prev'} dir
+ * @returns {{top:number, atEdge:boolean}}
+ *   `atEdge` = there is nothing further to scroll that way (so the press is
+ *   the "end of song" question, not a scroll).
+ */
+export function screenfulTarget(m, dir) {
+    const viewport = Math.max(0, Number(m.viewport) || 0);
+    const maxTop = Math.max(0, (Number(m.scrollHeight) || 0) - viewport);
+    const here = Math.min(Math.max(0, Number(m.scrollTop) || 0), maxTop);
+    const visible = Math.max(0, viewport - Math.max(0, Number(m.covered) || 0));
+    const overlap = Number.isFinite(m.overlap) ? m.overlap : SCREENFUL_OVERLAP_PX;
+    const step = Math.max(40, visible - overlap);
+    const EDGE = 2; /* sub-pixel scroll positions on high-density screens */
+    if (dir === 'prev') {
+        return { top: Math.max(0, here - step), atEdge: here <= EDGE };
+    }
+    return { top: Math.min(maxTop, here + step), atEdge: here >= maxTop - EDGE };
+}
+
+/**
+ * Decide what a press does.
+ *
+ * @param {{dir:'next'|'prev', atEdge:boolean, hasTarget:boolean,
+ *          armed:?{dir:string, at:number}, now:number, windowMs?:number}} p
+ *   `hasTarget` = there is a song to go to that way (always true for 'next':
+ *   the last song's second press shows the end of the list).
+ * @returns {{action:'scroll'|'prompt'|'step'|'none', armed:?{dir:string, at:number}}}
+ */
+export function turnDecide(p) {
+    if (p.dir !== 'next' && p.dir !== 'prev') return { action: 'none', armed: null };
+    if (!p.atEdge) return { action: 'scroll', armed: null };
+    if (p.dir === 'prev' && !p.hasTarget) return { action: 'none', armed: null };
+    const windowMs = Number.isFinite(p.windowMs) ? p.windowMs : TURN_WINDOW_MS;
+    const a = p.armed;
+    if (a && a.dir === p.dir && p.now - a.at >= 0 && p.now - a.at <= windowMs) {
+        return { action: 'step', armed: null };
+    }
+    return { action: 'prompt', armed: { dir: p.dir, at: p.now } };
+}
+
+/**
+ * The words of the "press again" question.
+ * @param {{dir:'next'|'prev', title:?string, isLast:boolean}} p
+ *   `title` = the song that press would go to (null at the last song).
+ */
+export function edgePromptText(p) {
+    if (p.dir === 'prev') {
+        return `Start of song. Previous: ${p.title || 'previous song'} \u2014 press again.`;
+    }
+    if (p.isLast) return 'End of song. Last song \u2014 press again to finish.';
+    return `End of song. Next: ${p.title || 'next song'} \u2014 press again.`;
+}

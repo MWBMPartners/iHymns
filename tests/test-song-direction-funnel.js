@@ -52,6 +52,7 @@ const ROUTE = 'app.js';
 /* Files that own the arrow keys for a reason of their own. */
 const OVERLAY_OWNERS = {
     'modules/present-mode.js': 'the Present overlay steps slides with the arrow keys; app.js stands aside while .presentation-overlay is open (#2065)',
+    'modules/service-run.js': 'only the pure key-to-direction map for the service\'s two-level controls (serviceKeyDirection); it moves nothing. app.js calls it first and, when the press is not the service\'s, falls through to navigateSongDirection() (#2305 W2b)',
     'modules/setlist.js': 'arrow keys on a focused arrangement chip move that chip (keyboard convenience for reordering, WCAG 2.5.7); the handler is on the chip and prevents default, and app.js stands aside for a handled key',
 };
 

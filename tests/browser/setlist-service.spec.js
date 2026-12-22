@@ -185,3 +185,25 @@ test('service mode: top strip, big buttons, List sheet, Back to service, End ser
     await expect(page.locator('#service-back-strip')).toContainText('Back to service');
     await expect(page.locator('#service-top-strip')).toHaveCount(0);
 });
+
+// ---------------------------------------------------------------------------
+// Two-level controls (#2305, plan phase W2b). NOT RUN in the sandbox it was
+// written in (needs Playwright + Chromium). Run: npx playwright test setlist-service
+// ---------------------------------------------------------------------------
+test('in a service, Page Down scrolls first; the second press at the end moves on', async ({ page }) => {
+    await page.addInitScript(() => {
+        localStorage.setItem('ihymns_service_mode', JSON.stringify({
+            v: 1, listId: 'x', name: 'Sunday', place: 0, active: true, startedAt: Date.now(), expiresAt: Date.now() + 3600000,
+        }));
+    });
+    await openSongInSet(page, { ids: ['A-1', 'B-2'], place: 0 });
+    await page.evaluate(() => { document.querySelector('.page-song').style.minHeight = '3000px'; });
+    await page.keyboard.press('PageDown');
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await page.keyboard.press('PageDown');
+    await expect(page.locator('#service-edge-prompt')).toContainText('press again');
+    await expect(page).toHaveURL(/A-1/);
+    await page.keyboard.press('PageDown');
+    await expect(page).toHaveURL(/B-2/);
+});

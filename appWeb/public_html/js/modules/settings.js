@@ -143,6 +143,7 @@ export class Settings {
             keyboardShortcuts: true,  /* '?' opens help, '/' focuses search, etc. (#406) */
             midiPedal: false,  /* Web MIDI foot-pedal section turns — OFF by default so
                                    nobody sees an un-asked browser permission prompt (#1267) */
+            pedalTurn: 'screen', /* In a running service a pedal / key press scrolls a screenful ('screen') or jumps verse by verse ('section', #1267) — D-038 item 4, #2305 */
             includeAudioOffline: false, /* Include audio files in offline download (#401) */
         };
 
@@ -1002,6 +1003,17 @@ export class Settings {
                     }
                 });
             }
+        }
+
+        /* What a pedal or key press does in a running service (#2305, D-038
+           item 4): scroll a screenful (the default) or jump verse by verse as
+           before (#1267). Read live by setlist.js serviceTurn(). */
+        const pedalTurnSelect = document.getElementById('setting-pedal-turn');
+        if (pedalTurnSelect) {
+            pedalTurnSelect.value = this.get('pedalTurn') === 'section' ? 'section' : 'screen';
+            pedalTurnSelect.addEventListener('change', () => {
+                this.set('pedalTurn', pedalTurnSelect.value === 'section' ? 'section' : 'screen');
+            });
         }
 
         /* Include-audio-offline toggle (#401). Read by the offline download
