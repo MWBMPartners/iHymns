@@ -12,4 +12,6 @@
 
 **Where:** #2310 (stays open, parked); the review question is recorded on #2305 and #2286.
 
-**Supersedes:** Nothing. It follows D-008 (keep working without waiting for Codex) and replaces none of it.
+**Supersedes:** Nothing.
+
+**Related:** the earlier decision to keep working without waiting for Codex (D-008) still stands alongside this one.
