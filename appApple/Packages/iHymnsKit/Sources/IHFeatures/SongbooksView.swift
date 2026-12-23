@@ -86,7 +86,7 @@ public struct SongbooksView: View {
                 SongDetailView(songId: songId, rootViewModel: rootViewModel)
             }
             .ihStandaloneDestination(for: SongPagerRequest.self) { request in
-                SongPagerView(initialSongId: request.songId, context: request.context, rootViewModel: rootViewModel)
+                SongPagerView(initialSongId: request.songId, context: request.context, rootViewModel: rootViewModel, setlistId: request.setlistId, slot: request.slot)
             }
             .task { await viewModel.loadIfNeeded() }
     }

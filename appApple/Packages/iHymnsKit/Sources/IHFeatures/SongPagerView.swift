@@ -36,6 +36,7 @@
 // for why every other origin (Home, Search, Favourites, related-songs
 // shelves, credit "more by this person") keeps pushing a bare `SongID`
 // straight to `SongDetailView`, unchanged.
+import IHAppSupport
 import IHModels
 import SwiftUI
 
@@ -47,64 +48,170 @@ import SwiftUI
 public struct SongPagerView: View {
     private let context: SongNavigationContext
     private let rootViewModel: AppRootViewModel
+    private let setlistId: String?
 
-    /// The song currently on screen — starts at whatever `SongID` the
-    /// caller pushed, then changes as the user pages. `.id(currentSongId)`
-    /// below is what turns this state change into a fresh `SongDetailView`
-    /// instance each time (this file's header).
-    @State private var currentSongId: SongID
+    /// Where we are, as a SLOT in the running order (never a bare song id, so a song that appears
+    /// twice pages correctly, #2305 / rule #51). `SongDetailView` is mounted fresh per page via
+    /// `.id(paging.pageKey)`, as this file's header describes.
+    @State private var paging: ServicePaging
 
-    /// Which way the MOST RECENT page happened — drives `pageTransition`'s
-    /// slide direction so swiping right (going to the previous song) and
-    /// swiping left (going to the next song) animate as opposite-direction
-    /// slides, matching the gesture the user just made.
     @State private var lastDirection: PageDirection = .forward
+    /// How far the finger has dragged the page sideways right now (it follows the finger, then springs back or turns).
+    @State private var dragOffset: CGFloat = 0
+    /// A short, quiet note ("Order changed: Next is now X"); clears itself after a few seconds.
+    @State private var orderNote: String?
+    @State private var moveTick = 0
+    @State private var edgeTick = 0
+    @State private var awake = ServiceKeepAwake.forThisPlatform()
 
-    public init(initialSongId: SongID, context: SongNavigationContext, rootViewModel: AppRootViewModel) {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+
+    public init(
+        initialSongId: SongID, context: SongNavigationContext, rootViewModel: AppRootViewModel,
+        setlistId: String? = nil, slot: Int? = nil
+    ) {
         self.context = context
         self.rootViewModel = rootViewModel
-        _currentSongId = State(initialValue: initialSongId)
+        self.setlistId = setlistId
+        // A context that does not hold the song (benign: the list changed underneath) pages as a list of one.
+        let start = ServicePaging(songIds: context.songIds, songId: initialSongId, slot: slot)
+            ?? ServicePaging(songIds: [initialSongId], songId: initialSongId, slot: 0)!
+        _paging = State(initialValue: start)
     }
 
+    /// True while paging through a set list: the bottom bar, live order, haptics and keep-awake apply.
+    private var isService: Bool { setlistId != nil }
+
     public var body: some View {
-        // `DragGesture` is UNAVAILABLE on tvOS (D-1, #1504's tvOS-build
-        // gate) — the Siri Remote reports swipes as `.onMoveCommand`, an
-        // entirely different mechanism this view isn't wired to, so the
-        // swipe gesture is dropped there; the toolbar Previous/Next buttons
-        // below (focusable via the remote) remain the tvOS-reachable
-        // paging affordance.
-        #if os(tvOS)
-        SongDetailView(songId: currentSongId, rootViewModel: rootViewModel)
-            .id(currentSongId)
-            .transition(pageTransition)
-            .animation(.snappy(duration: 0.3), value: currentSongId)
-            .toolbar { pagerToolbar }
-        #else
-        SongDetailView(songId: currentSongId, rootViewModel: rootViewModel)
-            .id(currentSongId)
-            .transition(pageTransition)
-            .animation(.snappy(duration: 0.3), value: currentSongId)
+        // `DragGesture` is UNAVAILABLE on tvOS (D-1, #1504's tvOS-build gate); the bar and toolbar
+        // buttons remain the tvOS-reachable paging affordance.
+        page
+            #if !os(tvOS)
+            .offset(x: dragOffset)
             .simultaneousGesture(swipeGesture)
-            .toolbar { pagerToolbar }
-        #endif
+            #endif
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if isService { serviceBar }
+            }
+            .overlay(alignment: .top) { noteView }
+            .toolbar { if !isService { pagerToolbar } }
+            .onAppear { if isService { awake.begin() } }
+            .onDisappear { awake.end() }
+            .onChange(of: scenePhase) { _, phase in
+                guard isService else { return }
+                if phase == .background {
+                    awake.appDidEnterBackground()
+                } else if phase == .active {
+                    awake.appWillEnterForeground(serviceStillRunning: true)
+                }
+            }
+            .onChange(of: liveIds) { _, newIds in applyLiveOrder(newIds) }
+            .task(id: orderNote) {
+                guard orderNote != nil else { return }
+                try? await Task.sleep(for: .seconds(5))
+                orderNote = nil
+            }
+            #if !os(tvOS)
+            .sensoryFeedback(.selection, trigger: moveTick)
+            .sensoryFeedback(.warning, trigger: edgeTick)
+            #endif
+    }
+
+    private var page: some View {
+        SongDetailView(songId: paging.currentSongId, rootViewModel: rootViewModel)
+            .id(paging.pageKey)
+            .transition(pageTransition)
+            .animation(.snappy(duration: 0.3), value: paging.pageKey)
+    }
+
+    // MARK: - Live order and titles
+
+    /// The order as it is NOW: re-read from the stored set list on every change (another device's
+    /// sync, a reorder), never a snapshot taken when the person opened the song (D-038 answer 1).
+    private var liveIds: [SongID] {
+        if let setlist = liveSetlist { return setlist.songs.map(\.songId) }
+        return context.songIds
+    }
+
+    private var liveSetlist: Setlist? {
+        guard let setlistId else { return nil }
+        return rootViewModel.setlists.first { $0.id == setlistId }
+    }
+
+    /// The title of the song at `slot`, or `nil` when none is known or it may not be shown (D-017..D-020).
+    private func title(at slot: Int?) -> String? {
+        guard let slot, paging.songIds.indices.contains(slot), let entries = liveSetlist?.songs else { return nil }
+        let id = paging.songIds[slot]
+        let raw = (entries.indices.contains(slot) && entries[slot].songId == id)
+            ? entries[slot].title : entries.first { $0.songId == id }?.title
+        var catalogueIds: Set<SongID>?
+        if case .loaded(let songs) = rootViewModel.catalogueLoadState { catalogueIds = Set(songs.map(\.songId)) }
+        return ServicePaging.visibleTitle(raw, songId: id, scope: rootViewModel.appStatus?.contentScope, catalogueIds: catalogueIds)
+    }
+
+    private func applyLiveOrder(_ newIds: [SongID]) {
+        guard isService else { return }
+        let before = paging.nextSongId
+        let change = paging.reconcile(to: newIds)
+        let nextSlot = paging.hasNext ? paging.index + 1 : nil
+        switch change {
+        case .removed:
+            orderNote = "This song was removed from the set list"
+        case .moved, .same:
+            if change == .moved || before != paging.nextSongId {
+                orderNote = paging.orderChangedNote(title: title(at: nextSlot))
+            }
+        }
+        if let orderNote {
+            AccessibilityNotification.Announcement(orderNote).post()
+        }
+    }
+
+    // MARK: - Bar and note
+
+    private var serviceBar: some View {
+        ServicePagerBar(
+            positionLabel: paging.positionLabel,
+            nextLine: paging.nextLine(title: title(at: paging.hasNext ? paging.index + 1 : nil)),
+            previousTitle: title(at: paging.hasPrevious ? paging.index - 1 : nil),
+            nextTitle: title(at: paging.hasNext ? paging.index + 1 : nil),
+            hasPrevious: paging.hasPrevious,
+            hasNext: paging.hasNext,
+            onPrevious: { go(.previous) },
+            onNext: { go(.next) },
+            onList: { dismiss() }
+        )
+    }
+
+    @ViewBuilder
+    private var noteView: some View {
+        if let orderNote {
+            Text(orderNote)
+                .font(.callout)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(.regularMaterial, in: Capsule())
+                .padding(.top, 8)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+                .accessibilityIdentifier("service-order-note")
+        }
     }
 
     // MARK: - Paging
 
-    private var hasPrevious: Bool { context.previousId(before: currentSongId) != nil }
-    private var hasNext: Bool { context.nextId(after: currentSongId) != nil }
-
-    private func goToPrevious() {
-        guard let previous = context.previousId(before: currentSongId) else { return }
-        lastDirection = .backward
-        currentSongId = previous
+    private func go(_ direction: ServicePaging.Direction) {
+        lastDirection = direction == .next ? .forward : .backward
+        switch paging.step(direction) {
+        case .moved: moveTick += 1
+        case .atStart, .atEnd: edgeTick += 1
+        }
     }
 
-    private func goToNext() {
-        guard let next = context.nextId(after: currentSongId) else { return }
-        lastDirection = .forward
-        currentSongId = next
-    }
+    private func goToPrevious() { go(.previous) }
+    private func goToNext() { go(.next) }
+    private var hasPrevious: Bool { paging.hasPrevious }
+    private var hasNext: Bool { paging.hasNext }
 
     /// Slides the incoming song in from the direction opposite where it
     /// "came from" and the outgoing song out the same way — a forward page
@@ -139,19 +246,25 @@ public struct SongPagerView: View {
     /// deliberate horizontal swipe.
     private var swipeGesture: some Gesture {
         DragGesture(minimumDistance: 40)
+            .onChanged { value in
+                // The page follows the finger only for a clearly sideways drag, only when the person
+                // allows swiping (Settings, D-038 answer 6), and with resistance (half speed, and
+                // stiffer still at the first or last song) so it reads as a gentle pull.
+                guard IHSettingsStore().swipeToChangeSong else { return }
+                let h = value.translation.width
+                guard abs(h) > abs(value.translation.height) * 1.5 else { dragOffset = 0; return }
+                let atEdge = (h < 0 && !paging.hasNext) || (h > 0 && !paging.hasPrevious)
+                dragOffset = h * (atEdge ? 0.15 : 0.5)
+            }
             .onEnded { value in
+                defer { withAnimation(.snappy(duration: 0.25)) { dragOffset = 0 } }
+                guard IHSettingsStore().swipeToChangeSong else { return }
                 let horizontal = value.translation.width
                 let vertical = value.translation.height
-                // Require the swipe to be clearly more horizontal than
-                // vertical, and past a real distance — a mostly-vertical
-                // scroll gesture (or an incidental diagonal wobble) should
-                // never accidentally page to a different song.
+                // Clearly more horizontal than vertical and past a real distance, so a vertical
+                // scroll or an incidental diagonal wobble never changes song.
                 guard abs(horizontal) > abs(vertical) * 1.5, abs(horizontal) > 60 else { return }
-                if horizontal < 0 {
-                    goToNext()
-                } else {
-                    goToPrevious()
-                }
+                if horizontal < 0 { goToNext() } else { goToPrevious() }
             }
     }
     #endif

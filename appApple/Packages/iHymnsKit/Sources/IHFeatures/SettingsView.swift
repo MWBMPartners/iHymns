@@ -169,10 +169,11 @@ public struct SettingsView: View {
     private var accessibilitySection: some View {
         Section {
             Toggle("Dyslexia-Friendly Reading", isOn: $settings.dyslexiaReadingModeEnabled)
+            Toggle("Swipe to Change Song", isOn: $settings.swipeToChangeSong)
         } header: {
             Text("Accessibility")
         } footer: {
-            Text("Renders lyrics with a dyslexia-friendly font and extra spacing between letters and lines.")
+            Text("Renders lyrics with a dyslexia-friendly font and extra spacing between letters and lines. Swipe to Change Song lets you move through a set list with a sideways swipe; the Previous and Next buttons always work.")
         }
     }
 

@@ -59,7 +59,7 @@ public struct SetlistDetailView: View {
                 SongDetailView(songId: songId, rootViewModel: rootViewModel)
             }
             .ihStandaloneDestination(for: SongPagerRequest.self) { request in
-                SongPagerView(initialSongId: request.songId, context: request.context, rootViewModel: rootViewModel)
+                SongPagerView(initialSongId: request.songId, context: request.context, rootViewModel: rootViewModel, setlistId: request.setlistId, slot: request.slot)
             }
             .toolbar { toolbarContent }
             .sheet(isPresented: $isPresentingAddSongsSheet) {
@@ -155,14 +155,14 @@ public struct SetlistDetailView: View {
                 // `IndexSet` deletions, and drop insertion below all key off
                 // this SAME array-index space, so it's consistent
                 // end-to-end even with a duplicate present.
-                ForEach(Array(setlist.songs.enumerated()), id: \.offset) { _, entry in
+                ForEach(Array(setlist.songs.enumerated()), id: \.offset) { offset, entry in
                     // `.swipeActions` is UNAVAILABLE on tvOS (D-1, #1504's
                     // tvOS-build gate) — no touch/swipe gesture there, so an
                     // explicit, always-visible destructive button replaces
                     // the swipe-revealed one instead of forking a second row.
                     #if os(tvOS)
                     HStack {
-                        NavigationLink(value: SongPagerRequest(songId: entry.songId, context: context, setlistId: setlistId)) {
+                        NavigationLink(value: SongPagerRequest(songId: entry.songId, context: context, setlistId: setlistId, slot: offset)) {
                             SongSummaryRow(entry.summary)
                         }
                         Button(role: .destructive) {
@@ -172,7 +172,7 @@ public struct SetlistDetailView: View {
                         }
                     }
                     #else
-                    NavigationLink(value: SongPagerRequest(songId: entry.songId, context: context, setlistId: setlistId)) {
+                    NavigationLink(value: SongPagerRequest(songId: entry.songId, context: context, setlistId: setlistId, slot: offset)) {
                         SongSummaryRow(entry.summary)
                     }
                     .swipeActions(edge: .trailing) {

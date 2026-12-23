@@ -27,6 +27,17 @@ public final class ServiceKeepAwake {
         self.controller = controller
     }
 
+    /// The keep-awake rule wired to this platform's real call (watchOS has none: a no-op).
+    public static func forThisPlatform() -> ServiceKeepAwake {
+        #if os(iOS) || os(tvOS)
+        ServiceKeepAwake(controller: UIKitKeepAwake())
+        #elseif os(macOS)
+        ServiceKeepAwake(controller: ProcessInfoKeepAwake())
+        #else
+        ServiceKeepAwake(controller: NoKeepAwake())
+        #endif
+    }
+
     /// Service started (or resumed in the foreground): keep the screen on.
     public func begin() {
         guard !isActive else { return }
@@ -52,6 +63,12 @@ public final class ServiceKeepAwake {
     public func appWillEnterForeground(serviceStillRunning: Bool) {
         if serviceStillRunning { begin() }
     }
+}
+
+/// Platforms with no way to hold the display awake (watchOS, visionOS).
+public final class NoKeepAwake: KeepAwakeControlling {
+    public init() {}
+    public func setKeepAwake(_ enabled: Bool) {}
 }
 
 #if os(iOS) || os(tvOS)

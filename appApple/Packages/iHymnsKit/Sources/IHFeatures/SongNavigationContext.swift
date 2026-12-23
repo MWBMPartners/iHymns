@@ -76,10 +76,14 @@ public struct SongPagerRequest: Sendable, Hashable, Codable {
     /// The set list this pager was opened from, so a remembered pager can be dropped once that set list is
     /// deleted (#2283). `nil` for a songbook or a search. Older saved places have no such key and read as `nil`.
     public let setlistId: String?
+    /// The slot (position) the person tapped, so a song that appears twice opens at the right copy
+    /// (#2305, rule #51). `nil` for older saved places and for songbooks.
+    public let slot: Int?
 
-    public init(songId: SongID, context: SongNavigationContext, setlistId: String? = nil) {
+    public init(songId: SongID, context: SongNavigationContext, setlistId: String? = nil, slot: Int? = nil) {
         self.songId = songId
         self.context = context
         self.setlistId = setlistId
+        self.slot = slot
     }
 }

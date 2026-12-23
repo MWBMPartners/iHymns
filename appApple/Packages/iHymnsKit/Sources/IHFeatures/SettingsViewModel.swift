@@ -75,6 +75,11 @@ public final class SettingsViewModel {
         didSet { store.dyslexiaReadingModeEnabled = dyslexiaReadingModeEnabled }
     }
 
+    /// Whether swiping sideways changes song while paging through a set list (#2305, D-038: starts on).
+    public var swipeToChangeSong: Bool {
+        didSet { store.swipeToChangeSong = swipeToChangeSong }
+    }
+
     /// An explicit dev/beta/prod override, or `nil` for "use the app
     /// shell's compiled-in default" — see `IHSettingsStore
     /// .apiEnvironmentOverride`'s own header for why this takes effect on
@@ -120,6 +125,7 @@ public final class SettingsViewModel {
         cvdMode = store.cvdMode
         analyticsConsentEnabled = store.analyticsConsentEnabled
         dyslexiaReadingModeEnabled = store.dyslexiaReadingModeEnabled
+        swipeToChangeSong = store.swipeToChangeSong
         apiEnvironmentOverride = store.apiEnvironmentOverride
         appliedObserver = NotificationCenter.default.addObserver(
             forName: .ihProfileSettingsApplied, object: nil, queue: .main

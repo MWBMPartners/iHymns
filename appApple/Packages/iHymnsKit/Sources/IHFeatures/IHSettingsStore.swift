@@ -82,6 +82,16 @@ public struct IHSettingsStore: @unchecked Sendable {
         nonmutating set { defaults.set(newValue, forKey: Keys.dyslexiaReadingMode) }
     }
 
+    /// Whether a left/right swipe changes song while paging through a set list (#2305, D-038 answer 6).
+    /// Defaults to `true`: an unset key means ON, so this reads through `object(forKey:)` (a plain
+    /// `bool(forKey:)` would give `false` on a fresh install). The buttons always work either way.
+    ///
+    /// ELI5: "Should swiping sideways move to the next song?"
+    public var swipeToChangeSong: Bool {
+        get { defaults.object(forKey: Keys.swipeToChangeSong) as? Bool ?? true }
+        nonmutating set { defaults.set(newValue, forKey: Keys.swipeToChangeSong) }
+    }
+
     /// Whether the user has opted in to the first-party, consent-gated
     /// analytics ping (#182's "analytics/telemetry consent toggle"
     /// requirement — the persisted preference a future #189 reads).
@@ -200,6 +210,7 @@ public struct IHSettingsStore: @unchecked Sendable {
         static let theme = "ihAppearanceTheme"
         static let cvdMode = "ihCvdMode"
         static let dyslexiaReadingMode = "ihDyslexiaReadingModeEnabled"
+        static let swipeToChangeSong = "ihSwipeToChangeSong"
         static let analyticsConsent = "ihAnalyticsConsentEnabled"
         static let hasSeenOnboarding = "ihHasSeenOnboarding"
         static let hasSeenLocalNetworkPrimer = "ihHasSeenLocalNetworkPrimer"

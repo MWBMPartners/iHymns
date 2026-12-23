@@ -19,7 +19,7 @@ extension View {
         self
             .navigationDestination(for: SongID.self) { SongDetailView(songId: $0, rootViewModel: rootViewModel) }
             .navigationDestination(for: SongPagerRequest.self) {
-                SongPagerView(initialSongId: $0.songId, context: $0.context, rootViewModel: rootViewModel)
+                SongPagerView(initialSongId: $0.songId, context: $0.context, rootViewModel: rootViewModel, setlistId: $0.setlistId, slot: $0.slot)
             }
             .navigationDestination(for: Songbook.self) { SongbookSongsView(songbook: $0, rootViewModel: rootViewModel) }
             .navigationDestination(for: Setlist.self) { SetlistDetailView(setlistId: $0.id, rootViewModel: rootViewModel) }
@@ -36,7 +36,7 @@ struct SectionRouteRoot: View {
         case .song(let id)?:
             SongDetailView(songId: id, rootViewModel: rootViewModel)
         case .pager(let request)?:
-            SongPagerView(initialSongId: request.songId, context: request.context, rootViewModel: rootViewModel)
+            SongPagerView(initialSongId: request.songId, context: request.context, rootViewModel: rootViewModel, setlistId: request.setlistId, slot: request.slot)
         case .songbook(let book)?:
             SongbookSongsView(songbook: book, rootViewModel: rootViewModel)
         case .setlist(let id)?:
