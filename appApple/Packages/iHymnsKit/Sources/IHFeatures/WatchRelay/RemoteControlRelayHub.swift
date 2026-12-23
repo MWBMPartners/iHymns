@@ -139,11 +139,30 @@ public final class RemoteControlRelayHub {
         republish()
     }
 
-    private func executeService(_ step: WatchServiceStep) -> WatchRelayReply {
-        guard let serviceStepper else {
-            return WatchRelayReply(outcome: .failed, reason: .noService, snapshot: lastMerged)
-        }
+    /// What one service step did. The ONE answer every caller reads (the watch's reply, Siri, Shortcuts, the
+    /// Action button): they all go through `performServiceStep`, so none of them can move the service differently.
+    public enum ServiceStepOutcome: Sendable, Equatable {
+        /// No set-list service is open, so nothing moved.
+        case noService
+        /// Moved; carries the place AFTER the move (already filtered for public-domain titles), if known.
+        case moved(WatchServiceRun?)
+        case atStart
+        case atEnd
+    }
+
+    /// Moves the open service one song, or says plainly why it could not (#2305 A4, A5).
+    public func performServiceStep(_ step: WatchServiceStep) -> ServiceStepOutcome {
+        guard let serviceStepper else { return .noService }
         switch serviceStepper(step) {
+        case .moved: return .moved(serviceRun)
+        case .atStart: return .atStart
+        case .atEnd: return .atEnd
+        }
+    }
+
+    private func executeService(_ step: WatchServiceStep) -> WatchRelayReply {
+        switch performServiceStep(step) {
+        case .noService: return WatchRelayReply(outcome: .failed, reason: .noService, snapshot: lastMerged)
         case .moved: return WatchRelayReply(outcome: .forwarded, snapshot: lastMerged)
         case .atStart: return WatchRelayReply(outcome: .failed, reason: .atStart, snapshot: lastMerged)
         case .atEnd: return WatchRelayReply(outcome: .failed, reason: .atEnd, snapshot: lastMerged)

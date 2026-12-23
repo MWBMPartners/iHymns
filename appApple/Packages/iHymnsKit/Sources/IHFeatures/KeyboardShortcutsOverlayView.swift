@@ -51,6 +51,7 @@ enum KeyboardShortcutCatalog {
         KeyboardShortcutDescription(keys: "⌘7", action: "Go to Settings"),
         KeyboardShortcutDescription(keys: "⌘F", action: "Find (jump to Search)"),
         KeyboardShortcutDescription(keys: "←  →", action: "Previous / Next song (when reading a songbook or setlist)"),
+        KeyboardShortcutDescription(keys: "←  →", action: "Previous / Next song during a service (the bar along the bottom)"),
         KeyboardShortcutDescription(keys: "⌘/", action: "Show this Keyboard Shortcuts list")
     ]
 }

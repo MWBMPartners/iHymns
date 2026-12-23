@@ -121,6 +121,14 @@ public struct SongPagerView: View {
                 try? await Task.sleep(for: .seconds(5))
                 orderNote = nil
             }
+            #if os(iOS)
+            // Apple Pencil (#2305 A5): double-tap = next song, squeeze (on release) = previous song, through the
+            // same `go(_:)` as the buttons and swipe. Only while a service is open. Needs a real Pencil: NOT RUN.
+            .onPencilDoubleTap { _ in if isService { go(.next) } }
+            .onPencilSqueeze { phase in
+                if isService, case .ended = phase { go(.previous) }
+            }
+            #endif
             #if !os(tvOS)
             .sensoryFeedback(.selection, trigger: moveTick)
             .sensoryFeedback(.warning, trigger: edgeTick)

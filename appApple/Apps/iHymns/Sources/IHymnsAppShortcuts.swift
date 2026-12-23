@@ -1,7 +1,7 @@
 // IHymnsAppShortcuts.swift
 // iHymns (iOS / iPadOS / macOS / visionOS shell)
 //
-// ELI5: Tells iOS/macOS "here are the four things you can ask Siri to do in
+// ELI5: Tells iOS/macOS "here are the eight things you can ask Siri to do in
 // iHymns, and here's every phrase that should trigger each one" — this is
 // what makes "Hey Siri, open Amazing Grace in iHymns" (or the matching
 // Shortcuts action) actually work, system-wide, without the app even being
@@ -31,7 +31,7 @@ struct IHymnsAppIntentsPackage: AppIntentsPackage {
     }
 }
 
-/// The four App Shortcuts this app exposes to Siri/Spotlight/the Shortcuts
+/// The eight App Shortcuts this app exposes to Siri/Spotlight/the Shortcuts
 /// app out of the box — no user setup required, unlike a custom Shortcut
 /// the user builds themselves.
 struct IHymnsAppShortcuts: AppShortcutsProvider {
@@ -71,6 +71,44 @@ struct IHymnsAppShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "Join with a Code",
             systemImageName: "person.wave.2"
+        )
+        // #2305 A5: drive an open set-list service by voice, Shortcut or the Action button. Each phrase says
+        // "song" or "service" so none can be mistaken for "Go live" above (that one hosts Live Follow).
+        AppShortcut(
+            intent: NextSongInServiceIntent(),
+            phrases: [
+                "Next song in \(.applicationName)",
+                "Next hymn in \(.applicationName)"
+            ],
+            shortTitle: "Next Song",
+            systemImageName: "forward.fill"
+        )
+        AppShortcut(
+            intent: PreviousSongInServiceIntent(),
+            phrases: [
+                "Previous song in \(.applicationName)",
+                "Go back a song in \(.applicationName)"
+            ],
+            shortTitle: "Previous Song",
+            systemImageName: "backward.fill"
+        )
+        AppShortcut(
+            intent: WhatIsNextInServiceIntent(),
+            phrases: [
+                "What is next in \(.applicationName)",
+                "What song is next in \(.applicationName)"
+            ],
+            shortTitle: "What Is Next",
+            systemImageName: "text.line.first.and.arrowtriangle.forward"
+        )
+        AppShortcut(
+            intent: ResumeServiceIntent(),
+            phrases: [
+                "Resume the service in \(.applicationName)",
+                "Continue the service in \(.applicationName)"
+            ],
+            shortTitle: "Resume Service",
+            systemImageName: "play.circle"
         )
     }
 }

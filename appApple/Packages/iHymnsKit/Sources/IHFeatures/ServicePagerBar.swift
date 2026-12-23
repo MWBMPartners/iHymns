@@ -70,6 +70,11 @@ struct ServicePagerBar: View {
         .disabled(!hasPrevious)
         .accessibilityLabel(previousTitle.map { "Previous song, \($0)" } ?? "Previous song")
         .accessibilityIdentifier("service-previous")
+        // Hardware keyboard on iPad / Mac (#2305 A5): the same bare arrows the songbook pager uses. A disabled
+        // button ignores its key, so the arrow does nothing on the first or last song. Not on tvOS / watchOS.
+        #if !os(tvOS) && !os(watchOS)
+        .keyboardShortcut(.leftArrow, modifiers: [])
+        #endif
 
         Button(action: onList) {
             Label("List", systemImage: "list.bullet")
@@ -87,6 +92,9 @@ struct ServicePagerBar: View {
         .disabled(!hasNext)
         .accessibilityLabel(nextTitle.map { "Next song, \($0)" } ?? "Next song")
         .accessibilityIdentifier("service-next")
+        #if !os(tvOS) && !os(watchOS)
+        .keyboardShortcut(.rightArrow, modifiers: [])
+        #endif
     }
 }
 
