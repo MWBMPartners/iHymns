@@ -5067,7 +5067,7 @@ body.has-playlist-bar .song-navigation {
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 1rem;
+    padding: max(1rem, env(safe-area-inset-top, 0px)) max(1rem, env(safe-area-inset-right, 0px)) max(1rem, env(safe-area-inset-bottom, 0px)) max(1rem, env(safe-area-inset-left, 0px));   /* native-feel R4 */
     background-color: rgba(0, 0, 0, 0.6);
 }
 .setlist-end-card {
@@ -5173,6 +5173,7 @@ body.has-service-strip .main-content {
 /* The List sheet. */
 .service-list-card {
     max-height: calc(100vh - 2rem);
+    max-height: calc(100dvh - 2rem);   /* follows the phone toolbar (native-feel R6) */
     overflow-y: auto;
 }
 .service-list {

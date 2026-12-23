@@ -39,6 +39,11 @@ pass.
 - Very long titles and words, empty data, and error states at each width. No sideways scrolling.
 - Tap targets at least 40–44 px.
 
+## Feels like an app
+- Work through `docs/standards/native-feel-web.md` (notch and home bar, no accidental zoom or
+  bounce, fingertip-sized buttons, reduce motion, installed full-screen, offline). The mechanical
+  half is `tests/test-native-feel.js`; the "needs a real device" list there is not covered by it.
+
 ## Consistency
 - One brand colour for primary actions (no framework-default blue next to the brand colour).
 - Corner radius, shadows, font sizes, button styles and icon set come from the shared tokens, not

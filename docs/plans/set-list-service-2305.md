@@ -59,4 +59,5 @@ Each line says where the phase landed. Browser (Playwright) specs, real devices 
 - W8: landed in `73c0be42` (web side; Apple A1 round-trip is in `b1903def`).
 - W9: landed in the commit titled "feat(setlist): service polish and plan close-out (#2305)" (the one after `73c0be42`).
 - A2: landed in the commit titled "feat(apple): set-list paging and keep-awake wiring (#2305)" (Apple side; built for all five Apple simulators, not run on a device).
-- N1, A3-A7, D1: not started.
+- N1: landed in the commit titled "docs(web): native-feel standard, guard and audit (#2305)" (standard `docs/standards/native-feel-web.md`, guard `tests/test-native-feel.js`, audit `docs/analysis/native-feel-audit-2026-12.md`; gaps are epic #2307, not fixed).
+- A3-A7, D1: not started.
