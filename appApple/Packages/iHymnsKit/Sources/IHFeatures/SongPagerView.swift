@@ -96,8 +96,13 @@ public struct SongPagerView: View {
             }
             .overlay(alignment: .top) { noteView }
             .toolbar { if !isService { pagerToolbar } }
-            .onAppear { if isService { awake.begin() } }
-            .onDisappear { awake.end() }
+            .onAppear { if isService { awake.begin(); tellLiveActivity() } }
+            .onDisappear {
+                awake.end()
+                if isService { rootViewModel.hostServiceRunChanged(nil, nextTitle: nil) }
+            }
+            .onChange(of: paging.pageKey) { _, _ in tellLiveActivity() }
+            .onChange(of: liveTitlesKey) { _, _ in tellLiveActivity() }
             .onChange(of: scenePhase) { _, phase in
                 guard isService else { return }
                 if phase == .background {
@@ -206,6 +211,17 @@ public struct SongPagerView: View {
         case .moved: moveTick += 1
         case .atStart, .atEnd: edgeTick += 1
         }
+    }
+
+    /// The next song's title for the Live Activity card, or nil when none is known or it may not be shown.
+    private var nextTitleForActivity: String? { paging.hasNext ? title(at: paging.index + 1) : nil }
+
+    /// Changes whenever the next title does, so the card is refreshed once the catalogue or the set list loads.
+    private var liveTitlesKey: String { nextTitleForActivity ?? "" }
+
+    private func tellLiveActivity() {
+        guard isService else { return }
+        rootViewModel.hostServiceRunChanged(paging, nextTitle: nextTitleForActivity)
     }
 
     private func goToPrevious() { go(.previous) }

@@ -120,7 +120,7 @@ mustFail('reconcile by song id', judgePaging(sub(pagingSrc, 'pick = candidates[o
 mustFail('removed song not detached', judgePaging(sub(pagingSrc, 'isDetached = true', 'isDetached = false')));
 mustFail('titles not filtered', judgePaging(sub(pagingSrc, 'guard scope == .publicDomain else { return title }', 'return title')));
 mustFail('swipe ignores the setting', judgePager(pagerSrc.replace(/IHSettingsStore\(\)\.swipeToChangeSong/g, 'true')));
-mustFail('keep-awake begin removed', judgePager(sub(pagerSrc, 'awake.begin() }', '() }')));
+mustFail('keep-awake begin removed', judgePager(sub(pagerSrc, 'awake.begin(); tellLiveActivity() }', '() }')));
 mustFail('title shown without the filter', judgePager(sub(pagerSrc, 'ServicePaging.visibleTitle(', 'Optional(')));
 mustFail('a call site without slot', judgeCallSites(appFiles.map((f) => [f, f.endsWith('/SetlistDetailView.swift') ? read(f).replace(', slot: request.slot', '') : read(f)])));
 mustFail('setting starts off', judgeSetting(sub(storeSrc, 'as? Bool ?? true', 'as? Bool ?? false'), viewSrc));

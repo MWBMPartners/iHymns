@@ -60,4 +60,5 @@ Each line says where the phase landed. Browser (Playwright) specs, real devices 
 - W9: landed in the commit titled "feat(setlist): service polish and plan close-out (#2305)" (the one after `73c0be42`).
 - A2: landed in the commit titled "feat(apple): set-list paging and keep-awake wiring (#2305)" (Apple side; built for all five Apple simulators, not run on a device).
 - N1: landed in the commit titled "docs(web): native-feel standard, guard and audit (#2305)" (standard `docs/standards/native-feel-web.md`, guard `tests/test-native-feel.js`, audit `docs/analysis/native-feel-audit-2026-12.md`; gaps are epic #2307, not fixed).
-- A3-A7, D1: not started.
+- A3 (first item of A3-A7, the Live Activity / Dynamic Island service line): landed in the commit titled "feat(apple): Live Activity shows the service position and next song (#2305)". Card only: the card's own Previous/Next buttons still move by section, and a server push clears the line until the next page turn. No project-file change.
+- A3-A7 remainder (Apple Watch, Siri/Shortcuts/Action button/Pencil, Handoff, Apple native-feel audit) and D1: not started.

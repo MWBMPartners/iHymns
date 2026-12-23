@@ -64,6 +64,26 @@ public struct NowSingingActivityAttributes: Codable, Hashable, Sendable {
         case follower
     }
 
+    /// The service line on the card: which song of how many, and what comes next. `nextLine` is ALREADY
+    /// worded by `ServicePaging.nextLine(title:)` from a title that passed `ServicePaging.visibleTitle`
+    /// (D-017..D-020), so a limited build never carries a title it may not show; this type never sees a raw
+    /// title. Both numbers are 1-based as shown to people.
+    public struct ServiceRun: Codable, Hashable, Sendable {
+        public let position: Int
+        public let total: Int
+        public let nextLine: String
+
+        public init?(position: Int, total: Int, nextLine: String) {
+            guard total > 0, position >= 1, position <= total else { return nil }
+            self.position = position
+            self.total = total
+            self.nextLine = nextLine
+        }
+
+        /// "Song 3 of 7".
+        public var positionText: String { "Song \(position) of \(total)" }
+    }
+
     public let role: SessionRole
     /// The shareable, on-screen Live Follow code (`LiveFollowEvent
     /// .hostingStarted(code:sessionId:)`) — `nil` only in the
@@ -106,6 +126,11 @@ public struct NowSingingActivityAttributes: Codable, Hashable, Sendable {
         public let revision: Int
         /// `false` only for the terminal "activity is ending" push.
         public let isLive: Bool
+        /// Where the service is up to ("Song 3 of 7 · Next: …"), set only while a leader pages through a set
+        /// list (#2305 A3). Absent from the encoded form when `nil`, so the shared wire fixture is unchanged.
+        /// The server's own push does not know it, so a push without it clears the line until the next local
+        /// update (`AppRootViewModel+LiveActivity.swift` sets it again on the next page turn).
+        public let service: ServiceRun?
 
         public init(
             songId: String?,
@@ -113,8 +138,10 @@ public struct NowSingingActivityAttributes: Codable, Hashable, Sendable {
             componentIndex: Int?,
             displayState: String,
             revision: Int,
-            isLive: Bool
+            isLive: Bool,
+            service: ServiceRun? = nil
         ) {
+            self.service = service
             self.songId = songId
             self.songTitle = songTitle
             self.componentIndex = componentIndex

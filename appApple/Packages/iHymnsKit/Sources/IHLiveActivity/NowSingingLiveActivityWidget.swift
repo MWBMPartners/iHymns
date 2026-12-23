@@ -144,7 +144,13 @@ private struct NowSingingTitleText: View {
             Text(state.songTitle ?? "iHymns")
                 .font(.headline)
                 .lineLimit(1)
-            if let componentIndex = state.componentIndex {
+            if let service = state.service {
+                // #2305 A3: while paging a set list the card says "Song 3 of 7 · Next: …" instead of a section.
+                Text("\(service.positionText) · \(service.nextLine)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            } else if let componentIndex = state.componentIndex {
                 // Broadcast 0-based (`LiveBroadcastSnapshot.componentIndex`
                 // convention, `IHModels`); shown 1-based, matching every
                 // other section-number display in this app.
@@ -212,7 +218,11 @@ private struct NowSingingSectionBadge: View {
     let state: NowSingingActivityAttributes.ContentState
 
     var body: some View {
-        if let componentIndex = state.componentIndex {
+        if let service = state.service {
+            Text("\(service.position)/\(service.total)")
+                .font(.caption2)
+                .accessibilityLabel(service.positionText)
+        } else if let componentIndex = state.componentIndex {
             Text("\(componentIndex + 1)")
                 .font(.caption2)
                 // #1562 A-5: this compact-trailing slot renders a BARE

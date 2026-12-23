@@ -134,6 +134,26 @@ extension AppRootViewModel {
     /// for THIS token; the hosting session itself is entirely unaffected
     /// (mirrors `liveFollowEngine.broadcast(songId:componentIndex:)`'s own
     /// "swallow a transient failure" posture). The token is NEVER logged.
+    /// #2305 A3: tells the Lock Screen / Dynamic Island card where the service is up to ("Song 3 of 7 · Next: …").
+    /// Called by the set-list pager on every page turn; `nil` clears the line (pager closed). `nextTitle` MUST
+    /// already have passed `ServicePaging.visibleTitle` (D-017..D-020): this method only words it, so a limited
+    /// build can never put a title it may not show on the Lock Screen. A no-op unless this device is hosting.
+    ///
+    /// ELI5: "Tell the card which song of the service we are on."
+    public func hostServiceRunChanged(_ paging: ServicePaging?, nextTitle: String?) {
+        guard var context = nowSingingContext else { return }
+        let run = paging.flatMap {
+            NowSingingActivityAttributes.ServiceRun(
+                position: $0.index + 1, total: $0.total, nextLine: $0.nextLine(title: nextTitle)
+            )
+        }
+        guard context.service != run else { return }
+        context.service = run
+        context.revision += 1
+        nowSingingContext = context
+        syncNowSingingActivity()
+    }
+
     func registerActivityPushToken(_ pushTokenHex: String) async {
         guard let sessionId = nowSingingContext?.sessionId else {
             pendingActivityPushTokenHex = pushTokenHex

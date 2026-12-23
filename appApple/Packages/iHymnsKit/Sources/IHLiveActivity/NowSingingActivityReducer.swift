@@ -41,6 +41,8 @@ public struct NowSingingHostContext: Sendable, Equatable {
     public var songTitle: String?
     public var componentIndex: Int?
     public var revision: Int
+    /// Set while the host pages through a set list (#2305 A3); `nil` otherwise.
+    public var service: NowSingingActivityAttributes.ServiceRun?
 
     public init(
         sessionCode: String?,
@@ -48,8 +50,10 @@ public struct NowSingingHostContext: Sendable, Equatable {
         songId: String?,
         songTitle: String?,
         componentIndex: Int?,
-        revision: Int
+        revision: Int,
+        service: NowSingingActivityAttributes.ServiceRun? = nil
     ) {
+        self.service = service
         self.sessionCode = sessionCode
         self.sessionId = sessionId
         self.songId = songId
@@ -142,7 +146,8 @@ public enum NowSingingActivityReducer {
             componentIndex: context.componentIndex,
             displayState: ServiceDisplayState.live.rawValue,
             revision: context.revision,
-            isLive: isLive
+            isLive: isLive,
+            service: context.service
         )
     }
 }
