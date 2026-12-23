@@ -114,6 +114,42 @@ public final class RemoteControlRelayHub {
         republish()
     }
 
+    // MARK: - Set-list service (#2305 A4)
+
+    /// Where the leader's service is up to, as the watch may know it. Set by the set-list pager (already
+    /// filtered for public-domain titles, D-017..D-020); `nil` when no service is open.
+    public private(set) var serviceRun: WatchServiceRun?
+    private var serviceStepper: (@MainActor (WatchServiceStep) -> ServicePaging.StepResult)?
+
+    /// The pager tells the hub it is open and how to move it. The stepper MUST publish the new place itself
+    /// (`publishService`) before it returns, so the reply to the watch already carries the new position.
+    public func registerServiceStepper(_ stepper: @escaping @MainActor (WatchServiceStep) -> ServicePaging.StepResult) {
+        serviceStepper = stepper
+    }
+
+    /// The pager closed: forget both the stepper and the place.
+    public func clearService() {
+        serviceStepper = nil
+        publishService(nil)
+    }
+
+    public func publishService(_ run: WatchServiceRun?) {
+        guard run != serviceRun else { return }
+        serviceRun = run
+        republish()
+    }
+
+    private func executeService(_ step: WatchServiceStep) -> WatchRelayReply {
+        guard let serviceStepper else {
+            return WatchRelayReply(outcome: .failed, reason: .noService, snapshot: lastMerged)
+        }
+        switch serviceStepper(step) {
+        case .moved: return WatchRelayReply(outcome: .forwarded, snapshot: lastMerged)
+        case .atStart: return WatchRelayReply(outcome: .failed, reason: .atStart, snapshot: lastMerged)
+        case .atEnd: return WatchRelayReply(outcome: .failed, reason: .atEnd, snapshot: lastMerged)
+        }
+    }
+
     // MARK: - Command dispatch (spec §3.4's `handle`, exact)
 
     /// ELI5: "A watch button was pressed — figure out who should handle it,
@@ -139,6 +175,8 @@ public final class RemoteControlRelayHub {
             return WatchRelayReply(outcome: .forwarded, snapshot: lastMerged)
         case .replyOnly:
             return WatchRelayReply(outcome: .replyOnly, snapshot: lastMerged)
+        case .service(let step):
+            return executeService(step)
         case .reject(let reason):
             return WatchRelayReply(outcome: .failed, reason: reason, snapshot: lastMerged)
         case .headless:
@@ -172,7 +210,8 @@ public final class RemoteControlRelayHub {
         let merged = WatchRelayRules.mergeSnapshot(
             coordinator: coordinatorSnapshot,
             driverLive: driver?.liveSnapshot,
-            driverBaseline: driver?.baselineSnapshot ?? .noSavedTV
+            driverBaseline: driver?.baselineSnapshot ?? .noSavedTV,
+            service: serviceRun
         )
         guard merged != lastMerged else { return }
         lastMerged = merged
@@ -184,6 +223,7 @@ public final class RemoteControlRelayHub {
         case .foreground: return "foreground"
         case .headless: return "headless"
         case .replyOnly: return "replyOnly"
+        case .service: return "service"
         case .reject: return "reject"
         }
     }

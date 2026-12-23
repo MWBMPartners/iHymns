@@ -37,6 +37,7 @@
 // shelves, credit "more by this person") keeps pushing a bare `SongID`
 // straight to `SongDetailView`, unchanged.
 import IHAppSupport
+import IHLive
 import IHModels
 import SwiftUI
 
@@ -96,13 +97,16 @@ public struct SongPagerView: View {
             }
             .overlay(alignment: .top) { noteView }
             .toolbar { if !isService { pagerToolbar } }
-            .onAppear { if isService { awake.begin(); tellLiveActivity() } }
+            .onAppear { if isService { awake.begin(); tellLiveActivity(); startWatchService() } }
             .onDisappear {
                 awake.end()
-                if isService { rootViewModel.hostServiceRunChanged(nil, nextTitle: nil) }
+                if isService {
+                    rootViewModel.hostServiceRunChanged(nil, nextTitle: nil)
+                    RemoteControlRelayHub.shared.clearService()
+                }
             }
-            .onChange(of: paging.pageKey) { _, _ in tellLiveActivity() }
-            .onChange(of: liveTitlesKey) { _, _ in tellLiveActivity() }
+            .onChange(of: paging.pageKey) { _, _ in tellLiveActivity(); tellWatch() }
+            .onChange(of: liveTitlesKey) { _, _ in tellLiveActivity(); tellWatch() }
             .onChange(of: scenePhase) { _, phase in
                 guard isService else { return }
                 if phase == .background {
@@ -205,12 +209,15 @@ public struct SongPagerView: View {
 
     // MARK: - Paging
 
-    private func go(_ direction: ServicePaging.Direction) {
+    @discardableResult
+    private func go(_ direction: ServicePaging.Direction) -> ServicePaging.StepResult {
         lastDirection = direction == .next ? .forward : .backward
-        switch paging.step(direction) {
+        let result = paging.step(direction)
+        switch result {
         case .moved: moveTick += 1
         case .atStart, .atEnd: edgeTick += 1
         }
+        return result
     }
 
     /// The next song's title for the Live Activity card, or nil when none is known or it may not be shown.
@@ -222,6 +229,23 @@ public struct SongPagerView: View {
     private func tellLiveActivity() {
         guard isService else { return }
         rootViewModel.hostServiceRunChanged(paging, nextTitle: nextTitleForActivity)
+    }
+
+    /// Tells the Apple Watch where the service is up to (the same already-filtered next title the card gets).
+    private func tellWatch() {
+        guard isService else { return }
+        RemoteControlRelayHub.shared.publishService(paging.watchRun(nextTitle: nextTitleForActivity))
+    }
+
+    /// Lets the watch's Previous / Next / Digital Crown move this pager. The step publishes the new place
+    /// before it returns, so the watch's reply already shows it.
+    private func startWatchService() {
+        RemoteControlRelayHub.shared.registerServiceStepper { step in
+            let result = go(step == .next ? .next : .previous)
+            tellWatch()
+            return result
+        }
+        tellWatch()
     }
 
     private func goToPrevious() { go(.previous) }

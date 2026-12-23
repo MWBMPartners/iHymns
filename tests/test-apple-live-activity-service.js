@@ -109,7 +109,7 @@ const sub = (s, a, b) => { if (!s.includes(a)) throw new Error('mutation target 
 mustFail('pager passes a raw entry title', judgePager(sub(pager, 'nextTitle: nextTitleForActivity)', 'nextTitle: liveSetlist?.songs.first?.title)')));
 mustFail('clear on close removed', judgePager(sub(pager, 'rootViewModel.hostServiceRunChanged(nil, nextTitle: nil)', '()')));
 mustFail('next title skips the filter', judgePager(sub(pager, 'paging.hasNext ? title(at: paging.index + 1) : nil', 'paging.hasNext ? liveSetlist?.songs[paging.index + 1].title : nil')));
-mustFail('page turn no longer refreshes', judgePager(sub(pager, '.onChange(of: paging.pageKey) { _, _ in tellLiveActivity() }', '')));
+mustFail('page turn no longer refreshes', judgePager(sub(pager, '.onChange(of: paging.pageKey) { _, _ in tellLiveActivity(); tellWatch() }', '')));
 mustFail('field made non-optional', judgeAttributes(sub(attrs, 'public let service: ServiceRun?', 'public let service: ServiceRun')));
 mustFail('place not validated', judgeAttributes(sub(attrs, 'guard total > 0, position >= 1, position <= total else { return nil }', '')));
 mustFail('reducer drops the line', judgeReducer(sub(reducer, 'service: context.service', 'service: nil')));

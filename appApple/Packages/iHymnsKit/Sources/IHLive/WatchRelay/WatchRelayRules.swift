@@ -31,7 +31,17 @@ public enum WatchRelayRules {
         case .showLyrics: return .setDisplayState(.lyrics)
         case .showBlackout: return .setDisplayState(.blackout)
         case .showLogo: return .setDisplayState(.logo)
+        case .servicePrevious, .serviceNext: return nil // answered by the set-list pager, never a TV intent
         case .requestState: return nil
+        }
+    }
+
+    /// Which way a service command moves (#2305 A4); `nil` for every other command.
+    public static func serviceStep(for command: WatchRelayCommand) -> WatchServiceStep? {
+        switch command {
+        case .servicePrevious: return .previous
+        case .serviceNext: return .next
+        case .nextComponent, .prevComponent, .showLyrics, .showBlackout, .showLogo, .requestState: return nil
         }
     }
 
@@ -47,6 +57,8 @@ public enum WatchRelayRules {
         case headless
         /// `.requestState` — answered straight from the hub's snapshot.
         case replyOnly
+        /// #2305 A4: a set-list service step — handled by the phone's pager whatever the TV is doing.
+        case service(WatchServiceStep)
         /// The phone is busy elsewhere — try again shortly.
         case reject(WatchRelayReply.Reason)
     }
@@ -68,6 +80,7 @@ public enum WatchRelayRules {
     /// should this tap go?"
     public static func route(_ command: WatchRelayCommand, coordinatorPhase: WatchRelaySnapshot.Phase?) -> WatchRelayRoute {
         guard command != .requestState else { return .replyOnly }
+        if let step = serviceStep(for: command) { return .service(step) }
         guard let coordinatorPhase else { return .headless }
         switch coordinatorPhase {
         case .noSavedTV, .standby:
@@ -100,7 +113,17 @@ public enum WatchRelayRules {
     public static func mergeSnapshot(
         coordinator: WatchRelaySnapshot?,
         driverLive: WatchRelaySnapshot?,
-        driverBaseline: WatchRelaySnapshot
+        driverBaseline: WatchRelaySnapshot,
+        service: WatchServiceRun? = nil
+    ) -> WatchRelaySnapshot {
+        var merged = mergeTV(coordinator: coordinator, driverLive: driverLive, driverBaseline: driverBaseline)
+        // The service line comes from the set-list pager, a fourth source that does not depend on the TV.
+        merged.service = service
+        return merged
+    }
+
+    private static func mergeTV(
+        coordinator: WatchRelaySnapshot?, driverLive: WatchRelaySnapshot?, driverBaseline: WatchRelaySnapshot
     ) -> WatchRelaySnapshot {
         if let driverLive { return driverLive }
         guard let coordinator else { return driverBaseline }

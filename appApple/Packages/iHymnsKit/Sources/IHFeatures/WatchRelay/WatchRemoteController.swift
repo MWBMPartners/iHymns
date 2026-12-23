@@ -99,6 +99,11 @@ public final class WatchRemoteController {
     /// vs. the ~100-300 ms warm path, so the view shows "Waking iPhone…"
     /// rather than looking hung.
     public private(set) var isWakingPhone = false
+    /// #2305 A4: bump when a service step lands / is refused, so the view can play a haptic for each. Only
+    /// the answer to a service command moves them, never a push.
+    public private(set) var serviceMoveTick = 0
+    public private(set) var serviceEdgeTick = 0
+    private var lastCommandWasServiceStep = false
 
     private var delegate: WatchSessionDelegate?
     private var inboundTask: Task<Void, Never>?
@@ -164,6 +169,7 @@ public final class WatchRemoteController {
             }
             return
         }
+        lastCommandWasServiceStep = WatchRelayRules.serviceStep(for: command) != nil
         pendingSince = Date()
         transientNotice = nil
         deadlineTask?.cancel()
@@ -282,6 +288,10 @@ public final class WatchRemoteController {
         case .success(let reply):
             snapshot = reply.snapshot
             transientNotice = Self.noticeCopy(for: reply)
+            if lastCommandWasServiceStep {
+                if reply.outcome == .forwarded { serviceMoveTick += 1 } else { serviceEdgeTick += 1 }
+                lastCommandWasServiceStep = false
+            }
         case .failure(.unsupportedVersion):
             transientNotice = "Update iHymns on your iPhone and Apple Watch."
         case .failure(.malformed):
@@ -326,6 +336,8 @@ public final class WatchRemoteController {
             return "Your iPhone is connecting — try again in a moment."
         case .noSavedTV:
             return nil
+        case .atStart, .atEnd, .noService:
+            return WatchServiceDisplay.notice(for: reply.reason)
         case nil:
             return "iPhone couldn't complete that."
         }

@@ -45,6 +45,19 @@ public struct WatchRemoteView: View {
     }
 
     public var body: some View {
+        // A running set-list service comes first (#2305 A4): it matters whatever the TV is doing, and the
+        // TV remote stays one tap away from it.
+        if let run = controller.snapshot.service {
+            WatchServiceView(controller: controller, display: WatchServiceDisplay(run)) {
+                tvRemoteBody
+            }
+        } else {
+            tvRemoteBody
+        }
+    }
+
+    @ViewBuilder
+    private var tvRemoteBody: some View {
         switch controller.snapshot.phase {
         case .controlling, .standby, .connecting:
             remoteScreen

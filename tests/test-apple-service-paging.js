@@ -115,12 +115,12 @@ function mustFail(label, problems) {
 }
 const sub = (s, a, b) => { if (!s.includes(a)) throw new Error('mutation target not found: ' + a); return s.replace(a, b); };
 mustFail('pager back to a bare song id', judgePager(sub(pagerSrc, '@State private var paging: ServicePaging', '@State private var paging: ServicePaging\n    @State private var currentSongId: SongID')));
-mustFail('pager steps through the context', judgePager(sub(pagerSrc, 'switch paging.step(direction) {', 'switch (context.nextId(after: paging.currentSongId), paging.step(direction)).1 {')));
+mustFail('pager steps through the context', judgePager(sub(pagerSrc, 'let result = paging.step(direction)', 'let result = (context.nextId(after: paging.currentSongId), paging.step(direction)).1')));
 mustFail('reconcile by song id', judgePaging(sub(pagingSrc, 'pick = candidates[oldCopy]', 'pick = newIds.firstIndex(of: current)!')));
 mustFail('removed song not detached', judgePaging(sub(pagingSrc, 'isDetached = true', 'isDetached = false')));
 mustFail('titles not filtered', judgePaging(sub(pagingSrc, 'guard scope == .publicDomain else { return title }', 'return title')));
 mustFail('swipe ignores the setting', judgePager(pagerSrc.replace(/IHSettingsStore\(\)\.swipeToChangeSong/g, 'true')));
-mustFail('keep-awake begin removed', judgePager(sub(pagerSrc, 'awake.begin(); tellLiveActivity() }', '() }')));
+mustFail('keep-awake begin removed', judgePager(sub(pagerSrc, 'awake.begin(); tellLiveActivity(); startWatchService() }', '() }')));
 mustFail('title shown without the filter', judgePager(sub(pagerSrc, 'ServicePaging.visibleTitle(', 'Optional(')));
 mustFail('a call site without slot', judgeCallSites(appFiles.map((f) => [f, f.endsWith('/SetlistDetailView.swift') ? read(f).replace(', slot: request.slot', '') : read(f)])));
 mustFail('setting starts off', judgeSetting(sub(storeSrc, 'as? Bool ?? true', 'as? Bool ?? false'), viewSrc));

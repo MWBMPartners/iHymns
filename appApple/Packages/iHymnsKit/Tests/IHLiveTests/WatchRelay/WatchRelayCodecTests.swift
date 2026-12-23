@@ -59,6 +59,41 @@ struct WatchRelayCodecTests {
         #expect(data.count < 512)
     }
 
+    // MARK: - Service line (#2305 A4)
+
+    @Test("A snapshot with a service line round-trips, stays small, and omits the key when there is no service")
+    func serviceSnapshotRoundTrips() throws {
+        let run = try #require(WatchServiceRun(position: 3, total: 7, nextLine: "Next: song 4 of 7"))
+        let snapshot = WatchRelaySnapshot(phase: .standby, tvName: "Fellowship Hall TV", service: run)
+        let data = WatchRelayCodec.encode(snapshot: snapshot)
+        #expect(WatchRelayCodec.decodeSnapshot(data) == .success(snapshot))
+        #expect(data.count < 512)
+        let plain = String(bytes: WatchRelayCodec.encode(snapshot: .noSavedTV), encoding: .utf8) ?? ""
+        #expect(!plain.contains("service"))
+    }
+
+    @Test("A service line with a place outside 1...total is refused at decode, never drawn")
+    func badServicePlaceIsRefused() {
+        let json = #"{"v":1,"p":{"phase":"standby","service":{"position":9,"total":3,"nextLine":"x"}}}"#
+        #expect(WatchRelayCodec.decodeSnapshot(Data(json.utf8)) == .failure(.malformed))
+        #expect(WatchServiceRun(position: 0, total: 3, nextLine: "x") == nil)
+        #expect(WatchServiceRun(position: 1, total: 0, nextLine: "x") == nil)
+    }
+
+    @Test("An over-long next line is cut so the message stays small")
+    func longNextLineIsCut() throws {
+        let run = try #require(WatchServiceRun(position: 1, total: 2, nextLine: String(repeating: "A", count: 400)))
+        #expect(run.nextLine.count == WatchServiceRun.maxNextLineLength)
+        #expect(run.nextLine.hasSuffix("…"))
+    }
+
+    @Test("The new service commands and reasons ride the existing protocol version 1")
+    func serviceCommandsStayOnVersionOne() {
+        let json = String(bytes: WatchRelayCodec.encode(command: .serviceNext), encoding: .utf8) ?? ""
+        #expect(json.contains("\"v\":1") && json.contains("serviceNext"))
+        #expect(WatchRelayProtocolVersion.current == 1)
+    }
+
     // MARK: - Replies (outcome × reason, incl. nil reason)
 
     private static let allReasons: [WatchRelayReply.Reason?] = [nil] + WatchRelayReply.Reason.allCases

@@ -27,6 +27,9 @@ struct WatchRelayRulesTests {
         #expect(WatchRelayRules.intent(for: .showBlackout) == .setDisplayState(.blackout))
         #expect(WatchRelayRules.intent(for: .showLogo) == .setDisplayState(.logo))
         #expect(WatchRelayRules.intent(for: .requestState) == nil)
+        // #2305 A4: a service step is never a TV intent.
+        #expect(WatchRelayRules.intent(for: .servicePrevious) == nil)
+        #expect(WatchRelayRules.intent(for: .serviceNext) == nil)
     }
 
     @Test("Every forwardable intent satisfies isControlIntent — proves the sendIntent assertion never trips")
@@ -43,6 +46,8 @@ struct WatchRelayRulesTests {
         for command: WatchRelayCommand, coordinatorPhase: WatchRelaySnapshot.Phase?
     ) -> WatchRelayRules.WatchRelayRoute {
         guard command != .requestState else { return .replyOnly }
+        if command == .servicePrevious { return .service(.previous) }
+        if command == .serviceNext { return .service(.next) }
         guard let coordinatorPhase else { return .headless }
         switch coordinatorPhase {
         case .noSavedTV, .standby: return .headless
@@ -105,5 +110,25 @@ struct WatchRelayRulesTests {
         let baseline = WatchRelaySnapshot.noSavedTV
         let merged = WatchRelayRules.mergeSnapshot(coordinator: nil, driverLive: nil, driverBaseline: baseline)
         #expect(merged == baseline)
+    }
+
+    // MARK: - Service line (#2305 A4)
+
+    @Test("The service line is laid over whichever TV source wins, and is absent when no service runs")
+    func serviceOverlaysAnySource() throws {
+        let run = try #require(WatchServiceRun(position: 3, total: 7, nextLine: "Next: song 4 of 7"))
+        let baseline = WatchRelaySnapshot.standby(tvName: "Baseline TV")
+        let live = WatchRelaySnapshot(phase: .connecting, tvName: "Live TV")
+        #expect(WatchRelayRules.mergeSnapshot(coordinator: nil, driverLive: nil, driverBaseline: baseline, service: run).service == run)
+        #expect(WatchRelayRules.mergeSnapshot(coordinator: nil, driverLive: live, driverBaseline: baseline, service: run).service == run)
+        #expect(WatchRelayRules.mergeSnapshot(coordinator: nil, driverLive: live, driverBaseline: baseline).service == nil)
+    }
+
+    @Test("A service step routes to the service whatever the TV is doing")
+    func serviceRouteIgnoresTV() {
+        for phase in [nil] + WatchRelaySnapshot.Phase.allCases.map(Optional.some) {
+            #expect(WatchRelayRules.route(.serviceNext, coordinatorPhase: phase) == .service(.next))
+            #expect(WatchRelayRules.route(.servicePrevious, coordinatorPhase: phase) == .service(.previous))
+        }
     }
 }

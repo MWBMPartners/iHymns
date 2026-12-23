@@ -14,6 +14,7 @@
 // has been removed is never replaced by a guessed neighbour: the old order is
 // kept, flagged `isDetached`, so the person can finish the song they are on.
 // Pure value type: no view, no storage, no network, so tests run the real code.
+import IHLive
 import IHModels
 
 public struct ServicePaging: Sendable, Equatable {
@@ -94,6 +95,12 @@ public struct ServicePaging: Sendable, Equatable {
         guard hasNext else { return "Last song" }
         if let title, !title.isEmpty { return "Next: \(title)" }
         return "Next: song \(index + 2) of \(total)"
+    }
+
+    /// What the Apple Watch is told: "Song 3 of 7" and the next line. `nextTitle` MUST already have passed
+    /// `visibleTitle` (D-017..D-020); this only words it (#2305 A4).
+    public func watchRun(nextTitle: String?) -> WatchServiceRun? {
+        WatchServiceRun(position: index + 1, total: total, nextLine: nextLine(title: nextTitle))
     }
 
     /// Re-read the order and keep the person on their song (D-038 question 1).

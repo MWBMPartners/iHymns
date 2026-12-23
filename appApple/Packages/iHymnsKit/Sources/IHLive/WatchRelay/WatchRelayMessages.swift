@@ -53,10 +53,54 @@ public enum WatchRelayCommand: String, Sendable, Codable, Equatable, CaseIterabl
     case showLyrics
     case showBlackout
     case showLogo
+    /// #2305 A4: move the leader's set-list service one song back / on. Answered by the phone's set-list pager
+    /// (never forwarded to a TV); the wire version stays 1 because this only ADDS cases (an older phone answers
+    /// the generic "couldn't complete that").
+    case servicePrevious
+    case serviceNext
     /// Answered straight from the hub's current merged snapshot — never
     /// forwarded to a session or the driver (`WatchRelayRules.route(_:
     /// coordinatorPhase:)` routes this `.replyOnly` unconditionally).
     case requestState
+}
+
+/// Where a running set-list service is up to, as the watch is allowed to know it (#2305 A4, D-017..D-020).
+/// `nextLine` is ALREADY worded by `ServicePaging.nextLine(title:)` from a title that passed
+/// `ServicePaging.visibleTitle`, so a build that may not show a title never sends one ("Next: song 4 of 7");
+/// this type never sees a raw title. Both numbers are 1-based as shown to people. Decoding refuses a place
+/// outside 1...total, so a damaged message never draws "Song 9 of 3".
+///
+/// ELI5: "Song 3 of 7, and what is next" — nothing more.
+public struct WatchServiceRun: Sendable, Codable, Equatable {
+    /// Longest next line sent over the link (keeps the message small; a longer title is cut with an ellipsis).
+    public static let maxNextLineLength = 80
+
+    public let position: Int
+    public let total: Int
+    public let nextLine: String
+
+    public init?(position: Int, total: Int, nextLine: String) {
+        guard total > 0, position >= 1, position <= total else { return nil }
+        self.position = position
+        self.total = total
+        self.nextLine = nextLine.count > Self.maxNextLineLength
+            ? String(nextLine.prefix(Self.maxNextLineLength - 1)) + "…" : nextLine
+    }
+
+    private enum CodingKeys: String, CodingKey { case position, total, nextLine }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let position = try container.decode(Int.self, forKey: .position)
+        let total = try container.decode(Int.self, forKey: .total)
+        let nextLine = try container.decode(String.self, forKey: .nextLine)
+        guard let run = WatchServiceRun(position: position, total: total, nextLine: nextLine) else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .position, in: container, debugDescription: "place outside 1...total"
+            )
+        }
+        self = run
+    }
 }
 
 /// The compact projection of the phone's remote-control world — the ONLY
@@ -98,11 +142,15 @@ public struct WatchRelaySnapshot: Sendable, Codable, Equatable {
     /// decode.
     public var displayState: String?
     public var revision: UInt64?
+    /// Set only while the leader pages through a set list (#2305 A4). Independent of the TV `phase`: a
+    /// service can run with no TV paired. Absent from the encoded form when `nil`.
+    public var service: WatchServiceRun?
 
     public init(
         phase: Phase, tvName: String? = nil, songRef: String? = nil,
-        displayState: String? = nil, revision: UInt64? = nil
+        displayState: String? = nil, revision: UInt64? = nil, service: WatchServiceRun? = nil
     ) {
+        self.service = service
         self.phase = phase
         self.tvName = tvName
         self.songRef = songRef
@@ -161,6 +209,11 @@ public struct WatchRelayReply: Sendable, Equatable {
         case couldNotReachTV
         /// The TV revoked our saved token — re-pair on the iPhone.
         case repairNeeded
+        /// #2305 A4: no set-list service is running on the phone (it was closed since the watch last looked).
+        case noService
+        /// #2305 A4: already on the first / last song of the service.
+        case atStart
+        case atEnd
     }
 
     public var outcome: Outcome
