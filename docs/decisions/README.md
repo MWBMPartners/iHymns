@@ -82,3 +82,4 @@ machine-detectable:
 | [D-036](036-accounts-ux-batch-2.md) | 2026-12-22 | Accounts UX: sync status, newest-wins with earlier versions, undo and Recently deleted, request notifications, Apple parity, VoiceOver check; passkeys wait for SIGNula.id | In force, not yet built (#2300) |
 | [D-037](037-setlist-service-mode.md) | 2026-12-22 | Set lists in a service: Service mode, two-level controls, Present carry-on, live changes, followers, cue cards, Apple paging and outside-app controls, native-feel standard, extras | In force, not yet built (#2305) |
 | [D-038](038-setlist-service-details.md) | 2026-12-22 | Set lists in a service: live edits within 30 s, no title for limited followers, unplaced songs last, screenful pedals, step name on projector, Apple swipe on | In force, not yet built (#2305) |
+| [D-039](039-pull-down-gesture-and-codex-review-deferred.md) | 2026-12-23 | Pull-down gesture left as it is (#2310 parked); second-tool review deferred | In force |
