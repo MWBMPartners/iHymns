@@ -46,18 +46,30 @@ extension View {
     /// iOS-only Handoff… API" instruction.
     @ViewBuilder
     func handoffActivity(webpageURL: URL?, title: String) -> some View {
+        modifier(SongHandoffModifier(webpageURL: webpageURL, title: title))
+    }
+}
+
+/// The song page's Handoff, stepping aside while a service pager owns the activity (#2305 A6).
+private struct SongHandoffModifier: ViewModifier {
+    let webpageURL: URL?
+    let title: String
+    @Environment(\.serviceHandoffOwnsActivity) private var serviceOwns
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
         #if os(iOS) || os(macOS) || os(visionOS)
-        if let webpageURL {
-            self.userActivity(NSUserActivityTypeBrowsingWeb) { activity in
+        if let webpageURL, !serviceOwns {
+            content.userActivity(NSUserActivityTypeBrowsingWeb) { activity in
                 activity.webpageURL = webpageURL
                 activity.title = title
                 activity.isEligibleForHandoff = true
             }
         } else {
-            self
+            content
         }
         #else
-        self
+        content
         #endif
     }
 }

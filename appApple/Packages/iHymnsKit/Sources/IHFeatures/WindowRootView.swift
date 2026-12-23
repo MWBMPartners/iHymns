@@ -62,6 +62,7 @@ public struct WindowRootView: View {
                 handle(url: url)
             }
             .modifier(SpotlightTapModifier { handle(url: $0) })
+            .onContinueService { continueService($0) }
             .onChange(of: navigationState.pendingDeepLink) { _, newValue in
                 guard let newValue else { return }
                 incomingDeepLink = newValue
@@ -79,6 +80,20 @@ public struct WindowRootView: View {
                 if scenePhase == .active { registry.markActive(id: windowId) }
             }
             .onDisappear { registry.unregister(id: windowId) }
+    }
+
+    /// A service handed off from another device (#2305 A6): decided from THIS device's own live set lists, by slot.
+    /// Missing set list or slot: land on the set lists, start nothing.
+    private func continueService(_ target: ServiceHandoff.Target) {
+        switch ServiceHandoff.resolve(target, in: rootViewModel.setlists) {
+        case .openService(let songId, let slot):
+            let context = SongNavigationContext(songIds: rootViewModel.setlists.first { $0.id == target.setlistId }?.songs.map(\.songId) ?? [songId])
+            navigationState.show(.pager(SongPagerRequest(songId: songId, context: context, setlistId: target.setlistId, slot: slot)), in: .setlists)
+        case .openSetlist(let id):
+            navigationState.show(.setlist(id), in: .setlists)
+        case .missing:
+            navigationState.selectedSection = .setlists
+        }
     }
 
     /// Resolves `url` through the router and either presents it in this window or hands it to the system browser.

@@ -88,6 +88,7 @@ public struct SongPagerView: View {
         // `DragGesture` is UNAVAILABLE on tvOS (D-1, #1504's tvOS-build gate); the bar and toolbar
         // buttons remain the tvOS-reachable paging affordance.
         page
+            .serviceHandoff(setlistId: setlistId, slot: paging.index)
             #if !os(tvOS)
             .offset(x: dragOffset)
             .simultaneousGesture(swipeGesture)
