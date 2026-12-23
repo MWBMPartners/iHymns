@@ -38,6 +38,7 @@
 // accessibility value stops that.
 // https://developer.apple.com/documentation/security/ksecattraccessibleafterfirstunlockthisdeviceonly
 import Foundation
+import IHKeychain
 #if canImport(Security)
 import Security
 #endif
@@ -77,6 +78,9 @@ public actor KeychainTokenStore: TokenStoring {
     /// Never combined with `synchronizable` (the two contradict each other).
     private let thisDeviceOnly: Bool
 
+    /// The doorway to the Keychain; a pretend one in tests.
+    private let client: any SecItemClient
+
     /// - Parameters:
     ///   - service: Which Keychain item (`kSecAttrService`). NO default on
     ///     purpose (see this file's PR 3b note): the caller must name it.
@@ -86,13 +90,17 @@ public actor KeychainTokenStore: TokenStoring {
     ///     wants that now).
     ///   - thisDeviceOnly: Save with `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`
     ///     so backups and device transfers leave it behind. Defaults to `false`.
-    public init(service: String, accessGroup: String? = nil, synchronizable: Bool = true, thisDeviceOnly: Bool = false) {
+    public init(
+        service: String, accessGroup: String? = nil, synchronizable: Bool = true,
+        thisDeviceOnly: Bool = false, client: any SecItemClient = SystemSecItemClient()
+    ) {
         // A synced item and a this-device-only item are opposites; asking for both is a coding mistake.
         precondition(!(synchronizable && thisDeviceOnly), "A Keychain item cannot be both synchronizable and this-device-only.")
         self.service = service
         self.accessGroup = accessGroup
         self.synchronizable = synchronizable
         self.thisDeviceOnly = thisDeviceOnly
+        self.client = client
     }
 
     public func save(_ token: String) async throws {
@@ -112,14 +120,14 @@ public actor KeychainTokenStore: TokenStoring {
         // "delete, then add" lost the existing item if the add then failed, and
         // for the "signed out here" notebook that would forget the sign-out.
         // There is deliberately no `await` in here, so two saves cannot interleave.
-        let updateStatus = SecItemUpdate(baseQuery() as CFDictionary, attributes as CFDictionary)
+        let updateStatus = client.update(baseQuery(), attributes)
         switch updateStatus {
         case errSecSuccess:
             return
         case errSecItemNotFound:
             var query = baseQuery()
             query.merge(attributes) { _, new in new }
-            let addStatus = SecItemAdd(query as CFDictionary, nil)
+            let addStatus = client.add(query).status
             guard addStatus == errSecSuccess else {
                 throw KeychainError(status: addStatus)
             }
@@ -133,8 +141,7 @@ public actor KeychainTokenStore: TokenStoring {
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
 
-        var result: AnyObject?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        let (status, result) = client.copyMatching(query)
 
         switch status {
         case errSecSuccess:
@@ -150,7 +157,7 @@ public actor KeychainTokenStore: TokenStoring {
     }
 
     public func delete() async throws {
-        let status = SecItemDelete(baseQuery() as CFDictionary)
+        let status = client.delete(baseQuery())
         // `errSecItemNotFound` is not an error here — "already absent" and
         // "successfully removed" are the same post-condition for our
         // purposes (idempotent delete).

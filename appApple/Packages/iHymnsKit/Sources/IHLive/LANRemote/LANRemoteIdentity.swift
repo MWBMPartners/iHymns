@@ -1,77 +1,27 @@
 // LANRemoteIdentity.swift
 // IHLive/LANRemote
 //
-// ELI5: Makes the TV's "TLS driver's license" — a private key nobody else
-// has, plus a matching certificate that proves it, plus a short fingerprint
-// number a remote can double-check against a QR code so it KNOWS it's
-// really talking to the right TV.
+// Copyright © 2026 MWBM Partners Ltd. All rights reserved.
 //
-// DETAILED: #1420 (`.claude/apple-phase2-implementation-plan.md` §2 PR-4:
-// "TLS 1.3 with a persistent P-256 self-signed identity (generate + expose
-// its cert fingerprint; storing the identity in the Keychain is PR-6's job
-// — here, accept an injected identity/fingerprint so it's testable)").
+// ELI5: Makes the TV's "TLS driver's license": a private key nobody else
+// has, a matching certificate, and a short fingerprint a remote can check so
+// it knows it is really talking to the right TV.
 //
-// This file owns the MECHANISM — "generate a real P-256 key + a real X.509
-// certificate + bridge them into a `SecIdentity` Network.framework's TLS
-// stack can actually use" (the DER encoding itself lives in
-// `LANRemoteIdentityDER.swift`, split out for both LOC-budget and
-// separation-of-concerns reasons: pure ASN.1 bytes vs. Security-framework/
-// Keychain plumbing). **What this file does NOT own is PERSISTENCE
-// POLICY** — i.e. "generate once at first launch, then keep reusing the
-// same identity across every relaunch so a remote's pinned fingerprint
-// stays valid" is explicitly out of scope here (PR-6). `generateSelfSigned`
-// below makes a FRESH identity every time it's called; `TVListenerActor`
-// (this module) simply accepts an already-built `LANRemoteIdentity` value
-// via dependency injection — it never calls the generator itself and has no
-// opinion on where the identity it was handed came from. That is exactly
-// what "accept an injected identity/fingerprint so it's testable" means:
-// `LANRemoteTests`' TLS loopback suite calls `generateSelfSigned` once per
-// test run and injects the result; PR-6's real tvOS app will instead call
-// it ONCE ever (checking a Keychain-persisted marker first) and inject the
-// same identity back on every subsequent launch.
+// DETAILED: The identity is built IN MEMORY, from a key and our own DER
+// certificate, with `SecIdentityCreate`
+// (https://developer.apple.com/documentation/security/secidentitycreate(_:_:_:)).
+// Nothing here touches a Keychain. Persisting the one long-lived TV identity
+// is `LANRemoteIdentityStore`'s job, and it keeps only the private key and
+// the certificate bytes.
 //
-// **Why `SecItemAdd`/Keychain at all, if persistence is out of scope?**
-// Apple's `Security.framework` has no PUBLIC, CROSS-PLATFORM API to build a
-// `SecIdentity` (the type `NWProtocolTLS.Options`' local-identity setter
-// requires) purely in-memory from a `SecCertificate` + a matching `SecKey`.
-// `SecIdentityCreateWithCertificate` does exactly that — but it is **macOS-
-// ONLY** (its use in PR #1529 compiled locally via `swift build` for macOS
-// yet BROKE the tvOS Simulator build: "cannot find 'SecIdentityCreateWith
-// Certificate' in scope"). The portable route (iOS/tvOS/macOS) is the one
-// this file now uses: put the matching PRIVATE KEY and the CERTIFICATE both
-// in the Keychain, let the OS AUTO-FORM the identity, then retrieve it with
-// a `kSecClassIdentity` query. Every item is tagged by a UUID-unique label
-// (or a persistent one, #1421) and removed via `removeFromKeychain()`.
-//
-// **#1421 FIX #1 (kept) — the private key MUST be generated with
-// `kSecAttrIsPermanent: true` directly inside `SecKeyCreateRandomKey`'s OWN
-// attributes, never generated ephemeral-then-`SecItemAdd`-ed afterward.**
-// A second-hand `SecItemAdd(kSecValueRef:)` never wires up the key's
-// `kSecAttrApplicationLabel` (its public-key hash), the ONLY thing the OS
-// matches a certificate to its key on when forming a `SecIdentity`. Apple's
-// documented "generate a keychain-resident key" pattern
-// (https://developer.apple.com/documentation/security/certificate_key_and_trust_services/keys/generating_new_cryptographic_keys)
-// fixes this on the first try.
-//
-// **#1421 FIX #2 (revised for the tvOS-build fix) — the certificate IS stored
-// as a `kSecClassCertificate` item (the OS needs BOTH key + cert present to
-// form the identity on iOS/tvOS), but it is NEVER LOOKED UP by
-// `kSecAttrLabel`** — `SecItemAdd` silently overwrites a certificate item's
-// label with its Subject Common Name, so a label lookup is unreliable the
-// instant two self-signed identities share a CN. Instead `queryIdentity`
-// ENUMERATES every formed `SecIdentity` and returns the one whose certificate
-// DER is byte-identical to ours (kept in a stable `kSecClassGenericPassword`
-// blob keyed by our own `label`). That DER match is label-independent — it
-// can never silently return an UNRELATED identity (the wrong-identity hazard
-// PR #1529 rightly worried about) — AND uses no macOS-only API, so it both
-// compiles and runs on tvOS. Uses each platform's DEFAULT keychain (file on
-// macOS, data-protection on tvOS) — deliberately NOT `kSecUseDataProtection
-// Keychain`, which an unsigned headless `swift test` binary can't access
-// (it would make the whole gated suite un-runnable on the dev Mac).
+// **Never put a certificate item in a Keychain, and never list identities.**
+// An earlier design did both, so the OS could pair them up. Its delete did
+// not remove them on macOS, every test run left more behind, and the system
+// had to check each same-named certificate against all the others.
+import CryptoKit
 import Foundation
 import Network
 import Security
-
 /// Everything that can go wrong generating or bridging a LAN-remote TLS
 /// identity.
 ///
@@ -81,10 +31,15 @@ public enum LANRemoteIdentityError: Error, Sendable, Equatable {
     case publicKeyExportFailed(String)
     case signingFailed(String)
     case certificateCreationFailed
-    /// `status` is the raw `OSStatus` from the failing `Security.framework`
-    /// call (`SecItemAdd`/`SecItemCopyMatching`) — logged/inspected via
-    /// `SecCopyErrorMessageString`, never silently swallowed.
-    case keychainBridgeFailed(status: OSStatus)
+    /// A key and certificate could not be joined into a `SecIdentity`.
+    case identityAssemblyFailed
+    /// The Keychain answered with something other than success or "not
+    /// found". Nothing was changed.
+    case keychainUnavailable(operation: String, status: OSStatus)
+    /// What is stored does not fit together and cannot be repaired safely.
+    case persistentIdentityInconsistent
+    /// Undoing a half-finished save also failed.
+    case rollbackFailed(original: OSStatus, rollback: OSStatus)
 }
 
 /// A ready-to-use LAN-remote TLS identity: a P-256 key pair, a minimal
@@ -113,7 +68,6 @@ public struct LANRemoteIdentity: @unchecked Sendable {
     public let certificateDER: Data
 
     let secIdentityRef: SecIdentity
-    let keychainLabel: String
 
     /// Builds this identity's `NWProtocolTLS.Options` for the SERVER
     /// (`TVListenerActor`) side of a connection — sets the local identity
@@ -130,133 +84,81 @@ public struct LANRemoteIdentity: @unchecked Sendable {
         sec_protocol_options_set_min_tls_protocol_version(options.securityProtocolOptions, .TLSv13)
         return options
     }
-
-    /// Removes the Keychain items this identity's generation bridged
-    /// through (see this file's header comment) — call once the identity is
-    /// no longer needed. Idempotent (a second call finds nothing and is a
-    /// harmless no-op); errors are intentionally NOT thrown — cleanup best-
-    /// effort failing silently is strictly better than a test/teardown path
-    /// itself throwing.
-    ///
-    /// ELI5: "Forget this TV identity."
-    public func removeFromKeychain() {
-        LANRemoteIdentityFactory.removeFromKeychain(label: keychainLabel)
-    }
 }
 
-/// Generates fresh `LANRemoteIdentity` values — see this file's header
-/// comment for the persistence-policy boundary (PR-6, not here).
+/// A private key and the certificate for it, before they are joined.
+struct LANRemoteCredential {
+    let privateKey: SecKey
+    let certificateDER: Data
+}
+
+/// Generates fresh `LANRemoteIdentity` values, entirely in memory.
 public enum LANRemoteIdentityFactory {
-    /// Generates a brand-new P-256 self-signed identity.
-    ///
-    /// ELI5: "Make me a new TV identity, right now."
+    /// Generates a brand-new P-256 self-signed identity. Writes nothing.
     ///
     /// - Parameters:
-    ///   - commonName: The certificate's Common Name — cosmetic only (never
-    ///     validated against anything; strategy §2.4.3's trust model is
-    ///     fingerprint pinning, not name matching). Defaults to a generic
-    ///     label; PR-6 may pass a venue/device-specific name.
-    ///   - validityDays: How long the certificate's `notAfter` is set into
-    ///     the future. Irrelevant to trust (never chain-validated) but a
-    ///     well-formed certificate needs SOME validity window; defaults to
-    ///     5 years so a persisted (PR-6) identity doesn't need routine
-    ///     rotation.
-    ///   - keychainLabel: `nil` (every PR-4 call site, UNCHANGED) keeps
-    ///     today's fresh-per-call `"app.ihymns.lanremote.\(UUID())"` label —
-    ///     this parameter is purely ADDITIVE. A non-nil value (#1421,
-    ///     `LANRemoteIdentityStore.swift`'s persistent-identity path) uses
-    ///     that EXACT label instead — the one thing that makes
-    ///     `LANRemoteIdentityStore.loadOrCreate()` able to find the SAME
-    ///     identity again on the next launch via `queryIdentity(label:)`.
+    ///   - commonName: The certificate's Common Name. Cosmetic only: trust is
+    ///     fingerprint pinning, not name matching.
+    ///   - validityDays: How long the certificate says it is valid for.
     public static func generateSelfSigned(
         commonName: String = "iHymnsTV",
-        validityDays: Int = 365 * 5,
-        keychainLabel: String? = nil
+        validityDays: Int = 365 * 5
     ) throws -> LANRemoteIdentity {
-        let label = keychainLabel ?? "app.ihymns.lanremote.\(UUID().uuidString)"
-        if keychainLabel != nil {
-            // A caller-supplied (persistent) label may have stray items
-            // left over from a half-completed PRIOR generate under this
-            // same label — pre-delete so this attempt doesn't fail with
-            // `errSecDuplicateItem`. A fresh per-call UUID label (every
-            // PR-4 call site) can never collide, so this only runs for
-            // #1421's persistent-identity path.
-            removeFromKeychain(label: label)
-        }
+        let credential = try makeCredential(commonName: commonName, validityDays: validityDays)
+        return try assemble(certificateDER: credential.certificateDER, privateKey: credential.privateKey)
+    }
 
-        // `kSecAttrIsPermanent: true` HERE (not a separate `SecItemAdd`
-        // afterward) — this file's #1421 header update explains why that
-        // distinction is load-bearing for `SecIdentityCreateWithCertificate`
-        // to ever succeed.
-        let keyAttributes: [String: Any] = [
-            kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
-            kSecAttrKeySizeInBits as String: 256,
-            kSecAttrIsPermanent as String: true,
-            kSecAttrLabel as String: label,
-            kSecAttrApplicationTag as String: Data(label.utf8),
-            // `.afterFirstUnlock` (#1421): readable right after a tvOS
-            // reboot, before a SECOND unlock — `KeychainTokenStore.save(_:)`'s
-            // identical "early-launch read must succeed" reasoning.
-            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock
-        ]
-        let privateKey = try generatePermanentKey(attributes: keyAttributes)
-        guard let publicKey = SecKeyCopyPublicKey(privateKey) else {
-            throw LANRemoteIdentityError.keyGenerationFailed("SecKeyCopyPublicKey returned nil")
-        }
-        var pubExportError: Unmanaged<CFError>?
-        guard let publicKeyData = SecKeyCopyExternalRepresentation(publicKey, &pubExportError) as Data? else {
-            throw LANRemoteIdentityError.publicKeyExportFailed(describe(pubExportError))
-        }
-
+    /// Makes a certificate, for a new key or for `reusing` one.
+    static func makeCredential(commonName: String, validityDays: Int = 365 * 5, reusing key: SecKey? = nil) throws -> LANRemoteCredential {
+        let privateKey = try key ?? makeInMemoryKey()
         let certificateDER = try buildAndSignCertificate(
             commonName: commonName,
-            publicKeyData: publicKeyData,
+            publicKeyData: try publicKeyData(of: privateKey),
             privateKey: privateKey,
             validityDays: validityDays
         )
+        return LANRemoteCredential(privateKey: privateKey, certificateDER: certificateDER)
+    }
 
-        try persistCertificateDER(certificateDER, label: label)
-        try addCertificateItem(certificateDER)
-        let secIdentityRef = try queryIdentity(label: label)
-
+    /// Joins a certificate and its key. Fails if they do not match.
+    static func assemble(certificateDER: Data, privateKey: SecKey) throws -> LANRemoteIdentity {
+        guard let certificate = SecCertificateCreateWithData(nil, certificateDER as CFData) else {
+            throw LANRemoteIdentityError.certificateCreationFailed
+        }
+        guard let identity = SecIdentityCreate(nil, certificate, privateKey) else {
+            throw LANRemoteIdentityError.identityAssemblyFailed
+        }
         return LANRemoteIdentity(
             fingerprint: LANRemoteFingerprint.sha256Hex(certificateDER),
             certificateDER: certificateDER,
-            secIdentityRef: secIdentityRef,
-            keychainLabel: label
+            secIdentityRef: identity
         )
     }
 
-    /// Generates a PERMANENT (`kSecAttrIsPermanent: true`) private key,
-    /// retrying a bounded number of times on a TRANSIENT Keychain-daemon
-    /// contention failure.
-    ///
-    /// ELI5: "Ask the Keychain for a new permanent key — if it's briefly
-    /// busy and says no, wait a moment and ask again, a couple of times,
-    /// before giving up for real."
-    ///
-    /// DETAILED: #1421. Empirically observed: concurrent
-    /// `SecKeyCreateRandomKey(kSecAttrIsPermanent: true)` calls (this PR's
-    /// test suites all exercise the same factory at once) can transiently
-    /// fail (`errSecItemNotFound`/"failed to generate CDSA key") — a real
-    /// macOS/iOS Keychain-daemon contention artifact, not a defect in the
-    /// attributes passed. A bounded retry with a short linear backoff is
-    /// cheap insurance for a call that happens at most once per TV launch
-    /// in production. A genuine, non-transient failure fails identically
-    /// on every attempt and surfaces after the retries, same as before.
-    private static func generatePermanentKey(attributes: [String: Any]) throws -> SecKey {
-        var lastError: Unmanaged<CFError>?
-        for attempt in 0..<3 {
-            var keyGenError: Unmanaged<CFError>?
-            if let key = SecKeyCreateRandomKey(attributes as CFDictionary, &keyGenError) {
-                return key
-            }
-            lastError = keyGenError
-            if attempt < 2 {
-                Thread.sleep(forTimeInterval: 0.05 * Double(attempt + 1))
-            }
+    /// A P-256 key that exists only in this process (never "permanent").
+    private static func makeInMemoryKey() throws -> SecKey {
+        let attributes: [String: Any] = [
+            kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
+            kSecAttrKeyClass as String: kSecAttrKeyClassPrivate,
+            kSecAttrKeySizeInBits as String: 256
+        ]
+        var error: Unmanaged<CFError>?
+        let bytes = P256.Signing.PrivateKey().x963Representation
+        guard let key = SecKeyCreateWithData(bytes as CFData, attributes as CFDictionary, &error) else {
+            throw LANRemoteIdentityError.keyGenerationFailed(describe(error))
         }
-        throw LANRemoteIdentityError.keyGenerationFailed(describe(lastError))
+        return key
+    }
+
+    static func publicKeyData(of privateKey: SecKey) throws -> Data {
+        guard let publicKey = SecKeyCopyPublicKey(privateKey) else {
+            throw LANRemoteIdentityError.publicKeyExportFailed("SecKeyCopyPublicKey returned nil")
+        }
+        var error: Unmanaged<CFError>?
+        guard let data = SecKeyCopyExternalRepresentation(publicKey, &error) as Data? else {
+            throw LANRemoteIdentityError.publicKeyExportFailed(describe(error))
+        }
+        return data
     }
 
     /// Builds and self-signs the minimal X.509 DER certificate — see

@@ -375,7 +375,8 @@ end
 desc "Check the Xcode project files and run the iHymnsKit package test suite (fast loop, no signing, macOS host)."
 lane :test do
   validate_native_project
-  sh("cd #{KIT_DIR.shellescape} && swift test")
+  # Never a bare test run: this wrapper blocks the Keychain first.
+  sh("bash #{File.join(APP_APPLE_DIR, 'Scripts', 'swift-test-isolated.sh').shellescape}")
 end
 
 desc "Build every platform (iPhone/iPad+Watch, Apple TV, Vision, Mac) for the alpha server (dev.ihymns.app) and upload to TestFlight: the internal group AND the private external group (D-016). Group names come from the settings."

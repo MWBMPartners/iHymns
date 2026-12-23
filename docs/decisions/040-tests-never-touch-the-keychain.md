@@ -1,0 +1,13 @@
+# D-040 · Development and tests never write to the computer's Keychain
+
+**Date:** 2026-12-23
+
+**Question:** The Apple tests had been adding certificates and private keys to the developer's Keychain (the macOS password store) on every run, badly slowing the whole machine (#2317). What rule follows?
+
+**Answer:** Development and test identities must not pile up in the login, System or iCloud Keychains. Fix the cause, confirm the fix thoroughly, and mark the fault and its cause in the project records and on GitHub. Public records describe the software fault only, never details of anybody's computer or accounts. Nothing on a developer's Keychain is deleted automatically.
+
+**Rules out:** A test that reaches a real Keychain; a bare `swift test` in scripts, CI or instructions; storing certificate items for the TV identity; a cleanup that deletes on a name alone or without the owner asking.
+
+**Where:** #2317; `appApple/Packages/iHymnsKit/Sources/IHKeychain/`, `LANRemoteIdentityStore.swift`, `appApple/Scripts/swift-test-isolated.sh`, `tests/test-apple-keychain-isolation.js`, `tools/keychain-recovery/`; rule 60 in `.claude/CLAUDE.md`.
+
+**Supersedes:** Nothing.

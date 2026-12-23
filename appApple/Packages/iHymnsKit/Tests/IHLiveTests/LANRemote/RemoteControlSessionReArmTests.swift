@@ -48,7 +48,7 @@ extension RemoteControlSessionLoopbackTests {
         let token = "pretrusted-token-\(UUID().uuidString)"
         await authority.registerPairedToken(token)
         let (listener, identity) = try await makeListener(pairingAuthority: authority)
-        defer { identity.removeFromKeychain(); Task { await listener.stop() } }
+        defer { Task { await listener.stop() } }
         guard let port = await listener.boundPort else { Issue.record("no bound port"); return }
 
         // First session: attach, reach `.controlling`, then a deliberate

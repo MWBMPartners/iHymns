@@ -46,7 +46,7 @@ struct TVListenerPairingRelayLoopbackTests {
     )
     func proofOverWrongFingerprintIsRejectedThenCorrectRetrySucceeds() async throws {
         let (listener, identity) = try await makeListener()
-        defer { identity.removeFromKeychain(); Task { await listener.stop() } }
+        defer { Task { await listener.stop() } }
         guard let port = await listener.boundPort else {
             Issue.record("listener never bound a port")
             return

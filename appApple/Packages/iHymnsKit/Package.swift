@@ -14,27 +14,23 @@
 // iteration without ever touching Xcode. The Xcode project owns the *app
 // shell* layer (entitlements, asset catalogs, Info.plist) that SwiftPM can't.
 //
-// LAYERING (strict — a target may only depend on targets *at or below* its
-// own row; enforced here by which `dependencies:` arrays list which target,
-// and spot-checked by the LOC/quality gates in Scripts/):
+// LAYERING (strict — a target may only depend on targets at or below its row;
+// enforced by the `dependencies:` arrays and the gates in Scripts/):
 //
 //   IHFeatures  (screens + view models)
 //      ├── IHModels, IHAPI, IHAuth, IHPersistence, IHLive, IHDesign, IHAppSupport, IHLog, IHLiveActivity
-//   IHAuth        → IHAPI, IHModels, IHLog
+//   IHAuth        → IHAPI, IHModels, IHLog, IHKeychain
 //   IHAPI         → IHModels, IHLog
 //   IHPersistence → IHModels                (+ GRDB.swift, external dep)
-//   IHLive        → IHAPI, IHModels, IHLog
-//   IHLiveActivity → IHModels, IHDesign     (Apple Phase-2 PR-16, #1429 — the
-//                     Live Activity/Dynamic Island contract + pure cores +
-//                     the iOS-only ActivityKit/AppIntents/WidgetKit UI, all
-//                     `#if os(iOS) && canImport(...)`-guarded so this target
-//                     itself still cross-compiles for watchOS/tvOS/macOS;
-//                     see strategy §2.3)
+//   IHLive        → IHAPI, IHModels, IHLog, IHKeychain
+//   IHLiveActivity → IHModels, IHDesign     (#1429: the Live Activity contract,
+//                     cores and iOS-only UI, `#if`-guarded so the target still
+//                     compiles for watchOS/tvOS/macOS; strategy §2.3)
 //   IHAppSupport  → IHModels
 //   IHDesign      → (SwiftUI only, no iHymnsKit deps)
 //   IHModels      → (no deps — the foundation: Sendable Codable DTOs)
-//   IHLog         → (no deps — the foundation: os.Logger/OSSignposter facade;
-//                     see #1505 / .claude/live-observability-strategy.md §2.1)
+//   IHLog         → (no deps: os.Logger facade, #1505)
+//   IHKeychain    → (no deps: the one Keychain doorway)
 //
 // Reference: .claude/apple-native-strategy.md §1.2 (module responsibilities),
 // §1.3 (Swift 6 strict concurrency posture), §1.8 (versioning/build).
@@ -56,9 +52,7 @@ let package = Package(
     ],
 
     products: [
-        // One library product per target keeps `import IHModels` etc.
-        // working from both the app shells (via the Xcode project's local
-        // package reference) and from other targets inside this same package.
+        // One library product per target, so app shells can `import` each one.
         .library(name: "IHModels", targets: ["IHModels"]),
         .library(name: "IHLog", targets: ["IHLog"]),
         .library(name: "IHAPI", targets: ["IHAPI"]),
@@ -156,6 +150,12 @@ let package = Package(
             swiftSettings: sharedSwiftSettings
         ),
 
+        // IHKeychain: the ONE doorway to the real Keychain; refuses in test hosts.
+        .target(name: "IHKeychain", swiftSettings: sharedSwiftSettings),
+        .target(name: "IHKeychainTestSupport", dependencies: ["IHKeychain"],
+                path: "Tests/IHKeychainTestSupport", swiftSettings: sharedSwiftSettings),
+        .testTarget(name: "IHKeychainTests", dependencies: ["IHKeychain"], swiftSettings: sharedSwiftSettings),
+
         // MARK: - IHModels (foundation layer — zero iHymnsKit deps)
         .target(
             name: "IHModels",
@@ -210,7 +210,7 @@ let package = Package(
         // MARK: - IHAuth (→ IHAPI, IHModels, IHLog)
         .target(
             name: "IHAuth",
-            dependencies: ["IHAPI", "IHModels", "IHLog"],
+            dependencies: ["IHAPI", "IHModels", "IHLog", "IHKeychain"],
             swiftSettings: sharedSwiftSettings
         ),
         .testTarget(
@@ -252,7 +252,7 @@ let package = Package(
         // transitive import access the way it links transitive binaries).
         .target(
             name: "IHLive",
-            dependencies: ["IHAPI", "IHModels", "IHLog"],
+            dependencies: ["IHAPI", "IHModels", "IHLog", "IHKeychain"],
             swiftSettings: sharedSwiftSettings
         ),
         .testTarget(
@@ -262,7 +262,7 @@ let package = Package(
             // (#1426, #1427) adds `IHAPI` (constructing a real `APIClient`
             // against a mocked `URLSession`) + `IHAPITestSupport`
             // (`MockURLProtocol`) for the `ServerLive/` engine-loop suites.
-            dependencies: ["IHLive", "IHModels", "IHAPI", "IHAPITestSupport"],
+            dependencies: ["IHLive", "IHModels", "IHAPI", "IHAPITestSupport", "IHKeychain", "IHKeychainTestSupport"],
             swiftSettings: sharedSwiftSettings
         ),
 

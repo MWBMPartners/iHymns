@@ -83,7 +83,6 @@ struct LANRemoteLoopbackTests {
     func fastReconnectAndControlRoundTrip() async throws {
         let authority = InMemoryLANRemotePairingAuthority()
         let (listener, identity) = try await makeListener(pairingAuthority: authority)
-        defer { identity.removeFromKeychain() }
 
         let token = "pretrusted-token-123"
         await authority.registerPairedToken(token)
@@ -148,7 +147,6 @@ struct LANRemoteLoopbackTests {
     @Test("A remote with no token parks in .pairing, and completePairing(...) promotes it to controlling")
     func freshPairingViaCompletePairing() async throws {
         let (listener, identity) = try await makeListener()
-        defer { identity.removeFromKeychain() }
 
         let remote = RemoteSessionActor(configuration: .init(kind: .mac))
         guard let port = await listener.boundPort else {
@@ -178,7 +176,6 @@ struct LANRemoteLoopbackTests {
     @Test("connect(...) throws, and never reaches .controlling, when the pinned fingerprint doesn't match")
     func pinMismatchIsRejected() async throws {
         let (listener, identity) = try await makeListener()
-        defer { identity.removeFromKeychain() }
 
         let remote = RemoteSessionActor(configuration: .init(kind: .phone))
         guard let port = await listener.boundPort else {
@@ -208,7 +205,6 @@ struct LANRemoteLoopbackTests {
     @Test("A control message sent before pairing completes is rejected and the connection is dropped")
     func unpairedControlMessageDropsConnection() async throws {
         let (listener, identity) = try await makeListener()
-        defer { identity.removeFromKeychain() }
 
         let remote = RemoteSessionActor(configuration: .init(kind: .phone))
         guard let port = await listener.boundPort else {
@@ -239,7 +235,6 @@ struct LANRemoteLoopbackTests {
     @Test("A new connection is rejected outright once the unpaired-connection cap is reached")
     func unpairedConnectionCapRejectsExcessConnections() async throws {
         let (listener, identity) = try await makeListener(maxUnpaired: 1)
-        defer { identity.removeFromKeychain() }
 
         let remote = RemoteSessionActor(configuration: .init(kind: .phone))
         guard let port = await listener.boundPort else {

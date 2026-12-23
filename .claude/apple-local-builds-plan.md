@@ -54,7 +54,7 @@ not stop the others, the exit code says whether all passed, and `SIMULATOR_UDID`
 |---|---|
 | `doctor` | Xcode 26 selected (prints `xcodebuild -version`, compares with the version CI uses), `xcodegen`, `swiftlint`, `fastlane` found, iOS/tvOS/watchOS simulator runtimes installed, signed in to Xcode with a team, the release settings file present (step `release` only) |
 | `lint` | `loc-budget.sh`, `no-secrets-grep.sh`, `privacy-manifest-guard.sh`, `swiftlint --config appApple/.swiftlint.yml appApple`, and `node tools/run-node-tests.js` filtered to `test-apple-*` |
-| `test` | `swift test --no-parallel` in `Packages/iHymnsKit` (the same flag CI needs, #1558). Locally the login keychain is unlocked, so the keychain tests are closer to the real thing |
+| `test` | `swift test --no-parallel` in `Packages/iHymnsKit` (the same flag CI needs, #1558). No test may touch the Keychain (#2317, D-040): tests run only through `Scripts/swift-test-isolated.sh` |
 | `build` | `xcodegen generate`, then unsigned builds: `iHymns` for macOS, **`iHymns` for an iOS Simulator with the embedded Watch app** (CI cannot afford the watch runtime; the Mac can), `iHymnsTV` for tvOS Simulator, plus the iOS and watchOS package builds CI already does |
 | `uitest` | the app's simulator tests on an iPhone simulator, if and when UI tests exist |
 | `all` | `lint`, `test`, `build`, and prints one summary line to paste into the PR ("Apple local check passed on <commit>, Xcode <version>") |

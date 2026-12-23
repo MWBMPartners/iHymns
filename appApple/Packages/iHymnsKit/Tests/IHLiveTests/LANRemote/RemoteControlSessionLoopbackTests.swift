@@ -84,9 +84,7 @@ struct RemoteControlSessionLoopbackTests {
         pairingAuthority: any LANRemotePairingAuthority = InMemoryLANRemotePairingAuthority(),
         clock: any LANRemoteClock = ManualLANRemoteClock()
     ) async throws -> (TVListenerActor, LANRemoteIdentity) {
-        let identity = try await KeychainTestSerialization.shared.run {
-            try LANRemoteIdentityFactory.generateSelfSigned()
-        }
+        let identity = try LANRemoteIdentityFactory.generateSelfSigned()
         let config = TVListenerActor.Configuration(
             port: port, advertiseViaBonjour: false, pairingAuthority: pairingAuthority, clock: clock
         )
@@ -112,7 +110,7 @@ struct RemoteControlSessionLoopbackTests {
     @Test("Path A: attach with a knownCode pairs automatically — .paired then .controlling, resolved address populated")
     func ceremonyPathAAutoAnswers() async throws {
         let (listener, identity) = try await makeListener()
-        defer { identity.removeFromKeychain(); Task { await listener.stop() } }
+        defer { Task { await listener.stop() } }
         guard let port = await listener.boundPort else { Issue.record("no bound port"); return }
 
         let code = await listener.beginPairing()
@@ -144,7 +142,7 @@ struct RemoteControlSessionLoopbackTests {
     @Test("Path B: no knownCode prompts awaitingCodeEntry; a wrong code re-prompts (connection survives); the right code pairs")
     func ceremonyPathBTypedCode() async throws {
         let (listener, identity) = try await makeListener()
-        defer { identity.removeFromKeychain(); Task { await listener.stop() } }
+        defer { Task { await listener.stop() } }
         guard let port = await listener.boundPort else { Issue.record("no bound port"); return }
 
         let code = await listener.beginPairing()
@@ -182,7 +180,7 @@ struct RemoteControlSessionLoopbackTests {
     @Test("4 wrong codes on one connection exceed the TV's 3-attempt cap and tear it down — pairingEnded(.connectionTornDown)")
     func fourWrongCodesTearDownConnection() async throws {
         let (listener, identity) = try await makeListener()
-        defer { identity.removeFromKeychain(); Task { await listener.stop() } }
+        defer { Task { await listener.stop() } }
         guard let port = await listener.boundPort else { Issue.record("no bound port"); return }
 
         _ = await listener.beginPairing()
@@ -229,7 +227,7 @@ struct RemoteControlSessionLoopbackTests {
         let token = "pretrusted-token-\(UUID().uuidString)"
         await authority.registerPairedToken(token)
         let (listener, identity) = try await makeListener(pairingAuthority: authority)
-        defer { identity.removeFromKeychain(); Task { await listener.stop() } }
+        defer { Task { await listener.stop() } }
         guard let port = await listener.boundPort else { Issue.record("no bound port"); return }
 
         let session = makeSession()
@@ -252,7 +250,7 @@ struct RemoteControlSessionLoopbackTests {
         let token = "pretrusted-token-\(UUID().uuidString)"
         await authority.registerPairedToken(token)
         let (listener, identity) = try await makeListener(pairingAuthority: authority)
-        defer { identity.removeFromKeychain(); Task { await listener.stop() } }
+        defer { Task { await listener.stop() } }
         guard let port = await listener.boundPort else { Issue.record("no bound port"); return }
 
         let session = makeSession()
@@ -282,10 +280,7 @@ struct RemoteControlSessionLoopbackTests {
         let token = "pretrusted-token-\(UUID().uuidString)"
         await authority.registerPairedToken(token)
 
-        let identity = try await KeychainTestSerialization.shared.run {
-            try LANRemoteIdentityFactory.generateSelfSigned()
-        }
-        defer { identity.removeFromKeychain() }
+        let identity = try LANRemoteIdentityFactory.generateSelfSigned()
 
         var listener = TVListenerActor(
             identity: identity,
@@ -365,7 +360,7 @@ struct RemoteControlSessionLoopbackTests {
         await authority.registerPairedToken(tokenA)
         await authority.registerPairedToken(tokenB)
         let (listener, identity) = try await makeListener(pairingAuthority: authority)
-        defer { identity.removeFromKeychain(); Task { await listener.stop() } }
+        defer { Task { await listener.stop() } }
         guard let port = await listener.boundPort else { Issue.record("no bound port"); return }
 
         let sessionA = makeSession()

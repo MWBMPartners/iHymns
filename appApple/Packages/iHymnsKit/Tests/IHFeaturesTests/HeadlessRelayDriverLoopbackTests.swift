@@ -10,17 +10,10 @@
 // BINDING, the a-g matrix). Same fact-19 harness idiom as
 // `RemoteControlSessionLoopbackTests.swift` (`IHLiveTests`), rebuilt HERE
 // because `HeadlessRelayDriver` lives in `IHFeatures` — a different test
-// TARGET, so that file's own `waitFor`/`ManualLANRemoteClock`/
-// `KeychainTestSerialization` test-only helpers (declared in ITS test
-// target, not `IHLive`'s public sources) aren't reachable from here. Opt-in
-// behind `IHYMNS_LAN_LOOPBACK_TESTS=1` (macOS Local Network Privacy blocks
-// an unsigned headless `swift test` binary from completing a REAL
-// `127.0.0.1` handshake) — run this suite ALONE, never combined with
-// `IHLiveTests`' own LAN loopback suites in the same invocation (both call
-// the SAME `LANRemoteIdentityFactory.generateSelfSigned()` Keychain APIs;
-// the combined run's cross-target contention is the documented reason the
-// mandated combined 4-suite `IHLiveTests` run itself must run serially,
-// `RemoteControlSessionLoopbackTests.swift`'s header).
+// TARGET, so that file's own `waitFor`/`ManualLANRemoteClock` helpers aren't
+// reachable from here. Opt-in behind `IHYMNS_LAN_LOOPBACK_TESTS=1` (macOS
+// Local Network Privacy blocks an unsigned headless `swift test` binary from
+// completing a REAL `127.0.0.1` handshake).
 import Foundation
 import Network
 import Testing
@@ -127,7 +120,7 @@ struct HeadlessRelayDriverLoopbackTests {
     func headlineWakeConnectForwardThenIdle() async throws {
         let authority = InMemoryLANRemotePairingAuthority()
         let (listener, identity) = try await makeListener(authority: authority)
-        defer { identity.removeFromKeychain(); Task { await listener.stop() } }
+        defer { Task { await listener.stop() } }
         guard let port = await listener.boundPort else { Issue.record("no bound port"); return }
         let token = "trusted-token-\(UUID().uuidString)"
         await authority.registerPairedToken(token)
@@ -156,7 +149,7 @@ struct HeadlessRelayDriverLoopbackTests {
     func warmPathReusesLiveConnection() async throws {
         let authority = InMemoryLANRemotePairingAuthority()
         let (listener, identity) = try await makeListener(authority: authority)
-        defer { identity.removeFromKeychain(); Task { await listener.stop() } }
+        defer { Task { await listener.stop() } }
         guard let port = await listener.boundPort else { Issue.record("no bound port"); return }
         let token = "trusted-token-\(UUID().uuidString)"
         await authority.registerPairedToken(token)
@@ -180,7 +173,7 @@ struct HeadlessRelayDriverLoopbackTests {
     func bufferedCommandsArriveInOrder() async throws {
         let authority = InMemoryLANRemotePairingAuthority()
         let (listener, identity) = try await makeListener(authority: authority)
-        defer { identity.removeFromKeychain(); Task { await listener.stop() } }
+        defer { Task { await listener.stop() } }
         guard let port = await listener.boundPort else { Issue.record("no bound port"); return }
         let token = "trusted-token-\(UUID().uuidString)"
         await authority.registerPairedToken(token)
@@ -229,7 +222,7 @@ struct HeadlessRelayDriverLoopbackTests {
         // Deliberately NEVER registered with the authority — the TV
         // answers with `.pairChallenge`, not `.capabilities`.
         let (listener, identity) = try await makeListener(authority: authority)
-        defer { identity.removeFromKeychain(); Task { await listener.stop() } }
+        defer { Task { await listener.stop() } }
         guard let port = await listener.boundPort else { Issue.record("no bound port"); return }
 
         let store = InMemoryPairedTVStore()
@@ -250,7 +243,7 @@ struct HeadlessRelayDriverLoopbackTests {
     func retireAwaitsTeardownThenFreshBurst() async throws {
         let authority = InMemoryLANRemotePairingAuthority()
         let (listener, identity) = try await makeListener(authority: authority)
-        defer { identity.removeFromKeychain(); Task { await listener.stop() } }
+        defer { Task { await listener.stop() } }
         guard let port = await listener.boundPort else { Issue.record("no bound port"); return }
         let token = "trusted-token-\(UUID().uuidString)"
         await authority.registerPairedToken(token)

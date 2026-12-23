@@ -3,16 +3,15 @@
 //
 // ELI5: Proves the ONE "bytes → 64-character hex fingerprint" helper is
 // correct against textbook SHA-256 answers — no keychain, no network, so it
-// runs EVERYWHERE (including the CI runner, where the identity-generation
-// tests that USE this helper can't run — see lanRemoteKeychainIdentityAvailable()).
+// runs EVERYWHERE.
 //
 // DETAILED: #1420. `LANRemoteFingerprint.sha256Hex` is security-critical: it
 // produces the pin-comparison value in `RemoteSessionActor+Connection.swift`
 // (a wrong digest here would break pin-before-trust) AND the pairing-token
 // hash-at-rest in `LANRemotePairingAuthority` (a wrong digest would defeat
 // "never store the raw token"). The end-to-end identity/loopback tests
-// exercise it too, but both are environment-gated (keychain / Local Network
-// permission), so this pure known-answer suite keeps the fingerprint MATH
+// exercise it too, but the loopback ones are gated on Local Network
+// permission, so this pure known-answer suite keeps the fingerprint MATH
 // covered on every runner regardless. Vectors are the canonical FIPS 180-4
 // SHA-256 test values.
 import Foundation

@@ -10,7 +10,7 @@
 # this whenever `appWeb/public_html/api-docs.yaml`'s Song/Songbook schemas
 # change, or just periodically to catch silent drift, then:
 #
-#   cd appApple/Packages/iHymnsKit && swift test
+#   bash appApple/Scripts/swift-test-isolated.sh
 #
 # — a red ContractTests/NetworkedAPIClientTests run means the DTOs in
 # `Sources/IHModels/` need updating to match, same as this task (#1396/
@@ -187,4 +187,4 @@ with open('$FIXTURES_DIR/${name}.json', 'w', encoding='utf-8') as out:
     fi
 done
 
-echo "Done. Review the diff, then: cd appApple/Packages/iHymnsKit && swift test"
+echo "Done. Review the diff, then: bash appApple/Scripts/swift-test-isolated.sh"

@@ -33,7 +33,7 @@
  *      on its this-device-only branch (and the plain constant on the other).
  *      On macOS the query must also set `kSecUseDataProtectionKeychain` to true inside `#if os(macOS)`:
  *      without it macOS silently ignores "this device only" (the item lands in the old file keychain).
- *      `save()` must update in place (`SecItemUpdate`) and add only when nothing exists, never delete first
+ *      `save()` must update in place (`client.update`) and add only when nothing exists, never delete first
  *      (a failed add after a delete would lose the item, which for the notebook means forgetting a sign-out).
  *   5. No other file makes a Keychain item synced: every `kSecAttrSynchronizable` outside the store is `false`.
  *   6. Self-tests: each rule is run on a deliberately broken in-memory copy of the real source and must
@@ -171,7 +171,7 @@ function judge(map) {
         // macOS only honours "this device only" in the data-protection keychain.
         if (!/#if\s+os\(macOS\)[^#]*kSecUseDataProtectionKeychain\s+as\s+String\s*\]\s*=\s*true[^#]*#endif/.test(code)) problems.push('the store query must set kSecUseDataProtectionKeychain = true inside `#if os(macOS)`');
         // save() replaces in place: update first, add only when missing, and never delete first.
-        if (!/SecItemUpdate\s*\([\s\S]*SecItemAdd\s*\(/.test(saveBody)) problems.push('save() must call SecItemUpdate first and SecItemAdd only as the fallback');
+        if (!/client\.update\s*\([\s\S]*client\.add\s*\(/.test(saveBody)) problems.push('save() must call client.update first and client.add only as the fallback');
         if (/\bdelete\s*\(|SecItemDelete/.test(saveBody)) problems.push('save() must not delete the existing item first (a failed add would lose it)');
     }
 
@@ -212,7 +212,7 @@ check('self-test: the shared name in a second file is caught',
 check('self-test: removing the ThisDeviceOnly constant is caught',
     mutate('IHAuth/KeychainTokenStore.swift', (c) => c.replace('kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly', 'kSecAttrAccessibleAfterFirstUnlock')).length > 0);
 check('self-test: a default service name on the store init is caught',
-    mutate('IHAuth/KeychainTokenStore.swift', (c) => c.replace('init(service: String,', 'init(service: String = "x",')).length > 0);
+    mutate('IHAuth/KeychainTokenStore.swift', (c) => c.replace('service: String,', 'service: String = "x",')).length > 0);
 check('self-test: removing the macOS data-protection flag is caught',
     mutate('IHAuth/KeychainTokenStore.swift', (c) => c.replace('query[kSecUseDataProtectionKeychain as String] = true', '')).length > 0);
 check('self-test: the flag moved outside #if os(macOS) is caught',

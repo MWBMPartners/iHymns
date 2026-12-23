@@ -46,15 +46,7 @@ struct TVListenerPairingLoopbackTests {
         clock: any LANRemoteClock = ManualLANRemoteClock(),
         pairingConfiguration: LANRemotePairingCeremonyState.Configuration = .init()
     ) async throws -> (TVListenerActor, LANRemoteIdentity) {
-        // `KeychainTestSerialization` (`LANRemoteTestSupport.swift`) — every
-        // test in this suite calls `generateSelfSigned()`, and this suite's
-        // tests run CONCURRENTLY by default; wrapping just the identity
-        // generation (not the whole test body, which is mostly network
-        // I/O that doesn't touch the Keychain) is enough to eliminate the
-        // SAME transient contention documented there.
-        let identity = try await KeychainTestSerialization.shared.run {
-            try LANRemoteIdentityFactory.generateSelfSigned()
-        }
+        let identity = try LANRemoteIdentityFactory.generateSelfSigned()
         let config = TVListenerActor.Configuration(
             port: .any,
             advertiseViaBonjour: false,
@@ -80,7 +72,6 @@ struct TVListenerPairingLoopbackTests {
     @Test("beginPairing() → a remote pairs via the ceremony and receives .pairSuccess + .capabilities; reconnecting with the saved token skips the ceremony")
     func happyPathCeremonyThenReconnect() async throws {
         let (listener, identity) = try await makeListener()
-        defer { identity.removeFromKeychain() }
         guard let port = await listener.boundPort else {
             Issue.record("listener never bound a port")
             return
@@ -119,7 +110,6 @@ struct TVListenerPairingLoopbackTests {
     @Test("A wrong proof is rejected but the connection stays open; exceeding the per-connection attempt cap tears it down")
     func wrongProofRejectedThenCapTearsDown() async throws {
         let (listener, identity) = try await makeListener()
-        defer { identity.removeFromKeychain() }
         guard let port = await listener.boundPort else {
             Issue.record("listener never bound a port")
             return
@@ -158,7 +148,6 @@ struct TVListenerPairingLoopbackTests {
     @Test("5 wrong proofs across 2 connections rotates the code; the OLD code is now rejected, the NEW code pairs")
     func rotationAfterFiveGlobalWrongProofs() async throws {
         let (listener, identity) = try await makeListener()
-        defer { identity.removeFromKeychain() }
         guard let port = await listener.boundPort else {
             Issue.record("listener never bound a port")
             return
@@ -218,7 +207,6 @@ struct TVListenerPairingLoopbackTests {
     func expiredCodeNeverCountsTowardRotation() async throws {
         let clock = ManualLANRemoteClock()
         let (listener, identity) = try await makeListener(clock: clock)
-        defer { identity.removeFromKeychain() }
         guard let port = await listener.boundPort else {
             Issue.record("listener never bound a port")
             return
@@ -256,7 +244,6 @@ struct TVListenerPairingLoopbackTests {
     @Test("A proof sent without ever calling beginPairing() is rejected; the connection survives")
     func noCeremonyRunningRejectsProof() async throws {
         let (listener, identity) = try await makeListener()
-        defer { identity.removeFromKeychain() }
         guard let port = await listener.boundPort else {
             Issue.record("listener never bound a port")
             return
@@ -287,7 +274,6 @@ struct TVListenerPairingLoopbackTests {
     @Test("Reaching the cumulative per-ceremony failure ceiling disarms the ceremony (.ceremonyExhausted); even the correct code then fails")
     func cumulativeCeilingDisarmsCeremony() async throws {
         let (listener, identity) = try await makeListener(pairingConfiguration: .init(maxCeremonyFailures: 3))
-        defer { identity.removeFromKeychain() }
         guard let port = await listener.boundPort else {
             Issue.record("listener never bound a port")
             return
@@ -329,7 +315,6 @@ struct TVListenerPairingLoopbackTests {
     func pairedConnectionInjectingPairConfirmIsRejected() async throws {
         let authority = InMemoryLANRemotePairingAuthority()
         let (listener, identity) = try await makeListener(pairingAuthority: authority)
-        defer { identity.removeFromKeychain() }
         guard let port = await listener.boundPort else {
             Issue.record("listener never bound a port")
             return

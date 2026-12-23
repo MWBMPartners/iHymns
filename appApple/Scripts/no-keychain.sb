@@ -1,0 +1,18 @@
+; no-keychain.sb
+; Copyright © 2026 MWBM Partners Ltd. All rights reserved.
+;
+; Sandbox profile for running the Swift tests: the process cannot reach the
+; Keychain or certificate-trust services, or open any keychain file. Used only
+; by swift-test-isolated.sh, which proves it is in force before running.
+(version 1)
+(allow default)
+(deny mach-lookup
+  (global-name "com.apple.SecurityServer")
+  (global-name-regex #"^com\.apple\.securityd")
+  (global-name-regex #"^com\.apple\.secd")
+  (global-name-regex #"^com\.apple\.security\.")
+  (global-name-regex #"^com\.apple\.trustd"))
+(deny file-read* file-write*
+  (regex #"^/Users/[^/]+/Library/Keychains(/|$)")
+  (subpath "/Library/Keychains")
+  (subpath "/private/var/db/mds"))

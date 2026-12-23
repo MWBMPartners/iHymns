@@ -44,7 +44,7 @@ Usage: appApple/Scripts/check.sh <command> [options]
 Commands
   doctor                 Check that the tools are installed. Reports what is missing; installs nothing.
   lint                   Size budget, secrets search, privacy-manifest check, SwiftLint, the Apple Node guards.
-  test [--no-parallel]   `swift test` for the iHymnsKit package. --no-parallel is what CI uses (#1558).
+  test [--no-parallel]   The iHymnsKit package tests, with the Keychain blocked (swift-test-isolated.sh). --no-parallel is what CI uses (#1558).
   build                  Unsigned builds: macOS, iOS Simulator (with the embedded Watch app), tvOS Simulator,
                          and the iOS and watchOS package builds.
   all                    doctor, lint, test (no parallel), build. Prints one summary line to paste into a PR.
@@ -271,11 +271,13 @@ cmd_lint() {
 # test
 # ---------------------------------------------------------------------------
 TEST_PARALLEL_FLAG=""
+# Always through the isolated runner: it blocks the Keychain and refuses to run the tests if it cannot.
+# Never call `swift test` directly here (tests once piled certificates up in a developer's Keychain).
 step_swift_test() {
     if [ -n "$TEST_PARALLEL_FLAG" ]; then
-        ( cd "$KIT_DIR" && swift test "$TEST_PARALLEL_FLAG" )
+        bash "${SCRIPT_DIR}/swift-test-isolated.sh" "$TEST_PARALLEL_FLAG"
     else
-        ( cd "$KIT_DIR" && swift test )
+        bash "${SCRIPT_DIR}/swift-test-isolated.sh"
     fi
 }
 

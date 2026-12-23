@@ -1,11 +1,15 @@
 # Handoff — current state (overwritten each time; history is in `.claude/sessions/`)
 
-**Updated:** 2026-12-22 · **Main AI tool:** Claude Code · **Standards that apply:** B1–B4, B6, B7, B8, B9, B11–B14 (web, PHP, MySQL, Swift; Android/Kotlin later)
+**Updated:** 2026-12-23 · **Main AI tool:** Claude Code · **Standards that apply:** B1–B4, B6, B7, B8, B9, B11–B14 (web, PHP, MySQL, Swift; Android/Kotlin later)
 
 ## Where the work is
-- **Working branch:** `chore/llm-rules-v3.7.0` (local only, not pushed), branched from `alpha` at `ec339be2`.
-- **On it (#2271):** machine rules copied into `.llm-rules/` (v3.7.0), D-010 (tag every release), model-tier and handoff-location decisions.
-- **Local-only branches kept:** `chore/standing-rules-and-fixes` (10 commits not on alpha, e.g. #2111, #2125), `chore/native-xcode-20261022` (6 old commits), `backup/alpha-before-sync-2026-11-29`.
+- **Working branch:** `chore/llm-rules-v3.8.0` (pushed).
+
+## Serious fault fixed on this branch: tests were filling the Keychain (#2317, D-040, rule 60)
+- **Cause:** the TV identity code and its tests stored certificates and keys on every run and their clean-up silently failed. Full account on #2317.
+- **Fixed and checked:** repeated package test runs add nothing; a tvOS simulator upgrade kept the same fingerprint; reviewed by Claude (Opus) and Codex.
+- **Run Apple package tests only with** `bash appApple/Scripts/swift-test-isolated.sh`. **Branches and commits without this fix still have the old tests: do not run them.**
+- **Open:** not yet on `alpha` (needs the owner's go-ahead for a pull request, which is also what runs Apple CI); physical Apple TV upgrade not tried; leftovers on developer Macs are not deleted (`tools/keychain-recovery/`, whose deleting code has never been run); two TLS tests never complete (#2318).
 
 ## In progress
 - Local checks on the owner's Mac (#2272) (PHP, JS/CSS, Swift, Kotlin, SQL, workflows, secrets) so GitHub checks are only a backstop.

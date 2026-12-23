@@ -55,7 +55,7 @@ struct LANConnectivityProbeLoopbackTests {
     @Test("probe(...) against a live listener returns .reachable with the listener's REAL fingerprint, and triggers NO pairing side effect")
     func probeAgainstLiveListenerIsReachableAndObserveOnly() async throws {
         let (listener, identity) = try await helper.makeListener()
-        defer { identity.removeFromKeychain(); Task { await listener.stop() } }
+        defer { Task { await listener.stop() } }
         guard let port = await listener.boundPort else { Issue.record("no bound port"); return }
 
         let outcome = await LANConnectivityProbe.probe(host: "127.0.0.1", port: port.rawValue, timeout: .seconds(15))

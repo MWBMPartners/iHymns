@@ -1,89 +1,205 @@
 // LANRemoteIdentityStoreTests.swift
 // IHLiveTests
 //
-// ELI5: Proves the TV's "keep the same face forever" box actually works —
-// asking for the identity twice in a row gives back the SAME identity both
-// times, and deliberately throwing it away then asking again gives back a
-// genuinely DIFFERENT one.
+// Copyright © 2026 MWBM Partners Ltd. All rights reserved.
 //
-// DETAILED: #1421 (`.claude/apple-phase2-pr6-spec.md` §7.4). Gated on
-// `lanRemoteKeychainIdentityAvailable()` — the SAME headless-CI limitation
-// `LANRemoteIdentityTests.swift` (PR-4/#1420) already documents in full:
-// an unsigned `swift test` binary can `SecItemAdd` but its
-// `kSecClassIdentity` query comes back `errSecItemNotFound` with no login
-// keychain to bridge into. Every test cleans up via `LANRemoteIdentityStore
-// .reset()` in a `defer` so a full suite run never leaves this PR's
-// FIXED-label identity (`"app.ihymns.lanremote.identity.v1"`, unlike PR-4's
-// throwaway per-call UUID labels) behind in the developer/CI Keychain.
+// ELI5: Proves the TV keeps the same identity for ever, never piles up
+// Keychain items, and never guesses when the Keychain says something odd.
+//
+// Every test uses a pretend Keychain (`InMemorySecItemClient`); nothing here
+// can reach a real one.
 import Foundation
+import IHKeychain
+import IHKeychainTestSupport
+import Security
 import Testing
 @testable import IHLive
 
-@Suite(
-    "LANRemoteIdentityStore persistence",
-    // `.serialized` (NOT the default parallel execution) — every test in
-    // this suite shares the ONE fixed Keychain label
-    // (`LANRemoteIdentityStore.identityLabel`, deliberately fixed so a
-    // relaunch finds the SAME identity — this file's own header comment).
-    // Running two of these tests concurrently would race two independent
-    // reset()/loadOrCreate() sequences against that single shared label,
-    // which is a TEST-ISOLATION hazard, not a real code bug — unlike
-    // `KeychainPairingAuthorityTests`, which sidesteps this entirely by
-    // giving every test its OWN randomly-suffixed `service`.
-    .serialized,
-    .enabled(
-        if: lanRemoteKeychainIdentityAvailable(),
-        "Needs login-keychain SecIdentity bridging an unsigned headless `swift test` binary can't do — see LANRemoteIdentityTests.swift's identical gate."
-    )
-)
+@Suite("LANRemoteIdentityStore persistence")
 struct LANRemoteIdentityStoreTests {
+    private let client = InMemorySecItemClient()
+    private var store: LANRemoteIdentityStore { LANRemoteIdentityStore(client: client) }
 
-    @Test("loadOrCreate() called twice returns the SAME fingerprint and certificate DER")
-    func sameIdentityAcrossCalls() async throws {
-        // `KeychainTestSerialization` (`LANRemoteTestSupport.swift`) — see
-        // its doc comment: needed to stop THIS suite's Keychain calls from
-        // overlapping `LANRemoteIdentityTests`'/`KeychainPairingAuthorityTests`'
-        // own, which is what actually caused #1421's observed flakiness
-        // (a per-suite `.serialized` trait alone does not prevent that).
-        try await KeychainTestSerialization.shared.run {
-            LANRemoteIdentityStore.reset()
-            defer { LANRemoteIdentityStore.reset() }
+    private var keyCount: Int { client.count(ofClass: kSecClassKey) }
+    private var recordCount: Int { client.count(ofClass: kSecClassGenericPassword) }
 
-            let first = try LANRemoteIdentityStore.loadOrCreate()
-            let second = try LANRemoteIdentityStore.loadOrCreate()
+    @Test("a hundred loads keep one key, one certificate record and one fingerprint")
+    func noGrowth() throws {
+        let first = try store.loadOrCreate()
+        #expect(first.outcome == .created)
+        for _ in 0..<100 {
+            let again = try store.loadOrCreate()
+            #expect(again.outcome == .loaded)
+            #expect(again.identity.fingerprint == first.identity.fingerprint)
+        }
+        #expect(client.items.count == 2)
+        #expect(keyCount == 1)
+        #expect(recordCount == 1)
+        #expect(client.count(ofClass: kSecClassCertificate) == 0)
+        _ = try first.identity.makeServerTLSOptions()
+    }
 
-            #expect(first.fingerprint == second.fingerprint)
-            #expect(first.certificateDER == second.certificateDER)
+    @Test("generating identities never touches a Keychain")
+    func generationIsInMemory() throws {
+        var fingerprints = Set<String>()
+        for _ in 0..<20 { fingerprints.insert(try LANRemoteIdentityFactory.generateSelfSigned().fingerprint) }
+        #expect(fingerprints.count == 20)
+        #expect(client.callCount == 0)
+    }
+
+    @Test("fifty loads at once make one identity")
+    func concurrentLoads() async throws {
+        let shared = client
+        let fingerprints = try await withThrowingTaskGroup(of: String.self) { group in
+            for _ in 0..<50 {
+                group.addTask { try LANRemoteIdentityStore(client: shared).loadOrCreate().identity.fingerprint }
+            }
+            var seen = Set<String>()
+            for try await value in group { seen.insert(value) }
+            return seen
+        }
+        #expect(fingerprints.count == 1)
+        #expect(client.items.count == 2)
+    }
+
+    @Test("any answer other than success or not-found stops the load and writes nothing")
+    func unexpectedStatusChangesNothing() throws {
+        let original = try store.loadOrCreate().identity.fingerprint
+        let before = client.snapshot()
+        for status in [errSecInteractionNotAllowed, errSecNotAvailable, errSecAuthFailed] {
+            client.fail(.copy, call: 1, with: status)
+            #expect(throws: LANRemoteIdentityError.self) { try store.loadOrCreate() }
+            client.fail(.copy, call: 2, with: status)
+            #expect(throws: LANRemoteIdentityError.self) { try store.loadOrCreate() }
+        }
+        #expect(client.snapshot() == before)
+        #expect(try store.loadOrCreate().identity.fingerprint == original)
+    }
+
+    @Test("a failure at each step of creation leaves nothing behind")
+    func failedCreationRollsBack() throws {
+        // add 1 = certificate record, add 2 = key; copy 3 and 4 = read-back.
+        let failures: [(InMemorySecItemClient.Operation, Int)] = [(.add, 1), (.add, 2), (.copy, 3), (.copy, 4)]
+        for (operation, call) in failures {
+            let fresh = InMemorySecItemClient()
+            fresh.fail(operation, call: call, with: errSecInternalComponent)
+            #expect(throws: LANRemoteIdentityError.self) { try LANRemoteIdentityStore(client: fresh).loadOrCreate() }
+            #expect(fresh.items.isEmpty, "\(operation.rawValue) call \(call)")
         }
     }
 
-    @Test("reset() then loadOrCreate() mints a genuinely DIFFERENT identity")
-    func resetThenLoadOrCreateMintsNewIdentity() async throws {
-        try await KeychainTestSerialization.shared.run {
-            LANRemoteIdentityStore.reset()
-            defer { LANRemoteIdentityStore.reset() }
-
-            let original = try LANRemoteIdentityStore.loadOrCreate()
-            LANRemoteIdentityStore.reset()
-            let afterReset = try LANRemoteIdentityStore.loadOrCreate()
-
-            #expect(original.fingerprint != afterReset.fingerprint)
-            #expect(original.certificateDER != afterReset.certificateDER)
+    @Test("a failed rollback is reported, not swallowed")
+    func failedRollbackSurfaces() {
+        client.fail(.add, call: 2, with: errSecInternalComponent)
+        client.fail(.delete, call: 1, with: errSecInteractionNotAllowed)
+        #expect {
+            try store.loadOrCreate()
+        } throws: { error in
+            guard case LANRemoteIdentityError.rollbackFailed = error else { return false }
+            return true
         }
     }
 
-    @Test("makeServerTLSOptions() succeeds on a LOADED (not just freshly-generated) identity")
-    func serverTLSOptionsBuildableAfterReload() async throws {
-        try await KeychainTestSerialization.shared.run {
-            LANRemoteIdentityStore.reset()
-            defer { LANRemoteIdentityStore.reset() }
+    @Test("a process killed between the two writes leaves at most one record, which the next launch reuses")
+    func interruptedCreation() throws {
+        client.fail(.add, call: 2, with: errSecInternalComponent)
+        client.fail(.delete, call: 1, with: errSecInternalComponent)
+        #expect(throws: LANRemoteIdentityError.self) { try store.loadOrCreate() }
+        #expect(client.items.count == 1)
+        #expect(try store.loadOrCreate().outcome == .replacedUnrecoverable)
+        #expect(client.items.count == 2)
+    }
 
-            _ = try LANRemoteIdentityStore.loadOrCreate()
-            // The SECOND call exercises the `wrapExisting(_:)` "found it in
-            // the Keychain" path specifically (the first call always takes
-            // the "generate fresh" branch on a clean slate).
-            let reloaded = try LANRemoteIdentityStore.loadOrCreate()
-            _ = try reloaded.makeServerTLSOptions()
+    @Test("a lost certificate record is rebuilt from a leftover certificate, with the same fingerprint")
+    func restoresRecordFromCertificateItem() throws {
+        let original = try store.loadOrCreate().identity
+        client.removeAll { $0.attributes[kSecClass as String] as? String == kSecClassGenericPassword as String }
+        client.seed([
+            kSecClass as String: kSecClassCertificate,
+            kSecValueData as String: original.certificateDER
+        ])
+        let restored = try store.loadOrCreate()
+        #expect(restored.outcome == .restoredCertificateRecord)
+        #expect(restored.identity.fingerprint == original.fingerprint)
+    }
+
+    @Test("a key with no certificate anywhere is kept and re-certified")
+    func keyOnly() throws {
+        let original = try store.loadOrCreate().identity
+        client.removeAll { $0.attributes[kSecClass as String] as? String == kSecClassGenericPassword as String }
+        let next = try store.loadOrCreate()
+        #expect(next.outcome == .replacedUnrecoverable)
+        #expect(next.identity.fingerprint != original.fingerprint)
+        #expect(keyCount == 1)
+        #expect(recordCount == 1)
+    }
+
+    @Test("a record whose key is gone gets a new key, updated in place")
+    func recordOnly() throws {
+        let original = try store.loadOrCreate().identity
+        client.removeAll { $0.attributes[kSecClass as String] as? String == kSecClassKey as String }
+        let next = try store.loadOrCreate()
+        #expect(next.outcome == .replacedUnrecoverable)
+        #expect(next.identity.fingerprint != original.fingerprint)
+        #expect(client.items.count == 2)
+    }
+
+    @Test("a key saved without our tag is still found by its public half, so pairings survive")
+    func untaggedKeyIsNotReplaced() throws {
+        let original = try store.loadOrCreate().identity
+        let keys = client.items.filter { $0.attributes[kSecClass as String] as? String == kSecClassKey as String }
+        client.removeAll { $0.attributes[kSecClass as String] as? String == kSecClassKey as String }
+        for key in keys {
+            var attributes = key.attributes
+            attributes[kSecAttrApplicationTag as String] = nil
+            client.seed(attributes)
         }
+        let loaded = try store.loadOrCreate()
+        #expect(loaded.outcome == .loaded)
+        #expect(loaded.identity.fingerprint == original.fingerprint)
+        #expect(client.items.count == 2)
+    }
+
+    @Test("a record that matches no key stops the load and changes nothing")
+    func mismatchStops() throws {
+        _ = try store.loadOrCreate()
+        let other = try LANRemoteIdentityFactory.generateSelfSigned().certificateDER
+        _ = client.update(
+            [kSecClass as String: kSecClassGenericPassword], [kSecValueData as String: other]
+        )
+        let before = client.snapshot()
+        #expect(throws: LANRemoteIdentityError.persistentIdentityInconsistent) { try store.loadOrCreate() }
+        #expect(client.snapshot() == before)
+    }
+
+    @Test("unrelated items are never touched, even a certificate with the same name")
+    func unrelatedItemsUntouched() throws {
+        let foreignCertificate = try LANRemoteIdentityFactory.generateSelfSigned().certificateDER
+        client.seed([kSecClass as String: kSecClassCertificate, kSecValueData as String: foreignCertificate])
+        client.seed([
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "com.example.other",
+            kSecAttrAccount as String: "someone",
+            kSecValueData as String: Data("secret".utf8)
+        ])
+        let foreign = client.snapshot()
+        _ = try store.loadOrCreate()
+        try store.reset()
+        #expect(client.snapshot() == foreign)
+    }
+
+    @Test("reset() reports a delete that failed")
+    func resetReportsFailure() throws {
+        _ = try store.loadOrCreate()
+        client.fail(.delete, call: 1, with: errSecInteractionNotAllowed)
+        #expect(throws: LANRemoteIdentityError.self) { try store.reset() }
+    }
+
+    @Test("reset() then loading again makes a different identity")
+    func resetThenNew() throws {
+        let first = try store.loadOrCreate().identity
+        try store.reset()
+        #expect(client.items.isEmpty)
+        #expect(try store.loadOrCreate().identity.fingerprint != first.fingerprint)
     }
 }

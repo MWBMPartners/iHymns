@@ -46,7 +46,7 @@ struct ManualConnectLoopbackTests {
     )
     func tofuHappyPathThenPinnedForwardReconnect() async throws {
         let (listener, identity) = try await helper.makeListener()
-        defer { identity.removeFromKeychain(); Task { await listener.stop() } }
+        defer { Task { await listener.stop() } }
         guard let port = await listener.boundPort else { Issue.record("no bound port"); return }
 
         let code = await listener.beginPairing()
@@ -109,8 +109,8 @@ struct ManualConnectLoopbackTests {
 
     @Test("A wrong code re-prompts (the connection survives); the correct code then pairs")
     func wrongCodeThenCorrectCodePairs() async throws {
-        let (listener, identity) = try await helper.makeListener()
-        defer { identity.removeFromKeychain(); Task { await listener.stop() } }
+        let (listener, _) = try await helper.makeListener()
+        defer { Task { await listener.stop() } }
         guard let port = await listener.boundPort else { Issue.record("no bound port"); return }
         let code = await listener.beginPairing()
 
@@ -140,8 +140,8 @@ struct ManualConnectLoopbackTests {
 
     @Test("Cancel at the fingerprint-confirm interstitial tears down cleanly and releases the listener's unpaired slot")
     func cancelAtInterstitialTearsDownCleanly() async throws {
-        let (listener, identity) = try await helper.makeListener()
-        defer { identity.removeFromKeychain(); Task { await listener.stop() } }
+        let (listener, _) = try await helper.makeListener()
+        defer { Task { await listener.stop() } }
         guard let port = await listener.boundPort else { Issue.record("no bound port"); return }
         _ = await listener.beginPairing()
 
@@ -166,8 +166,7 @@ struct ManualConnectLoopbackTests {
 
     @Test("Dropping the listener while awaiting fingerprint confirmation tears down cleanly, and a fresh attachByAddress afterward still works")
     func dropBeforeConfirmSweepsStateCleanly() async throws {
-        let (listener, identity) = try await helper.makeListener()
-        defer { identity.removeFromKeychain() }
+        let (listener, _) = try await helper.makeListener()
         guard let port = await listener.boundPort else { Issue.record("no bound port"); return }
         _ = await listener.beginPairing()
 
@@ -190,7 +189,7 @@ struct ManualConnectLoopbackTests {
         // fully succeed — proves no stale `manualConnect`/
         // `pendingChallengeNonce` survived the drop (spec §4.2).
         let (listener2, identity2) = try await helper.makeListener()
-        defer { identity2.removeFromKeychain(); Task { await listener2.stop() } }
+        defer { Task { await listener2.stop() } }
         guard let port2 = await listener2.boundPort else { Issue.record("no bound port"); return }
         let code2 = await listener2.beginPairing()
 
@@ -241,8 +240,7 @@ struct ManualConnectLoopbackTests {
         let fixedPort = try #require(NWEndpoint.Port(rawValue: UInt16.random(in: 20_000...40_000)))
         let authority = InMemoryLANRemotePairingAuthority()
 
-        let identityA = try await KeychainTestSerialization.shared.run { try LANRemoteIdentityFactory.generateSelfSigned() }
-        defer { identityA.removeFromKeychain() }
+        let identityA = try LANRemoteIdentityFactory.generateSelfSigned()
 
         var listener = TVListenerActor(
             identity: identityA,
@@ -281,8 +279,7 @@ struct ManualConnectLoopbackTests {
         // above) — if the pin didn't hold, the ladder's saved-token
         // `hello` would succeed at the APPLICATION layer against this
         // impostor. It must instead fail at the TLS layer every time.
-        let identityB = try await KeychainTestSerialization.shared.run { try LANRemoteIdentityFactory.generateSelfSigned() }
-        defer { identityB.removeFromKeychain() }
+        let identityB = try LANRemoteIdentityFactory.generateSelfSigned()
         listener = TVListenerActor(
             identity: identityB,
             configuration: .init(port: fixedPort, advertiseViaBonjour: false, pairingAuthority: authority, clock: ManualLANRemoteClock())
@@ -306,7 +303,7 @@ struct ManualConnectLoopbackTests {
         let token = "pretrusted-token-\(UUID().uuidString)"
         await authority.registerPairedToken(token)
         let (listener, identity) = try await helper.makeListener(pairingAuthority: authority)
-        defer { identity.removeFromKeychain(); Task { await listener.stop() } }
+        defer { Task { await listener.stop() } }
         guard let port = await listener.boundPort else { Issue.record("no bound port"); return }
 
         let record = PairedTVRecord(fingerprintHex: identity.fingerprint, name: "Fellowship Hall TV", token: token, pairedAt: Date())

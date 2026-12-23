@@ -42,6 +42,7 @@
 // (`grep -rn "Synchronizable" .../LANRemote/` must show ONLY hard-coded
 // `false`).
 import Foundation
+import IHKeychain
 import IHLog
 import Security
 
@@ -61,16 +62,14 @@ public actor KeychainPairedTVStore: PairedTVStoring {
     /// TV-side authority's own service string (this file's header).
     private let service: String
 
-    public init(service: String = "app.ihymns.lanremote.pairedTVs") {
+    private let client: any SecItemClient
+
+    public init(service: String = "app.ihymns.lanremote.pairedTVs", client: any SecItemClient = SystemSecItemClient()) {
         self.service = service
+        self.client = client
     }
 
     public func save(_ record: PairedTVRecord) async {
-        // Replace semantics — delete any existing item under this
-        // fingerprint first (`KeychainTokenStore.save(_:)`'s identical
-        // precedent), then add the fresh one.
-        SecItemDelete(baseAttributes(account: record.fingerprintHex) as CFDictionary)
-
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         guard let payload = try? encoder.encode(record) else {
@@ -78,16 +77,15 @@ public actor KeychainPairedTVStore: PairedTVStoring {
             return
         }
 
-        var query = baseAttributes(account: record.fingerprintHex)
-        query[kSecValueData as String] = payload
-        let status = SecItemAdd(query as CFDictionary, nil)
-        guard status == errSecSuccess else {
-            // `.fault` (spec §5.2): the live session keeps working (it's
-            // already `.controlling` in-memory by the time this is called),
-            // but the pairing won't survive a relaunch — an alarm-level
-            // condition worth surfacing, not a silent best-effort failure.
+        // Update first, add only when absent: "delete, then add" lost the
+        // pairing whenever the add then failed.
+        let query = baseAttributes(account: record.fingerprintHex)
+        var status = client.update(query, [kSecValueData as String: payload])
+        if status == errSecItemNotFound {
+            status = client.add(query.merging([kSecValueData as String: payload]) { _, new in new }).status
+        }
+        if status != errSecSuccess {
             IHLog.remote.fault("lanremote.pairedtvstore persist-failed status=\(status, privacy: .public)")
-            return
         }
     }
 
@@ -96,8 +94,7 @@ public actor KeychainPairedTVStore: PairedTVStoring {
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         query[kSecReturnData as String] = true
 
-        var result: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        let (status, result) = client.copyMatching(query)
         guard status == errSecSuccess, let data = result as? Data else {
             // `errSecItemNotFound` is the expected "never paired"/"forgotten"
             // case; any OTHER status also degrades to `nil` — fail-closed
@@ -130,8 +127,7 @@ public actor KeychainPairedTVStore: PairedTVStoring {
         listQuery[kSecMatchLimit as String] = kSecMatchLimitAll
         listQuery[kSecReturnAttributes as String] = true
 
-        var listResult: CFTypeRef?
-        let listStatus = SecItemCopyMatching(listQuery as CFDictionary, &listResult)
+        let (listStatus, listResult) = client.copyMatching(listQuery)
         guard listStatus == errSecSuccess, let items = listResult as? [[String: Any]] else {
             return []
         }
@@ -148,7 +144,10 @@ public actor KeychainPairedTVStore: PairedTVStoring {
     }
 
     public func delete(fingerprint: String) async {
-        SecItemDelete(baseAttributes(account: fingerprint) as CFDictionary)
+        let status = client.delete(baseAttributes(account: fingerprint))
+        if status != errSecSuccess, status != errSecItemNotFound {
+            IHLog.remote.fault("lanremote.pairedtvstore delete-failed status=\(status, privacy: .public)")
+        }
     }
 
     /// The base Keychain attribute dictionary every call above shares —

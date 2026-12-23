@@ -75,3 +75,7 @@ set list) asks first. Record each result, device, build commit and Xcode version
 
 - `release` cannot succeed until the app has an icon (#2100) and signing is set up in App Store Connect (#2101).
 - `device` needs only your development team, so it can be tried first.
+
+## Running the package tests
+
+Use `bash appApple/Scripts/swift-test-isolated.sh` (or `bash appApple/Scripts/check.sh test`). Never run `swift test` or Xcode's Test directly: older test code filled the Keychain (#2317), and the script is what guarantees nothing can.

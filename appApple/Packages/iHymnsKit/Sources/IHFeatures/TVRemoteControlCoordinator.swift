@@ -80,8 +80,11 @@ public final class TVRemoteControlCoordinator {
     private var bridgeOutTask: Task<Void, Never>?
     private var pairingEventsTask: Task<Void, Never>?
 
-    public init(projectionViewModel: ProjectionViewModel) {
+    private let identityStore: LANRemoteIdentityStore
+
+    public init(projectionViewModel: ProjectionViewModel, identityStore: LANRemoteIdentityStore = LANRemoteIdentityStore()) {
         self.projectionViewModel = projectionViewModel
+        self.identityStore = identityStore
     }
 
     /// Builds the identity + authority + listener, starts accepting
@@ -98,7 +101,10 @@ public final class TVRemoteControlCoordinator {
 
         let name = deviceName
         do {
-            let identity = try LANRemoteIdentityStore.loadOrCreate(commonName: name)
+            let (identity, outcome) = try identityStore.loadOrCreate(commonName: name)
+            if outcome == .replacedUnrecoverable {
+                IHLog.remote.fault("lanremote.coordinator identity-replaced paired-remotes-must-pair-again")
+            }
             let authority = KeychainLANRemotePairingAuthority()
             self.authority = authority
 

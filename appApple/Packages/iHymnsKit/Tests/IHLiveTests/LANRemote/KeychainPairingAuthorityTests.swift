@@ -7,143 +7,122 @@
 // kinds/paired-dates intact; and — the one that matters most — the raw
 // secret token is NEVER what's sitting in the Keychain, only its hash.
 //
-// DETAILED: #1421 (`.claude/apple-phase2-pr6-spec.md` §7.4). Gated on
-// `lanRemoteKeychainIdentityAvailable()` — reused here (rather than a
-// second identical-shaped gate function) purely as the "can this process
-// actually touch the Keychain for real" probe; it happens to be phrased
-// around `LANRemoteIdentity` generation, but the underlying limitation
-// (unsigned headless `swift test` vs. a real Keychain) is the same one
-// `KeychainLANRemotePairingAuthority`'s plain `SecItemAdd`/
-// `SecItemCopyMatching` generic-password calls would ALSO hit on a truly
-// keychain-less host — same skip message style as every other gated suite
-// in this file's folder. Every test uses a UNIQUE `service` (a random
-// suffix) so tests never see each other's leftover items, and cleans up
-// via a `defer { await authority.revokePairedToken(token) }`.
+// DETAILED: #1421. Every test has its own pretend Keychain
+// (`InMemorySecItemClient`); nothing here can reach a real one.
+
 import Foundation
 import Security
+import IHKeychainTestSupport
 import Testing
 @testable import IHLive
 
-@Suite(
-    "KeychainLANRemotePairingAuthority",
-    // `.serialized` — reduces (does not, on its own, fully eliminate:
-    // Swift Testing still runs DIFFERENT `@Suite` types concurrently with
-    // each other) the number of simultaneous real `Security.framework`
-    // calls in flight, which empirically lowers the odds of the SAME rare
-    // Keychain-daemon contention `LANRemoteIdentityStoreTests.swift`'s own
-    // `.serialized` comment documents. This suite's unique-per-test
-    // `service` string already makes serialization unnecessary for
-    // CORRECTNESS (no two tests here ever touch the same item) — this is
-    // purely a contention-reduction courtesy to its sibling suites.
-    .serialized,
-    .enabled(
-        if: lanRemoteKeychainIdentityAvailable(),
-        "Needs a real Keychain an unsigned headless `swift test` binary can't reliably exercise — see LANRemoteIdentityTests.swift's identical gate."
-    )
-)
+@Suite("KeychainLANRemotePairingAuthority")
 struct KeychainPairingAuthorityTests {
 
+    @Test("a revoke the Keychain refuses is reported and the pairing stays")
+    func failedRevokeIsReported() async {
+        let client = InMemorySecItemClient()
+        let authority = KeychainLANRemotePairingAuthority(client: client)
+        await authority.registerPairedToken("token-a")
+        client.fail(.delete, call: 1, with: errSecInteractionNotAllowed)
+        #expect(await !authority.revoke(tokenHash: LANRemoteFingerprint.sha256Hex(Data("token-a".utf8))))
+        #expect(await authority.isPairedToken("token-a"))
+    }
+
+    @Test("a save that fails keeps the pairing already stored")
+    func failedResaveKeepsPairing() async {
+        let client = InMemorySecItemClient()
+        let authority = KeychainLANRemotePairingAuthority(client: client)
+        await authority.registerPairedToken("token-a")
+        client.fail(.update, call: 1, with: errSecInteractionNotAllowed)
+        await authority.registerPairedToken("token-a")
+        #expect(await authority.isPairedToken("token-a"))
+    }
+
     private func makeAuthority() -> KeychainLANRemotePairingAuthority {
-        KeychainLANRemotePairingAuthority(service: "app.ihymns.lanremote.pairedRemotes.test.\(UUID().uuidString)")
+        KeychainLANRemotePairingAuthority(client: InMemorySecItemClient())
     }
 
     @Test("registerPairedToken(_:) then isPairedToken(_:) recognizes it; an unknown token is not paired")
     func registerThenIsPaired() async throws {
-        // `KeychainTestSerialization` (`LANRemoteTestSupport.swift`) — see
-        // its doc comment: needed to stop THIS suite's Keychain calls from
-        // overlapping `LANRemoteIdentityTests`'/`LANRemoteIdentityStoreTests`'
-        // own, which is what actually caused #1421's observed flakiness
-        // (a per-suite `.serialized` trait alone does not prevent that).
-        try await KeychainTestSerialization.shared.run {
-            let authority = makeAuthority()
-            let token = "raw-token-\(UUID().uuidString)"
-            defer { Task { await authority.revokePairedToken(token) } }
+        let authority = makeAuthority()
+        let token = "raw-token-\(UUID().uuidString)"
+        defer { Task { await authority.revokePairedToken(token) } }
 
-            await authority.registerPairedToken(token)
-            #expect(await authority.isPairedToken(token))
-            #expect(await !authority.isPairedToken("some-other-token"))
-        }
+        await authority.registerPairedToken(token)
+        #expect(await authority.isPairedToken(token))
+        #expect(await !authority.isPairedToken("some-other-token"))
     }
 
     @Test("revokePairedToken(_:) makes isPairedToken(_:) false again")
     func revokeByRawToken() async throws {
-        try await KeychainTestSerialization.shared.run {
-            let authority = makeAuthority()
-            let token = "raw-token-\(UUID().uuidString)"
+        let authority = makeAuthority()
+        let token = "raw-token-\(UUID().uuidString)"
 
-            await authority.registerPairedToken(token)
-            #expect(await authority.isPairedToken(token))
+        await authority.registerPairedToken(token)
+        #expect(await authority.isPairedToken(token))
 
-            await authority.revokePairedToken(token)
-            #expect(await !authority.isPairedToken(token))
-        }
+        await authority.revokePairedToken(token)
+        #expect(await !authority.isPairedToken(token))
     }
 
     @Test("revoke(tokenHash:) — the hash-addressed path Settings actually has — also works")
     func revokeByHash() async throws {
-        try await KeychainTestSerialization.shared.run {
-            let authority = makeAuthority()
-            let token = "raw-token-\(UUID().uuidString)"
-            let hash = LANRemoteFingerprint.sha256Hex(Data(token.utf8))
+        let authority = makeAuthority()
+        let token = "raw-token-\(UUID().uuidString)"
+        let hash = LANRemoteFingerprint.sha256Hex(Data(token.utf8))
 
-            await authority.registerPairedToken(token)
-            #expect(await authority.isPairedToken(token))
+        await authority.registerPairedToken(token)
+        #expect(await authority.isPairedToken(token))
 
-            await authority.revoke(tokenHash: hash)
-            #expect(await !authority.isPairedToken(token))
-        }
+        await authority.revoke(tokenHash: hash)
+        #expect(await !authority.isPairedToken(token))
     }
 
     @Test("listPairedRemotes() round-trips metadata (name/kind/pairedAt) and sorts newest-first")
     func listRoundTripsMetadataNewestFirst() async throws {
-        try await KeychainTestSerialization.shared.run {
-            let authority = makeAuthority()
-            let olderToken = "raw-token-older-\(UUID().uuidString)"
-            let newerToken = "raw-token-newer-\(UUID().uuidString)"
-            defer {
-                Task {
-                    await authority.revokePairedToken(olderToken)
-                    await authority.revokePairedToken(newerToken)
-                }
+        let authority = makeAuthority()
+        let olderToken = "raw-token-older-\(UUID().uuidString)"
+        let newerToken = "raw-token-newer-\(UUID().uuidString)"
+        defer {
+            Task {
+                await authority.revokePairedToken(olderToken)
+                await authority.revokePairedToken(newerToken)
             }
-
-            let olderDate = Date(timeIntervalSince1970: 1_700_000_000)
-            let newerDate = Date(timeIntervalSince1970: 1_700_001_000)
-            await authority.registerPairedToken(olderToken, metadata: LANRemotePairingMetadata(name: "Older Phone", kind: .phone, pairedAt: olderDate))
-            await authority.registerPairedToken(newerToken, metadata: LANRemotePairingMetadata(name: "Newer iPad", kind: .pad, pairedAt: newerDate))
-
-            let records = await authority.listPairedRemotes()
-            let ours = records.filter { $0.metadata.name == "Older Phone" || $0.metadata.name == "Newer iPad" }
-            #expect(ours.count == 2)
-            #expect(ours.first?.metadata.name == "Newer iPad")
-            #expect(ours.first?.metadata.kind == .pad)
-            #expect(ours.first?.metadata.pairedAt == newerDate)
-            #expect(ours.last?.metadata.name == "Older Phone")
         }
+
+        let olderDate = Date(timeIntervalSince1970: 1_700_000_000)
+        let newerDate = Date(timeIntervalSince1970: 1_700_001_000)
+        await authority.registerPairedToken(olderToken, metadata: LANRemotePairingMetadata(name: "Older Phone", kind: .phone, pairedAt: olderDate))
+        await authority.registerPairedToken(newerToken, metadata: LANRemotePairingMetadata(name: "Newer iPad", kind: .pad, pairedAt: newerDate))
+
+        let records = await authority.listPairedRemotes()
+        let ours = records.filter { $0.metadata.name == "Older Phone" || $0.metadata.name == "Newer iPad" }
+        #expect(ours.count == 2)
+        #expect(ours.first?.metadata.name == "Newer iPad")
+        #expect(ours.first?.metadata.kind == .pad)
+        #expect(ours.first?.metadata.pairedAt == newerDate)
+        #expect(ours.last?.metadata.name == "Older Phone")
     }
 
     @Test("The raw token is NEVER stored — only sha256(token) is, as the Keychain item's account")
     func hashAtRestNeverRawToken() async throws {
-        try await KeychainTestSerialization.shared.run {
-            let authority = makeAuthority()
-            let token = "raw-token-\(UUID().uuidString)"
-            let expectedHash = LANRemoteFingerprint.sha256Hex(Data(token.utf8))
-            defer { Task { await authority.revokePairedToken(token) } }
+        let authority = makeAuthority()
+        let token = "raw-token-\(UUID().uuidString)"
+        let expectedHash = LANRemoteFingerprint.sha256Hex(Data(token.utf8))
+        defer { Task { await authority.revokePairedToken(token) } }
 
-            await authority.registerPairedToken(token)
+        await authority.registerPairedToken(token)
 
-            let records = await authority.listPairedRemotes()
-            #expect(records.contains { $0.tokenHashHex == expectedHash })
-            #expect(!records.contains { $0.tokenHashHex == token })
-        }
+        let records = await authority.listPairedRemotes()
+        #expect(records.contains { $0.tokenHashHex == expectedHash })
+        #expect(!records.contains { $0.tokenHashHex == token })
     }
 
     @Test("baseAttributes(account:) is synchronizable == false and accessible == afterFirstUnlock")
     func baseAttributesInvariants() async throws {
-        try await KeychainTestSerialization.shared.run {
-            let authority = makeAuthority()
-            #expect(await authority.baseAttributesInvariantsHold(account: "some-hash"))
-        }
+        let authority = makeAuthority()
+        #expect(await authority.baseAttributesInvariantsHold(account: "some-hash"))
     }
 }
 

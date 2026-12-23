@@ -29,6 +29,7 @@
 // DOES have iCloud Keychain. `KeychainPairingAuthorityTests` asserts this
 // directly against `baseAttributes(account:)`.
 import Foundation
+import IHKeychain
 import IHLog
 import Security
 
@@ -82,15 +83,17 @@ public actor KeychainLANRemotePairingAuthority: LANRemotePairingAuthority {
     /// this NEW credential class.
     private let service: String
 
-    public init(service: String = "app.ihymns.lanremote.pairedRemotes") {
+    private let client: any SecItemClient
+
+    public init(service: String = "app.ihymns.lanremote.pairedRemotes", client: any SecItemClient = SystemSecItemClient()) {
         self.service = service
+        self.client = client
     }
 
     public func isPairedToken(_ token: String) async -> Bool {
         var query = baseAttributes(account: hashOf(token))
         query[kSecMatchLimit as String] = kSecMatchLimitOne
-        var result: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        let status = client.copyMatching(query).status
         switch status {
         case errSecSuccess:
             return true
@@ -111,26 +114,21 @@ public actor KeychainLANRemotePairingAuthority: LANRemotePairingAuthority {
 
     public func registerPairedToken(_ token: String, metadata: LANRemotePairingMetadata) async {
         let account = hashOf(token)
-        // Replace semantics — delete any existing item under this hash
-        // first (`KeychainTokenStore.save(_:)`'s identical precedent),
-        // then add the fresh one.
-        SecItemDelete(baseAttributes(account: account) as CFDictionary)
-
         guard let payload = try? JSONEncoder().encode(metadata) else {
             IHLog.remote.fault("lanremote.authority persist-failed reason=encode")
             return
         }
-        var query = baseAttributes(account: account)
-        query[kSecValueData as String] = payload
-        let status = SecItemAdd(query as CFDictionary, nil)
-        guard status == errSecSuccess else {
-            // `.fault` (spec §5.2): the in-flight session still works
-            // (the connection's phase is already `.paired` in-memory by
-            // the time this is called), but the pairing won't survive a
-            // relaunch — an alarm-level condition worth surfacing, not a
-            // silent best-effort failure.
+        // Update first, add only when absent: "delete, then add" lost the
+        // pairing whenever the add then failed.
+        let query = baseAttributes(account: account)
+        var status = client.update(query, [kSecValueData as String: payload])
+        if status == errSecItemNotFound {
+            status = client.add(query.merging([kSecValueData as String: payload]) { _, new in new }).status
+        }
+        if status != errSecSuccess {
+            // The live session keeps working, but the pairing will not
+            // survive a relaunch.
             IHLog.remote.fault("lanremote.authority persist-failed status=\(status, privacy: .public)")
-            return
         }
     }
 
@@ -144,8 +142,20 @@ public actor KeychainLANRemotePairingAuthority: LANRemotePairingAuthority {
     ///
     /// ELI5: "Forget this remote — I already know its hash, not its secret
     /// token."
-    public func revoke(tokenHash: String) async {
-        SecItemDelete(baseAttributes(account: tokenHash) as CFDictionary)
+    ///
+    /// - Returns: `true` only when the entry is confirmed gone.
+    @discardableResult
+    public func revoke(tokenHash: String) async -> Bool {
+        let query = baseAttributes(account: tokenHash)
+        let status = client.delete(query)
+        var check = query
+        check[kSecMatchLimit as String] = kSecMatchLimitOne
+        let remaining = client.copyMatching(check).status
+        guard status == errSecSuccess || status == errSecItemNotFound, remaining == errSecItemNotFound else {
+            IHLog.remote.fault("lanremote.authority revoke-failed status=\(status, privacy: .public)")
+            return false
+        }
+        return true
     }
 
     /// Every currently-paired remote, newest-first by `pairedAt`.
@@ -168,8 +178,7 @@ public actor KeychainLANRemotePairingAuthority: LANRemotePairingAuthority {
         listQuery[kSecMatchLimit as String] = kSecMatchLimitAll
         listQuery[kSecReturnAttributes as String] = true
 
-        var listResult: CFTypeRef?
-        let listStatus = SecItemCopyMatching(listQuery as CFDictionary, &listResult)
+        let (listStatus, listResult) = client.copyMatching(listQuery)
         guard listStatus == errSecSuccess, let items = listResult as? [[String: Any]] else {
             return []
         }
@@ -190,8 +199,7 @@ public actor KeychainLANRemotePairingAuthority: LANRemotePairingAuthority {
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         query[kSecReturnData as String] = true
 
-        var result: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        let (status, result) = client.copyMatching(query)
         guard status == errSecSuccess, let data = result as? Data,
               let metadata = try? JSONDecoder().decode(LANRemotePairingMetadata.self, from: data) else {
             return LANRemotePairingMetadata(pairedAt: .distantPast)

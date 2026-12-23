@@ -96,3 +96,5 @@ _Last updated: 2026-11-24._
   Text: `.claude/standing-directives.md` section 15.
 
 - **Editor safety and time zones (#2286):** rules 58 and 59 in `.claude/CLAUDE.md`; current state in `docs/HANDOFF.md`; plan `docs/plans/editor-safety-and-timezones-2286.md`. Pointer only.
+
+- Apple tests must never touch the Keychain (#2317, D-040, rule 60 in `.claude/CLAUDE.md`): run them only with `bash appApple/Scripts/swift-test-isolated.sh`.
