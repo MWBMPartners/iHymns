@@ -3463,7 +3463,7 @@ if ($action !== null) {
             $username    = mb_strtolower(trim($body['username'] ?? ''));
             $password    = $body['password'] ?? '';
             $displayName = trim($body['display_name'] ?? '');
-            /* Optional email — when present we attempt verification (#898). */
+            /* Email — required for self sign-up (#2300 W2); when present we attempt verification (#898). */
             $regEmail    = mb_strtolower(trim((string)($body['email'] ?? '')));
 
             /* Validate inputs */
@@ -3481,6 +3481,24 @@ if ($action !== null) {
             }
             if ($regEmail !== '' && !filter_var($regEmail, FILTER_VALIDATE_EMAIL)) {
                 sendJson(['error' => 'Email address is not valid.'], 400);
+                break;
+            }
+            /* #2300 W2 — joining by yourself needs an email address, so a forgotten
+               password can be sorted out by an emailed link. Exempt: the very first
+               account on a new site, and an account made by a signed-in administrator.
+               Existing accounts are never touched. Status + `reason` word (rule #35). */
+            require_once __DIR__ . '/includes/account_signup.php';
+            $regByAdmin = false;
+            if ($regEmail === '' && $userCount > 0) {
+                $regActor   = getAuthenticatedUser();
+                $regByAdmin = $regActor && in_array($regActor['Role'] ?? '', ['admin', 'global_admin'], true);
+            }
+            $regEmailRule = accountSignupEmailDecision($userCount, $regByAdmin, $regEmail);
+            if (!$regEmailRule['ok']) {
+                sendJson([
+                    'error'  => 'Please give an email address, so we can help if you forget your password.',
+                    'reason' => $regEmailRule['reason'],
+                ], $regEmailRule['status']);
                 break;
             }
             if ($displayName === '') {
@@ -5331,19 +5349,25 @@ if ($action !== null) {
             $token       = trim($body['token'] ?? '');
             $newPassword = $body['password'] ?? '';
 
-            if ($token === '' || strlen($newPassword) < 8) {
-                sendJson(['error' => 'Valid token and password (min 8 characters) required.'], 400);
+            /* #2300 W2 — a status plus a machine `reason` word, so the sign-in window never
+               reads the sentence (rule #35). Order matters: a missing link is reported first. */
+            if ($token === '') {
+                sendJson(['error' => 'Valid token and password (min 8 characters) required.', 'reason' => 'reset_link_invalid'], 400);
+                break;
+            }
+            if (strlen($newPassword) < 8) {
+                sendJson(['error' => 'Valid token and password (min 8 characters) required.', 'reason' => 'password_length'], 400);
                 break;
             }
             if (strlen($newPassword) > 128) {
-                sendJson(['error' => 'Password must not exceed 128 characters.'], 400);
+                sendJson(['error' => 'Password must not exceed 128 characters.', 'reason' => 'password_length'], 400);
                 break;
             }
 
             if (resetPassword($token, $newPassword)) {
                 sendJson(['ok' => true, 'message' => 'Password reset successfully. Please sign in with your new password.']);
             } else {
-                sendJson(['error' => 'Invalid or expired reset token.'], 400);
+                sendJson(['error' => 'Invalid or expired reset token.', 'reason' => 'reset_link_invalid'], 400);
             }
             break;
 
@@ -28313,7 +28337,7 @@ function apiForgotPasswordGenericResponse(): array
 {
     return [
         'ok'      => true,
-        'message' => 'If an account exists with that username or email, a reset link has been generated.',
+        'message' => 'If that account has an email, a link is on its way. No email on your account? Ask your church admin.',
     ];
 }
 

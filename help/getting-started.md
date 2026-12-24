@@ -44,6 +44,16 @@
 
 ---
 
+## 👤 Signing in and making an account
+
+You can use iHymns without an account. An account keeps your favourites and set lists on every device you sign in on, lets you share set lists, and shows updates on song requests you send.
+
+- **Make an account:** choose **Sign in**, then **Create one**. Give a username, a password (at least 8 characters) and an email address. We ask for the email so we can send you a link if you forget your password.
+- **Sign in:** give your username and password. You can also choose **Sign in with Apple**, or **Email me a sign-in code**, where they are offered.
+- **Forgot your password?** Choose **Forgot password?** on the sign-in screen, give your username or email address and tap **Email me a link**. Open the link in the email and choose a new password. If your account has no email address, ask your church admin.
+
+---
+
 ## 🔍 Quick Tips
 
 - Use the **search bar** to find songs by title, lyrics, songbook, or song number

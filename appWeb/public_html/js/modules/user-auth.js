@@ -24,6 +24,7 @@ import { reconcileDataOwner, recordDataOwner, protectOnUnplannedSignOut, clearPe
 import { signOutGuardActive, confirmSignOut } from './sign-out-guard.js';
 import { observeContentScope, onSignOutContentScope } from './content-scope.js';   /* #2280 */
 import { apiFetch } from '../utils/api-client.js';
+import { showAuthWindow, AUTH_RESET_PARAM } from './auth-window.js';   /* #2300 W2: the sign-in window lives there */
 /* #947/#340 — dormant CAPTCHA widget, wired into the four gated auth forms
    (registration / login / password_reset / email_login) below. No-op unless
    a provider is configured server-side AND the specific form is ticked —
@@ -379,7 +380,7 @@ export class UserAuth {
                server's prose. A refusal means "wrong/missing/expired token"
                — reset the widget so the user can retry without reloading. */
             if (isCaptchaRefusal(r.status, r.data)) this._captchaWidgets.registration.reset();
-            return { success: false, error: r.error };
+            return { success: false, error: r.error, status: r.status, reason: r.data?.reason };
         }
         this.saveCredentials(r.data.token, r.data.user);
         return {
@@ -1524,7 +1525,7 @@ export class UserAuth {
             return;
         }
         const magicToken  = (params.get('token')         || '').trim();
-        const resetToken  = (params.get('reset_token')   || '').trim();
+        const resetToken  = (params.get(AUTH_RESET_PARAM) || '').trim();
         const verifyToken = (params.get('verify_token')  || '').trim();
         if (!magicToken && !resetToken && !verifyToken) return;
 
@@ -1534,7 +1535,7 @@ export class UserAuth {
            the param visible would only cause a confusing
            "invalid token" toast on the second hit). */
         const stripped = new URL(window.location.href);
-        ['token', 'reset_token', 'verify_token'].forEach(p => stripped.searchParams.delete(p));
+        ['token', AUTH_RESET_PARAM, 'verify_token'].forEach(p => stripped.searchParams.delete(p));
         try {
             window.history.replaceState({}, '', stripped.toString());
         } catch (_e) { /* ignore — replaceState is fine on https origins */ }
@@ -1599,34 +1600,12 @@ export class UserAuth {
     }
 
     /**
-     * Reset-password links open the auth modal in forgot-password
-     * mode with the token pre-filled, so the user only has to type
-     * their new password. Mirrors the flow that runs after a
-     * successful "Send Reset Token" submission.
+     * The emailed reset link opens the "Choose a new password" screen of the sign-in window.
+     * The token from the link is held in memory only; it is never shown or typed (#2300 W2).
+     * @param {string} token
      */
     _handleResetTokenLink(token) {
-        this.showAuthModal('login');
-        /* showAuthModal builds the DOM synchronously; the form
-           elements are present immediately. Defer one tick so the
-           Bootstrap modal's show transition doesn't fight the
-           focus call. */
-        setTimeout(() => {
-            const modal = document.getElementById('user-auth-modal');
-            if (!modal) return;
-            modal.querySelector('#auth-form')?.style.setProperty('display', 'none');
-            modal.querySelector('#auth-toggle')?.style.setProperty('display', 'none');
-            modal.querySelector('#auth-forgot-link-wrapper')?.style.setProperty('display', 'none');
-            modal.querySelector('#auth-email-toggle-wrapper')?.style.setProperty('display', 'none');
-            modal.querySelector('#auth-forgot-section')?.classList.remove('d-none');
-            modal.querySelector('#auth-forgot-form')?.classList.add('d-none');
-            const resetForm = modal.querySelector('#auth-reset-form');
-            if (resetForm) {
-                resetForm.classList.remove('d-none');
-                const tokenInput = modal.querySelector('#auth-reset-token');
-                if (tokenInput) tokenInput.value = token;
-                modal.querySelector('#auth-reset-password')?.focus();
-            }
-        }, 50);
+        this.showAuthModal('reset', { resetToken: token });
     }
 
     /* =====================================================================
@@ -1852,7 +1831,7 @@ export class UserAuth {
     /**
      * Request a password reset token.
      * @param {string} usernameOrEmail
-     * @returns {Promise<{ success: boolean, message?: string, token?: string, error?: string }>}
+     * @returns {Promise<{ success: boolean, message?: string, error?: string, status?: number }>}
      */
     async forgotPassword(usernameOrEmail) {
         try {
@@ -1874,10 +1853,10 @@ export class UserAuth {
             const data = await res.json();
             if (!res.ok) {
                 if (isCaptchaRefusal(res.status, data)) this._captchaWidgets.password_reset.reset();
-                return { success: false, error: data.error || 'Request failed.' };
+                return { success: false, error: data.error || 'Request failed.', status: res.status };
             }
 
-            return { success: true, message: data.message, token: data._dev_token };
+            return { success: true, message: data.message };
         } catch {
             return { success: false, error: 'Network error. Please try again.' };
         }
@@ -1887,7 +1866,7 @@ export class UserAuth {
      * Reset password using a token.
      * @param {string} token
      * @param {string} newPassword
-     * @returns {Promise<{ success: boolean, message?: string, error?: string }>}
+     * @returns {Promise<{ success: boolean, message?: string, error?: string, status?: number, reason?: string }>}
      */
     async resetPasswordWithToken(token, newPassword) {
         try {
@@ -1901,9 +1880,60 @@ export class UserAuth {
             });
 
             const data = await res.json();
-            if (!res.ok) return { success: false, error: data.error || 'Reset failed.' };
+            if (!res.ok) return { success: false, error: data.error || 'Reset failed.', status: res.status, reason: data.reason };
 
             return { success: true, message: data.message };
+        } catch {
+            return { success: false, error: 'Network error. Please try again.' };
+        }
+    }
+
+    /**
+     * Ask for an emailed sign-in code (the older "email me a code" way in). Moved here from the
+     * sign-in window (#2300 W2) so every server call stays on this class.
+     * @param {string} email
+     * @returns {Promise<{ success: boolean, message?: string, error?: string, status?: number }>}
+     */
+    async requestEmailCode(email) {
+        try {
+            const body = { email };
+            /* #947/#340: attach the solved token only when 'email_login' is gated (dormant otherwise). */
+            if (this._captchaWidgets?.email_login) {
+                body[CAPTCHA_BODY_KEY] = this._captchaWidgets.email_login.getToken();
+            }
+            const res = await apiFetch(`${this.app.config.apiUrl}?action=auth_email_login_request`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                body: JSON.stringify(body),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                /* Branch on STATUS + the machine `reason` (rule #35), never the prose. */
+                if (isCaptchaRefusal(res.status, data)) this._captchaWidgets.email_login.reset();
+                return { success: false, error: data.error || 'Failed to send login code.', status: res.status };
+            }
+            return { success: true, message: data.message };
+        } catch {
+            return { success: false, error: 'Network error. Please try again.' };
+        }
+    }
+
+    /**
+     * Finish an emailed-code sign-in.
+     * @param {string} email
+     * @param {string} code  the 6 digits
+     * @returns {Promise<{ success: boolean, data?: object, error?: string, status?: number }>}
+     */
+    async verifyEmailCode(email, code) {
+        try {
+            const res = await apiFetch(`${this.app.config.apiUrl}?action=auth_email_login_verify`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                body: JSON.stringify({ email, code, ...WEB_DEVICE_DETAILS }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) return { success: false, error: data.error || 'Verification failed.', status: res.status };
+            return { success: true, data };
         } catch {
             return { success: false, error: 'Network error. Please try again.' };
         }
@@ -1966,632 +1996,16 @@ export class UserAuth {
     }
 
     /* =====================================================================
-     * UI — Login/Register Modal
+     * UI: the sign-in window (drawn by js/modules/auth-window.js, #2300 W2)
      * ===================================================================== */
 
     /**
-     * Show the login/register modal.
-     * @param {string} mode Initial mode: 'login' or 'register'
+     * Open the sign-in window.
+     * @param {string} [mode='login'] 'login' / 'register' (or a screen name: signin, create, forgot, reset, code)
+     * @param {{resetToken?: string}} [opts]
      */
-    showAuthModal(mode = 'login') {
-        document.getElementById('user-auth-modal')?.remove();
-
-        const modal = document.createElement('div');
-        modal.id = 'user-auth-modal';
-        modal.className = 'modal fade';
-        modal.tabIndex = -1;
-        modal.setAttribute('aria-labelledby', 'user-auth-modal-label');
-        modal.setAttribute('aria-hidden', 'true');
-
-        modal.innerHTML = `
-            <div class="modal-dialog modal-dialog-centered">
-                <div class="modal-content">
-                    <div class="modal-header">
-                        <h5 class="modal-title" id="user-auth-modal-label">
-                            <i class="fa-solid fa-user me-2" aria-hidden="true"></i>
-                            <span id="auth-modal-title">${mode === 'register' ? 'Create Account' : 'Sign In'}</span>
-                        </h5>
-                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                    </div>
-                    <div class="modal-body">
-                        <div id="auth-error" class="alert alert-danger d-none" role="alert"></div>
-
-                        <!-- Sign in with Apple (#1470 W1 backend / #1479 W2 front end).
-                             DORMANT by default: hidden until _ensureAppStatus()
-                             confirms app_status.appleWebLoginEnabled === true AND a
-                             Services ID is configured (see the .then() below). Uses
-                             the bundled FontAwesome Apple glyph in lieu of Apple's
-                             official logo asset (not vendored in this repo) — an
-                             HIG-adjacent, not pixel-exact, treatment. -->
-                        <div id="auth-apple-section" class="d-none mb-3">
-                            <button type="button" class="btn btn-dark w-100" id="auth-apple-signin-btn">
-                                <i class="fa-brands fa-apple me-2" aria-hidden="true"></i>
-                                <span id="auth-apple-signin-text">Sign in with Apple</span>
-                                <span id="auth-apple-signin-spinner" class="spinner-border spinner-border-sm ms-2 d-none" role="status"><span class="visually-hidden">Signing in with Apple…</span></span>
-                            </button>
-                            <div class="text-center text-muted small mt-2">or</div>
-                        </div>
-
-                        <form id="auth-form" novalidate>
-                            <div class="mb-3" id="auth-display-name-group" style="display:${mode === 'register' ? '' : 'none'}">
-                                <label for="auth-display-name" class="form-label">Display Name</label>
-                                <input type="text" class="form-control" id="auth-display-name"
-                                       placeholder="Your name" autocomplete="name">
-                            </div>
-                            <div class="mb-3">
-                                <label for="auth-username" class="form-label">Username</label>
-                                <input type="text" class="form-control" id="auth-username"
-                                       placeholder="Username" autocomplete="username" required>
-                            </div>
-                            <!-- Email is captured on signup so the new account can
-                                 receive a verification email when an email provider
-                                 is configured (#898). Optional today — accounts
-                                 created without one stay EmailVerified=0 and can
-                                 add an address later via account settings. -->
-                            <div class="mb-3" id="auth-email-group" style="display:${mode === 'register' ? '' : 'none'}">
-                                <label for="auth-email-register" class="form-label">
-                                    Email <small class="text-secondary">(optional, for password resets)</small>
-                                </label>
-                                <input type="email" class="form-control" id="auth-email-register"
-                                       placeholder="you@example.com" autocomplete="email">
-                            </div>
-                            <div class="mb-3">
-                                <label for="auth-password" class="form-label">Password</label>
-                                <input type="password" class="form-control" id="auth-password"
-                                       placeholder="Password (min 8 characters)"
-                                       autocomplete="${mode === 'register' ? 'new-password' : 'current-password'}" required>
-                            </div>
-                            <!-- #947/#340 — CAPTCHA host (markup only). Register and
-                                 sign-in SHARE this one host div/form; _mountAuthFormCaptcha()
-                                 mounts whichever of 'registration'/'login' is gated for the
-                                 CURRENT mode and re-mounts on the register↔sign-in toggle. -->
-                            <div id="auth-captcha-host" class="mb-3"></div>
-                            <button type="submit" class="btn btn-primary w-100" id="auth-submit-btn">
-                                <span id="auth-submit-text">${mode === 'register' ? 'Create Account' : 'Sign In'}</span>
-                                <span id="auth-submit-spinner" class="spinner-border spinner-border-sm ms-2 d-none" role="status"><span class="visually-hidden">${mode === 'register' ? 'Creating your account…' : 'Signing in…'}</span></span>
-                            </button>
-                        </form>
-
-                        <div class="text-center mt-3">
-                            <small id="auth-toggle" role="button" class="text-primary" style="cursor:pointer">
-                                ${mode === 'register'
-                                    ? 'Already have an account? <strong>Sign in</strong>'
-                                    : 'No account? <strong>Create one</strong>'}
-                            </small>
-                        </div>
-                        <div class="text-center mt-2" id="auth-forgot-link-wrapper" style="display:${mode === 'register' ? 'none' : ''}">
-                            <small id="auth-forgot-link" role="button" class="text-muted" style="cursor:pointer">
-                                Forgot password?
-                            </small>
-                        </div>
-                        <!-- Legacy "Sign in with email instead" link kept for the
-                             register-flow fallback path; hidden for login because
-                             magic-link email is now the primary sign-in path (#395). -->
-                        <div class="text-center mt-2" id="auth-email-toggle-wrapper" style="display:none">
-                            <small id="auth-email-toggle" role="button" class="text-primary" style="cursor:pointer">
-                                <i class="fa-solid fa-envelope me-1" aria-hidden="true"></i>Sign in with email instead
-                            </small>
-                        </div>
-
-                        <!-- Email Login Section (hidden by default) -->
-                        <div id="auth-email-section" class="d-none mt-3">
-                            <hr>
-                            <h6 class="mb-2">Sign in with Email</h6>
-                            <div id="auth-email-error" class="alert alert-danger d-none py-2" role="alert"></div>
-                            <div id="auth-email-success" class="alert alert-success d-none py-2" role="alert"></div>
-                            <form id="auth-email-form" novalidate>
-                                <div class="mb-2" id="auth-email-step1">
-                                    <label for="auth-email-input" class="form-label small">Email Address</label>
-                                    <input type="email" class="form-control form-control-sm" id="auth-email-input"
-                                           placeholder="Enter your email address" autocomplete="email" required>
-                                    <!-- #947/#340 — CAPTCHA host (markup only). Mounted
-                                         when the "Sign in with Email" view is shown, only
-                                         if 'email_login' is gated. -->
-                                    <div id="auth-email-captcha-host" class="mb-2"></div>
-                                    <button type="submit" class="btn btn-sm btn-primary w-100 mt-2" id="auth-email-submit">
-                                        <span id="auth-email-submit-text">Send Login Code</span>
-                                        <span id="auth-email-submit-spinner" class="spinner-border spinner-border-sm ms-2 d-none" role="status"><span class="visually-hidden">Sending your login code…</span></span>
-                                    </button>
-                                </div>
-                            </form>
-                            <div id="auth-email-code-section" class="d-none">
-                                <form id="auth-email-code-form" novalidate>
-                                    <div class="mb-2">
-                                        <label for="auth-email-code-input" class="form-label small">Enter the 6-digit code sent to your email</label>
-                                        <input type="text" class="form-control form-control-sm text-center" id="auth-email-code-input"
-                                               placeholder="000000" maxlength="6" pattern="[0-9]{6}" inputmode="numeric"
-                                               autocomplete="one-time-code" required>
-                                    </div>
-                                    <button type="submit" class="btn btn-sm btn-primary w-100" id="auth-email-code-submit">
-                                        <span id="auth-email-code-submit-text">Verify Code</span>
-                                        <span id="auth-email-code-spinner" class="spinner-border spinner-border-sm ms-2 d-none" role="status"><span class="visually-hidden">Checking your code…</span></span>
-                                    </button>
-                                </form>
-                            </div>
-                            <div class="text-center mt-2">
-                                <small id="auth-back-to-password" role="button" class="text-primary" style="cursor:pointer">
-                                    <i class="fa-solid fa-key me-1" aria-hidden="true"></i>Sign in with a password instead
-                                </small>
-                            </div>
-                        </div>
-
-                        <!-- Forgot Password Form (hidden by default) -->
-                        <div id="auth-forgot-section" class="d-none mt-3">
-                            <hr>
-                            <h6 class="mb-2">Reset Password</h6>
-                            <div id="auth-forgot-error" class="alert alert-danger d-none py-2" role="alert"></div>
-                            <div id="auth-forgot-success" class="alert alert-success d-none py-2" role="alert"></div>
-                            <form id="auth-forgot-form" novalidate>
-                                <div class="mb-2" id="auth-forgot-step1">
-                                    <label for="auth-forgot-username" class="form-label small">Username or Email</label>
-                                    <input type="text" class="form-control form-control-sm" id="auth-forgot-username"
-                                           placeholder="Enter your username or email" required>
-                                    <!-- #947/#340 — CAPTCHA host (markup only). Mounted
-                                         when the "Forgot password?" view is shown, only
-                                         if 'password_reset' is gated. -->
-                                    <div id="auth-forgot-captcha-host" class="mb-2"></div>
-                                    <button type="submit" class="btn btn-sm btn-outline-primary w-100 mt-2" id="auth-forgot-submit">
-                                        Send Reset Token
-                                    </button>
-                                </div>
-                            </form>
-                            <form id="auth-reset-form" class="d-none" novalidate>
-                                <div class="mb-2">
-                                    <label for="auth-reset-token" class="form-label small">Reset Token</label>
-                                    <input type="text" class="form-control form-control-sm" id="auth-reset-token"
-                                           placeholder="Paste the reset token" required>
-                                </div>
-                                <div class="mb-2">
-                                    <label for="auth-reset-password" class="form-label small">New Password</label>
-                                    <input type="password" class="form-control form-control-sm" id="auth-reset-password"
-                                           placeholder="Min 8 characters" minlength="8" autocomplete="new-password" required>
-                                </div>
-                                <button type="submit" class="btn btn-sm btn-primary w-100">
-                                    Reset Password
-                                </button>
-                            </form>
-                            <div class="text-center mt-2">
-                                <small id="auth-back-to-login" role="button" class="text-primary" style="cursor:pointer">
-                                    Back to Sign In
-                                </small>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>`;
-
-        document.body.appendChild(modal);
-        const bsModal = new bootstrap.Modal(modal);
-
-        let currentMode = mode;
-
-        /* #947/#340 — mount the CAPTCHA widget for whichever mode the modal
-           opened in; the #auth-toggle handler below re-mounts on swap.
-           No-op when the corresponding form isn't gated (dormant install). */
-        this._mountAuthFormCaptcha(modal, currentMode);
-
-        /* Promote magic-link email as the primary sign-in path (#395).
-           For the login flow we hide the password form and reveal the
-           email section on open. Users can click "Sign in with a password
-           instead" to fall back to the username/password form.
-
-           BUT only when the deployment actually has an email service
-           configured (#766). On a fresh install with no SMTP set up,
-           emailLoginEnabled comes back false from /api?action=app_status
-           and we leave the password form visible. The "Sign in with
-           email instead" toggle is removed entirely so the user isn't
-           offered a path that can't work. We resolve the flag
-           asynchronously and apply the layout once it lands. The
-           modal opens in the password-form default until then; the
-           snap from "no email path" to "email path promoted" only
-           happens on the very first open and only if the flag flips
-           — subsequent opens hit the cached value with no flicker. */
-        if (mode === 'login') {
-            this._ensureAppStatus().then((status) => {
-                const emailEnabled = status?.emailLoginEnabled !== false;
-                if (emailEnabled) {
-                    modal.querySelector('#auth-form').style.display = 'none';
-                    modal.querySelector('#auth-email-section')?.classList.remove('d-none');
-                    modal.querySelector('#auth-toggle').style.display = 'none';
-                    modal.querySelector('#auth-forgot-link-wrapper').style.display = 'none';
-                    /* #947/#340 — this promotion reveals the email view WITHOUT
-                       going through the #auth-email-toggle click handler below,
-                       so mount the widget here too (guarded against double-mount
-                       the same as everywhere else). */
-                    this._mountStandaloneCaptcha(modal.querySelector('#auth-email-captcha-host'), 'email_login');
-                } else {
-                    /* Email service unconfigured — strip every entry
-                       point that would lead the user there. */
-                    const emailSection = modal.querySelector('#auth-email-section');
-                    if (emailSection) emailSection.remove();
-                    const emailToggle = modal.querySelector('#auth-email-toggle-wrapper');
-                    if (emailToggle) emailToggle.remove();
-                    /* Keep the password form, the registration toggle
-                       and the forgot-password link visible — those all
-                       work without email (the forgot flow uses an
-                       admin-issued reset token, not email). */
-                }
-            });
-        }
-
-        /* Sign in with Apple (#1479 W2) — reveal the button in BOTH login
-           and register modes (auth_apple resolves to a sign-in OR a fresh
-           account with no separate "register with Apple" flow needed).
-           _ensureAppStatus() is memoized so this never triggers a second
-           network fetch alongside the email-login check above. */
-        this._ensureAppStatus().then((status) => {
-            const appleEnabled = status?.appleWebLoginEnabled === true && !!status?.appleSiwaServicesId;
-            modal.querySelector('#auth-apple-section')?.classList.toggle('d-none', !appleEnabled);
-        });
-
-        modal.querySelector('#auth-apple-signin-btn')?.addEventListener('click', async () => {
-            const btn = modal.querySelector('#auth-apple-signin-btn');
-            const spinner = modal.querySelector('#auth-apple-signin-spinner');
-            const errorEl = modal.querySelector('#auth-error');
-
-            errorEl?.classList.add('d-none');
-            btn.disabled = true;
-            spinner?.classList.remove('d-none');
-
-            const result = await this.signInWithApple({ link: false });
-
-            spinner?.classList.add('d-none');
-            btn.disabled = false;
-
-            if (result.success) {
-                bsModal.hide();
-                this._updateHeaderState();
-                this.app.setList?.renderSyncBar();
-                /* One-time guidance on a brand-new account (§5 of the SIWA-web
-                   strategy) — never an interactive "an account with this email
-                   already exists" prompt (that would be an enumeration
-                   oracle). The user can link a pre-existing password/email
-                   account to Apple afterwards from Settings. */
-                if (result.flow === 'created') {
-                    this.app.showToast(
-                        'Account created with Apple! Already had an iHymns account? Sign in and link Apple from Settings.',
-                        'info',
-                        6000
-                    );
-                } else {
-                    this.app.showToast('Signed in with Apple! Syncing your data...', 'success', 3000);
-                }
-                this.triggerUserDataSync();
-            } else {
-                errorEl.textContent = result.error || 'Sign in with Apple failed.';
-                errorEl.classList.remove('d-none');
-            }
-        });
-
-        /* Toggle between login and register */
-        modal.querySelector('#auth-toggle')?.addEventListener('click', () => {
-            currentMode = currentMode === 'login' ? 'register' : 'login';
-            const isReg = currentMode === 'register';
-            modal.querySelector('#auth-modal-title').textContent = isReg ? 'Create Account' : 'Sign In';
-            modal.querySelector('#auth-submit-text').textContent = isReg ? 'Create Account' : 'Sign In';
-            /* The spinner's hidden words follow the mode too, so a screen
-               reader hears what is actually happening. */
-            const spinnerWords = modal.querySelector('#auth-submit-spinner .visually-hidden');
-            if (spinnerWords) spinnerWords.textContent = isReg ? 'Creating your account…' : 'Signing in…';
-            modal.querySelector('#auth-display-name-group').style.display = isReg ? '' : 'none';
-            const emailGroup = modal.querySelector('#auth-email-group');
-            if (emailGroup) emailGroup.style.display = isReg ? '' : 'none';
-            /* #1150/#1151 — keep the shared password field's autocomplete
-               purpose (WHATWG "new-password" vs "current-password") in
-               step with the mode it's actually being used for, so a
-               password manager offers to GENERATE a strong password when
-               creating an account instead of offering a saved login. */
-            const pwField = modal.querySelector('#auth-password');
-            if (pwField) pwField.setAttribute('autocomplete', isReg ? 'new-password' : 'current-password');
-            modal.querySelector('#auth-forgot-link-wrapper').style.display = isReg ? 'none' : '';
-            modal.querySelector('#auth-toggle').innerHTML = isReg
-                ? 'Already have an account? <strong>Sign in</strong>'
-                : 'No account? <strong>Create one</strong>';
-            modal.querySelector('#auth-email-toggle-wrapper').style.display = isReg ? 'none' : '';
-            modal.querySelector('#auth-error')?.classList.add('d-none');
-            modal.querySelector('#auth-forgot-section')?.classList.add('d-none');
-            modal.querySelector('#auth-email-section')?.classList.add('d-none');
-            /* #947/#340 — the two modes share one host div; re-mount for
-               whichever form is now current (no-op if it isn't gated). */
-            this._mountAuthFormCaptcha(modal, currentMode);
-        });
-
-        /* Forgot password link */
-        modal.querySelector('#auth-forgot-link')?.addEventListener('click', () => {
-            modal.querySelector('#auth-form').style.display = 'none';
-            modal.querySelector('#auth-toggle').style.display = 'none';
-            modal.querySelector('#auth-forgot-link-wrapper').style.display = 'none';
-            modal.querySelector('#auth-email-toggle-wrapper').style.display = 'none';
-            modal.querySelector('#auth-forgot-section')?.classList.remove('d-none');
-            modal.querySelector('#auth-modal-title').textContent = 'Reset Password';
-            /* #947/#340 — mount when this view is shown; no-op if
-               'password_reset' isn't gated. */
-            this._mountStandaloneCaptcha(modal.querySelector('#auth-forgot-captcha-host'), 'password_reset');
-        });
-
-        /* Back to Sign In from forgot password */
-        modal.querySelector('#auth-back-to-login')?.addEventListener('click', () => {
-            modal.querySelector('#auth-form').style.display = '';
-            modal.querySelector('#auth-toggle').style.display = '';
-            modal.querySelector('#auth-forgot-link-wrapper').style.display = '';
-            modal.querySelector('#auth-email-toggle-wrapper').style.display = '';
-            modal.querySelector('#auth-forgot-section')?.classList.add('d-none');
-            modal.querySelector('#auth-modal-title').textContent = 'Sign In';
-            /* Reset forgot password state */
-            modal.querySelector('#auth-forgot-step1')?.classList.remove('d-none');
-            modal.querySelector('#auth-reset-form')?.classList.add('d-none');
-            modal.querySelector('#auth-forgot-error')?.classList.add('d-none');
-            modal.querySelector('#auth-forgot-success')?.classList.add('d-none');
-        });
-
-        /* Email login toggle */
-        modal.querySelector('#auth-email-toggle')?.addEventListener('click', () => {
-            modal.querySelector('#auth-form').style.display = 'none';
-            modal.querySelector('#auth-toggle').style.display = 'none';
-            modal.querySelector('#auth-forgot-link-wrapper').style.display = 'none';
-            modal.querySelector('#auth-email-toggle-wrapper').style.display = 'none';
-            modal.querySelector('#auth-email-section')?.classList.remove('d-none');
-            modal.querySelector('#auth-modal-title').textContent = 'Sign in with Email';
-            /* #947/#340 — mount when this view is shown; no-op if
-               'email_login' isn't gated. */
-            this._mountStandaloneCaptcha(modal.querySelector('#auth-email-captcha-host'), 'email_login');
-        });
-
-        /* Back to password sign-in from email login */
-        modal.querySelector('#auth-back-to-password')?.addEventListener('click', () => {
-            modal.querySelector('#auth-form').style.display = '';
-            modal.querySelector('#auth-toggle').style.display = '';
-            modal.querySelector('#auth-forgot-link-wrapper').style.display = '';
-            modal.querySelector('#auth-email-toggle-wrapper').style.display = '';
-            modal.querySelector('#auth-email-section')?.classList.add('d-none');
-            modal.querySelector('#auth-modal-title').textContent = 'Sign In';
-            /* Reset email login state */
-            modal.querySelector('#auth-email-step1')?.classList.remove('d-none');
-            modal.querySelector('#auth-email-code-section')?.classList.add('d-none');
-            modal.querySelector('#auth-email-error')?.classList.add('d-none');
-            modal.querySelector('#auth-email-success')?.classList.add('d-none');
-            modal.querySelector('#auth-email-input').value = '';
-            modal.querySelector('#auth-email-code-input').value = '';
-        });
-
-        /* Email login — request code */
-        let emailLoginAddress = '';
-        modal.querySelector('#auth-email-form')?.addEventListener('submit', async (e) => {
-            e.preventDefault();
-            const email = modal.querySelector('#auth-email-input')?.value.trim();
-            const errorEl = modal.querySelector('#auth-email-error');
-            const successEl = modal.querySelector('#auth-email-success');
-            const spinner = modal.querySelector('#auth-email-submit-spinner');
-            const submitBtn = modal.querySelector('#auth-email-submit');
-
-            if (!email) {
-                errorEl.textContent = 'Please enter your email address.';
-                errorEl.classList.remove('d-none');
-                return;
-            }
-
-            errorEl?.classList.add('d-none');
-            successEl?.classList.add('d-none');
-            spinner?.classList.remove('d-none');
-            submitBtn.disabled = true;
-
-            try {
-                const body = { email };
-                /* #947/#340 — attach the solved token when 'email_login' is
-                   gated; the handle is only set when captchaRequired() was
-                   true at mount time, so an unconfigured install sends
-                   nothing extra (byte-identical no-op). */
-                if (this._captchaWidgets?.email_login) {
-                    body[CAPTCHA_BODY_KEY] = this._captchaWidgets.email_login.getToken();
-                }
-                const res = await apiFetch(`${this.app.config.apiUrl}?action=auth_email_login_request`, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'X-Requested-With': 'XMLHttpRequest',
-                    },
-                    body: JSON.stringify(body),
-                });
-
-                const data = await res.json();
-
-                if (!res.ok) {
-                    /* Branch on STATUS + the machine `reason` (rule #35),
-                       never the prose. Reset the widget so the user can
-                       retry without reopening the modal. */
-                    if (isCaptchaRefusal(res.status, data)) this._captchaWidgets.email_login.reset();
-                    errorEl.textContent = data.error || 'Failed to send login code.';
-                    errorEl.classList.remove('d-none');
-                } else {
-                    emailLoginAddress = email;
-                    successEl.textContent = data.message || 'A 6-digit code has been sent to your email.';
-                    successEl.classList.remove('d-none');
-                    modal.querySelector('#auth-email-step1')?.classList.add('d-none');
-                    modal.querySelector('#auth-email-code-section')?.classList.remove('d-none');
-                }
-            } catch {
-                errorEl.textContent = 'Network error. Please try again.';
-                errorEl.classList.remove('d-none');
-            }
-
-            spinner?.classList.add('d-none');
-            submitBtn.disabled = false;
-        });
-
-        /* Email login — verify code */
-        modal.querySelector('#auth-email-code-form')?.addEventListener('submit', async (e) => {
-            e.preventDefault();
-            const code = modal.querySelector('#auth-email-code-input')?.value.trim();
-            const errorEl = modal.querySelector('#auth-email-error');
-            const successEl = modal.querySelector('#auth-email-success');
-            const spinner = modal.querySelector('#auth-email-code-spinner');
-            const submitBtn = modal.querySelector('#auth-email-code-submit');
-
-            if (!code || code.length !== 6) {
-                errorEl.textContent = 'Please enter the 6-digit code.';
-                errorEl.classList.remove('d-none');
-                return;
-            }
-
-            errorEl?.classList.add('d-none');
-            successEl?.classList.add('d-none');
-            spinner?.classList.remove('d-none');
-            submitBtn.disabled = true;
-
-            try {
-                const res = await apiFetch(`${this.app.config.apiUrl}?action=auth_email_login_verify`, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'X-Requested-With': 'XMLHttpRequest',
-                    },
-                    body: JSON.stringify({ email: emailLoginAddress, code, ...WEB_DEVICE_DETAILS }),
-                });
-
-                const data = await res.json();
-
-                if (!res.ok) {
-                    errorEl.textContent = data.error || 'Verification failed.';
-                    errorEl.classList.remove('d-none');
-                } else {
-                    this._onLoginSuccess(data, bsModal);
-                }
-            } catch {
-                errorEl.textContent = 'Network error. Please try again.';
-                errorEl.classList.remove('d-none');
-            }
-
-            spinner?.classList.add('d-none');
-            submitBtn.disabled = false;
-        });
-
-        /* Forgot password form submission */
-        modal.querySelector('#auth-forgot-form')?.addEventListener('submit', async (e) => {
-            e.preventDefault();
-            const input = modal.querySelector('#auth-forgot-username')?.value.trim();
-            const errorEl = modal.querySelector('#auth-forgot-error');
-            const successEl = modal.querySelector('#auth-forgot-success');
-
-            if (!input) {
-                errorEl.textContent = 'Please enter your username or email.';
-                errorEl.classList.remove('d-none');
-                return;
-            }
-
-            errorEl?.classList.add('d-none');
-            successEl?.classList.add('d-none');
-
-            const result = await this.forgotPassword(input);
-
-            if (result.success) {
-                successEl.textContent = result.message || 'Reset token generated.';
-                successEl.classList.remove('d-none');
-
-                /* If dev token returned, pre-fill the reset form */
-                if (result.token) {
-                    modal.querySelector('#auth-reset-token').value = result.token;
-                }
-
-                /* Show the reset form */
-                modal.querySelector('#auth-forgot-step1')?.classList.add('d-none');
-                modal.querySelector('#auth-reset-form')?.classList.remove('d-none');
-            } else {
-                errorEl.textContent = result.error;
-                errorEl.classList.remove('d-none');
-            }
-        });
-
-        /* Reset password form submission */
-        modal.querySelector('#auth-reset-form')?.addEventListener('submit', async (e) => {
-            e.preventDefault();
-            const token = modal.querySelector('#auth-reset-token')?.value.trim();
-            const newPass = modal.querySelector('#auth-reset-password')?.value;
-            const errorEl = modal.querySelector('#auth-forgot-error');
-            const successEl = modal.querySelector('#auth-forgot-success');
-
-            if (!token || !newPass || newPass.length < 8) {
-                errorEl.textContent = 'Token and password (min 8 characters) required.';
-                errorEl.classList.remove('d-none');
-                return;
-            }
-
-            errorEl?.classList.add('d-none');
-            successEl?.classList.add('d-none');
-
-            const result = await this.resetPasswordWithToken(token, newPass);
-
-            if (result.success) {
-                successEl.textContent = result.message || 'Password reset! Please sign in.';
-                successEl.classList.remove('d-none');
-                /* After a brief delay, switch back to login */
-                setTimeout(() => {
-                    modal.querySelector('#auth-back-to-login')?.click();
-                }, 2000);
-            } else {
-                errorEl.textContent = result.error;
-                errorEl.classList.remove('d-none');
-            }
-        });
-
-        /* Form submission */
-        modal.querySelector('#auth-form')?.addEventListener('submit', async (e) => {
-            e.preventDefault();
-
-            const username = modal.querySelector('#auth-username')?.value.trim();
-            const password = modal.querySelector('#auth-password')?.value;
-            const displayName = modal.querySelector('#auth-display-name')?.value.trim();
-            const email = modal.querySelector('#auth-email-register')?.value.trim() || '';
-            const errorEl = modal.querySelector('#auth-error');
-            const spinner = modal.querySelector('#auth-submit-spinner');
-            const submitBtn = modal.querySelector('#auth-submit-btn');
-
-            if (!username || !password) {
-                errorEl.textContent = 'Username and password are required.';
-                errorEl.classList.remove('d-none');
-                return;
-            }
-
-            /* Show loading state */
-            spinner?.classList.remove('d-none');
-            submitBtn.disabled = true;
-            errorEl?.classList.add('d-none');
-
-            let result;
-            if (currentMode === 'register') {
-                result = await this.register(username, password, displayName || username, email);
-            } else {
-                result = await this.login(username, password);
-            }
-
-            spinner?.classList.add('d-none');
-            submitBtn.disabled = false;
-
-            if (result.success) {
-                bsModal.hide();
-                this._updateHeaderState();
-                this.app.setList?.renderSyncBar();
-                /* Honest toast (#898). When the user supplied an email
-                   AND the verification email actually went out, tell
-                   them to check it. Otherwise stay quiet about email
-                   so we never claim delivery that didn't happen. */
-                let toastMsg;
-                if (currentMode === 'register' && result.verificationEmailSent) {
-                    toastMsg = 'Account created! Check your email to verify your address. Syncing setlists...';
-                } else if (currentMode === 'register') {
-                    toastMsg = 'Account created! Syncing setlists...';
-                } else {
-                    toastMsg = 'Signed in! Syncing setlists...';
-                }
-                this.app.showToast(toastMsg, 'success', 4000);
-                this.triggerUserDataSync();
-            } else {
-                errorEl.textContent = result.error;
-                errorEl.classList.remove('d-none');
-            }
-        });
-
-        modal.addEventListener('hidden.bs.modal', () => modal.remove());
-        bsModal.show();
+    showAuthModal(mode = 'login', opts = {}) {
+        return showAuthWindow(this, mode, opts);
     }
 
     /**

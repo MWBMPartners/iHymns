@@ -177,7 +177,7 @@ declare(strict_types=1);
                     <h3 class="h6">Ways to sign in</h3>
                     <ul>
                         <li><strong>Email sign-in (no password):</strong> enter your email address and we'll send a one-tap sign-in link and a 6-digit code to your inbox — use whichever arrives first, no password to remember.</li>
-                        <li><strong>Username &amp; password:</strong> if you've set a password, sign in with your username and password instead. Use <em>Forgot password?</em> on the sign-in screen to reset it.</li>
+                        <li><strong>Username &amp; password:</strong> if you've set a password, sign in with your username and password instead. Use <em>Forgot password?</em> on the sign-in screen, then <em>Email me a link</em>, to choose a new password. If your account has no email address, ask your church admin.</li>
                         <li><strong>Sign in with Apple:</strong> always available in the iHymns app for iPhone, iPad, and Apple TV, and on the web when the site operator has switched it on. Tap <strong>Sign in with Apple</strong> and authenticate with Face&nbsp;ID, Touch&nbsp;ID, or your device passcode — Apple lets you choose whether to share your real email address or a private, forwarding &ldquo;Hide My Email&rdquo; address.</li>
                     </ul>
 

@@ -4469,6 +4469,16 @@ paths:
                   description: Display name (defaults to username if omitted)
                   maxLength: 100
                   example: John Doe
+                email:
+                  type: string
+                  format: email
+                  description: >-
+                    Required when a person makes their own account (#2300). It lets
+                    a forgotten password be sorted out by an emailed link. Not
+                    required for the very first account on a new site, or for an
+                    account made by a signed-in administrator. Accounts that already
+                    exist are not affected. A missing address is refused with
+                    `400` and `reason: "email_required"`.
                 captcha_token:
                   type: string
                   description: >-
@@ -4490,7 +4500,10 @@ paths:
               schema:
                 $ref: "#/components/schemas/AuthResponse"
         "400":
-          description: Validation error
+          description: >-
+            Validation error. When the email address is missing for a person making
+            their own account, the body also carries `reason: "email_required"`;
+            branch on the status and that word, never on the sentence.
           content:
             application/json:
               schema:
@@ -5280,8 +5293,11 @@ paths:
       tags: [Authentication]
       summary: Request password reset
       description: |
-        Request a password reset token. Accepts a username or email. Always
-        returns HTTP 200 to prevent user enumeration.
+        Email a password reset link (one hour, one use). Accepts a username or
+        email. Always returns HTTP 200 with the same wording to prevent user
+        enumeration; an account with no email simply gets no message. The link
+        opens the website at `/login?reset_token=...`, which shows a
+        choose-a-new-password screen. Nobody has to copy a code.
       parameters:
         - name: action
           in: query
@@ -5327,7 +5343,7 @@ paths:
                     example: true
                   message:
                     type: string
-                    example: If an account exists with that username or email, a reset link has been generated.
+                    example: If that account has an email, a link is on its way. No email on your account? Ask your church admin.
         "400":
           description: Missing username/email
           content:
@@ -5355,7 +5371,11 @@ paths:
       operationId: resetPassword
       tags: [Authentication]
       summary: Reset password with token
-      description: Reset a user's password using a valid reset token obtained via `auth_forgot_password`.
+      description: >-
+        Reset a user's password using the token from the emailed link (see
+        `auth_forgot_password`). Older links keep working. A `400` carries
+        `reason: "reset_link_invalid"` (expired, used or unknown link) or
+        `reason: "password_length"` (outside 8 to 128 characters).
       parameters:
         - name: action
           in: query

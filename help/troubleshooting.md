@@ -58,6 +58,15 @@ Following a worship leader or your church's live service and it's not working? S
 
 ---
 
+## I forgot my password, or I cannot sign in
+
+1. On the sign-in screen choose **Forgot password?**, give your username or email address and tap **Email me a link**.
+2. The message is always the same, whether or not we found an account, so it does not tell you if the address is right. Check your inbox (and spam) for the link. It works once and for one hour.
+3. Open the link and choose a new password on the page that appears. You do not need to copy or paste anything.
+4. A message that the link "has expired or has already been used" means you need a new one: choose **Email me a new link**.
+5. **No email on your account?** Ask your church admin, or the site's administrator, for help.
+6. If the site has not set up email sending, the link will not arrive; tell the site's administrator.
+
 ## Times show as "UTC"
 
 Times are normally shown in your own time zone, with the zone name beside them. If your browser cannot tell us its time zone, times are shown in UTC and labelled "UTC". Check your device's date and time settings, or whether a privacy setting hides your time zone, then reload the page.

@@ -260,9 +260,9 @@ if ($fnGeneric !== null && $fnDecision !== null && $fnIdKey !== null) {
     tarl(
         $generic === [
             'ok'      => true,
-            'message' => 'If an account exists with that username or email, a reset link has been generated.',
+            'message' => 'If that account has an email, a link is on its way. No email on your account? Ask your church admin.',
         ],
-        '1.4 the generic 200 body is the #898 non-committal wording, unchanged'
+        '1.4 the generic 200 body is the one non-committal wording (#898, reworded in #2300 W2)'
     );
 
     $allowed     = apiForgotPasswordDecision(true, true);

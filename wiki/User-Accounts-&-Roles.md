@@ -193,7 +193,8 @@ User enters credentials → POST auth_login
     └── Return the same success body either way, so the response can't be used
         to find out whether an account exists
 
-2. User enters token + new password → POST auth_reset_password
+2. The emailed link (/login?reset_token=…) opens the "Choose a new password" screen of the sign-in
+   window (js/modules/auth-window.js; the token is held in memory, nobody pastes it) → POST auth_reset_password
     ├── Validate token (exists, not expired, not used)
     ├── Hash new password (BCRYPT, cost 12)
     ├── Update user's password_hash
@@ -463,3 +464,5 @@ See [[Database & Migrations]] for full schema details.
 ## Future: SIGNula ID
 
 A future integration with the SIGNula ID single sign-on service is planned for Phase 2. This will provide unified authentication across all MWBM Partners products.
+
+> **Updated 2026-12-24 (#2300 W2).** Making an account on your own now needs an email address (`auth_register` answers `400` with `reason: email_required`). The first account on a new site and accounts made by a signed-in admin are exempt, and existing accounts are untouched. The sign-in window has five screens (Sign in, Create account, Forgot password, Choose a new password, Emailed code) and draws its extra sign-in choices from one list, `AUTH_SIGN_IN_CHOICES`.
