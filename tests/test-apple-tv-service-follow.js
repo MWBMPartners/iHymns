@@ -25,7 +25,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { REPO, appSwiftFiles, braceBlock, read, stripSwift } from './lib/swift-source.js';
 
-const PENDING_PLAIN_ENGINE = { 'TVRootView.swift': 1 };
+const PENDING_PLAIN_ENGINE = {};
 
 const code = (s, blank = false) => stripSwift(s, { blankStrings: blank });
 const find = (files, re) => Object.keys(files).find((f) => re.test(f));
@@ -162,7 +162,7 @@ if (process.argv[1] && process.argv[1].endsWith('test-apple-tv-service-follow.js
         ['no VoiceOver announcement', m(viewF, (s) => s.replace('newValue.text', 'newValue.text.lowercased()')), /VoiceOver/],
         ['projector engine on default names', m(coordF, (s) => s.replace('persistence: .projector', 'persistence: .standard')), /LiveSyncPersistence\.projector/],
         ['a new plain engine elsewhere', m(coordF, (s) => s + '\nlet e2 = ServiceModeEngine(apiClient: x)\n'), /default saved-state names/],
-        ['pending entry stale', m(rootF, (s) => s.replaceAll('ServiceModeEngine(apiClient: viewModel.apiClient)', 'TVServiceFollowCoordinator.makeProjectorEngine(apiClient: viewModel.apiClient)')), /entry is stale/],
+        ['root view builds a plain engine again', m(rootF, (s) => s.replaceAll('TVServiceFollowCoordinator.makeProjectorEngine(apiClient: viewModel.apiClient)', 'ServiceModeEngine(apiClient: viewModel.apiClient)')), /default saved-state names/],
     ];
     for (const [name, files, expectOrPhp, maybe] of cases) {
         const usePhp = maybe ? expectOrPhp : php;
