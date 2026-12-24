@@ -92,3 +92,4 @@ machine-detectable:
 | [D-046](046-avatar-reupload-export-and-rule.md) | 2026-12-24 | Profile pictures: a person may re-upload after an admin removal; the data download includes the photo; a project rule is added | In force; export change not yet built (#2300) |
 | [D-047](047-tv-animated-backdrops.md) | 2026-12-24 | Apple TV animated colour backdrops: optional, off by default, very slow and configurable (tempo-linked where known), random or chosen colours, built after the brand redesign | In force, not yet built (#2357) |
 | [D-048](048-profile-report-private-route.md) | 2026-12-24 | Reports about a public profile page go to a private form seen only by admins, which names the page automatically | In force, being built (#2300) |
+| [D-049](049-delete-now-waits-after-reset.md) | 2026-12-24 | "Delete now" is not offered for 7 days after a password reset or email change; only the 30-day deletion is | In force, not yet built (#2300) |
