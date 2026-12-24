@@ -3,8 +3,8 @@
 //
 // ELI5: The actual tvOS "Project" screen — the full-bleed canvas from
 // `ProjectionCanvasView`, PLUS the Siri Remote acting as the FIRST driver of
-// `ProjectionViewModel` (swipe to move through the song, press Play/Pause to
-// panic-blackout), PLUS a translucent control strip and a song picker so an
+// `ProjectionViewModel` (swipe to move through the song; Play/Pause = next section,
+// hold = blank, see `TVPlayPausePressView`), PLUS a translucent control strip and a song picker so an
 // operator can actually get a song on screen in the first place.
 //
 // DETAILED: #1504 (`.claude/apple-phase2-pr5-spec.md` §5.2). This is the
@@ -50,6 +50,10 @@ public struct ProjectionSceneView: View {
     @State private var pageIndex = 0
     @State private var pageCount = 1
 
+    /// The one-time remote picture (#2339).
+    @State private var isShowingRemoteHelp = false
+    private let remoteHelpStore = TVRemoteHelpStore()
+
     public init(rootViewModel: AppRootViewModel, viewModel: ProjectionViewModel) {
         self.rootViewModel = rootViewModel
         self.viewModel = viewModel
@@ -61,21 +65,52 @@ public struct ProjectionSceneView: View {
     }
 
     public var body: some View {
+        TVPlayPausePressView(
+            isEnabled: !showPicker,
+            isHelpShowing: isShowingRemoteHelp,
+            onPress: { _ = viewModel.handlePlayPause($0, advance: advanceSection) },
+            onHelpDismiss: dismissRemoteHelp
+        ) { screen }
+    }
+
+    private var screen: some View {
         ZStack(alignment: .bottom) {
             canvas
             if isStripVisible { controlStrip }
             if let selectSongMessage { errorOverlay(selectSongMessage) }
             if showPicker { songPicker }
+            if isShowingRemoteHelp { TVRemoteHelpOverlay(onClose: dismissRemoteHelp) }
         }
         .task { await rootViewModel.loadCatalogueIfNeeded() }
         .onChange(of: viewModel.position) { pageIndex = 0 }
-        .onChange(of: viewModel.song?.songId) { pageIndex = 0 }
+        .onChange(of: viewModel.song?.songId) {
+            pageIndex = 0
+            showRemoteHelpIfFirstTime()
+        }
+        .onAppear(perform: showRemoteHelpIfFirstTime)
+        .onReceive(NotificationCenter.default.publisher(for: .tvRemoteHelpRequested)) { _ in
+            isShowingRemoteHelp = true
+        }
         #if os(tvOS)
         .focusable()
         .onMoveCommand(perform: handleMove)
-        .onPlayPauseCommand(perform: togglePanicBlackout)
         .onTapGesture { isStripVisible.toggle() }
         #endif
+    }
+
+    /// "Next section" for the Play/Pause button: walks the pages of a long verse first, like a
+    /// swipe right does.
+    private func advanceSection() {
+        if pageIndex < pageCount - 1 && viewModel.position.lineIndex == nil { pageIndex += 1 } else { viewModel.nextComponent() }
+    }
+
+    private func showRemoteHelpIfFirstTime() {
+        if viewModel.song != nil && !remoteHelpStore.hasSeen { isShowingRemoteHelp = true }
+    }
+
+    private func dismissRemoteHelp() {
+        remoteHelpStore.markSeen()
+        isShowingRemoteHelp = false
     }
 
     private var canvas: some View {
@@ -114,11 +149,6 @@ public struct ProjectionSceneView: View {
         }
     }
 
-    /// The presenter's panic-blackout toggle — Play/Pause flips between
-    /// showing lyrics and a black screen, regardless of what was showing.
-    private func togglePanicBlackout() {
-        viewModel.setDisplayState(viewModel.displayState == .blackout ? .lyrics : .blackout)
-    }
     #endif
 
     /// Lyrics · Blackout · Logo · Freeze/Unfreeze · Choose Song — every
