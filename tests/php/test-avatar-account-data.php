@@ -58,7 +58,23 @@ $plan = accountExportPlan([['table' => 'tblUserAvatars', 'column' => 'UserId'], 
 $exported = array_map(fn($e) => $e['table'] . '.' . $e['column'], $plan['export']);
 chk('tblUserAvatars.UserId is exported', in_array('tblUserAvatars.UserId', $exported, true));
 chk('...and not listed as excluded', !isset(accountExportExcludedTables()['tbluseravatars']));
-chk('the picture bytes are a binary column, which the export leaves out and names', preg_match('/ImageData\s+MEDIUMBLOB/i', $body) === 1 && in_array('mediumblob', accountExportBinaryTypes(), true));
+chk('the picture bytes are a binary column, which the export carries ONLY as the owner\'s own base64 copy (D-046)', preg_match('/ImageData\s+MEDIUMBLOB/i', $body) === 1 && in_array('mediumblob', accountExportBinaryTypes(), true)
+    && accountExportBinaryFor('tblUserAvatars', 'UserId') === ['ImageData']);
+chk('...never when the row was reached through another link (the administrator who removed somebody else\'s photo)', accountExportBinaryFor('tblUserAvatars', 'RemovedBy') === []);
+chk('...and no other binary column is carried (the list names only the photo)', array_keys(accountExportIncludedBinary()) === ['tbluseravatars']);
+$jpeg = random_bytes(2000);
+$enc = accountExportEncodeBinary(['UserId' => 5, 'ImageData' => $jpeg, 'ContentType' => 'image/jpeg'], ['ImageData']);
+chk('the photo is written as base64 and decodes back to the same bytes', $enc['ImageData'] === base64_encode($jpeg) && base64_decode($enc['ImageData'], true) === $jpeg);
+chk('a removed photo (bytes wiped) exports null, the note only', accountExportEncodeBinary(['ImageData' => null], ['ImageData'])['ImageData'] === null && accountExportEncodeBinary(['ImageData' => ''], ['ImageData'])['ImageData'] === null);
+chk('a row that is not the owner\'s read carries no bytes to encode (nothing selected, key absent stays absent)', !array_key_exists('ImageData', accountExportEncodeBinary(['UserId' => 5], [])));
+$big = str_repeat('x', ACCOUNT_EXPORT_MAX_TABLE_BYTES);
+$m = fopen('php://temp', 'w+b');
+$srcExp = (string)file_get_contents($web . '/includes/account_export.php');
+chk('an over-limit photo is cut by the table limit and marked truncated (the encoded row is measured against the table limit)',
+    strlen(json_encode(accountExportEncodeBinary(['ImageData' => $big], ['ImageData']), ACCOUNT_EXPORT_JSON_FLAGS)) > ACCOUNT_EXPORT_MAX_TABLE_BYTES
+    && preg_match('/\$enc\s*=\s*json_encode\(\$copy.*?if \(\$bytes \+ \$size > \$tableLimit\) \{ \$truncated = true; break; \}/s', $srcExp) === 1
+    && preg_match('/accountExportEncodeBinary\(\$copy, \$binaryKeep\).*?json_encode\(\$copy/s', $srcExp) === 1);
+fclose($m);
 chk('no secret-looking column name in the photo table (every column is allowed into the file)', array_reduce(
     preg_match_all('/^\s+(\w+)\s+(?:INT|VARCHAR|CHAR|MEDIUMBLOB|DATETIME)\b/m', $body, $cols) ? $cols[1] : [],
     fn($ok, $c) => $ok && accountExportColumnAllowed($c), true));

@@ -494,6 +494,45 @@ function accountExportBinaryTypes(): array
 /** JSON flags for every piece of the file: invalid text is replaced rather than failing the whole download. */
 const ACCOUNT_EXPORT_JSON_FLAGS = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE;
 
+/**
+ * Binary columns that ARE exported (as base64 text), because the file is the person's own data and the picture itself is
+ * part of it (owner decision D-046, 2026-12-24). Every other binary column stays out. Lower-case table => the one column
+ * that must hold the person (`owner`, only a read by THAT column may carry bytes) and the binary columns allowed.
+ *
+ * ELI5: the uploaded profile photo goes in the download. It is only added when the row was found because it is YOURS,
+ * never when it was found through some other link (for example the administrator who removed somebody else's photo).
+ *
+ * @return array<string,array{owner:string,columns:list<string>}>
+ */
+function accountExportIncludedBinary(): array
+{
+    return ['tbluseravatars' => ['owner' => 'UserId', 'columns' => ['ImageData']]];
+}
+
+/** The binary columns to carry for a read of `$table` by `$column` (empty unless it is the owner column). @return list<string> */
+function accountExportBinaryFor(string $table, string $column): array
+{
+    $rule = accountExportIncludedBinary()[strtolower($table)] ?? null;
+    return ($rule !== null && strcasecmp($rule['owner'], $column) === 0) ? $rule['columns'] : [];
+}
+
+/**
+ * Turn the carried binary columns of one fetched row into base64 text (a missing value stays null, so a removed photo
+ * exports its note only). Pure: the streaming code and the tests share it.
+ *
+ * @param array<string,mixed> $row
+ * @param list<string> $binary
+ * @return array<string,mixed>
+ */
+function accountExportEncodeBinary(array $row, array $binary): array
+{
+    foreach ($binary as $b) {
+        if (array_key_exists($b, $row) && is_string($row[$b]) && $row[$b] !== '') { $row[$b] = base64_encode($row[$b]); }
+        elseif (array_key_exists($b, $row)) { $row[$b] = null; }
+    }
+    return $row;
+}
+
 /** Write text to the output stream; a write that fails (disk full) stops the export instead of silently losing text. */
 function accountExportWrite($out, string $text): void
 {
@@ -530,10 +569,12 @@ function accountExportStreamTable(\mysqli $db, $out, string $prefix, string $tab
     $select  = [];
     $omitted = [];
     $omitHere = accountExportOmitColumns()[strtolower($table)] ?? [];
+    $binaryKeep = accountExportBinaryFor($table, $column);
     $masks    = accountExportColumnMasks()[strtolower($table)] ?? [];
     foreach ($cols as $c) {
         if (!accountExportNameSafe($c['name'])) { $omitted[] = $c['name']; continue; }
-        if (!accountExportColumnAllowed($c['name']) || in_array($c['type'], accountExportBinaryTypes(), true) || isset($omitHere[strtolower($c['name'])])) {
+        $keepBinary = in_array($c['name'], $binaryKeep, true) && accountExportColumnAllowed($c['name']);
+        if (!accountExportColumnAllowed($c['name']) || (in_array($c['type'], accountExportBinaryTypes(), true) && !$keepBinary) || isset($omitHere[strtolower($c['name'])])) {
             $omitted[] = $c['name'];
             continue;
         }
@@ -546,7 +587,9 @@ function accountExportStreamTable(\mysqli $db, $out, string $prefix, string $tab
     }
     $key    = json_encode($table . '.' . $column, ACCOUNT_EXPORT_JSON_FLAGS);
     $header = $prefix . $key . ':{"column":' . json_encode($column, ACCOUNT_EXPORT_JSON_FLAGS)
-            . ',"omittedColumns":' . json_encode($omitted, ACCOUNT_EXPORT_JSON_FLAGS) . ',"rows":[';
+            . ',"omittedColumns":' . json_encode($omitted, ACCOUNT_EXPORT_JSON_FLAGS)
+            . ($binaryKeep !== [] ? ',"base64Columns":' . json_encode($binaryKeep, ACCOUNT_EXPORT_JSON_FLAGS) : '')
+            . ',"rows":[';
     if ($select === []) {
         return ['written' => false, 'bytes' => 0];   /* every column withheld: nothing to list */
     }
@@ -588,6 +631,7 @@ function accountExportStreamTable(\mysqli $db, $out, string $prefix, string $tab
         if ($count >= $cap) { $truncated = true; break; }
         $copy = [];
         foreach ($row as $k => $v) { $copy[$k] = $v; }   /* bind_result reuses the same variables: take a copy */
+        if ($binaryKeep !== []) { $copy = accountExportEncodeBinary($copy, $binaryKeep); }
         $enc  = json_encode($copy, ACCOUNT_EXPORT_JSON_FLAGS);
         $enc  = is_string($enc) ? $enc : 'null';
         $size = strlen($enc);

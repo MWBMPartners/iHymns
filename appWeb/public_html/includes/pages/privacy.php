@@ -89,7 +89,7 @@ $appUrl = $app["Application"]["Website"]["URL"];
                     contain your account number) can open it. You can delete it yourself at any time with
                     <strong>Remove my photo</strong>. An administrator can also take down a photo that should not be on the
                     site, and must write down why; that is recorded in our activity log. Your photo is erased when your
-                    account is deleted. It is not included in the data download, because you already have the original.
+                    account is deleted. Your photo is included in the data download (as a text-encoded copy of the 512 pixel picture), and a photo an administrator has taken down is listed there as removed, without the picture.
                 </li>
                 <li>
                     <strong>Your public profile page</strong> — there is none unless you switch one on, in

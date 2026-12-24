@@ -208,7 +208,10 @@ chk('the page says the photo is erased with the account: the photo table is tied
 chk('the page says an administrator must write down why and it is logged: the shared removal refuses an empty reason and logs',
     str_contains((string)file_get_contents($web . '/includes/user_avatar_admin.php'), "'reason_required'") && str_contains((string)file_get_contents($web . '/includes/user_avatar_admin.php'), "logActivity('admin.avatar.remove'")
     && stripos($text, 'must write down why') !== false);
-chk('the page says the photo is not in the data download: the export leaves binary columns out', in_array('mediumblob', accountExportBinaryTypes(), true) && stripos($text, 'not included in the data download') !== false);
+chk('the page says the photo IS in the data download: the export carries the owner\'s photo column (and only reached by the owner column)', accountExportBinaryFor('tblUserAvatars', 'UserId') === ['ImageData'] && accountExportBinaryFor('tblUserAvatars', 'RemovedBy') === []
+    && stripos($text, 'photo is included in the data download') !== false && stripos($text, 'not included in the data download') === false);
+chk('...and says a removed photo is listed as removed without the picture: the removed row keeps no bytes (ImageData NULL once removed)', stripos($text, 'listed there as removed, without the picture') !== false
+    && preg_match('/ImageData\s+MEDIUMBLOB\s+NULL/i', $schemaSrc) === 1);
 chk('the page says the address holds no account number: the picture address is built from a random id only', preg_match('#^/avatar\?id=[a-f0-9]{32}$#', userAvatarPhotoUrl(bin2hex(random_bytes(16)))) === 1);
 
 exit($fail === 0 ? 0 : 1);
