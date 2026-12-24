@@ -20,7 +20,7 @@ KIT_DIR="$(cd "${SCRIPT_DIR}/../Packages/iHymnsKit" && pwd)"
 export IHYMNS_DENY_KEYCHAIN=1
 
 stop() {
-    printf 'error: %s\nThe tests were NOT run.\n' "$*" >&2
+    printf 'error: %s\nThe test run did not complete.\n' "$*" >&2
     exit 1
 }
 
@@ -66,9 +66,13 @@ while IFS= read -r target; do
     # The SwiftPM helper accepts ONE bundle. A filtered run can have
     # empty targets (exit 69), but never accept an entirely empty run.
     result=0
-    sandbox-exec -f "$PROFILE" /usr/bin/env DYLD_FRAMEWORK_PATH="$DEV/Library/Frameworks" DYLD_LIBRARY_PATH="$DEV/usr/lib" "$HELPER" --test-bundle-path "$bundle" --testing-library swift-testing "$@" || result=$?
+    sandbox-exec -f "$PROFILE" /usr/bin/env DYLD_FRAMEWORK_PATH="$DEV/Library/Frameworks" DYLD_LIBRARY_PATH="$DEV/usr/lib" "$HELPER" --test-bundle-path "$bundle" --testing-library swift-testing "$@" 2>&1 | tee "$WORK/output" || result=$?
     case "$result" in
-        0) ran=1 ;;
+        0)
+            # The helper can exit successfully without finding an entry point.
+            grep -Eq 'Test run with [1-9][0-9]* test' "$WORK/output" || stop "no Swift Testing summary for $target"
+            grep -E 'Test .* passed after' "$WORK/output" | grep -Ev 'Test run with' > /dev/null || stop "no test executed in $target"
+            ran=1 ;;
         69) [[ " $* " == *" --filter "* ]] || exit 69 ;;
         *) exit "$result" ;;
     esac

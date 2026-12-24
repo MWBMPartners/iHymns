@@ -78,4 +78,16 @@ set list) asks first. Record each result, device, build commit and Xcode version
 
 ## Running the package tests
 
-Use `bash appApple/Scripts/swift-test-isolated.sh` (or `bash appApple/Scripts/check.sh test`). Never run `swift test` or Xcode's Test directly: older test code filled the Keychain (#2317), and the script is what guarantees nothing can.
+Use `bash appApple/Scripts/swift-test-isolated.sh` (or `bash appApple/Scripts/check.sh test`). Never run package tests directly or via Xcode. The script checks service and folder denial, keeps SwiftPM’s manifest sandbox for compilation, then runs each declared Swift Testing bundle in the Keychain-denying sandbox. It requires a nonempty report. A missing helper, absent refusal or unrecognised bundle layout stops the run. Xcode UI launches also need the deny marker in each app process. Only run UI tests in a disposable environment.
+
+- Run `node tests/test-apple-keychain-isolation.js` and `node tests/test-apple-keychain-custody.js` before tests.
+- Repeat with `--filter LANRemoteIdentityStoreTests` to check resource counts and concurrent loads.
+- Use `bash appApple/Scripts/swift-test-isolated.sh --recovery-core` for invented inventories only. Never point the executable at a personal Keychain.
+- On an isolated Mac with loopback permission use `IHYMNS_LAN_LOOPBACK_TESTS=1 bash appApple/Scripts/swift-test-isolated.sh --no-parallel --filter LoopbackTests`. Check the rejection cases individually. Default runs skip live connections. Do not weaken the sandbox to obtain access.
+- Keep older branches quarantined until they have the central client, memory doubles, app launch markers, guarded runner and checks together. A disposable machine cannot reveal a leak that spans runs unless tests also count resources.
+
+### TV identity and removal (#2317, #2318, D-040)
+
+Load the single private key and public certificate record under the process lock. Match legacy keys by their public half. Ambiguous reads stop repair. Certificate items are read only. A renewed or irrecoverable identity changes its pin and requires pairing again. A failed removal must remain visible. Retry before restarting because a failed marker write and a failed delete together can leave only a process-local block. For sign-out the signed-out mark must precede deletion and prevent restoration of a leftover token.
+
+Before release, upgrade an already paired physical Apple TV with disposable credentials. Confirm the pin survives restart and upgrade, the remote still connects, replacement prompts for pairing, and a removed remote stays denied after restart. Check failed removals and retry on isolated fixtures. Never publish pins or personal diagnostics.

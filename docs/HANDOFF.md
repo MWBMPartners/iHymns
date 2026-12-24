@@ -11,11 +11,12 @@ Keep all local edits. Compare with b07bdfeb, including new files in git status. 
 
 - [x] A–F source and history triage. #1558 reflects the old contention theory. The earlier incident probably shared the leak, but causation remains unproven.
 - [x] C/F strict reads, repair and expiry, precise rollback. Isolated macOS run passed 19 identity tests and 3 host checks, including 100 loads and 50 concurrent callers.
-- [x] E transport deadlines and cancellation. All 3 named #2318 rejections and 4 deadline tests passed with loopback enabled.
+- [x] E transport deadlines and cancellation. All 3 named #2318 rejections and 4 deadline tests passed with loopback enabled. The broader serial opt-in run passed all 41 loopback tests across 8 suites.
 - [x] Added separate UI app refusal, probe checks and sandboxed Swift Testing bundle launcher. SwiftPM cannot nest its sandbox. Keep its manifest sandbox and never run an unprotected test process.
-- [x] A/B built the recovery package and passed 19 synthetic planner and execution tests. Never launch the utility to test it on this host.
+- [x] A/B built the recovery package and passed 19 synthetic planner and execution tests twice. Plan v2 binds file, inventory and exact targets for under one hour. Read tools/keychain-recovery/README.md for race limits. Never launch the utility to test it on this host.
 - [x] First serial run completed across 11 test bundles with 1,323 tests passed and 42 skipped by the existing opt-in conditions. GitHub checkpoints on #2317, #2318 and #1558.
-- [ ] D resolve the session-controller guard and file length checks, then verify revocation, sign-out, pending removal, retry and restart. Run full isolated package and static guards. Review diff, resolve findings and record results.
+- [x] D pending revocation, removal retry, launch and sign-out changes built. Session and length checks repaired.
+- [ ] Repeat full isolated tests and static guards after final changes. Review diff, resolve findings and record results.
 - [ ] Cross-tool review, disposable VM execution, CI, simulator and physical TV upgrade remain outstanding. Previous review and simulator evidence covers the baseline only.
 
 Use `bash appApple/Scripts/swift-test-isolated.sh` for the package, append `--recovery-core` for synthetic recovery tests. For E set `IHYMNS_LAN_LOOPBACK_TESTS=1` and append `--no-parallel --filter 'pinMismatchIsRejected|unpairedControlMessageDropsConnection|fourWrongCodesTearDownConnection|LANRemoteDeadlineLoopbackTests'`. Verify nonzero test counts. Do not bypass isolation if blocked.

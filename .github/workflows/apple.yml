@@ -26,6 +26,8 @@ on:
     branches: [feat/apple-universal]
     paths:
       - 'appApple/**'
+      - 'tools/keychain-recovery/**'
+      - 'tests/test-apple-keychain-*.js'
       # Doc-only commits must not fire this CI build either — negations
       # MUST come after the positive 'appApple/**' include (GitHub Actions
       # path filters apply patterns in order; see apple-deploy.yml's own
@@ -36,6 +38,8 @@ on:
   pull_request:
     paths:
       - 'appApple/**'
+      - 'tools/keychain-recovery/**'
+      - 'tests/test-apple-keychain-*.js'
       - '!appApple/dev-docs/**'
       - '!appApple/**/*.md'
   workflow_dispatch:
@@ -77,12 +81,12 @@ jobs:
           # If none matches, stop here loudly. Falling back to Xcode 26 or a beta
           # would only fail later with confusing "unknown type" errors.
           XCODE_APP=""
-          for app in $(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V); do
+          while IFS= read -r app; do
             name="$(basename "$app" .app)"
-            if echo "$name" | grep -Eq '^Xcode_(27\.([1-9][0-9]*)|(2[89]|[3-9][0-9])(\.[0-9]+)?)(\.[0-9]+)?$'; then
+            if grep -Eq '^Xcode_(27\.([1-9][0-9]*)|(2[89]|[3-9][0-9])(\.[0-9]+)?)(\.[0-9]+)?$' <<< "$name"; then
               XCODE_APP="$app"
             fi
-          done
+          done < <(printf '%s\n' /Applications/Xcode_*.app | sort -V)
           if [ -z "$XCODE_APP" ]; then
             # GitHub's Mac image does not have Xcode 27.1 yet. The owner builds and tests
             # Apple apps on their own Mac (rule A22), so this check must not block every
@@ -111,6 +115,13 @@ jobs:
           # used without a matching PrivacyInfo.xcprivacy declaration.
           bash appApple/Scripts/privacy-manifest-guard.sh
 
+      - name: Check Keychain isolation and custody
+        run: |
+          node tests/test-apple-keychain-isolation.js
+          node tests/test-apple-keychain-custody.js
+          node tests/test-apple-session-controller-rules.js
+          node tests/test-apple-sign-out-guard.js
+
       - name: SwiftLint
         if: ${{ steps.xcode.outputs.ok == 'true' }}
         run: swiftlint --config appApple/.swiftlint.yml appApple
@@ -121,11 +132,16 @@ jobs:
       # them. Never replace this with a bare `swift test`.
       #
       # `--no-parallel` is kept from #1558 / #1559 (deterministic ordering).
-      # The Keychain contention #1558 described is gone: no test touches a
-      # Keychain now.
+      # Serial execution alone never proved isolation (#1558, #2317).
       - name: iHymnsKit package tests
         if: ${{ steps.xcode.outputs.ok == 'true' }}
         run: bash appApple/Scripts/swift-test-isolated.sh --no-parallel
+
+      - name: Verify synthetic recovery plans and repeated identity loads
+        if: ${{ steps.xcode.outputs.ok == 'true' }}
+        run: |
+          bash appApple/Scripts/swift-test-isolated.sh --recovery-core
+          bash appApple/Scripts/swift-test-isolated.sh --filter LANRemoteIdentityStoreTests
 
       - name: Validate tracked native Xcode project
         if: ${{ steps.xcode.outputs.ok == 'true' }}
