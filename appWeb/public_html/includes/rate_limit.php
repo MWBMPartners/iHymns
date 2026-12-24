@@ -466,3 +466,46 @@ function recordRateLimitHit(string $action, string $ip, bool $success = true): v
         error_log('[iHymns] Rate limit recording failed: ' . $e->getMessage());
     }
 }
+
+/**
+ * Take one of `$maxAttempts` places in the window, or be refused.
+ *
+ * checkRateLimit() then recordRateLimitHit() lets any number of simultaneous
+ * requests through. Here the row is written FIRST and counted after, so no
+ * more than the limit can ever be let in. A refused request's row is removed.
+ * Errors are not swallowed: a guess that cannot be counted is not judged.
+ *
+ * @return int The row's Id when admitted, 0 when refused.
+ */
+function reserveRateLimitSlot(string $action, string $key, int $maxAttempts, int $windowSeconds, bool $success = true): int
+{
+    $db = getDbMysqli();
+    loginAttemptsInsert($db, $key, $action, $success, $action);
+    $rowId = (int)$db->insert_id;
+
+    $stmt = $db->prepare(
+        'SELECT COUNT(*) FROM tblLoginAttempts
+          WHERE IpAddress = ? AND Username = ?
+            AND AttemptedAt > DATE_SUB(NOW(), INTERVAL ? SECOND)'
+    );
+    $stmt->bind_param('ssi', $key, $action, $windowSeconds);
+    $stmt->execute();
+    $count = (int)($stmt->get_result()->fetch_row()[0] ?? 0);
+    $stmt->close();
+
+    if ($count > $maxAttempts) {
+        releaseRateLimitSlot($rowId);
+        return 0;
+    }
+    return $rowId;
+}
+
+/** Give a place back (the request turned out not to be a failed guess). */
+function releaseRateLimitSlot(int $rowId): void
+{
+    $db = getDbMysqli();
+    $stmt = $db->prepare('DELETE FROM tblLoginAttempts WHERE Id = ?');
+    $stmt->bind_param('i', $rowId);
+    $stmt->execute();
+    $stmt->close();
+}

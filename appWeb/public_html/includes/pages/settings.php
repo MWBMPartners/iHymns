@@ -140,6 +140,14 @@ declare(strict_types=1);
                                maxlength="255" autocomplete="email">
                     </div>
 
+                    <!-- Shown only while the address on the account is unverified. -->
+                    <div id="profile-unverified" class="small mb-2 d-none">
+                        <span class="text-warning-emphasis">This email address is not verified.</span>
+                        <button type="button" class="btn btn-link btn-sm p-0 align-baseline" id="profile-verify-email">
+                            Send a verification link
+                        </button>
+                    </div>
+
                     <!-- Shown only when saving a new address asks for confirmation. -->
                     <div id="profile-confirm-password-group" class="mb-2 d-none">
                         <label for="profile-confirm-password" class="form-label small mb-1">Current password</label>
