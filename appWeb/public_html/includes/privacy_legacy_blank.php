@@ -27,7 +27,8 @@ declare(strict_types=1);
  *  - Audit log: only rows whose account is already erased (`tblUsers.Status =
  *    'deleted'`, the tombstone the erasure leaves behind). For those rows the
  *    address, browser, referrer, country, proxy details are blanked and
- *    `username` / `email` are removed from `Details`. The rows themselves stay
+ *    `username` / `email` are removed from `Details`, also inside `before` and
+ *    `after`. The rows themselves stay
  *    (the audit trail of WHAT happened is kept; WHO is not).
  *  - Every optional column is checked against the live schema first, so an
  *    install that lacks one (it came from a later migration) is skipped rather
@@ -64,6 +65,18 @@ const PRIVACY_LEGACY_AUDIT_BLANKS = [
 ];
 
 /**
+ * The places in tblActivityLog.Details that can name a person.
+ *
+ * Some rows record a change as `before` / `after`, so an address or username
+ * can sit one level down as well as at the top.
+ */
+const PRIVACY_LEGACY_DETAIL_PATHS = [
+    '$.username', '$.email',
+    '$.before.username', '$.before.email',
+    '$.after.username', '$.after.email',
+];
+
+/**
  * PURE: build the audit-log SET list and WHERE condition for the columns that
  * exist on this install. Columns not in `$existing` are left out.
  *
@@ -87,8 +100,9 @@ function privacyLegacyAuditSql(array $existing): array
     }
     $hasDetails = in_array('Details', $existing, true);
     if ($hasDetails) {
-        $set[] = "Details = JSON_REMOVE(Details, '\$.username', '\$.email')";
-        $needs[] = "JSON_CONTAINS_PATH(Details, 'one', '\$.username', '\$.email')";
+        $paths = "'" . implode("', '", PRIVACY_LEGACY_DETAIL_PATHS) . "'";   /* fixed list, no input */
+        $set[] = "Details = JSON_REMOVE(Details, {$paths})";
+        $needs[] = "JSON_CONTAINS_PATH(Details, 'one', {$paths})";
     }
     /* Only the account is erased when its tombstone says so. */
     $where = "UserId IN (SELECT Id FROM tblUsers WHERE Status = 'deleted')"

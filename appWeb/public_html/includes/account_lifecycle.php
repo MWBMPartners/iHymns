@@ -457,10 +457,11 @@ function accountEraseRefreezeShares(\mysqli $db, int $userId): int
  *   2. Read the username — needed by step 4 and gone after step 6.
  *   3. Re-freeze live shares. MUST precede step 5, which deletes the set lists
  *      the freeze copies from.
- *   4. The two PII scrubs the FK graph does NOT reach: `tblSongRequests`'s
- *      contact email + IP (the row itself is attribution and is kept), and
- *      `tblLoginAttempts`, which is keyed by username STRING with no FK at all.
- *      MUST precede step 6, which destroys the username it matches on.
+ *   4. The PII scrubs the FK graph does NOT reach: `tblSongRequests`'s
+ *      contact email + IP (the row itself is attribution and is kept),
+ *      `tblLoginAttempts`, which is keyed by username STRING with no FK at all
+ *      (MUST precede step 6, which destroys the username it matches on), and
+ *      the address hashes the re-verify page stores in `tblAppSettings`.
  *   5. The derived loop — delete / null / keep, per the live FK graph.
  *   6. The tombstone UPDATE.
  *
@@ -514,7 +515,7 @@ function accountErase(\mysqli $db, int $userId): array
     /* --- 3. Re-freeze live shares BEFORE their set lists are deleted. ----- */
     $sharesRefrozen = accountEraseRefreezeShares($db, $userId);
 
-    /* --- 4. The two PII stragglers with no FK to follow. ------------------ */
+    /* --- 4. The PII stragglers with no FK to follow. ---------------------- */
     $blank = '';
     $stmt = $db->prepare('UPDATE tblSongRequests SET ContactEmail = ?, IpAddress = ? WHERE UserId = ?');
     bindParamSafe('accountErase.scrubRequests', $stmt, 'ssi', $blank, $blank, $userId);
@@ -525,6 +526,10 @@ function accountErase(\mysqli $db, int $userId): array
     bindParamSafe('accountErase.scrubAttempts', $stmt, 's', $username);
     $stmt->execute();
     $stmt->close();
+
+    /* The re-verify page keeps a hash of the address for its undo. */
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'email_reverify.php';
+    emailReverifyForgetAccount($db, $userId);
 
     /* --- 5. The derived loop. --------------------------------------------
      * Classify EVERYTHING first, then execute. A refusal found half way
