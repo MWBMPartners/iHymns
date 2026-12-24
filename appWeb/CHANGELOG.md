@@ -3,6 +3,7 @@
 ## [unreleased] — alpha
 
 - feat(accounts): clearer sign-in window, required email for self sign-up, emailed reset link (#2300, plan phase W2); full entry in the root `CHANGELOG.md`.
+- feat(accounts): security emails with a "This wasn't me" link (#2300, plan phase W4); full entry in the root `CHANGELOG.md`.
 
 Outline of the web/PWA-relevant work landed since 0.880.0 (through 0.5100.0); see the root `CHANGELOG.md` for full narrative detail and the Apple/cross-platform items.
 

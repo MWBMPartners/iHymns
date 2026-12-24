@@ -123,6 +123,7 @@ $CASE_EXEMPT = [
     'setlist_get'                 => 'a public shared-link view only stamps "viewed at" on the shared list; anyone, signed in or not',
     'user_setlists'               => 'a READ whose only write is the deterministic housekeeping that turns an expired set list into a delete marker',
     'auth_reset_password'         => 'account recovery for a signed-out person; sign-in class, not a change to saved data',
+    'account_security_report'     => 'the "This wasn\'t me" button: ends sign-ins and restores an address, so it must work when saving is paused (#2300 W4)',
     'admin_user_update'           => 'an operator editing another account (same as /manage/users, which is not gated); the brake protects people\'s OWN saved data',
     'admin_user_rename'           => 'operator action, as above',
     'admin_user_password_reset'   => 'operator action, as above',

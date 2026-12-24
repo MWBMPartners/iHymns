@@ -1024,6 +1024,13 @@ if ($page !== null) {
             require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pages' . DIRECTORY_SEPARATOR . 'help.php';
             break;
 
+        case 'account-security':
+            /* #2300 W4 — the page a security email's "This wasn't me" link opens. Static: it reads
+               nothing and changes nothing; its button (js/modules/account-security.js) does the POST.
+               Per-person in purpose, so deliberately NOT in $_cacheablePages. */
+            require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pages' . DIRECTORY_SEPARATOR . 'account-security.php';
+            break;
+
         case 'whats-new':
             /* #1583 — reads the deploy-time CHANGELOG.md excerpt (data/
                whats-new.md, absent on a fresh checkout) via markdown_lite.php's
@@ -5372,6 +5379,40 @@ if ($action !== null) {
             break;
 
         /* -----------------------------------------------------------------
+         * "This wasn't me" button on a security email (#2300, plan phase W4)
+         *
+         * POST body (JSON): { "token": "<64 hex from the emailed link>" }
+         * No sign-in needed: holding the link IS the proof, and the person may
+         * well be signed out. Opening the link changes nothing (mail scanners
+         * open links); only this POST, sent by the button on /account-security.
+         * Answers 200 reason `secured`, 400 `link_invalid`, 410 `link_unusable`,
+         * 429 `rate_limited`, 503 `try_again`. All logic is in
+         * includes/account_security_notice.php. Deliberately NOT behind the
+         * account-writes brake: it ends sign-ins, so it must work when saving
+         * is paused. The global X-Requested-With gate still applies.
+         * ----------------------------------------------------------------- */
+        case 'account_security_report':
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'account_security_notice.php';
+            $rawBody = file_get_contents('php://input');
+            $body    = json_decode($rawBody, true);
+            $db      = getDbMysqli();
+            $secResult = accountSecurityReport($db, is_array($body) ? (string)($body['token'] ?? '') : '', (string)($_SERVER['REMOTE_ADDR'] ?? ''));
+            if ($secResult['ok']) {
+                sendJson([
+                    'ok' => true, 'reason' => $secResult['reason'],
+                    'signed_out' => $secResult['signedOut'], 'email_restored' => $secResult['emailRestored'],
+                    'deletion_cancelled' => $secResult['deletionCancelled'], 'reset_link_sent' => $secResult['resetLinkSent'],
+                ]);
+            } else {
+                sendJson(['error' => $secResult['message'], 'reason' => $secResult['reason']], (int)$secResult['status']);
+            }
+            break;
+
+        /* -----------------------------------------------------------------
          * Verify a user's email address via the verification token (#898)
          *
          * GET / POST: ?action=auth_verify_email&token=<48-char hex>
@@ -9273,6 +9314,10 @@ if ($action !== null) {
             require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'apns.php';
             apiTokenRevokeAllForUser($db, $authUserId, $currentTokenHash, 'password_change', apnsPerSessionHere());
 
+            /* #2300 W4 — tell the person, with the "This wasn't me" button. Best effort; never changes the answer. */
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'account_security_notice.php';
+            accountSecurityNotify($authUserId, 'password_change', ['via' => 'self']);
+
             sendJson(['ok' => true, 'message' => 'Password changed successfully.']);
             break;
 
@@ -9385,6 +9430,12 @@ if ($action !== null) {
                 'success',
                 (int)$authUser['Id']
             );
+
+            /* #2300 W4 — tell the person, with the "This wasn't me" button. Best effort; never changes the answer. */
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'account_security_notice.php';
+            accountSecurityNotify((int)$authUser['Id'], 'username_change', [
+                'oldUsername' => (string)$authUser['Username'], 'newUsername' => $newUsername,
+            ]);
 
             sendJson([
                 'ok'   => true,

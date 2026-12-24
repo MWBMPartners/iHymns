@@ -5420,6 +5420,84 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /api.php?action=account_security_report:
+    post:
+      operationId: accountSecurityReport
+      tags: [Authentication]
+      summary: '"This wasn''t me" button on a security email (#2300)'
+      description: |
+        Sent by the button on `/account-security`, the page the emailed "This wasn't me" link opens.
+        Opening the link changes nothing; only this POST does. No sign-in is needed: holding the
+        link is the proof. The link works once, for 7 days, and only its hash is stored.
+
+        On success it ends every sign-in for the account, puts the earlier email address back when
+        the notice was about an address change (only when it was the latest change and no other
+        account uses that address), cancels a waiting deletion request, and emails a fresh
+        "choose a new password" link to an address known to be the person's.
+
+        Answers carry a machine `reason` word; clients branch on the status and the reason, never
+        on the `error` sentence: `200 secured`, `400 link_invalid` (not a 64-character link),
+        `410 link_unusable` (expired, used or unknown), `429 rate_limited` (too many wrong tries
+        from one address), `503 try_again`. Not stopped by the saving-paused switch, because it
+        only ends sign-ins.
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [account_security_report]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token:
+                  type: string
+                  pattern: '^[a-f0-9]{64}$'
+                  description: The `token` from the emailed link.
+      responses:
+        "200":
+          description: The account is secured (`reason` is `secured`).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  reason: { type: string, enum: [secured] }
+                  signed_out: { type: boolean }
+                  email_restored: { type: boolean }
+                  deletion_cancelled: { type: boolean }
+                  reset_link_sent: { type: boolean }
+        "400":
+          description: The link is not a 64-character token (`reason` is `link_invalid`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "410":
+          description: The link has expired, was already used, or is unknown (`reason` is `link_unusable`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: Too many wrong tries from one address (`reason` is `rate_limited`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Not available right now, or something went wrong and the link was given back (`reason` is `try_again`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   # ===========================================================================
   # EMAIL LOGIN (PASSWORDLESS)
   # ===========================================================================
@@ -19290,6 +19368,25 @@ paths:
       responses:
         "200":
           description: HTML fragment (fallback alert markup when no excerpt is available)
+          content: { text/html: { schema: { type: string } } }
+
+  /api.php?page=account-security:
+    get:
+      operationId: pageAccountSecurity
+      tags: [Pages]
+      summary: '"Secure your account" page (#2300)'
+      description: |
+        The static page a security email's "This wasn't me" link opens (`/account-security?token=...`).
+        It reads nothing and changes nothing; its one button calls `account_security_report`. The link's
+        token stays in the address bar and is not sent with this request. Not cacheable.
+      parameters:
+        - name: page
+          in: query
+          required: true
+          schema: { type: string, enum: [account-security] }
+      responses:
+        "200":
+          description: HTML fragment
           content: { text/html: { schema: { type: string } } }
 
   /api.php?page=settings:

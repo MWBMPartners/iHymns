@@ -1001,6 +1001,7 @@ $_ogPrivatePages = [
     '/setlists'   => 'Set Lists',
     '/settings'   => 'Settings',
     '/link'       => 'Link a Device',
+    '/account-security' => 'Secure Your Account',
     '/stats'      => 'Usage Statistics',
     '/statistics' => 'Usage Statistics',
 ];

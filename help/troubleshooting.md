@@ -58,6 +58,16 @@ Following a worship leader or your church's live service and it's not working? S
 
 ---
 
+## I got an email saying something on my account changed
+
+We email you when your password, email address or username changes, or when a request to delete your account is made. For an email address change, the email goes to the OLD address.
+
+1. **If it was you**, there is nothing to do.
+2. **If it was not you**, open the link in the email and press **This wasn't me**. We sign you out everywhere, put your earlier email address back if that was the change, cancel a waiting deletion, and email you a link to choose a new password.
+3. Opening the link does nothing by itself; only the button does. The button works once, for 7 days.
+4. **"This link has expired or has already been used"** means the button was already pressed or the 7 days are over. Use **Forgot password?** on the sign-in window instead.
+5. If your earlier address could not be put back (for example, someone else now uses it), we do not email the new one; ask the site's administrator for help.
+
 ## I forgot my password, or I cannot sign in
 
 1. On the sign-in screen choose **Forgot password?**, give your username or email address and tap **Email me a link**.

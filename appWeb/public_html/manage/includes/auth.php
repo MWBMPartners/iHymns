@@ -1145,6 +1145,10 @@ function resetPassword(string $token, string $newPassword): bool
     require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'api_tokens.php';
     apiTokenRevokeAllForUser($db, $resetUserId, null, 'password_reset');
 
+    /* #2300 W4 — tell the person, with the "This wasn't me" button. Best effort. */
+    require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'account_security_notice.php';
+    accountSecurityNotify($resetUserId, 'password_change', ['via' => 'reset']);
+
     /* Audit (#535). Note PasswordHash itself never goes into Details
        per the privacy contract in project-rules.md §10. */
     logActivity(
@@ -1440,6 +1444,11 @@ function changeUserPassword(int $userId, string $newPassword): bool
        alongside the bearer-token wipe above so a stolen pre-change
        session can't continue to act as the user. */
     $isSelf = (isset($_SESSION['user_id']) && (int)$_SESSION['user_id'] === $userId);
+
+    /* #2300 W4 — tell the person, with the "This wasn't me" button. Best effort. */
+    require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'account_security_notice.php';
+    accountSecurityNotify($userId, 'password_change', ['via' => $isSelf ? 'self' : 'admin']);
+
     if ($isSelf) {
         initSession();
         session_regenerate_id(true);
@@ -1548,6 +1557,10 @@ function renameUser(int $userId, string $newUsername, ?string &$error = null): b
             'after'  => ['username' => $newUsername],
         ]
     );
+
+    /* #2300 W4 — tell the person, with the "This wasn't me" button. Best effort. */
+    require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'account_security_notice.php';
+    accountSecurityNotify($userId, 'username_change', ['oldUsername' => $oldUsername, 'newUsername' => $newUsername]);
 
     return true;
 }

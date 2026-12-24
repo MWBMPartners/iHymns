@@ -437,6 +437,11 @@ export class Router {
                 return { page: segments[0], params: { code: segments[1] || '' } };
             case 'help':
                 return { page: 'help', params: {} };
+            case 'account-security':
+                /* #2300 W4 — the page a security email's "This wasn't me" link opens. The
+                   token stays in the address bar; the module reads it there, so it is never
+                   sent with the page request. */
+                return { page: 'account-security', params: {} };
             case 'whats-new':
                 /* #1583 — a deploy-time CHANGELOG.md excerpt, modelled
                    exactly on 'help' immediately above (no params, no
@@ -806,6 +811,7 @@ export class Router {
             'bowi': 'BOWI — ' + appName,
             'isrc': 'ISRC — ' + appName,
             'help': 'Help — ' + appName,
+            'account-security': 'Secure Your Account — ' + appName,
             'whats-new': "What's New — " + appName,
             'terms': 'Terms of Use — ' + appName,
             'privacy': 'Privacy Policy — ' + appName,
@@ -1249,6 +1255,13 @@ export class Router {
             import('./account-data.js')
                 .then(m => m.bootAccountDataCard())
                 .catch(reportInitFailure('account-data'));
+        }
+
+        /* "This wasn't me" page from a security email (#2300 W4). Rule #30: a real module. */
+        if (page === 'account-security') {
+            import('./account-security.js')
+                .then(m => m.bootAccountSecurityPage())
+                .catch(reportInitFailure('account-security'));
         }
 
         /* Device-code pairing "Link a device" page (#1407). */

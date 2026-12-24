@@ -103,7 +103,7 @@ $auth = (string)file_get_contents($web . '/manage/includes/auth.php');
 $fs = strpos($auth, 'function updateUserProfile(');
 $fe = strpos($auth, 'function ', $fs + 10);
 chk('updateUserProfile() delegates to the core and holds no SQL', str_contains(substr($auth, $fs, $fe - $fs), 'accountProfileApply(') && !preg_match('/UPDATE\s+tblUsers/i', substr($auth, $fs, $fe - $fs)));
-chk('the notice to the old address has both templates', is_file($web . '/includes/email-templates/email-changed-notice.txt.php') && is_file($web . '/includes/email-templates/email-changed-notice.html.php'));
+chk('the notice to the old address has both templates (now the W4 security notice)', is_file($web . '/includes/email-templates/account-security-notice.txt.php') && is_file($web . '/includes/email-templates/account-security-notice.html.php'));
 $docs = (string)file_get_contents($web . '/api-docs.yaml');
 $ds = strpos($docs, 'action=auth_update_profile:');
 $de = strpos($docs, 'action=auth_change_password:', $ds);

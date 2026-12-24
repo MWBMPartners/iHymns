@@ -24,7 +24,9 @@ declare(strict_types=1);
  *  - accountProfileMaskEmail()      pure: `a***@example.com` for the log.
  *  - accountProfileApply()          the one write path. `tblUsers.Email` is not UNIQUE, so the check
  *                                   and the write happen under a named lock on the address.
- *  - accountProfileSendChangeEmails()  best effort: confirm link to the new address, notice to the old.
+ *  - accountProfileRestoreEmail()   puts an earlier address back (the W4 "This wasn't me" button).
+ *  - accountProfileSendChangeEmails()  best effort: confirm link to the new address, notice to the old
+ *                                   (the notice itself is made by includes/account_security_notice.php).
  *  - accountProfileRateLimited() / accountProfileRecordFailure()  attempt limit for wrong proofs.
  *
  * Who proves what: the person changing their own account passes `reauth` (a callable that returns
@@ -224,22 +226,7 @@ function accountProfileApply(\mysqli $db, int $userId, string $displayName, ?str
             $stmt->execute();
             $stmt->close();
 
-            foreach ([
-                'DELETE FROM tblEmailVerificationTokens WHERE UserId = ?',
-                'DELETE FROM tblPasswordResetTokens WHERE UserId = ?',
-                'DELETE FROM tblEmailLoginTokens WHERE UserId = ?',
-            ] as $sql) {
-                $stmt = $db->prepare($sql);
-                $stmt->bind_param('i', $userId);
-                $stmt->execute();
-                $stmt->close();
-            }
-            if ($oldEmail !== '') {
-                $stmt = $db->prepare('DELETE FROM tblEmailLoginTokens WHERE LOWER(Email) = LOWER(?)');
-                $stmt->bind_param('s', $oldEmail);
-                $stmt->execute();
-                $stmt->close();
-            }
+            accountProfileCancelWaitingLinks($db, $userId, $oldEmail);
             $db->commit();
         } catch (\Throwable $e) {
             $db->rollback();
@@ -268,6 +255,105 @@ function accountProfileApply(\mysqli $db, int $userId, string $displayName, ?str
 }
 
 /**
+ * Cancel the confirm, reset and emailed-sign-in-code links that were waiting for an account (and
+ * any emailed code waiting for the old address). Used by every address change and by putting an
+ * address back.
+ */
+function accountProfileCancelWaitingLinks(\mysqli $db, int $userId, string $oldEmail): void
+{
+    foreach ([
+        'DELETE FROM tblEmailVerificationTokens WHERE UserId = ?',
+        'DELETE FROM tblPasswordResetTokens WHERE UserId = ?',
+        'DELETE FROM tblEmailLoginTokens WHERE UserId = ?',
+    ] as $sql) {
+        $stmt = $db->prepare($sql);
+        $stmt->bind_param('i', $userId);
+        $stmt->execute();
+        $stmt->close();
+    }
+    if ($oldEmail !== '') {
+        $stmt = $db->prepare('DELETE FROM tblEmailLoginTokens WHERE LOWER(Email) = LOWER(?)');
+        $stmt->bind_param('s', $oldEmail);
+        $stmt->execute();
+        $stmt->close();
+    }
+}
+
+/**
+ * Put an earlier address back (the "This wasn't me" button, W4). It follows the same rules as a
+ * change: a named lock, refused when another account now uses the address, always unconfirmed, the
+ * waiting links cancelled, logged with the address partly hidden. Needs no password: the person
+ * proved it by holding the emailed link.
+ *
+ * @return array{ok:bool,reason:string}
+ */
+function accountProfileRestoreEmail(\mysqli $db, int $userId, string $previousEmail): array
+{
+    $previousEmail = trim($previousEmail);
+    if ($previousEmail === '' || !filter_var($previousEmail, FILTER_VALIDATE_EMAIL)) {
+        return ['ok' => false, 'reason' => 'invalid_email'];
+    }
+    $stmt = $db->prepare('SELECT Email FROM tblUsers WHERE Id = ?');
+    $stmt->bind_param('i', $userId);
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    if (!$row) {
+        return ['ok' => false, 'reason' => 'not_found'];
+    }
+    $current = (string)$row['Email'];
+    if (!accountProfileEmailChanged($current, $previousEmail)) {
+        return ['ok' => true, 'reason' => 'already_set'];
+    }
+    $lock = 'ihymns_email_' . substr(sha1(mb_strtolower($previousEmail)), 0, 32);
+    $locked = false;
+    try {
+        $lk = $db->prepare('SELECT GET_LOCK(?, 5)');
+        $lk->bind_param('s', $lock);
+        $lk->execute();
+        $locked = ((int)($lk->get_result()->fetch_row()[0] ?? 0)) === 1;
+        $lk->close();
+        if (!$locked) {
+            return ['ok' => false, 'reason' => 'try_again'];
+        }
+        $stmt = $db->prepare('SELECT 1 FROM tblUsers WHERE LOWER(Email) = LOWER(?) AND Id <> ? LIMIT 1');
+        $stmt->bind_param('si', $previousEmail, $userId);
+        $stmt->execute();
+        $used = $stmt->get_result()->fetch_row() !== null;
+        $stmt->close();
+        if ($used) {
+            return ['ok' => false, 'reason' => 'email_in_use'];
+        }
+        $db->begin_transaction();
+        try {
+            $stmt = $db->prepare('UPDATE tblUsers SET Email = ?, EmailVerified = 0, UpdatedAt = CURRENT_TIMESTAMP WHERE Id = ?');
+            $stmt->bind_param('si', $previousEmail, $userId);
+            $stmt->execute();
+            $stmt->close();
+            accountProfileCancelWaitingLinks($db, $userId, $current);
+            $db->commit();
+        } catch (\Throwable $e) {
+            $db->rollback();
+            throw $e;
+        }
+    } finally {
+        if ($locked) {
+            $ul = $db->prepare('SELECT RELEASE_LOCK(?)');
+            $ul->bind_param('s', $lock);
+            $ul->execute();
+            $ul->close();
+        }
+    }
+    logActivity('user.profile_edit', 'user', (string)$userId, [
+        'fields' => ['Email'],
+        'before' => ['email' => accountProfileMaskEmail($current)],
+        'after'  => ['email' => accountProfileMaskEmail($previousEmail), 'confirmed' => false],
+        'why'    => 'security_report',
+    ]);
+    return ['ok' => true, 'reason' => 'restored'];
+}
+
+/**
  * After a changed address: a confirm link to the NEW address and a notice to the OLD one.
  * Best effort; never throws. Returns whether the confirm email went out.
  */
@@ -291,9 +377,9 @@ function accountProfileSendChangeEmails(int $userId, string $displayName, string
             }
         }
         if ($oldEmail !== '') {
-            EmailService::sendTemplate('email-changed-notice', $oldEmail, [
-                'displayName' => $displayName, 'newEmailMasked' => accountProfileMaskEmail($newEmail),
-            ]);
+            /* The notice to the OLD address, with the "This wasn't me" button (W4). */
+            require_once __DIR__ . '/account_security_notice.php';
+            accountSecurityNotify($userId, 'email_change', ['oldEmail' => $oldEmail, 'newEmail' => $newEmail]);
         }
     } catch (\Throwable $e) {
         error_log('[account_profile mail] ' . $e->getMessage());
