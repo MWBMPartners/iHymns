@@ -380,4 +380,35 @@ $judged  = count(array_filter($res, static fn($r) => $r[0] === 401));
 $limited = count(array_filter($res, static fn($r) => $r[0] === 429));
 ok('2 places left, 8 guesses at once: at most 2 judged, the rest 429', $judged <= 2 && $judged + $limited === 8, "$judged judged, $limited limited");
 
+echo "15 — after the account is deleted no address is left\n";
+/* Every column of every table, so a place nobody thought of is found too. */
+$leftovers = static function (array $needles) use ($db): array {
+    $found = [];
+    foreach ($db->query("SHOW TABLES")->fetch_all() as [$table]) {
+        foreach ($db->query("SELECT * FROM `$table`")->fetch_all(MYSQLI_ASSOC) as $r) {
+            foreach ($r as $col => $value) {
+                foreach ($needles as $needle) {
+                    if (is_string($value) && stripos($value, $needle) !== false) { $found["$table.$col: $needle"] = true; }
+                }
+            }
+        }
+    }
+    return array_keys($found);
+};
+$db->query("DELETE FROM tblLoginAttempts");
+$zed = makeUser('zed', 'zed.before@example.org', 'zed pass 123');
+[$s] = $change($zed, 'zed.after@example.org', ['current_password' => 'zed pass 123']);
+[$s2] = $confirm(linkTo('zed.after@example.org'), $zed['token']);
+ok('the address is changed and confirmed', $s === 200 && $s2 === 200 && row($zed['id'])['Email'] === 'zed.after@example.org', "$s $s2");
+/* A row of the other nested shape, as a username change writes it. */
+$db->query("INSERT INTO tblActivityLog (UserId, Action, Details) VALUES ({$zed['id']}, 'user.rename', '{\"before\":{\"username\":\"zed.old.name\"},\"after\":{\"username\":\"zed.new.name\"}}')");
+$traces = ['zed.before@example.org', 'zed.after@example.org', 'zed.old.name', 'zed.new.name'];
+ok('the log holds them first', num("SELECT COUNT(*) FROM tblActivityLog WHERE UserId = {$zed['id']} AND Details LIKE '%zed.before@example.org%'") >= 2);
+[$s, $r] = deleteAccount($zed, 'zed pass 123');
+ok('the account is deleted', $s === 200, "$s " . json_encode($r));
+$left = $leftovers($traces);
+ok('no old or new address or username is left anywhere in the database', $left === [], json_encode($left));
+ok('the log rows themselves are kept',
+    num("SELECT COUNT(*) FROM tblActivityLog WHERE UserId = {$zed['id']} AND Action IN ('auth.email_change', 'auth.email_verification')") === 2);
+
 probeFinish('email-change');

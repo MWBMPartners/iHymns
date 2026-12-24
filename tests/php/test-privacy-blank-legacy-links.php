@@ -49,7 +49,9 @@ function code(string $src): string
 $all = array_merge(array_keys(PRIVACY_LEGACY_AUDIT_BLANKS), ['Details']);
 $sql = privacyLegacyAuditSql($all);
 chk('blanks the address, browser, referrer, country and proxy columns', (bool)preg_match("/IpAddress = ''.*UserAgent = ''.*Referrer = NULL.*Country = NULL.*IpProxyChain = NULL.*ProxyVpnDetail = NULL/", $sql['set']));
-chk('removes username and email from Details', str_contains($sql['set'], "JSON_REMOVE(Details, '\$.username', '\$.email')"));
+$paths = "'\$.username', '\$.email', '\$.before.username', '\$.before.email', '\$.after.username', '\$.after.email'";
+chk('removes username and email from Details, also inside before and after', str_contains($sql['set'], "JSON_REMOVE(Details, {$paths})"));
+chk('a row holding only a nested address still counts as pending', str_contains($sql['needs'], "JSON_CONTAINS_PATH(Details, 'one', {$paths})"));
 chk('only erased accounts: the row must belong to a tombstoned user', str_contains($sql['where'], "UserId IN (SELECT Id FROM tblUsers WHERE Status = 'deleted')"));
 chk('only rows that still hold something match (so a re-run finds nothing)', str_contains($sql['where'], "IpAddress <> ''") && str_contains($sql['where'], 'Referrer IS NOT NULL') && str_contains($sql['where'], 'JSON_CONTAINS_PATH'));
 $without = privacyLegacyAuditSql(array_values(array_diff($all, ['Referrer', 'Country'])));
