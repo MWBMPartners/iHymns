@@ -1,0 +1,80 @@
+// RemoteLinkControllerTests.swift
+// IHFeaturesTests
+//
+// ELI5: Checks that the phone's one TV link is owned in one place and is not dropped by leaving a
+// screen or by the app going to the background and coming back.
+//
+// DETAILED: R1 (#2345). The coordinator is built on an in-memory address book (nothing touches the
+// Keychain, rule #60). Building the controller starts no networking; a scene change before anyone
+// asked for a link builds nothing.
+import Foundation
+import IHLive
+import IHModels
+import Testing
+@testable import IHFeatures
+
+@MainActor
+@Suite("RemoteLinkController (R1)")
+struct RemoteLinkControllerTests {
+    private func makeController(records: [PairedTVRecord] = []) async -> (RemoteLinkController, InMemoryPairedTVStore) {
+        let store = InMemoryPairedTVStore()
+        for record in records { await store.save(record) }
+        return (RemoteLinkController(makeCoordinator: { RemoteControlCoordinator(store: store) }), store)
+    }
+
+    private func record(_ name: String, _ fingerprint: String) -> PairedTVRecord {
+        PairedTVRecord(fingerprintHex: fingerprint, name: name, token: "t", lastAddress: nil, pairedAt: Date(), lastConnectedAt: nil)
+    }
+
+    @Test("building the controller, or a scene change, builds no link")
+    func nothingStartsAtLaunch() async {
+        let (controller, _) = await makeController()
+        #expect(!controller.hasCoordinator)
+        await controller.setScenePhaseActive(false)
+        await controller.setScenePhaseActive(true)
+        #expect(!controller.hasCoordinator)
+        #expect(!controller.hasPairedTV)
+        #expect(controller.nowShowing == nil)
+    }
+
+    @Test("prepare() reads the saved TVs without starting the link")
+    func prepareOnlyReads() async {
+        let (controller, _) = await makeController(records: [record("Hall", String(repeating: "a", count: 64))])
+        await controller.prepare()
+        #expect(controller.hasPairedTV)
+        #expect(!controller.coordinator.isStarted)
+    }
+
+    @Test("leaving a screen keeps the link: the same coordinator stays started through background and return")
+    func linkSurvivesScreensAndBackground() async {
+        let (controller, _) = await makeController(records: [record("Hall", String(repeating: "b", count: 64))])
+        await controller.startLink()
+        let first = controller.coordinator
+        #expect(first.isStarted)
+        // The TV Remote screen appearing again is a repeat start: no new link.
+        await controller.startLink()
+        #expect(controller.coordinator === first)
+        await controller.setScenePhaseActive(false)
+        #expect(first.isStarted)
+        await controller.setScenePhaseActive(true)
+        #expect(controller.coordinator === first)
+        #expect(first.isStarted)
+    }
+
+    @Test("with no TV paired, Show on TV asks to pair and sends nothing")
+    func noTVPaired() async {
+        let (controller, _) = await makeController()
+        let result = await controller.showOnTV(SongID(rawValue: "MP-1008")!, interactive: false, confirmedReplace: false)
+        #expect(result == .needs(.noTV))
+    }
+
+    @Test("with two TVs paired and none connected, Show on TV asks which")
+    func twoTVsAsk() async {
+        let (controller, _) = await makeController(records: [
+            record("Hall", String(repeating: "c", count: 64)), record("Chapel", String(repeating: "d", count: 64))
+        ])
+        let result = await controller.showOnTV(SongID(rawValue: "MP-1008")!, interactive: false, confirmedReplace: false)
+        guard case .needs(.chooseTV(let choices, _)) = result else { Issue.record("expected chooseTV, got \(result)"); return }
+        #expect(choices.count == 2)
+    }
+}

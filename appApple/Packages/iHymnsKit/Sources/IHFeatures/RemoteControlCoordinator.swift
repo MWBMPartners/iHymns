@@ -72,6 +72,10 @@ public final class RemoteControlCoordinator {
     /// S2 (#2334): the TV this phone controls asked the person to approve its sign-in. The
     /// phone shows `ApproveTVSheet` for it. Nothing is approved until a button is tapped.
     public private(set) var pendingTVSignIn: TVSignInRequest?
+    /// R1 (#2345): how many times the TV has said it may not show the song it was just asked for
+    /// (`error(.contentUnavailable)`). The phone's "Show on TV" flow compares this number before
+    /// and after a send; it never reads a reason or a title from the TV.
+    public private(set) var contentRefusalCount = 0
 
     /// `internal` (not `private`, #1423/#1425) — the relocated persistence
     /// helpers in `RemoteControlCoordinator+Persistence.swift` need direct
@@ -104,6 +108,11 @@ public final class RemoteControlCoordinator {
     /// comment already describes.
     var session: RemoteControlSession
     var savedRecords: [PairedTVRecord] = []
+    /// R1 (#2345): the trusted TVs, newest first, for the app-level "Show on TV" code.
+    public var savedTVs: [PairedTVRecord] { savedRecords }
+    /// R1 (#2345): whether `start()` has run (and `stop()` has not). The app root reads this so a
+    /// scene change never wakes a link nobody has asked for.
+    public var isStarted: Bool { hasStarted }
     private var discoveredServices: [LANRemoteDiscoveredService] = []
 
     /// The TV currently being attached to/controlled — tracked HERE (not
@@ -188,6 +197,20 @@ public final class RemoteControlCoordinator {
         if IHSettingsStore().hasSeenLocalNetworkPrimer {
             await beginDiscovery()
         }
+    }
+
+    /// R1 (#2345): reads the saved-TV list from the store and nothing else: no session, no
+    /// discovery, no network. The app calls this once after its first screen so "Show on TV" knows
+    /// whether a TV is paired, without starting any networking at launch.
+    public func loadSavedTVs() async {
+        savedRecords = await store.listPairedTVs()
+        rebuildRows()
+    }
+
+    /// R1 (#2345): connects to a trusted TV by its fingerprint (the same path as tapping its row).
+    public func connectToSaved(fingerprint: String) {
+        guard let record = savedRecords.first(where: { $0.fingerprintHex == fingerprint }) else { return }
+        resolveAndAttach(.savedRow(record), tvName: record.name, fingerprint: record.fingerprintHex)
     }
 
     /// The primer card's "Continue" action (spec §4.3) — persists that the
@@ -387,6 +410,8 @@ public final class RemoteControlCoordinator {
             await handleFingerprintObservation(fingerprint)
         case .signInRequested(let userCode):
             pendingTVSignIn = Self.pendingSignIn(after: userCode, current: pendingTVSignIn, tvName: tvName)
+        case .contentRefused:
+            contentRefusalCount += 1
         case .awaitingCodeEntry, .detached, .suspended:
             break
         }

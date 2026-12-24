@@ -323,6 +323,9 @@ public final class HeadlessRelayDriver: HeadlessRelayServicing {
             await session?.cancelPairing()
             pendingFailureOverride = .repairNeeded
             await execute(policy.handle(.sessionFailed))
+        case .contentRefused:
+            // R1 (#2345): the watch relay has no screen to explain it on; the song simply does not change.
+            break
         case .signInRequested:
             // S2 (#2334): a TV sign-in question is for a person looking at a screen. The watch
             // relay never shows it and never answers it.

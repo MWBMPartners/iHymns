@@ -183,7 +183,12 @@ public struct RootContainerView: View {
             // hosted by `AdaptiveTabShell` (the tab view's own accessory is not drawn beside the vertical tab
             // strip); Mac and Vision keep this inset.
             #if !os(iOS)
-            .safeAreaInset(edge: .bottom) { NowPlayingBar(rootViewModel: viewModel) }
+            .safeAreaInset(edge: .bottom) {
+                VStack(spacing: 4) {
+                    TVNowShowingBar(rootViewModel: viewModel)
+                    NowPlayingBar(rootViewModel: viewModel)
+                }
+            }
             #endif
             // Applied AFTER the inset: the inset's own content does not inherit an
             // environment value set before it, which crashed the app at launch.
@@ -232,7 +237,15 @@ public struct RootContainerView: View {
             .sheet(isPresented: $isPresentingOnboarding, onDismiss: markOnboardingSeen) {
                 OnboardingView { isPresentingOnboarding = false }
             }
-            .onChange(of: scenePhase) { _, newPhase in viewModel.sceneBecameActive(newPhase == .active) }
+            .onChange(of: scenePhase) { _, newPhase in
+                viewModel.sceneBecameActive(newPhase == .active)
+                // R1 (#2345): the one TV link suspends in the background and resumes quietly.
+                Task { await RemoteLinkController.shared.setScenePhaseActive(newPhase == .active) }
+            }
+            // R1 (#2345): reads the saved-TV list after the first screen (no networking), and shows
+            // the questions "Show on TV" may ask.
+            .task { await RemoteLinkController.shared.prepare() }
+            .remoteLinkPrompts()
     }
     /// #2283 — on iPhone and iPad a link to one song opens it in the song side of the current list
     /// section (or Search if the current section is not a list), so the saved place, the layout and

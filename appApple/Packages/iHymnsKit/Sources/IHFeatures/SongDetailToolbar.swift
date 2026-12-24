@@ -66,6 +66,7 @@
 // `SharePreview` docs: https://developer.apple.com/documentation/swiftui/sharepreview),
 // so the songbook context is folded into ONE combined title string rather
 // than left off entirely.
+import IHModels
 import SwiftUI
 
 /// The floating glass toolbar under a song's lyrics.
@@ -85,6 +86,8 @@ struct SongDetailToolbarContent: ToolbarContent {
     @Binding var isPresentingAddToSetlist: Bool
     let isSavedOffline: Bool
     let onToggleOfflineSave: () -> Void
+    /// R1 (#2345): the song this page shows, for the "Show on TV" button (offered only when a TV is paired).
+    let songId: SongID
 
     private static let minTextScale = 0.75
     private static let maxTextScale = 2.0
@@ -158,6 +161,8 @@ struct SongDetailToolbarContent: ToolbarContent {
             }
             .disabled(!isSignedIn)
             .help(isSignedIn ? "Add to Setlist" : "Sign in to use setlists.")
+
+            ShowOnTVButton(songId: songId)
         }
     }
 

@@ -92,9 +92,9 @@ function judgeMerge(src) {
 function judgeTV(src, support) {
     const code = stripSwift(src);
     const p = [];
-    if (/\b(URLSession|NWConnection|NWBrowser|WebSocket|MultipeerConnectivity|GroupActivities|APIClient)\b/.test(code)) p.push('Show on TV invents a transport; R1 owns it');
-    if (!/guard ShowOnTVHandOff\.connectedTV != nil else \{ throw AppIntentGateError\.noTVConnected \}/.test(code)) p.push('Show on TV does not say no TV is connected when none is');
-    if (!/static var connectedTV: String\? \{ nil \}/.test(code)) p.push('the TV seam must report no TV until R1');
+    if (/\b(URLSession|NWConnection|NWBrowser|WebSocket|MultipeerConnectivity|GroupActivities|APIClient)\b/.test(code)) p.push('Show on TV invents a transport; R1 (RemoteLinkController) owns it');
+    if (!/guard link\.hasPairedTV else \{ throw AppIntentGateError\.noTVConnected \}/.test(code)) p.push('Show on TV does not say no TV is connected when none is paired');
+    if (!/static var connectedTV: String\? \{ RemoteLinkController\.shared\.connectedTVName \}/.test(code)) p.push('the TV seam must read the real link (R1, RemoteLinkController)');
     if (!/No TV is connected\./.test(stripSwift(support, { blankStrings: false }))) p.push('the spoken "No TV is connected." sentence is missing');
     return p;
 }
@@ -123,8 +123,8 @@ mustFail('search intent reads the catalogue', judgeDoor({ ...files, 'SearchSongs
 mustFail('merge loses its catalogue check', judgeMerge(sub(merge, 'known.isEmpty || known.contains(song.songId)', 'true')));
 mustFail('merge forks the matcher', judgeMerge(sub(merge, 'AppRootViewModel.songsMatching(trimmed, in: catalogue)', 'catalogue.filter { $0.title.contains(trimmed) }')));
 mustFail('Show on TV uses the network', judgeTV(tv + '\nlet s = URLSession.shared\n', support));
-mustFail('Show on TV does not throw', judgeTV(sub(tv, 'throw AppIntentGateError.noTVConnected', 'return .result()'), support));
-mustFail('TV seam claims a TV', judgeTV(sub(tv, 'static var connectedTV: String? { nil }', 'static var connectedTV: String? { "TV" }'), support));
+mustFail('Show on TV does not throw', judgeTV(sub(tv, 'throw AppIntentGateError.noTVConnected', 'return .result(dialog: "x")'), support));
+mustFail('TV seam claims a TV', judgeTV(sub(tv, 'static var connectedTV: String? { RemoteLinkController.shared.connectedTVName }', 'static var connectedTV: String? { "TV" }'), support));
 mustFail('missing sentence', judgeTV(tv, sub(support, 'No TV is connected.', 'Done.')));
 
 if (failures) { console.log('\n' + failures + ' check(s) failed'); process.exit(1); }

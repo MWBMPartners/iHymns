@@ -150,7 +150,8 @@ public struct SongDetailView: View {
                 onToggleFavorite: { Task { await viewModel.toggleFavorite() } },
                 isPresentingAddToSetlist: $isPresentingAddToSetlist,
                 isSavedOffline: viewModel.isSavedOffline,
-                onToggleOfflineSave: { Task { await viewModel.toggleOfflineSave() } }
+                onToggleOfflineSave: { Task { await viewModel.toggleOfflineSave() } },
+                songId: songId
             )
         }
         #if os(iOS)

@@ -219,6 +219,7 @@ private struct BottomStatusHost: ViewModifier {
         content
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 4) {
+                    TVNowShowingBar(rootViewModel: viewModel)
                     NowPlayingBar(rootViewModel: viewModel)
                     LiveStatusBanner(rootViewModel: viewModel, navigationState: navigationState)
                 }

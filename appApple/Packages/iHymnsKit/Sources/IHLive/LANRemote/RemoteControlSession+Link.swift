@@ -234,6 +234,10 @@ extension RemoteControlSession {
             await apply(effect)
         case .pong:
             health.onPong()
+        case .error(let code, _) where code == .contentUnavailable:
+            // R1 (#2345): only from the TV this phone is controlling.
+            guard isAttached else { return }
+            eventContinuation.yield(.contentRefused)
         case .signInRequest(let userCode):
             // S2 (#2334). Only from the TV this phone is attached to (a pinned, trusted link),
             // and only a well-formed short code. The code itself is never logged.

@@ -121,6 +121,9 @@ public actor RemoteControlSession {
         /// approve the TV's sign-in. Only the short on-screen code; the phone then looks it
         /// up and approves (or not) with its OWN account sign-in, on a button the person taps.
         case signInRequested(userCode: String)
+        /// R1 (#2345): the TV answered a song request with `error(.contentUnavailable)`: this
+        /// account (the TV's) may not see that song. Carries nothing: no song, no title, no words.
+        case contentRefused
     }
 
     let configuration: Configuration

@@ -77,6 +77,10 @@ extension RemoteControlCoordinator {
             // file's header for why the next phase is a coordinator-driven
             // side effect, not a pure mapping.
             return current
+        case .contentRefused:
+            // R1 (#2345): "the TV may not show that song" never changes the screen; the app-level
+            // "Show on TV" flow reads `contentRefusalCount` and says so.
+            return current
         case .signInRequested:
             // S2 (#2334): a sign-in question never changes which screen the remote shows; the
             // coordinator presents it as a sheet over whatever is there.

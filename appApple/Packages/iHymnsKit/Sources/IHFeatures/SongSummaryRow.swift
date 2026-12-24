@@ -54,6 +54,8 @@ public struct SongSummaryRow: View {
         // folding badge/number context into one accessible name (strategy
         // §3.3, CLAUDE.md rule #24's a11y pattern for badges).
         .accessibilityElement(children: .combine)
+        // R1 (#2345): "Show on TV" in the row's long-press menu when a TV is paired.
+        .showOnTVContextMenu(songId: summary.songId)
     }
 }
 

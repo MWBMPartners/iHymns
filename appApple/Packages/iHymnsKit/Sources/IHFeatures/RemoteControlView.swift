@@ -25,13 +25,14 @@ import SwiftUI
 /// The remote-control screen scaffold — see this file's header.
 public struct RemoteControlView: View {
     private let rootViewModel: AppRootViewModel
-    @State private var coordinator = RemoteControlCoordinator()
+    /// R1 (#2345): the ONE app-wide link, owned by `RemoteLinkController`. This screen shows it
+    /// and drives it; leaving the screen does NOT end it. Only "Disconnect" does.
+    private var coordinator: RemoteControlCoordinator { RemoteLinkController.shared.coordinator }
     @State private var serviceMirror: ServiceMirrorController
     @State private var isPresentingPairingSheet = false
     /// #1424 — presents `ManualConnectSheet` ("Connect by Address").
     @State private var isPresentingManualSheet = false
     @State private var hasSeenPrimer = IHSettingsStore().hasSeenLocalNetworkPrimer
-    @Environment(\.scenePhase) private var scenePhase
 
     public init(rootViewModel: AppRootViewModel) {
         self.rootViewModel = rootViewModel
@@ -56,12 +57,9 @@ public struct RemoteControlView: View {
             .navigationTitle("TV Remote")
             .task {
                 coordinator.serviceMirror = serviceMirror
-                await coordinator.start()
+                await RemoteLinkController.shared.startLink()
             }
-            .onDisappear { Task { await coordinator.stop() } }
-            .onChange(of: scenePhase) { _, newPhase in
-                Task { await coordinator.setScenePhaseActive(newPhase == .active) }
-            }
+            .onChange(of: coordinator.savedTVs.count) { _, _ in RemoteLinkController.shared.refreshPairedFlag() }
             .onChange(of: rootViewModel.sessionState) { _, newValue in
                 // #1425 — a mirror MUST be authenticated to call
                 // `service_broadcast`; if the account signs out mid-mirror,
