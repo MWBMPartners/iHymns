@@ -1399,10 +1399,12 @@ export class UserAuth {
 
     /**
      * Update the signed-in user's display name and email.
-     * @param {{ displayName: string, email: string }} fields
-     * @returns {Promise<{ success: boolean, user?: object, error?: string }>}
+     * Changing the email address also needs the current password (#2300): pass `currentPassword`.
+     * The caller branches on `reason` (the server's machine word), never on the error sentence.
+     * @param {{ displayName: string, email: string, currentPassword?: string }} fields
+     * @returns {Promise<{ success: boolean, user?: object, error?: string, reason?: string, emailChanged?: boolean }>}
      */
-    async updateProfile({ displayName, email }) {
+    async updateProfile({ displayName, email, currentPassword }) {
         if (!this.isLoggedIn()) return { success: false, error: 'Not signed in.' };
         try {
             const res = await apiFetch(`${this.app.config.apiUrl}?action=auth_update_profile`, {
@@ -1412,10 +1414,13 @@ export class UserAuth {
                     'X-Requested-With': 'XMLHttpRequest',
                     ...this.authHeaders(),
                 },
-                body: JSON.stringify({ display_name: displayName, email }),
+                body: JSON.stringify({
+                    display_name: displayName, email,
+                    ...(currentPassword ? { password: currentPassword } : {}),
+                }),
             });
             const data = await res.json();
-            if (!res.ok) return { success: false, error: data.error || 'Could not save profile.' };
+            if (!res.ok) return { success: false, error: data.error || 'Could not save profile.', reason: data.reason };
 
             /* Update the cached user so the header + account card re-render
                immediately with the new display name. */
@@ -1423,7 +1428,7 @@ export class UserAuth {
                 localStorage.setItem(STORAGE_AUTH_USER, JSON.stringify(data.user));
                 this._broadcastAuthChanged();
             }
-            return { success: true, user: data.user };
+            return { success: true, user: data.user, emailChanged: data.email_changed === true };
         } catch {
             return { success: false, error: 'Network error. Please try again.' };
         }

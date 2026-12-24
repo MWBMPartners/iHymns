@@ -229,8 +229,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 } elseif ($displayName === '') {
                     $error = 'Display name cannot be empty.';
                 } else {
-                    updateUserProfile($targetId, $displayName, $email);
-                    $success = 'Profile updated for "' . $target['username'] . '".';
+                    $profileResult = updateUserProfile($targetId, $displayName, $email, (int)$currentUser['id']);
+                    if ($profileResult['ok']) {
+                        $success = 'Profile updated for "' . $target['username'] . '".'
+                            . (($profileResult['emailChanged'] ?? false) ? ' The new email address must be confirmed before it counts as verified.' : '');
+                    } else {
+                        $error = match ($profileResult['reason']) {
+                            'email_in_use'        => 'Another account already uses that email address.',
+                            'invalid_email'       => 'That email address is not valid.',
+                            'reauth_required'     => 'To change your own email address, use your account settings.',
+                            'last_sign_in_method' => 'That would remove the only way this account can sign in.',
+                            default               => 'Could not update the profile.',
+                        };
+                    }
                 }
                 break;
 

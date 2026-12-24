@@ -495,9 +495,11 @@ $exemptions = [
                   . 'yet migrated all return the same JSON-only 409 shape, never a rendered page. The '
                   . 'account/profile rewrite (C1/C2, epic #2180) added includes/account_write_gate.php\'s '
                   . 'accountWritesRefuseIfOff(): the "saving to accounts is paused on this site" 409, the same '
-                  . 'JSON-only, no-render shape (it calls api.php\'s sendJson, and only the API ever does).',
+                  . 'JSON-only, no-render shape (it calls api.php\'s sendJson, and only the API ever does). '
+                  . 'includes/account_profile.php (#2300, safer email changes) returns an array status (409 for an '
+                  . 'address another account uses) that api.php and the admin page relay; it never renders a page.',
         'paths' => [
-            'api.php', 'includes/account_write_gate.php', 'includes/api_keys.php', 'includes/duplicate_song_admin.php',
+            'api.php', 'includes/account_write_gate.php', 'includes/account_profile.php', 'includes/api_keys.php', 'includes/duplicate_song_admin.php',
             'includes/musician_duplicates.php', 'includes/song_link_admin.php',
             'includes/song_soft_delete.php', 'manage/api-keys.php',
             'manage/duplicate-songs.php', 'manage/editor/api.php', 'manage/editor/api2.php',

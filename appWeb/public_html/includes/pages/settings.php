@@ -138,6 +138,15 @@ declare(strict_types=1);
                         <label for="profile-email" class="form-label small mb-1">Email address</label>
                         <input type="email" id="profile-email" class="form-control"
                                maxlength="255" autocomplete="email">
+                        <div id="profile-email-status" class="form-text d-none"></div>
+                    </div>
+
+                    <!-- Shown only once the email address has been edited (#2300): changing it asks for the current password. -->
+                    <div class="mb-2 d-none" id="profile-password-row">
+                        <label for="profile-current-password" class="form-label small mb-1">Current password</label>
+                        <input type="password" id="profile-current-password" class="form-control"
+                               maxlength="255" autocomplete="current-password">
+                        <div class="form-text">Needed to change your email address. The new address will show as not confirmed until you open the link we email to it; we also tell the old address.</div>
                     </div>
 
                     <button type="submit" class="btn btn-primary btn-sm" id="profile-save-btn">

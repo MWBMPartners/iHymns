@@ -513,6 +513,13 @@ export class Settings {
             if (profUsername) profUsername.value = user?.username || '';
             if (profDisplay)  profDisplay.value  = user?.display_name || '';
             if (profEmail)    profEmail.value    = user?.email || '';
+            /* #2300: say plainly whether the address on the account is confirmed. */
+            const profStatus = document.getElementById('profile-email-status');
+            if (profStatus) {
+                const has = !!(user?.email);
+                profStatus.textContent = has && user?.email_verified === false ? 'Not confirmed yet' : '';
+                profStatus.classList.toggle('d-none', !(has && user?.email_verified === false));
+            }
 
             /* #616 — pre-tick the avatar-source radio matching the user's
                stored preference (NULL = "Use site default"). */
@@ -2129,9 +2136,26 @@ export class Settings {
                     msg.textContent = text;
                     msg.classList.remove('d-none');
                 };
-                const result = await auth.updateProfile({ displayName, email });
+                const pwRow = document.getElementById('profile-password-row');
+                const pwInput = document.getElementById('profile-current-password');
+                const result = await auth.updateProfile({ displayName, email, currentPassword: pwInput?.value || '' });
                 if (result.success) {
-                    show('Profile saved.', 'success');
+                    if (pwInput) pwInput.value = '';
+                    pwRow?.classList.add('d-none');
+                    const st = document.getElementById('profile-email-status');
+                    if (result.emailChanged) {
+                        if (st) { st.textContent = 'Not confirmed yet'; st.classList.remove('d-none'); }
+                        show('Profile saved. Your new email address must be confirmed: open the link we emailed to it. We also told the old address.', 'success');
+                    } else {
+                        show('Profile saved.', 'success');
+                    }
+                } else if (result.reason === 'reauth_required' || result.reason === 'wrong_password') {
+                    /* The server asks for the current password before an email address changes. */
+                    pwRow?.classList.remove('d-none');
+                    pwInput?.focus();
+                    show(result.reason === 'wrong_password' ? 'That password is not correct.' : 'Enter your current password to change your email address.', 'warning');
+                } else if (result.reason === 'email_in_use') {
+                    show('That email address is already used by another account.', 'danger');
                 } else {
                     show(result.error || 'Could not save profile.', 'danger');
                 }

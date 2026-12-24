@@ -1458,55 +1458,35 @@ function changeUserPassword(int $userId, string $newPassword): bool
 }
 
 /**
- * Update a user's profile fields (display name, email).
+ * Update a user's profile fields (display name, email) from an ADMIN path.
  *
- * @param int    $userId      Target user ID
- * @param string $displayName New display name
- * @param string $email       New email address
- * @return bool
+ * The rules (a changed address becomes unconfirmed, is refused if another account uses it, cancels
+ * waiting links, and is logged) live in ONE place: accountProfileApply() in includes/account_profile.php.
+ * An administrator editing someone else needs no extra proof; an administrator changing the address of
+ * their OWN account is sent to the account page, where the current password is asked for.
+ *
+ * @param int      $userId      Target user ID
+ * @param string   $displayName New display name
+ * @param string   $email       New email address
+ * @param int|null $actorId     The administrator making the change
+ * @return array{ok:bool,status:int,reason:string,emailChanged?:bool,oldEmail?:string,newEmail?:string}
  */
-function updateUserProfile(int $userId, string $displayName, string $email): bool
+function updateUserProfile(int $userId, string $displayName, string $email, ?int $actorId = null): array
 {
+    require_once dirname(__DIR__, 2) . '/includes/account_profile.php';
     $db = getDbMysqli();
-
-    /* Capture the before state for the audit row (#535) so admins
-       can see what changed in /manage/activity-log without joining
-       a separate revisions table. */
-    $beforeStmt = $db->prepare('SELECT DisplayName AS display_name, Email AS email FROM tblUsers WHERE Id = ?');
-    $beforeStmt->bind_param('i', $userId);
-    $beforeStmt->execute();
-    $before = $beforeStmt->get_result()->fetch_assoc() ?: ['display_name' => null, 'email' => null];
-    $beforeStmt->close();
-
-    $newDisplayName = trim($displayName);
-    $newEmail       = trim($email);
-
-    $stmt = $db->prepare('UPDATE tblUsers SET DisplayName = ?, Email = ?, UpdatedAt = CURRENT_TIMESTAMP WHERE Id = ?');
-    $stmt->bind_param('ssi', $newDisplayName, $newEmail, $userId);
-    $stmt->execute();
-    $stmt->close();
-
-    /* Build a fields-changed list so the audit row is concise. */
-    $changed = [];
-    if ($before['display_name'] !== $newDisplayName) $changed[] = 'DisplayName';
-    if ($before['email']        !== $newEmail)       $changed[] = 'Email';
-
-    if (!empty($changed)) {
-        logActivity(
-            'user.profile_edit',
-            'user',
-            (string)$userId,
-            [
-                'fields' => $changed,
-                'before' => array_intersect_key($before, array_flip(array_map('strtolower', $changed))),
-                'after'  => [
-                    'display_name' => $newDisplayName,
-                    'email'        => $newEmail,
-                ],
-            ]
-        );
+    $opts = ['actorId' => $actorId ?? $userId];
+    if ($actorId !== null && $actorId === $userId) {
+        $opts['reauth'] = static fn(): array => [
+            'ok' => false, 'status' => 401, 'reason' => 'reauth_required',
+            'message' => 'Use your account settings to change your own email address.',
+        ];
     }
-    return true;
+    $result = accountProfileApply($db, $userId, $displayName, $email, $opts);
+    if ($result['ok'] && ($result['emailChanged'] ?? false)) {
+        accountProfileSendChangeEmails($userId, trim($displayName), (string)$result['oldEmail'], (string)$result['newEmail']);
+    }
+    return $result;
 }
 
 /**

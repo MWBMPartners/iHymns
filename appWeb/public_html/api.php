@@ -4047,12 +4047,24 @@ if ($action !== null) {
                 break;
             }
 
+            /* W0 (#2300): the address, whether it is confirmed, and whether a password exists (added only). */
+            $meDb = getDbMysqli();
+            $meId = (int)$authUser['Id'];
+            $stmt = $meDb->prepare('SELECT Email, EmailVerified, PasswordHash FROM tblUsers WHERE Id = ?');
+            $stmt->bind_param('i', $meId);
+            $stmt->execute();
+            $meRow = $stmt->get_result()->fetch_assoc() ?: ['Email' => '', 'EmailVerified' => 0, 'PasswordHash' => ''];
+            $stmt->close();
+
             sendJson([
                 ...(pdScopeRuleOn() ? ['contentScope' => pdScopeContentScopeLabel()] : []),   /* #2280 */
                 'user' => [
                     'id'             => $authUser['Id'],
                     'username'       => $authUser['Username'],
                     'display_name'   => $authUser['DisplayName'],
+                    'email'          => (string)$meRow['Email'],
+                    'email_verified' => (bool)(int)$meRow['EmailVerified'],
+                    'has_password'   => (string)$meRow['PasswordHash'] !== '',
                     'role'           => $authUser['Role'],
                     'avatar_service' => $authUser['AvatarService'] ?? null,   /* #616 */
                 ],
@@ -8995,33 +9007,96 @@ if ($action !== null) {
             $body = json_decode($rawBody, true);
 
             $newDisplayName = mb_substr(trim($body['display_name'] ?? ''), 0, 100);
-            $newEmail       = mb_substr(trim($body['email'] ?? ''), 0, 255);
+            /* No `email` key means "leave the address alone" (an older page that sends only a name). */
+            $newEmail = array_key_exists('email', $body ?? []) ? mb_substr(trim((string)$body['email']), 0, 255) : null;
 
             if ($newDisplayName === '') {
                 sendJson(['error' => 'Display name cannot be empty.'], 400);
                 break;
             }
-            if ($newEmail !== '' && !filter_var($newEmail, FILTER_VALIDATE_EMAIL)) {
-                sendJson(['error' => 'Invalid email address.'], 400);
+
+            require_once __DIR__ . '/includes/account_profile.php';
+            $db = getDbMysqli();
+            $authUserId = (int)$authUser['Id'];
+            $clientIp = $_SERVER['REMOTE_ADDR'] ?? '';
+            if (accountProfileRateLimited($db, $clientIp)) {
+                sendJson(['error' => 'Too many attempts. Please try again later.', 'reason' => 'rate_limited'], 429);
                 break;
             }
 
-            $db = getDbMysqli();
-            $stmt = $db->prepare(
-                'UPDATE tblUsers SET DisplayName = ?, Email = ?, UpdatedAt = NOW() WHERE Id = ?'
-            );
-            $authUserId = (int)$authUser['Id'];
-            $stmt->bind_param('ssi', $newDisplayName, $newEmail, $authUserId);
+            /* The ONE identity check (password, Apple sign-in or emailed code) is the account-delete one;
+               it is only asked for when the address really changes (see accountProfileApply). */
+            $reauth = static function () use ($db, $authUserId, $body): array {
+                $stmt = $db->prepare('SELECT PasswordHash, Email FROM tblUsers WHERE Id = ?');
+                $stmt->bind_param('i', $authUserId);
+                $stmt->execute();
+                $detail = $stmt->get_result()->fetch_assoc() ?: [];
+                $stmt->close();
+                $proof = [
+                    'password'      => $body['password'] ?? null,
+                    'identityToken' => $body['identityToken'] ?? null,
+                    'nonce'         => $body['nonce'] ?? null,
+                    'email_code'    => $body['email_code'] ?? null,
+                ];
+                $has = false;
+                foreach ($proof as $v) { if (is_string($v) && $v !== '') { $has = true; } }
+                if (!$has) {
+                    return ['ok' => false, 'status' => 401, 'reason' => 'reauth_required',
+                            'message' => 'Please enter your current password to change your email address.'];
+                }
+                $r = _accountDeleteReauth($db, $authUserId, $detail, $proof);
+                if (($r['ok'] ?? false) !== true && !isset($r['reason'])) {
+                    $r['reason'] = 'reauth_required';
+                }
+                return $r;
+            };
+
+            try {
+                $result = accountProfileApply($db, $authUserId, $newDisplayName, $newEmail, [
+                    'reauth' => $reauth, 'actorId' => $authUserId,
+                ]);
+            } catch (\Throwable $e) {
+                error_log('[auth_update_profile] ' . $e->getMessage());
+                sendJson(['error' => 'Could not save profile.', 'reason' => 'server_error'], 500);
+                break;
+            }
+            if (!$result['ok']) {
+                if (($result['recordFailure'] ?? false) === true) {
+                    accountProfileRecordFailure($db, $clientIp, $authUserId, (string)$result['reason']);
+                }
+                $msg = $result['message'] ?? match ($result['reason']) {
+                    'email_in_use'        => 'That email address is already used by another account.',
+                    'invalid_email'       => 'Invalid email address.',
+                    'last_sign_in_method' => 'That would remove the only way you can sign in.',
+                    default               => 'Could not save profile.',
+                };
+                sendJson(['error' => $msg, 'reason' => $result['reason']], (int)$result['status']);
+                break;
+            }
+
+            $emailChanged = (bool)($result['emailChanged'] ?? false);
+            $confirmSent  = false;
+            $stmt = $db->prepare('SELECT Email, EmailVerified FROM tblUsers WHERE Id = ?');
+            $stmt->bind_param('i', $authUserId);
             $stmt->execute();
+            $nowRow = $stmt->get_result()->fetch_assoc() ?: ['Email' => '', 'EmailVerified' => 0];
             $stmt->close();
+            if ($emailChanged) {
+                $confirmSent = accountProfileSendChangeEmails(
+                    $authUserId, $newDisplayName, (string)$result['oldEmail'], (string)$result['newEmail']
+                );
+            }
 
             sendJson([
                 'ok'   => true,
+                'email_changed'          => $emailChanged,
+                'email_confirmation_sent' => $confirmSent,
                 'user' => [
                     'id'             => $authUser['Id'],
                     'username'       => $authUser['Username'],
                     'display_name'   => $newDisplayName,
-                    'email'          => $newEmail,
+                    'email'          => (string)$nowRow['Email'],
+                    'email_verified' => (bool)(int)$nowRow['EmailVerified'],
                     'role'           => $authUser['Role'],
                     'avatar_service' => $authUser['AvatarService'] ?? null,   /* #616 */
                 ],
@@ -16687,8 +16762,12 @@ if ($action !== null) {
             }
 
             try {
-                updateUserProfile($targetId, $displayName, $email);
-                sendJson(['ok' => true, 'id' => $targetId, 'username' => (string)$target['username']]);
+                $profileResult = updateUserProfile($targetId, $displayName, $email, $actingId);
+                if (!$profileResult['ok']) {
+                    sendJson(['error' => 'Could not update profile.', 'reason' => $profileResult['reason']], (int)$profileResult['status']);
+                    break;
+                }
+                sendJson(['ok' => true, 'id' => $targetId, 'username' => (string)$target['username'], 'email_changed' => (bool)($profileResult['emailChanged'] ?? false)]);
             } catch (\Throwable $e) {
                 logActivityError('api.admin.user.update', 'user', (string)$targetId, $e);
                 error_log('[admin_user_update] ' . $e->getMessage());

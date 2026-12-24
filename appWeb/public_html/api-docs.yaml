@@ -5005,7 +5005,14 @@ paths:
                 type: object
                 properties:
                   user:
-                    $ref: "#/components/schemas/User"
+                    allOf:
+                      - $ref: "#/components/schemas/User"
+                      - type: object
+                        description: Added by the safer-email-changes work (nothing removed)
+                        properties:
+                          email: { type: string }
+                          email_verified: { type: boolean }
+                          has_password: { type: boolean }
         "401":
           description: Not authenticated
           content:
@@ -5113,7 +5120,15 @@ paths:
       operationId: updateProfile
       tags: [Authentication]
       summary: Update profile
-      description: Update the authenticated user's display name and email.
+      description: |
+        Update the authenticated user's display name and email. Changing only the display name
+        asks for nothing more. Changing the email address needs the current password again (or
+        `identityToken` + `nonce` for Sign in with Apple, or `email_code`). The new address is
+        saved as not confirmed (`email_verified` false) until the link emailed to it is opened,
+        waiting confirm / reset / sign-in-code links are cancelled, and the old address is told.
+        Leaving `email` out leaves the address alone. Failures carry a machine `reason`
+        (`reauth_required` 401, `wrong_password` 401, `email_in_use` 409, `invalid_email` 400,
+        `last_sign_in_method` 409, `rate_limited` 429): branch on the status plus `reason`.
       security:
         - bearerAuth: []
       parameters:
@@ -5142,9 +5157,26 @@ paths:
                   description: New email address
                   maxLength: 255
                   example: john@example.com
+                password:
+                  type: string
+                  description: Current password, needed only when the email address changes
+                identityToken:
+                  type: string
+                  description: Sign in with Apple proof, with `nonce`, instead of a password
+                nonce:
+                  type: string
+                email_code:
+                  type: string
+                  description: Emailed code, instead of a password
       responses:
         "409":
           $ref: "#/components/responses/AccountWritesOff"
+        "429":
+          description: Too many wrong attempts (`rate_limited`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "200":
           description: Profile updated
           content:
@@ -27785,6 +27817,9 @@ components:
         email:
           type: string
           example: john@example.com
+        email_verified:
+          type: boolean
+          description: False until the link sent to the current address has been opened
         role:
           type: string
           enum: [user, editor, admin, global_admin]
