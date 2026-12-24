@@ -5384,6 +5384,9 @@ if ($action !== null) {
                         ]);
                         break;
                     }
+                    /* Confirming changes the account, so the per-channel account-writes
+                       brake applies (409 account_writes_off_here). */
+                    if (accountWritesRefuseIfOff()) { break; }
                     $applied = emailConfirmApply($db, $verifyToken, $pending['userId']);
                     if ($applied['status'] === 'taken') {
                         sendJson(['error' => EMAIL_CHANGE_IN_USE_MESSAGE], 409);
@@ -5721,12 +5724,20 @@ if ($action !== null) {
             $verifyEmailKey = ($isCodeMode && $verifyEmail !== '')
                 ? 'evc:' . substr(hash('sha256', mb_strtolower(trim($verifyEmail))), 0, 40)
                 : '';
-            if ($verifyEmailKey !== ''
-                && !checkRateLimit('email_verify_id', $verifyEmailKey, 10, 900, false)) {
-                logActivity('auth.login_email_verify', '', '',
-                    ['mode' => 'code', 'email' => $verifyEmail, 'reason' => 'rate_limited_email'], 'failure');
-                sendJson(['error' => 'Too many attempts. Please request a new code and try again later.'], 429);
-                break;
+            /* As with the per-IP cap, the attempt takes its place BEFORE the
+               code is judged. */
+            $emailSlot = 0;
+            if ($verifyEmailKey !== '') {
+                $emailSlot = reserveRateLimitSlot('email_verify_id', $verifyEmailKey, 10, 900, false);
+                if ($emailSlot === 0) {
+                    if ($attemptSlot !== 0) {
+                        releaseRateLimitSlot($attemptSlot);
+                    }
+                    logActivity('auth.login_email_verify', '', '',
+                        ['mode' => 'code', 'email' => $verifyEmail, 'reason' => 'rate_limited_email'], 'failure');
+                    sendJson(['error' => 'Too many attempts. Please request a new code and try again later.'], 429);
+                    break;
+                }
             }
 
             $verified = null;
@@ -5743,13 +5754,6 @@ if ($action !== null) {
             }
 
             if ($verified === null) {
-                /* SECURITY (#1906): spend the PER-EMAIL failure budget so the
-                   distributed-across-IPs cap above fills regardless of source IP.
-                   The per-IP miss is already recorded: its slot was taken
-                   before the code was judged. */
-                if ($isCodeMode && $verifyEmailKey !== '') {
-                    recordRateLimitHit('email_verify_id', $verifyEmailKey, false);
-                }
                 logActivity(
                     'auth.login_email_verify',
                     '',
@@ -5779,6 +5783,9 @@ if ($action !== null) {
             /* A right code is not a failed attempt. */
             if ($attemptSlot !== 0) {
                 releaseRateLimitSlot($attemptSlot);
+            }
+            if ($emailSlot !== 0) {
+                releaseRateLimitSlot($emailSlot);
             }
 
             /* Cross-subdomain auth cookie (#390) — completeEmailLogin()

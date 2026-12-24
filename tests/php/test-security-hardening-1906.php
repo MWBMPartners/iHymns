@@ -95,10 +95,11 @@ $ev = shUnit($api, "case 'auth_email_login_verify'");
 shOk("auth_email_login_verify is a locatable case unit", $ev !== '');
 /* Mutation: delete the per-email check → an IP-rotating botnet can grind the
    ~1M code space again → RED. */
-shOk("email verify enforces a per-EMAIL cap (checkRateLimit 'email_verify_id')",
-    strpos($ev, "checkRateLimit('email_verify_id'") !== false || strpos($ev, 'checkRateLimit(\'email_verify_id\'') !== false);
-shOk("email verify SPENDS the per-email budget on a miss (recordRateLimitHit 'email_verify_id')",
-    strpos($ev, "recordRateLimitHit('email_verify_id'") !== false);
+shOk("email verify enforces a per-EMAIL cap, taking the place before the code is judged ('email_verify_id')",
+    ($slotAt = strpos($ev, "reserveRateLimitSlot('email_verify_id'")) !== false
+    && $slotAt < strpos($ev, 'verifyEmailLoginCode('));
+shOk("a right code gives the per-email place back (a miss keeps it)",
+    strpos($ev, 'releaseRateLimitSlot($emailSlot)') > strpos($ev, 'completeEmailLogin('));
 /* The per-email key is hashed (fits the VARCHAR(45) bucket column, never raw). */
 shOk("the per-email key is hashed, not the raw email (VARCHAR(45) safety)",
     strpos($ev, "hash('sha256'") !== false);
