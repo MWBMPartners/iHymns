@@ -84,3 +84,4 @@ machine-detectable:
 | [D-038](038-setlist-service-details.md) | 2026-12-22 | Set lists in a service: live edits within 30 s, no title for limited followers, unplaced songs last, screenful pedals, step name on projector, Apple swipe on | In force, not yet built (#2305) |
 | [D-039](039-pull-down-gesture-and-codex-review-deferred.md) | 2026-12-23 | Pull-down gesture left as it is (#2310 parked); second-tool review deferred | In force |
 | [D-040](040-tests-never-touch-the-keychain.md) | 2026-12-23 | Isolate all tests, protect legacy identities and verify credential removal. Extended 24 December (#2318, #2319). Recovery defaults to read-only | In force (#2317) |
+| [D-041](041-handoff-plist-entry.md) | 2026-12-24 | Add the Handoff type to the iPhone app settings file (#2305 A6) | In force |
