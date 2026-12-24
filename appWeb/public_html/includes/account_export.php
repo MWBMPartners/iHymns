@@ -164,6 +164,7 @@ function accountExportExcludedTables(): array
         'tblemaillogintokens'                 => $codes,
         'tblemailverificationtokens'          => $codes,
         'tblpasswordresettokens'              => $codes,
+        'tblaccountsecuritytokens'            => $codes,
         'tblauthdevicecodes'                  => $codes,
         'tblcontentlicences'                  => 'Organisation licence records. They hold licence keys, which are never exported.',
         'tblgatingcapabilities'               => $config,
@@ -276,7 +277,7 @@ function accountExportBulkyTables(): array
  */
 function accountExportReviewerColumnPattern(): string
 {
-    return '(reviewed|approved|verified|resolved)by|assignedto|(reviewer|approver|verifier)(id)?';
+    return '(reviewed|approved|verified|resolved|removed|hidden)by|(changed|issued)by(userid)?|assignedto|(reviewer|approver|verifier)(id)?';
 }
 
 /**
@@ -303,6 +304,10 @@ function accountExportReviewerColumns(): array
         'tblsongqualityfindings.resolvedby'    => 'the curator who resolved a catalogue problem',
         'tblvocalpartsuggestions.reviewedby'   => 'the curator who reviewed somebody else\'s suggestion',
         'tbliaimportcandidates.reviewedby'     => 'the curator who reviewed an import candidate',
+        'tbluserpublicprofiles.hiddenby'       => 'the administrator who hid somebody else\'s public profile page',
+        'tbluseravatars.removedby'             => 'the administrator who removed somebody else\'s picture',
+        'tblusersetlistversions.changedbyuserid' => 'the account that changed somebody else\'s set list',
+        'tblpasswordresettokens.issuedbyuserid' => 'the administrator who issued somebody else\'s password reset link',
     ];
 }
 

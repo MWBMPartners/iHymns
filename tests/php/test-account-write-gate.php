@@ -69,8 +69,11 @@ $CLASS = [
     'tblSharedSetlists' => 'gate', 'tblSetlistCollaborators' => 'gate', 'tblSetlistSchedule' => 'gate',
     'tblUserCustomTags' => 'gate', 'tblUserSyncTombstones' => 'gate', 'tblUserProfileItems' => 'gate',
     'tblUserSongMarkup' => 'gate', 'tblSongHistory' => 'gate',
+    'tblUserAvatars' => 'gate', 'tblUserPublicProfiles' => 'gate',
 
     'tblAccountEnrolKeys'  => 'exempt: device sign-in keys (access, not saved data)',
+    'tblAccountSecurityTokens'  => 'exempt: security-email links written by the system, not saved data',
+    'tblUserSetlistVersions'    => 'exempt: copies made as a side effect of set-list saves, which are already gated (#2300 W1; revisit when the history code lands)',
     'tblActivityLog'       => 'exempt: audit log written by the system',
     'tblApiKeyRequests'    => 'exempt: developer API-key administration',
     'tblApiKeys'           => 'exempt: developer API-key administration',

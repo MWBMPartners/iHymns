@@ -5310,4 +5310,51 @@ return [
            holds personal details. Uses the SAME functions the run uses. */
         'probe' => static fn(\mysqli $db): bool => privacyLegacyPending($db),
     ],
+
+    /* Accounts plan, #2300, phase W1 - ONE additive, dormant batch for the whole
+       plan (rules #19, #20): four new empty tables and a few optional columns
+       on existing ones. Nothing reads or writes any of it yet; every added
+       column is optional or has a default, so older code on the shared database
+       behaves as before. Normal (non-manual) card: purely additive, safe in
+       "Apply all". Pure DDL, so no include (rule #41 does not apply). */
+    'accounts-ux' => [
+        'script' => 'migrate-accounts-ux.php',
+        'card' => [
+            'title'  => 'Accounts plan database additions (#2300)',
+            'body'   => 'Creates four empty tables &mdash; <code>tblUserSetlistVersions</code>'
+                      . ' (earlier copies of a set list), <code>tblAccountSecurityTokens</code>'
+                      . ' (one-use links in security emails), <code>tblUserAvatars</code> (one'
+                      . ' uploaded picture per person) and <code>tblUserPublicProfiles</code> (the'
+                      . ' optional public page, off by default) &mdash; and adds optional columns to'
+                      . ' <code>tblUsers</code> (the 30-day deletion wait), <code>tblSharedSetlists</code>,'
+                      . ' <code>tblSongRequests</code> (messages and updates for the requester),'
+                      . ' <code>tblPasswordResetTokens</code> (who issued a link) and'
+                      . ' <code>tblOrganisationMembers</code> (a member&rsquo;s own yes to reset help).'
+                      . ' Additive, idempotent and dormant: nothing uses any of it yet, and existing'
+                      . ' rows change in no visible way. Safe to re-run.',
+            'button' => 'Run Accounts Plan Database Additions Migration',
+        ],
+        /* Multi-object OR-probe (rule #19): pending while ANY table, column or
+           index is missing, so a partial apply never shows the card as done.
+           Read from the live schema - never `=> true`. */
+        'probe' => static fn(\mysqli $db): bool =>
+               !_migProbe_tableExists($db, 'tblUserSetlistVersions')
+            || !_migProbe_tableExists($db, 'tblAccountSecurityTokens')
+            || !_migProbe_tableExists($db, 'tblUserAvatars')
+            || !_migProbe_tableExists($db, 'tblUserPublicProfiles')
+            || !_migProbe_columnExists($db, 'tblUsers', 'DeletionRequestedAt')
+            || !_migProbe_columnExists($db, 'tblUsers', 'DeletionDueAt')
+            || !_migProbe_columnExists($db, 'tblUsers', 'DeletionReminderSentAt')
+            || !_migProbe_indexExists($db, 'tblUsers', 'idx_DeletionDue')
+            || !_migProbe_columnExists($db, 'tblSharedSetlists', 'ShowOnProfile')
+            || !_migProbe_columnExists($db, 'tblSongRequests', 'MessageToRequester')
+            || !_migProbe_columnExists($db, 'tblSongRequests', 'NotifyRequester')
+            || !_migProbe_columnExists($db, 'tblSongRequests', 'StatusChangedAt')
+            || !_migProbe_columnExists($db, 'tblSongRequests', 'RequesterSeenAt')
+            || !_migProbe_columnExists($db, 'tblSongRequests', 'NotifiedAt')
+            || !_migProbe_columnExists($db, 'tblPasswordResetTokens', 'IssuedByUserId')
+            || !_migProbe_columnExists($db, 'tblPasswordResetTokens', 'Kind')
+            || !_migProbe_indexExists($db, 'tblPasswordResetTokens', 'idx_IssuedBy')
+            || !_migProbe_columnExists($db, 'tblOrganisationMembers', 'ResetHelpAllowedAt'),
+    ],
 ];

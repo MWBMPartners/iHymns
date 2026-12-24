@@ -959,6 +959,9 @@ CREATE TABLE IF NOT EXISTS tblUsers (
     PreferredLanguagesJson JSON     NULL DEFAULT NULL COMMENT 'Synced per-user language-filter choice — JSON array of canonical IETF BCP 47 tags, highest priority first (e.g. ["pt-BR","en"]; #2137). Lists saved before #2137 hold base codes only and stay valid. Filtering matches by language group. NULL / [] = show all languages (#736)',
     CreatedAt       TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UpdatedAt       TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    DeletionRequestedAt DATETIME NULL DEFAULT NULL COMMENT 'UTC time the person asked for the account to be deleted after the waiting period. NULL = no request',
+    DeletionDueAt DATETIME NULL DEFAULT NULL COMMENT 'UTC time the account will be erased unless the person signs in first. NULL = no request',
+    DeletionReminderSentAt DATETIME NULL DEFAULT NULL COMMENT 'UTC time the reminder before erasure was sent. NULL = not sent',
 
     /* Three separate axes live on this row and are routinely confused:
          Role ....... what you may DO in the admin panel (global_admin > admin
@@ -977,6 +980,7 @@ CREATE TABLE IF NOT EXISTS tblUsers (
     INDEX idx_Email     (Email),
     INDEX idx_Group     (GroupId),
     INDEX idx_Status    (Status),
+    INDEX idx_DeletionDue (DeletionDueAt),
 
     CONSTRAINT fk_Users_Group
         FOREIGN KEY (GroupId) REFERENCES tblUserGroups(Id)
@@ -1081,12 +1085,18 @@ CREATE TABLE IF NOT EXISTS tblPasswordResetTokens (
     CreatedAt       TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
     ExpiresAt       TIMESTAMP       NOT NULL,
     Used            TINYINT(1)      NOT NULL DEFAULT 0,
+    IssuedByUserId INT UNSIGNED NULL DEFAULT NULL COMMENT 'FK tblUsers.Id - the administrator who issued the link. NULL = the person asked for it themselves',
+    Kind VARCHAR(20) NOT NULL DEFAULT 'email' COMMENT 'email | church_admin | site_admin - who issued the link. App-validated, VARCHAR not ENUM (rule #20)',
 
     INDEX idx_User      (UserId),
+    INDEX idx_IssuedBy (IssuedByUserId),
 
     CONSTRAINT fk_ResetTokens_User
         FOREIGN KEY (UserId) REFERENCES tblUsers(Id)
-        ON DELETE CASCADE ON UPDATE CASCADE
+        ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT fk_ResetTokens_IssuedBy
+        FOREIGN KEY (IssuedByUserId) REFERENCES tblUsers(Id)
+        ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 
@@ -1259,6 +1269,7 @@ CREATE TABLE IF NOT EXISTS tblOrganisationMembers (
     OrgId           INT UNSIGNED    NOT NULL,
     Role            VARCHAR(20)     NOT NULL DEFAULT 'member' COMMENT 'owner, admin, member',
     JoinedAt        TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    ResetHelpAllowedAt DATETIME NULL DEFAULT NULL COMMENT 'UTC time the member said their church administrator may help them back into their account. NULL = has not said yes',
 
     PRIMARY KEY (UserId, OrgId),
 
@@ -1554,6 +1565,100 @@ CREATE TABLE IF NOT EXISTS tblAccountEnrolKeys (
 
 
 -- ----------------------------------------------------------------------------
+-- Accounts plan database additions (#2300, phase W1): four new tables
+-- (tblUserSetlistVersions, tblAccountSecurityTokens, tblUserAvatars,
+-- tblUserPublicProfiles) plus optional columns declared inline on tblUsers,
+-- tblSharedSetlists, tblSongRequests, tblPasswordResetTokens and
+-- tblOrganisationMembers. Designed in ONE pass (rule #20).
+-- Mirrors appWeb/.sql/migrate-accounts-ux.php byte for byte.
+-- ----------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS tblUserSetlistVersions (
+    Id               BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    UserId           INT UNSIGNED    NOT NULL COMMENT 'FK tblUsers.Id - whose set list this copy belongs to',
+    SetlistId        VARCHAR(100)    NOT NULL COMMENT 'The client-generated id of the set list (tblUserSetlists.SetlistId)',
+    Name             VARCHAR(200)    NOT NULL COMMENT 'The set list name at the time the copy was saved',
+    SongsJson        MEDIUMTEXT      NOT NULL COMMENT 'The songs of the saved copy, as in tblUserSetlists.SongsJson',
+    SlotsJson        JSON            NULL DEFAULT NULL COMMENT 'The service plan of the saved copy, as in tblUserSetlists.SlotsJson. NULL = no plan',
+    SetlistExpiresAt DATETIME        NULL DEFAULT NULL COMMENT 'The expiry the set list had when the copy was saved, UTC. NULL = none',
+    Reason           VARCHAR(20)     NOT NULL DEFAULT 'overwritten' COMMENT 'overwritten | refused | deleted | expired - why the copy was kept. App-validated, VARCHAR not ENUM (rule #20)',
+    ChangedByKind    VARCHAR(20)     NOT NULL DEFAULT 'owner' COMMENT 'owner | collaborator | share_link - what kind of writer replaced this copy. App-validated, VARCHAR not ENUM (rule #20)',
+    ChangedByUserId  INT UNSIGNED    NULL DEFAULT NULL COMMENT 'FK tblUsers.Id - the account that wrote the change that replaced this copy. NULL = the owner, a share link or an erased account',
+    SavedAt          DATETIME        NOT NULL COMMENT 'UTC time the copy was saved',
+    KeepUntil        DATETIME        NOT NULL COMMENT 'UTC time after which the copy may be tidied away',
+
+    INDEX idx_UserSetlist (UserId, SetlistId, SavedAt),
+    INDEX idx_KeepUntil (KeepUntil),
+    INDEX idx_ChangedBy (ChangedByUserId),
+
+    CONSTRAINT fk_SetlistVersions_User
+        FOREIGN KEY (UserId) REFERENCES tblUsers(Id) ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT fk_SetlistVersions_ChangedBy
+        FOREIGN KEY (ChangedByUserId) REFERENCES tblUsers(Id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  COMMENT='Earlier copies of a set list, kept for a limited time so a replaced or deleted list can be brought back (accounts plan, #2300). Dormant until the set-list history code uses it.';
+
+CREATE TABLE IF NOT EXISTS tblAccountSecurityTokens (
+    TokenHash     CHAR(64)     NOT NULL PRIMARY KEY COMMENT 'sha256 of the link token. The token itself is never stored',
+    UserId        INT UNSIGNED NOT NULL COMMENT 'FK tblUsers.Id - whose account the notice was about',
+    Event         VARCHAR(30)  NOT NULL COMMENT 'password_change | email_change | username_change | deletion_request - which change the notice was sent for. App-validated, VARCHAR not ENUM (rule #20)',
+    PreviousEmail VARCHAR(255) NULL DEFAULT NULL COMMENT 'The address before an email change, so it can be put back. NULL for other events',
+    CreatedAt     DATETIME     NOT NULL COMMENT 'UTC time the link was made',
+    ExpiresAt     DATETIME     NOT NULL COMMENT 'UTC time the link stops working',
+    UsedAt        DATETIME     NULL DEFAULT NULL COMMENT 'UTC time the link was used. Non-NULL = used once, never again',
+
+    INDEX idx_User (UserId),
+    INDEX idx_Expires (ExpiresAt),
+
+    CONSTRAINT fk_SecurityTokens_User
+        FOREIGN KEY (UserId) REFERENCES tblUsers(Id) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  COMMENT='Hashed one-use links sent in account security emails (accounts plan, #2300). Dormant until the security-notice code uses it.';
+
+CREATE TABLE IF NOT EXISTS tblUserAvatars (
+    UserId        INT UNSIGNED  NOT NULL PRIMARY KEY COMMENT 'FK tblUsers.Id - whose picture this is (one per person)',
+    PublicId      VARCHAR(32)   NOT NULL COMMENT 'Random id used in the picture address, so the address never shows the account number',
+    ImageData     MEDIUMBLOB    NULL DEFAULT NULL COMMENT 'The redrawn picture bytes. NULL once the picture has been removed',
+    ContentType   VARCHAR(30)   NOT NULL DEFAULT 'image/jpeg' COMMENT 'Type of the stored picture (image/jpeg, image/png or image/webp). App-validated, VARCHAR not ENUM (rule #20)',
+    Sha256        CHAR(64)      NOT NULL DEFAULT '' COMMENT 'sha256 of the stored bytes, used for caching',
+    ByteSize      INT UNSIGNED  NOT NULL DEFAULT 0 COMMENT 'Size of the stored bytes',
+    UploadedAt    DATETIME      NOT NULL COMMENT 'UTC time the picture was uploaded',
+    RemovedAt     DATETIME      NULL DEFAULT NULL COMMENT 'UTC time an administrator removed the picture. NULL = in place',
+    RemovedBy     INT UNSIGNED  NULL DEFAULT NULL COMMENT 'FK tblUsers.Id - the administrator who removed the picture',
+    RemovedReason VARCHAR(255)  NULL DEFAULT NULL COMMENT 'The reason given for the removal',
+
+    UNIQUE KEY uq_PublicId (PublicId),
+    INDEX idx_RemovedBy (RemovedBy),
+
+    CONSTRAINT fk_UserAvatars_User
+        FOREIGN KEY (UserId) REFERENCES tblUsers(Id) ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT fk_UserAvatars_RemovedBy
+        FOREIGN KEY (RemovedBy) REFERENCES tblUsers(Id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  COMMENT='One uploaded picture per person (accounts plan, #2300). Dormant until the avatar code uses it.';
+
+CREATE TABLE IF NOT EXISTS tblUserPublicProfiles (
+    UserId       INT UNSIGNED NOT NULL PRIMARY KEY COMMENT 'FK tblUsers.Id - whose public page this is (one per person)',
+    Handle       VARCHAR(40)  NOT NULL COMMENT 'The chosen name in the page address. Unique, compared without regard to capitals',
+    IsPublic     TINYINT(1)   NOT NULL DEFAULT 0 COMMENT '1 = the page is switched on by its owner. Off by default',
+    CreatedAt    DATETIME     NOT NULL COMMENT 'UTC time the page was set up',
+    UpdatedAt    DATETIME     NOT NULL COMMENT 'UTC time the page was last changed',
+    HiddenAt     DATETIME     NULL DEFAULT NULL COMMENT 'UTC time an administrator hid the page. NULL = not hidden',
+    HiddenBy     INT UNSIGNED NULL DEFAULT NULL COMMENT 'FK tblUsers.Id - the administrator who hid the page',
+    HiddenReason VARCHAR(255) NULL DEFAULT NULL COMMENT 'The reason given for hiding the page',
+
+    UNIQUE KEY uq_Handle (Handle),
+    INDEX idx_HiddenBy (HiddenBy),
+
+    CONSTRAINT fk_PublicProfiles_User
+        FOREIGN KEY (UserId) REFERENCES tblUsers(Id) ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT fk_PublicProfiles_HiddenBy
+        FOREIGN KEY (HiddenBy) REFERENCES tblUsers(Id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  COMMENT='The optional public profile page of a person, off until they switch it on (accounts plan, #2300). Dormant until the profile page code uses it.';
+
+
+-- ----------------------------------------------------------------------------
 -- tblSharedSetlists
 -- Public, link-shared setlists (anyone with the URL can view). Replaces the
 -- legacy file-based store under APP_SETLIST_SHARE_DIR. ShareId stays the
@@ -1577,6 +1682,7 @@ CREATE TABLE IF NOT EXISTS tblSharedSetlists (
     CreatedAt       TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UpdatedAt       TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     ViewCount       INT UNSIGNED    NOT NULL DEFAULT 0 COMMENT 'Incremented on retrieval for share-link analytics',
+    ShowOnProfile TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1 = a view link shown on its owner public profile page. Off by default',
 
     /* Both user FKs are ON DELETE SET NULL rather than CASCADE, and that is
        the whole design: a share URL handed to a congregation must not 404
@@ -1782,6 +1888,11 @@ CREATE TABLE IF NOT EXISTS tblSongRequests (
     ProposedValue   TEXT            NULL DEFAULT NULL COMMENT 'For corrections: the submitter''s proposed value — the after side of the diff',
     CreatedAt       TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UpdatedAt       TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    MessageToRequester TEXT NULL DEFAULT NULL COMMENT 'Message from the reviewers that the requester can see. Separate from AdminNotes, which stays private',
+    NotifyRequester TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1 = the requester asked to be told when this request changes. Off by default',
+    StatusChangedAt DATETIME NULL DEFAULT NULL COMMENT 'UTC time the status or the message to the requester last changed',
+    RequesterSeenAt DATETIME NULL DEFAULT NULL COMMENT 'UTC time the requester last opened the update. NULL = not seen',
+    NotifiedAt DATETIME NULL DEFAULT NULL COMMENT 'UTC time the requester was last emailed about a change. NULL = not emailed',
 
     INDEX idx_Status      (Status),
     INDEX idx_User        (UserId),
