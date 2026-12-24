@@ -19,11 +19,11 @@ $greeting = $displayName !== '' ? 'Hi ' . $displayName . ',' : 'Hi,';
 <?= $greeting ?>
 
 
-Thanks for joining iHymns. Please confirm this is your email address by following the link below (expires in <?= $expiresHuman ?>):
+<?= !empty($isChange) ? 'The email address on your iHymns account was changed to this one.' : 'Thanks for joining iHymns.' ?> Please confirm this is your email address by following the link below (expires in <?= $expiresHuman ?>):
 
 <?= $link ?>
 
 
-If you didn't sign up, you can ignore this email - no account will be created without confirmation.
+<?= !empty($isChange) ? "If you weren't expecting this, you can ignore this email." : "If you didn't sign up, you can ignore this email - no account will be created without confirmation." ?>
 
 -- iHymns

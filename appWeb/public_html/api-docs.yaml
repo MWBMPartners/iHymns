@@ -5001,7 +5001,7 @@ paths:
                 type: object
                 properties:
                   user:
-                    $ref: "#/components/schemas/User"
+                    $ref: "#/components/schemas/UserWithEmail"
         "401":
           description: Not authenticated
           content:
@@ -5109,7 +5109,19 @@ paths:
       operationId: updateProfile
       tags: [Authentication]
       summary: Update profile
-      description: Update the authenticated user's display name and email.
+      description: |
+        Update the authenticated user's display name and email.
+
+        Omit `email` (or send an empty string) to keep the current address; send
+        `remove_email: true` to take it off the account.
+
+        Changing or removing the address needs confirmation: `current_password`
+        for an account that has one; otherwise `email_code` (a code obtained
+        from `auth_email_login_request` for the CURRENT address) or a fresh
+        `identityToken` + `nonce` from Sign in with Apple. A 403 reply names
+        which in `confirm` (`password`, `email_code`, `apple` or
+        `unavailable`). A changed address is stored unverified, a verification
+        message is sent to it and a notice to the previous one.
       security:
         - bearerAuth: []
       parameters:
@@ -5138,6 +5150,17 @@ paths:
                   description: New email address
                   maxLength: 255
                   example: john@example.com
+                remove_email:
+                  type: boolean
+                current_password:
+                  type: string
+                email_code:
+                  type: string
+                  example: "123456"
+                identityToken:
+                  type: string
+                nonce:
+                  type: string
       responses:
         "409":
           $ref: "#/components/responses/AccountWritesOff"
@@ -5153,6 +5176,10 @@ paths:
                     example: true
                   user:
                     $ref: "#/components/schemas/UserWithEmail"
+                  email_changed:
+                    type: boolean
+                  verification_email_sent:
+                    type: boolean
         "400":
           description: Validation error
           content:
@@ -5161,6 +5188,24 @@ paths:
                 $ref: "#/components/schemas/Error"
         "401":
           description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: The address change needs confirmation, or the confirmation was wrong
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Address already registered, or removal would leave no way to sign in
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: Too many attempts
           content:
             application/json:
               schema:

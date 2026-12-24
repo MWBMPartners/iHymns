@@ -1,5 +1,10 @@
 ## [unreleased] — alpha
 
+- change(account): changing your email address now asks you to confirm it is you (your current
+  password, or a code sent to your current address), and the new address needs verifying. A notice
+  goes to the previous address. Saving only your display name is unchanged. The same address rules
+  apply when an administrator edits an account.
+
 ## [1.7.0] — 2026-12-22
 
 - feat(apple): **a song tapped in a list is kept when an iPhone Duo opens or closes** (#2283, D-023) — list screens now use Apple's list-selection pattern (`SectionRoute`, `IHSectionLink`/`IHSectionList`, `AppNavigationState.selection`/`compactColumn`); the place is saved with `@SceneStorage` and forgotten on force-quit. Also: read-only companion loader, per-section Spread, Duo UI tests (`appApple/UITests/DuoPoseTests.swift`) and a rewritten mutation-proven guard `tests/test-apple-duo-navigation.js`.
