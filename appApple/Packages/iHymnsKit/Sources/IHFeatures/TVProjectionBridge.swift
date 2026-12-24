@@ -98,7 +98,7 @@ enum TVProjectionBridge {
             return nil
 
         case .hello, .endControl, .ping, .state, .ack, .error, .pong, .capabilities,
-             .pairChallenge, .pairConfirm, .pairSuccess:
+             .pairChallenge, .pairConfirm, .pairSuccess, .signInRequest:
             // Transport/pairing concerns `TVListenerActor` (`IHLive`)
             // already resolved before this bridge ever sees a
             // `ControlEvent` — this file's header comment. Named

@@ -68,6 +68,8 @@ extension IHRPFrame: Codable {
         // #1421 (PR-6 spec §4) — the pairing sub-protocol's own fields.
         // `token` (above) is REUSED for `pairSuccess`, not re-declared.
         case proof, nonce, deviceName
+        // S2 (#2334): the short sign-in code the TV is showing. Nothing else rides with it.
+        case userCode
     }
 
     // One `case` per `IHRPMessage` kind is the whole point of this custom
@@ -163,6 +165,11 @@ extension IHRPFrame: Codable {
                 throw IHRPDecodingError.missingField("token", forType: type)
             }
             self.message = .pairSuccess(token: token)
+        case "signInRequest":
+            guard let userCode = try container.decodeIfPresent(String.self, forKey: .userCode) else {
+                throw IHRPDecodingError.missingField("userCode", forType: type)
+            }
+            self.message = .signInRequest(userCode: userCode)
         default:
             throw IHRPDecodingError.unknownMessageType(type)
         }
@@ -216,6 +223,8 @@ extension IHRPFrame: Codable {
             try container.encodeIfPresent(deviceName, forKey: .deviceName)
         case .pairSuccess(let token):
             try container.encode(token, forKey: .token)
+        case .signInRequest(let userCode):
+            try container.encode(userCode, forKey: .userCode)
         }
     }
 }

@@ -168,6 +168,15 @@ public enum IHRPMessage: Sendable, Equatable {
     /// token the remote must persist (Keychain, `synchronizable: false` —
     /// PR-7's job). **Never logged.**
     case pairSuccess(token: String)
+
+    // MARK: TV → phone, after the baseline (S2, #2334, capability `signInRequest`)
+
+    /// TV → one of its PAIRED phones: "this TV is showing the sign-in code `userCode`;
+    /// ask the person if they want to approve it". Carries the short code that is
+    /// already on the TV's screen and NOTHING else: never the long device code the
+    /// TV polls with, never a token. The phone looks the code up and approves with
+    /// its OWN account sign-in; the TV's own sign-in comes from the server.
+    case signInRequest(userCode: String)
 }
 
 // MARK: - #1420 logging-safe case name (mirrors `IHAPI/APIError.swift`'s
@@ -202,6 +211,7 @@ extension IHRPMessage {
         case .pairChallenge: return "pairChallenge"
         case .pairConfirm: return "pairConfirm"
         case .pairSuccess: return "pairSuccess"
+        case .signInRequest: return "signInRequest"
         }
     }
 
@@ -222,6 +232,8 @@ extension IHRPMessage {
              .setAppearance, .endControl, .ping, .state, .ack, .error, .pong,
              .capabilities, .pairChallenge, .pairConfirm, .pairSuccess:
             return nil
+        case .signInRequest:
+            return .signInRequest
         }
     }
 
@@ -243,7 +255,7 @@ extension IHRPMessage {
              .nextLine, .prevLine, .jumpLine, .setDisplayState, .scroll,
              .setAppearance, .endControl, .ping, .pairConfirm:
             return true
-        case .state, .ack, .error, .pong, .capabilities, .pairChallenge, .pairSuccess:
+        case .state, .ack, .error, .pong, .capabilities, .pairChallenge, .pairSuccess, .signInRequest:
             return false
         }
     }

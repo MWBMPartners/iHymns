@@ -77,6 +77,10 @@ extension RemoteControlCoordinator {
             // file's header for why the next phase is a coordinator-driven
             // side effect, not a pure mapping.
             return current
+        case .signInRequested:
+            // S2 (#2334): a sign-in question never changes which screen the remote shows; the
+            // coordinator presents it as a sheet over whatever is there.
+            return current
         }
     }
 }

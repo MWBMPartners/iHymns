@@ -323,6 +323,10 @@ public final class HeadlessRelayDriver: HeadlessRelayServicing {
             await session?.cancelPairing()
             pendingFailureOverride = .repairNeeded
             await execute(policy.handle(.sessionFailed))
+        case .signInRequested:
+            // S2 (#2334): a TV sign-in question is for a person looking at a screen. The watch
+            // relay never shows it and never answers it.
+            break
         case .paired, .suspended:
             // Unreachable on this path (token pre-armed / driver never
             // suspends) — defensive.

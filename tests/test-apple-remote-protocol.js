@@ -181,16 +181,16 @@ check('found both sending places (phone and TV)', senders.senders.length >= 2, s
 check('every sending place checks the capability first', senders.problems.length === 0, senders.problems.join('; '));
 
 /* ---- self-tests: mutated copies of the real source are judged red ---- */
-const withCase = messageCode.replace(/(\n\s*case\s+pairSuccess\(token: String\))/, '$1\n    case signInRequest(shortCode: String)');
+const withCase = messageCode.replace(/(\n\s*case\s+pairSuccess\(token: String\))/, '$1\n    case futureProbe(shortCode: String)');
 check('self-test: the mutant adds a case', withCase !== messageCode);
-check('self-test: a new case with no feature gate is caught', judgeCases(withCase).problems.some((p) => /signInRequest/.test(p)));
-const gatedOk = withCase.replace(/\.capabilities, \.pairChallenge, \.pairConfirm, \.pairSuccess:\n(\s*)return nil/, '.capabilities, .pairChallenge, .pairConfirm, .pairSuccess:\n$1return nil\n        case .signInRequest:\n$1return .stateTextScale');
+check('self-test: a new case with no feature gate is caught', judgeCases(withCase).problems.some((p) => /futureProbe/.test(p)));
+const gatedOk = withCase.replace(/\.capabilities, \.pairChallenge, \.pairConfirm, \.pairSuccess:\n(\s*)return nil/, '.capabilities, .pairChallenge, .pairConfirm, .pairSuccess:\n$1return nil\n        case .futureProbe:\n$1return .stateTextScale');
 check('self-test: the same case WITH a feature gate passes', judgeCases(gatedOk).problems.length === 0, judgeCases(gatedOk).problems.join('; '));
-const inNil = withCase.replace('.capabilities, .pairChallenge,', '.capabilities, .signInRequest, .pairChallenge,');
-check('self-test: a new case put in the `return nil` group is caught', judgeCases(inNil).problems.some((p) => /signInRequest/.test(p)));
-const titled = gatedOk.replace('case signInRequest(shortCode: String)', 'case signInRequest(title: String)');
+const inNil = withCase.replace('.capabilities, .pairChallenge,', '.capabilities, .futureProbe, .pairChallenge,');
+check('self-test: a new case put in the `return nil` group is caught', judgeCases(inNil).problems.some((p) => /futureProbe/.test(p)));
+const titled = gatedOk.replace('case futureProbe(shortCode: String)', 'case futureProbe(title: String)');
 check('self-test: a `title:` label on a new case is caught', judgeCases(titled).problems.some((p) => /title/.test(p)));
-const tokened = gatedOk.replace('case signInRequest(shortCode: String)', 'case signInRequest(accessToken: String)');
+const tokened = gatedOk.replace('case futureProbe(shortCode: String)', 'case futureProbe(accessToken: String)');
 check('self-test: a token label on a new case is caught', judgeCases(tokened).problems.some((p) => /token/.test(p)));
 const shortCodeOk = gatedOk;
 check('self-test: a short code label on a new case is allowed', judgeCases(shortCodeOk).problems.length === 0);
@@ -208,6 +208,111 @@ for (const [label, file] of [['the TV', tvFile], ['the phone', phoneFile]]) {
     const mutant = { ...codeByFile, [file]: codeByFile[file].replace(/\brequiredFeature\b/g, 'somethingElse') };
     check('self-test: removing the capability check from ' + label + ' is caught', file && judgeSenders(mutant).problems.length > 0);
 }
+
+/* ---- S2 (#2334): approving a TV's sign-in from the phone ----
+ * The message carries the short code and nothing else; the long device code and any token never ride
+ * the LAN link; and an approval is made ONLY from a button's action, never from `.task`, `.onAppear`,
+ * a timer or a state change. */
+const allFiles = appSwiftFiles().filter((f) => !/\/Tests\//.test(f));
+const allCode = Object.fromEntries(allFiles.map((f) => [f, strip(read(f))]));
+
+/** The labels of the `signInRequest` case: must be exactly ['userCode']. */
+function judgeSignInMessage(code) {
+    const c = messageCases(code).find((x) => x.name === 'signInRequest');
+    if (!c) return ['signInRequest case not found'];
+    return c.labels.length === 1 && c.labels[0] === 'userCode' ? [] : ['signInRequest labels are [' + c.labels.join(', ') + '], not [userCode]'];
+}
+
+/** The LAN-link files must never mention the long device code. */
+function judgeNoDeviceCodeOnLink(byFile) {
+    const bad = [];
+    for (const [file, code] of Object.entries(byFile)) {
+        if (!/\/IHLive\/LANRemote\/|TVRemoteControlCoordinator\.swift$/.test(file)) continue;
+        if (/\bdeviceCode\b|\bdevice_code\b/.test(code)) bad.push(file.split('/').pop() + ' mentions the device code');
+    }
+    return bad;
+}
+
+/** `.approve()` (the model's approval) may be called only from a Button / bigButton action, never from a lifecycle modifier;
+ *  the server call `authDeviceCodeDecide(` only from the live service; the model's private `decide(` only from approve()/notNow(). */
+function judgeApprovalOnlyFromButtons(byFile) {
+    const problems = [];
+    let approveCalls = 0;
+    for (const [file, code] of Object.entries(byFile)) {
+        const name = file.split('/').pop();
+        if (/ApproveTVSignInModel\.swift$/.test(file)) {
+            // the private decide is reached only from the two named button actions
+            const callers = [...code.matchAll(/func\s+(\w+)\s*\([^)]*\)[^{]*\{/g)].filter((m) => /\bdecide\(approve:/.test(braceBlock(code, code.indexOf('{', m.index)))).map((m) => m[1]);
+            const bad = callers.filter((n) => !['approve', 'notNow', 'decide'].includes(n));
+            if (bad.length) problems.push(name + ': decide( called from ' + bad.join(', '));
+            continue;
+        }
+        if (/authDeviceCodeDecide\(/.test(code) && !/LiveTVSignInApprovalService\.swift$/.test(file) && !/AuthDeviceCodeApproveEndpoints\.swift$/.test(file)) {
+            problems.push(name + ': calls authDeviceCodeDecide outside the live approval service');
+        }
+        for (const m of code.matchAll(/\.approve\(\)/g)) {
+            approveCalls++;
+            const lineStart = code.lastIndexOf('\n', m.index) + 1;
+            const context = code.slice(Math.max(0, code.lastIndexOf('\n', lineStart - 2) + 1), m.index);
+            if (!/\bButton\b|\bbigButton\(/.test(context)) problems.push(name + ': .approve() is not inside a button action');
+        }
+        for (const mod of ['.task', '.onAppear', '.onChange', '.onReceive', '.onDisappear']) {
+            let from = 0;
+            for (;;) {
+                const at = code.indexOf(mod, from);
+                if (at < 0) break;
+                from = at + mod.length;
+                const open = code.indexOf('{', at);
+                if (open < 0 || open - at > 200) continue;
+                if (/\.approve\(\)|authDeviceCodeDecide\(|\.notNow\(\)/.test(braceBlock(code, open))) problems.push(name + ': a ' + mod + ' block makes a decision');
+            }
+        }
+    }
+    return { problems, approveCalls };
+}
+
+/** The phone's approval helper and live service never touch a token. */
+function judgePhoneHoldsNoToken(byFile) {
+    const bad = [];
+    for (const [file, code] of Object.entries(byFile)) {
+        if (!/ApproveTVSignInModel\.swift$|LiveTVSignInApprovalService\.swift$|ApproveTVSheet\.swift$/.test(file)) continue;
+        if (/\b(?:bearerToken|accessToken|authToken|token)\b/i.test(code)) bad.push(file.split('/').pop() + ' mentions a token');
+    }
+    return bad;
+}
+
+const signInMsgProblems = judgeSignInMessage(messageCode);
+check('S2: the signInRequest message carries the short code (userCode) and nothing else', signInMsgProblems.length === 0, signInMsgProblems.join('; '));
+check('S2: the long device code never appears in the LAN link or the TV coordinator', judgeNoDeviceCodeOnLink(allCode).length === 0, judgeNoDeviceCodeOnLink(allCode).join('; '));
+const approval = judgeApprovalOnlyFromButtons(allCode);
+check('S2: approval is called only from a button action', approval.problems.length === 0 && approval.approveCalls >= 1, approval.problems.join('; ') + ' calls=' + approval.approveCalls);
+check('S2: the phone helper and live service hold no token', judgePhoneHoldsNoToken(allCode).length === 0, judgePhoneHoldsNoToken(allCode).join('; '));
+
+check('self-test: an extra label on signInRequest is caught', judgeSignInMessage(messageCode.replace('case signInRequest(userCode: String)', 'case signInRequest(userCode: String, deviceCode: String)')).length > 0);
+const sheetFile = Object.keys(allCode).find((f) => /ApproveTVSheet\.swift$/.test(f));
+const liveFile = Object.keys(allCode).find((f) => /LiveTVSignInApprovalService\.swift$/.test(f));
+const modelFile = Object.keys(allCode).find((f) => /ApproveTVSignInModel\.swift$/.test(f));
+check('S2: found the sheet, the live service and the model', !!(sheetFile && liveFile && modelFile));
+const autoApprove = { ...allCode, [sheetFile]: allCode[sheetFile].replace('.task { await model.begin() }', '.task { await model.begin(); await model.approve() }') };
+check('self-test: approving from .task is caught', judgeApprovalOnlyFromButtons(autoApprove).problems.length > 0);
+const looseSheet = allCode[sheetFile].replace(/bigButton\([^)]*\) \{ Task \{ await model\.approve\(\) \} \}/, 'Task { await model.approve() }');
+check('self-test: an approve call that is not in a button is caught', looseSheet !== allCode[sheetFile] && judgeApprovalOnlyFromButtons({ ...allCode, [sheetFile]: looseSheet }).problems.some((p) => /not inside a button/.test(p)));
+const deviceOnLink = { ...allCode, [Object.keys(allCode).find((f) => /IHRPPayloads\.swift$/.test(f))]: 'let deviceCode = 1' };
+check('self-test: the device code on the LAN link is caught', judgeNoDeviceCodeOnLink(deviceOnLink).length > 0);
+const outside = { ...allCode, 'stray.swift': 'func go() async { _ = try? await api.authDeviceCodeDecide(userCode: "x", approve: true) }' };
+check('self-test: a decision call outside the live service is caught', judgeApprovalOnlyFromButtons(outside).problems.length > 0);
+const tokenized = { ...allCode, [modelFile]: allCode[modelFile] + '\nlet token = 1' };
+check('self-test: a token in the phone helper is caught', judgePhoneHoldsNoToken(tokenized).length > 0);
+/** `begin()` (what runs when the sheet opens) must not decide anything. */
+function judgeBeginDoesNotDecide(code) {
+    const at = code.search(/func\s+begin\s*\(\s*\)[^{]*\{/);
+    if (at < 0) return ['begin() not found'];
+    return /\bapprove\(\)|\bnotNow\(\)|\bdecide\(/.test(braceBlock(code, code.indexOf('{', at))) ? ['begin() makes a decision'] : [];
+}
+check('S2: opening the sheet (begin) never approves or denies', judgeBeginDoesNotDecide(allCode[modelFile]).length === 0, judgeBeginDoesNotDecide(allCode[modelFile]).join('; '));
+const selfApprove = allCode[modelFile].replace(/(func\s+begin\s*\(\s*\)[^{]*\{)/, '$1 await approve()');
+check('self-test: begin() approving by itself is caught', selfApprove !== allCode[modelFile] && judgeBeginDoesNotDecide(selfApprove).length > 0);
+
 const stray = { ...codeByFile, 'stray.swift': 'func sneak() { _ = try? IHRPFramer.encode(Data()) }' };
 check('self-test: a new sending place with no check is caught', judgeSenders(stray).problems.some((p) => /sneak/.test(p)));
 

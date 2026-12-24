@@ -16,6 +16,9 @@ import SwiftUI
 struct TVSignInView: View {
     @State private var model: DeviceCodeSignInModel
     @Environment(\.dismiss) private var dismiss
+    /// S2 (#2334): the TV's remote-control receiver, for "Ask <phone>". `nil` = no phone button.
+    @Environment(\.tvRemoteCoordinator) private var remoteCoordinator
+    @State private var askResult: Int?
 
     init(rootViewModel: AppRootViewModel) {
         _model = State(initialValue: rootViewModel.makeDeviceCodeSignInModel())
@@ -92,6 +95,23 @@ struct TVSignInView: View {
                     .font(.system(.largeTitle, design: .monospaced, weight: .bold))
                     .accessibilityLabel("Code \(TVSignInText.spokenCode(display.userCode))")
                 Text("Waiting for approval…")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                askPhone(code: display.userCode)
+            }
+        }
+    }
+
+    /// "Ask Ruth's iPhone": sends only the short code to this TV's trusted phones. The QR picture stays
+    /// on screen either way, so a closed phone app never blocks signing in.
+    @ViewBuilder
+    private func askPhone(code: String) -> some View {
+        if let coordinator = remoteCoordinator, let title = coordinator.askPhoneButtonTitle {
+            Button(title) {
+                Task { askResult = await coordinator.askPhonesToApproveSignIn(userCode: code) }
+            }
+            if let askResult {
+                Text(TVSignInText.askedPhone(count: askResult))
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }

@@ -69,6 +69,9 @@ public final class RemoteControlCoordinator {
     /// up for real needs a small, separate `RemoteSessionActor` addition —
     /// tracked as follow-up, not guessed at here.
     public private(set) var localNetworkDenied = false
+    /// S2 (#2334): the TV this phone controls asked the person to approve its sign-in. The
+    /// phone shows `ApproveTVSheet` for it. Nothing is approved until a button is tapped.
+    public private(set) var pendingTVSignIn: TVSignInRequest?
 
     /// `internal` (not `private`, #1423/#1425) — the relocated persistence
     /// helpers in `RemoteControlCoordinator+Persistence.swift` need direct
@@ -375,12 +378,15 @@ public final class RemoteControlCoordinator {
             isManualConnectInFlight = false
             lastManualParsed = nil
         case .ended:
+            pendingTVSignIn = nil
             currentTVName = nil
             currentFingerprint = nil
             isManualConnectInFlight = false
             lastManualParsed = nil
         case .awaitingFingerprintConfirmation(let fingerprint):
             await handleFingerprintObservation(fingerprint)
+        case .signInRequested(let userCode):
+            pendingTVSignIn = Self.pendingSignIn(after: userCode, current: pendingTVSignIn, tvName: tvName)
         case .awaitingCodeEntry, .detached, .suspended:
             break
         }
@@ -388,6 +394,19 @@ public final class RemoteControlCoordinator {
         // #1423 — the relay tap: publishes ALREADY-APPLIED state, never a
         // second `session.events` consumer (spec §6.1/D-2).
         relayPublish()
+    }
+
+    /// The person closed the approval sheet (Not now, or finished). Nothing is sent to the TV.
+    public func dismissTVSignIn() {
+        pendingTVSignIn = nil
+    }
+
+    /// A new request replaces an older one for a DIFFERENT code (the TV moved on to a new code);
+    /// a repeat of the same code keeps the sheet that is already open.
+    nonisolated static func pendingSignIn(after userCode: String, current: TVSignInRequest?, tvName: String) -> TVSignInRequest? {
+        guard IHRPSignInCode.isWellFormed(userCode) else { return current }
+        if let current, current.userCode == userCode { return current }
+        return TVSignInRequest(userCode: userCode, tvName: tvName)
     }
 
     // `persistPaired(token:resolved:)` + `touchLastConnected()` live in

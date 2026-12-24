@@ -34,6 +34,9 @@ public enum IHRPFeature: String, Sendable, CaseIterable {
     /// The TV reports how many sections the current song has, in
     /// `state.sectionCount`.
     case stateSectionCount
+    /// The TV may ask this phone to approve the TV's sign-in (`signInRequest`,
+    /// S2 #2334). The message carries only the short code on the TV's screen.
+    case signInRequest
 }
 
 public enum IHRPFeatures {

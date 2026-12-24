@@ -41,6 +41,8 @@ public struct TVSettingsRemoteView: View {
             trustedRemotesSection
         }
         .navigationTitle("Settings")
+        // S2 (#2334): the Sign in screen opened from "Account" reads this to offer "Ask <phone>".
+        .environment(\.tvRemoteCoordinator, coordinator)
         .confirmationDialog(
             "Revoke this remote?",
             isPresented: isPresentingRevokeConfirmation,

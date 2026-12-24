@@ -31,6 +31,13 @@ enum TVSignInText {
         code.map { $0 == "-" ? "dash" : String($0) }.joined(separator: " ")
     }
 
+    /// What to say after "Ask <phone>" was pressed, given how many phones were asked (S2, #2334).
+    static func askedPhone(count: Int) -> String {
+        count > 0
+            ? "Asked. Check your phone and tap Approve."
+            : "No paired phone is connected right now. Open iHymns on your phone, or scan the picture."
+    }
+
     /// What to say for each state that is not "waiting" (or `nil` when the state shows a code).
     static func message(for state: DeviceCodeSignInState) -> String? {
         switch state {

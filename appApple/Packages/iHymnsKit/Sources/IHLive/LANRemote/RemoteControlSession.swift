@@ -117,6 +117,10 @@ public actor RemoteControlSession {
         /// Decision D-3 — REQUIRED, never skippable) before any code is
         /// typed.
         case awaitingFingerprintConfirmation(fingerprintHex: String)
+        /// S2 (#2334): the TV this phone is paired with and controlling asks the person to
+        /// approve the TV's sign-in. Only the short on-screen code; the phone then looks it
+        /// up and approves (or not) with its OWN account sign-in, on a button the person taps.
+        case signInRequested(userCode: String)
     }
 
     let configuration: Configuration

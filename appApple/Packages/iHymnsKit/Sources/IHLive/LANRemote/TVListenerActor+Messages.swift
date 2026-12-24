@@ -123,7 +123,7 @@ extension TVListenerActor {
         case .ping:
             send(id: id, message: .pong)
 
-        case .hello, .state, .ack, .error, .pong, .capabilities, .pairChallenge, .pairConfirm, .pairSuccess:
+        case .hello, .state, .ack, .error, .pong, .capabilities, .pairChallenge, .pairConfirm, .pairSuccess, .signInRequest:
             // A duplicate `hello`, a response-only case a well-behaved
             // remote should never SEND, or one of the pairing-sub-protocol
             // cases (#1421, PR-6 spec §1's explicit reject-list — a PAIRED
@@ -167,6 +167,22 @@ extension TVListenerActor {
         for (id, state) in connections where state.pairingPhase.isPaired {
             send(id: id, message: message)
         }
+    }
+
+    /// S2 (#2334): asks the TV's trusted phones to approve this TV's sign-in. Sends the short
+    /// code only, and only to connections that are PAIRED and have announced `signInRequest`
+    /// (`IHRPSignInAudience`). Never approves anything itself.
+    ///
+    /// - Returns: How many phones were asked (0 = none connected, or all too old).
+    @discardableResult
+    public func requestSignIn(userCode: String) -> Int {
+        guard IHRPSignInCode.isWellFormed(userCode) else { return 0 }
+        let candidates = connections.map {
+            IHRPSignInAudience.Candidate(id: $0.key, isPaired: $0.value.pairingPhase.isPaired, features: $0.value.remoteFeatures)
+        }
+        let targets = IHRPSignInAudience.recipients(among: candidates)
+        for id in targets { send(id: id, message: .signInRequest(userCode: userCode)) }
+        return targets.count
     }
 
     /// Called by PR-6's pairing-ceremony UI once a `.pairing` connection

@@ -79,6 +79,14 @@ public struct RemoteControlView: View {
                     onCancel: { isPresentingPairingSheet = false }
                 )
             }
+            .sheet(item: Binding(
+                get: { coordinator.pendingTVSignIn },
+                set: { if $0 == nil { coordinator.dismissTVSignIn() } }
+            )) { request in
+                // S2 (#2334): the TV asked this phone to approve its sign-in. Nothing happens
+                // until the person taps a button inside the sheet.
+                ApproveTVSheet(request: request, rootViewModel: rootViewModel, onClose: { coordinator.dismissTVSignIn() })
+            }
             .sheet(isPresented: $isPresentingManualSheet) {
                 ManualConnectSheet(
                     onConnect: { host, port in

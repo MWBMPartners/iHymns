@@ -219,6 +219,31 @@ public final class TVRemoteControlCoordinator {
         }
     }
 
+    /// S2 (#2334): asks the TV's trusted phones to approve the sign-in the TV is showing `userCode` for.
+    /// Only the short on-screen code is sent, and only to paired phones that understand it. Never
+    /// approves anything; the person taps Approve on the phone.
+    ///
+    /// - Returns: How many phones were asked (0 = none connected right now).
+    public func askPhonesToApproveSignIn(userCode: String) async -> Int {
+        guard let listener else { return 0 }
+        return await listener.requestSignIn(userCode: userCode)
+    }
+
+    /// The label for the TV's "ask my phone" button: the phone's own name when exactly one phone
+    /// is trusted (for example "Ask Ruth's iPhone"), else a general one. `nil` = no trusted phone,
+    /// so no button.
+    public var askPhoneButtonTitle: String? {
+        Self.askPhoneButtonTitle(trustedPhoneNames: managedRemotes.filter { !$0.isRevocationPending }.map { $0.metadata.name })
+    }
+
+    nonisolated static func askPhoneButtonTitle(trustedPhoneNames: [String?]) -> String? {
+        guard !trustedPhoneNames.isEmpty else { return nil }
+        if trustedPhoneNames.count == 1, let name = trustedPhoneNames[0]?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+            return "Ask \(name)"
+        }
+        return "Ask a paired phone"
+    }
+
     /// Includes any failed removal whose Keychain row is temporarily unreadable.
     public var managedRemotes: [PairedRemoteRecord] {
         let listed = Set(pairedRemotes.map(\.tokenHashHex))

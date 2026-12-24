@@ -72,3 +72,35 @@ struct AuthDeviceCodeAPITests {
         #expect(DeviceCodePollRefusal(APIClient.classifyMachineRefusal(httpStatus: 400, body: v2, capturingReason: true) ?? .decoding) == .slowDown)
     }
 }
+
+@Suite("auth_device_code approve calls (S2, #2334)")
+struct AuthDeviceCodeApproveAPITests {
+    @Test("The look-up is a signed-in GET carrying only the short code")
+    func lookupEndpoint() {
+        let e = Endpoint.authDeviceCodeLinkLookup(userCode: "WXYZ-1234")
+        #expect(e.action == "auth_device_code_link_lookup")
+        #expect(e.httpMethod == "GET" && e.requiresAuth && e.httpBody == nil)
+        #expect(e.queryItems.count == 1 && e.queryItems[0].name == "user_code" && e.queryItems[0].value == "WXYZ-1234")
+    }
+
+    @Test("Approve and deny are signed-in POSTs whose body is the short code alone")
+    func decisionEndpoints() throws {
+        for (approve, action) in [(true, "auth_device_code_approve"), (false, "auth_device_code_deny")] {
+            let e = try Endpoint.authDeviceCodeDecision(userCode: "WXYZ-1234", approve: approve)
+            #expect(e.action == action && e.httpMethod == "POST" && e.requiresAuth)
+            let raw = try #require(e.httpBody)
+            let json = try #require(try JSONSerialization.jsonObject(with: raw) as? [String: String])
+            #expect(json == ["user_code": "WXYZ-1234"])
+        }
+    }
+
+    @Test("Reads a found code and a not-found answer")
+    func decodeLookup() throws {
+        let found = try APIClient.decodeDeviceCodeLookup(from: Data(#"{"ok":true,"userCode":"WXYZ-1234","expiresIn":240}"#.utf8))
+        #expect(found == .found(userCode: "WXYZ-1234", expiresIn: 240))
+        let none = try APIClient.decodeDeviceCodeLookup(from: Data(#"{"ok":false,"error":"not_found"}"#.utf8))
+        #expect(none == .notFound)
+        #expect(throws: APIError.self) { try APIClient.decodeDeviceCodeLookup(from: Data("nope".utf8)) }
+        #expect(throws: APIError.self) { try APIClient.decodeDeviceCodeLookup(from: Data(#"{"ok":true}"#.utf8)) }
+    }
+}

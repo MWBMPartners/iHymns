@@ -234,6 +234,14 @@ extension RemoteControlSession {
             await apply(effect)
         case .pong:
             health.onPong()
+        case .signInRequest(let userCode):
+            // S2 (#2334). Only from the TV this phone is attached to (a pinned, trusted link),
+            // and only a well-formed short code. The code itself is never logged.
+            guard isAttached, let shown = IHRPSignInCode.display(userCode) else {
+                IHLog.remote.notice("lanremote.signin request dropped")
+                return
+            }
+            eventContinuation.yield(.signInRequested(userCode: shown))
         default:
             break
         }
