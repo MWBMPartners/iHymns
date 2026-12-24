@@ -208,3 +208,18 @@ git add .claude/sessions/ && git commit -m "chore(sessions): sync"
 The scrubber redacts known token shapes (Anthropic, GitHub, AWS, Google, `Bearer`, private keys). It does **not** catch a password typed into a prompt or customer data in a test fixture. Always review the diff. See `.claude/sessions/README.md` for the full policy.
 
 Per-user global memory (`~/.claude/CLAUDE.md`) stays on the user's machine — it's not project policy. If guidance from a session turns out to be permanent, copy it into `.claude/project-rules.md` here so future sessions pick it up automatically.
+
+## Standing Rule: keep records, flag them, don't delete (owner directive, 2026-12-24)
+
+This applies to every session and every AI tool.
+
+**Unless legally required, database records are not removed.** Flag them instead (inactive, expired, revoked and so on, as fits), and log on the record:
+
+- when it was first created,
+- when it was last updated,
+- when it was deactivated,
+- when it expired.
+
+**Why:** it allows far more for troubleshooting, debugging and tracing.
+
+**Reading of "legally required" (Claude's, not the owner's words):** where data protection law requires personal data to go (an erasure request, or the end of a stated keeping time), empty the personal data and keep the flagged record with its dates.
