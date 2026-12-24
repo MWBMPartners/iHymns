@@ -774,6 +774,14 @@ $csrf = csrfToken();
                                         </form>
                                     </td>
                                     <td class="text-end">
+                                        <?php if ((int)($m['UserId'] ?? 0) !== $userId): ?>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" title="Help them sign in"
+                                                data-reset-help-admin="church" data-org-id="<?= $orgId ?>" data-user-id="<?= (int)($m['UserId'] ?? 0) ?>"
+                                                data-username="<?= htmlspecialchars((string)$m['Username'], ENT_QUOTES) ?>"
+                                                aria-label="Help <?= htmlspecialchars((string)$m['Username'], ENT_QUOTES) ?> sign in">
+                                            <i class="bi bi-life-preserver" aria-hidden="true"></i>
+                                        </button>
+                                        <?php endif; ?>
                                         <form method="POST" class="d-inline"
                                               data-confirm="Remove <?= htmlspecialchars($m['Username'], ENT_QUOTES) ?> from this organisation?" data-confirm-label="Remove">
                                             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
@@ -1133,6 +1141,8 @@ $csrf = csrfToken();
     });
 </script>
 <?php endif; ?>
+
+<?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'reset-help-dialog.php'; ?>
 
 <?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-footer.php'; ?>
 </body>

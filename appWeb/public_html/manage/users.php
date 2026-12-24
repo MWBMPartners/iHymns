@@ -711,6 +711,15 @@ function canManage(array $target, array $actor): bool {
                                         <i class="bi <?= $usersWithProfile[(int)$u['id']] ? 'bi-eye' : 'bi-eye-slash' ?>" aria-hidden="true"></i>
                                     </button>
                                     <?php endif; ?>
+                                    <!-- Help them sign in (#2300 W3): a one-use link, for a person with no email. Not for yourself. -->
+                                    <?php if (!$isSelf && $uState !== 'deleted' && empty($u['email']) && userHasEntitlement('edit_users', $currentUser['role'] ?? null)): ?>
+                                    <button type="button" class="btn btn-outline-secondary" title="Help them sign in"
+                                            data-reset-help-admin="site" data-user-id="<?= (int)$u['id'] ?>"
+                                            data-username="<?= htmlspecialchars($u['username'], ENT_QUOTES) ?>"
+                                            aria-label="Help <?= htmlspecialchars($u['username'], ENT_QUOTES) ?> sign in">
+                                        <i class="bi bi-life-preserver" aria-hidden="true"></i>
+                                    </button>
+                                    <?php endif; ?>
                                     <!-- Reset Password -->
                                     <button class="btn btn-outline-secondary" title="Reset password"
                                             aria-label="Reset password for <?= htmlspecialchars($u['username'], ENT_QUOTES) ?>"
@@ -1136,6 +1145,8 @@ function canManage(array $target, array $actor): bool {
         import { bootSortableTables } from '/js/modules/admin-table-sort.js?v=<?= filemtime(dirname(__DIR__) . '/js/modules/admin-table-sort.js') ?>';
         bootSortableTables();
     </script>
+
+    <?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'reset-help-dialog.php'; ?>
 
     <?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-footer.php'; ?>
 </body>

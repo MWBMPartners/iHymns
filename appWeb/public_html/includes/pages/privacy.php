@@ -179,6 +179,18 @@ $appUrl = $app["Application"]["Website"]["URL"];
                 time). If you then sign out on purpose, that set-aside copy is deleted as well.
             </p>
             <p>
+                <strong>Helping you back in.</strong> If your account has no email address, you can say that a church
+                you belong to may help you back in if you forget your password. It is asked once, and you can change
+                your answer at any time in Settings, under Security, in Who can help me back in. Nobody can make you
+                a sign-in link unless you said yes (a site administrator can also do it for an account with no email
+                address). The administrator has to prove who they are
+                again first, and the link works once, for one hour. When a link is made, and when it is used, you get
+                a notice in the app. Anyone who has the link could sign in as you, so a link you did not ask for can be
+                cancelled in the same place. The fact that a link was made, and by whom, is kept in the activity log for
+                the site administrators; the link itself is never kept anywhere readable. After a link is used your
+                other devices are signed out.
+            </p>
+            <p>
                 <strong>Signed-in devices.</strong> Once this is switched on for the site, each device you sign in on
                 (each Apple device included) gets its own sign-in, so signing out of one does not sign out the others.
                 In Settings, under Signed-in devices, you can see your devices, sign any one of them out, or choose
