@@ -272,12 +272,12 @@ public struct SongPagerView: View {
         if reduceMotion { return .opacity }
         switch lastDirection {
         case .forward:
-            .asymmetric(
+            return .asymmetric(
                 insertion: .move(edge: .trailing).combined(with: .opacity),
                 removal: .move(edge: .leading).combined(with: .opacity)
             )
         case .backward:
-            .asymmetric(
+            return .asymmetric(
                 insertion: .move(edge: .leading).combined(with: .opacity),
                 removal: .move(edge: .trailing).combined(with: .opacity)
             )
