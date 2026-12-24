@@ -35,6 +35,8 @@ import { escapeHtml } from '../utils/html.js';
 import { formatInstant } from '../utils/datetime.js';
 import { bindSearchHistorySyncRow } from './search-history-sync-row.js';
 import { CROSS_SITE_KEYS } from './settings-sync-registry.js';
+import { refreshSettingsBadges } from './settings-badges.js';   /* #2300 W9 — where-it-applies badges */
+import { sectionForHash, jumpToSection, bindSettingsJumpNav } from './settings-sections.js';   /* #2300 W9 — one page, jump links */
 /* #1031 — shared client: attaches X-Preferred-Languages + X-Requested-With
    on every same-origin request, replacing the old global fetch monkey-patch. */
 import { apiFetch } from '../utils/api-client.js';
@@ -499,6 +501,16 @@ export class Settings {
         loggedOutEl?.classList.toggle('d-none', loggedIn);
         loggedInEl?.classList.toggle('d-none', !loggedIn);
 
+        /* #2300 W9: the sign-in details card (username, password, linked accounts) lives in the Security section now, so it
+           follows the same signed-in state; a signed-out visitor sees one sentence saying why the section is quiet. */
+        document.getElementById('auth-security-in')?.classList.toggle('d-none', !loggedIn);
+        document.getElementById('auth-security-out')?.classList.toggle('d-none', loggedIn);
+        /* ...and the "where does this apply" badges change wording once settings really do follow the account. */
+        refreshSettingsBadges(document, {
+            signedIn: loggedIn,
+            syncOn: loggedIn && (!!this.app.profileSync?.isActive?.() || this._isSyncEnabled()),
+        });
+
         if (loggedIn) {
             const user = auth.getUser();
             const nameEl = document.getElementById('auth-display-name-text');
@@ -917,12 +929,9 @@ export class Settings {
         /* Account section — user auth buttons */
         this._initAccountSection();
 
-        /* Tab activation:
-             • #tab-profile or #tab-app in the URL → that tab wins
-             • otherwise → Profile if signed in, App if signed out
-           The static markup defaults to App active, so we only need to
-           switch when one of the above conditions wants Profile. */
-        this._activateInitialSettingsTab();
+        /* One page, many sections (#2300 W9): wire the jump links, and if the address names a section (or one of the two old
+           tab names, #tab-profile / #tab-app) scroll to it. With no hash the page simply opens at the top. */
+        this._initSettingsSections();
 
         /* Theme buttons */
         document.querySelectorAll('[data-setting-theme]').forEach(btn => {
@@ -2025,41 +2034,13 @@ export class Settings {
      * ===================================================================== */
 
     /**
-     * Pick which tab is active on a fresh load of the settings page.
-     * Hash wins; otherwise Profile when signed in, App otherwise.
+     * Wire the section links at the top of the Settings page and honour a section named in the address (#2300 W9).
+     * The old tab names still work (#tab-profile lands in Account, #tab-app in Appearance); see settings-sections.js.
      */
-    _activateInitialSettingsTab() {
-        const profileBtn = document.getElementById('tab-profile-btn');
-        const appBtn     = document.getElementById('tab-app-btn');
-        if (!profileBtn || !appBtn) return;
-
-        const hash = (window.location.hash || '').toLowerCase();
-        let target = null;
-        if (hash === '#tab-profile') target = profileBtn;
-        else if (hash === '#tab-app') target = appBtn;
-        else if (this.app.userAuth?.isLoggedIn?.()) target = profileBtn;
-
-        if (!target) return; /* leave default (App) active */
-
-        /* Use Bootstrap's Tab API if available; fall back to manual class
-           toggling so the page still renders correctly without bootstrap.bundle. */
-        const Bs = window.bootstrap;
-        if (Bs?.Tab) {
-            Bs.Tab.getOrCreateInstance(target).show();
-            return;
-        }
-        document.querySelectorAll('#settings-tabs .nav-link').forEach(b => {
-            b.classList.remove('active');
-            b.setAttribute('aria-selected', 'false');
-        });
-        document.querySelectorAll('.tab-content > .tab-pane').forEach(p => {
-            p.classList.remove('active', 'show');
-        });
-        target.classList.add('active');
-        target.setAttribute('aria-selected', 'true');
-        const paneId = target.dataset.bsTarget?.replace('#', '');
-        const pane = paneId && document.getElementById(paneId);
-        pane?.classList.add('active', 'show');
+    _initSettingsSections() {
+        bindSettingsJumpNav(document);
+        const id = sectionForHash(window.location.hash);
+        if (id) jumpToSection(document, id);
     }
 
     /**
@@ -2116,6 +2097,7 @@ export class Settings {
                 }
                 /* The new sync steps aside while this person's own switch is off: tell anything that depends on it (the searches row). */
                 this.app.profileSync?.refreshActive?.();
+                this.refreshAccountSection();   /* #2300 W9: the badges say "Follows your account" only while sync is on */
             });
         }
 

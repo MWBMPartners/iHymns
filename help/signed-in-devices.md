@@ -12,7 +12,7 @@ Every phone, tablet or computer where you've signed in to iHymns stays signed in
 
 ## 📍 Where to find it
 
-Sign in, then go to **Settings → Account &amp; Profile**. A **Signed-in devices** card lists each device currently signed in to your account.
+Sign in, then go to **Settings → Security and devices**. A **Signed-in devices** card lists each device currently signed in to your account.
 
 ---
 

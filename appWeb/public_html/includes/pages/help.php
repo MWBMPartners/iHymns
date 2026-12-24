@@ -183,7 +183,7 @@ declare(strict_types=1);
 
                     <h3 class="h6 mt-3">Linking &amp; unlinking Apple</h3>
                     <p>
-                        On the web, open <strong>Settings &rarr; Account &amp; Profile</strong>. If Sign in
+                        On the web, open <strong>Settings &rarr; Security and devices</strong>. If Sign in
                         with Apple is available on this site, a <strong>Connected accounts</strong> card lets
                         you <strong>link</strong> your Apple ID to your existing account or <strong>unlink</strong>
                         it later. You can't unlink your only way of signing back in — set a password or add a
@@ -192,7 +192,7 @@ declare(strict_types=1);
 
                     <h3 class="h6 mt-3">Signed-in devices</h3>
                     <p>
-                        Open <strong>Settings &rarr; Account &amp; Profile</strong> to see a
+                        Open <strong>Settings &rarr; Security and devices</strong> to see a
                         <strong>Signed-in devices</strong> card listing every device currently
                         signed in to your account — handy for spotting a borrowed laptop or a
                         shared church computer you forgot to sign out of. Each row shows the
@@ -759,7 +759,7 @@ declare(strict_types=1);
             <div id="help-notifications" class="accordion-collapse collapse" data-bs-parent="#help-accordion">
                 <div class="accordion-body">
                     <p>
-                        Sign in, then open <strong>Settings &rarr; Account &amp; Profile</strong>.
+                        Sign in, then open <strong>Settings &rarr; Notifications</strong>.
                         If your site has notifications switched on, a <strong>Notifications</strong>
                         card lets you turn them on for this device and choose which kinds you
                         want — for example <em>Announcements</em> (news, new songbooks and service

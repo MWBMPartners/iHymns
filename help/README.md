@@ -21,6 +21,7 @@
 | [Live Follow & Live Services](live-follow.md) | Follow a worship leader — or your church's service — live on your own device |
 | [Requesting a Song](requesting-a-song.md) | Ask for a missing song and track what happened to your request |
 | [Notifications](notifications.md) | Get notified on this device for announcements and updates |
+| [Settings](settings.md) | Where each setting is, and what the small labels beside them mean |
 | [Signed-in Devices](signed-in-devices.md) | See — and sign out — the devices signed in to your account |
 | [Troubleshooting](troubleshooting.md) | Common issues and how to resolve them |
 | [FAQ](faq.md) | Frequently asked questions |

@@ -14,7 +14,7 @@ iHymns can send a notification straight to your phone, tablet or computer — fo
 
 ## 📍 Where to find it
 
-Sign in, then go to **Settings → Account &amp; Profile**. If your site has notifications switched on, you'll see a **Notifications** card.
+Sign in, then go to **Settings → Notifications**. If your site has notifications switched on, you'll see a **Notifications** card.
 
 ---
 

@@ -62,7 +62,7 @@ foreach ($labels as $name => $label) {
     chk("the privacy page uses the $name label \"$label\" word for word", $label !== '' && stripos($text, $label) !== false);
 }
 chk('the page says where to find the data tools (Settings, Your data)', preg_match('/Settings\s*>\s*Your data/', $text) === 1);
-$cardTitle = preg_match('/id="settings-account-data-card".*?<\/i>\s*(Your data)\s*<\/h2>/s', $settings, $m) ? $m[1] : '';
+$cardTitle = preg_match('/id="settings-account-data-card".*?<\/i>\s*(Your data)\s*<\/h[23]>/s', $settings, $m) ? $m[1] : '';
 chk('"Your data" is really the title of that Settings card', $cardTitle === 'Your data');
 
 echo "2. defaults and numbers\n";
@@ -139,7 +139,7 @@ foreach ($btn as $const => $label) {
     chk("the privacy page uses the button word \"$label\" ($const) word for word", stripos($text, $label) !== false);
     chk("...and the Settings page really has a button with that word", preg_match('/<button[^>]*>\s*(?:<i[^>]*><\/i>\s*)?' . preg_quote($label, '/') . '\s*<\/button>/', $settings) === 1);
 }
-$devTitle = preg_match('/id="settings-devices-card".*?<\/i>\s*(Signed-in devices)\s*<\/h2>/s', $settings, $dt) ? $dt[1] : '';
+$devTitle = preg_match('/id="settings-devices-card".*?<\/i>\s*(Signed-in devices)\s*<\/h[23]>/s', $settings, $dt) ? $dt[1] : '';
 chk('"Signed-in devices" is really the title of the Settings card the page sends people to, and the page says it', $devTitle === 'Signed-in devices' && stripos($text, 'under ' . $devTitle) !== false);
 $days = (int)(API_TOKEN_LIFETIME_SECONDS / 86400);
 chk("the page says a device's sign-in ends after $days days unused, the real lifetime", preg_match('/after ' . $days . ' days without being used/', $text) === 1);

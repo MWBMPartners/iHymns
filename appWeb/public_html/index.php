@@ -1702,7 +1702,7 @@ if (!empty($breadcrumbItems)) {
                                  sections live in the iHymns (logo) dropdown.
                                  ============================================ -->
                             <!-- Display name + role are clickable shortcuts that
-                                 deep-link to the Account & Profile tab on /settings. -->
+                                 deep-link to the Account section of /settings (#tab-profile is the old tab name and still lands there). -->
                             <li id="header-user-name" class="d-none">
                                 <a class="dropdown-item fw-semibold" href="/settings#tab-profile"
                                    data-navigate="settings" id="header-user-display-name"></a>

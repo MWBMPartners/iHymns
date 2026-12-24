@@ -81,7 +81,8 @@ check('deviceSigninShown is true only for an explicit enabled:true', dev.deviceS
 console.log('\n2 - the real card markup, from settings.php\n');
 const settingsSrc = fs.readFileSync(path.join(PUB, 'includes', 'pages', 'settings.php'), 'utf8');
 const cardStart = settingsSrc.indexOf('<div class="card card-settings mb-3 d-none" id="settings-devices-card"');
-const cardEnd = settingsSrc.indexOf('<!-- ====', cardStart);
+/* The card ends where its "where it applies" badge begins (#2300 W9 puts the badge just after the card, outside it). */
+const cardEnd = settingsSrc.indexOf('<div class="settings-item-badge', cardStart);
 check('the devices card was found in settings.php', cardStart > 0 && cardEnd > cardStart);
 const cardHtml = settingsSrc.slice(cardStart, cardEnd);
 check('the card HTML holds no PHP (it is plain markup the test can use as it is)', !cardHtml.includes('<?'));

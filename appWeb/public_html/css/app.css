@@ -1585,6 +1585,83 @@ body[data-page-transition="blur"] ::view-transition-new(root) {
 }
 
 /* ---------------------------------------------------------------------------
+   Settings as one page (#2300 W9): jump links, sections and "where it applies" badges.
+   ELI5: a row of links at the top jumps to each section; each setting carries a small
+   label in words (and an icon) saying whether it stays on this device or follows the
+   account. Colour is decoration only: the words and the icon carry the meaning.
+   --------------------------------------------------------------------------- */
+.settings-jump-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.settings-jump-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;                 /* WCAG 2.2 target size */
+    padding: 0.25rem 0.9rem;
+    border: 1px solid var(--bs-border-color);
+    border-radius: 999px;
+    background: var(--surface-card);
+    color: var(--bs-body-color);
+    text-decoration: none;
+}
+
+.settings-jump-link:focus-visible,
+.settings-section-title:focus-visible,
+#settings-content:focus-visible {
+    outline: 3px solid var(--accent-solid);
+    outline-offset: 2px;
+}
+
+@media (hover: hover) {
+    .settings-jump-link:hover {
+        border-color: var(--accent-solid);
+    }
+}
+
+.settings-section {
+    scroll-margin-top: 1rem;
+    margin-bottom: 1.5rem;
+}
+
+.settings-section-title {
+    margin-bottom: 0.75rem;
+}
+
+.settings-anchor {
+    display: block;
+    height: 0;
+    overflow: hidden;
+}
+
+.settings-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.2rem 0.6rem;
+    border: 1px solid var(--bs-border-color);
+    border-radius: 999px;
+    background: var(--bs-secondary-bg);
+    color: var(--bs-body-color);
+    font-size: 0.8rem;
+    line-height: 1.3;
+}
+
+.settings-badge--device {
+    border-style: dashed;
+}
+
+/* The "nothing here yet" sentence under Notifications is only shown while the card above it is hidden. */
+#settings-push-card:not(.d-none) + .settings-empty-note {
+    display: none;
+}
+
+/* ---------------------------------------------------------------------------
    Songbook icon — Coloured circle with gradient
    --------------------------------------------------------------------------- */
 .songbook-icon {
@@ -5384,4 +5461,9 @@ body.has-service-strip .main-content {
 /* #2300 W8: the shared question boxes (js/utils/confirm-dialog.js, role alertdialog) have buttons at least 44px tall, the touch-target size. */
 .modal[role="alertdialog"] .modal-footer .btn {
     min-height: 44px;
+}
+
+/* A badge that sits after a card which is hidden (d-none) is hidden with it, so no badge floats alone. */
+.d-none + .settings-item-badge--after-card {
+    display: none;
 }
