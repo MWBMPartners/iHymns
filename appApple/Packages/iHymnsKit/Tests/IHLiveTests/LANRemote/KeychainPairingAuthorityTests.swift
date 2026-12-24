@@ -19,14 +19,48 @@ import Testing
 @Suite("KeychainLANRemotePairingAuthority")
 struct KeychainPairingAuthorityTests {
 
-    @Test("a revoke the Keychain refuses is reported and the pairing stays")
+    @Test("a failed delete blocks reconnect after restart and can be retried")
     func failedRevokeIsReported() async {
         let client = InMemorySecItemClient()
         let authority = KeychainLANRemotePairingAuthority(client: client)
         await authority.registerPairedToken("token-a")
+        await authority.registerPairedToken("token-b")
         client.fail(.delete, call: 1, with: errSecInteractionNotAllowed)
-        #expect(await !authority.revoke(tokenHash: LANRemoteFingerprint.sha256Hex(Data("token-a".utf8))))
-        #expect(await authority.isPairedToken("token-a"))
+        #expect(await !authority.revokePairedToken("token-a"))
+        #expect(await !authority.isPairedToken("token-a"))
+        #expect(await authority.isPairedToken("token-b"))
+        let restarted = KeychainLANRemotePairingAuthority(client: client)
+        #expect(await !restarted.isPairedToken("token-a"))
+        #expect(await restarted.listPairedRemotes().contains { $0.isRevocationPending })
+        #expect(await restarted.revokePairedToken("token-a"))
+        #expect(await restarted.revokePairedToken("token-a"))
+        #expect(await restarted.isPairedToken("token-b"))
+    }
+
+    @Test("failed writes block reconnect in memory and an accepted delete must be verified")
+    func revocationFailsClosedAcrossPartialFailures() async {
+        let client = InMemorySecItemClient()
+        let authority = KeychainLANRemotePairingAuthority(client: client)
+        await authority.registerPairedToken("token-a")
+        client.fail(.update, with: errSecInteractionNotAllowed)
+        client.fail(.delete, with: errSecSuccess)
+        #expect(await !authority.revokePairedToken("token-a"))
+        #expect(await !authority.isPairedToken("token-a"))
+        let restarted = KeychainLANRemotePairingAuthority(client: client)
+        #expect(await !restarted.isPairedToken("token-a"))
+        await authority.registerPairedToken("token-a")
+        #expect(await !authority.isPairedToken("token-a"))
+        #expect(await authority.revokePairedToken("token-a"))
+        #expect(client.items.isEmpty)
+    }
+
+    @Test("a malformed successful response cannot authenticate a remote")
+    func malformedResponseDeniesAuthentication() async {
+        let client = InMemorySecItemClient()
+        let authority = KeychainLANRemotePairingAuthority(client: client)
+        await authority.registerPairedToken("token-a")
+        client.fail(.copy, with: errSecSuccess)
+        #expect(await !authority.isPairedToken("token-a"))
     }
 
     @Test("a save that fails keeps the pairing already stored")
@@ -47,7 +81,6 @@ struct KeychainPairingAuthorityTests {
     func registerThenIsPaired() async throws {
         let authority = makeAuthority()
         let token = "raw-token-\(UUID().uuidString)"
-        defer { Task { await authority.revokePairedToken(token) } }
 
         await authority.registerPairedToken(token)
         #expect(await authority.isPairedToken(token))
@@ -62,7 +95,7 @@ struct KeychainPairingAuthorityTests {
         await authority.registerPairedToken(token)
         #expect(await authority.isPairedToken(token))
 
-        await authority.revokePairedToken(token)
+        #expect(await authority.revokePairedToken(token))
         #expect(await !authority.isPairedToken(token))
     }
 
@@ -75,7 +108,7 @@ struct KeychainPairingAuthorityTests {
         await authority.registerPairedToken(token)
         #expect(await authority.isPairedToken(token))
 
-        await authority.revoke(tokenHash: hash)
+        #expect(await authority.revoke(tokenHash: hash))
         #expect(await !authority.isPairedToken(token))
     }
 
@@ -84,12 +117,6 @@ struct KeychainPairingAuthorityTests {
         let authority = makeAuthority()
         let olderToken = "raw-token-older-\(UUID().uuidString)"
         let newerToken = "raw-token-newer-\(UUID().uuidString)"
-        defer {
-            Task {
-                await authority.revokePairedToken(olderToken)
-                await authority.revokePairedToken(newerToken)
-            }
-        }
 
         let olderDate = Date(timeIntervalSince1970: 1_700_000_000)
         let newerDate = Date(timeIntervalSince1970: 1_700_001_000)
@@ -110,7 +137,6 @@ struct KeychainPairingAuthorityTests {
         let authority = makeAuthority()
         let token = "raw-token-\(UUID().uuidString)"
         let expectedHash = LANRemoteFingerprint.sha256Hex(Data(token.utf8))
-        defer { Task { await authority.revokePairedToken(token) } }
 
         await authority.registerPairedToken(token)
 

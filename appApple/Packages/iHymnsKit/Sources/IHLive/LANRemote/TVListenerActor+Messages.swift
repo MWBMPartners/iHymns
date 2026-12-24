@@ -57,7 +57,16 @@ extension TVListenerActor {
             state.remoteKind = kind
             send(id: id, message: .ack(ackSeq: frame.seq))
 
-            if let token, await configuration.pairingAuthority.isPairedToken(token) {
+            var tokenAccepted = false
+            if let token {
+                state.pendingReconnectHash = LANRemoteFingerprint.sha256Hex(Data(token.utf8))
+                tokenAccepted = await configuration.pairingAuthority.isPairedToken(token)
+                state.pendingReconnectHash = nil
+                // Revocation can remove this connection while the trust check is suspended.
+                guard connections[id] === state else { return }
+            }
+            if let token, tokenAccepted {
+                state.authenticationTask?.cancel()
                 state.pairingPhase = .paired(token: token)
                 // Pairing STEP TRANSITION — `.notice`, NEVER the token
                 // itself (task brief's instrumentation contract, this
@@ -182,11 +191,11 @@ extension TVListenerActor {
     @discardableResult
     public func completePairing(connectionId: UUID, token: String) async -> Bool {
         guard let state = connections[connectionId], state.pairingPhase == .pairing else { return false }
-        await promoteToPaired(
+        guard await promoteToPaired(
             id: connectionId,
             token: token,
             metadata: LANRemotePairingMetadata(name: nil, kind: state.remoteKind, pairedAt: configuration.clock.now())
-        )
+        ) else { return false }
         IHLog.remote.notice("lanremote.pairing pairing -> paired")
         return true
     }

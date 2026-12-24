@@ -121,9 +121,13 @@ extension TVListenerActor {
         // that method) for why iterating while `teardownConnection`
         // mutates `connections` needs a stable snapshot.
         for id in Array(connections.keys) {
-            guard let state = connections[id], case .paired(let token) = state.pairingPhase else { continue }
-            guard LANRemoteFingerprint.sha256Hex(Data(token.utf8)) == tokenHash else { continue }
-            teardownConnection(id: id, reason: "revoked")
+            guard let state = connections[id] else { continue }
+            if state.pendingReconnectHash == tokenHash {
+                teardownConnection(id: id, reason: "revoked during reconnect")
+            } else if case .paired(let token) = state.pairingPhase,
+                      LANRemoteFingerprint.sha256Hex(Data(token.utf8)) == tokenHash {
+                teardownConnection(id: id, reason: "revoked")
+            }
         }
     }
 
@@ -194,11 +198,11 @@ extension TVListenerActor {
 
         pairingCeremony.consume()
         let token = LANRemotePairingSecrets.mintToken()
-        await promoteToPaired(
+        guard await promoteToPaired(
             id: id,
             token: token,
             metadata: LANRemotePairingMetadata(name: deviceName, kind: state.remoteKind, pairedAt: now)
-        )
+        ) else { return }
         pairingContinuation.yield(.paired(name: deviceName, kind: state.remoteKind))
         IHLog.remote.notice("lanremote.pairing pairing -> paired (ceremony)")
     }
@@ -211,10 +215,20 @@ extension TVListenerActor {
     /// `.pairSuccess` (the raw token the remote persists) and
     /// `.capabilities` (existing PR-4 behaviour every completion path
     /// already had).
-    func promoteToPaired(id: UUID, token: String, metadata: LANRemotePairingMetadata) async {
-        guard let state = connections[id] else { return }
+    func promoteToPaired(id: UUID, token: String, metadata: LANRemotePairingMetadata) async -> Bool {
+        guard let state = connections[id], state.pairingPhase == .pairing,
+              state.pendingReconnectHash == nil else { return false }
+        state.pendingReconnectHash = LANRemoteFingerprint.sha256Hex(Data(token.utf8))
+        defer { state.pendingReconnectHash = nil }
         let wasPairing = state.pairingPhase == .pairing
         await configuration.pairingAuthority.registerPairedToken(token, metadata: metadata)
+        // Registration can fail or the socket can disappear while the actor waits.
+        guard await configuration.pairingAuthority.isPairedToken(token),
+              connections[id] === state, state.pairingPhase == .pairing else {
+            teardownConnection(id: id, reason: "pairing could not be verified")
+            return false
+        }
+        state.authenticationTask?.cancel()
         state.pairingPhase = .paired(token: token)
         state.pairingNonce = nil
         state.pairingAttempts = 0
@@ -230,6 +244,7 @@ extension TVListenerActor {
         }
         send(id: id, message: .pairSuccess(token: token))
         send(id: id, message: .capabilities(IHRPCapabilities(currentState: canonicalState)))
+        return true
     }
 
     /// Mints a fresh code and re-arms the ceremony, yielding `.codeRotated`

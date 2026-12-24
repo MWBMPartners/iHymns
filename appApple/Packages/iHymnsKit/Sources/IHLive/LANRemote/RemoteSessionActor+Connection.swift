@@ -30,8 +30,7 @@ extension RemoteSessionActor {
     /// `expectedFingerprint` and sending `hello` once the transport is up.
     /// Resolves once TLS negotiation (and therefore the pin check) has
     /// succeeded; throws if it fails for any reason (transport error OR a
-    /// rejected pin — see `RemoteSessionError.transport`'s doc comment for
-    /// why the two aren't distinguished at this layer).
+    /// rejected pin).
     ///
     /// ELI5: "Connect to this specific TV, and don't trust it unless its
     /// fingerprint matches the one I was shown."
@@ -54,9 +53,11 @@ extension RemoteSessionActor {
         let signpostID = IHLog.signposter.makeSignpostID()
         let interval = IHLog.signposter.beginInterval("lan.connect", id: signpostID)
 
+        let id = UUID()
+        let rejectedPin = OSAllocatedUnfairLock(initialState: false)
         let tlsOptions = NWProtocolTLS.Options()
         sec_protocol_options_set_min_tls_protocol_version(tlsOptions.securityProtocolOptions, .TLSv13)
-        sec_protocol_options_set_verify_block(tlsOptions.securityProtocolOptions, { [expectedFingerprint] _, trustRef, complete in
+        sec_protocol_options_set_verify_block(tlsOptions.securityProtocolOptions, { [weak self, expectedFingerprint] _, trustRef, complete in
             let presented = Self.certificateFingerprint(from: trustRef)
             let matches = presented != nil && presented == expectedFingerprint
             if matches {
@@ -70,26 +71,22 @@ extension RemoteSessionActor {
                     "lanremote.pin mismatch expected=\(expectedFingerprint, privacy: .public) presented=\(presented ?? "none", privacy: .public)"
                 )
             }
+            if !matches { rejectedPin.withLock { $0 = true } }
             complete(matches)
+            // Network.framework can stay in .waiting after verify rejects the peer.
+            if !matches {
+                Task { await self?.failConnection(id: id, error: .pinMismatch) }
+            }
         }, networkQueue)
 
         let parameters = NWParameters(tls: tlsOptions, tcp: .init())
         let conn = NWConnection(to: endpoint, using: parameters)
-        connection = conn
-
-        conn.stateUpdateHandler = { [weak self] state in
-            guard let self else { return }
-            Task { await self.onConnectionStateChanged(state) }
-        }
-
         do {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                pendingConnectContinuation = continuation
-                conn.start(queue: networkQueue)
+            try await startTLSConnection(conn, id: id, timeout: configuration.connectTimeout) {
+                rejectedPin.withLock { $0 } ? .pinMismatch : nil
             }
+            try startExchangingFrames(id: id)
             IHLog.signposter.endInterval("lan.connect", interval, "ok")
-            scheduleReceive()
-            await sendHello()
         } catch {
             IHLog.signposter.endInterval("lan.connect", interval, "failed")
             throw error
@@ -122,65 +119,155 @@ extension RemoteSessionActor {
         IHLog.remote.debug("lanremote.send type=\(message.caseName, privacy: .public)")
     }
 
-    /// Closes the current connection (if any) and returns to `.idle`.
-    ///
-    /// ELI5: "Hang up."
-    public func disconnect() {
-        connection?.cancel()
-        connection = nil
-        decoder = IHRPFrameDecoder()
-        // #1422 — additive: clear the last-resolved address alongside every
-        // other per-connection piece of state this method already resets.
-        resolvedRemoteAddress = nil
-        if let pendingConnectContinuation {
-            pendingConnectContinuation.resume(throwing: RemoteSessionError.notConnected)
-            self.pendingConnectContinuation = nil
+    /// Waits for one TLS connection to become ready. A connection that stays
+    /// in .waiting can retry within the same deadline. Cancellation and late
+    /// callbacks are scoped to this attempt.
+    func startTLSConnection(
+        _ conn: NWConnection, id: UUID, timeout: Duration,
+        verificationFailure: @escaping @Sendable () -> RemoteSessionError? = { nil }
+    ) async throws {
+        connection = conn
+        connectionID = id
+        conn.stateUpdateHandler = { [weak self] state in
+            Task { await self?.onConnectionStateChanged(id: id, state: state, verificationFailure: verificationFailure) }
         }
+
+        let deadline = ContinuousClock.now + timeout
+        let timer = Task { [weak self] in
+            do { try await ContinuousClock().sleep(until: deadline) } catch { return }
+            await self?.expireHandshake(id: id, verificationFailure: verificationFailure)
+        }
+        defer { timer.cancel() }
+
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                pendingConnectContinuation = continuation
+                conn.start(queue: networkQueue)
+            }
+        } onCancel: { [weak self] in
+            Task { await self?.cancelConnect(id: id) }
+        }
+    }
+
+    /// Starts IHRP only after TLS verification has succeeded on this attempt.
+    func startExchangingFrames(id: UUID) throws {
+        if Task.isCancelled {
+            cancelConnect(id: id)
+            throw CancellationError()
+        }
+        guard connectionID == id, phase.isConnected else { throw RemoteSessionError.notConnected }
+        do {
+            try send(.hello(token: pairingToken, kind: configuration.kind))
+        } catch let error as RemoteSessionError {
+            failConnection(id: id, error: error)
+            throw error
+        } catch {
+            failConnection(id: id, error: .encodingFailed)
+            throw error
+        }
+        armFrameDeadline(id: id)
+        scheduleReceive(id: id)
+    }
+
+    /// Resolves a handshake that has yet to become ready.
+    private func expireHandshake(id: UUID, verificationFailure: @Sendable () -> RemoteSessionError?) {
+        guard !Task.isCancelled, connectionID == id, pendingConnectContinuation != nil else { return }
+        failConnection(id: id, error: verificationFailure() ?? .transport("TLS handshake timed out"))
+    }
+
+    /// Closes only the attempt whose caller was cancelled.
+    private func cancelConnect(id: UUID) {
+        guard connectionID == id else { return }
+        closeConnection(error: CancellationError())
+        setPhase(.failed(.transport("TLS connection cancelled")))
+    }
+
+    /// Closes the current connection (if any) and returns to .idle.
+    public func disconnect() {
+        closeConnection(error: RemoteSessionError.notConnected)
         setPhase(.idle)
     }
 
-    func onConnectionStateChanged(_ state: NWConnection.State) async {
+    /// Releases socket and read state before resuming any handshake waiter.
+    private func closeConnection(error: any Error) {
+        connectionID = nil
+        frameDeadlineTask?.cancel()
+        frameDeadlineTask = nil
+        connection?.stateUpdateHandler = nil
+        connection?.cancel()
+        connection = nil
+        decoder = IHRPFrameDecoder()
+        resolvedRemoteAddress = nil
+
+        let continuation = pendingConnectContinuation
+        pendingConnectContinuation = nil
+        continuation?.resume(throwing: error)
+    }
+
+    /// Drops the current transport and publishes one terminal failure.
+    private func failConnection(id: UUID, error: RemoteSessionError) {
+        guard connectionID == id else { return }
+        closeConnection(error: error)
+        setPhase(.failed(error))
+    }
+
+    /// Handles Network.framework states belonging to the current socket only.
+    private func onConnectionStateChanged(
+        id: UUID, state: NWConnection.State, verificationFailure: @Sendable () -> RemoteSessionError?
+    ) {
+        guard connectionID == id else { return }
         switch state {
         case .ready:
-            // #1422 — additive: capture the ACTUAL host:port this connection
-            // resolved to (which may differ from a dialled Bonjour service
-            // endpoint) — PR-7's `RemoteControlSession` persists this as the
-            // paired-TV's last-good reconnect address (spec §2/§5.2). Never
-            // changes connect/verify/disconnect semantics.
+            guard let continuation = pendingConnectContinuation else { return }
             resolvedRemoteAddress = Self.resolvedAddress(from: connection)
             setPhase(.awaitingPairing)
-            pendingConnectContinuation?.resume()
             pendingConnectContinuation = nil
+            continuation.resume()
+        case .waiting(let error):
+            if let rejection = verificationFailure() {
+                failConnection(id: id, error: rejection)
+            } else if pendingConnectContinuation == nil, case .waiting = connection?.state {
+                failConnection(id: id, error: .transport(String(describing: error)))
+            }
         case .failed(let error):
-            let sessionError = RemoteSessionError.transport(String(describing: error))
-            setPhase(.failed(sessionError))
-            pendingConnectContinuation?.resume(throwing: sessionError)
-            pendingConnectContinuation = nil
+            failConnection(id: id, error: verificationFailure() ?? .transport(String(describing: error)))
         case .cancelled:
-            break
+            failConnection(id: id, error: verificationFailure() ?? .transport("TLS connection cancelled"))
         default:
             break
         }
     }
 
-    func sendHello() async {
-        try? send(.hello(token: pairingToken, kind: configuration.kind))
-    }
-
-    func scheduleReceive() {
-        guard let connection else { return }
-        connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [weak self] data, _, isComplete, error in
-            guard let self else { return }
-            Task { await self.onReceive(data: data, isComplete: isComplete, error: error) }
+    /// Bounds the time to the next complete frame. Partial reads cannot
+    /// extend this deadline.
+    private func armFrameDeadline(id: UUID) {
+        frameDeadlineTask?.cancel()
+        let deadline = ContinuousClock.now + configuration.frameTimeout
+        frameDeadlineTask = Task { [weak self] in
+            do { try await ContinuousClock().sleep(until: deadline) } catch { return }
+            await self?.expireFrameRead(id: id)
         }
     }
 
-    func onReceive(data: Data?, isComplete: Bool, error: NWError?) async {
-        guard connection != nil else { return }
+    /// Ignores a timer cancelled while waiting to re-enter the actor.
+    private func expireFrameRead(id: UUID) {
+        guard !Task.isCancelled else { return }
+        failConnection(id: id, error: .transport("IHRP frame read timed out"))
+    }
+
+    /// Schedules a read on the current connection.
+    private func scheduleReceive(id: UUID) {
+        guard connectionID == id, let connection else { return }
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [weak self] data, _, isComplete, error in
+            Task { await self?.onReceive(id: id, data: data, isComplete: isComplete, error: error) }
+        }
+    }
+
+    private func onReceive(id: UUID, data: Data?, isComplete: Bool, error: NWError?) {
+        guard connectionID == id else { return }
 
         if let error {
-            disconnect()
-            IHLog.remote.notice("lanremote.connection receive-error \(String(describing: error), privacy: .public)")
+            failConnection(id: id, error: .transport(String(describing: error)))
             return
         }
 
@@ -190,36 +277,35 @@ extension RemoteSessionActor {
                 frames = try decoder.feed(data)
             } catch IHRPFramerError.frameTooLarge(let declared, let cap) {
                 IHLog.remote.fault("lanremote.frame oversize declared=\(declared, privacy: .public) cap=\(cap, privacy: .public)")
-                disconnect()
+                failConnection(id: id, error: .transport("Invalid IHRP framing"))
                 return
             } catch {
-                disconnect()
+                failConnection(id: id, error: .transport("Invalid IHRP framing"))
                 return
             }
 
+            if !frames.isEmpty { armFrameDeadline(id: id) }
             for frameData in frames {
-                await handleIncomingFrameData(frameData)
-                guard connection != nil else { return }
+                handleIncomingFrameData(id: id, frameData)
+                guard connectionID == id else { return }
             }
         }
 
         if isComplete {
-            disconnect()
+            failConnection(id: id, error: .transport("Peer closed the connection"))
             return
         }
 
-        if connection != nil {
-            scheduleReceive()
-        }
+        scheduleReceive(id: id)
     }
 
-    func handleIncomingFrameData(_ data: Data) async {
+    private func handleIncomingFrameData(id: UUID, _ data: Data) {
         let frame: IHRPFrame
         do {
             frame = try JSONDecoder().decode(IHRPFrame.self, from: data)
         } catch {
             IHLog.remote.error("lanremote.recv malformed-frame")
-            disconnect()
+            failConnection(id: id, error: .transport("Malformed IHRP frame"))
             return
         }
 
@@ -242,7 +328,7 @@ extension RemoteSessionActor {
             pairingToken = token
         case .error(let code, _):
             if code == .unauthorized {
-                disconnect()
+                failConnection(id: id, error: .transport("Unauthorized IHRP message"))
             }
         default:
             break

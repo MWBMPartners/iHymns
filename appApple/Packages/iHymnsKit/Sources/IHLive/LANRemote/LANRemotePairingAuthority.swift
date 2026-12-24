@@ -70,8 +70,8 @@ public protocol LANRemotePairingAuthority: Sendable {
     /// Forgets `token` — the "revoke per-remote in TV Settings" action
     /// strategy §2.4.3 names (PR-6/PR-7's UI, this is its data-layer hook).
     ///
-    /// ELI5: "Forget this remote — it can't control the TV anymore."
-    func revokePairedToken(_ token: String) async
+    /// Returns whether removal could be confirmed.
+    func revokePairedToken(_ token: String) async -> Bool
 }
 
 /// Default witness for the metadata-carrying registration overload above —
@@ -116,8 +116,9 @@ public actor InMemoryLANRemotePairingAuthority: LANRemotePairingAuthority {
         pairedTokenHashes.insert(Self.hash(token))
     }
 
-    public func revokePairedToken(_ token: String) async {
+    public func revokePairedToken(_ token: String) async -> Bool {
         pairedTokenHashes.remove(Self.hash(token))
+        return true
     }
 
     private static func hash(_ token: String) -> String {

@@ -47,6 +47,41 @@ public struct DeviceSignInStatus: Sendable, Equatable {
 extension SessionController {
     // MARK: - Manual sign-in, sign-out helpers
 
+    /// Saves a manual sign-in before publishing it to the app.
+    func signIn(token: String, userId: Int?) async throws {
+        guard !isRemovingSavedSignIn else { throw SessionControllerError.savedSignInRemovalInProgress }
+        // A retry must not delete the new credential while we save it.
+        let removalWasPending = needsSavedSignInRemoval
+        needsSavedSignInRemoval = false
+        do {
+            try await tokenStore.save(token)
+            if let notebook = deviceSignIn?.signInState, await notebook.record().signedOutHere {
+                try await notebook.setSignedOutHere(false)
+            }
+        } catch {
+            needsSavedSignInRemoval = removalWasPending
+            throw error
+        }
+        await apiClient.updateBearerToken(token)
+        usingLegacyToken = false
+        setState(.signedIn(token: token), userId: userId)
+        await afterManualSignIn()
+    }
+
+    /// Retries local cleanup without calling the server or touching the legacy shared sign-in.
+    public func retrySavedSignInRemoval() async throws {
+        guard case .signedOut = state, needsSavedSignInRemoval, !isRemovingSavedSignIn else { return }
+        isRemovingSavedSignIn = true
+        defer { isRemovingSavedSignIn = false }
+        do {
+            try await markSignedOutHere()
+            try await tokenStore.delete()
+            needsSavedSignInRemoval = false
+        } catch {
+            throw SessionControllerError.signedOutButTokenNotRemoved
+        }
+    }
+
     /// The device details to send with a sign-in, or `nil` in plain mode (or if the install id cannot be read).
     func currentDeviceDetails() async -> DeviceSignInDetails? {
         guard let support = deviceSignIn, let installId = try? await support.deviceIdentity.installId() else { return nil }
@@ -62,12 +97,11 @@ extension SessionController {
         return try? await support.deviceIdentity.installId()
     }
 
-    /// After a person signs in by hand: clear "signed out here", and (site
-    /// switch on, automatic sign-in not turned off, no usable key yet) make a
+    /// After a person signs in by hand (site switch on, automatic sign-in
+    /// not turned off, no usable key yet), make a
     /// key for the person's other devices. Best effort: a sign-in never fails over a key.
     func afterManualSignIn() async {
         guard let support = deviceSignIn else { return }
-        try? await support.signInState.setSignedOutHere(false)
         guard deviceSignInEnabled else { return }
         let record = await support.signInState.record()
         guard await keyIsNeeded(support, record: record), let store = support.enrolKeyStore else { return }
@@ -93,7 +127,11 @@ extension SessionController {
     /// mode, or where keys are unsupported). The key is dead after a sign-out
     /// and this reaches the other devices through iCloud.
     func deleteKeyCopy() async {
-        try? await deviceSignIn?.enrolKeyStore?.delete()
+        do {
+            try await deviceSignIn?.enrolKeyStore?.delete()
+        } catch {
+            IHLog.auth.error("session: could not remove the revoked automatic sign-in key")
+        }
     }
 
     // MARK: - Sign out everywhere, automatic sign-in, status
@@ -129,6 +167,7 @@ extension SessionController {
         if !usingLegacyToken {
             do { try await tokenStore.delete() } catch { tokenLeftBehind = true }
         }
+        needsSavedSignInRemoval = tokenLeftBehind
         await deleteKeyCopy()
         usingLegacyToken = false
         await apiClient.updateBearerToken(nil)
@@ -158,7 +197,11 @@ extension SessionController {
         } else {
             _ = try await apiClient.authEnrolKeysRevoke()
             await support.signInState.setAutomaticSignInOff(true)
-            try? await support.enrolKeyStore?.delete()
+            do {
+                try await support.enrolKeyStore?.delete()
+            } catch {
+                throw SessionControllerError.automaticSignInDisabledButKeyNotRemoved
+            }
         }
     }
 

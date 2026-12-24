@@ -62,6 +62,11 @@ public final class TVRemoteControlCoordinator {
     /// "N remotes trying to pair" live indicator.
     public private(set) var pairingRemoteCount = 0
     public private(set) var pairedRemotes: [PairedRemoteRecord] = []
+    /// A changed certificate requires each remote to confirm and pair again.
+    public private(set) var identityNotice: String?
+    /// Keep failed removals available even if the Keychain cannot list them.
+    public private(set) var failedRevocations: [String: PairedRemoteRecord] = [:]
+    public private(set) var revocationsInProgress: Set<String> = []
     /// The most recently paired remote's name — the overlay's transient
     /// success banner.
     public private(set) var lastPairedName: String?
@@ -104,6 +109,7 @@ public final class TVRemoteControlCoordinator {
             let (identity, outcome) = try identityStore.loadOrCreate(commonName: name)
             if outcome == .replacedUnrecoverable {
                 IHLog.remote.fault("lanremote.coordinator identity-replaced paired-remotes-must-pair-again")
+                identityNotice = "This TV’s security certificate changed. Choose “Pair a remote” and scan the new QR code or enter the pairing code on each remote you still use."
             }
             let authority = KeychainLANRemotePairingAuthority()
             self.authority = authority
@@ -201,9 +207,23 @@ public final class TVRemoteControlCoordinator {
     /// AND disconnects it right now if it's currently live.
     public func revoke(_ record: PairedRemoteRecord) async {
         guard let authority, let listener else { return }
-        await authority.revoke(tokenHash: record.tokenHashHex)
-        await listener.disconnectPaired(tokenHash: record.tokenHashHex)
+        let hash = record.tokenHashHex
+        guard revocationsInProgress.insert(hash).inserted else { return }
+        defer { revocationsInProgress.remove(hash) }
+        let removed = await authority.revoke(tokenHash: hash)
+        await listener.disconnectPaired(tokenHash: hash)
+        failedRevocations[hash] = removed ? nil : record
         pairedRemotes = await authority.listPairedRemotes()
+        if removed {
+            pairedRemotes.removeAll { $0.tokenHashHex == hash }
+        }
+    }
+
+    /// Includes any failed removal whose Keychain row is temporarily unreadable.
+    public var managedRemotes: [PairedRemoteRecord] {
+        let listed = Set(pairedRemotes.map(\.tokenHashHex))
+        let missing = failedRevocations.values.filter { !listed.contains($0.tokenHashHex) }
+        return pairedRemotes + missing.sorted { $0.metadata.pairedAt > $1.metadata.pairedAt }
     }
 
     /// Encodes this TV's current connect info (+ live code, if requested)

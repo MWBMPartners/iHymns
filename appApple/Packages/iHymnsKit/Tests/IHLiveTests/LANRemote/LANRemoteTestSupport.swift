@@ -60,6 +60,8 @@ func waitFor<Element: Sendable>(
     where predicate: @escaping @Sendable (Element) -> Bool
 ) async throws -> Element {
     try await withThrowingTaskGroup(of: Element.self) { group in
+        // Cancellation releases a suspended AsyncStream iterator on timeout.
+        defer { group.cancelAll() }
         group.addTask {
             for await element in stream where predicate(element) {
                 return element
@@ -71,9 +73,15 @@ func waitFor<Element: Sendable>(
             throw LANRemoteTestTimeoutError()
         }
         guard let result = try await group.next() else { throw LANRemoteTestTimeoutError() }
-        group.cancelAll()
         return result
     }
+}
+
+/// Takes exactly the next event and fails on timeout or premature stream end.
+func nextLANEvent<Element: Sendable>(
+    _ stream: AsyncStream<Element>, timeout: Duration = .seconds(12)
+) async throws -> Element {
+    try await waitFor(stream, timeout: timeout) { _ in true }
 }
 
 /// Polls `condition` (a cheap, actor-hopping async read — e.g.

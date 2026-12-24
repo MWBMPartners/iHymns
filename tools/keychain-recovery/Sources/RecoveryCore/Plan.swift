@@ -237,7 +237,6 @@ public enum Planner {
         let certificatesByPoint = Dictionary(grouping: inventory.certificates, by: \.publicKeyPoint)
         let recordsByPoint = Dictionary(grouping: records, by: \.publicKeyPoint)
         let recordsByAccount = Dictionary(grouping: records, by: \.account)
-        let testPasswordsByService = Dictionary(grouping: inventory.passwords.filter { isTestService($0.service) }, by: \.service)
 
         // Require a temporary record and an independently matching key. An orphan
         // name, a certificate shape, and a Keychain SHA-1 label cannot authorize deletion.
@@ -261,13 +260,7 @@ public enum Planner {
             }
             result.deletions.append(Deletion(kind: .temporaryCertificateRecord, ref: record.ref, name: record.account))
         }
-        for passwords in testPasswordsByService.values {
-            let accounts = Dictionary(grouping: passwords, by: \.account)
-            for item in passwords where isFingerprint(item.account) && item.modified != nil && accounts[item.account]?.count == 1 {
-                result.deletions.append(Deletion(kind: .testPassword, ref: item.ref, name: item.service))
-            }
-        }
-
+        // A test-looking service and account are not independent proof of ownership.
         let deletionRefs = Set(result.deletions.map(\.ref))
         for key in inventory.keys where !protectedRefs.contains(key.ref) && !deletionRefs.contains(key.ref) {
             if (key.tag ?? "").hasPrefix("app.ihymns.") || (key.label ?? "").hasPrefix("app.ihymns.")
@@ -308,10 +301,5 @@ public enum Planner {
     private static func matchesHash(_ point: Data?, _ hash: Data?) -> Bool {
         guard let hash else { return true }
         return point.map(SHA1.hash) == hash
-    }
-
-    /// Both historical pairing stores used a lowercase SHA-256 hash for the account.
-    private static func isFingerprint(_ account: String) -> Bool {
-        account.utf8.count == 64 && account.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
     }
 }

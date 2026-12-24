@@ -36,10 +36,53 @@ import Foundation
 import IHLive
 
 extension RemoteControlCoordinator {
+    /// Rechecks a cached credential before handing it to the session.
+    func attachIfStillAllowed(_ target: RemoteConnectTarget) async {
+        let fingerprint = target.expectedFingerprint
+        if let token = target.token {
+            let current = await store.record(forFingerprint: fingerprint)
+            guard current?.token == token else { return }
+        }
+        guard currentFingerprint == fingerprint, !isRemovingTV(fingerprint) else { return }
+        await session.attach(to: target)
+    }
+
+    func isRemovingTV(_ fingerprint: String) -> Bool {
+        removalsInProgress.contains(fingerprint) || failedRemovals[fingerprint] != nil
+    }
+
+    /// Removes this remote's saved access. The TV can revoke the remote from its own settings.
+    public func forget(_ record: PairedTVRecord) async {
+        await forget(fingerprint: record.fingerprintHex, name: record.name)
+    }
+
+    /// Retries a removal without reading or reusing the pairing token.
+    public func retryForgettingTV(_ fingerprint: String) async {
+        guard let name = failedRemovals[fingerprint] else { return }
+        await forget(fingerprint: fingerprint, name: name)
+    }
+
+    private func forget(fingerprint: String, name: String) async {
+        guard removalsInProgress.insert(fingerprint).inserted else { return }
+        savedRecords.removeAll { $0.fingerprintHex == fingerprint }
+        rebuildRows()
+        let removed = await store.delete(fingerprint: fingerprint)
+        await relayRetireHeadless()
+        if currentFingerprint == fingerprint {
+            currentFingerprint = nil
+            await session.endControl()
+        }
+        failedRemovals[fingerprint] = removed ? nil : name
+        savedRecords = await store.listPairedTVs()
+        removalsInProgress.remove(fingerprint)
+        rebuildRows()
+    }
+
     func persistPaired(token: String, resolved: LANRemoteResolvedAddress?) async {
-        guard let fingerprint = currentFingerprint, let name = currentTVName else { return }
+        guard let fingerprint = currentFingerprint, !isRemovingTV(fingerprint), let name = currentTVName else { return }
         let now = Date()
         let existing = await store.record(forFingerprint: fingerprint)
+        guard currentFingerprint == fingerprint, !isRemovingTV(fingerprint) else { return }
         let record = PairedTVRecord(
             fingerprintHex: fingerprint, name: name, token: token,
             lastAddress: resolved ?? existing?.lastAddress,
@@ -57,12 +100,10 @@ extension RemoteControlCoordinator {
     /// still needs its `lastConnectedAt` refreshed, which is what this call
     /// is for.
     func touchLastConnected() async {
-        guard let fingerprint = currentFingerprint, var record = await store.record(forFingerprint: fingerprint) else { return }
-        record.lastConnectedAt = Date()
-        if let resolved = await session.currentResolvedAddress() {
-            record.lastAddress = resolved
-        }
-        await store.save(record)
+        guard let fingerprint = currentFingerprint else { return }
+        let resolved = await session.currentResolvedAddress()
+        guard currentFingerprint == fingerprint, !isRemovingTV(fingerprint) else { return }
+        await store.touchLastConnected(fingerprint: fingerprint, resolvedAddress: resolved, now: Date())
         savedRecords = await store.listPairedTVs()
         rebuildRows()
     }

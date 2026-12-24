@@ -76,7 +76,7 @@ public struct DeviceSignInRecord: Codable, Sendable, Equatable {
     /// the whole notebook would read as empty, forgetting "signed out here").
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.signedOutHere = try container.decodeIfPresent(Bool.self, forKey: .signedOutHere) ?? false
+        self.signedOutHere = try container.decode(Bool.self, forKey: .signedOutHere)
         self.swappedLegacyHashes = try container.decodeIfPresent([String].self, forKey: .swappedLegacyHashes) ?? []
         self.deadKeyHashes = try container.decodeIfPresent([String].self, forKey: .deadKeyHashes) ?? []
         self.automaticSignInOff = try container.decodeIfPresent(Bool.self, forKey: .automaticSignInOff) ?? false
@@ -108,12 +108,20 @@ public actor DeviceSignInState {
         self.store = store
     }
 
-    /// The current notebook. An empty or unreadable value reads as a fresh,
-    /// empty notebook (never an error: a missing notebook just means "nothing
-    /// has happened here yet").
+    /// Nonthrowing consumers must not use automatic sign-in on an uncertain read.
     public func record() async -> DeviceSignInRecord {
-        await loadIfNeeded()
-        return memory ?? DeviceSignInRecord()
+        (try? await checkedRecord()) ?? DeviceSignInRecord(signedOutHere: true, automaticSignInOff: true)
+    }
+
+    /// Only a successful absent read means a new device. Never cache a failed read.
+    func checkedRecord() async throws -> DeviceSignInRecord {
+        if let memory { return memory }
+        let text = try await store.load()
+        let loaded = try text.map { try JSONDecoder().decode(DeviceSignInRecord.self, from: Data($0.utf8)) }
+        if let memory { return memory }
+        let value = loaded ?? DeviceSignInRecord()
+        memory = value
+        return value
     }
 
     /// Marks this device as signed out here (`true`) or clears the mark
@@ -157,32 +165,12 @@ public actor DeviceSignInState {
         return next
     }
 
-    /// Reads the store into `memory` the first time it is needed. A store that
-    /// cannot be read is not cached (so a later call tries again), and reads as
-    /// an empty notebook meanwhile.
-    private func loadIfNeeded() async {
-        guard memory == nil else { return }
-        let loaded: DeviceSignInRecord
-        do {
-            let text = try await store.load()
-            if let text, let data = text.data(using: .utf8), let decoded = try? JSONDecoder().decode(DeviceSignInRecord.self, from: data) {
-                loaded = decoded
-            } else {
-                loaded = DeviceSignInRecord()
-            }
-        } catch {
-            return
-        }
-        // Another call may have filled `memory` while this one waited: theirs is newer, keep it.
-        if memory == nil { memory = loaded }
-    }
-
     /// Applies `edit` to the in-memory notebook, then saves it. Everything up to
     /// and including the in-memory write happens with no `await`, which is what
     /// keeps two changes from overwriting each other.
     private func change(_ edit: (inout DeviceSignInRecord) -> Void) async throws {
-        await loadIfNeeded()
-        var next = memory ?? DeviceSignInRecord() // no await from here...
+        _ = try await checkedRecord()
+        guard var next = memory else { throw CocoaError(.coderReadCorrupt) } // no await from here...
         edit(&next)
         memory = next                              // ...to here
         do {

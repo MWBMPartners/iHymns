@@ -133,6 +133,21 @@ struct SessionControllerDeviceFailureTests {
             #expect(await harness.notebook.record().signedOutHere)
             let actual4 = try await harness.keyStore.load()
             #expect(actual4 == nil) // the rest of the clean-up still ran
+
+            // Even if the server is unavailable, restoration never offers the revoked token.
+            harness.log.reset()
+            try await harness.controller.restoreFromStorage(deviceSignInEnabled: true)
+            #expect(harness.log.actions.isEmpty)
+            #expect(await harness.controller.state == .signedOut)
+            #expect(await harness.controller.needsSavedSignInRemoval)
+
+            await harness.deviceStore.setFailing(deletes: false)
+            try await harness.controller.retrySavedSignInRemoval()
+            try await harness.controller.retrySavedSignInRemoval()
+            let removed = try await harness.deviceStore.load()
+            #expect(removed == nil)
+            #expect(await !harness.controller.needsSavedSignInRemoval)
+            #expect(harness.log.actions.isEmpty)
         }
     }
 
@@ -198,6 +213,21 @@ struct SessionControllerDeviceFailureTests {
             // The swap asked for a new key, because the held one is dead.
             let actual8 = try await harness.keyStore.load()
             #expect(actual8 == TestData.newKey)
+        }
+    }
+
+    @Test("uncertain sign-out state cannot restore or delete a leftover token")
+    func uncertainSignOut() async throws {
+        for malformed in [true, false] {
+            let harness = try await TestData.makeHarness(ownToken: "leftover")
+            if malformed {
+                try await harness.notebookStore.save("{}")
+            } else {
+                await harness.notebookStore.setFailing(loads: true)
+            }
+            await #expect(throws: (any Error).self) { try await harness.controller.restoreFromStorage() }
+            #expect(await harness.controller.state == .signedOut)
+            #expect(try await harness.deviceStore.load() == "leftover")
         }
     }
 }

@@ -19,3 +19,9 @@ This extends the existing decision. Keep production credentials separate from ev
 Only an explicit not-found response establishes absence. Check every security-sensitive result and verify deletion. Preserve uncertain identities, including keys matched by public key despite legacy labels. Block reconnect on a pending revocation and tell the user when to retry or pair again.
 
 A recovery plan needs proven ownership, file identity, freshness, explicit approval and a verified recoverable backup. A typed statement or certificate export cannot establish recoverability. Recheck after confirmation and at each deletion. Test destructive operations only in a disposable environment with disposable credentials. Never lower TLS or authentication requirements to pass a test.
+
+### Review safeguards
+
+Standard recovery builds are read-only. Require a named target and never propose deleting pairing entries from naming evidence. Only an isolated VM test build may exercise the deletion adapter (#2319). Recheck the full inventory before and after every target. The OS offers no transaction spanning those checks.
+
+Do not grant control until the saved pairing reads back. A separate local denial flag backs up the Keychain removal marker. Neither the absence of a flag nor unreadable sign-out state establishes trust. Use an absolute authentication deadline even when a peer keeps sending pings. Leave interrupted replacement in a state that can be reopened without guessing which key to delete.

@@ -26,6 +26,16 @@ public final class InMemorySecItemClient: SecItemClient, @unchecked Sendable {
     private var stored: [Item] = []
     private var counts: [Operation: Int] = [:]
     private var failures: [Operation: [Int: OSStatus]] = [:]
+    private var denied: Set<String> = []
+
+    public func blocksCredential(_ id: String) -> Bool { lock.withLock { denied.contains(id) } }
+
+    public func setCredentialBlocked(_ blocked: Bool, id: String) {
+        lock.withLock {
+            if blocked { denied.insert(id) } else { denied.remove(id) }
+        }
+    }
+
     private var halted = false
 
     public init() {}

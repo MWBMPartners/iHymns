@@ -120,6 +120,9 @@ public enum PlanExecution {
         for target in saved.plan.deletions {
             var attempted = false
             do {
+                let before = try snapshot()
+                guard before.identity == saved.keychain else { throw ExecutionError.changedKeychain }
+                guard before.inventory.ordered == expected else { throw ExecutionError.changedInventory }
                 try saved.validateTimeAndFormat(now: now())
                 // The adapter checks the exact target and file again before issuing the delete.
                 attempted = true

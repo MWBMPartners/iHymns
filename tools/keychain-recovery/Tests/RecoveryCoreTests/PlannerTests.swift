@@ -44,7 +44,7 @@ private func key(_ label: String, point: Data, ref: String) -> KeyItem {
 private func temporary() -> String { "app.ihymns.lanremote.\(UUID().uuidString)" }
 
 /// A temporary identity with matching independent evidence on both sides.
-private func temporaryIdentity() -> Inventory {
+func temporaryIdentity() -> Inventory {
     let cert = certificate(seed: 3)
     let name = temporary()
     return Inventory(
@@ -133,7 +133,8 @@ struct PlannerTests {
 
     @Test("an unreadable or malformed production record blocks every deletion")
     func unreadableProductionRecord() {
-        for der in [nil, Data([0x30, 0xff])] {
+        let unreadableRecords: [Data?] = [nil, Data([0x30, 0xff])]
+        for der in unreadableRecords {
             var inventory = temporaryIdentity()
             inventory.passwords.append(PasswordItem(ref: Data("production".utf8), service: Planner.recordService,
                                                     account: Planner.persistentLabel, certificateDER: der))
@@ -184,7 +185,7 @@ struct PlannerTests {
         #expect(plan.unrelatedCount == 2)
     }
 
-    @Test("leftover test passwords need the exact test service and a UUID")
+    @Test("even exact test service and hash metadata do not prove ownership")
     func testPasswords() {
         let service = "app.ihymns.lanremote.pairedTVs.test.\(UUID().uuidString)"
         let fingerprint = String(repeating: "a", count: 64)
@@ -200,7 +201,6 @@ struct PlannerTests {
             PasswordItem(ref: Data("6".utf8), service: service, account: String(repeating: "c", count: 64),
                          certificateDER: nil, modified: .distantPast)
         ]))
-        #expect(plan.deletions.map(\.kind) == [.testPassword])
-        #expect(plan.deletions.map(\.ref) == [Data("1".utf8)])
+        #expect(plan.deletions.isEmpty)
     }
 }

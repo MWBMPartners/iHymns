@@ -52,6 +52,10 @@ extension RemoteControlCoordinator {
     /// improvised here. Called from `apply(_:)`'s
     /// `.awaitingFingerprintConfirmation` case.
     func handleFingerprintObservation(_ fingerprint: String) async {
+        if isRemovingTV(fingerprint) {
+            await session.endControl()
+            return
+        }
         guard let parsed = lastManualParsed else {
             // Defensive — unreachable in practice: `connectByAddress`
             // always sets `lastManualParsed` before `attachByAddress` can
@@ -75,7 +79,7 @@ extension RemoteControlCoordinator {
             IHLog.remote.notice("lanremote.manual known-tv-shortcut")
             currentTVName = target.tvName
             currentFingerprint = fingerprint
-            Task { await session.attach(to: target) }
+            Task { await attachIfStillAllowed(target) }
         case .unknownTV:
             currentTVName = parsed.host
             currentFingerprint = fingerprint

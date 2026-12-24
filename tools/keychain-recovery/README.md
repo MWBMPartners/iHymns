@@ -16,8 +16,7 @@ cd tools/keychain-recovery
 swift run ihymns-keychain-recovery --keychain /path/to/disposable.keychain-db --save-plan ./keychain-plan.json
 ```
 
-Omit `--save-plan` to view the report without creating a plan file. If
-`--keychain` is omitted, read-only inspection defaults to the login Keychain.
+Omit `--save-plan` to view the report without creating a plan file. An explicit `--keychain` is mandatory. There is no personal Keychain default.
 The report lists each proposed deletion in the order it would run, with a
 local identifier derived from the item's persistent reference. It also reports
 the long-lived identity's state and any uncertainty that blocks deletion.
@@ -32,7 +31,7 @@ anything.
 | Temporary key | A private P-256 key and an optional matching public key. Each needs an exact temporary UUID tag and label. Its full public key must match the certificate in a record under that same temporary UUID. |
 | Temporary certificate record | The LAN Remote certificate-record service, an exact temporary UUID account, iHymns' certificate format and a matching temporary private key. |
 | Temporary certificate | The exact certificate bytes in a proven temporary record and the same public key. A different certificate using that key leaves the group untouched. |
-| Test pairing entry | One of the two exact test service names with a UUID suffix, a unique lowercase SHA-256 account identifier within that service, and readable change metadata. |
+| Pairing records | Never selected. Test-like names and hashes alone cannot prove ownership. |
 
 The planner protects production records and matches their public keys to all
 visible private and public P-256 keys, including keys with legacy tags and
@@ -42,7 +41,9 @@ ambiguous persistent references can block execution. Orphan keys with only
 a temporary-looking tag and label are left alone. The tool also leaves
 unrelated credentials, real pairings and sign-in entries alone.
 
-## Execute a reviewed plan
+## Disposable integration testing only
+
+Standard builds refuse execution before opening a Keychain. Only an explicitly authorised disposable VM build with the compile condition `IHYMNS_DISPOSABLE_RECOVERY_TEST` can execute the following test protocol. The condition does not prove isolation. Verify the VM and a restore of disposable credentials independently first. No production execution is approved.
 
 **The macOS execution path has not been verified in a disposable environment.
 Use it only on disposable credentials for validation.** A certificate export
@@ -56,7 +57,7 @@ Review every listed item and keep other processes from using the target
 Keychain. Open a terminal and use the exact plan file within one hour of creation.
 
 ```bash
-swift run ihymns-keychain-recovery --execute --plan ./keychain-plan.json --i-have-a-keychain-backup
+ihymns-keychain-recovery --execute --plan ./keychain-plan.json --i-have-a-keychain-backup
 ```
 
 Earlier plan formats and future-dated or expired plans are refused. The tool
@@ -80,8 +81,10 @@ have removed its target.
 - macOS does not provide an atomic compare-and-delete for these checks.
   Another process can change an item between the last check and deletion,
   and separate inventory queries are not a single database snapshot. The
-  checks detect observed changes and stop the batch. They do not serialize
-  access by other processes.
+  open file descriptor helps detect replacement of the named file. Security
+  uses its own handle, so the descriptor cannot make a Security operation
+  atomic with a file check. Full inventory reads between deletions can also
+  make large batches slow.
 - The inventory covers the visible keys, certificates and generic-password
   attributes in one file Keychain. Password values are deliberately skipped
   except for public certificate records. A password change invisible in the

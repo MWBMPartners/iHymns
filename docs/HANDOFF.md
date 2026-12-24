@@ -16,7 +16,10 @@ Keep all local edits. Compare with b07bdfeb, including new files in git status. 
 - [x] A/B built the recovery package and passed 19 synthetic planner and execution tests twice. Plan v2 binds file, inventory and exact targets for under one hour. Read tools/keychain-recovery/README.md for race limits. Never launch the utility to test it on this host.
 - [x] First serial run completed across 11 test bundles with 1,323 tests passed and 42 skipped by the existing opt-in conditions. GitHub checkpoints on #2317, #2318 and #1558.
 - [x] D pending revocation, removal retry, launch and sign-out changes built. Session and length checks repaired.
-- [ ] Repeat full isolated tests and static guards after final changes. Review diff, resolve findings and record results.
+- [x] First full loopback-enabled run passed 1,364 tests, skipped one opt-in live API call. Local checkpoints 10182e7a and b858cfb9.
+- [x] Addressed all seven findings from Codex fallback review round 1. Changes cover read-only default, no pairing deletions, immediate inventory checks, durable double-failure blocks, strict sign-out notebook reads, interrupted replacement and absolute pre-authentication time limit. Follow-up review requested. Also require verified registration before granting control.
+- [x] Full serial run with loopback enabled now passed 1,368 individual tests, one live API test skipped. Updated synthetic recovery run passed 20. Standard recovery builds refuse execution. Disposable VM work is #2319.
+- [ ] Recheck remaining review feedback, final test counts, static checks and issue evidence. No real Keychain recovery or UI testing on this host.
 - [ ] Cross-tool review, disposable VM execution, CI, simulator and physical TV upgrade remain outstanding. Previous review and simulator evidence covers the baseline only.
 
 Use `bash appApple/Scripts/swift-test-isolated.sh` for the package, append `--recovery-core` for synthetic recovery tests. For E set `IHYMNS_LAN_LOOPBACK_TESTS=1` and append `--no-parallel --filter 'pinMismatchIsRejected|unpairedControlMessageDropsConnection|fourWrongCodesTearDownConnection|LANRemoteDeadlineLoopbackTests'`. Verify nonzero test counts. Do not bypass isolation if blocked.

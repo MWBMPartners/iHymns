@@ -58,6 +58,8 @@ public struct AccountView: View {
     @State private var isConfirmingSignOutEverywhere = false
     @State private var isSigningOutEverywhere = false
     @State private var isChangingAutomaticSignIn = false
+    @State private var needsSavedSignInRemoval = false
+    @State private var isRemovingSavedSignIn = false
     @State private var unsentPrompt: UnsentPrompt?
     @State private var unsentRetries = 0
 
@@ -84,6 +86,7 @@ public struct AccountView: View {
             .task(id: rootViewModel.sessionState.isSignedIn) {
                 await rootViewModel.refreshCurrentUser()
                 deviceStatus = await rootViewModel.deviceSignInStatus()
+                needsSavedSignInRemoval = await rootViewModel.needsSavedSignInRemoval()
             }
             .sheet(isPresented: $isPresentingLogin) {
                 LoginView(rootViewModel: rootViewModel)
@@ -260,9 +263,20 @@ public struct AccountView: View {
                 isPresentingLogin = true
             }
                 .buttonStyle(.borderedProminent)
+                .disabled(isRemovingSavedSignIn)
+            if needsSavedSignInRemoval {
+                Button("Retry removing saved sign-in") {
+                    Task { await retrySavedSignInRemoval() }
+                }
+                .disabled(isRemovingSavedSignIn)
+            }
         }
     }
 
+}
+
+// Account operations share the same busy state and retry controls.
+extension AccountView {
     /// Signs every device out. A failure leaves THIS device signed in and says
     /// so: the other devices were not signed out, and the person can retry. Unsent
     /// changes (account sync on) are asked about first, see this file's I5 note.
@@ -276,6 +290,7 @@ public struct AccountView: View {
             unsentPrompt = UnsentPrompt(everywhere: true, unsent: blocked.unsent)
         } catch let error as SessionControllerError {
             errorMessage = Self.message(for: error, everywhere: true)
+            needsSavedSignInRemoval = error == .signedOutButTokenNotRemoved
         } catch {
             errorMessage = "Your other devices were not signed out. Check your connection and try again."
         }
@@ -289,6 +304,8 @@ public struct AccountView: View {
         defer { isChangingAutomaticSignIn = false }
         do {
             try await rootViewModel.setAutomaticSignIn(enabled: enabled)
+        } catch SessionControllerError.automaticSignInDisabledButKeyNotRemoved {
+            errorMessage = "Automatic sign-in was turned off. This device could not remove the old key, which can no longer sign anyone in."
         } catch {
             errorMessage = "Could not change automatic sign-in. Check your connection and try again."
         }
@@ -305,10 +322,25 @@ public struct AccountView: View {
             unsentPrompt = UnsentPrompt(everywhere: false, unsent: blocked.unsent)
         } catch let error as SessionControllerError {
             errorMessage = Self.message(for: error, everywhere: false)
+            needsSavedSignInRemoval = error == .signedOutButTokenNotRemoved
         } catch let error as APIError {
             errorMessage = error.userFacingMessage
         } catch {
             errorMessage = "Something went wrong signing out. Please try again."
+        }
+    }
+
+    /// Removes the leftover local copy after the server has already revoked it.
+    private func retrySavedSignInRemoval() async {
+        guard !isRemovingSavedSignIn else { return }
+        isRemovingSavedSignIn = true
+        defer { isRemovingSavedSignIn = false }
+        do {
+            try await rootViewModel.retrySavedSignInRemoval()
+            needsSavedSignInRemoval = false
+            errorMessage = nil
+        } catch {
+            errorMessage = "The saved sign-in still could not be removed. Try again."
         }
     }
 
@@ -332,6 +364,10 @@ public struct AccountView: View {
             everywhere
                 ? "You were signed out everywhere. This device could not clear its saved sign-in, but it will not be used."
                 : "You were signed out. This device could not clear its saved sign-in, but it will not be used."
+        case .savedSignInRemovalInProgress:
+            "Wait for the saved sign-in to be removed and try again."
+        case .automaticSignInDisabledButKeyNotRemoved:
+            "Automatic sign-in was turned off. This device could not remove the old key."
         }
     }
 

@@ -100,7 +100,7 @@ public final class HeadlessRelayDriver: HeadlessRelayServicing {
     public private(set) var liveSnapshot: WatchRelaySnapshot?
     public private(set) var baselineSnapshot: WatchRelaySnapshot = .noSavedTV
 
-    public init(store: any PairedTVStoring = KeychainPairedTVStore(), configuration: Configuration = .init()) {
+    public init(store: any PairedTVStoring = KeychainPairedTVStore.shared, configuration: Configuration = .init()) {
         self.store = store
         self.configuration = configuration
         self.policy = HeadlessRelayPolicy(configuration: configuration.policy)

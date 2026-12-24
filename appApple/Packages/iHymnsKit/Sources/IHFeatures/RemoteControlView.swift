@@ -130,10 +130,10 @@ public struct RemoteControlView: View {
     private var browsingView: some View {
         if !hasSeenPrimer {
             localNetworkPrimerCard
-        } else if let notice = coordinator.notice, coordinator.rows.isEmpty {
+        } else if let notice = coordinator.notice, coordinator.rows.isEmpty, coordinator.failedRemovals.isEmpty {
             ContentUnavailableView("Couldn't Connect", systemImage: "wifi.exclamationmark", description: Text(notice))
                 .toolbar { pairingToolbar }
-        } else if coordinator.rows.isEmpty {
+        } else if coordinator.rows.isEmpty, coordinator.failedRemovals.isEmpty {
             emptyStateView
                 .toolbar { pairingToolbar }
         } else {
@@ -141,6 +141,16 @@ public struct RemoteControlView: View {
                 if let notice = coordinator.notice {
                     Section {
                         Text(notice).foregroundStyle(.secondary)
+                    }
+                }
+                ForEach(coordinator.failedRemovals.keys.sorted(), id: \.self) { fingerprint in
+                    if let name = coordinator.failedRemovals[fingerprint] {
+                        Section {
+                            Text("Couldn’t confirm that the saved pairing for \(name) was removed. Retry before restarting the app. To block this remote on the TV, revoke it in the TV’s settings.")
+                            Button("Retry removal") {
+                                Task { await coordinator.retryForgettingTV(fingerprint) }
+                            }
+                        }
                     }
                 }
                 ForEach(coordinator.rows) { row in

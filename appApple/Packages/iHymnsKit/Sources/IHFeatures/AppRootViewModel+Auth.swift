@@ -117,6 +117,16 @@ extension AppRootViewModel {
         await resetLocalUserState()
     }
 
+    /// Whether the account screen can retry removing a revoked saved sign-in.
+    public func needsSavedSignInRemoval() async -> Bool {
+        await sessionController.needsSavedSignInRemoval
+    }
+
+    /// Retries local cleanup without signing in or making a network request.
+    public func retrySavedSignInRemoval() async throws {
+        try await sessionController.retrySavedSignInRemoval()
+    }
+
     /// Permanently deletes the signed-in account (#1477, App Review
     /// §5.1.1(v)) — `AccountDeleteView`'s destructive, re-auth-gated flow.
     /// On success, performs the EXACT SAME local teardown `signOut()` does

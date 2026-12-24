@@ -18,6 +18,9 @@ import Security
 
 /// The four Keychain operations the app uses.
 public protocol SecItemClient: Sendable {
+    /// A denial contains no token. It must survive a failed Keychain write.
+    func blocksCredential(_ id: String) -> Bool
+    func setCredentialBlocked(_ blocked: Bool, id: String)
     func add(_ attributes: [String: Any]) -> (status: OSStatus, result: Any?)
     func copyMatching(_ query: [String: Any]) -> (status: OSStatus, result: Any?)
     func update(_ query: [String: Any], _ attributes: [String: Any]) -> OSStatus
@@ -27,6 +30,23 @@ public protocol SecItemClient: Sendable {
 /// The real Keychain. Refuses every call inside a test host.
 public struct SystemSecItemClient: SecItemClient {
     public init() {}
+
+    // Separate per-entry flags avoid read/modify/write races on a shared list.
+    // They only deny use. A missing flag never grants trust without the credential.
+    public func blocksCredential(_ id: String) -> Bool {
+        if KeychainHostGuard.isRefused { return true }
+        return UserDefaults.standard.object(forKey: "ihymns.removal." + id) != nil
+    }
+
+    public func setCredentialBlocked(_ blocked: Bool, id: String) {
+        if KeychainHostGuard.isRefused { return }
+        let key = "ihymns.removal." + id
+        if blocked {
+            UserDefaults.standard.set(true, forKey: key)
+        } else {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+    }
 
     public func add(_ attributes: [String: Any]) -> (status: OSStatus, result: Any?) {
         guard !KeychainHostGuard.isRefused else { return (errSecNotAvailable, nil) }

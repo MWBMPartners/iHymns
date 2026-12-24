@@ -24,4 +24,10 @@ public enum SessionControllerError: Error, Sendable, Equatable {
     /// saved and the app shows signed out), but the saved copy of the token
     /// could not be removed from the Keychain. It is dead and will not be used.
     case signedOutButTokenNotRemoved
+
+    /// A new sign-in cannot overwrite the item while cleanup is in progress.
+    case savedSignInRemovalInProgress
+
+    /// The server disabled the key, but its local copy could not be removed.
+    case automaticSignInDisabledButKeyNotRemoved
 }

@@ -130,6 +130,9 @@ public struct TVSettingsRemoteView: View {
 
     private var pairSection: some View {
         Section("Pair") {
+            if let notice = coordinator.identityNotice {
+                Label(notice, systemImage: "exclamationmark.shield")
+            }
             Button {
                 Task { await coordinator.beginPairing() }
             } label: {
@@ -151,11 +154,11 @@ public struct TVSettingsRemoteView: View {
 
     private var trustedRemotesSection: some View {
         Section("Trusted Remotes") {
-            if coordinator.pairedRemotes.isEmpty {
+            if coordinator.managedRemotes.isEmpty {
                 Text("No remotes have been paired yet.")
                     .foregroundStyle(.secondary)
             } else {
-                ForEach(coordinator.pairedRemotes) { record in
+                ForEach(coordinator.managedRemotes) { record in
                     pairedRemoteRow(record)
                 }
             }
@@ -171,10 +174,22 @@ public struct TVSettingsRemoteView: View {
                 Text(record.metadata.pairedAt, style: .date)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                if record.isRevocationPending || coordinator.failedRevocations[record.tokenHashHex] != nil {
+                    Text("This remote is blocked for now. Its saved access could not be confirmed removed. Retry before restarting the app.")
+                        .font(.caption)
+                }
             }
             Spacer(minLength: 12)
-            Button("Revoke", role: .destructive) {
-                pendingRevokeTarget = record
+            if record.isRevocationPending || coordinator.failedRevocations[record.tokenHashHex] != nil {
+                Button("Retry removal", role: .destructive) {
+                    Task { await coordinator.revoke(record) }
+                }
+                .disabled(coordinator.revocationsInProgress.contains(record.tokenHashHex))
+            } else {
+                Button("Revoke", role: .destructive) {
+                    pendingRevokeTarget = record
+                }
+                .disabled(coordinator.revocationsInProgress.contains(record.tokenHashHex))
             }
         }
         .accessibilityElement(children: .combine)

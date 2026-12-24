@@ -237,6 +237,16 @@ final class Keychain {
         // Keep both exact selectors on the file-scoped delete. Never delete by label or service.
         var removal = query(type.itemClass, ref: target.ref)
         removal[kSecMatchItemList as String] = [object]
+        switch target.kind {
+        case .temporaryKey:
+            removal[kSecAttrApplicationTag as String] = row[kSecAttrApplicationTag as String]
+            removal[kSecAttrLabel as String] = row[kSecAttrLabel as String]
+        case .temporaryCertificateRecord, .testPassword:
+            removal[kSecAttrService as String] = row[kSecAttrService as String]
+            removal[kSecAttrAccount as String] = row[kSecAttrAccount as String]
+        case .temporaryCertificate:
+            break
+        }
         let status = SecItemDelete(removal as CFDictionary)
         guard status == errSecSuccess else { throw KeychainFailure(operation: "delete target", status: status) }
 

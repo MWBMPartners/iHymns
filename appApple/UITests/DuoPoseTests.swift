@@ -28,7 +28,7 @@ final class DuoPoseTests: DuoUITestCase {
         shot(app, "duo-2-open-song-and-list")
         XCTAssertTrue(lyric(app).waitForExistence(timeout: 10), "same song still showing after opening")
         XCTAssertGreaterThan(lyric(app).frame.minX, closedX + 100, "words moved to the right-hand page, list on the left")
-        XCTAssertTrue(app.staticTexts["Home"].exists || app.navigationBars.count > 0, "list side is there")
+        XCTAssertTrue(app.staticTexts["Home"].exists || app.navigationBars.firstMatch.exists, "list side is there")
         shot(app, "duo-2-open-song-and-list")
 
         setHinge(halfOpen)
@@ -185,11 +185,7 @@ final class DuoPoseTests: DuoUITestCase {
         XCUIDevice.shared.press(.home)
         Thread.sleep(forTimeInterval: 2)
         app.terminate()
-        let again = XCUIApplication()
-        again.launchArguments = ["-IHYMNS_SCREENSHOT_DEMO", "-IHYMNS_PLACE_FROM_DEFAULTS"]
-        again.launchEnvironment["IHYMNS_DENY_KEYCHAIN"] = "1"
-        again.launch()
-        XCTAssertTrue(again.wait(for: .runningForeground, timeout: 20))
+        let again = relaunchRestoringPlace()
         XCTAssertTrue(lyric(again).waitForExistence(timeout: 15), "the same song is shown after a relaunch")
         XCTAssertTrue(place(again).contains("search=song:HYM-0003"), place(again))
     }
@@ -208,11 +204,7 @@ final class DuoPoseTests: DuoUITestCase {
         XCUIDevice.shared.press(.home)
         Thread.sleep(forTimeInterval: 2)
         app.terminate()
-        let again = XCUIApplication()
-        again.launchArguments = ["-IHYMNS_SCREENSHOT_DEMO", "-IHYMNS_PLACE_FROM_DEFAULTS"]
-        again.launchEnvironment["IHYMNS_DENY_KEYCHAIN"] = "1"
-        again.launch()
-        XCTAssertTrue(again.wait(for: .runningForeground, timeout: 20))
+        let again = relaunchRestoringPlace()
         XCTAssertTrue(lyric(again).waitForExistence(timeout: 15), "the pushed song is shown after a relaunch")
         XCTAssertTrue(place(again).contains("songbooks=songbook:HYM+1"), "pick and pushed screen both restored: " + place(again))
         // Back pops to the songbook's songs (the pick survived underneath).

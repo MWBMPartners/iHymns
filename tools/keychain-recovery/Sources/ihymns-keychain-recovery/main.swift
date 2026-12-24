@@ -112,7 +112,7 @@ func execute(path: String) throws {
 let arguments = Array(CommandLine.arguments.dropFirst())
 if arguments == ["--help"] {
     print("""
-    ihymns-keychain-recovery [--keychain PATH] [--save-plan FILE]          (read only)
+    ihymns-keychain-recovery --keychain PATH [--save-plan FILE]          (read only)
     ihymns-keychain-recovery --execute --plan FILE --i-have-a-keychain-backup
     """)
     exit(0)
@@ -120,6 +120,11 @@ if arguments == ["--help"] {
 
 let parsed = options(arguments)
 let executing = parsed["--execute"] != nil
+// This build has no independent proof of a restorable backup. Only a
+// separately built disposable-VM integration binary may exercise deletion.
+#if !IHYMNS_DISPOSABLE_RECOVERY_TEST
+if executing { fail("Read-only build. A backup assertion cannot prove recovery is possible.") }
+#endif
 if executing {
     guard parsed.count == 3, parsed["--plan"] != nil, parsed["--i-have-a-keychain-backup"] != nil else {
         fail("Execution requires exactly --execute --plan FILE --i-have-a-keychain-backup.")
@@ -136,7 +141,7 @@ do {
     if executing, let path = parsed["--plan"] {
         try execute(path: path)
     } else {
-        let path = parsed["--keychain"] ?? NSHomeDirectory() + "/Library/Keychains/login.keychain-db"
+        guard let path = parsed["--keychain"] else { fail("Specify an explicit file Keychain.") }
         let snapshot = try Keychain(path: path).snapshot()
         let saved = try SavedPlan(created: Date(), keychain: snapshot.identity, inventory: snapshot.inventory)
         print("Read only. Keychain: \(snapshot.identity.path.debugDescription)")

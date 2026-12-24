@@ -79,6 +79,7 @@ public struct AccountDeleteView: View {
 
     @State private var isSubmitting = false
     @State private var errorMessage: String?
+    @State private var needsSavedSignInRemoval = false
 
     public init(rootViewModel: AppRootViewModel) {
         self.rootViewModel = rootViewModel
@@ -269,6 +270,7 @@ public struct AccountDeleteView: View {
         defer { isSubmitting = false }
         do {
             try await rootViewModel.deleteAccount(reauth: reauth)
+            needsSavedSignInRemoval = await rootViewModel.needsSavedSignInRemoval()
             step = .succeeded
         } catch let error as APIError {
             errorMessage = error.accountDeleteUserFacingMessage
@@ -284,6 +286,9 @@ public struct AccountDeleteView: View {
             Label("Account Deleted", systemImage: "checkmark.circle.fill")
         } description: {
             Text("Your account has been deleted.")
+            if needsSavedSignInRemoval {
+                Text("This device could not remove the old saved sign-in. You can retry removing it from Account.")
+            }
         } actions: {
             Button("Done") { dismiss() }
                 .buttonStyle(.borderedProminent)

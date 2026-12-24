@@ -47,6 +47,9 @@ public final class RemoteControlCoordinator {
     /// code," "ask the operator for a fresh code," etc. Cleared on the next
     /// successful action.
     public internal(set) var notice: String?
+    /// Names to show for failed removals, with no pairing tokens in the UI state.
+    public internal(set) var failedRemovals: [String: String] = [:]
+    var removalsInProgress: Set<String> = []
     /// The optional PR-14 Service-Mode mirror (#1425, strategy §2.4.1) —
     /// `nil` unless `RemoteControlView` built one and assigned it before
     /// `start()`. Deliberately NOT reset by `start()`/`stop()`: mirror
@@ -133,7 +136,7 @@ public final class RemoteControlCoordinator {
     private var discoveryTask: Task<Void, Never>?
 
     public init(
-        store: any PairedTVStoring = KeychainPairedTVStore(),
+        store: any PairedTVStoring = KeychainPairedTVStore.shared,
         sessionConfiguration: RemoteControlSession.Configuration = .init(
             remoteKind: RemoteDeviceIdentity.kind, deviceName: RemoteDeviceIdentity.name
         )
@@ -173,6 +176,8 @@ public final class RemoteControlCoordinator {
         lastManualParsed = nil
 
         savedRecords = await store.listPairedTVs()
+        let pending = await store.listPendingRemovals()
+        failedRemovals.merge(pending) { current, _ in current }
         rebuildRows()
         spawnEventsConsumer()
         relayRegister() // #1423 — the hub now routes .foreground here (spec §6.1)
@@ -223,11 +228,13 @@ public final class RemoteControlCoordinator {
     /// (spec §4 row C′: never connects; the view's own affordance for that
     /// row opens the scan/paste sheet instead, this method simply no-ops).
     public func connect(row: RemoteTVListRow) {
-        guard case .paired(let record) = row.kind else { return }
+        guard case .paired(let displayed) = row.kind,
+              let record = savedRecords.first(where: { $0.fingerprintHex == displayed.fingerprintHex }) else { return }
         resolveAndAttach(.savedRow(record), tvName: record.name, fingerprint: record.fingerprintHex)
     }
 
     private func resolveAndAttach(_ entry: RemotePairingEntryResolver.Entry, tvName: String, fingerprint: String) {
+        guard !isRemovingTV(fingerprint) else { return }
         let resolution = RemotePairingEntryResolver.resolve(entry, saved: savedRecords, discovered: discoveredServices)
         switch resolution {
         case .connect(let target):
@@ -235,7 +242,10 @@ public final class RemoteControlCoordinator {
             currentTVName = tvName
             currentFingerprint = fingerprint
             // #1423 handoff hook 2 (spec §4.3): retire any live linger first.
-            Task { await self.relayRetireHeadless(); await self.session.attach(to: target) }
+            Task {
+                await self.relayRetireHeadless()
+                await self.attachIfStillAllowed(target)
+            }
         case .unpairable(.noRouteToTV):
             notice = "Couldn't find \(tvName) on this network. Scan its QR code again from the TV's screen."
         case .unpairable(.malformedPayload):
@@ -261,15 +271,6 @@ public final class RemoteControlCoordinator {
     /// The user's explicit "Disconnect" button.
     public func disconnect() async {
         await session.endControl()
-    }
-
-    /// "Forget this TV" — removes the local record; the TV itself still
-    /// trusts this device until revoked there too (spec §5.2's honesty
-    /// note — the caller's confirmation copy says so).
-    public func forget(_ record: PairedTVRecord) async {
-        await store.delete(fingerprint: record.fingerprintHex)
-        savedRecords = await store.listPairedTVs()
-        rebuildRows()
     }
 
     /// `scenePhase` wiring.
@@ -307,7 +308,9 @@ public final class RemoteControlCoordinator {
     // `internal` (not `private`, #1423/#1425) so `+Persistence.swift`'s
     // relocated `persistPaired`/`touchLastConnected` can call it after a save.
     func rebuildRows() {
-        rows = RemotePairingEntryResolver.listRows(saved: savedRecords, discovered: discoveredServices)
+        rows = RemotePairingEntryResolver.listRows(
+            saved: savedRecords.filter { !isRemovingTV($0.fingerprintHex) }, discovered: discoveredServices
+        )
     }
 
     // MARK: - The events consumer (the ONE consumer of `session.events`)
@@ -342,14 +345,8 @@ public final class RemoteControlCoordinator {
             lastManualParsed = nil
             await persistPaired(token: token, resolved: resolved)
         case .controlling(let state):
-            // `.controlling` fires on EVERY TV state broadcast — including
-            // the TV's echo of our OWN intents (spec §1.1) — so touching
-            // unconditionally would hit the Keychain (read+delete+add) +
-            // `listPairedTVs()`/`rebuildRows()` on every next/prev/scroll
-            // tap. This gate makes the code match `touchLastConnected()`'s
-            // own "FIRST-arrival" doc comment (#1422 review fix 2): only
-            // the first arrival since the last `.connecting`/
-            // `.reconnecting`/`.paired` runs it; later echoes no-op.
+            // Refresh the saved address once per link. The TV broadcasts
+            // state frequently, including after every control command.
             isManualConnectInFlight = false
             if !hasTouchedThisLink {
                 hasTouchedThisLink = true

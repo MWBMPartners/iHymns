@@ -30,6 +30,16 @@ class DuoUITestCase: XCTestCase {
         return app
     }
 
+    /// A relaunched app is another process and needs its own refusal marker.
+    func relaunchRestoringPlace() -> XCUIApplication {
+        let again = XCUIApplication()
+        again.launchArguments = ["-IHYMNS_SCREENSHOT_DEMO", "-IHYMNS_PLACE_FROM_DEFAULTS"]
+        again.launchEnvironment["IHYMNS_DENY_KEYCHAIN"] = "1"
+        again.launch()
+        XCTAssertTrue(again.wait(for: .runningForeground, timeout: 20))
+        return again
+    }
+
     func setHinge(_ angle: CGFloat) {
         XCUIDevice.shared.hinge?.angle = angle
         Thread.sleep(forTimeInterval: 3)

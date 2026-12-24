@@ -52,7 +52,7 @@ struct PairedTVStoreTests {
         await store.save(record(fingerprint: "aa"))
         #expect(await store.record(forFingerprint: "aa") != nil)
 
-        await store.delete(fingerprint: "aa")
+        #expect(await store.delete(fingerprint: "aa"))
         #expect(await store.record(forFingerprint: "aa") == nil)
         #expect(await store.record(forFingerprint: "never-existed") == nil)
     }

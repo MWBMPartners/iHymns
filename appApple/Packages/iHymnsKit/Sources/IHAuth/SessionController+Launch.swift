@@ -9,12 +9,11 @@
 // DETAILED: PR 3b step I2c (#2180), split out of `SessionController+DeviceSignIn.swift`
 // for the repo's LOC budget. The launch decision, in order:
 //
-//   1. THIS device has its own token -> check it with `auth_me` (as always).
+//   1. If "signed out here" is set, stay signed out and retry removing any
+//      saved own token. Only a successful manual sign-in clears the mark.
+//   2. THIS device has its own token -> check it with `auth_me`.
 //      A 401 means it was signed out or ran out: remember "signed out here",
 //      delete the token (safe: it is not synced), show signed out.
-//   2. No own token, and "signed out here" is set -> stay signed out. Only a
-//      person signing in by hand clears the mark. This is what stops a lost,
-//      remotely signed-out, or timed-out device signing itself back in.
 //   3. Otherwise, only when the site has the switch on (`app_status.deviceSignin`):
 //        a. a key in iCloud Keychain that is not known dead -> redeem it. 401
 //           (one answer for every unusable key) -> remember the key as dead
@@ -67,6 +66,28 @@ extension SessionController {
         defer { isRestoring = false }
         self.deviceSignInEnabled = deviceSignInEnabled
 
+        // An interrupted sign-out can leave the token behind. Honor the
+        // signed-out mark before offering any saved credential to the API.
+        let signedOutHere: Bool
+        do {
+            signedOutHere = try await deviceSignIn?.signInState.checkedRecord().signedOutHere ?? false
+        } catch {
+            await apiClient.updateBearerToken(nil)
+            setState(.signedOut)
+            throw error
+        }
+        if signedOutHere {
+            await apiClient.updateBearerToken(nil)
+            setState(.signedOut)
+            if try await tokenStore.load() != nil {
+                needsSavedSignInRemoval = true
+                do { try await retrySavedSignInRemoval() } catch {
+                    IHLog.auth.error("session: could not remove the saved sign-in on launch")
+                }
+            }
+            return
+        }
+
         if let token = try await tokenStore.load() {
             await restoreOwnToken(token)
             return
@@ -93,7 +114,7 @@ extension SessionController {
             // then never leave a device that signs itself back in.
             do {
                 try await markSignedOutHere()
-                try? await tokenStore.delete()
+                do { try await tokenStore.delete() } catch { needsSavedSignInRemoval = true }
             } catch {
                 // The mark could not be saved: keep the dead token (not synced, harmless) so the
                 // next launch gets the same 401 and tries again, rather than deleting it unmarked.

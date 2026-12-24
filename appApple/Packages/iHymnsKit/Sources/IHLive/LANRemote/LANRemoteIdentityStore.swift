@@ -148,19 +148,19 @@ public struct LANRemoteIdentityStore: Sendable {
         let identity = try LANRemoteIdentityFactory.assemble(
             certificateDER: credential.certificateDER, privateKey: credential.privateKey
         )
-        // Do not destroy the last copy of the previous pin if the key write fails.
+        // Keep every crash boundary readable. Before adding the key there
+        // is still a record-only state. After adding it there is a matching pair.
+        try writeRecord(credential.certificateDER, previous: previous)
         let added = addKey(credential.privateKey)
-        try check(added.status, "add-key")
-        guard let ref = added.ref, !ref.isEmpty else { throw LANRemoteIdentityError.persistentIdentityInconsistent }
-        do {
-            guard try matchingKey(for: credential.certificateDER, in: storedKeys()) != nil else {
-                throw LANRemoteIdentityError.persistentIdentityInconsistent
-            }
-            try writeRecord(credential.certificateDER, previous: previous)
-        } catch {
-            // A failed read-back may hide a successful write. Keep a matching pair.
-            if try storedCertificate() == previous { try removeOwned(ref, original: errSecInternalComponent) }
-            throw error
+        if added.status != errSecSuccess {
+            // Never overwrite a pair that another writer completed meanwhile.
+            guard try storedKeys().isEmpty else { throw LANRemoteIdentityError.persistentIdentityInconsistent }
+            try writeRecord(previous, previous: credential.certificateDER)
+            try check(added.status, "add-key")
+        }
+        guard let ref = added.ref, !ref.isEmpty, try storedCertificate() == credential.certificateDER,
+              try matchingKey(for: credential.certificateDER, in: storedKeys()) != nil else {
+            throw LANRemoteIdentityError.persistentIdentityInconsistent
         }
         return (identity, .replacedUnrecoverable)
     }

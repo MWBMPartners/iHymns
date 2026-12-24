@@ -34,14 +34,11 @@ public enum RemoteSessionError: Error, Sendable, Equatable {
     /// module's own construction always produces one), but surfaced rather
     /// than force-unwrapped.
     case encodingFailed
-    /// The connection failed at the transport/TLS layer — includes the
-    /// pin-mismatch case: a rejected certificate makes TLS negotiation
-    /// itself fail, which Network.framework reports here indistinguishably
-    /// from any other TLS/transport failure. The DEFINITIVE signal that a
-    /// given failure WAS a pin mismatch is the `.fault`-level `IHLog.remote`
-    /// line `RemoteSessionActor+Connection.swift`'s verify block writes —
-    /// see this module's binding instrumentation contract.
+    /// The connection failed at the transport/TLS layer.
     case transport(String)
+    /// The TLS verifier received a certificate that did not match the pin,
+    /// or the peer supplied no certificate to verify.
+    case pinMismatch
 }
 
 /// What a `RemoteSessionActor` is currently doing.
@@ -81,6 +78,10 @@ public actor RemoteSessionActor {
     public struct Configuration: Sendable {
         public var kind: IHRPRemoteKind
         public var clock: any LANRemoteClock
+        /// Maximum time to establish a pinned TLS connection.
+        public var connectTimeout: Duration = .seconds(10)
+        /// Maximum time to receive a full frame. Allows time to enter a pairing code.
+        var frameTimeout: Duration = .seconds(180)
 
         public init(kind: IHRPRemoteKind, clock: any LANRemoteClock = SystemLANRemoteClock()) {
             self.kind = kind
@@ -95,6 +96,10 @@ public actor RemoteSessionActor {
     var discoveryContinuation: AsyncStream<[LANRemoteDiscoveredService]>.Continuation?
 
     var connection: NWConnection?
+    /// Identifies one connection across callbacks, deadlines and cancellation.
+    var connectionID: UUID?
+    /// Deadline for the next complete frame on the current connection.
+    var frameDeadlineTask: Task<Void, Never>?
     var decoder = IHRPFrameDecoder()
     var outgoingSeq: UInt64 = 0
     var pendingConnectContinuation: CheckedContinuation<Void, Error>?

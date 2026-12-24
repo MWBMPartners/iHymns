@@ -88,6 +88,11 @@ public actor TVListenerActor {
         /// attempts consuming unbounded per-connection state before any of
         /// them has proven anything.
         public var maxUnpairedConnections: Int
+        /// Maximum time to bind or establish TLS on a new socket.
+        var handshakeTimeout: Duration = .seconds(10)
+        /// Maximum time between complete frames, including time for a typed code.
+        var authenticationTimeout: Duration = .seconds(180)
+        var frameTimeout: Duration = .seconds(180)
         /// The pairing-state authority — see `LANRemotePairingAuthority.swift`.
         public var pairingAuthority: any LANRemotePairingAuthority
         /// The injected clock every outgoing frame's `timestamp` is drawn
@@ -139,6 +144,9 @@ public actor TVListenerActor {
     var connections: [UUID: TVRemoteConnectionState] = [:]
 
     var listener: NWListener?
+    /// Scopes callbacks and the bind deadline to one listener instance.
+    private var listenerID: UUID?
+    private var listenerDeadlineTask: Task<Void, Never>?
 
     /// One dedicated serial queue drives the listener AND every accepted
     /// connection's Network.framework callbacks — the standard pattern for
@@ -213,39 +221,30 @@ public actor TVListenerActor {
     /// connect.
     public var boundPort: NWEndpoint.Port? { listener?.port }
 
-    /// Continuations waiting on `waitUntilReady()` — resumed the moment the
-    /// listener reaches `.ready`/`.failed`. Exists so tests (and any real
-    /// caller that needs to know the bound port is live before advertising
-    /// it) never have to poll/sleep for what is otherwise pure
-    /// `NWListener` async setup latency.
-    var readyContinuations: [CheckedContinuation<Void, Error>] = []
+    /// Waiters for the current listener to bind.
+    private var readyContinuations: [UUID: CheckedContinuation<Void, Error>] = [:]
+    /// A terminal error retained for callers that arrive after a bind failure.
+    private var listenerFailure: TVListenerError?
 
-    /// Set the instant `onListenerStateChanged` observes `.failed` — read by
-    /// `waitUntilReady()` to cover the race where the listener fails BEFORE
-    /// anything ever calls `waitUntilReady()` (`listener.start(queue:)` is
-    /// fire-and-forget; a bind failure can be reported within microseconds,
-    /// well before a caller's NEXT `await` reaches this actor). Without this,
-    /// a late `waitUntilReady()` call would see neither `.ready` nor a
-    /// pending continuation to resume it — and hang forever, since the ONE
-    /// `.failed` event that would have resolved it already fired and found
-    /// no waiters. Caught by `LANRemoteLoopbackTests` hanging outright rather
-    /// than failing fast.
-    var listenerFailure: Error?
-
-    /// Suspends until the listener has finished binding (or throws if it
-    /// failed — INCLUDING a failure that already happened before this was
-    /// called) — a no-op if it's already `.ready`.
-    ///
-    /// ELI5: "Wait until the TV's remote-control receiver has actually
-    /// finished turning on" — and if it already failed to turn on before I
-    /// even asked, tell me that instead of waiting forever for an "on"
-    /// signal that's never coming.
+    /// Waits for a bound listener, a terminal failure or caller cancellation.
     public func waitUntilReady() async throws {
-        if listener?.state == .ready { return }
+        try Task.checkCancellation()
         if let listenerFailure { throw listenerFailure }
-        try await withCheckedThrowingContinuation { continuation in
-            readyContinuations.append(continuation)
+        guard let listener else { throw TVListenerError.listenerFailed("Listener is stopped") }
+        if listener.state == .ready { return }
+        let waiterID = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                readyContinuations[waiterID] = continuation
+            }
+        } onCancel: { [weak self] in
+            Task { await self?.cancelReadyWaiter(waiterID) }
         }
+    }
+
+    /// Cancels one readiness waiter without interrupting the shared listener.
+    private func cancelReadyWaiter(_ id: UUID) {
+        readyContinuations.removeValue(forKey: id)?.resume(throwing: CancellationError())
     }
 
     /// Starts listening for connections — builds the TLS 1.3 server options
@@ -254,6 +253,8 @@ public actor TVListenerActor {
     ///
     /// ELI5: "Turn the TV's remote-control receiver on."
     public func start() throws {
+        guard listener == nil else { return }
+        listenerFailure = nil
         let tlsOptions = try identity.makeServerTLSOptions()
         let parameters = NWParameters(tls: tlsOptions, tcp: .init())
         let listener = try NWListener(using: parameters, on: configuration.port)
@@ -261,17 +262,23 @@ public actor TVListenerActor {
             listener.service = NWListener.Service(name: configuration.advertisedName, type: LANRemoteDiscovery.bonjourServiceType)
         }
 
+        let id = UUID()
         listener.stateUpdateHandler = { [weak self] state in
-            guard let self else { return }
-            Task { await self.onListenerStateChanged(state) }
+            Task { await self?.onListenerStateChanged(id: id, state: state) }
         }
         listener.newConnectionHandler = { [weak self] connection in
-            guard let self else { return }
-            Task { await self.handleNewConnection(connection) }
+            guard let self else { connection.cancel(); return }
+            Task { await self.acceptConnection(connection, from: id) }
         }
 
         self.listener = listener
+        self.listenerID = id
         listener.start(queue: networkQueue)
+        let deadline = ContinuousClock.now + configuration.handshakeTimeout
+        listenerDeadlineTask = Task { [weak self] in
+            do { try await ContinuousClock().sleep(until: deadline) } catch { return }
+            await self?.expireListenerBind(id: id)
+        }
         IHLog.discovery.notice("lanremote.listener start fingerprint=\(self.identity.fingerprint, privacy: .public)")
     }
 
@@ -279,28 +286,60 @@ public actor TVListenerActor {
     ///
     /// ELI5: "Turn the TV's remote-control receiver off."
     public func stop() {
+        closeListener(error: .listenerFailed("Listener is stopped"))
+        IHLog.discovery.notice("lanremote.listener stop")
+    }
+
+    /// Rejects a late accept callback from a stopped or replaced listener.
+    private func acceptConnection(_ connection: NWConnection, from id: UUID) {
+        guard listenerID == id else { connection.cancel(); return }
+        handleNewConnection(connection)
+    }
+
+    /// Stops listening and settles every readiness waiter before returning.
+    private func closeListener(error: TVListenerError) {
+        listenerFailure = error
+        listenerID = nil
+        listenerDeadlineTask?.cancel()
+        listenerDeadlineTask = nil
+        listener?.stateUpdateHandler = nil
+        listener?.newConnectionHandler = nil
         listener?.cancel()
         listener = nil
         for id in Array(connections.keys) {
             teardownConnection(id: id, reason: "listener stopped")
         }
-        IHLog.discovery.notice("lanremote.listener stop")
+        let waiters = readyContinuations.values
+        readyContinuations.removeAll()
+        for waiter in waiters { waiter.resume(throwing: error) }
     }
 
-    func onListenerStateChanged(_ state: NWListener.State) async {
+    /// A waiting listener has the same deadline as one still preparing to bind.
+    private func expireListenerBind(id: UUID) {
+        guard !Task.isCancelled, listenerID == id else { return }
+        if listener?.state == .ready {
+            onListenerStateChanged(id: id, state: .ready)
+            return
+        }
+        closeListener(error: .listenerFailed("Listener bind timed out"))
+    }
+
+    /// Handles transitions for the current listener only.
+    private func onListenerStateChanged(id: UUID, state: NWListener.State) {
+        guard listenerID == id else { return }
         switch state {
         case .ready:
+            listenerDeadlineTask?.cancel()
+            listenerDeadlineTask = nil
             IHLog.discovery.notice("lanremote.listener ready port=\(self.listener?.port?.rawValue ?? 0, privacy: .public)")
-            for continuation in readyContinuations { continuation.resume() }
+            let waiters = readyContinuations.values
             readyContinuations.removeAll()
+            for waiter in waiters { waiter.resume() }
         case .failed(let error):
             IHLog.discovery.error("lanremote.listener failed error=\(String(describing: error), privacy: .public)")
-            let mapped = TVListenerError.listenerFailed(String(describing: error))
-            listenerFailure = mapped
-            for continuation in readyContinuations {
-                continuation.resume(throwing: mapped)
-            }
-            readyContinuations.removeAll()
+            closeListener(error: .listenerFailed(String(describing: error)))
+        case .cancelled:
+            closeListener(error: .listenerFailed("Listener was cancelled"))
         default:
             break
         }

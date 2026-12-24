@@ -106,11 +106,15 @@ struct DeviceCustodyTests {
         #expect(again.filter { $0 == "k5" }.count == 1)
     }
 
-    @Test("A garbled stored notebook reads as empty, never an error")
-    func garbledNotebookReadsEmpty() async throws {
+    @Test("A garbled notebook blocks restoration and cannot be overwritten")
+    func garbledNotebookBlocksRestoration() async throws {
         let store = InMemoryTokenStore()
         try await store.save("{not json")
-        #expect(await DeviceSignInState(store: store).record() == DeviceSignInRecord())
+        let state = DeviceSignInState(store: store)
+        #expect(await state.record().signedOutHere)
+        #expect(await state.record().automaticSignInOff)
+        await #expect(throws: DecodingError.self) { try await state.setSignedOutHere(false) }
+        #expect(try await store.load() == "{not json")
     }
 
     @Test("A notebook saved before automaticSignInOff existed still decodes and keeps signed out here")

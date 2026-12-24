@@ -146,7 +146,7 @@ public actor KeychainTokenStore: TokenStoring {
         switch status {
         case errSecSuccess:
             guard let data = result as? Data, let token = String(data: data, encoding: .utf8) else {
-                throw KeychainError(status: status)
+                throw KeychainError(status: errSecDecode)
             }
             return token
         case errSecItemNotFound:
@@ -157,12 +157,21 @@ public actor KeychainTokenStore: TokenStoring {
     }
 
     public func delete() async throws {
-        let status = client.delete(baseQuery())
+        let query = baseQuery()
+        let status = client.delete(query)
         // `errSecItemNotFound` is not an error here — "already absent" and
         // "successfully removed" are the same post-condition for our
         // purposes (idempotent delete).
         guard status == errSecSuccess || status == errSecItemNotFound else {
             throw KeychainError(status: status)
+        }
+        // An accepted delete is only complete once the same query finds no item.
+        var check = query
+        check[kSecMatchLimit as String] = kSecMatchLimitOne
+        let remaining = client.copyMatching(check).status
+        if remaining == errSecSuccess { throw KeychainTokenDeletionError.itemStillPresent }
+        guard remaining == errSecItemNotFound else {
+            throw KeychainError(status: remaining)
         }
     }
 
@@ -188,6 +197,11 @@ public actor KeychainTokenStore: TokenStoring {
         #endif
         return query
     }
+}
+
+/// The Keychain still reports an item after accepting a deletion request.
+public enum KeychainTokenDeletionError: Error, Sendable, Equatable {
+    case itemStillPresent
 }
 
 /// Wraps a Keychain `OSStatus` failure with a human-readable description.

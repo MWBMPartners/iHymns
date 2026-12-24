@@ -42,6 +42,8 @@ public struct LANRemotePairingMetadata: Sendable, Codable, Equatable {
     public var name: String?
     public var kind: IHRPRemoteKind?
     public var pairedAt: Date
+    /// A stored revocation survives a failed delete and an app restart.
+    var revocationPending: Bool?
 
     public init(name: String? = nil, kind: IHRPRemoteKind? = nil, pairedAt: Date) {
         self.name = name
@@ -59,6 +61,7 @@ public struct PairedRemoteRecord: Sendable, Equatable, Identifiable {
     public let tokenHashHex: String
     public let metadata: LANRemotePairingMetadata
     public var id: String { tokenHashHex }
+    public var isRevocationPending: Bool { metadata.revocationPending == true }
 
     public init(tokenHashHex: String, metadata: LANRemotePairingMetadata) {
         self.tokenHashHex = tokenHashHex
@@ -84,6 +87,8 @@ public actor KeychainLANRemotePairingAuthority: LANRemotePairingAuthority {
     private let service: String
 
     private let client: any SecItemClient
+    /// Deny access in this process even when the Keychain refuses all writes.
+    private var pendingRevocations: Set<String> = []
 
     public init(service: String = "app.ihymns.lanremote.pairedRemotes", client: any SecItemClient = SystemSecItemClient()) {
         self.service = service
@@ -91,21 +96,9 @@ public actor KeychainLANRemotePairingAuthority: LANRemotePairingAuthority {
     }
 
     public func isPairedToken(_ token: String) async -> Bool {
-        var query = baseAttributes(account: hashOf(token))
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-        let status = client.copyMatching(query).status
-        switch status {
-        case errSecSuccess:
-            return true
-        case errSecItemNotFound:
-            return false
-        default:
-            // Fail CLOSED for a trust decision (spec §5.2) — an
-            // unexpected Keychain error must never be silently treated as
-            // "this remote is trusted."
-            IHLog.remote.error("lanremote.authority read-failed status=\(status, privacy: .public)")
-            return false
-        }
+        let account = hashOf(token)
+        guard !pendingRevocations.contains(account), !client.blocksCredential(service + "." + account), let metadata = metadata(forAccount: account) else { return false }
+        return metadata.revocationPending != true
     }
 
     public func registerPairedToken(_ token: String) async {
@@ -114,6 +107,10 @@ public actor KeychainLANRemotePairingAuthority: LANRemotePairingAuthority {
 
     public func registerPairedToken(_ token: String, metadata: LANRemotePairingMetadata) async {
         let account = hashOf(token)
+        guard !pendingRevocations.contains(account), !client.blocksCredential(service + "." + account) else { return }
+        let existing = readMetadata(forAccount: account)
+        let canUpdate = existing.metadata.map { $0.revocationPending != true } ?? false
+        guard existing.status == errSecItemNotFound || canUpdate else { return }
         guard let payload = try? JSONEncoder().encode(metadata) else {
             IHLog.remote.fault("lanremote.authority persist-failed reason=encode")
             return
@@ -126,13 +123,12 @@ public actor KeychainLANRemotePairingAuthority: LANRemotePairingAuthority {
             status = client.add(query.merging([kSecValueData as String: payload]) { _, new in new }).status
         }
         if status != errSecSuccess {
-            // The live session keeps working, but the pairing will not
-            // survive a relaunch.
+            // The listener verifies the credential before granting control.
             IHLog.remote.fault("lanremote.authority persist-failed status=\(status, privacy: .public)")
         }
     }
 
-    public func revokePairedToken(_ token: String) async {
+    public func revokePairedToken(_ token: String) async -> Bool {
         await revoke(tokenHash: hashOf(token))
     }
 
@@ -144,17 +140,30 @@ public actor KeychainLANRemotePairingAuthority: LANRemotePairingAuthority {
     /// token."
     ///
     /// - Returns: `true` only when the entry is confirmed gone.
-    @discardableResult
     public func revoke(tokenHash: String) async -> Bool {
+        client.setCredentialBlocked(true, id: service + "." + tokenHash)
+        pendingRevocations.insert(tokenHash)
         let query = baseAttributes(account: tokenHash)
+        // Mark an existing item before deleting it. A failed delete or an
+        // interruption then leaves a record that can be retried without granting access.
+        var metadata = metadata(forAccount: tokenHash) ?? LANRemotePairingMetadata(pairedAt: .distantPast)
+        metadata.revocationPending = true
+        if let data = try? JSONEncoder().encode(metadata) {
+            let status = client.update(query, [kSecValueData as String: data])
+            if status != errSecSuccess && status != errSecItemNotFound {
+                IHLog.remote.fault("lanremote.authority block-failed status=\(status, privacy: .public)")
+            }
+        }
         let status = client.delete(query)
         var check = query
         check[kSecMatchLimit as String] = kSecMatchLimitOne
         let remaining = client.copyMatching(check).status
         guard status == errSecSuccess || status == errSecItemNotFound, remaining == errSecItemNotFound else {
-            IHLog.remote.fault("lanremote.authority revoke-failed status=\(status, privacy: .public)")
+            IHLog.remote.fault("lanremote.authority revoke-failed status=\(status, privacy: .public) verify=\(remaining, privacy: .public)")
             return false
         }
+        client.setCredentialBlocked(false, id: service + "." + tokenHash)
+        pendingRevocations.remove(tokenHash)
         return true
     }
 
@@ -185,7 +194,9 @@ public actor KeychainLANRemotePairingAuthority: LANRemotePairingAuthority {
 
         let records: [PairedRemoteRecord] = items.compactMap { item in
             guard let hash = item[kSecAttrAccount as String] as? String else { return nil }
-            return PairedRemoteRecord(tokenHashHex: hash, metadata: metadata(forAccount: hash))
+            var metadata = metadata(forAccount: hash) ?? LANRemotePairingMetadata(pairedAt: .distantPast)
+            if pendingRevocations.contains(hash) || client.blocksCredential(service + "." + hash) { metadata.revocationPending = true }
+            return PairedRemoteRecord(tokenHashHex: hash, metadata: metadata)
         }
         return records.sorted { $0.metadata.pairedAt > $1.metadata.pairedAt }
     }
@@ -194,7 +205,12 @@ public actor KeychainLANRemotePairingAuthority: LANRemotePairingAuthority {
     /// (hash) — a row whose data can't be read/decoded still lists with
     /// PLACEHOLDER metadata rather than silently vanishing (spec §5.2: "a
     /// trust entry must never be invisible").
-    private func metadata(forAccount account: String) -> LANRemotePairingMetadata {
+    private func metadata(forAccount account: String) -> LANRemotePairingMetadata? {
+        readMetadata(forAccount: account).metadata
+    }
+
+    /// Keeps a missing record distinct from a record we cannot safely overwrite.
+    private func readMetadata(forAccount account: String) -> (status: OSStatus, metadata: LANRemotePairingMetadata?) {
         var query = baseAttributes(account: account)
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         query[kSecReturnData as String] = true
@@ -202,9 +218,12 @@ public actor KeychainLANRemotePairingAuthority: LANRemotePairingAuthority {
         let (status, result) = client.copyMatching(query)
         guard status == errSecSuccess, let data = result as? Data,
               let metadata = try? JSONDecoder().decode(LANRemotePairingMetadata.self, from: data) else {
-            return LANRemotePairingMetadata(pairedAt: .distantPast)
+            if status != errSecItemNotFound {
+                IHLog.remote.error("lanremote.authority read-failed status=\(status, privacy: .public)")
+            }
+            return (status, nil)
         }
-        return metadata
+        return (status, metadata)
     }
 
     private func hashOf(_ token: String) -> String {

@@ -16,12 +16,6 @@ struct ExecutionTests {
         birthSeconds: 100, birthNanoseconds: 0
     )
 
-    /// A fake pairing row with test-only service and account attributes.
-    private func testPairing(_ number: UInt8) -> PasswordItem {
-        PasswordItem(ref: Data([number]), service: "app.ihymns.lanremote.pairedTVs.test.\(UUID().uuidString)",
-                     account: String(repeating: "a", count: 64), certificateDER: nil, modified: now)
-    }
-
     @Test("a plan older than one hour or dated in the future is rejected")
     func expiry() throws {
         for age in [-1.0, 3_600, 7_200] {
@@ -32,7 +26,7 @@ struct ExecutionTests {
 
     @Test("old plan versions and malformed or edited plan contents are rejected")
     func malformedPlans() throws {
-        let inventory = Inventory(passwords: [testPairing(1)])
+        let inventory = temporaryIdentity()
         let saved = try SavedPlan(created: now, keychain: identity, inventory: inventory)
         let encoded = try JSONEncoder().encode(saved)
         var document = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
@@ -56,7 +50,7 @@ struct ExecutionTests {
 
     @Test("post-confirmation recheck rejects a file substituted at the same pathname")
     func substitutedFile() throws {
-        let inventory = Inventory(passwords: [testPairing(1)])
+        let inventory = temporaryIdentity()
         let saved = try SavedPlan(created: now, keychain: identity, inventory: inventory)
         let bytes = try JSONEncoder().encode(saved)
         let replacement = KeychainIdentity(path: identity.path, volume: identity.volume, device: identity.device,
@@ -70,7 +64,7 @@ struct ExecutionTests {
 
     @Test("post-confirmation recheck rejects a changed inventory even if the deletion set is identical")
     func changedInventory() throws {
-        let inventory = Inventory(passwords: [testPairing(1)])
+        let inventory = temporaryIdentity()
         let saved = try SavedPlan(created: now, keychain: identity, inventory: inventory)
         let bytes = try JSONEncoder().encode(saved)
         var changed = inventory
@@ -85,10 +79,11 @@ struct ExecutionTests {
 
     @Test("an expired or incorrectly confirmed plan cannot delete anything")
     func expiredOrIncorrectConfirmation() throws {
-        let inventory = Inventory(passwords: [testPairing(1)])
+        let inventory = temporaryIdentity()
         let saved = try SavedPlan(created: now, keychain: identity, inventory: inventory)
         let bytes = try JSONEncoder().encode(saved)
-        for phrase in [nil, "DELETE 1", saved.confirmationPhrase(for: bytes) + " "] {
+        let incorrectPhrases: [String?] = [nil, "DELETE 1", saved.confirmationPhrase(for: bytes) + " "]
+        for phrase in incorrectPhrases {
             #expect(throws: ExecutionError.incorrectConfirmation) {
                 try PlanExecution.run(saved: saved, planBytes: bytes, confirmation: phrase,
                                       now: { now }, snapshot: { (identity, inventory) },
@@ -104,7 +99,7 @@ struct ExecutionTests {
 
     @Test("a successful request that leaves its target present aborts and cannot delete later targets")
     func absenceRequired() throws {
-        let inventory = Inventory(passwords: [testPairing(1), testPairing(2)])
+        let inventory = temporaryIdentity()
         let saved = try SavedPlan(created: now, keychain: identity, inventory: inventory)
         let bytes = try JSONEncoder().encode(saved)
         var attempts = [Data]()
@@ -114,12 +109,12 @@ struct ExecutionTests {
                                   now: { now }, snapshot: { (identity, inventory) },
                                   delete: { target, _ in attempts.append(target.ref) })
         }
-        #expect(attempts == [Data([1])])
+        #expect(attempts == [Data("c".utf8)])
     }
 
     @Test("a failure after one verified deletion stops the batch and invalidates the old plan")
     func partialFailure() throws {
-        var inventory = Inventory(passwords: [testPairing(3), testPairing(2), testPairing(1)])
+        var inventory = temporaryIdentity()
         let saved = try SavedPlan(created: now, keychain: identity, inventory: inventory)
         let bytes = try JSONEncoder().encode(saved)
         var attempts = [Data]()
@@ -130,12 +125,12 @@ struct ExecutionTests {
                                   delete: { target, expected in
                 #expect(expected == inventory.ordered)
                 attempts.append(target.ref)
-                if target.ref == Data([2]) { throw ExecutionError.uncertainInventory }
+                if target.ref == Data("k".utf8) { throw ExecutionError.uncertainInventory }
                 inventory = inventory.removing(target)
             })
         }
-        #expect(attempts == [Data([1]), Data([2])])
-        #expect(inventory.passwords.map(\.ref) == [Data([3]), Data([2])])
+        #expect(attempts == [Data("c".utf8), Data("k".utf8)])
+        #expect(inventory.keys.count == 1 && inventory.passwords.count == 1)
         #expect(throws: ExecutionError.changedInventory) {
             try saved.validate(identity: identity, inventory: inventory, now: now)
         }
@@ -143,7 +138,7 @@ struct ExecutionTests {
 
     @Test("changes to unrelated rows during a batch stop further deletions")
     func unrelatedChangesMidRun() throws {
-        var inventory = Inventory(passwords: [testPairing(1), testPairing(2)])
+        var inventory = temporaryIdentity()
         let saved = try SavedPlan(created: now, keychain: identity, inventory: inventory)
         let bytes = try JSONEncoder().encode(saved)
         #expect(throws: ExecutionError.stopped(verified: 0, targetMayHaveChanged: true,
@@ -156,12 +151,12 @@ struct ExecutionTests {
                                                         account: "example", certificateDER: nil))
             })
         }
-        #expect(inventory.passwords.map(\.ref) == [Data([2]), Data([3])])
+        #expect(inventory.passwords.map(\.ref) == [Data("r".utf8), Data([3])])
     }
 
     @Test("an unchanged inventory can be returned in any order and each deletion is verified")
     func completedRun() throws {
-        var inventory = Inventory(passwords: [testPairing(1), testPairing(2)])
+        var inventory = temporaryIdentity()
         let saved = try SavedPlan(created: now, keychain: identity, inventory: inventory)
         let bytes = try JSONEncoder().encode(saved)
         inventory.passwords.reverse()
@@ -169,7 +164,24 @@ struct ExecutionTests {
             saved: saved, planBytes: bytes, confirmation: saved.confirmationPhrase(for: bytes),
             now: { now }, snapshot: { (identity, inventory) }, delete: { target, _ in inventory = inventory.removing(target) }
         )
-        #expect(verified == 2)
+        #expect(verified == 3)
         #expect(inventory.passwords.isEmpty)
+    }
+
+    @Test("a protected identity change between confirmation and a delete stops that delete")
+    func preDeleteChange() throws {
+        var inventory = temporaryIdentity()
+        let saved = try SavedPlan(created: now, keychain: identity, inventory: inventory)
+        let bytes = try JSONEncoder().encode(saved)
+        var reads = 0
+        #expect(throws: ExecutionError.stopped(verified: 0, targetMayHaveChanged: false,
+                                                reason: ExecutionError.changedInventory.description)) {
+            try PlanExecution.run(saved: saved, planBytes: bytes, confirmation: saved.confirmationPhrase(for: bytes),
+                                  now: { now }, snapshot: {
+                reads += 1
+                if reads == 2 { inventory.passwords[0].account = Planner.persistentLabel }
+                return (identity, inventory)
+            }, delete: { _, _ in Issue.record("Protected key must not be deleted") })
+        }
     }
 }

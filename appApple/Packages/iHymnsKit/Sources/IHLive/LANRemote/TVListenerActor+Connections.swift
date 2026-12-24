@@ -46,11 +46,18 @@ enum TVConnectionPairingPhase: Equatable {
 /// `UUID` key used to look it back up does — so it needs no concurrency
 /// annotations of its own.
 final class TVRemoteConnectionState {
+    /// Lets revocation find a reconnect while its Keychain check is suspended.
+    var pendingReconnectHash: String?
     let id: UUID
     let connection: NWConnection
     var pairingPhase: TVConnectionPairingPhase = .unpaired
     var decoder = IHRPFrameDecoder()
     var remoteKind: IHRPRemoteKind?
+    /// Receives start only once TLS has reached .ready.
+    var transportReady = false
+    /// Covers handshake before .ready, then time to the next complete frame.
+    var authenticationTask: Task<Void, Never>?
+    var deadlineTask: Task<Void, Never>?
 
     /// The per-connection nonce minted the instant this connection entered
     /// `.pairing` (#1421, PR-6 spec §3.2) — `.pairConfirm`'s proof binds to
@@ -73,7 +80,7 @@ final class TVRemoteConnectionState {
 extension TVListenerActor {
     /// Accepts (or rejects, if the unpaired cap is already reached) a
     /// freshly-arrived connection from `NWListener.newConnectionHandler`.
-    func handleNewConnection(_ connection: NWConnection) async {
+    func handleNewConnection(_ connection: NWConnection) {
         guard unpairedConnectionCount < configuration.maxUnpairedConnections else {
             IHLog.remote.error(
                 "lanremote.connection rejected reason=unpaired-cap cap=\(self.configuration.maxUnpairedConnections, privacy: .public)"
@@ -90,15 +97,36 @@ extension TVListenerActor {
             guard let self else { return }
             Task { await self.onConnectionStateChanged(id: id, state: nwState) }
         }
+        armConnectionDeadline(id: id, timeout: configuration.handshakeTimeout, reason: "TLS handshake timed out")
+        // A peer can keep sending pings without proving that it is paired.
+        let limit = ContinuousClock.now + configuration.authenticationTimeout
+        state.authenticationTask = Task { [weak self] in
+            do { try await ContinuousClock().sleep(until: limit) } catch { return }
+            await self?.expireUnauthenticated(id: id)
+        }
         connection.start(queue: networkQueue)
-        scheduleReceive(id: id)
     }
 
-    func onConnectionStateChanged(id: UUID, state: NWConnection.State) async {
-        guard connections[id] != nil else { return }
+    private func expireUnauthenticated(id: UUID) {
+        guard let state = connections[id], !state.pairingPhase.isPaired else { return }
+        teardownConnection(id: id, reason: "authentication timed out")
+    }
+
+    /// Starts receiving only after TLS and discards events for closed sockets.
+    func onConnectionStateChanged(id: UUID, state: NWConnection.State) {
+        guard let current = connections[id] else { return }
         switch state {
         case .ready:
+            guard !current.transportReady else { return }
+            current.transportReady = true
             IHLog.remote.notice("lanremote.connection ready")
+            armFrameDeadline(id: id)
+            scheduleReceive(id: id)
+        case .waiting where current.transportReady:
+            // Ignore an earlier queued .waiting if the socket recovered.
+            if case .waiting = current.connection.state {
+                teardownConnection(id: id, reason: "connection lost")
+            }
         case .failed(let error):
             IHLog.remote.notice("lanremote.connection failed error=\(String(describing: error), privacy: .public)")
             teardownConnection(id: id, reason: "failed")
@@ -107,6 +135,29 @@ extension TVListenerActor {
         default:
             break
         }
+    }
+
+    /// Arms one deadline on the actor. Re-arming cancels the previous task.
+    private func armConnectionDeadline(id: UUID, timeout: Duration, reason: String) {
+        guard let state = connections[id] else { return }
+        state.deadlineTask?.cancel()
+        let deadline = ContinuousClock.now + timeout
+        state.deadlineTask = Task { [weak self] in
+            do { try await ContinuousClock().sleep(until: deadline) } catch { return }
+            await self?.expireConnection(id: id, reason: reason)
+        }
+    }
+
+    /// Rechecks cancellation after entering the actor so a replaced timer
+    /// cannot close a connection that has already made progress.
+    private func expireConnection(id: UUID, reason: String) {
+        guard !Task.isCancelled else { return }
+        teardownConnection(id: id, reason: reason)
+    }
+
+    /// Partial reads do not extend the time allowed for a complete frame.
+    private func armFrameDeadline(id: UUID) {
+        armConnectionDeadline(id: id, timeout: configuration.frameTimeout, reason: "IHRP frame read timed out")
     }
 
     /// Schedules the next `receive` on `id`'s connection — re-armed after
@@ -148,6 +199,7 @@ extension TVListenerActor {
                 return
             }
 
+            if !frames.isEmpty { armFrameDeadline(id: id) }
             for frameData in frames {
                 await handleIncomingFrameData(id: id, data: frameData)
                 guard connections[id] != nil else { return } // dropped mid-batch
@@ -195,6 +247,9 @@ extension TVListenerActor {
         if state.pairingPhase == .pairing {
             pairingContinuation.yield(.remoteLeftPairing(connectionId: id))
         }
+        state.deadlineTask?.cancel()
+        state.authenticationTask?.cancel()
+        state.connection.stateUpdateHandler = nil
         state.connection.cancel()
         IHLog.remote.notice("lanremote.connection closed reason=\(reason, privacy: .public)")
     }

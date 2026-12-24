@@ -20,17 +20,8 @@
 // fingerprint — a relayed/MITM'd proof binds the ATTACKER's fingerprint,
 // which the real TV's own verify then rejects, spec §1.1/§8).
 //
-// **Deliberately a byte-for-byte MIRROR of the pinned `connect(to:
-// expectedFingerprint:token:)` (`RemoteSessionActor+Connection.swift:48-97`),
-// not a shared `connectCore` extraction** (spec §4.1's rejected-alternative
-// discussion, Decision D-2): the pinned path is this whole module's
-// security-reviewed core — ANY extraction puts it back in a diff a future
-// reviewer has to re-scrutinize. A ~40-line duplicate, confined to ONE file
-// and cross-referenced in both headers, is the cheaper risk. **Kept in
-// deliberate sync with `RemoteSessionActor+Connection.swift:48-97` — if you
-// change one, change both; `RemoteControlSessionLoopbackTests`/
-// `ManualConnectLoopbackTests` cover each path independently.**
-//
+// The pinned and manual paths configure their own TLS verification. They
+// share only connection startup, deadlines, cancellation and IHRP framing.
 // SECURITY CONTRACT (spec §4.1, restated so it's impossible to miss):
 //  1. NO saved token ever rides this connect — there is deliberately no
 //     `token:` parameter on this method; `pairingToken` is forced `nil`
@@ -49,27 +40,6 @@
 //     resume, a saved-row tap) calls the PINNED `connect(...)` instead —
 //     see that method's own doc comment; nothing here changes it.
 //
-// **THE ONE GENUINE BEHAVIOURAL ADDITION vs. the pinned mirror: a bounded
-// connect timeout.** Empirically verified against a real `NWConnection`
-// (a standalone diagnostic script, not a guess): connecting to a LOOPBACK
-// port NOTHING has EVER listened on reaches `NWConnection.State.waiting`
-// (carrying `POSIXErrorCode.ECONNREFUSED`) and then SITS there — Network
-// .framework's own documented "this might become possible later, keep
-// retrying" policy for `.waiting`, which `onConnectionStateChanged`
-// (`RemoteSessionActor+Connection.swift`, UNCHANGED by this PR, D-2) only
-// ever resolves via `.ready`/`.failed`, never `.waiting`. A connection that
-// WAS previously live (a paired TV's socket closing) instead surfaces
-// through `onReceive`'s error/`isComplete` path, which the pinned actor
-// DOES handle — so this gap is invisible to every EXISTING (PR-4→PR-7)
-// code path, which only ever reconnects to addresses that answered at
-// least once. The manual "Connect by Address" rung is the FIRST path that
-// can target an address NOTHING has ever answered on, so it is the first
-// to need this timeout — kept entirely inside this NEW file (no
-// `RemoteSessionActor`/`+Connection.swift` diff, D-2 intact): a
-// reference-identity-scoped timeout task calls `disconnect()` if — and
-// ONLY if — THIS SPECIFIC connection is still the actor's current one and
-// still awaiting its connect continuation, so a timeout that fires late
-// can never touch a different, later connection.
 import Foundation
 import IHLog
 import Network
@@ -85,15 +55,8 @@ extension RemoteSessionActor {
     /// unreachable in practice, §1.2) if it somehow reached `.ready`
     /// without the verify block ever observing a certificate.
     ///
-    /// - Parameter timeout: #1424 Opus-review fix M2 — how long to wait for
-    ///   `.ready`/`.failed` before giving up on an address stuck in
-    ///   `.waiting` (this file's header). Defaults to the production value
-    ///   (`10s`) so this method's ONE real call site
-    ///   (`RemoteControlSession.attachByAddress`, this file's header point
-    ///   3) stays the only thing that ever overrides it — via the injected
-    ///   `RemoteControlSession.Configuration.tofuConnectTimeout`, never a
-    ///   second hard-coded constant. The pinned-path-free TOFU signature
-    ///   itself is otherwise unchanged (D-2).
+    /// - Parameter timeout: Maximum time for TCP and TLS to become ready,
+    ///   including time spent in Network.framework's waiting state.
     ///
     /// ELI5: "Connect to whatever's at this address, and tell me what
     /// certificate it showed you — I'm not asking you to trust it yet."
@@ -153,61 +116,23 @@ extension RemoteSessionActor {
 
         let parameters = NWParameters(tls: tlsOptions, tcp: .init())
         let conn = NWConnection(to: endpoint, using: parameters)
-        connection = conn
-
-        conn.stateUpdateHandler = { [weak self] state in
-            guard let self else { return }
-            Task { await self.onConnectionStateChanged(state) }
-        }
-
-        // This file's header: `.waiting` never resolves on its own for an
-        // address nothing has ever answered on — this timeout is what
-        // turns that into an honest failure instead of an indefinite hang.
-        let timeoutTask = Task { [weak self] in
-            try? await Task.sleep(for: timeout)
-            await self?.failConnectIfStillPending(conn)
-        }
-        defer { timeoutTask.cancel() }
+        let id = UUID()
 
         do {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                pendingConnectContinuation = continuation
-                conn.start(queue: networkQueue)
+            try await startTLSConnection(conn, id: id, timeout: timeout)
+            guard connectionID == id else { throw RemoteSessionError.notConnected }
+            // TLS must have accepted a certificate before we can send hello.
+            guard let observed = observedFingerprintBox.withLock({ $0 }) else {
+                disconnect()
+                throw RemoteSessionError.transport("tofu-no-fingerprint")
             }
+            self.expectedFingerprint = observed
+            try startExchangingFrames(id: id)
             IHLog.signposter.endInterval("lan.connect.tofu", interval, "ok")
+            return observed
         } catch {
             IHLog.signposter.endInterval("lan.connect.tofu", interval, "failed")
             throw error
         }
-
-        scheduleReceive()
-        await sendHello()
-
-        guard let observed = observedFingerprintBox.withLock({ $0 }) else {
-            // Defensive — unreachable in practice: reaching `.ready` means
-            // the verify block already ran and completed `true`, which by
-            // construction means it observed a non-nil certificate
-            // (`complete(presented != nil)` above). Surfaced as a thrown
-            // error rather than force-unwrapped, matching this module's
-            // "never crash on a transport oddity" posture.
-            disconnect()
-            throw RemoteSessionError.transport("tofu-no-fingerprint")
-        }
-        self.expectedFingerprint = observed
-        return observed
-    }
-
-    /// Fails `conn`'s connect attempt out IF it is still THIS actor's
-    /// current connection AND still has a pending connect continuation —
-    /// both checked so a timeout that fires after the connection already
-    /// resolved (or after a LATER, unrelated connect attempt has replaced
-    /// it) is a safe no-op, never a wrongful cancel of something else.
-    /// `connection === conn` is a REFERENCE identity check (`NWConnection`
-    /// is a class) — the only reliable way to know "is this still the
-    /// exact attempt I was watching."
-    private func failConnectIfStillPending(_ conn: NWConnection) {
-        guard connection === conn, pendingConnectContinuation != nil else { return }
-        IHLog.remote.notice("lanremote.pin tofu-connect-timed-out")
-        disconnect()
     }
 }

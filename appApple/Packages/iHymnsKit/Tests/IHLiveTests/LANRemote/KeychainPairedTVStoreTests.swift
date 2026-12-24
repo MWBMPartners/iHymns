@@ -13,6 +13,7 @@
 
 import Foundation
 import IHKeychainTestSupport
+import Security
 import Testing
 @testable import IHLive
 
@@ -36,7 +37,6 @@ struct KeychainPairedTVStoreTests {
         let store = makeStore()
         let fingerprint = "aa-\(UUID().uuidString)"
         let original = record(fingerprint: fingerprint)
-        defer { Task { await store.delete(fingerprint: fingerprint) } }
 
         await store.save(original)
         let read = await store.record(forFingerprint: fingerprint)
@@ -48,7 +48,6 @@ struct KeychainPairedTVStoreTests {
     func upsertReplaces() async throws {
         let store = makeStore()
         let fingerprint = "aa-\(UUID().uuidString)"
-        defer { Task { await store.delete(fingerprint: fingerprint) } }
 
         await store.save(record(fingerprint: fingerprint))
         var renamed = record(fingerprint: fingerprint)
@@ -67,9 +66,49 @@ struct KeychainPairedTVStoreTests {
         let fingerprint = "aa-\(UUID().uuidString)"
 
         await store.save(record(fingerprint: fingerprint))
-        await store.delete(fingerprint: fingerprint)
+        #expect(await store.delete(fingerprint: fingerprint))
         #expect(await store.record(forFingerprint: fingerprint) == nil)
         #expect(await store.record(forFingerprint: "never-existed") == nil)
+    }
+
+    @Test("an accepted delete that leaves a row reports failure and the token stays unusable")
+    func failedRemovalCanBeRetried() async {
+        let client = InMemorySecItemClient()
+        let store = KeychainPairedTVStore(client: client)
+        let pairing = record(fingerprint: "aa")
+        await store.save(pairing)
+        await store.save(record(fingerprint: "bb"))
+        client.fail(.delete, with: errSecSuccess)
+
+        #expect(await !store.delete(fingerprint: "aa"))
+        #expect(await store.record(forFingerprint: "aa") == nil)
+        #expect(await store.listPairedTVs().map(\.fingerprintHex) == ["bb"])
+        let restarted = KeychainPairedTVStore(client: client)
+        #expect(await restarted.record(forFingerprint: "aa") == nil)
+        #expect(await restarted.listPendingRemovals() == ["aa": pairing.name])
+        await store.save(pairing)
+        await restarted.save(pairing)
+        #expect(await restarted.record(forFingerprint: "aa") == nil)
+        #expect(await store.delete(fingerprint: "aa"))
+        #expect(await store.delete(fingerprint: "aa"))
+        await store.touchLastConnected(fingerprint: "aa", resolvedAddress: nil, now: .now)
+        #expect(await store.record(forFingerprint: "aa") == nil)
+        #expect(client.items.count == 1)
+    }
+
+    @Test("a denied scrub and delete still block the TV after restart")
+    func bothWritesFail() async {
+        let client = InMemorySecItemClient()
+        let store = KeychainPairedTVStore(client: client)
+        await store.save(record(fingerprint: "aa"))
+        client.fail(.update, with: errSecInteractionNotAllowed)
+        client.fail(.delete, with: errSecInteractionNotAllowed)
+        #expect(await !store.delete(fingerprint: "aa"))
+        let again = KeychainPairedTVStore(client: client)
+        #expect(await again.record(forFingerprint: "aa") == nil)
+        #expect(await again.listPendingRemovals()["aa"] != nil)
+        #expect(await again.delete(fingerprint: "aa"))
+        #expect(client.items.isEmpty)
     }
 
     @Test("baseAttributes(account:) is synchronizable == false, accessible == AfterFirstUnlock, and the pairedTVs service")

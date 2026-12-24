@@ -58,11 +58,19 @@ import Security
 /// gives every call site a single, uniform `await`-based API matching
 /// `PairedTVStoring`'s `async` requirements.
 public actor KeychainPairedTVStore: PairedTVStoring {
+    /// Foreground and watch relay share the same pending removals.
+    public static let shared = KeychainPairedTVStore()
     /// `kSecAttrService` — a private per-app namespace distinct from the
     /// TV-side authority's own service string (this file's header).
     private let service: String
 
     private let client: any SecItemClient
+    private var pendingRemovals: Set<String> = []
+
+    /// A retry target that can be listed after a restart, with no usable credential.
+    private struct RemovalMarker: Codable {
+        let pendingRemovalName: String
+    }
 
     public init(service: String = "app.ihymns.lanremote.pairedTVs", client: any SecItemClient = SystemSecItemClient()) {
         self.service = service
@@ -70,6 +78,22 @@ public actor KeychainPairedTVStore: PairedTVStoring {
     }
 
     public func save(_ record: PairedTVRecord) async {
+        let fingerprint = record.fingerprintHex
+        guard !pendingRemovals.contains(fingerprint), !client.blocksCredential(service + "." + fingerprint) else { return }
+        let (status, data) = readPayload(fingerprint: fingerprint)
+        guard status == errSecItemNotFound || decodeRecord(data, fingerprint: fingerprint) != nil else { return }
+        write(record, addIfMissing: true)
+    }
+
+    /// An address refresh never puts a deleted credential back.
+    public func touchLastConnected(fingerprint: String, resolvedAddress: LANRemoteResolvedAddress?, now: Date) async {
+        guard var record = read(fingerprint: fingerprint) else { return }
+        record.lastConnectedAt = now
+        if let resolvedAddress { record.lastAddress = resolvedAddress }
+        write(record, addIfMissing: false)
+    }
+
+    private func write(_ record: PairedTVRecord, addIfMissing: Bool) {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         guard let payload = try? encoder.encode(record) else {
@@ -81,7 +105,7 @@ public actor KeychainPairedTVStore: PairedTVStoring {
         // pairing whenever the add then failed.
         let query = baseAttributes(account: record.fingerprintHex)
         var status = client.update(query, [kSecValueData as String: payload])
-        if status == errSecItemNotFound {
+        if status == errSecItemNotFound && addIfMissing {
             status = client.add(query.merging([kSecValueData as String: payload]) { _, new in new }).status
         }
         if status != errSecSuccess {
@@ -90,6 +114,24 @@ public actor KeychainPairedTVStore: PairedTVStoring {
     }
 
     public func record(forFingerprint fingerprint: String) async -> PairedTVRecord? {
+        read(fingerprint: fingerprint)
+    }
+
+    private func read(fingerprint: String) -> PairedTVRecord? {
+        guard !pendingRemovals.contains(fingerprint), !client.blocksCredential(service + "." + fingerprint) else { return nil }
+        return decodeRecord(readPayload(fingerprint: fingerprint).data, fingerprint: fingerprint)
+    }
+
+    private func decodeRecord(_ data: Data?, fingerprint: String) -> PairedTVRecord? {
+        guard let data else { return nil }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        guard let record = try? decoder.decode(PairedTVRecord.self, from: data),
+              record.fingerprintHex == fingerprint, !record.token.isEmpty else { return nil }
+        return record
+    }
+
+    private func readPayload(fingerprint: String) -> (status: OSStatus, data: Data?) {
         var query = baseAttributes(account: fingerprint)
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         query[kSecReturnData as String] = true
@@ -103,11 +145,9 @@ public actor KeychainPairedTVStore: PairedTVStoring {
             if status != errSecItemNotFound {
                 IHLog.remote.error("lanremote.pairedtvstore read-failed status=\(status, privacy: .public)")
             }
-            return nil
+            return (status, nil)
         }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return try? decoder.decode(PairedTVRecord.self, from: data)
+        return (status, data)
     }
 
     /// Every paired TV, newest-first by `lastConnectedAt` (falling back to
@@ -123,6 +163,29 @@ public actor KeychainPairedTVStore: PairedTVStoring {
     /// above. A handful of paired TVs makes N+1 Keychain round-trips a
     /// non-issue in practice.
     public func listPairedTVs() async -> [PairedTVRecord] {
+        accounts().compactMap { read(fingerprint: $0) }.sorted { lhs, rhs in
+            (lhs.lastConnectedAt ?? lhs.pairedAt) > (rhs.lastConnectedAt ?? rhs.pairedAt)
+        }
+    }
+
+    public func listPendingRemovals() async -> [String: String] {
+        var result: [String: String] = [:]
+        for fingerprint in accounts() {
+            if let marker = removalMarker(fingerprint: fingerprint) {
+                result[fingerprint] = marker.pendingRemovalName
+            } else if client.blocksCredential(service + "." + fingerprint) {
+                result[fingerprint] = "this TV"
+            }
+        }
+        return result
+    }
+
+    private func removalMarker(fingerprint: String) -> RemovalMarker? {
+        guard let payload = readPayload(fingerprint: fingerprint).data else { return nil }
+        return try? JSONDecoder().decode(RemovalMarker.self, from: payload)
+    }
+
+    private func accounts() -> [String] {
         var listQuery = baseAttributes(account: nil)
         listQuery[kSecMatchLimit as String] = kSecMatchLimitAll
         listQuery[kSecReturnAttributes as String] = true
@@ -132,22 +195,32 @@ public actor KeychainPairedTVStore: PairedTVStoring {
             return []
         }
 
-        var records: [PairedTVRecord] = []
-        for item in items {
-            guard let fingerprint = item[kSecAttrAccount as String] as? String,
-                  let record = await record(forFingerprint: fingerprint) else { continue }
-            records.append(record)
-        }
-        return records.sorted { lhs, rhs in
-            (lhs.lastConnectedAt ?? lhs.pairedAt) > (rhs.lastConnectedAt ?? rhs.pairedAt)
-        }
+        return items.compactMap { $0[kSecAttrAccount as String] as? String }
     }
 
-    public func delete(fingerprint: String) async {
-        let status = client.delete(baseAttributes(account: fingerprint))
-        if status != errSecSuccess, status != errSecItemNotFound {
-            IHLog.remote.fault("lanremote.pairedtvstore delete-failed status=\(status, privacy: .public)")
+    public func delete(fingerprint: String) async -> Bool {
+        let name = read(fingerprint: fingerprint)?.name ?? removalMarker(fingerprint: fingerprint)?.pendingRemovalName ?? "this TV"
+        client.setCredentialBlocked(true, id: service + "." + fingerprint)
+        pendingRemovals.insert(fingerprint)
+        let query = baseAttributes(account: fingerprint)
+        // Clear the token first, without adding an item, so an interrupted
+        // delete can leave a record without a usable credential.
+        let marker = (try? JSONEncoder().encode(RemovalMarker(pendingRemovalName: name))) ?? Data()
+        let scrubbed = client.update(query, [kSecValueData as String: marker])
+        if scrubbed != errSecSuccess && scrubbed != errSecItemNotFound {
+            IHLog.remote.fault("lanremote.pairedtvstore clear-failed status=\(scrubbed, privacy: .public)")
         }
+        let status = client.delete(query)
+        var check = query
+        check[kSecMatchLimit as String] = kSecMatchLimitOne
+        let remaining = client.copyMatching(check).status
+        guard status == errSecSuccess || status == errSecItemNotFound, remaining == errSecItemNotFound else {
+            IHLog.remote.fault("lanremote.pairedtvstore delete-failed status=\(status, privacy: .public) verify=\(remaining, privacy: .public)")
+            return false
+        }
+        client.setCredentialBlocked(false, id: service + "." + fingerprint)
+        pendingRemovals.remove(fingerprint)
+        return true
     }
 
     /// The base Keychain attribute dictionary every call above shares —

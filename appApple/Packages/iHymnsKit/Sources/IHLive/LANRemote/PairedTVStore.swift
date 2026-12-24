@@ -94,12 +94,19 @@ public protocol PairedTVStoring: Sendable {
     /// back to `pairedAt` for a TV that's never been reconnected to since).
     func listPairedTVs() async -> [PairedTVRecord]
 
+    /// Names and fingerprints of saved removal markers, with no pairing tokens.
+    func listPendingRemovals() async -> [String: String]
+
+    /// Refreshes an existing record without recreating a forgotten one.
+    func touchLastConnected(fingerprint: String, resolvedAddress: LANRemoteResolvedAddress?, now: Date) async
+
     /// "Forget this TV" — removes its record. Does NOT reach out to the TV
     /// itself (that half — the TV forgetting US — is the TV's own
     /// trusted-remotes "Revoke," a separate device); the coordinator's
     /// caller is responsible for the honest "the TV still trusts you until
-    /// you revoke it there too" copy (spec §5.2).
-    func delete(fingerprint: String) async
+    /// you revoke it there too" copy (spec §5.2). Returns whether removal
+    /// could be confirmed.
+    func delete(fingerprint: String) async -> Bool
 }
 
 /// A simple, non-persistent `PairedTVStoring` — what tests and SwiftUI
@@ -128,7 +135,17 @@ public actor InMemoryPairedTVStore: PairedTVStoring {
         }
     }
 
-    public func delete(fingerprint: String) async {
+    public func listPendingRemovals() async -> [String: String] { [:] }
+
+    public func touchLastConnected(fingerprint: String, resolvedAddress: LANRemoteResolvedAddress?, now: Date) async {
+        guard var record = records[fingerprint] else { return }
+        record.lastConnectedAt = now
+        if let resolvedAddress { record.lastAddress = resolvedAddress }
+        records[fingerprint] = record
+    }
+
+    public func delete(fingerprint: String) async -> Bool {
         records.removeValue(forKey: fingerprint)
+        return true
     }
 }

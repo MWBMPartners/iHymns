@@ -103,11 +103,8 @@ Either way, the actual 6-digit pairing code:
 
 - Is only valid for a short time (2 minutes) before it's replaced.
 - Can only be used **once** — a second attempt with the same code fails.
-- Shows up on the TV's screen (and in its trusted-remotes list) the moment
-  someone successfully pairs, so it's obvious to the operator who just
-  connected.
-- Can be **revoked** with one tap from the TV's Settings → Remote Control
-  screen if a remote shouldn't be trusted anymore.
+
+After pairing, the remote appears in the TV’s trusted list. Remove it in Settings → Remote Control. If the TV offers **Retry removal**, use it until the entry disappears. Keep the remote disconnected while removal is pending. If the TV’s identity changes, check the new fingerprint on the TV and pair again. Never accept an unexpected fingerprint to get past a connection error.
 
 ## 6. Firewall / managed-network checklist
 

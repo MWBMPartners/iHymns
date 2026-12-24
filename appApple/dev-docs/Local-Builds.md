@@ -82,12 +82,12 @@ Use `bash appApple/Scripts/swift-test-isolated.sh` (or `bash appApple/Scripts/ch
 
 - Run `node tests/test-apple-keychain-isolation.js` and `node tests/test-apple-keychain-custody.js` before tests.
 - Repeat with `--filter LANRemoteIdentityStoreTests` to check resource counts and concurrent loads.
-- Use `bash appApple/Scripts/swift-test-isolated.sh --recovery-core` for invented inventories only. Never point the executable at a personal Keychain.
+- Use `bash appApple/Scripts/swift-test-isolated.sh --recovery-core` for invented inventories only. Never point the executable at a personal Keychain. Standard builds refuse deletion. See #2319 for the disposable VM gate.
 - On an isolated Mac with loopback permission use `IHYMNS_LAN_LOOPBACK_TESTS=1 bash appApple/Scripts/swift-test-isolated.sh --no-parallel --filter LoopbackTests`. Check the rejection cases individually. Default runs skip live connections. Do not weaken the sandbox to obtain access.
 - Keep older branches quarantined until they have the central client, memory doubles, app launch markers, guarded runner and checks together. A disposable machine cannot reveal a leak that spans runs unless tests also count resources.
 
 ### TV identity and removal (#2317, #2318, D-040)
 
-Load the single private key and public certificate record under the process lock. Match legacy keys by their public half. Ambiguous reads stop repair. Certificate items are read only. A renewed or irrecoverable identity changes its pin and requires pairing again. A failed removal must remain visible. Retry before restarting because a failed marker write and a failed delete together can leave only a process-local block. For sign-out the signed-out mark must precede deletion and prevent restoration of a leftover token.
+Load the single private key and public certificate record under the process lock. Match legacy keys by their public half. Ambiguous reads stop repair. Certificate items are read only. A renewed or irrecoverable identity changes its pin and requires pairing again. A failed removal must remain visible. Retry until removal is confirmed. An independent local denial flag backs up the Keychain marker if both the update and delete fail. The flag is not a credential and cannot grant access. Abrupt termination before system preferences reach disk is still a risk. For sign-out the signed-out mark must precede deletion and prevent restoration of a leftover token.
 
 Before release, upgrade an already paired physical Apple TV with disposable credentials. Confirm the pin survives restart and upgrade, the remote still connects, replacement prompts for pairing, and a removed remote stays denied after restart. Check failed removals and retry on isolated fixtures. Never publish pins or personal diagnostics.

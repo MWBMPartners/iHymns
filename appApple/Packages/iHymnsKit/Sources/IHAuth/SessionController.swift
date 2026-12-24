@@ -105,6 +105,10 @@ public actor SessionController {
     /// Guards `restoreFromStorage`: one swap at a time inside the actor.
     var isRestoring = false
 
+    /// A revoked local copy still needs verified removal.
+    public internal(set) var needsSavedSignInRemoval = false
+    var isRemovingSavedSignIn = false
+
     /// The live authentication state. Mutated only by this actor's own
     /// methods below, so every read is guaranteed to be the true current
     /// state — no torn reads across concurrent callers (Swift 6 strict
@@ -225,22 +229,6 @@ public actor SessionController {
         try await signIn(token: token, userId: nil)
     }
 
-    /// The actual sign-in implementation `signIn(token:)` above, and the
-    /// username/password + email/code flows earlier in this file, all
-    /// funnel through — the ONE place a bearer token is persisted and
-    /// `state` transitions to `.signedIn`. `userId`: passed through to
-    /// `setState(_:userId:)`'s `.notice` log (`.private`, #1505); `nil`
-    /// when unknown, never a reason to skip the log entirely.
-    private func signIn(token: String, userId: Int?) async throws {
-        try await tokenStore.save(token)
-        await apiClient.updateBearerToken(token)
-        usingLegacyToken = false
-        setState(.signedIn(token: token), userId: userId)
-        // PR 3b (I2c): a person signing in by hand clears "signed out here", and
-        // (if automatic sign-in is on) this device offers its key to the others.
-        await afterManualSignIn()
-    }
-
     /// Clears the stored token and transitions to `.signedOut` — but ONLY
     /// after the server has revoked it first.
     ///
@@ -299,6 +287,7 @@ public actor SessionController {
         // device being signed out: finish the rest, then say so.
         var tokenLeftBehind = false
         do { try await tokenStore.delete() } catch { tokenLeftBehind = true }
+        needsSavedSignInRemoval = tokenLeftBehind
         // The server cancels the person's automatic sign-in keys when a device's
         // own sign-in ends, so this device's copy of the key is dead: drop it.
         await deleteKeyCopy()
@@ -352,10 +341,19 @@ public actor SessionController {
 
         // PR 3b: nothing of this account may sign back in here (flag first, then
         // the token, then the key). The shared item is left alone: the server
-        // already deleted that token with the account. The account is gone, so a
-        // token or mark that cannot be cleaned up is dead anyway: not worth failing over.
-        try? await markSignedOutHere()
-        if !usingLegacyToken { try? await tokenStore.delete() }
+        // already deleted that token with the account. A leftover local copy
+        // should be retried separately from the completed account deletion.
+        let savedSignOut: Void? = try? await markSignedOutHere()
+        if !usingLegacyToken {
+            if savedSignOut == nil {
+                needsSavedSignInRemoval = true
+            } else {
+                do { try await tokenStore.delete() } catch {
+                    needsSavedSignInRemoval = true
+                    IHLog.auth.error("session: could not remove the saved sign-in after account deletion")
+                }
+            }
+        }
         await deleteKeyCopy()
         usingLegacyToken = false
         await apiClient.updateBearerToken(nil)
