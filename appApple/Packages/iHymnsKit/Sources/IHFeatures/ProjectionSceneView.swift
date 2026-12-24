@@ -87,6 +87,10 @@ public struct ProjectionSceneView: View {
         .onChange(of: viewModel.position) { pageIndex = 0 }
         .onChange(of: viewModel.song?.songId) {
             pageIndex = 0
+            if viewModel.song != nil && selectSongMessage == Self.signInNotice {
+                selectSongMessage = nil
+                isPickingSong = false
+            }
             showRemoteHelpIfFirstTime()
         }
         .onAppear(perform: showRemoteHelpIfFirstTime)
@@ -193,6 +197,13 @@ public struct ProjectionSceneView: View {
     private var songPicker: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Choose a Song").font(.title2.bold()).foregroundStyle(IHProjectionPalette.palette(for: .standard).lyric.color)
+            if selectSongMessage == Self.signInNotice {
+                HStack(spacing: 20) {
+                    Text(Self.signInNotice).foregroundStyle(IHProjectionPalette.palette(for: .standard).lyric.color)
+                    signInButton()
+                }
+                .accessibilityElement(children: .contain)
+            }
             Button("Type a Number") { isEnteringNumber = true }
             List(rootViewModel.filteredSongs) { summary in
                 Button { selectSong(summary) } label: {
@@ -219,11 +230,26 @@ public struct ProjectionSceneView: View {
                 selectSongMessage = nil
                 isPickingSong = false
             case .unavailable:
-                selectSongMessage = "Sign in on this TV to show this song."
+                selectSongMessage = Self.signInNotice
             case .failed(let message):
                 selectSongMessage = message
             }
         }
+    }
+
+    static let signInNotice = "Sign in on this TV to show this song."
+
+    /// The refusal notice, with a real way forward: a large "Sign in" button.
+    private func signInButton() -> some View {
+        Button {
+            NotificationCenter.default.post(name: .ihTVSignInRequested, object: nil)
+        } label: {
+            Label("Sign in", systemImage: "person.crop.circle")
+                .font(.title3.bold())
+                .padding(.horizontal, 24).padding(.vertical, 8)
+        }
+        .accessibilityLabel("Sign in")
+        .accessibilityHint("Opens Settings, Account, to sign in on this TV.")
     }
 
     private func errorOverlay(_ message: String) -> some View {

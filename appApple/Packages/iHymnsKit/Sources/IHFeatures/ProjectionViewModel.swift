@@ -233,6 +233,13 @@ public final class ProjectionViewModel {
     @ObservationIgnored
     var songMap = ProjectionSongMap(componentLineCounts: [])
 
+    /// The song the last `selectSong` was refused for (`.unavailable`), so a sign-in can try it again.
+    /// Cleared by a reset and by any song that shows. (S1b, #2333.)
+    public internal(set) var blockedSongId: SongID?
+
+    @ObservationIgnored
+    var scopeObservation: ScopeResetObservation?
+
     /// - Parameter fetchSongDetail: Injected so this view-model never
     ///   constructs its own `APIClient`/`AppRootViewModel` — the SAME
     ///   "engines are injected, never self-constructed" rule
@@ -242,6 +249,7 @@ public final class ProjectionViewModel {
         let (stream, continuation) = AsyncStream.makeStream(of: ProjectionState.self)
         self.stateUpdates = stream
         self.continuation = continuation
+        self.scopeObservation = observeContentScope()
     }
 
     /// "I'm about to `selectSong` this — start fetching it now" (strategy
@@ -312,7 +320,9 @@ public final class ProjectionViewModel {
         } catch {
             guard generation == fetchGeneration else { return .failed("superseded") }
             isLoadingSong = false
-            return mapSelectError(error, songId: songId)
+            let result = mapSelectError(error, songId: songId)
+            if result == .unavailable { blockedSongId = songId }
+            return result
         }
     }
 
@@ -334,6 +344,7 @@ public final class ProjectionViewModel {
     /// "if `displayState == .frozen` leave it frozen": an operator can cue a
     /// new song behind an active freeze without it flashing onto screen.
     private func applyLoadedSong(_ detail: SongDetail, componentIndex: Int?, lineIndex: Int?) {
+        blockedSongId = nil
         song = detail
         songMap = ProjectionSongMap(detail: detail)
         position = repositioned(componentIndex: componentIndex, lineIndex: lineIndex)

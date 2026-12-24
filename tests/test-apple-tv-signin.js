@@ -157,6 +157,21 @@ function oneSettingsRow(settingsCode) {
     return n === 1 ? [] : [`TVSettingsRemoteView must reference TVAccountView exactly once, found ${n}`];
 }
 
+// ---- 7. the projection listens for the reset, and the refusal notice has a Sign in button (S1b) -------------
+function projectionListens(list) {
+    const bad = [];
+    const mine = list.filter((f) => /class ProjectionViewModel\b|extension ProjectionViewModel\b/.test(f.code));
+    if (!mine.some((f) => /ihContentScopeDidReset/.test(f.code) && /(addObserver|notifications\(named)/.test(f.code))) {
+        bad.push('ProjectionViewModel never listens for ihContentScopeDidReset');
+    }
+    if (!mine.some((f) => /handleScopeReset/.test(f.code) && /signedIn/.test(f.code))) bad.push('the projection does not retry a blocked song after signedIn');
+    const scene = list.filter((f) => /struct ProjectionSceneView\b/.test(f.code));
+    if (!scene.some((f) => /ihTVSignInRequested/.test(f.code) && /accessibilityLabel\("Sign in"\)/.test(f.code))) {
+        bad.push('ProjectionSceneView has no labelled Sign in button that posts ihTVSignInRequested');
+    }
+    return bad;
+}
+
 // ---- run on the real tree ------------------------------------------------------------------------------------
 const enumFile = files.find((f) => /enum DeviceCodePollRefusal/.test(f.code));
 const apiPhp = fs.readFileSync(path.join(REPO, 'appWeb/public_html/api.php'), 'utf8');
@@ -173,6 +188,7 @@ check('4. the token goes only through SessionController', oneSignInPath(feature)
 check('4. reason words match what api.php sends', enumFile ? reasonWords(enumFile.code, apiPhp) : ['DeviceCodePollRefusal not found']);
 check('4. an error is never judged by its sentence', noSentenceMatching(feature));
 check('5. every clearing step posts the reset notification', resetPosted(scopeCode));
+check('7. the projection listens for the reset and offers Sign in', projectionListens(files));
 check('6. Settings has exactly one Account row', oneSettingsRow(settingsCode));
 const listeners = files.filter((f) => /ihContentScopeDidReset/.test(f.code) && /(addObserver|notifications\(named)/.test(f.code));
 console.log('  NOTE  listeners of the reset notification found in the tree: ' + (listeners.map((l) => l.file).join(', ') || 'NONE YET (Lane A / Lane C must add them)'));
@@ -189,6 +205,7 @@ expectBad('token saved in the view', oneSignInPath([{ file: 'TVSignInView.swift'
 expectBad('reason word renamed', reasonWords('case a = "authorization_pendin"\ncase b = "slow_down"\ncase c = "access_denied"\ncase d = "expired_token"\ncase e = "invalid_request"', apiPhp));
 expectBad('sentence matching', noSentenceMatching([{ file: 'DeviceCodeSignInModel.swift', code: 'if message == "slow down" {}' }]));
 expectBad('post removed from sign-out', resetPosted(scopeCode.replace(/ContentScopeReset\.post\(\.signedOut\)/, '')));
+expectBad('projection listener removed', projectionListens(files.map((f) => ({ file: f.file, code: f.code.replace(/ihContentScopeDidReset/g, 'x') }))));
 expectBad('two settings rows', oneSettingsRow('TVAccountView(a) TVAccountView(b)'));
 
 console.log(failures === 0 ? '\nPASS' : `\n${failures} FAILED`);
