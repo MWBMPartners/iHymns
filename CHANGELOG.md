@@ -9,6 +9,7 @@
 - add(admin): "Re-verify Email Addresses" (`/manage/email-reverify`, global admin only) lists
   accounts marked verified with no record that the account holder proved the address, and marks
   the chosen ones unverified, with a preview, paging and undo. It never runs by itself and sends no mail. No database migration is needed.
+- change(privacy): deleting an account also removes its entry in the re-verification undo list.
 
 ## [0.5250.0] — 2026-08-14 (alpha)
 

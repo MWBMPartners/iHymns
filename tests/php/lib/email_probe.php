@@ -204,6 +204,19 @@ function call(string $action, ?array $body, ?string $token = null): array
     $c = apiRequest($action, $body, $token);
     return apiResult($c, (string)curl_exec($c));
 }
+/**
+ * `account_delete` as the app itself sends it: the Origin header is what the
+ * endpoint accepts in place of a form token.
+ */
+function deleteAccount(array $user, string $password): array
+{
+    global $port;
+    $c = probeRequest('/api.php?action=account_delete', [
+        'Content-Type: application/json', 'X-Requested-With: XMLHttpRequest',
+        "Origin: http://127.0.0.1:$port", "Authorization: Bearer {$user['token']}",
+    ], json_encode(['password' => $password]));
+    return apiResult($c, (string)curl_exec($c));
+}
 /** Send all at once; results in the same order. */
 function together(array $handles): array
 {
