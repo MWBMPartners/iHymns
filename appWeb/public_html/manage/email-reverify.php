@@ -24,8 +24,7 @@ requireAuth();
 $currentUser = getCurrentUser();
 if (!$currentUser || !userHasEntitlement('manage_configuration', $currentUser['role'] ?? null)
     || ($currentUser['role'] ?? '') !== 'global_admin') {
-    http_response_code(403);
-    exit('Access denied. Global Admin role required.');
+    adminDenyRole('global_admin');
 }
 $activePage = 'email-reverify';
 
@@ -88,7 +87,7 @@ $h = static fn(string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
 
     <div class="container-admin py-4">
 
-        <h1 class="h4 mb-3"><i class="bi bi-envelope-check me-2"></i>Re-verify Email Addresses</h1>
+        <h1 class="h4 mb-3"><i aria-hidden="true" class="bi bi-envelope-check me-2"></i>Re-verify Email Addresses</h1>
         <p class="text-secondary small">
             Lists accounts whose address is marked verified although nothing on record shows the
             account holder proved it. Marking one unverified stops email-code sign-in and automatic provider linking
@@ -153,14 +152,15 @@ $h = static fn(string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
                         </label>
                     </div>
                     <button type="submit" class="btn btn-sm btn-danger mb-3">Mark unverified</button>
+                    <div class="table-responsive">
                     <table class="table table-sm cp-sortable admin-table-responsive">
                         <thead>
                             <tr>
-                                <th>Change</th>
-                                <th data-sort-key="account" data-sort-type="text">Account</th>
-                                <th data-sort-key="email" data-sort-type="text">Email</th>
-                                <th data-sort-key="role" data-sort-type="text">Role</th>
-                                <th data-sort-key="look" data-sort-type="text">Look first</th>
+                                <th scope="col">Change</th>
+                                <th scope="col" data-sort-key="account" data-sort-type="text">Account</th>
+                                <th scope="col" data-sort-key="email" data-sort-type="text">Email</th>
+                                <th scope="col" data-sort-key="role" data-sort-type="text">Role</th>
+                                <th scope="col" data-sort-key="look" data-sort-type="text">Look first</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -184,6 +184,7 @@ $h = static fn(string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
                         <?php endforeach; ?>
                         </tbody>
                     </table>
+                    </div>
                 </form>
             <?php endif; ?>
 

@@ -238,6 +238,12 @@ $sections = [
         'group' => 'People',
     ],
     [
+        'id'    => 'email-reverify',
+        'icon'  => 'bi-envelope-check',
+        'title' => 'Re-verify Email Addresses',
+        'group' => 'People',
+    ],
+    [
         'id'    => 'groups',
         'icon'  => 'bi-people-fill',
         'title' => 'User Groups',
@@ -1552,6 +1558,24 @@ foreach ($sections as $s) {
                 <!-- ====================================================================
                      PEOPLE
                      ==================================================================== -->
+
+                <section id="email-reverify" class="help-section card-admin mb-4">
+                    <h2><i aria-hidden="true" class="bi bi-envelope-check me-2"></i>Re-verify Email Addresses</h2>
+                    <p class="role-badges">
+                        <span class="badge bg-danger">Global Admin</span>
+                    </p>
+                    <p>
+                        A one-off tidy-up, run by hand. It lists accounts whose email address is marked verified
+                        although there is no record that the account holder proved it, and marks the ones you tick
+                        as unverified.
+                    </p>
+                    <ul>
+                        <li>Opening the page changes nothing. You see a list first, and nothing happens until you confirm.</li>
+                        <li>No email is sent.</li>
+                        <li>Each run can be undone from the bottom of the page.</li>
+                        <li>Accounts listed unticked are worth a look before you tick them.</li>
+                    </ul>
+                </section>
 
                 <section id="users" class="help-section card-admin mb-4">
                     <h2><i aria-hidden="true" class="bi bi-people me-2"></i>Users</h2>

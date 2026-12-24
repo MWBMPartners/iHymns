@@ -5050,7 +5050,9 @@ paths:
           description: Sign in to the account the link was sent for
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "409":
-          description: Another account has taken the requested address
+          description: |
+            Another account has taken the requested address, or (`reason:
+            account_writes_off_here`) confirming is paused on this site.
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "200":
           description: Email verified, or `confirm_required` with `email`, `username` and `change`

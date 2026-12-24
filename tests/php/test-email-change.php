@@ -356,4 +356,28 @@ ok('/manage/users changes another account', row($P)['Email'] === 'pat3@example.o
 ok('but not your own, and it says so',
     row($admin['id'])['Email'] === 'boss@example.org' && str_contains($selfReply, 'account settings'), row($admin['id'])['Email']);
 
+echo "13 — confirming is paused when account writes are switched off\n";
+$quinn = makeUser('quinn', 'quinn@example.org', 'quinn pass 12');
+[$s] = $change($quinn, 'quinn2@example.org', ['current_password' => 'quinn pass 12']);
+$link = linkTo('quinn2@example.org');
+probeSetting('account_writes_channels', 'none');
+[$s, $r] = $confirm($link, $quinn['token']);
+ok('paused: 409 account_writes_off_here, the address stays',
+    $s === 409 && ($r['reason'] ?? '') === 'account_writes_off_here' && row($quinn['id'])['Email'] === 'quinn@example.org', "$s " . json_encode($r));
+probeSetting('account_writes_channels', 'production,beta,alpha');
+[$s] = $confirm($link, $quinn['token']);
+ok('switched back on: the same link confirms', $s === 200 && row($quinn['id'])['Email'] === 'quinn2@example.org', (string)$s);
+
+echo "14 — the per-address limit on sign-in codes holds under simultaneous requests\n";
+$db->query("DELETE FROM tblLoginAttempts");
+$key = 'evc:' . substr(hash('sha256', 'quinn2@example.org'), 0, 40);
+for ($i = 0; $i < 8; $i++) {
+    $db->query("INSERT INTO tblLoginAttempts (IpAddress, Username, Success) VALUES ('$key', 'email_verify_id', 0)");
+}
+$res = together(array_map(static fn($i) => apiRequest('auth_email_login_verify',
+    ['email' => 'quinn2@example.org', 'code' => sprintf('%06d', $i)]), range(1, 8)));
+$judged  = count(array_filter($res, static fn($r) => $r[0] === 401));
+$limited = count(array_filter($res, static fn($r) => $r[0] === 429));
+ok('2 places left, 8 guesses at once: at most 2 judged, the rest 429', $judged <= 2 && $judged + $limited === 8, "$judged judged, $limited limited");
+
 probeFinish('email-change');
