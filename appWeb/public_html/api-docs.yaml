@@ -7598,6 +7598,152 @@ paths:
           description: Photos not switched on for this site (`not_available`)
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 
+  /api.php?action=public_profile:
+    get:
+      operationId: publicProfile
+      tags: [Authentication]
+      summary: A public profile page, or my own profile settings (#2300 W12)
+      description: |
+        With `handle`: anybody may read a person's public page, but only if the person switched it on and an
+        administrator has not hidden it. An unknown handle, a switched-off page and a hidden page all answer
+        the same 404 (`not_found`), so nobody can tell which it is. The answer holds only these fields: `handle`,
+        `displayName`, `avatar` (`type` photo or initials, `url`, `initials`, `colour`) and `setlists` (each with
+        `name`, `url`, `songCount` and `songs`). A song the reader may not see is `{unavailable: true}` with no title.
+        An outside-service picture is shown as initials here. Never cached or listed by search engines.
+        Without `handle`: the signed-in person's own settings (`available`, `handle`, `isPublic`, `hidden`,
+        `hiddenReason`, `url`, and their view links with `shown`).
+      security:
+        - {}
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [public_profile] }
+        - name: handle
+          in: query
+          required: false
+          schema: { type: string, maxLength: 30 }
+      responses:
+        "200":
+          description: The public page, or the person's own settings
+          content: { application/json: { schema: { type: object } } }
+        "401":
+          description: No handle given and not signed in
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: No such public page (`not_found`)
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  /api.php?action=public_profile_update:
+    post:
+      operationId: publicProfileUpdate
+      tags: [Authentication]
+      summary: Save my public profile settings (#2300 W12)
+      description: |
+        Every key is optional; an omitted key is left alone. `handle` is 3 to 30 letters, numbers, hyphens or
+        underscores. A handle equal to the sign-in username is refused with 409 `handle_is_username` unless
+        `acceptUsername` is true. `isPublic` switches the page on or off (off by default). `shareIds` replaces the
+        list of the person's own VIEW share links shown on the page. A same-origin request, or a Bearer sign-in with
+        `X-Requested-With`, is required. While saving to accounts is paused on the site this is refused with 409
+        `account_writes_off_here`. Replies by status plus a `reason` word: `handle_too_short`, `handle_too_long`,
+        `handle_invalid`, `handle_reserved`, `handle_required` (400); `handle_taken`, `handle_is_username` (409);
+        `not_available` (503).
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [public_profile_update] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                handle:         { type: string, minLength: 3, maxLength: 30 }
+                isPublic:       { type: boolean }
+                acceptUsername: { type: boolean }
+                shareIds:       { type: array, items: { type: string } }
+      responses:
+        "200":
+          description: Saved. `state` is the person's own settings after the change.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:    { type: boolean, example: true }
+                  state: { type: object }
+        "400":
+          description: The handle is not acceptable
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "401":
+          description: Not authenticated
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "403":
+          description: Cross-origin request rejected
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: Handle taken, handle is the sign-in username, or saving is paused (`account_writes_off_here`)
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "503":
+          description: Public profiles not switched on for this site (`not_available`)
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  /api.php?action=admin_public_profile_hide:
+    post:
+      operationId: adminPublicProfileHide
+      tags: [Admin — Users]
+      summary: Hide, or show again, a person's public page (#2300 W12)
+      description: |
+        Hiding needs a written reason, which is stored with the page and written to the activity log. The page then
+        answers 404 like any unknown handle. Needs the same `edit_users` entitlement as `admin_user_update`, and never
+        a person at or above the caller's own role level. An operator action, so the "pause saving" brake does not apply.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [admin_public_profile_hide] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [user_id]
+              properties:
+                user_id: { type: integer }
+                hidden:  { type: boolean, default: true, description: "true hides the page, false shows it again" }
+                reason:  { type: string, minLength: 3, maxLength: 255, description: Why the page is being hidden (required when hiding). }
+      responses:
+        "200":
+          description: Done
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+        "400":
+          description: Reason missing or too long (`reason_required`, `reason_too_long`)
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "403":
+          description: Admin access or the `edit_users` entitlement required, a cross-origin request, or the hierarchy gate
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: User not found, or the person has no public page (`no_profile`)
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "503":
+          description: Public profiles not switched on for this site (`not_available`)
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
   /api.php?action=admin_user_rename:
     post:
       operationId: adminUserRename

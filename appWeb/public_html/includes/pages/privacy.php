@@ -91,6 +91,17 @@ $appUrl = $app["Application"]["Website"]["URL"];
                     site, and must write down why; that is recorded in our activity log. Your photo is erased when your
                     account is deleted. It is not included in the data download, because you already have the original.
                 </li>
+                <li>
+                    <strong>Your public profile page</strong> — there is none unless you switch one on, in
+                    <strong>Settings &gt; Account</strong>, under <strong>Public profile</strong>. When it is on,
+                    anyone who has its web address can see your display name, your picture (your uploaded photo, or
+                    your initials) and the set lists you ticked to show. The address contains the handle you chose, so
+                    please do not use your sign-in username. Your email address and sign-in username are never shown.
+                    Search engines are asked not to list the page. Turn <strong>Show my public page</strong> off and
+                    it disappears at once. An administrator can hide a page that should not be on the site, and must
+                    write down why; that is recorded in our activity log and shown to you. Your page and handle are
+                    erased when your account is deleted, and they are included in the data download.
+                </li>
                 <li><strong>Role &amp; access tier</strong> — your permission level and content-access tier; for organisation members, your organisation membership and any licence (e.g. CCLI) held by that organisation.</li>
                 <li><strong>Synced content</strong> — favourites and set lists you save are synchronised to your account so they follow you across devices. Set lists may be shared via a link or collaborated on if you choose to.</li>
                 <li><strong>Your choices</strong> — settings you pick while signed in follow your account to your other devices: display settings, chord style, the songbooks you opened lately, and the key, capo and octave you choose for a song.</li>

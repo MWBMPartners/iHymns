@@ -1013,6 +1013,13 @@ if (isset($_ogStaticPages[$requestPath])) {
     $ogTitle   = $_ogPrivatePages[$requestPath] . ' — ' . $app["Application"]["Name"];
     $ogNoindex = true;
 }
+/* #2300 W12 — a person's public profile page (/profile/<handle>): never listed by search engines, whatever the
+   channel's visibility setting says. The page stays crawlable (a plain noindex, never a Disallow, so the
+   instruction can be read); api.php sends the same header with the page's own content. */
+if ($requestPath === '/profile' || str_starts_with($requestPath, '/profile/')) {
+    $ogNoindex = true;
+    if (!headers_sent()) { header('X-Robots-Tag: noindex, nofollow'); }
+}
 
 /* #1905 — HARD 404 for an unknown top-level route. The .htaccess SPA catch-all
    rewrites EVERY non-file path here, and this file used to render the shell with

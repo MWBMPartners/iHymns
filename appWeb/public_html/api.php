@@ -998,6 +998,18 @@ if ($page !== null) {
             require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pages' . DIRECTORY_SEPARATOR . 'publisher.php';
             break;
 
+        case 'profile':
+            /* #2300 W12 — /profile/<handle>: a person's optional public page (name, picture and the
+               set lists they chose to show). Deliberately NOT in $_cacheablePages (rule #6): the answer
+               depends on a person's choices, so it is never shared between visitors and carries no ETag.
+               Asks search engines not to list it. Unknown, switched-off and hidden handles all answer 404
+               with the same card (includes/pages/profile.php). */
+            header('Cache-Control: private, no-store');
+            header('X-Robots-Tag: noindex, nofollow');
+            $profileSlug = isset($_GET['slug']) ? trim((string)$_GET['slug']) : '';
+            require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pages' . DIRECTORY_SEPARATOR . 'profile.php';
+            break;
+
         case 'iswc':
         case 'ipi':
         case 'isni':
@@ -9793,6 +9805,132 @@ if ($action !== null) {
                 break;
             }
             $res = userAvatarAdminRemove(getDbMysqli(), $targetId, $actingId, (string)($body['reason'] ?? ''));
+            if (!$res['ok']) {
+                sendJson(['error' => $res['message'], 'reason' => $res['reason']], (int)$res['status']);
+                break;
+            }
+            sendJson(['ok' => true]);
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * Public profile (#2300 W12). The page itself is /profile/<handle> (api.php?page=profile);
+         * these are the JSON sides. All logic is in includes/public_profile.php (rule #22).
+         *
+         * GET  ?action=public_profile&handle=<h>   anyone: the public page data, or 404 (the SAME 404 for an
+         *                                          unknown, switched-off or administrator-hidden handle).
+         *                                          Only allow-listed fields are ever returned.
+         * GET  ?action=public_profile              signed in: my own settings (handle, on/off, hidden, my view links).
+         * Replies by status plus a machine `reason` word (rule #35): 401 not signed in; 404 no such page.
+         * ----------------------------------------------------------------- */
+        case 'public_profile': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+                sendJson(['error' => 'GET method required.'], 405);
+                break;
+            }
+            header('Cache-Control: private, no-store');
+            header('X-Robots-Tag: noindex, nofollow');
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'public_profile.php';
+            $ppHandle = isset($_GET['handle']) ? trim((string)$_GET['handle']) : '';
+            if ($ppHandle !== '') {
+                enforceReadRateLimitKeyed('public_profile', 120);
+                $ppData = publicProfilePageData(getDbMysqli(), $ppHandle);
+                if ($ppData === null) {
+                    sendJson(['error' => 'Profile not found.', 'reason' => 'not_found'], 404);
+                    break;
+                }
+                sendJson($ppData);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) {
+                sendJson(['error' => 'Not authenticated.'], 401);
+                break;
+            }
+            sendJson(publicProfileOwnState(getDbMysqli(), (int)$authUser['Id']));
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * Save my public profile settings (#2300 W12).
+         * POST JSON: { handle?, isPublic?, acceptUsername?, shareIds?: string[] } - an omitted key is left alone.
+         * 200 {ok:true, state}; 400 handle_too_short | handle_too_long | handle_invalid | handle_reserved |
+         * handle_required; 401; 403 not same-origin; 409 handle_taken | handle_is_username | account_writes_off_here;
+         * 503 not_available (migration not run).
+         * ----------------------------------------------------------------- */
+        case 'public_profile_update': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'public_profile.php';
+            if (!validateCsrfRequest(null)) {
+                sendJson(['error' => 'Cross-origin request rejected.'], 403);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) {
+                sendJson(['error' => 'Not authenticated.'], 401);
+                break;
+            }
+            if (accountWritesRefuseIfOff()) { break; }
+            $ppBody = json_decode((string)file_get_contents('php://input'), true);
+            $ppBody = is_array($ppBody) ? $ppBody : [];
+            $ppDb   = getDbMysqli();
+            $ppRes  = publicProfileSave($ppDb, (int)$authUser['Id'], (string)($authUser['Username'] ?? ''), $ppBody);
+            if (!$ppRes['ok']) {
+                sendJson(['error' => $ppRes['message'], 'reason' => $ppRes['reason']], (int)$ppRes['status']);
+                break;
+            }
+            sendJson(['ok' => true, 'state' => publicProfileOwnState($ppDb, (int)$authUser['Id'])]);
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * An administrator hides, or shows again, somebody's public page (#2300 W12).
+         * POST JSON: { user_id, hidden?: bool (default true), reason }. Hiding needs a written reason, which is
+         * stored and written to the activity log. Gate parity: the same `edit_users` entitlement and role-level
+         * rule as admin_user_update / admin_avatar_remove (#1587). An operator action, so the "pause saving"
+         * brake (which protects people's OWN saved data) does not apply.
+         * 200 {ok}; 400 reason_required / reason_too_long; 403; 404 no_profile / user not found; 503 not_available.
+         * ----------------------------------------------------------------- */
+        case 'admin_public_profile_hide': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !in_array($authUser['Role'], ['admin', 'global_admin'])) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+            if (!userHasEntitlement('edit_users', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The edit_users entitlement is required.'], 403);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'public_profile.php';
+            if (!validateCsrfRequest(null)) {
+                sendJson(['error' => 'Cross-origin request rejected.'], 403);
+                break;
+            }
+            $body     = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $targetId = (int)($body['user_id'] ?? 0);
+            $target   = $targetId > 0 ? getUserById($targetId) : null;
+            if (!$target) {
+                sendJson(['error' => 'User not found.'], 404);
+                break;
+            }
+            $actingId   = (int)$authUser['Id'];
+            $actingRole = (string)$authUser['Role'];
+            if (roleLevel((string)$target['role']) >= roleLevel($actingRole)
+                && $actingRole !== 'global_admin'
+                && $targetId !== $actingId) {
+                sendJson(['error' => 'Cannot edit a user at or above your role level.'], 403);
+                break;
+            }
+            $res = publicProfileAdminHide(getDbMysqli(), $targetId, $actingId, !array_key_exists('hidden', $body) || (bool)$body['hidden'], (string)($body['reason'] ?? ''));
             if (!$res['ok']) {
                 sendJson(['error' => $res['message'], 'reason' => $res['reason']], (int)$res['status']);
                 break;

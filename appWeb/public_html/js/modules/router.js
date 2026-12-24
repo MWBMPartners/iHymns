@@ -417,6 +417,11 @@ export class Router {
                    songbooks they published. Empty / unknown slug renders
                    the page's own friendly empty state. */
                 return { page: 'publisher', params: { slug: segments[1] || '' } };
+            case 'profile':
+                /* #2300 W12 — /profile/<handle>: a person's optional public page. The handle goes
+                   through as `slug` (the same parameter the other /thing/<name> pages use). An unknown,
+                   switched-off or hidden handle all come back as the same not-found card. */
+                return { page: 'profile', params: { slug: segments[1] || '' } };
             case 'iswc':
                 /* #940 — /iswc/<code> lists every song that shares the
                    ISWC. The code is the standard T-NNN.NNN.NNN-N format
@@ -812,6 +817,7 @@ export class Router {
             'isrc': 'ISRC — ' + appName,
             'help': 'Help — ' + appName,
             'account-security': 'Secure Your Account — ' + appName,
+            'profile': 'Profile — ' + appName,
             'whats-new': "What's New — " + appName,
             'terms': 'Terms of Use — ' + appName,
             'privacy': 'Privacy Policy — ' + appName,
@@ -1251,10 +1257,22 @@ export class Router {
                 .then(m => m.bootDevicesCard())
                 .catch(reportInitFailure('devices'));
 
+            /* "Public profile" card (#2300 W12). Same rule-#30 wiring and DOM-first hook ([data-public-profile-card]). */
+            import('./public-profile.js')
+                .then(m => m.bootPublicProfileCard())
+                .catch(reportInitFailure('public-profile'));
+
             /* "Your data" card (PR 2c, #2180): download everything we hold. Same rule-#30 wiring and DOM-first hook. */
             import('./account-data.js')
                 .then(m => m.bootAccountDataCard())
                 .catch(reportInitFailure('account-data'));
+        }
+
+        /* Public profile page (#2300 W12). Rule #30: a real module; it finds the page by [data-public-profile-page]. */
+        if (page === 'profile') {
+            import('./public-profile.js')
+                .then(m => m.bootPublicProfilePage())
+                .catch(reportInitFailure('public-profile'));
         }
 
         /* "This wasn't me" page from a security email (#2300 W4). Rule #30: a real module. */

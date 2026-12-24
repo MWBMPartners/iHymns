@@ -194,6 +194,7 @@ $EXCLUDED = [
     'favorites' => 'Per-user content (localStorage/account) — nothing indexable. Removed from the sitemap (owner decision D2).',
     'link'      => 'Device-pairing approval flow (RFC 8628) — auth-required, transactional, nothing public to index.',
     'account-security' => 'The "This wasn\'t me" page a security email opens — a one-off action page behind a private link, nothing public to index (#2300 W4).',
+    'profile'   => 'A person\'s optional public page: off until they switch it on, asks search engines not to list it (noindex), and must never be advertised in a sitemap (#2300 W12).',
     'setlist'   => 'Per-user, auth-shaped content; a shared set-list link is a 256-bit CAPABILITY URL (#1791) that must never be advertised to a crawler.',
     'settings'  => 'Per-device preferences page — thin, nothing indexable. Removed from the sitemap (owner decision D2).',
     'stats'     => 'Almost entirely per-device data computed client-side from localStorage — thin for search (owner decision D3).',

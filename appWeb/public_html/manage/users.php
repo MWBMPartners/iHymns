@@ -23,6 +23,8 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEP
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'user_status.php';
 /* An administrator removing a photo (#2300 W11) — the one shared core, also used by the API. */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'user_avatar_admin.php';
+/* An administrator hiding somebody's public profile page (#2300 W12) — the one shared core, also used by the API. */
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'public_profile.php';
 requireAuth();
 
 $currentUser = getCurrentUser();
@@ -91,6 +93,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'update_profile' => 'edit_users',
         'rename_user'    => 'edit_users',
         'remove_avatar'  => 'edit_users',
+        'set_profile_hidden' => 'edit_users',
         'delete'         => 'delete_users',
     ];
     $requiredEntitlement = $ACTION_ENTITLEMENTS[$action] ?? null;
@@ -233,6 +236,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $success = 'The photo of "' . $target['username'] . '" was removed. They now show as their initials.';
                     } else {
                         $error = $removal['message'];
+                    }
+                }
+                break;
+
+            /* ----- Hide, or show again, somebody's public profile page (#2300 W12) ----- */
+            case 'set_profile_hidden':
+                $targetId = (int)($_POST['user_id'] ?? 0);
+                $target   = getUserById($targetId);
+                if (!$target) {
+                    $error = 'User not found.';
+                } elseif (roleLevel($target['role']) >= roleLevel($currentUser['role']) && $currentUser['role'] !== 'global_admin' && $targetId !== $currentUser['id']) {
+                    $error = 'Cannot edit a user at or above your role level.';
+                } else {
+                    $hideIt = ($_POST['hidden'] ?? '1') === '1';
+                    $ppRes = publicProfileAdminHide(getDbMysqli(), $targetId, (int)$currentUser['id'], $hideIt, (string)($_POST['reason'] ?? ''));
+                    if ($ppRes['ok']) {
+                        $success = $hideIt
+                            ? 'The public page of "' . $target['username'] . '" is now hidden.'
+                            : 'The public page of "' . $target['username'] . '" is shown again.';
+                    } else {
+                        $error = $ppRes['message'];
                     }
                 }
                 break;
@@ -395,6 +419,19 @@ try {
     }
 } catch (\Throwable $e) {
     $usersWithPhoto = [];
+}
+
+/* Who has a public profile page (#2300 W12): true = an administrator has hidden it. Drives the Hide / Show buttons.
+   One query, no N+1; empty on an install that has not run the migration. */
+$usersWithProfile = [];
+try {
+    if (publicProfileTableReady($db)) {
+        $ppq = $db->query('SELECT UserId, HiddenAt FROM tblUserPublicProfiles');
+        while ($ppq && ($pprow = $ppq->fetch_row())) { $usersWithProfile[(int)$pprow[0]] = $pprow[1] !== null; }
+        if ($ppq) { $ppq->close(); }
+    }
+} catch (\Throwable $e) {
+    $usersWithProfile = [];
 }
 
 /* Organisation memberships per user (#636). One round-trip groups
@@ -602,6 +639,14 @@ function canManage(array $target, array $actor): bool {
                                         <i class="bi bi-person-bounding-box" aria-hidden="true"></i>
                                     </button>
                                     <?php endif; ?>
+                                    <!-- Hide / show public profile page (#2300 W12): only when the person has one. Hiding needs a written reason. -->
+                                    <?php if (isset($usersWithProfile[(int)$u['id']]) && !$isSelf): ?>
+                                    <button class="btn btn-outline-warning" title="<?= $usersWithProfile[(int)$u['id']] ? 'Show public page again' : 'Hide public page' ?>"
+                                            aria-label="<?= $usersWithProfile[(int)$u['id']] ? 'Show again' : 'Hide' ?> the public page of <?= htmlspecialchars($u['username'], ENT_QUOTES) ?>"
+                                            onclick="openProfileModal(<?= (int)$u['id'] ?>, '<?= htmlspecialchars($u['username'], ENT_QUOTES) ?>', <?= $usersWithProfile[(int)$u['id']] ? 'true' : 'false' ?>)">
+                                        <i class="bi <?= $usersWithProfile[(int)$u['id']] ? 'bi-eye' : 'bi-eye-slash' ?>" aria-hidden="true"></i>
+                                    </button>
+                                    <?php endif; ?>
                                     <!-- Reset Password -->
                                     <button class="btn btn-outline-secondary" title="Reset password"
                                             aria-label="Reset password for <?= htmlspecialchars($u['username'], ENT_QUOTES) ?>"
@@ -770,6 +815,35 @@ function canManage(array $target, array $actor): bool {
                     <div class="modal-footer" style="border-color: var(--ih-border);">
                         <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
                         <button type="submit" class="btn btn-warning">Remove photo</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Hide / show public page modal (#2300 W12): the reason is required when hiding and is written to the activity log. -->
+    <div class="modal fade" id="profileModal" tabindex="-1" aria-labelledby="profileModal-label">
+        <div class="modal-dialog">
+            <div class="modal-content" style="background: var(--ih-surface); color: var(--ih-text); border-color: var(--ih-border);">
+                <form data-unsaved="off" data-unsaved-reason="A short pop-up reason; nothing worth keeping as a draft" method="POST">
+                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
+                    <input type="hidden" name="action" value="set_profile_hidden">
+                    <input type="hidden" name="hidden" id="profile-hidden" value="1">
+                    <input type="hidden" name="user_id" id="profile-user-id">
+                    <div class="modal-header" style="border-color: var(--ih-border);">
+                        <h5 class="modal-title" id="profileModal-label"><i aria-hidden="true" class="bi bi-eye-slash me-2"></i><span id="profile-title-word">Hide</span> public page — <span id="profile-username"></span></h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="mb-3">
+                            <label class="form-label" for="profile-reason">Why is the page being hidden?</label>
+                            <input type="text" class="form-control" name="reason" id="profile-reason" minlength="3" maxlength="<?= (int)PUBLIC_PROFILE_REASON_MAX ?>">
+                            <div class="form-text" id="profile-reason-help">This is written to the activity log and shown to the person. The page answers "not found" to everyone else.</div>
+                        </div>
+                    </div>
+                    <div class="modal-footer" style="border-color: var(--ih-border);">
+                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                        <button type="submit" class="btn btn-warning" id="profile-submit">Hide public page</button>
                     </div>
                 </form>
             </div>
@@ -947,6 +1021,21 @@ function canManage(array $target, array $actor): bool {
             document.getElementById('avatar-username').textContent = username;
             document.getElementById('avatar-reason').value = '';
             new bootstrap.Modal(document.getElementById('avatarModal')).show();
+        }
+
+        /* Open Hide / Show public page modal (#2300 W12) */
+        function openProfileModal(userId, username, isHidden) {
+            document.getElementById('profile-user-id').value = userId;
+            document.getElementById('profile-username').textContent = username;
+            document.getElementById('profile-hidden').value = isHidden ? '0' : '1';
+            document.getElementById('profile-title-word').textContent = isHidden ? 'Show' : 'Hide';
+            document.getElementById('profile-submit').textContent = isHidden ? 'Show public page again' : 'Hide public page';
+            var reason = document.getElementById('profile-reason');
+            reason.value = '';
+            reason.required = !isHidden;
+            document.getElementById('profile-reason-help').hidden = isHidden;
+            reason.closest('.mb-3').hidden = isHidden;
+            new bootstrap.Modal(document.getElementById('profileModal')).show();
         }
 
         /* Open Reset Password modal */

@@ -153,6 +153,7 @@ return [
         'admin_tune_delete'                     => 'deliberate API-first surface #1748; Swagger console consumer; same D1-default-A posture as the admin_musician / admin_tier families',
         'admin_tune_merge'                      => 'deliberate API-first surface #1748; Swagger console consumer; same D1-default-A posture as the admin_musician / admin_tier families',
         'admin_tune_update'                     => 'deliberate API-first surface #1748; Swagger console consumer; same D1-default-A posture as the admin_musician / admin_tier families',
+        'admin_public_profile_hide'             => 'deliberate API-first surface #2300 (accounts plan W12): JSON twin of the /manage/users "Hide public page" pop-up, delegating to the SAME includes/public_profile.php core (rule #22); Swagger console consumer, same posture as the admin_user_* family',
         'admin_avatar_remove'                   => 'deliberate API-first surface #2300 (accounts plan W11): JSON twin of the /manage/users "Remove photo" pop-up, delegating to the SAME includes/user_avatar_admin.php core (rule #22); Swagger console consumer, same posture as the admin_user_* family',
         'admin_user_create'                     => 'deliberate API-first surface #719; Swagger console consumer; owner decision D1 default A, 2026-07-30',
         'admin_user_delete'                     => 'deliberate API-first surface #719; Swagger console consumer; owner decision D1 default A, 2026-07-30',

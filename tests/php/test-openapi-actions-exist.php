@@ -341,6 +341,7 @@ $PAGE_INTERNAL = [
     'setlist-shared' => 'SPA-internal HTML fragment for a shared set-list link',
     'link'           => 'SPA-internal HTML fragment — RFC 8628 device-pairing approval screen, auth-required user-specific view',
     'stats'          => 'SPA-internal HTML fragment, auth-required user-specific view',
+    'profile'        => 'SPA-internal HTML fragment for a person\'s optional public page — the JSON twin (?action=public_profile) is the published contract for this data (#2300 W12)',
     'writer'         => 'forever-kept alias (rule #33) rendering the SAME fragment as the documented ?page=musician — no independent contract of its own',
     'tag'            => 'SPA-internal HTML fragment (theme page) — no external consumer',
     'themes'         => 'SPA-internal HTML fragment (the #1148 /themes A–Z index) — no external consumer; the /tags alias folds to this before the switch',

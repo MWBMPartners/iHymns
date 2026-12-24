@@ -211,6 +211,50 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'avatar.php';   /* #2300 W
 <div class="settings-item-badge mt-2"><?= settingsBadge('account-action', 'Stored on your account profile, not in the settings list.') ?></div>
 </form>
 
+                <!-- Public profile (#2300 W12). OFF until switched on. The handle rules and the reserved list live
+                     in includes/public_profile.php (the one place); this form holds none of them. Behaviour is wired
+                     by js/modules/public-profile.js, imported from router.js's afterPageLoad(), which finds this form by
+                     [data-public-profile-card]. The module reveals it once it has read the person's own settings. -->
+                <form id="public-profile-form" class="settings-item mb-3 pt-3 border-top d-none" autocomplete="off" data-settings-item="public-profile" data-public-profile-card>
+                    <h3 class="h6 mb-1">Public profile</h3>
+                    <p class="text-muted small mb-2">
+                        A small public page with your name, your picture and the set lists you choose to show. It is
+                        off until you switch it on. Anyone with the address can see it; search engines are asked not
+                        to list it. Your email address and sign-in username are never shown.
+                    </p>
+                    <div id="public-profile-msg" class="alert d-none py-2 small" role="alert"></div>
+                    <div id="public-profile-hidden" class="alert alert-warning d-none py-2 small" role="alert"></div>
+
+                    <div class="form-check form-switch mb-2">
+                        <input class="form-check-input" type="checkbox" role="switch" id="public-profile-on">
+                        <label class="form-check-label" for="public-profile-on">Show my public page</label>
+                    </div>
+
+                    <label class="form-label mb-1 small" for="public-profile-handle">Handle (the name in your page's address)</label>
+                    <input type="text" class="form-control form-control-sm mb-1" id="public-profile-handle" maxlength="30" autocapitalize="none" spellcheck="false" aria-describedby="public-profile-handle-help">
+                    <div id="public-profile-handle-help" class="form-text mb-2">
+                        3 to 30 letters, numbers, hyphens or underscores. Please do not use your sign-in username: it would tell everyone part of how to sign in to your account.
+                    </div>
+                    <div id="public-profile-accept-wrap" class="form-check small mb-2 d-none">
+                        <input class="form-check-input" type="checkbox" id="public-profile-accept">
+                        <label class="form-check-label" for="public-profile-accept">I understand, and I want to use my sign-in username as my handle</label>
+                    </div>
+                    <p id="public-profile-url" class="small text-break d-none mb-2"></p>
+
+                    <fieldset class="mb-2">
+                        <legend class="form-label small mb-1">Set lists to show</legend>
+                        <div id="public-profile-links"></div>
+                        <p id="public-profile-links-none" class="text-muted small mb-0">You have no shared set lists yet. Share a set list with a view link (in Set Lists), then come back to show it here.</p>
+                    </fieldset>
+
+                    <button type="submit" class="btn btn-primary btn-sm" id="public-profile-save">
+                        <i class="fa-solid fa-floppy-disk me-1" aria-hidden="true"></i>
+                        Save public profile
+                    </button>
+                
+<div class="settings-item-badge mt-2"><?= settingsBadge('account-action', 'Stored on your account profile, not in the settings list.') ?></div>
+</form>
+
                 <div class="settings-item d-flex gap-2" data-settings-item="account-buttons">
                     <button type="button" class="btn btn-outline-primary btn-sm" id="btn-auth-sync">
                         <i class="fa-solid fa-arrows-rotate me-1" aria-hidden="true"></i>
