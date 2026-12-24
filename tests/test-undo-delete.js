@@ -215,5 +215,89 @@ for (const rel of ['manage/musicians.php', 'manage/tunes.php', 'manage/publisher
     ok(`${rel}: no native alert( or confirm( left`, !/(^|[^\w$.])(?:window\.)?(?:alert|confirm)\s*\(/m.test(liveCode(src(rel))) && !/on\w+="[^"]*confirm\(/.test(liveCode(src(rel))));
 }
 
+/* ======================================================================
+ * The public site: Undo for deleting a set list or a favourite (#2300 W7)
+ * ====================================================================== */
+console.log('\n-- the public site: set lists and favourites --');
+{
+    const acct = await import(pathToFileURL(path.join(PUB, 'js', 'modules', 'account-undo.js')).href);
+    const guard = await import(pathToFileURL(path.join(PUB, 'js', 'modules', 'sign-out-guard.js')).href);
+    window.document.body.insertAdjacentHTML('beforeend', '<input id="typing"><div id="lists"><div id="l1" class="song-list-item">one</div><div id="l2" class="song-list-item">two</div></div>');
+    const el = (id) => window.document.getElementById(id);
+    const shown = [];
+    const app = { showToast(msg, type, ms, action) { const inst = { hidden: false, hide() { this.hidden = true; } }; shown.push({ msg, type, ms, action, inst }); return inst; } };
+    const deps = { win: window, setTimer, clearTimer };
+    const waitingCount = async () => (await guard.countUnsentChanges({}, { queueCount: async () => 0, storage: new Map() })).parts.undoWaiting;
+
+    /* one list: hidden at once, Undo for ten seconds, then really deleted */
+    reset(); shown.length = 0;
+    let gone = []; let back = 0;
+    const h1 = acct.deferAccountDelete(app, { label: 'set list "A"', elements: el('l1'), commit: () => { gone.push('A'); return true; }, restore: () => { back++; } }, deps);
+    ok('a delete shows an Undo message for ten seconds', shown.length === 1 && shown[0].ms === 10000 && shown[0].action && shown[0].action.actionLabel === 'Undo' && /Deleted set list "A"\./.test(shown[0].msg));
+    ok('the row is hidden at once and nothing is deleted yet', el('l1').classList.contains(mod.HIDDEN_CLASS) && gone.length === 0);
+    ok('while it waits it counts as one unsent change at sign-out', acct.pendingUndoCount() === 1 && (await waitingCount()) === 1);
+    await advance(10001);
+    ok('after ten seconds the delete is carried out once', gone.length === 1 && h1.state() === 'done');
+    ok('and it no longer counts as waiting', acct.pendingUndoCount() === 0 && (await waitingCount()) === 0);
+
+    /* Undo gives it back and nothing is deleted */
+    reset(); shown.length = 0; gone = []; back = 0;
+    el('l1').classList.remove(mod.HIDDEN_CLASS);
+    acct.deferAccountDelete(app, { label: 'set list "B"', elements: el('l1'), commit: () => { gone.push('B'); return true; }, restore: () => { back++; } }, deps);
+    shown[0].action.onAction();
+    await advance(60000);
+    ok('Undo shows the row again, deletes nothing, and the count goes back to 0', !el('l1').classList.contains(mod.HIDDEN_CLASS) && back === 1 && gone.length === 0 && acct.pendingUndoCount() === 0);
+
+    /* keyboard: Control-Z undoes the latest waiting delete, but never while typing */
+    reset(); shown.length = 0; gone = []; back = 0;
+    acct.deferAccountDelete(app, { label: 'set list "C"', elements: el('l1'), commit: () => { gone.push('C'); return true; }, restore: () => { back++; } }, deps);
+    el('typing').focus();
+    window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }));
+    ok('Control-Z while typing in a field is left alone (it keeps its text-undo meaning)', back === 0 && acct.pendingUndoCount() === 1);
+    el('typing').blur();
+    window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }));
+    ok('Control-Z outside a field undoes the latest waiting delete', back === 1 && acct.pendingUndoCount() === 0);
+    reset(); shown.length = 0;
+    acct.deferAccountDelete(app, { label: 'set list "D"', elements: el('l1'), commit: () => true, restore: () => { back++; } }, deps);
+    window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'z', metaKey: true, bubbles: true }));
+    ok('Command-Z (Mac) does the same', acct.pendingUndoCount() === 0);
+
+    /* several deletes: each counts, undoAllPending gives them all back (used when signing out anyway) */
+    reset(); shown.length = 0; gone = []; back = 0;
+    acct.deferAccountDelete(app, { label: 'x', elements: el('l1'), commit: () => { gone.push(1); return true; }, restore: () => { back++; } }, deps);
+    acct.deferAccountDelete(app, { label: 'y', elements: el('l2'), commit: () => { gone.push(2); return true; }, restore: () => { back++; } }, deps);
+    ok('two waiting deletes count as two', (await waitingCount()) === 2);
+    acct.undoAllPending();
+    await advance(60000);
+    ok('undoAllPending gives both back and nothing is deleted', back === 2 && gone.length === 0 && acct.pendingUndoCount() === 0);
+
+    /* leaving the page carries the waiting delete out at once (nothing is lost) */
+    reset(); shown.length = 0; gone = [];
+    acct.deferAccountDelete(app, { label: 'z', elements: el('l1'), commit: () => { gone.push('z'); return true; } }, deps);
+    window.dispatchEvent(new window.Event('pagehide'));
+    await tick();
+    ok('closing the page carries the delete out at once', gone.length === 1 && acct.pendingUndoCount() === 0);
+
+    /* no toast available: the delete is carried out at once rather than hidden with no way back */
+    reset(); gone = [];
+    acct.deferAccountDelete({ showToast: () => null }, { label: 'q', elements: el('l1'), commit: () => { gone.push('q'); return true; } }, deps);
+    await tick();
+    ok('with no message to show, the delete is carried out at once and does not stay "waiting"', gone.length === 1 && acct.pendingUndoCount() === 0);
+    window.document.querySelectorAll('.' + mod.HIDDEN_CLASS).forEach((n) => n.classList.remove(mod.HIDDEN_CLASS));
+
+    /* the public toast carries the action as a real, keyboard-reachable button */
+    const appSrc = stripBlockComments(src('js/app.js'));
+    const toastFn = appSrc.slice(appSrc.indexOf('showToast(message'), appSrc.indexOf('trackPageView('));
+    ok('app.showToast takes an action and builds a real <button> for it (Tab and Enter reach it)',
+        /showToast\(message, type = 'info', duration = 3000, action = null\)/.test(toastFn) && /createElement\('button'\)/.test(toastFn) && /actionBtn\.type = 'button'/.test(toastFn));
+    ok('the action button label is set as text, never as HTML', /actionBtn\.textContent = String\(action\.actionLabel\)/.test(toastFn) && !/innerHTML[^;]*actionLabel/.test(toastFn));
+    ok('pressing it runs the action and then closes the toast', /action\.onAction\(\)[\s\S]{0,60}toast\.hide\(\)/.test(toastFn));
+    ok('showToast hands back a handle so Undo can close the message', /return \{ hide:/.test(toastFn));
+    const guardSrc = stripBlockComments(src('js/modules/sign-out-guard.js'));
+    ok('sign-out counts waiting deletes (undoWaiting is part of the total)', /parts\.undoWaiting = /.test(guardSrc) && /parts\.setAside \+ parts\.undoWaiting/.test(guardSrc));
+    const ua = stripBlockComments(src('js/modules/user-auth.js'));
+    ok('"Sign out anyway" gives waiting deletes back before the device is cleared', /confirmSignOut\(this\.app, \{ uid \}\)\) !== 'go'\) return \{ signedOut: false \};\s*[\s\S]{0,400}undoAllPending\(\)/.test(ua));
+}
+
 if (failed) { console.log(`\n${failed} check(s) failed.`); process.exit(1); }
 console.log('\nAll undo-delete checks passed.');

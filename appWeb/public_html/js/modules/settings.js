@@ -1393,6 +1393,7 @@ export class Settings {
                 if (mode === 'replace') {
                     next = data.favorites;
                     const keep = new Set(next.map(idOf).filter(Boolean));
+                    /* @undo-exempt: a "Replace" import is chosen in its own dialog and swaps in a whole saved file; the old items go to Recently deleted on the account (set lists) or come back from the file. */
                     favStore?._recordDelete(before.map(idOf).filter((id) => id && !keep.has(id)));
                 } else {
                     next = [...before, ...data.favorites.filter((f) => !beforeIds.has(idOf(f)))];
@@ -1409,6 +1410,7 @@ export class Settings {
                     next = data.setlists;
                     const keep = new Set(next.map(idOf).filter(Boolean));
                     for (const id of before.map(idOf)) {
+                        /* @undo-exempt: same "Replace" import as above; the server keeps each replaced set list for 30 days under Recently deleted. */
                         if (id && !keep.has(id)) listStore?._queuePendingDelete(id);
                     }
                 } else {

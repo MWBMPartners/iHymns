@@ -238,7 +238,7 @@ console.log('\n4 - the same count as sign-out\n');
         settings: (a) => { a.settings = { hasUnsentChanges: () => true }; return 1; },
         edits: (a) => { a.setList = { getPendingDeletes: () => [], getUnsentStamp: () => 'stamp' }; return 1; },
     };
-    const byIdentity = ['queued', 'setAside'];   /* need IndexedDB or a set-aside copy; covered because the line calls the sign-out function itself */
+    const byIdentity = ['queued', 'setAside', 'undoWaiting'];   /* undoWaiting is the Undo module's own count (tests/test-undo-delete.js drives it); need IndexedDB or a set-aside copy; covered because the line calls the sign-out function itself */
     for (const key of realParts) {
         if (byIdentity.includes(key)) { check(`"${key}": counted here because the line calls the sign-out function itself (source check above)`, true); continue; }
         if (!seeds[key]) { check(`"${key}" is a new part of the sign-out count: add a seed to this test`, false); continue; }

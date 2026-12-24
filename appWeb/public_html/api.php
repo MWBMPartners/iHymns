@@ -4444,9 +4444,15 @@ if ($action !== null) {
                whichever request the database sees first. */
             $tombstonedNow = 0;
             if ($deletedIds !== [] && $tombstonesReady) {
+                /* #2300 W7 — keep the last copy of each list BEFORE it goes, so it can be
+                   brought back from "Recently deleted" for 30 days. If a copy cannot be kept
+                   this THROWS and nothing is deleted or marked (never lose the only copy);
+                   the device keeps the delete waiting and tries again. With no versions
+                   table this is a quiet no-op and the delete is exactly as before. */
+                foreach ($deletedIds as $keepId) {
+                    setlistVersionsKeepBeforeDelete($db, $userId, (string)$keepId, 'deleted');
+                }
                 userSyncTombstoneWrite($db, $userId, $deletedIds, userSyncNow($db), 'user');
-                /* @setlist-version-exempt: the person's own deliberate delete; the
-                   kept-copy-for-deletes ("Recently deleted") lands with #2300 W7. */
                 $del = $db->prepare('DELETE FROM tblUserSetlists WHERE UserId = ? AND SetlistId = ?');
                 $delId = '';
                 $del->bind_param('is', $userId, $delId);
@@ -4928,12 +4934,22 @@ if ($action !== null) {
             );
             $deleted = 0;
             if (count($deletableIds) > 0) {
-                /* @setlist-version-exempt: a legacy-protocol deletion the person made on
-                   a device; kept copies for deletes ("Recently deleted") land with #2300 W7. */
+                /* Each id's last copy is kept by setlistVersionsKeepBeforeDelete() in the loop
+                   below, before its row is deleted (#2300 W7). */
                 $del = $db->prepare('DELETE FROM tblUserSetlists WHERE UserId = ? AND SetlistId = ?');
                 $delId = '';
                 $del->bind_param('is', $userId, $delId);
                 foreach ($deletableIds as $delId) {
+                    /* #2300 W7 — keep the last copy first (see the explicit delete above).
+                       A legacy delete is inferred from absence, so when the copy cannot be
+                       kept this id is simply NOT deleted this time: the list stays. */
+                    try {
+                        setlistVersionsKeepBeforeDelete($db, $userId, (string)$delId, 'deleted');
+                    } catch (\Throwable $e) {
+                        if (songRelocateIsTransactionFatal($e)) { throw $e; }
+                        error_log('[user_setlists_sync] could not keep the copy of a list being deleted; leaving it: ' . $e->getMessage());
+                        continue;
+                    }
                     $del->execute();
                     $deleted += $del->affected_rows;
                 }
@@ -5165,6 +5181,141 @@ if ($action !== null) {
             } catch (\Throwable $e) {
                 error_log('[setlist_version_restore] ' . $e->getMessage());
                 sendJson(['error' => 'This version could not be used.'], 500);
+            }
+            break;
+
+        /* -----------------------------------------------------------------
+         * Recently deleted set lists (#2300 W7, D-036).
+         *
+         * GET ?action=setlists_deleted   (signed in; own lists only)
+         *   → { available: bool, lists: [{setlistId, name, deletedAt, reason
+         *       ('deleted'|'expired'), keepUntil, songCount, songs}],
+         *       unavailableSongs?: [songId…] }
+         *
+         * Lists the person's deleted or expired set lists that are still
+         * inside their 30 days. `available: false` = this install keeps no
+         * copies yet. Titles obey the public-domain rule (#57): a song a
+         * restricted viewer may not see arrives with a blank title and
+         * `unavailable: true`.
+         * ----------------------------------------------------------------- */
+        case 'setlists_deleted':
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) { sendJson(['error' => 'Not authenticated.'], 401); break; }
+            try {
+                $db = getDbMysqli();
+                $sdAvailable = setlistVersionsReady($db);
+                $sdRows = $sdAvailable ? setlistVersionsDeletedList($db, (int)$authUser['Id']) : [];
+                $sdLists = [];
+                foreach ($sdRows as $r) {
+                    $songs = json_decode($r['songsJson'], true);
+                    $songs = is_array($songs) ? $songs : [];
+                    $sdLists[] = [
+                        'setlistId' => $r['setlistId'],
+                        'name'      => $r['name'],
+                        'deletedAt' => $r['deletedAt'],
+                        'reason'    => $r['reason'],
+                        'keepUntil' => $r['keepUntil'],
+                        'songCount' => count($songs),
+                        'songs'     => $songs,
+                    ];
+                }
+                $sdUnavailable = setlistVersionsBlankUnavailable($db, $sdLists);
+                $sdOut = ['available' => $sdAvailable, 'lists' => $sdLists];
+                if ($sdUnavailable !== []) { $sdOut['unavailableSongs'] = $sdUnavailable; }
+                sendJson($sdOut);
+            } catch (\Throwable $e) {
+                error_log('[setlists_deleted] ' . $e->getMessage());
+                sendJson(['error' => 'Could not load the recently deleted set lists.'], 500);
+            }
+            break;
+
+        /* -----------------------------------------------------------------
+         * Restore a deleted set list (#2300 W7).
+         *
+         * POST { setlistId } (signed in; own list only)
+         *   → 200 { ok: true, setlist: {id, oldId, name, songCount} }
+         *   → 404 reason deleted_not_found (nothing kept, or already restored)
+         *   → 409 reason versions_unavailable | setlist_live
+         *         | account_writes_off_here (saving paused)
+         *
+         * Makes a NEW set list (the old id is dead for ever), with no expiry,
+         * and moves the collaborators, schedule and share links to it, all in
+         * one transaction. A link the person had switched off stays off.
+         * Restoring twice makes one list. The response carries no song
+         * titles: the app fetches the new list through the normal sync, which
+         * applies the public-domain rule.
+         * ----------------------------------------------------------------- */
+        case 'setlist_restore':
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) { sendJson(['error' => 'Not authenticated.'], 401); break; }
+            if (accountWritesRefuseIfOff()) { break; }
+            $srBody = json_decode((string)file_get_contents('php://input'), true) ?? [];
+            $srSetlistId = userSyncSanitiseId($srBody['setlistId'] ?? '');
+            if ($srSetlistId === '') { sendJson(['error' => 'setlistId required.'], 400); break; }
+            try {
+                $db = getDbMysqli();
+                $srUserId = (int)$authUser['Id'];
+                $srResult = setlistVersionsRestoreDeleted($db, $srUserId, $srSetlistId);
+                if ($srResult['status'] !== 200) {
+                    sendJson([
+                        'error'  => 'This set list could not be restored.',
+                        'reason' => $srResult['reason'],
+                    ], $srResult['status']);
+                    break;
+                }
+                logActivity('setlist.restore', 'setlist', (string)$srResult['setlist']['id'], [
+                    'owner_id' => $srUserId,
+                    'old_id'   => $srSetlistId,
+                ]);
+                sendJson(['ok' => true, 'setlist' => $srResult['setlist']]);
+            } catch (\Throwable $e) {
+                error_log('[setlist_restore] ' . $e->getMessage());
+                sendJson(['error' => 'This set list could not be restored.'], 500);
+            }
+            break;
+
+        /* -----------------------------------------------------------------
+         * Delete a set list for good (#2300 W7).
+         *
+         * POST { setlistId } (signed in; own list only)
+         *   → 200 { ok: true, removed: n }
+         *   → 404 reason deleted_not_found · 409 reason setlist_live
+         *         | versions_unavailable | account_writes_off_here
+         *
+         * Throws away every kept copy of ONE deleted list. A live list is
+         * refused, so this can never be used to wipe a list's earlier versions.
+         * ----------------------------------------------------------------- */
+        case 'setlist_delete_forever':
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) { sendJson(['error' => 'Not authenticated.'], 401); break; }
+            if (accountWritesRefuseIfOff()) { break; }
+            $sfBody = json_decode((string)file_get_contents('php://input'), true) ?? [];
+            $sfSetlistId = userSyncSanitiseId($sfBody['setlistId'] ?? '');
+            if ($sfSetlistId === '') { sendJson(['error' => 'setlistId required.'], 400); break; }
+            try {
+                $db = getDbMysqli();
+                $sfUserId = (int)$authUser['Id'];
+                $sfResult = setlistVersionsDeleteForever($db, $sfUserId, $sfSetlistId);
+                if ($sfResult['status'] !== 200) {
+                    sendJson([
+                        'error'  => 'This set list could not be deleted for good.',
+                        'reason' => $sfResult['reason'],
+                    ], $sfResult['status']);
+                    break;
+                }
+                logActivity('setlist.delete_forever', 'setlist', $sfSetlistId, ['owner_id' => $sfUserId]);
+                sendJson(['ok' => true, 'removed' => $sfResult['removed']]);
+            } catch (\Throwable $e) {
+                error_log('[setlist_delete_forever] ' . $e->getMessage());
+                sendJson(['error' => 'This set list could not be deleted for good.'], 500);
             }
             break;
 

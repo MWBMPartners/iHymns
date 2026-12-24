@@ -23,6 +23,7 @@ import { escapeHtml, verifiedBadge } from '../utils/html.js';
 import { shortTag, fullLabel, typeColor, typeTextColor } from '../utils/components.js';
 import { STORAGE_SETLISTS, STORAGE_SETLISTS_DELETED, STORAGE_SETLISTS_UNSENT, STORAGE_OWNER_ID, STORAGE_AUTH_TOKEN, STORAGE_PLAYLIST_CONTEXT, STORAGE_SERVICE_MODE, SHARE_ID_RE, songbookLabel, songbookFullName, SONGBOOK_NAMES, EVT_AUTH_CHANGED, EVT_SETLISTS_CHANGED } from '../constants.js';
 import { apiFetch } from '../utils/api-client.js';
+import { deferAccountDelete } from './account-undo.js';
 import { readUnsent, markUnsent, clearUnsentIf } from './unsent-edits.js';
 import { offlineQueue } from './offline-queue.js';
 import { announce } from '../utils/announce.js';
@@ -1040,6 +1041,186 @@ export class SetList {
         }
     }
 
+    /* =====================================================================
+     * RECENTLY DELETED (#2300 W7, D-036)
+     * ===================================================================== */
+
+    /**
+     * The "Recently deleted" screen: set lists deleted (or past their expiry date) in the last 30 days.
+     *
+     * ELI5: each one has "Restore" (it comes back as a NEW set list, with its collaborators, schedule and share links,
+     * and with no expiry date) and "Delete for good". People who are not signed in see why the screen is empty: the
+     * copies are kept in the account, not on the device.
+     *
+     * Times go through the shared formatter (rule #59). Songs a viewer may not see arrive blanked (#2280) and are
+     * shown as "Song not available".
+     */
+    async renderRecentlyDeleted() {
+        const container = document.getElementById('setlist-container');
+        if (!container) return;
+        container.innerHTML = `
+            <div class="mb-3">
+                <button type="button" class="btn btn-sm btn-outline-secondary" id="setlist-deleted-back-btn">
+                    <i class="fa-solid fa-arrow-left me-1" aria-hidden="true"></i> Back
+                </button>
+            </div>
+            <h2 class="h5 mb-1">Recently deleted</h2>
+            <p class="text-muted small mb-3">Set lists you deleted are kept in your account for 30 days.</p>
+            <div id="setlist-deleted-body"><p class="text-muted">Loading\u2026</p></div>`;
+        container.querySelector('#setlist-deleted-back-btn')?.addEventListener('click', () => this.renderSetListOverview());
+        const body = container.querySelector('#setlist-deleted-body');
+
+        if (!this.app?.userAuth?.isLoggedIn?.()) {
+            body.innerHTML = `
+                <p class="text-muted">Sign in to see set lists you deleted.</p>
+                <p class="text-muted small">Deleted set lists are kept in your account, not on this device, so there is
+                   nothing to show while you are signed out. Right after deleting one you can still press Undo.</p>`;
+            return;
+        }
+
+        let data = null;
+        try {
+            const res = await apiFetch(`${this.app.config.apiUrl}?action=setlists_deleted`, {
+                headers: this.app.userAuth?.authHeaders?.() ?? {}, credentials: 'same-origin',
+            });
+            if (res.ok) data = await res.json();
+        } catch (_e) { /* offline or a server hiccup, handled below */ }
+        if (!data || !Array.isArray(data.lists)) {
+            body.innerHTML = '<p class="text-muted">Your recently deleted set lists could not be loaded. Please try again.</p>';
+            return;
+        }
+        if (data.lists.length === 0) {
+            body.innerHTML = '<p class="text-muted">Nothing here. Set lists you delete will show up here for 30 days.</p>';
+            return;
+        }
+
+        const esc = escapeHtml;
+        body.innerHTML = `<div class="list-group" id="setlist-deleted-list">${data.lists.map((l, i) => {
+            const f = formatInstant(l.deletedAt);
+            const when = f
+                ? `<time datetime="${esc(f.iso)}" data-ihymns-time="readable" data-tz-done="1" title="${esc(f.title)}">${esc(f.text)}</time>`
+                : 'recently';
+            const expired = l.reason === 'expired';
+            const songsHtml = (Array.isArray(l.songs) ? l.songs : []).map((s) => s && s.unavailable
+                ? '<li class="text-muted">Song not available</li>'
+                : `<li>${esc(toTitleCase(String(s?.title || '')))}</li>`).join('');
+            return `
+            <div class="list-group-item" data-deleted-id="${esc(l.setlistId)}">
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <div class="flex-grow-1">
+                        <div>${esc(l.name)}${expired ? ' <span class="badge text-bg-secondary">Expired</span>' : ''}
+                            <span class="text-muted small">\u00b7 ${l.songCount} song${l.songCount !== 1 ? 's' : ''}</span></div>
+                        <small class="text-muted">${expired ? 'Expired' : 'Deleted'} ${when}</small>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-outline-secondary btn-deleted-preview"
+                            aria-expanded="false" aria-controls="deleted-preview-${i}"
+                            aria-label="Preview ${esc(l.name)}">Preview</button>
+                    <button type="button" class="btn btn-sm btn-outline-primary btn-deleted-restore"
+                            aria-label="Restore ${esc(l.name)}">Restore</button>
+                    <button type="button" class="btn btn-sm btn-outline-danger btn-deleted-forever"
+                            aria-label="Delete ${esc(l.name)} for good">Delete for good</button>
+                </div>
+                <ol id="deleted-preview-${i}" class="mt-2 mb-0 d-none">${songsHtml || '<li class="text-muted">No songs</li>'}</ol>
+            </div>`;
+        }).join('')}</div>`;
+
+        body.querySelectorAll('.btn-deleted-preview').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const panel = document.getElementById(btn.getAttribute('aria-controls'));
+                if (!panel) return;
+                const open = panel.classList.toggle('d-none') === false;
+                btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+            });
+        });
+        body.querySelectorAll('.btn-deleted-restore').forEach((btn) => {
+            btn.addEventListener('click', async () => {
+                const row = btn.closest('[data-deleted-id]');
+                await this._restoreDeleted(row?.dataset.deletedId || '');
+            });
+        });
+        body.querySelectorAll('.btn-deleted-forever').forEach((btn) => {
+            btn.addEventListener('click', async () => {
+                const row = btn.closest('[data-deleted-id]');
+                const ok = await this.app.showConfirm(
+                    'Delete this set list for good? It cannot be brought back afterwards.',
+                    { title: 'Delete for good', okText: 'Delete for good', okClass: 'btn-danger' }
+                );
+                if (!ok) return;
+                await this._deleteForever(row?.dataset.deletedId || '');
+            });
+        });
+    }
+
+    /** One POST to a W7 set-list action. Never throws; returns {status, body}. */
+    async _postDeletedAction(action, setlistId) {
+        let res = null;
+        try {
+            res = await apiFetch(`${this.app.config.apiUrl}?action=${action}`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                    ...(this.app.userAuth?.authHeaders?.() ?? {}),
+                },
+                credentials: 'same-origin',
+                body: JSON.stringify({ setlistId }),
+            });
+        } catch (_e) { /* network: status 0 below */ }
+        let body = null;
+        try { body = res ? await res.json() : null; } catch (_e) { /* non-JSON */ }
+        return { status: res ? res.status : 0, body };
+    }
+
+    /**
+     * "Restore": ask the server to make a new set list from the deleted one, then fetch it through the normal sync
+     * (which also applies the public-domain rule to its titles). Branches on the status and the `reason` word only
+     * (rule #35).
+     */
+    async _restoreDeleted(setlistId) {
+        if (!setlistId) return;
+        const { status, body } = await this._postDeletedAction('setlist_restore', setlistId);
+        if (status === 200 && body?.ok) {
+            try {
+                const auth = this.app.userAuth;
+                if (typeof auth?.triggerSetlistSync === 'function') await auth.triggerSetlistSync(true);
+            } catch (_e) { /* the new list arrives on the next sync */ }
+            this.app.showToast?.('Restored as a new set list.', 'success', 4000);
+            this.renderSetListOverview();
+            return;
+        }
+        const reason = body?.reason;
+        if (status === 404 && reason === 'deleted_not_found') {
+            /* Already restored (another tap or another device) or tidied away: just refresh the screen. */
+            this.app.showToast?.('That set list is no longer in Recently deleted.', 'info', 4000);
+            this.renderRecentlyDeleted();
+            return;
+        }
+        const msg = reason === 'account_writes_off_here'
+            ? 'Saving to your account is paused on this site, so nothing can be restored right now.'
+            : reason === 'setlist_live'
+                ? 'A set list with that name already exists again, so this one was left as it is.'
+                : 'That set list could not be restored. Please try again.';
+        this.app.showToast?.(msg, 'warning', 6000);
+    }
+
+    /** "Delete for good": ask the server to throw away every kept copy of that set list. */
+    async _deleteForever(setlistId) {
+        if (!setlistId) return;
+        const { status, body } = await this._postDeletedAction('setlist_delete_forever', setlistId);
+        if (status === 200 && body?.ok) {
+            this.app.showToast?.('Deleted for good.', 'info', 3000);
+            this.renderRecentlyDeleted();
+            return;
+        }
+        if (status === 404) { this.renderRecentlyDeleted(); return; }
+        this.app.showToast?.(
+            body?.reason === 'account_writes_off_here'
+                ? 'Saving to your account is paused on this site, so nothing can be deleted for good right now.'
+                : 'That set list could not be deleted for good. Please try again.',
+            'warning', 6000
+        );
+    }
+
     /**
      * Set (or clear) a set list's optional expiry (#1661).
      *
@@ -1417,19 +1598,24 @@ export class SetList {
 
             /* Bind delete buttons */
             container.querySelectorAll('.btn-delete-setlist').forEach(btn => {
-                btn.addEventListener('click', async (e) => {
+                btn.addEventListener('click', (e) => {
                     e.stopPropagation();
                     const id = btn.dataset.setlistId;
-                    const ok = await this.app.showConfirm('Delete this set list?', {
-                        title: 'Delete Set List',
-                        okText: 'Delete',
-                        okClass: 'btn-danger',
+                    const row = btn.closest('.setlist-item');
+                    const name = this.getById(id)?.name || 'this set list';
+                    /* #2300 W7 (D-036): no "are you sure" any more. The list leaves the screen at once and an
+                       Undo message stays for ten seconds; after that it is deleted for real, and the account
+                       keeps a copy for 30 days under "Recently deleted". */
+                    deferAccountDelete(this.app, {
+                        label: `set list \u201c${name}\u201d`,
+                        elements: row,
+                        commit: () => { this.delete(id); return true; },
+                        onCommitted: () => {
+                            if (document.getElementById('setlist-list') || document.getElementById('setlist-empty')) {
+                                this.renderSetListOverview();
+                            }
+                        },
                     });
-                    if (ok) {
-                        this.delete(id);
-                        this.renderSetListOverview();
-                        this.app.showToast('Set list deleted', 'info', 2000);
-                    }
                 });
             });
         }
@@ -1441,6 +1627,15 @@ export class SetList {
             createBtn.replaceWith(freshBtn);
             freshBtn.addEventListener('click', () => this.showCreateDialog());
         }
+
+        /* #2300 W7 — "Recently deleted". Always offered; signed-out people get a screen that says why it is empty. */
+        container.insertAdjacentHTML('beforeend', `
+            <div class="mt-3">
+                <button type="button" class="btn btn-link btn-sm px-0" id="setlist-recently-deleted-btn">
+                    <i class="fa-solid fa-trash-can-arrow-up me-1" aria-hidden="true"></i>Recently deleted
+                </button>
+            </div>`);
+        container.querySelector('#setlist-recently-deleted-btn')?.addEventListener('click', () => this.renderRecentlyDeleted());
 
         /* #1638 — "Shared with me". Appended AFTER the own-lists markup above,
            because that markup is written with container.innerHTML and would

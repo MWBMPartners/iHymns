@@ -3843,6 +3843,186 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /api.php?action=setlists_deleted:
+    get:
+      operationId: listDeletedSetlists
+      tags: [Setlists]
+      summary: Recently deleted set lists
+      description: |
+        #2300 W7 (D-036) — the signed-in person's own set lists that were deleted
+        or reached their expiry date, still inside their 30 days, newest first.
+        `available: false` means this install keeps no copies yet. Titles obey
+        the public-domain rule: a song a restricted viewer may not see arrives
+        with a blank title, `number: 0` and `unavailable: true`, and its id is
+        listed in `unavailableSongs`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [setlists_deleted]
+      responses:
+        "200":
+          description: The recently deleted lists.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  available: { type: boolean }
+                  lists:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        setlistId: { type: string }
+                        name: { type: string }
+                        deletedAt: { type: string, description: "UTC, YYYY-MM-DD HH:MM:SS" }
+                        reason: { type: string, description: "`deleted` or `expired`" }
+                        keepUntil: { type: string, description: "UTC; the copy is tidied away after this" }
+                        songCount: { type: integer }
+                        songs: { type: array, items: { type: object } }
+                  unavailableSongs:
+                    type: array
+                    items: { type: string }
+        "401":
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api.php?action=setlist_restore:
+    post:
+      operationId: restoreDeletedSetlist
+      tags: [Setlists]
+      summary: Restore a deleted set list
+      description: |
+        #2300 W7 (D-036) — makes a NEW set list from a deleted or expired one
+        (the old id is dead for ever and is never reused) with no expiry, and in
+        the same transaction moves the old list's collaborators, schedule and
+        share links to it. A share link the person had switched off stays
+        switched off. Restoring the same list twice makes one list (the second
+        call is a 404). Behind the accounts "saving is paused" switch. The
+        response names no songs; the app fetches the new list through the normal
+        sync, which applies the public-domain rule.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [setlist_restore]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [setlistId]
+              properties:
+                setlistId: { type: string, description: "The id of the DELETED list (as listed by setlists_deleted)" }
+      responses:
+        "200":
+          description: The new set list.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  setlist:
+                    type: object
+                    properties:
+                      id: { type: string, description: "The NEW id" }
+                      oldId: { type: string }
+                      name: { type: string }
+                      songCount: { type: integer }
+        "404":
+          description: >
+            `reason: deleted_not_found` (nothing of that list is kept, or it was already restored).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: >
+            `reason: versions_unavailable`, `reason: setlist_live` (a list with that id exists again) or `reason: account_writes_off_here`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api.php?action=setlist_delete_forever:
+    post:
+      operationId: deleteSetlistForGood
+      tags: [Setlists]
+      summary: Delete a deleted set list for good
+      description: |
+        #2300 W7 (D-036) — throws away every kept copy of ONE deleted list, so it
+        can no longer be restored. Only the signed-in person's own copies, and
+        only for a list that is not live: a live list's earlier versions are
+        refused (409) and left alone. Behind the accounts "saving is paused" switch.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [setlist_delete_forever]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [setlistId]
+              properties:
+                setlistId: { type: string }
+      responses:
+        "200":
+          description: The kept copies were removed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  removed: { type: integer }
+        "404":
+          description: >
+            `reason: deleted_not_found` (nothing of that list is kept).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: >
+            `reason: setlist_live`, `reason: versions_unavailable` or `reason: account_writes_off_here`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   # ===========================================================================
   # SONG REQUESTS
   # ===========================================================================

@@ -1641,13 +1641,21 @@ class iHymnsApp {
     /**
      * Show a toast notification.
      *
+     * #2300 W7: an optional fourth argument adds ONE button inside the toast (the "Undo" of a
+     * delete). It is a real <button>, so Tab reaches it and Enter or Space presses it; pressing
+     * it runs `action.onAction()` and closes the toast. The label is plain text (textContent).
+     * The shared admin toast (js/modules/toast.js, window.iHymnsToast) takes the same
+     * `{actionLabel, onAction}` shape, so callers need not care which one they talk to.
+     *
      * @param {string} message Toast message
      * @param {string} type Bootstrap alert type (success, danger, warning, info)
      * @param {number} duration Auto-dismiss in ms (0 = don't auto-dismiss)
+     * @param {{actionLabel:string,onAction:Function}} [action] optional button inside the toast
+     * @returns {?{hide:Function}} a handle that closes the toast, or null when it could not be shown
      */
-    showToast(message, type = 'info', duration = 3000) {
+    showToast(message, type = 'info', duration = 3000, action = null) {
         const container = document.getElementById('toast-container');
-        if (!container) return;
+        if (!container) return null;
 
         /* Whitelist valid Bootstrap toast types */
         const validTypes = ['primary', 'secondary', 'success', 'danger', 'warning', 'info'];
@@ -1671,12 +1679,25 @@ class iHymnsApp {
             autohide: duration > 0,
             delay: duration
         });
+
+        const hasAction = !!(action && action.actionLabel && typeof action.onAction === 'function');
+        if (hasAction) {
+            const actionBtn = document.createElement('button');
+            actionBtn.type = 'button';
+            actionBtn.className = 'btn btn-sm btn-outline-light my-auto me-2 toast-action';
+            actionBtn.textContent = String(action.actionLabel);
+            toastEl.querySelector('.btn-close').before(actionBtn);
+            actionBtn.addEventListener('click', () => {
+                try { action.onAction(); } finally { toast.hide(); }
+            });
+        }
         toast.show();
 
         /* Clean up after hidden */
         toastEl.addEventListener('hidden.bs.toast', () => {
             toastEl.remove();
         });
+        return { hide: () => { try { toast.hide(); } catch (_e) { /* already gone */ } } };
     }
 
     /**

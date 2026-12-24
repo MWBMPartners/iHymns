@@ -2,6 +2,7 @@
 
 ## [unreleased] — alpha
 
+- feat(accounts): Undo and "Recently deleted" for set lists and favourites (#2300, plan phase W7, D-036) — ten seconds of Undo after deleting a set list or removing a favourite; deleted and expired set lists are kept 30 days and can be restored (new id, with collaborators, schedule and share links) or deleted for good; new API actions `setlists_deleted`, `setlist_restore`, `setlist_delete_forever`.
 - feat(accounts): sync status line and "saving is paused" banner (#2300, plan phase W5); full entry in the root `CHANGELOG.md`.
 - feat(accounts): clearer sign-in window, required email for self sign-up, emailed reset link (#2300, plan phase W2); full entry in the root `CHANGELOG.md`.
 - feat(accounts): security emails with a "This wasn't me" link (#2300, plan phase W4); full entry in the root `CHANGELOG.md`.

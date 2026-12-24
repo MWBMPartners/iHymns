@@ -22,6 +22,8 @@
 2. Tap the **filled star icon** (★) to remove it
 3. Alternatively, swipe left on a song in the Favorites list to remove it
 
+A message "Removed from favourites. Undo" stays for ten seconds — press **Undo** (or Control-Z, Command-Z on a Mac) and the song is back. Removing several songs, or all of them, works the same way (removing *all* asks first). There is no "Recently deleted" place for favourites: the ten seconds of Undo is the safety net.
+
 ---
 
 ## Notes

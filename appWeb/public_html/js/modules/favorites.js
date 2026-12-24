@@ -18,6 +18,7 @@ import { STORAGE_FAVORITES, STORAGE_CUSTOM_TAGS, STORAGE_FAVORITES_ADDED, STORAG
    the actual comparator is the SAME shared core admin tables use (C1). */
 import { readUnsent, markUnsent, clearUnsentIf } from './unsent-edits.js';
 import { offlineQueue } from './offline-queue.js';
+import { deferAccountDelete } from './account-undo.js';
 import { wireListSortControl, getListSort } from './list-sort.js';
 import { multiKeyCompareMissingLast, titleSortKey } from '../utils/sort-compare.js';
 
@@ -44,6 +45,9 @@ export class Favorites {
         /** @type {boolean} Set when getAll() hit a JSON parse error — a
          *  corrupt cache must never drive an authoritative replace (review #2). */
         this._loadError = false;
+        /** @type {Map<string, {undo:Function,state:Function}>} song id -> its removal that is still inside the ten
+         *  seconds of Undo (#2300 W7), so pressing the heart again undoes it. */
+        this._pendingRemovals = new Map();
     }
 
     /** Initialise — nothing to do on startup */
@@ -195,33 +199,57 @@ export class Favorites {
      * @returns {boolean} True if added, false if removed
      */
     toggle(songId, title, songbook, number) {
-        let favorites = this.getAll();
-        const index = favorites.findIndex(f => f.id === songId);
-        let added;
-
-        if (index >= 0) {
-            /* Remove from favourites */
-            favorites.splice(index, 1);
-            this._recordDelete([songId]); /* PR 2a: tell the server this was removed on purpose */
-            this.saveAll(favorites);
-            added = false;
-        } else {
-            /* Add to favourites */
-            favorites.push({
-                id: songId,
-                title: title || '',
-                songbook: songbook || '',
-                number: number || 0,
-                tags: [],
-                addedAt: new Date().toISOString(),
-            });
-            this._recordAdd([songId]); /* PR 2a: ...and this was added on purpose */
-            this.saveAll(favorites);
-            added = true;
+        if (this.isFavorite(songId)) {
+            /* @undo-exempt: toggle() is the programmatic API (tests, scripts). The song page's heart and the
+               favourites page never call it to remove: they go through deferAccountDelete() (#2300 W7). */
+            this.remove(songId);
+            return false;
         }
+        this.add(songId, title, songbook, number);
+        return true;
+    }
 
+    /**
+     * Add a song to favourites (no-op when it already is one).
+     * @param {string} songId
+     * @param {string} title
+     * @param {string} songbook
+     * @param {number} number
+     */
+    add(songId, title, songbook, number) {
+        const favorites = this.getAll();
+        if (favorites.some(f => f.id === songId)) return;
+        favorites.push({
+            id: songId,
+            title: title || '',
+            songbook: songbook || '',
+            number: number || 0,
+            tags: [],
+            addedAt: new Date().toISOString(),
+        });
+        this._recordAdd([songId]); /* PR 2a: ...and this was added on purpose */
+        this.saveAll(favorites);
         /* saveAll() schedules the debounced server push (see _scheduleSync). */
-        return added;
+    }
+
+    /**
+     * Remove ONE favourite (the real removal; the screens reach it through deferAccountDelete so it can be undone).
+     * @param {string} songId
+     */
+    remove(songId) {
+        this.removeMany([songId]);
+    }
+
+    /**
+     * Remove several favourites at once, and tell the server each was removed on purpose.
+     * @param {string[]} ids
+     */
+    removeMany(ids) {
+        const gone = new Set((ids || []).filter(id => typeof id === 'string' && id));
+        if (gone.size === 0) return;
+        const favorites = this.getAll().filter(f => !gone.has(f.id));
+        this._recordDelete([...gone]); /* PR 2a: tell the server this was removed on purpose */
+        this.saveAll(favorites);
     }
 
     /**
@@ -637,23 +665,39 @@ export class Favorites {
 
         /* Click handler */
         btn.addEventListener('click', () => {
+            /* #2300 W7: pressing the heart again while a removal is still inside its ten seconds is Undo. */
+            const waiting = this._pendingRemovals.get(songId);
+            if (waiting && waiting.state() === 'pending') { waiting.undo(); return; }
+
+            if (this.isFavorite(songId)) {
+                /* Removing: the heart shows "not a favourite" at once, an Undo message stays for ten seconds, and
+                   the removal is carried out after that. */
+                this.updateFavoriteButton(btn, false);
+                if (this.app.analytics) this.app.analytics.trackFavoriteToggle(songId, false);
+                const handle = deferAccountDelete(this.app, {
+                    label: 'from favourites',
+                    verb: 'Removed',
+                    commit: () => { this.remove(songId); return true; },
+                    restore: () => { this.updateFavoriteButton(btn, this.isFavorite(songId)); },
+                    onCommitted: () => { this._pendingRemovals.delete(songId); },
+                });
+                this._pendingRemovals.set(songId, handle);
+                return;
+            }
+
             const article = btn.closest('.page-song');
             const songbook = article?.querySelector('.badge')?.textContent.trim() || '';
             const number = parseInt(article?.querySelector('.song-number-badge-lg')?.textContent.trim() || '0');
 
-            const added = this.toggle(songId, songTitle, songbook, number);
-            this.updateFavoriteButton(btn, added);
+            this.add(songId, songTitle, songbook, number);
+            this.updateFavoriteButton(btn, true);
 
             /* Track favourite toggle analytics */
             if (this.app.analytics) {
-                this.app.analytics.trackFavoriteToggle(songId, added);
+                this.app.analytics.trackFavoriteToggle(songId, true);
             }
 
-            this.app.showToast(
-                added ? 'Added to favourites' : 'Removed from favourites',
-                added ? 'success' : 'info',
-                2000
-            );
+            this.app.showToast('Added to favourites', 'success', 2000);
         });
     }
 
@@ -766,9 +810,14 @@ export class Favorites {
                     okClass: 'btn-danger',
                 });
                 if (ok) {
-                    this.clearAll();
-                    this.loadFavoritesList();
-                    this.app.showToast('All favourites removed', 'info');
+                    /* #2300 W7: still asks first (it is "everything"), then gives the same ten seconds of Undo. */
+                    deferAccountDelete(this.app, {
+                        label: 'all favourites',
+                        verb: 'Removed',
+                        elements: [...document.querySelectorAll('#favorites-list .song-list-item')],
+                        commit: () => { this.clearAll(); return true; },
+                        onCommitted: () => { if (document.getElementById('favorites-list')) this.loadFavoritesList(); },
+                    });
                 }
             });
         }
@@ -1064,28 +1113,32 @@ export class Favorites {
     /**
      * Batch remove selected songs from favourites.
      */
-    async batchRemove() {
+    batchRemove() {
         if (this.selectedIds.size === 0) return;
 
-        const count = this.selectedIds.size;
-        const ok = await this.app.showConfirm(
-            `Remove ${count} song${count !== 1 ? 's' : ''} from favourites?`,
-            {
-                title: 'Remove Selected',
-                okText: 'Remove',
-                okClass: 'btn-danger',
-            }
-        );
+        const ids = [...this.selectedIds];
+        const count = ids.length;
+        const rows = [...document.querySelectorAll('#favorites-list .song-list-item')]
+            .filter(row => this.selectedIds.has(row.dataset.songId));
+        /* Leave select mode with nothing selected; the rows stay hidden until the ten seconds are up. */
+        this.selectedIds.clear();
+        this.updateBatchCount();
 
-        if (!ok) return;
-
-        let favorites = this.getAll();
-        favorites = favorites.filter(f => !this.selectedIds.has(f.id));
-        this._recordDelete([...this.selectedIds]); /* PR 2a: bulk removal on purpose */
-        this.saveAll(favorites);
-
-        this.app.showToast(`Removed ${count} favourite${count !== 1 ? 's' : ''}`, 'info');
-        this.loadFavoritesList();
+        /* #2300 W7: no "are you sure" any more. The rows leave the screen at once, an Undo message stays for ten
+           seconds, and after that the removal is carried out. */
+        deferAccountDelete(this.app, {
+            label: `${count} favourite${count !== 1 ? 's' : ''}`,
+            verb: 'Removed',
+            elements: rows,
+            commit: () => { this.removeMany(ids); return true; },
+            restore: () => rows.forEach((row) => {
+                /* Undone: the rows are back and are no longer ticked (the selection was cleared above). */
+                const box = row.querySelector('.fav-select-check');
+                if (box) box.checked = false;
+                row.classList.remove('active');
+            }),
+            onCommitted: () => { if (document.getElementById('favorites-list')) this.loadFavoritesList(); },
+        });
     }
 
     /**

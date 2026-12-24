@@ -22,6 +22,7 @@ import {
 import { performAppleSignIn } from './apple-signin.js';
 import { reconcileDataOwner, recordDataOwner, protectOnUnplannedSignOut, clearPersonalDataAtSignOut, removeStash } from './account-data-owner.js';
 import { signOutGuardActive, confirmSignOut } from './sign-out-guard.js';
+import { undoAllPending } from './account-undo.js';
 import { observeContentScope, onSignOutContentScope } from './content-scope.js';   /* #2280 */
 import { apiFetch } from '../utils/api-client.js';
 import { showAuthWindow, AUTH_RESET_PARAM } from './auth-window.js';   /* #2300 W2: the sign-in window lives there */
@@ -451,6 +452,10 @@ export class UserAuth {
         const uid = this.getUser()?.id;
         if (guarded && this.isLoggedIn()) {
             if ((await confirmSignOut(this.app, { uid })) !== 'go') return { signedOut: false };
+            /* #2300 W7: "Sign out anyway" while a delete is still inside its ten seconds of Undo: the person is
+               leaving without it being carried out, so give it back (nothing is deleted) rather than let a timer
+               act on the next person's data after this device is cleared. */
+            undoAllPending();
         }
         if (everywhere) {
             /* Sign out everywhere: the other devices are only really signed out if the server says so. */

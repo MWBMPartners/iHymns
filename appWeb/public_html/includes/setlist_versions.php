@@ -608,3 +608,343 @@ if (!function_exists('setlistVersionsRestore')) {
         ];
     }
 }
+
+/* ===========================================================================
+ * RECENTLY DELETED (#2300 W7, D-036)
+ * ===========================================================================
+ *
+ * ELI5
+ * ----
+ * When a set list is deleted (or reaches its expiry date) the server first
+ * keeps its last copy here, with the reason 'deleted' or 'expired', for 30
+ * days. "Recently deleted" lists those copies. "Restore" makes a NEW set list
+ * from one (a deleted list's id is dead for ever, so the old id is never
+ * reused) and moves the things that belonged to the old one across to it:
+ * the people it was shared with, its schedule and its share links. A share
+ * link the person had switched off stays switched off. "Delete for good"
+ * throws the saved copies away.
+ *
+ * Everything is schema-gated like the rest of this file: with no versions
+ * table nothing is kept and nothing is listed, and a delete behaves exactly as
+ * it did before (plan rule 2).
+ */
+
+if (!function_exists('setlistVersionsKeepBeforeDelete')) {
+    /**
+     * Keep the last copy of a set list that is about to be deleted or expire.
+     *
+     * Throws on a real database error, so the caller can REFUSE the delete —
+     * never lose the only copy (plan rule 3). A quiet false means there is
+     * nothing to keep here (table absent, row already gone, or the same copy
+     * was just kept).
+     *
+     * @param string $reason 'deleted' or 'expired'
+     */
+    function setlistVersionsKeepBeforeDelete(\mysqli $db, int $userId, string $setlistId, string $reason): bool
+    {
+        if ($reason !== 'deleted' && $reason !== 'expired') {
+            $reason = 'deleted';
+        }
+        return setlistVersionsSaveCurrent($db, $userId, $setlistId, $reason, 'owner', null);
+    }
+}
+
+if (!function_exists('setlistVersionsTableExists')) {
+    /** Is a (named, trusted-constant) table present on this install? Remembered per request. */
+    function setlistVersionsTableExists(\mysqli $db, string $table): bool
+    {
+        static $seen = [];
+        if (isset($seen[$table])) {
+            return $seen[$table];
+        }
+        try {
+            $stmt = $db->prepare(
+                'SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? LIMIT 1'
+            );
+            $stmt->bind_param('s', $table);
+            $stmt->execute();
+            $seen[$table] = $stmt->get_result()->fetch_row() !== null;
+            $stmt->close();
+        } catch (\Throwable $_e) {
+            if (songRelocateIsTransactionFatal($_e)) { throw $_e; }
+            $seen[$table] = false;
+        }
+        return $seen[$table];
+    }
+}
+
+if (!function_exists('setlistVersionsDeletedList')) {
+    /**
+     * The person's set lists that were deleted or expired, still inside their
+     * 30 days, newest first — one entry per list (its newest kept copy).
+     * A list that is live again under the same id (a copy kept for an expiry
+     * that a concurrent request cancelled) is left out.
+     *
+     * @return array<int,array{setlistId:string,versionId:int,deletedAt:string,
+     *               reason:string,name:string,songsJson:string,slotsJson:?string,
+     *               keepUntil:string}>
+     */
+    function setlistVersionsDeletedList(\mysqli $db, int $userId): array
+    {
+        if (!setlistVersionsReady($db)) {
+            return [];
+        }
+        $stmt = $db->prepare(
+            "SELECT v.Id, v.SetlistId, v.SavedAt, v.Reason, v.Name, v.SongsJson, v.SlotsJson, v.KeepUntil
+               FROM tblUserSetlistVersions v
+              WHERE v.UserId = ? AND v.Reason IN ('deleted','expired') AND v.KeepUntil >= UTC_TIMESTAMP()
+                AND NOT EXISTS (SELECT 1 FROM tblUserSetlists s WHERE s.UserId = v.UserId AND s.SetlistId = v.SetlistId)
+              ORDER BY v.SavedAt DESC, v.Id DESC"
+        );
+        $stmt->bind_param('i', $userId);
+        $stmt->execute();
+        $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        $stmt->close();
+
+        $out = [];
+        $seen = [];
+        foreach ($rows as $r) {
+            $id = (string)$r['SetlistId'];
+            if (isset($seen[$id])) { continue; }
+            $seen[$id] = true;
+            $out[] = [
+                'setlistId' => $id,
+                'versionId' => (int)$r['Id'],
+                'deletedAt' => substr((string)$r['SavedAt'], 0, 19),
+                'reason'    => (string)$r['Reason'],
+                'name'      => (string)$r['Name'],
+                'songsJson' => (string)$r['SongsJson'],
+                'slotsJson' => isset($r['SlotsJson']) && $r['SlotsJson'] !== null ? (string)$r['SlotsJson'] : null,
+                'keepUntil' => substr((string)$r['KeepUntil'], 0, 19),
+            ];
+        }
+        return $out;
+    }
+}
+
+if (!function_exists('setlistVersionsNewId')) {
+    /** A fresh set-list id, in the same shape the apps make (a random UUID). */
+    function setlistVersionsNewId(): string
+    {
+        $b = random_bytes(16);
+        $b[6] = chr((ord($b[6]) & 0x0f) | 0x40);
+        $b[8] = chr((ord($b[8]) & 0x3f) | 0x80);
+        $h = bin2hex($b);
+        return substr($h, 0, 8) . '-' . substr($h, 8, 4) . '-' . substr($h, 12, 4) . '-' . substr($h, 16, 4) . '-' . substr($h, 20, 12);
+    }
+}
+
+if (!function_exists('setlistVersionsRestoreDeleted')) {
+    /**
+     * "Restore": make a NEW set list from a deleted or expired one.
+     *
+     * One transaction does all of it, or none:
+     *   1. lock the kept copy (so two taps, or two devices, cannot both win);
+     *   2. create the new list under a fresh id, with NO expiry;
+     *   3. move the collaborators, the schedule and the share links to it
+     *      (share links keep whatever switched-off / expiry state they had —
+     *      this never touches a link's revoked time);
+     *   4. move the list's earlier versions across, and use up the kept copy.
+     * The old id stays dead for ever (its marker is never removed), so another
+     * device that is offline cannot bring the old list back.
+     *
+     * Restoring the same list twice makes one list: the second call finds no
+     * kept copy and answers 404 `deleted_not_found`.
+     *
+     * @return array{status:int, reason:?string, setlist:?array} status 200 and
+     *         {id, oldId, name, songCount}; otherwise an HTTP status and a
+     *         machine word (rule #35): 404 deleted_not_found, 409
+     *         versions_unavailable | setlist_live, 500 restore_failed.
+     */
+    function setlistVersionsRestoreDeleted(\mysqli $db, int $userId, string $oldId): array
+    {
+        if (!setlistVersionsReady($db)) {
+            return ['status' => 409, 'reason' => 'versions_unavailable', 'setlist' => null];
+        }
+        $hasSlots   = function_exists('setlistSlotsColumnReady') && setlistSlotsColumnReady($db);
+        $hasCollab  = setlistVersionsTableExists($db, 'tblSetlistCollaborators');
+        $hasSched   = setlistVersionsTableExists($db, 'tblSetlistSchedule');
+        $hasShared  = setlistVersionsTableExists($db, 'tblSharedSetlists');
+
+        $db->begin_transaction();
+        try {
+            $stmt = $db->prepare(
+                "SELECT Id, Name, SongsJson, SlotsJson FROM tblUserSetlistVersions
+                  WHERE UserId = ? AND SetlistId = ? AND Reason IN ('deleted','expired') AND KeepUntil >= UTC_TIMESTAMP()
+                  ORDER BY SavedAt DESC, Id DESC LIMIT 1 FOR UPDATE"
+            );
+            $stmt->bind_param('is', $userId, $oldId);
+            $stmt->execute();
+            $copy = $stmt->get_result()->fetch_assoc();
+            $stmt->close();
+            if ($copy === null) {
+                $db->rollback();
+                return ['status' => 404, 'reason' => 'deleted_not_found', 'setlist' => null];
+            }
+            $live = $db->prepare('SELECT 1 FROM tblUserSetlists WHERE UserId = ? AND SetlistId = ? LIMIT 1');
+            $live->bind_param('is', $userId, $oldId);
+            $live->execute();
+            $isLive = $live->get_result()->fetch_row() !== null;
+            $live->close();
+            if ($isLive) {
+                $db->rollback();
+                return ['status' => 409, 'reason' => 'setlist_live', 'setlist' => null];
+            }
+
+            $newId     = setlistVersionsNewId();
+            $name      = mb_substr((string)$copy['Name'], 0, 200);
+            $songsJson = (string)$copy['SongsJson'];
+            $slotsJson = isset($copy['SlotsJson']) && $copy['SlotsJson'] !== null ? (string)$copy['SlotsJson'] : null;
+
+            /* @setlist-version-exempt: creates a brand-new list under a fresh id (nothing is
+               replaced); the kept copy it comes from is moved across in this same transaction. */
+            if ($hasSlots) {
+                $ins = $db->prepare(
+                    'INSERT INTO tblUserSetlists (UserId, SetlistId, Name, SongsJson, SlotsJson, CreatedAt, UpdatedAt)
+                     VALUES (?, ?, ?, ?, ?, NOW(), NOW())'
+                );
+                $ins->bind_param('issss', $userId, $newId, $name, $songsJson, $slotsJson);
+            } else {
+                $ins = $db->prepare(
+                    'INSERT INTO tblUserSetlists (UserId, SetlistId, Name, SongsJson, CreatedAt, UpdatedAt)
+                     VALUES (?, ?, ?, ?, NOW(), NOW())'
+                );
+                $ins->bind_param('isss', $userId, $newId, $name, $songsJson);
+            }
+            $ins->execute();
+            $ins->close();
+
+            if ($hasCollab) {
+                $u = $db->prepare('UPDATE tblSetlistCollaborators SET SetlistId = ? WHERE SetlistOwnerId = ? AND SetlistId = ?');
+                $u->bind_param('sis', $newId, $userId, $oldId);
+                $u->execute();
+                $u->close();
+            }
+            if ($hasSched) {
+                $u = $db->prepare('UPDATE tblSetlistSchedule SET SetlistId = ? WHERE UserId = ? AND SetlistId = ?');
+                $u->bind_param('sis', $newId, $userId, $oldId);
+                $u->execute();
+                $u->close();
+            }
+            if ($hasShared) {
+                /* Only the pointer moves. RevokedAt / ExpiresAt are never written here,
+                   so a link the person had switched off stays switched off. */
+                $u = $db->prepare('UPDATE tblSharedSetlists SET SourceSetlistId = ? WHERE OwnerUserId = ? AND SourceSetlistId = ?');
+                $u->bind_param('sis', $newId, $userId, $oldId);
+                $u->execute();
+                $u->close();
+            }
+
+            /* The list's other earlier versions follow it; the deleted/expired copies are used up. */
+            $mv = $db->prepare(
+                "UPDATE tblUserSetlistVersions SET SetlistId = ?
+                  WHERE UserId = ? AND SetlistId = ? AND Reason NOT IN ('deleted','expired')"
+            );
+            $mv->bind_param('sis', $newId, $userId, $oldId);
+            $mv->execute();
+            $mv->close();
+            $rm = $db->prepare(
+                "DELETE FROM tblUserSetlistVersions WHERE UserId = ? AND SetlistId = ? AND Reason IN ('deleted','expired')"
+            );
+            $rm->bind_param('is', $userId, $oldId);
+            $rm->execute();
+            $rm->close();
+
+            $db->commit();
+        } catch (\Throwable $e) {
+            try { $db->rollback(); } catch (\Throwable $_e) { /* connection already gone */ }
+            error_log('[setlist_versions] restore-deleted failed: ' . $e->getMessage());
+            return ['status' => 500, 'reason' => 'restore_failed', 'setlist' => null];
+        }
+
+        $songs = json_decode($songsJson, true);
+        return [
+            'status'  => 200,
+            'reason'  => null,
+            'setlist' => [
+                'id'        => $newId,
+                'oldId'     => $oldId,
+                'name'      => $name,
+                'songCount' => is_array($songs) ? count($songs) : 0,
+            ],
+        ];
+    }
+}
+
+if (!function_exists('setlistVersionsDeleteForever')) {
+    /**
+     * "Delete for good": throw away every kept copy of ONE deleted list.
+     * Only that person's own copies of a list that is not live; a live list's
+     * earlier versions are never touched by this.
+     *
+     * @return array{status:int, reason:?string, removed:int} 404
+     *         deleted_not_found (nothing of that list is kept), 409 setlist_live
+     *         | versions_unavailable.
+     */
+    function setlistVersionsDeleteForever(\mysqli $db, int $userId, string $setlistId): array
+    {
+        if (!setlistVersionsReady($db)) {
+            return ['status' => 409, 'reason' => 'versions_unavailable', 'removed' => 0];
+        }
+        $live = $db->prepare('SELECT 1 FROM tblUserSetlists WHERE UserId = ? AND SetlistId = ? LIMIT 1');
+        $live->bind_param('is', $userId, $setlistId);
+        $live->execute();
+        $isLive = $live->get_result()->fetch_row() !== null;
+        $live->close();
+        if ($isLive) {
+            return ['status' => 409, 'reason' => 'setlist_live', 'removed' => 0];
+        }
+        $rm = $db->prepare('DELETE FROM tblUserSetlistVersions WHERE UserId = ? AND SetlistId = ?');
+        $rm->bind_param('is', $userId, $setlistId);
+        $rm->execute();
+        $removed = (int)$rm->affected_rows;
+        $rm->close();
+        if ($removed === 0) {
+            return ['status' => 404, 'reason' => 'deleted_not_found', 'removed' => 0];
+        }
+        return ['status' => 200, 'reason' => null, 'removed' => $removed];
+    }
+}
+
+if (!function_exists('setlistVersionsBlankUnavailable')) {
+    /**
+     * Public-domain rule (#57 / #2280): blank the title and number of every
+     * song the viewer may not see, in place, and say which ones they were.
+     * `$groups` is a list of arrays that each hold a `songs` list.
+     *
+     * @param array<int,array{songs:array}> $groups
+     * @return string[] the unavailable song ids (empty when none, or when the rule is off)
+     */
+    function setlistVersionsBlankUnavailable(\mysqli $db, array &$groups): array
+    {
+        if (!function_exists('pdScopeUnavailableSongIds')) {
+            return [];
+        }
+        $ids = [];
+        foreach ($groups as $g) {
+            foreach ((array)($g['songs'] ?? []) as $s) {
+                if (is_array($s) && !empty($s['id'])) { $ids[] = (string)$s['id']; }
+            }
+        }
+        if ($ids === []) {
+            return [];
+        }
+        $unavailable = pdScopeUnavailableSongIds($db, $ids);
+        if ($unavailable === []) {
+            return [];
+        }
+        $dead = array_flip($unavailable);
+        foreach ($groups as &$g) {
+            foreach ($g['songs'] as &$s) {
+                if (is_array($s) && isset($dead[(string)($s['id'] ?? '')])) {
+                    $s['title'] = '';
+                    $s['number'] = 0;
+                    $s['unavailable'] = true;
+                }
+            }
+            unset($s);
+        }
+        unset($g);
+        return $unavailable;
+    }
+}

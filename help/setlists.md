@@ -99,6 +99,15 @@ If you're signed in, a set list can be changed from more than one place: your ph
 
 ---
 
+## 🗑 Deleting, Undo and Recently deleted
+
+- **Undo.** Delete a set list and it leaves the screen at once, with a message "Deleted … Undo" for ten seconds. Press **Undo** (or Control-Z, Command-Z on a Mac, when you are not typing in a box) and it comes straight back. After ten seconds the delete is carried out. You are not asked "are you sure?" first — Undo is the safety net. If you try to sign out inside those ten seconds, iHymns tells you a change has not been sent yet.
+- **Recently deleted.** If you are signed in, a deleted set list is kept in your account for **30 days**. On the Set Lists page tap **Recently deleted** to see them. Set lists that reached their expiry date are there too, marked **Expired**. If you are not signed in the screen says so: the copies are kept in your account, not on the device (you still get Undo).
+- **Restore** makes the list come back as a **new** set list (the old one stays deleted, so another device that was offline cannot bring the old one back by accident). The people it was shared with, its schedule and its share links come with it; a link you had switched off stays switched off. An expired list comes back with no expiry date. Restoring the same list twice gives you one list, not two.
+- **Delete for good** removes the kept copy for ever, after asking you to confirm.
+
+---
+
 ## ⏳ Setting an expiry
 
 Tap the **Expiry** button to give a set list an expiry date — useful for a link you only ever meant to be live for one particular service. Once that date passes, a shared link stops working and shows "no longer shared" instead of the songs; nothing is deleted, and you (the owner) can still open the set list normally, extend the date, or clear it back to "never expires."

@@ -1192,9 +1192,8 @@ if (!function_exists('userSyncExpireSetlists')) {
            watermark, which userSyncNow() mints from NOW(). */
         $deletedAt = userSyncNow($db);
 
-        /* @setlist-version-exempt: an expiry the person set themselves; the kept
-           copy for expired lists ("Recently deleted", Reason 'expired') lands
-           with #2300 W7. */
+        /* Each list's last copy is kept by setlistVersionsKeepBeforeDelete() in the loop
+           below, before its row is deleted (#2300 W7). */
         $del = $db->prepare(
             'DELETE FROM tblUserSetlists
               WHERE UserId = ? AND SetlistId = ? AND ExpiresAt IS NOT NULL AND ExpiresAt <= ?'
@@ -1203,6 +1202,19 @@ if (!function_exists('userSyncExpireSetlists')) {
         $del->bind_param('iss', $userId, $setlistId, $nowUtc);
         $expired = [];
         foreach ($candidates as $setlistId) {
+            /* #2300 W7 — keep the last copy first (reason 'expired', so "Recently deleted"
+               can mark it "Expired" and bring it back with no expiry). If it cannot be kept
+               the list is NOT expired this time (never lose the only copy). Quiet no-op when
+               this install has no versions table. */
+            if (function_exists('setlistVersionsKeepBeforeDelete')) {
+                try {
+                    setlistVersionsKeepBeforeDelete($db, $userId, (string)$setlistId, 'expired');
+                } catch (\Throwable $e) {
+                    if (function_exists('songRelocateIsTransactionFatal') && songRelocateIsTransactionFatal($e)) { throw $e; }
+                    error_log('[user_sync] could not keep the copy of an expiring list; leaving it: ' . $e->getMessage());
+                    continue;
+                }
+            }
             $del->execute();
             if ($del->affected_rows > 0) {
                 $expired[] = $setlistId;
