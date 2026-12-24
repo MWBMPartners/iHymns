@@ -31,7 +31,8 @@ declare(strict_types=1);
  *
  * UNDO: each run stores the account ids with a hash of the address (never the
  * address) in tblAppSettings. Undo restores only accounts still unverified and
- * still on that address.
+ * still on that address. Erasing an account removes its entry (the hash is
+ * still derived from the address).
  */
 
 if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
@@ -295,6 +296,39 @@ function emailReverifyRuns(\mysqli $db): array
     }
     $res->close();
     return $runs;
+}
+
+/**
+ * Take one account out of the stored runs, as part of erasing it. Runs inside
+ * the caller's transaction; a run left with no accounts is removed.
+ */
+function emailReverifyForgetAccount(\mysqli $db, int $userId): void
+{
+    $res = $db->query(
+        "SELECT SettingKey, SettingValue FROM tblAppSettings
+          WHERE SettingKey LIKE 'email\\_reverify\\_run\\_%' FOR UPDATE"
+    );
+    $rows = $res->fetch_all(MYSQLI_ASSOC);
+    $res->close();
+
+    foreach ($rows as $row) {
+        $entries = (array)json_decode((string)$row['SettingValue'], true);
+        $left    = array_values(array_filter($entries, static fn($e): bool => (int)($e['id'] ?? 0) !== $userId));
+        if (count($left) === count($entries)) {
+            continue;
+        }
+        $key = (string)$row['SettingKey'];
+        if ($left === []) {
+            $stmt = $db->prepare('DELETE FROM tblAppSettings WHERE SettingKey = ?');
+            $stmt->bind_param('s', $key);
+        } else {
+            $value = json_encode($left, JSON_THROW_ON_ERROR);
+            $stmt  = $db->prepare('UPDATE tblAppSettings SET SettingValue = ? WHERE SettingKey = ?');
+            $stmt->bind_param('ss', $value, $key);
+        }
+        $stmt->execute();
+        $stmt->close();
+    }
 }
 
 /**

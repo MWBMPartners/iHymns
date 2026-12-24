@@ -237,6 +237,22 @@ ok('and undo restores every one',
     $back === $done['changed'] && num('SELECT COUNT(*) FROM tblUsers WHERE EmailVerified = 0 AND Id IN (' . implode(',', $rest) . ')') === 0,
     "$back of {$done['changed']}");
 
+echo "6b — deleting an account removes it from the stored runs\n";
+$held = static function () use ($db): array {
+    $ids = [];
+    foreach ($db->query("SELECT SettingValue FROM tblAppSettings WHERE SettingKey LIKE 'email\\_reverify\\_run\\_%'")->fetch_all() as [$v]) {
+        foreach ((array)json_decode((string)$v, true) as $e) { $ids[(int)$e['id']] = (string)$e['h']; }
+    }
+    return $ids;
+};
+$before = $held();
+$gone   = $plain['id'];
+ok('the account is on record first', isset($before[$gone]) && count($before) > 1);
+[$s, $r] = deleteAccount($plain, 'pass 123456');
+$after = $held();
+unset($before[$gone]);
+ok('deleted: its hash is gone and every other entry is kept', $s === 200 && $after === $before, "$s " . json_encode($r));
+
 echo "7 — pruned logs\n";
 probeSetting('activity_log_retention_days', '30');
 ok('the page is told the log is pruned', emailReverifyPreview($db, $boss['id'])['pruning'] === true);
