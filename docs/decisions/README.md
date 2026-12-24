@@ -86,3 +86,5 @@ machine-detectable:
 | [D-040](040-tests-never-touch-the-keychain.md) | 2026-12-23 | Isolate all tests, protect legacy identities and verify credential removal. Extended 24 December (#2318, #2319). Recovery defaults to read-only | In force (#2317) |
 | [D-041](041-handoff-plist-entry.md) | 2026-12-24 | Add the Handoff type to the iPhone app settings file (#2305 A6) | In force |
 | [D-042](042-accounts-admin-reset-and-signula-timing.md) | 2026-12-24 | Church-admin reset only after the member said yes; SIGNula.id date not known | In force, not yet built (#2300) |
+| [D-043](043-tvos-design-direction.md) | 2026-12-24 | Apple TV design direction: shelf Home, live Top Shelf, centred lyrics, backdrops, softer remote, number pad, full service mode, idle screen, accessibility, optional sound, five screenshots | In force, not yet built |
+| [D-044](044-tv-account-phone-remote-and-voice-search.md) | 2026-12-24 | TV supports iHymns accounts with easy sign-in from a nearby Apple device; phone is the remote; voice search through Siri (Android later) | In force, not yet built |
