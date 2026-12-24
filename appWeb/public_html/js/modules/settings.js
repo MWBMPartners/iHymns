@@ -284,11 +284,17 @@ export class Settings {
             if (profUsername) profUsername.value = user?.username || '';
             if (profDisplay)  profDisplay.value  = user?.display_name || '';
             if (profEmail)    profEmail.value    = user?.email || '';
+            const showUnverified = (u) => document.getElementById('profile-unverified')
+                ?.classList.toggle('d-none', !(u?.email && u.email_verified === false));
+            showUnverified(user);
             /* Sign-in replies do not all carry the address; fetch it once. */
-            if (user && user.email === undefined) {
+            if (user && user.email_verified === undefined) {
                 auth.verify().then((ok) => {
                     const fresh = auth.getUser();
-                    if (ok && fresh && fresh.email !== undefined) this.refreshAccountSection();
+                    if (!ok || !fresh) return;
+                    /* Leave anything already typed alone. */
+                    if (profEmail && profEmail.value === '') profEmail.value = fresh.email || '';
+                    showUnverified(fresh);
                 });
             }
 
@@ -1790,20 +1796,33 @@ export class Settings {
                     if (codeInput) codeInput.value = '';
                     passwordGroup?.classList.add('d-none');
                     codeGroup?.classList.add('d-none');
-                    if (!result.emailChanged) {
-                        show('Profile saved.', 'success');
-                    } else if (result.verificationSent) {
-                        show('Profile saved. Check your new email address for a link to verify it.', 'success');
-                    } else if (result.user?.email) {
-                        show('Profile saved. Your new email address is not verified yet.', 'warning');
-                    } else {
+                    if (result.pendingEmail) {
+                        show(`Profile saved. Your email address stays as it is until you open the link sent to ${result.pendingEmail}.`, 'success');
+                    } else if (result.sendFailed) {
+                        show('Profile saved, but the link could not be sent, so your email address is unchanged.', 'warning');
+                    } else if (result.emailRemoved) {
                         show('Profile saved. Your email address was removed.', 'success');
+                    } else {
+                        show('Profile saved.', 'success');
                     }
+                    const emailInput = document.getElementById('profile-email');
+                    if (emailInput) emailInput.value = result.user?.email || '';
                 } else {
                     passwordGroup?.classList.toggle('d-none', result.confirm !== 'password');
                     codeGroup?.classList.toggle('d-none', result.confirm !== 'email_code');
                     show(result.error || 'Could not save profile.', 'danger');
                 }
+            });
+
+            document.getElementById('profile-verify-email')?.addEventListener('click', async () => {
+                const result = await auth.requestEmailVerification();
+                const msg = document.getElementById('profile-msg');
+                if (!msg) return;
+                msg.className = 'alert py-2 small alert-' + (result.success ? 'info' : 'danger');
+                msg.textContent = result.success
+                    ? 'A link has been sent. Open it while signed in to this account.'
+                    : (result.error || 'Could not send the link.');
+                msg.classList.remove('d-none');
             });
 
             document.getElementById('profile-send-code')?.addEventListener('click', async () => {
@@ -1812,7 +1831,7 @@ export class Settings {
                 if (!msg) return;
                 msg.className = 'alert py-2 small alert-' + (result.success ? 'info' : 'danger');
                 msg.textContent = result.success
-                    ? 'A code has been sent to your current email address. Enter it, then save again.'
+                    ? 'If a code could be sent, it is in your current email inbox. Enter it, then save again. Codes are limited to a few an hour.'
                     : (result.error || 'Could not send a code.');
                 msg.classList.remove('d-none');
             });

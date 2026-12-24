@@ -3742,6 +3742,12 @@ paths:
         link). The token may be supplied in the POST JSON body OR as a `token`
         query parameter (GET) for direct link clicks. Failures are logged with
         a hashed token prefix only.
+
+        A sign-up link is consumed at once. A link for a requested new address,
+        or for verifying an address again, acts only for the signed-in owner of
+        the account: without `confirm: true` on a POST the reply is
+        `confirm_required` and nothing changes; without that sign-in it is 403
+        with `signin_required`.
       parameters:
         - name: action
           in: query
@@ -3761,9 +3767,16 @@ paths:
               required: [token]
               properties:
                 token: { type: string, description: Verification token (POST path) }
+                confirm: { type: boolean, description: Set true to confirm a link that asks first }
       responses:
+        "403":
+          description: Sign in to the account the link was sent for
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: Another account has taken the requested address
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "200":
-          description: Email verified
+          description: Email verified, or `confirm_required` with `email`, `username` and `change`
           content:
             application/json:
               schema:
@@ -3774,6 +3787,37 @@ paths:
                   user_id: { type: integer, example: 123 }
         "400":
           description: Missing, invalid, or expired token
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  /api.php?action=auth_request_email_verification:
+    post:
+      operationId: authRequestEmailVerification
+      tags: [Authentication]
+      summary: Send a link that verifies the address already on your account
+      description: |
+        For a signed-in account whose address is not verified. Limited to three
+        an hour. Confirming the link needs the same sign-in.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [auth_request_email_verification] }
+      responses:
+        "200":
+          description: Link sent
+        "401":
+          description: Not signed in
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: No address waiting to be verified
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "429":
+          description: Too many requests
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "503":
+          description: Email is not available
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 
   /api.php?action=auth_update_avatar_service:
@@ -3838,11 +3882,14 @@ paths:
 
         Changing or removing the address needs confirmation: `current_password`
         for an account that has one; otherwise `email_code` (a code obtained
-        from `auth_email_login_request` for the CURRENT address) or a fresh
-        `identityToken` + `nonce` from Sign in with Apple. A 403 reply names
-        which in `confirm` (`password`, `email_code`, `apple` or
-        `unavailable`). A changed address is stored unverified, a verification
-        message is sent to it and a notice to the previous one.
+        from `auth_email_login_request` for the CURRENT address). A 403 reply
+        names which in `confirm` (`password`, `email_code` or `unavailable`).
+
+        A new address is only requested. The account keeps its current address
+        until the link mailed to the new one is confirmed through
+        `auth_verify_email` by the signed-in owner of the account. The reply
+        carries `email_change_pending` and `pending_email`. Removal applies at
+        once.
       security:
         - bearerAuth: []
       parameters:
@@ -3878,10 +3925,6 @@ paths:
                 email_code:
                   type: string
                   example: "123456"
-                identityToken:
-                  type: string
-                nonce:
-                  type: string
       responses:
         "200":
           description: Profile updated
@@ -3897,6 +3940,12 @@ paths:
                     $ref: "#/components/schemas/UserWithEmail"
                   email_changed:
                     type: boolean
+                    description: True only when the address on the account changed (removal).
+                  email_change_pending:
+                    type: boolean
+                  pending_email:
+                    type: string
+                    nullable: true
                   verification_email_sent:
                     type: boolean
         "400":

@@ -1,9 +1,14 @@
 ## [Unreleased]
 
 - change(account): changing your email address now asks you to confirm it is you (your current
-  password, or a code sent to your current address), and the new address needs verifying. A notice
-  goes to the previous address. Saving only your display name is unchanged. The same address rules
-  apply when an administrator edits an account.
+  password, or a code sent to your current address). Your account keeps the current address until
+  you open the link sent to the new one, while signed in, and confirm. A notice goes to the current
+  address. Saving only your display name is unchanged. An administrator's edit of another account
+  applies at once and is marked unverified.
+- change(account): an unverified address can be verified from Settings.
+- add(admin): "Re-verify Email Addresses" (`/manage/email-reverify`, global admin only) lists
+  accounts marked verified with no record of proof and marks the chosen ones unverified, with a
+  preview and undo. It never runs by itself and sends no mail. No database migration is needed.
 
 ## [0.5250.0] — 2026-08-14 (alpha)
 

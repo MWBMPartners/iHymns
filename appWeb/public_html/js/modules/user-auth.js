@@ -1036,9 +1036,12 @@ export class UserAuth {
      * needs confirming: the first reply names how in `confirm`, and the next
      * call supplies `currentPassword` or `emailCode`.
      *
+     * A new address is only requested: the account keeps the current one
+     * until the link sent to the new one is confirmed (`pendingEmail`).
+     *
      * @param {{ displayName: string, email: string, currentPassword?: string, emailCode?: string }} fields
      * @returns {Promise<{ success: boolean, user?: object, error?: string, confirm?: string,
-     *                     emailChanged?: boolean, verificationSent?: boolean }>}
+     *                     emailRemoved?: boolean, pendingEmail?: string|null }>}
      */
     async updateProfile({ displayName, email, currentPassword = '', emailCode = '' }) {
         if (!this.isLoggedIn()) return { success: false, error: 'Not signed in.' };
@@ -1075,9 +1078,34 @@ export class UserAuth {
             return {
                 success: true,
                 user: data.user,
-                emailChanged: !!data.email_changed,
-                verificationSent: !!data.verification_email_sent,
+                emailRemoved: !!data.email_changed,
+                pendingEmail: data.pending_email || null,
+                sendFailed: !data.email_changed && !data.pending_email && !!body.email
+                    && body.email.toLowerCase() !== (data.user?.email || '').toLowerCase(),
             };
+        } catch {
+            return { success: false, error: 'Network error. Please try again.' };
+        }
+    }
+
+    /**
+     * Ask for a link that verifies the address already on the account.
+     * @returns {Promise<{ success: boolean, error?: string }>}
+     */
+    async requestEmailVerification() {
+        try {
+            const res = await apiFetch(`${this.app.config.apiUrl}?action=auth_request_email_verification`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                    ...this.authHeaders(),
+                },
+                body: '{}',
+            });
+            const data = await res.json();
+            if (!res.ok) return { success: false, error: data.error || 'Could not send the link.' };
+            return { success: true };
         } catch {
             return { success: false, error: 'Network error. Please try again.' };
         }
@@ -1225,18 +1253,35 @@ export class UserAuth {
     }
 
     async _handleVerifyEmailToken(token) {
+        const post = (body) => apiFetch(`${this.app.config.apiUrl}?action=auth_verify_email`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+                ...this.authHeaders(),
+            },
+            credentials: 'same-origin',
+            body: JSON.stringify(body),
+        });
         try {
-            const r = await apiFetch(
-                `${this.app.config.apiUrl}?action=auth_verify_email&token=${encodeURIComponent(token)}`,
-                { method: 'GET', headers: { 'X-Requested-With': 'XMLHttpRequest' } }
-            );
-            const data = await r.json().catch(() => ({}));
+            let r = await post({ token });
+            let data = await r.json().catch(() => ({}));
+            /* Some links need the signed-in owner to say yes first. */
+            if (r.ok && data.confirm_required) {
+                const question = data.change
+                    ? `Move the account "${data.username}" to ${data.email}? Only do this if the account is yours.`
+                    : `Verify ${data.email} for the account "${data.username}"?`;
+                if (!window.confirm(question)) return;
+                r = await post({ token, confirm: true });
+                data = await r.json().catch(() => ({}));
+            }
             if (r.ok && data.ok) {
                 this.app.showToast?.('Email address verified. Thanks!', 'success', 4000);
+                if (this.isLoggedIn()) await this.verify();
             } else {
                 this.app.showToast?.(
                     data.error || 'Verification link is invalid or has expired.',
-                    'warning', 5000
+                    'warning', data.signin_required ? 10000 : 5000
                 );
             }
         } catch {
