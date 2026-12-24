@@ -43,6 +43,8 @@ public struct RemoteControlSurfaceView: View {
     let serviceMirror: ServiceMirrorController?
 
     @State private var isPresentingSongPicker = false
+    /// R2 (#2346): plays a set list on the TV one song at a time, through the app's one TV link.
+    @State private var setlistDriver = RemoteSetlistDriver(link: RemoteLinkController.shared)
     /// T0 (#2332): the text size this phone last asked for, used only when an
     /// older TV does not report its own (`IHRPState.textScale` is absent).
     @State private var lastSentTextScale: Double?
@@ -73,7 +75,9 @@ public struct RemoteControlSurfaceView: View {
                     VStack(spacing: 16) {
                         headerCard
                         songCard
+                        sectionsCard
                         lineCard
+                        setlistCard
                         displayCard
                         appearanceCard
                         mirrorCard
@@ -87,12 +91,14 @@ public struct RemoteControlSurfaceView: View {
                             headerCard
                             songCard
                             lineCard
+                            setlistCard
                         }
                         .padding()
                     }
                 } secondary: {
                     ScrollView {
                         VStack(spacing: 16) {
+                            sectionsCard
                             displayCard
                             appearanceCard
                             mirrorCard
@@ -167,6 +173,17 @@ public struct RemoteControlSurfaceView: View {
             }
         }
         .ihGlassCard()
+    }
+
+    // MARK: - 2b. Sections and set list (R2, #2346)
+
+    /// The song's sections, from THIS phone's own copy of the song (never the TV link).
+    private var sectionsCard: some View {
+        RemoteSectionsCard(state: state, rootViewModel: rootViewModel, onIntent: onIntent)
+    }
+
+    private var setlistCard: some View {
+        RemoteSetlistCard(rootViewModel: rootViewModel, driver: setlistDriver)
     }
 
     // MARK: - 3. Line

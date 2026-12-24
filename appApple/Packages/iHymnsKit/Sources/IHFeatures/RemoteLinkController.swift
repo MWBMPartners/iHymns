@@ -134,6 +134,8 @@ public final class RemoteLinkController {
 
     public func nextSection() { send(.nextComponent) }
     public func previousSection() { send(.prevComponent) }
+    /// R2 (#2346): "warm up this song on the TV", used for the next song of a set list.
+    public func prepareOnTV(_ songId: SongID) { send(.prepare(songId: songId)) }
 
     private func send(_ message: IHRPMessage) {
         guard hasCoordinator else { return }

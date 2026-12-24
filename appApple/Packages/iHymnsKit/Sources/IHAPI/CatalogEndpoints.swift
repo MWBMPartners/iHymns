@@ -64,9 +64,13 @@ extension Endpoint {
         query: String,
         songbookAbbreviation: String? = nil,
         limit: Int? = nil,
-        offset: Int? = nil
+        offset: Int? = nil,
+        includeLyrics: Bool? = nil
     ) -> Endpoint {
         var items: [(name: String, value: String)] = [("q", query)]
+        if let includeLyrics {
+            items.append(("lyrics", includeLyrics ? "1" : "0"))
+        }
         if let songbookAbbreviation {
             items.append(("songbook", songbookAbbreviation))
         }

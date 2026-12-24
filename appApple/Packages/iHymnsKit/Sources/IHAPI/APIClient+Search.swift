@@ -23,10 +23,11 @@ extension APIClient {
         query: String,
         songbookAbbreviation: String? = nil,
         limit: Int? = nil,
-        offset: Int? = nil
+        offset: Int? = nil,
+        includeLyrics: Bool? = nil
     ) async throws -> [SongSummary] {
         let data = try await performIdempotentGET(
-            .search(query: query, songbookAbbreviation: songbookAbbreviation, limit: limit, offset: offset)
+            .search(query: query, songbookAbbreviation: songbookAbbreviation, limit: limit, offset: offset, includeLyrics: includeLyrics)
         )
         return try Self.decodeSearchResults(from: data)
     }
