@@ -134,6 +134,7 @@ $_adminLinks = [
     ['ccli-report',          '/manage/ccli-report',          'bi-receipt',           'CCLI Usage Report',        'view_ccli_report',            'System & Reports'    ],
     ['data-health',          '/manage/data-health',          'bi-activity',          'Data Health',              'drop_legacy_tables',          'System & Reports'    ],
     ['activity-log',         '/manage/activity-log',         'bi-journal-text',      'Activity Log',             'view_activity_log',           'System & Reports'    ],
+    ['email-reverify',       '/manage/email-reverify',       'bi-envelope-check',    'Re-verify Email Addresses','manage_configuration',        'System & Reports'    ],
     ['schema-audit',         '/manage/schema-audit',         'bi-clipboard2-data',   'Database Structure Check', 'drop_legacy_tables',          'System & Reports'    ],
     ['diagnostics',          '/manage/diagnostics',          'bi-terminal',          'Database Query Tool',      'view_diagnostics',            'System & Reports'    ],
     ['setup-database',       '/manage/setup-database',       'bi-database-gear',     'Database Setup',           'run_db_install',              'System & Reports'    ],

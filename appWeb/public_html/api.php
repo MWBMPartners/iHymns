@@ -3003,7 +3003,7 @@ if ($action !== null) {
                 require_once __DIR__ . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
                 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'EmailService.php';
                 if (EmailService::isConfigured()) {
-                    $verifyData = generateEmailVerificationToken($userId);
+                    $verifyData = generateEmailVerificationToken($userId, $regEmail);
                     if ($verifyData !== null) {
                         $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
                         $host   = appCanonicalHost(); // SECURITY: allow-listed host, never raw HTTP_HOST — prevents Host-header injection / reset-link poisoning (CWE-640, security audit)
@@ -3396,6 +3396,8 @@ if ($action !== null) {
                     'id'             => $authUser['Id'],
                     'username'       => $authUser['Username'],
                     'display_name'   => $authUser['DisplayName'],
+                    'email'          => $authUser['Email'],
+                    'email_verified' => (int)($authUser['EmailVerified'] ?? 0) === 1,
                     'role'           => $authUser['Role'],
                     'avatar_service' => $authUser['AvatarService'] ?? null,   /* #616 */
                 ],
@@ -4410,6 +4412,64 @@ if ($action !== null) {
 
             $consumed = consumeEmailVerificationToken($verifyToken);
             if ($consumed === null) {
+                /* A "confirm" link: a requested new address, or verifying the
+                   current one again. It only acts for the signed-in owner of
+                   the account, on a POST that says so, so that opening a
+                   message cannot do it for somebody else. */
+                require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'email_change.php';
+                $db      = getDbMysqli();
+                $pending = emailConfirmFind($db, $verifyToken);
+                if ($pending !== null) {
+                    $viewer = getAuthenticatedUser();
+                    if ($viewer === null || (int)$viewer['Id'] !== $pending['userId']) {
+                        sendJson([
+                            'error'           => 'Sign in to the account this link was sent for, then open the link again.',
+                            'signin_required' => true,
+                        ], 403);
+                        break;
+                    }
+                    $moves = emailChangeIsNewAddress($pending['currentEmail'], $pending['email']);
+                    if ($_SERVER['REQUEST_METHOD'] !== 'POST' || ($body['confirm'] ?? false) !== true) {
+                        sendJson([
+                            'ok'               => false,
+                            'confirm_required' => true,
+                            'email'            => $pending['email'],
+                            'username'         => $pending['username'],
+                            'change'           => $moves,
+                        ]);
+                        break;
+                    }
+                    $applied = emailConfirmApply($db, $verifyToken, $pending['userId']);
+                    if ($applied['status'] === 'taken') {
+                        sendJson(['error' => EMAIL_CHANGE_IN_USE_MESSAGE], 409);
+                        break;
+                    }
+                    if ($applied['status'] === 'applied') {
+                        if ($moves) {
+                            emailChangeSend('email-changed', $applied['oldEmail'], [
+                                'displayName' => '',
+                                'newEmail'    => emailChangeMask($applied['newEmail']),
+                            ]);
+                        }
+                        logActivity(
+                            'auth.email_verification',
+                            'user',
+                            (string)$pending['userId'],
+                            ['method' => 'confirm_link', 'changed' => $moves,
+                             'before' => ['email' => $applied['oldEmail']], 'after' => ['email' => $applied['newEmail']]],
+                            'success',
+                            $pending['userId']
+                        );
+                        sendJson([
+                            'ok'      => true,
+                            'message' => 'Email verified successfully.',
+                            'user_id' => $pending['userId'],
+                            'email'   => $applied['newEmail'],
+                        ]);
+                        break;
+                    }
+                }
+
                 logActivity(
                     'auth.email_verification',
                     'user',
@@ -4435,6 +4495,46 @@ if ($action !== null) {
                 'message' => 'Email verified successfully.',
                 'user_id' => (int)$consumed['userId'],
             ]);
+            break;
+
+        /* -----------------------------------------------------------------
+         * Ask for a link that verifies the address already on your account
+         *
+         * POST, signed in. Confirming the link needs the same sign-in.
+         * ----------------------------------------------------------------- */
+        case 'auth_request_email_verification':
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) {
+                sendJson(['error' => 'Not authenticated.'], 401);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'email_change.php';
+
+            $db         = getDbMysqli();
+            $authUserId = (int)$authUser['Id'];
+            $address    = mb_strtolower(trim((string)$authUser['Email']));
+            if ($address === '' || (int)($authUser['EmailVerified'] ?? 0) === 1) {
+                sendJson(['error' => 'There is no address waiting to be verified.'], 409);
+                break;
+            }
+            if (!EmailService::isConfigured() || !emailVerificationTableExists($db)) {
+                sendJson(['error' => 'Email addresses cannot be verified at the moment.'], 503);
+                break;
+            }
+            if (reserveRateLimitSlot('auth_email_verify_send', rateLimitKey('', $authUserId), 3, 3600) === 0) {
+                sendJson(['error' => 'Too many attempts. Please try again later.'], 429);
+                break;
+            }
+            $linkToken = emailConfirmIssue($db, $authUserId, $address);
+            if (!emailConfirmSend($address, (string)$authUser['Username'], $linkToken, false)) {
+                sendJson(['error' => 'The message could not be sent. Please try again later.'], 502);
+                break;
+            }
+            sendJson(['ok' => true]);
             break;
 
         /* =================================================================
@@ -4617,18 +4717,12 @@ if ($action !== null) {
                REMOTE_ADDR is the non-spoofable key. */
             $verifyIp   = (string)($_SERVER['REMOTE_ADDR'] ?? '');
             $isCodeMode = ($verifyEmail !== '' && $verifyCode !== '');
+            $attemptSlot = 0;
             if ($isCodeMode && $verifyIp !== '') {
-                $db = getDbMysqli();
-                $bf = $db->prepare(
-                    "SELECT COUNT(*) FROM tblLoginAttempts
-                      WHERE IpAddress = ? AND Success = 0 AND Username = 'email_verify'
-                        AND AttemptedAt > DATE_SUB(NOW(), INTERVAL 15 MINUTE)"
-                );
-                $bf->bind_param('s', $verifyIp);
-                $bf->execute();
-                $verifyFails = (int)($bf->get_result()->fetch_row()[0] ?? 0);
-                $bf->close();
-                if ($verifyFails >= 10) {
+                /* The attempt takes its place BEFORE the code is judged, so
+                   simultaneous guesses cannot exceed the limit. */
+                $attemptSlot = reserveRateLimitSlot('email_verify', $verifyIp, 10, 900, false);
+                if ($attemptSlot === 0) {
                     logActivity('auth.login_email_verify', '', '',
                         ['mode' => 'code', 'email' => $verifyEmail, 'reason' => 'rate_limited'], 'failure');
                     sendJson(['error' => 'Too many attempts. Please request a new code and try again later.'], 429);
@@ -4650,15 +4744,6 @@ if ($action !== null) {
             }
 
             if ($verified === null) {
-                /* SECURITY: record a code-mode miss so the per-IP throttle above
-                   sees it (the counter reads Success=0, Username='email_verify'). */
-                if ($isCodeMode && $verifyIp !== '') {
-                    $db = getDbMysqli();
-                    $fa = $db->prepare("INSERT INTO tblLoginAttempts (IpAddress, Username, Success) VALUES (?, 'email_verify', 0)");
-                    $fa->bind_param('s', $verifyIp);
-                    $fa->execute();
-                    $fa->close();
-                }
                 logActivity(
                     'auth.login_email_verify',
                     '',
@@ -4679,7 +4764,16 @@ if ($action !== null) {
                way as auth_login/auth_apple above (never required, best-
                effort, never blocks sign-in). */
             $deviceMeta = apiTokenDeviceMetaFromBody($body);
-            $loginResult = completeEmailLogin($verified['email'], $verified['userId'], $deviceMeta['deviceName'], $deviceMeta['platform'], $deviceMeta['appVersion']);
+            try {
+                $loginResult = completeEmailLogin($verified['email'], $verified['userId'], $deviceMeta['deviceName'], $deviceMeta['platform'], $deviceMeta['appVersion']);
+            } catch (EmailLoginAddressMoved $_moved) {
+                sendJson(['error' => 'Invalid or expired login code. Please request a new one.'], 401);
+                break;
+            }
+            /* A right code is not a failed attempt. */
+            if ($attemptSlot !== 0) {
+                releaseRateLimitSlot($attemptSlot);
+            }
 
             /* Cross-subdomain auth cookie (#390) — completeEmailLogin()
                issues a 30-day token in tblApiTokens; mirror that lifetime
@@ -6965,8 +7059,18 @@ if ($action !== null) {
          * Update authenticated user's profile
          *
          * POST body (JSON):
-         *   { "display_name": "...", "email": "..." }
+         *   { "display_name": "...",
+         *     "email": "..."            // optional; omit or "" to keep the current one
+         *     "remove_email": true      // optional; take the address off the account
+         *     // needed only when the address changes, per the account:
+         *     "current_password": "..." | "email_code": "123456" }
          * Requires: Authorization: Bearer <token>
+         *
+         * A change that needs confirming answers 403 with
+         * "confirm": "password" | "email_code" | "unavailable".
+         * A new address is only REQUESTED here: the account keeps its current
+         * one until the link sent to the new one is confirmed.
+         * The rules live in includes/email_change.php.
          * ----------------------------------------------------------------- */
         case 'auth_update_profile':
             if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -6980,29 +7084,152 @@ if ($action !== null) {
                 break;
             }
 
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'email_change.php';
+
             $rawBody = file_get_contents('php://input');
             $body = json_decode($rawBody, true);
+            if (!is_array($body)) { $body = []; }
+            /* Non-string values count as absent. */
+            $bodyText = static fn(string $k): string => is_string($body[$k] ?? null) ? $body[$k] : '';
 
-            $newDisplayName = mb_substr(trim($body['display_name'] ?? ''), 0, 100);
-            $newEmail       = mb_substr(trim($body['email'] ?? ''), 0, 255);
+            $newDisplayName = mb_substr(trim($bodyText('display_name')), 0, 100);
+            $requestedEmail = mb_strtolower(mb_substr(trim($bodyText('email')), 0, 255));
+            $removeEmail    = ($body['remove_email'] ?? false) === true;
 
             if ($newDisplayName === '') {
                 sendJson(['error' => 'Display name cannot be empty.'], 400);
                 break;
             }
-            if ($newEmail !== '' && !filter_var($newEmail, FILTER_VALIDATE_EMAIL)) {
-                sendJson(['error' => 'Invalid email address.'], 400);
-                break;
-            }
 
             $db = getDbMysqli();
-            $stmt = $db->prepare(
-                'UPDATE tblUsers SET DisplayName = ?, Email = ?, UpdatedAt = NOW() WHERE Id = ?'
-            );
             $authUserId = (int)$authUser['Id'];
-            $stmt->bind_param('ssi', $newDisplayName, $newEmail, $authUserId);
+            $stmt = $db->prepare('SELECT Email, EmailVerified, PasswordHash FROM tblUsers WHERE Id = ?');
+            $stmt->bind_param('i', $authUserId);
             $stmt->execute();
+            $current = $stmt->get_result()->fetch_assoc();
             $stmt->close();
+            if (!$current) {
+                sendJson(['error' => 'Not authenticated.'], 401);
+                break;
+            }
+            $currentEmail  = (string)$current['Email'];
+            $emailVerified = (int)$current['EmailVerified'] === 1;
+
+            /* An empty "email" is not a request to remove it: older clients
+               send "" when they simply do not know the address. */
+            if ($removeEmail) {
+                $newEmail = '';
+            } else {
+                $newEmail = $requestedEmail !== '' ? $requestedEmail : $currentEmail;
+            }
+            $emailChanged     = emailChangeIsNewAddress($currentEmail, $newEmail);
+            $verificationSent = false;
+            $pendingEmail     = null;
+            $removed          = false;
+
+            $saveName = static function () use ($db, $newDisplayName, $authUserId): void {
+                $stmt = $db->prepare('UPDATE tblUsers SET DisplayName = ?, UpdatedAt = NOW() WHERE Id = ?');
+                $stmt->bind_param('si', $newDisplayName, $authUserId);
+                $stmt->execute();
+                $stmt->close();
+            };
+
+            if (!$emailChanged) {
+                $saveName();
+            } else {
+                if ($newEmail !== '' && !filter_var($newEmail, FILTER_VALIDATE_EMAIL)) {
+                    sendJson(['error' => 'Invalid email address.'], 400);
+                    break;
+                }
+
+                $hasAppleLink  = _accountDeleteHasAppleLink($db, $authUserId);
+                $confirmMethod = emailChangeConfirmMethod(
+                    $db, $authUserId, (string)$current['PasswordHash'], $currentEmail, $hasAppleLink
+                );
+
+                /* Without a password or a linked provider, taking the address
+                   off would leave no way back into the account. */
+                if ($newEmail === '' && (string)$current['PasswordHash'] === '' && !$hasAppleLink) {
+                    sendJson(['error' => 'Removing your email address would leave your account with no way to sign in.'], 409);
+                    break;
+                }
+
+                $password  = $bodyText('current_password');
+                $emailCode = trim($bodyText('email_code'));
+                $attempted = ($confirmMethod === 'password' && $password !== '')
+                    || ($confirmMethod === 'email_code' && $emailCode !== '');
+
+                /* A place is taken BEFORE the proof is judged, so simultaneous
+                   guesses cannot exceed the limit. */
+                if (($attempted || $confirmMethod === 'none')
+                    && reserveRateLimitSlot('auth_email_change', rateLimitKey('', $authUserId), 10, 3600) === 0) {
+                    sendJson(['error' => 'Too many attempts. Please try again later.'], 429);
+                    break;
+                }
+
+                $confirmed = ($confirmMethod === 'none');
+                if ($attempted && $confirmMethod === 'password') {
+                    $confirmed = password_verify($password, (string)$current['PasswordHash']);
+                } elseif ($attempted) {
+                    $verified  = verifyEmailLoginCode($currentEmail, $emailCode);
+                    $confirmed = $verified !== null && $verified['userId'] === $authUserId;
+                }
+
+                if (!$confirmed) {
+                    if ($attempted) {
+                        logActivity('auth.email_change', 'user', (string)$authUserId,
+                            ['reason' => 'wrong_confirmation', 'confirmed_by' => $confirmMethod],
+                            'failure', $authUserId);
+                    }
+                    $messages = [
+                        'password'    => $attempted ? 'Current password is incorrect.' : 'Enter your current password to change your email address.',
+                        'email_code'  => $attempted ? 'Invalid or expired code.' : 'To change your email address, enter a code sent to your current address.',
+                        'unavailable' => 'Your email address cannot be changed from here. Please contact an administrator.',
+                    ];
+                    sendJson(['error' => $messages[$confirmMethod], 'confirm' => $confirmMethod], 403);
+                    break;
+                }
+
+                if ($newEmail === '') {
+                    emailChangeApply($db, $authUserId, '', $newDisplayName);
+                    $removed       = true;
+                    $emailVerified = false;
+                    emailChangeSend('email-changed', $currentEmail, ['displayName' => '', 'newEmail' => '']);
+                } else {
+                    /* The new address has to be able to receive the link. */
+                    if (!EmailService::isConfigured() || !emailVerificationTableExists($db)) {
+                        sendJson(['error' => 'Email addresses cannot be changed at the moment. Please contact an administrator.'], 503);
+                        break;
+                    }
+                    if (emailChangeAddressTaken($db, $newEmail, $authUserId)) {
+                        sendJson(['error' => EMAIL_CHANGE_IN_USE_MESSAGE], 409);
+                        break;
+                    }
+                    $saveName();
+                    $linkToken        = emailConfirmIssue($db, $authUserId, $newEmail);
+                    $verificationSent = emailConfirmSend($newEmail, (string)$authUser['Username'], $linkToken, true);
+                    if ($verificationSent) {
+                        $pendingEmail = $newEmail;
+                        emailChangeSend('email-changed', $currentEmail, [
+                            'displayName' => '',
+                            'newEmail'    => emailChangeMask($newEmail),
+                            'requested'   => true,
+                        ]);
+                    } else {
+                        emailDiscardUnusedLinks($db, $authUserId);
+                    }
+                }
+
+                logActivity(
+                    'auth.email_change',
+                    'user',
+                    (string)$authUserId,
+                    ['before' => ['email' => $currentEmail], 'after' => ['email' => $newEmail],
+                     'confirmed_by' => $confirmMethod, 'pending' => $newEmail !== ''],
+                    $newEmail === '' || $verificationSent ? 'success' : 'failure',
+                    $authUserId
+                );
+            }
 
             sendJson([
                 'ok'   => true,
@@ -7010,10 +7237,15 @@ if ($action !== null) {
                     'id'             => $authUser['Id'],
                     'username'       => $authUser['Username'],
                     'display_name'   => $newDisplayName,
-                    'email'          => $newEmail,
+                    'email'          => $removed ? '' : $currentEmail,
+                    'email_verified' => $emailVerified,
                     'role'           => $authUser['Role'],
                     'avatar_service' => $authUser['AvatarService'] ?? null,   /* #616 */
                 ],
+                'email_changed'           => $removed,
+                'email_change_pending'    => $pendingEmail !== null,
+                'pending_email'           => $pendingEmail,
+                'verification_email_sent' => $verificationSent,
             ]);
             break;
 
@@ -7143,6 +7375,8 @@ if ($action !== null) {
             $stmt->bind_param('si', $newHash, $authUserId);
             $stmt->execute();
             $stmt->close();
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'email_change.php';
+            emailChangeCancelPending($db, $authUserId);
 
             /* Invalidate all OTHER tokens (keep the current one) */
             $currentToken = getAuthBearerToken();
@@ -13589,7 +13823,7 @@ if ($action !== null) {
                 /* createUser throws on duplicate username — surface as
                    409 Conflict so native UIs can render a sensible
                    "username already taken" prompt. */
-                $status = stripos($e->getMessage(), 'already exists') !== false ? 409 : 400;
+                $status = preg_match('/already (exists|registered)/i', $e->getMessage()) ? 409 : 400;
                 sendJson(['error' => $e->getMessage()], $status);
             } catch (\Throwable $e) {
                 logActivityError('api.admin.user.create', 'user', '', $e, ['username' => $username]);
@@ -13652,7 +13886,8 @@ if ($action !== null) {
             $body        = json_decode((string)file_get_contents('php://input'), true) ?: [];
             $targetId    = (int)($body['user_id']      ?? 0);
             $displayName = trim((string)($body['display_name'] ?? ''));
-            $email       = trim((string)($body['email']        ?? ''));
+            /* An absent email leaves the address as it is. */
+            $email       = isset($body['email']) ? trim((string)$body['email']) : null;
 
             if ($targetId <= 0) {
                 sendJson(['error' => 'user_id required.'], 400);
@@ -13678,7 +13913,12 @@ if ($action !== null) {
             }
 
             try {
-                updateUserProfile($targetId, $displayName, $email);
+                $profileError  = null;
+                $profileStatus = 200;
+                if (!updateUserProfile($targetId, $displayName, $email, $actingId, $profileError, $profileStatus)) {
+                    sendJson(['error' => $profileError], $profileStatus);
+                    break;
+                }
                 sendJson(['ok' => true, 'id' => $targetId, 'username' => (string)$target['username']]);
             } catch (\Throwable $e) {
                 logActivityError('api.admin.user.update', 'user', (string)$targetId, $e);
@@ -20408,7 +20648,7 @@ function getAuthenticatedUser(): ?array
         if ($r) $r->close();
     }
     $avatarSvcCol = $hasAvatarSvcCol ? ', u.AvatarService' : ', NULL AS AvatarService';
-    $emailCol     = ', u.Email';
+    $emailCol     = ', u.Email, u.EmailVerified';
 
     $stmt = $db->prepare(
         "SELECT u.Id, u.Username, u.DisplayName, u.Role

@@ -140,6 +140,31 @@ declare(strict_types=1);
                                maxlength="255" autocomplete="email">
                     </div>
 
+                    <!-- Shown only while the address on the account is unverified. -->
+                    <div id="profile-unverified" class="small mb-2 d-none">
+                        <span class="text-warning-emphasis">This email address is not verified.</span>
+                        <button type="button" class="btn btn-link btn-sm p-0 align-baseline" id="profile-verify-email">
+                            Send a verification link
+                        </button>
+                    </div>
+
+                    <!-- Shown only when saving a new address asks for confirmation. -->
+                    <div id="profile-confirm-password-group" class="mb-2 d-none">
+                        <label for="profile-confirm-password" class="form-label small mb-1">Current password</label>
+                        <input type="password" id="profile-confirm-password" class="form-control"
+                               maxlength="128" autocomplete="current-password">
+                    </div>
+                    <div id="profile-confirm-code-group" class="mb-2 d-none">
+                        <label for="profile-confirm-code" class="form-label small mb-1">Code sent to your current address</label>
+                        <div class="d-flex gap-2">
+                            <input type="text" id="profile-confirm-code" class="form-control"
+                                   maxlength="6" inputmode="numeric" autocomplete="one-time-code">
+                            <button type="button" class="btn btn-outline-primary btn-sm text-nowrap" id="profile-send-code">
+                                Send code
+                            </button>
+                        </div>
+                    </div>
+
                     <button type="submit" class="btn btn-primary btn-sm" id="profile-save-btn">
                         <i class="fa-solid fa-floppy-disk me-1" aria-hidden="true"></i>
                         Save profile
