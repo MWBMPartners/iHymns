@@ -1049,23 +1049,15 @@ function generatePasswordResetToken(string $usernameOrEmail): ?array
 
     if (!$user) return null;
 
-    /* Generate a secure token (48 chars hex = 24 random bytes) */
-    $token = bin2hex(random_bytes(24));
-    $expiresAt = gmdate('Y-m-d H:i:s', time() + 3600); /* 1 hour */
+    /* A person with no email address cannot be sent a link, so none is made: making one here would
+       also replace a link their church or an administrator had just made for them. */
+    if (trim((string)($user['Email'] ?? '')) === '') return null;
 
-    /* Invalidate any existing tokens for this user */
-    $userIdInt = (int)$user['Id'];
-    $stmt = $db->prepare('DELETE FROM tblPasswordResetTokens WHERE UserId = ?');
-    $stmt->bind_param('i', $userIdInt);
-    $stmt->execute();
-    $stmt->close();
-
-    /* Insert new token (store SHA-256 hash; raw token is returned to the caller) */
-    $hashedToken = hash('sha256', $token);
-    $stmt = $db->prepare('INSERT INTO tblPasswordResetTokens (Token, UserId, ExpiresAt) VALUES (?, ?, ?)');
-    $stmt->bind_param('sis', $hashedToken, $userIdInt, $expiresAt);
-    $stmt->execute();
-    $stmt->close();
+    /* The one place a reset link is made (includes/password_reset_admin.php): it replaces any
+       unused link under a row lock, stores only the SHA-256, and returns the raw token once. */
+    require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'password_reset_admin.php';
+    $made = passwordResetMint($db, (int)$user['Id'], RESET_HELP_KIND_EMAIL, null);
+    $token = $made['token'];
 
     return [
         'token'    => $token,
@@ -1102,62 +1094,127 @@ function validatePasswordResetToken(string $token): ?array
 /**
  * Reset a user's password using a valid reset token.
  *
+ * A link can be used once. The link is claimed with one UPDATE that must change exactly one row, in the
+ * same transaction as the new password, so two quick submissions can never both succeed. A link made by
+ * a church or site administrator is also checked again against who may help whom at this moment.
+ *
  * @param string $token       The reset token
  * @param string $newPassword The new plaintext password
  * @return bool True on success
  */
 function resetPassword(string $token, string $newPassword): bool
 {
-    $tokenData = validatePasswordResetToken($token);
-    if (!$tokenData) {
-        /* Invalid or expired token (#535) — log without leaking the
-           token itself (only its sha256 prefix). */
-        logActivity(
-            'auth.password_reset',
-            'user',
-            '',
-            ['reason' => 'invalid_or_expired_token',
-             'token_prefix' => substr(hash('sha256', $token), 0, 12)],
-            'failure'
-        );
+    require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'password_reset_admin.php';
+    $db = getDbMysqli();
+    $hashedToken = hash('sha256', $token);
+    $columns     = resetHelpTokenColumnsReady($db);
+    $hash        = password_hash($newPassword, PASSWORD_BCRYPT, ['cost' => 12]);
+
+    $failLog = static function (string $reason) use ($hashedToken): void {
+        /* Never the token itself: only a short prefix of its hash, as a debug handle (#535). */
+        logActivity('auth.password_reset', 'user', '', ['reason' => $reason, 'token_prefix' => substr($hashedToken, 0, 12)], 'failure');
+    };
+
+    $resetUserId = 0;
+    $kind        = RESET_HELP_KIND_EMAIL;
+    $issuerId    = 0;
+    try {
+        $db->begin_transaction();
+        $now = gmdate('Y-m-d H:i:s');
+        $sel = $columns
+            ? 'SELECT t.UserId, t.Kind, t.IssuedByUserId FROM tblPasswordResetTokens t JOIN tblUsers u ON u.Id = t.UserId
+                WHERE t.Token = ? AND t.ExpiresAt > ? AND t.Used = 0 AND u.IsActive = 1 FOR UPDATE'
+            : 'SELECT t.UserId FROM tblPasswordResetTokens t JOIN tblUsers u ON u.Id = t.UserId
+                WHERE t.Token = ? AND t.ExpiresAt > ? AND t.Used = 0 AND u.IsActive = 1 FOR UPDATE';
+        $stmt = $db->prepare($sel);
+        $stmt->bind_param('ss', $hashedToken, $now);
+        $stmt->execute();
+        $row = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+        if (!$row) {
+            $db->rollback();
+            $failLog('invalid_or_expired_token');
+            return false;
+        }
+        $resetUserId = (int)$row['UserId'];
+        $kind        = $columns ? (string)$row['Kind'] : RESET_HELP_KIND_EMAIL;
+        $issuerId    = $columns ? (int)($row['IssuedByUserId'] ?? 0) : 0;
+
+        /* A link made by an administrator is only good while the facts that allowed it still hold. */
+        if ($kind !== RESET_HELP_KIND_EMAIL && !resetHelpRedeemAllowed($db, $row)) {
+            $db->rollback();
+            $failLog('link_no_longer_allowed');
+            return false;
+        }
+
+        /* Claim the link: exactly one row must change, or somebody else already used it. */
+        $claim = $db->prepare('UPDATE tblPasswordResetTokens SET Used = 1 WHERE Token = ? AND Used = 0 AND ExpiresAt > ?');
+        $claim->bind_param('ss', $hashedToken, $now);
+        $claim->execute();
+        $claimed = $claim->affected_rows === 1;
+        $claim->close();
+        if (!$claimed) {
+            $db->rollback();
+            $failLog('invalid_or_expired_token');
+            return false;
+        }
+
+        $up = $db->prepare('UPDATE tblUsers SET PasswordHash = ?, UpdatedAt = CURRENT_TIMESTAMP WHERE Id = ?');
+        $up->bind_param('si', $hash, $resetUserId);
+        $up->execute();
+        $up->close();
+
+        if ($kind !== RESET_HELP_KIND_EMAIL) {
+            resetHelpWriteMarker($db, $resetUserId);
+        }
+        $db->commit();
+    } catch (\Throwable $e) {
+        try { $db->rollback(); } catch (\Throwable $_e) { /* nothing more to do */ }
+        error_log('[resetPassword] ' . $e->getMessage());
+        $failLog('try_again');
         return false;
     }
 
-    $db = getDbMysqli();
-
-    /* Update password */
-    $hash = password_hash($newPassword, PASSWORD_BCRYPT, ['cost' => 12]);
-    $resetUserId = (int)$tokenData['UserId'];
-    $stmt = $db->prepare('UPDATE tblUsers SET PasswordHash = ?, UpdatedAt = CURRENT_TIMESTAMP WHERE Id = ?');
-    $stmt->bind_param('si', $hash, $resetUserId);
-    $stmt->execute();
-    $stmt->close();
-
-    /* Mark token as used */
-    $hashedToken = hash('sha256', $token);
-    $stmt = $db->prepare('UPDATE tblPasswordResetTokens SET Used = 1 WHERE Token = ?');
-    $stmt->bind_param('s', $hashedToken);
-    $stmt->execute();
-    $stmt->close();
-
-    /* Invalidate all API tokens for this user (force re-login). PR 3 H4: through the ONE door, which
-       also cancels their automatic sign-in keys and Apple push registrations. */
+    /* After the password is saved: end every sign-in. It opens its own transaction, so it must come
+       after the commit. If it fails, try once more, then say so loudly (the password HAS changed). */
     require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'api_tokens.php';
-    apiTokenRevokeAllForUser($db, $resetUserId, null, 'password_reset');
+    $revoked = false;
+    for ($try = 0; $try < 2 && !$revoked; $try++) {
+        try {
+            apiTokenRevokeAllForUser($db, $resetUserId, null, 'password_reset');
+            $revoked = true;
+        } catch (\Throwable $e) {
+            error_log('[resetPassword] could not end sign-ins for user ' . $resetUserId . ' (try ' . ($try + 1) . '): ' . $e->getMessage());
+        }
+    }
+    if (!$revoked) {
+        error_log('[resetPassword] URGENT: password changed but sign-ins were NOT ended for user ' . $resetUserId);
+    }
 
     /* #2300 W4 — tell the person, with the "This wasn't me" button. Best effort. */
     require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'account_security_notice.php';
     accountSecurityNotify($resetUserId, 'password_change', ['via' => 'reset']);
 
-    /* Audit (#535). Note PasswordHash itself never goes into Details
-       per the privacy contract in project-rules.md §10. */
+    if ($kind !== RESET_HELP_KIND_EMAIL) {
+        try {
+            require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'notifications.php';
+            $issuer = $issuerId > 0 ? resetHelpReadUser($db, $issuerId) : null;
+            $name = $issuer ? ((string)$issuer['DisplayName'] !== '' ? (string)$issuer['DisplayName'] : (string)$issuer['Username']) : '';
+            $words = resetHelpUsedNoticeWords($name);
+            notifyUser($db, $resetUserId, 'reset_help_used', $words['title'], $words['body'], '/settings');
+        } catch (\Throwable $e) {
+            error_log('[resetPassword] notice failed: ' . $e->getMessage());
+        }
+    }
+
+    /* Audit (#535). PasswordHash itself never goes into Details per the privacy contract in project-rules.md §10. */
     logActivity(
         'auth.password_reset',
         'user',
-        (string)$tokenData['UserId'],
-        ['method' => 'reset_token'],
+        (string)$resetUserId,
+        ['method' => 'reset_token', 'kind' => $kind],
         'success',
-        (int)$tokenData['UserId']
+        $resetUserId
     );
 
     return true;

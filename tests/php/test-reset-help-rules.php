@@ -1,0 +1,234 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * iHymns - helping a person with no email back in: the rules (#2300, plan phase W3, D-042)
+ * ============================================================================
+ *
+ * ELI5
+ * ----
+ * Checks who may make a reset link for whom, and that links are made, used and shown safely.
+ *
+ * Detailed (rule #34: lists come from the tree; every check was broken once and watched going red)
+ *  1. PURE truth tables for resetHelpDecide() (making a link) and resetHelpRedeemDecide() (using it):
+ *     one case per condition, a missing fact refuses, the person with no consent is never helped,
+ *     and the church path gives ONE answer for every reason about the person.
+ *  2. PURE: the limit verdict, the wording of the notices (no link, no token), the link shape.
+ *  3. TREE: only passwordResetMint() inserts a reset link; a link is claimed with one conditional
+ *     UPDATE that must change one row, in the same transaction as the password; the facts are read
+ *     inside the row lock; making a link for an account with no email address never happens from
+ *     the forgot-password path; links shown to administrators put the secret after "#" and use
+ *     appCanonicalHost(); no log or notice call receives the link, the token or its hash; the
+ *     marker event is the same word in both files and the "This wasn't me" button refuses it.
+ *
+ *   php tests/php/test-reset-help-rules.php
+ */
+
+$repo = dirname(__DIR__, 2);
+$web  = $repo . '/appWeb/public_html';
+require_once $web . '/includes/password_reset_admin.php';
+require_once $web . '/includes/account_security_notice.php';
+
+$fail = 0;
+function chk(string $label, bool $cond, string $detail = ''): void
+{
+    global $fail;
+    echo ($cond ? '  PASS  ' : '  FAIL  ') . $label . ($cond || $detail === '' ? '' : " - $detail") . "\n";
+    if (!$cond) { $fail++; }
+}
+function stripc(string $src): string
+{
+    $o = '';
+    foreach (token_get_all($src) as $t) {
+        if (is_array($t)) { $o .= in_array($t[0], [T_COMMENT, T_DOC_COMMENT], true) ? str_repeat("\n", substr_count($t[1], "\n")) : $t[1]; } else { $o .= $t; }
+    }
+    return $o;
+}
+/** True only when every needle is present and they appear in the given order. */
+function inorder(string $s, string ...$needles): bool
+{
+    $at = -1;
+    foreach ($needles as $n) {
+        $p = strpos($s, $n, $at + 1);
+        if ($p === false) { return false; }
+        $at = $p;
+    }
+    return true;
+}
+function body(string $src, string $fn): string
+{
+    $a = strpos($src, 'function ' . $fn . '(');
+    if ($a === false) { return ''; }
+    $b = strpos($src, "\nfunction ", $a + 10);
+    return substr($src, $a, ($b === false ? strlen($src) : $b) - $a);
+}
+
+/* ---------- 1. truth tables ---------- */
+echo "1. who may make a link\n";
+$church = [
+    'path' => 'church', 'actor_id' => 10, 'target_id' => 20,
+    'actor_org_role' => 'admin', 'org_active' => true, 'target_member_role' => 'member', 'target_consent' => true,
+    'target_active' => true, 'target_has_email' => false, 'target_site_role' => 'user', 'target_admin_elsewhere' => false,
+];
+$d = resetHelpDecide($church);
+chk('a church admin may help a consenting, active, no-email member of their church', $d['ok'] === true && $d['status'] === 200);
+$d = resetHelpDecide(['actor_org_role' => 'owner'] + $church);
+chk('a church owner may too', $d['ok'] === true);
+foreach ([
+    'a plain member cannot' => ['actor_org_role' => 'member'],
+    'a person with no row in that church cannot' => ['actor_org_role' => ''],
+    'an inactive church cannot be used' => ['org_active' => false],
+    'helping yourself is refused' => ['target_id' => 10],
+] as $label => $over) {
+    $d = resetHelpDecide($over + $church);
+    chk($label, $d['ok'] === false && $d['status'] === 403 && $d['reason'] === 'not_allowed', json_encode($d));
+}
+foreach ([
+    'no consent -> not eligible' => ['target_consent' => false],
+    'has an email -> not eligible' => ['target_has_email' => true],
+    'not a plain member of that church -> not eligible' => ['target_member_role' => 'admin'],
+    'no row in that church -> not eligible' => ['target_member_role' => ''],
+    'disabled account -> not eligible' => ['target_active' => false],
+    'site role is not plain user -> not eligible' => ['target_site_role' => 'editor'],
+    'leads a church somewhere -> not eligible' => ['target_admin_elsewhere' => true],
+] as $label => $over) {
+    $d = resetHelpDecide($over + $church);
+    chk($label . ' (one answer for every reason: 409 not_eligible)', $d['ok'] === false && $d['status'] === 409 && $d['reason'] === 'not_eligible', json_encode($d));
+}
+foreach (array_keys($church) as $missing) {
+    $f = $church; unset($f[$missing]);
+    $d = resetHelpDecide($f);
+    chk("a missing fact refuses: $missing", $d['ok'] === false);
+}
+foreach (array_keys($church) as $nulled) {
+    $f = ['x' => 1] + $church; $f[$nulled] = null;
+    chk("an unknown (null) fact refuses: $nulled", resetHelpDecide($f)['ok'] === false);
+}
+chk('an unknown path refuses', resetHelpDecide(['path' => 'elsewhere'] + $church)['ok'] === false);
+
+$site = [
+    'path' => 'site', 'actor_id' => 1, 'target_id' => 20, 'target_active' => true, 'target_has_email' => false,
+    'actor_active' => true, 'actor_entitled' => true, 'actor_is_global' => false, 'actor_level' => 3, 'target_level' => 1,
+];
+chk('a site admin with the entitlement may help an active no-email person below them', resetHelpDecide($site)['ok'] === true);
+chk('no entitlement refuses', resetHelpDecide(['actor_entitled' => false] + $site)['reason'] === 'not_allowed');
+chk('an inactive actor refuses', resetHelpDecide(['actor_active' => false] + $site)['ok'] === false);
+chk('a person at or above their own level refuses', resetHelpDecide(['target_level' => 3] + $site)['reason'] === 'not_allowed' && resetHelpDecide(['target_level' => 4] + $site)['ok'] === false);
+chk('a global admin may help someone at their level (the existing rank rule)', resetHelpDecide(['actor_is_global' => true, 'target_level' => 4, 'actor_level' => 4] + $site)['ok'] === true);
+chk('the person with an email gets "has_email"', resetHelpDecide(['target_has_email' => true] + $site)['reason'] === 'has_email');
+chk('a disabled target is not eligible', resetHelpDecide(['target_active' => false] + $site)['reason'] === 'not_eligible');
+chk('helping yourself is refused on the site path too', resetHelpDecide(['target_id' => 1] + $site)['ok'] === false);
+foreach (array_keys($site) as $missing) {
+    $f = $site; unset($f[$missing]);
+    chk("site path, a missing fact refuses: $missing", resetHelpDecide($f)['ok'] === false);
+}
+chk('the site path does not need the person\'s consent', !array_key_exists('target_consent', $site) && resetHelpDecide($site)['ok'] === true);
+
+echo "\n2. whether an existing link may still be used\n";
+$rc = [
+    'kind' => 'church_admin', 'issuer_id' => 10, 'target_id' => 20, 'target_active' => true, 'target_has_email' => false,
+    'issuer_org_role' => 'admin', 'org_active' => true, 'target_member_role' => 'member', 'target_consent' => true,
+    'target_site_role' => 'user', 'target_admin_elsewhere' => false,
+];
+chk('a church link works while every condition holds', resetHelpRedeemDecide($rc)['ok'] === true);
+foreach ([
+    'consent withdrawn' => ['target_consent' => false], 'membership removed' => ['target_member_role' => ''],
+    'issuer demoted' => ['issuer_org_role' => 'member'], 'issuer left' => ['issuer_org_role' => ''],
+    'an email was added' => ['target_has_email' => true], 'account disabled' => ['target_active' => false],
+    'church inactive' => ['org_active' => false], 'person now leads a church' => ['target_admin_elsewhere' => true],
+    'person is now staff' => ['target_site_role' => 'admin'],
+] as $label => $over) {
+    chk("a church link dies when: $label", resetHelpRedeemDecide($over + $rc)['ok'] === false);
+}
+$rs = ['kind' => 'site_admin', 'issuer_id' => 1, 'target_id' => 20, 'target_active' => true, 'target_has_email' => false,
+    'issuer_active' => true, 'issuer_entitled' => true, 'issuer_is_global' => false, 'issuer_level' => 3, 'target_level' => 1];
+chk('a site link works while the issuer still has the entitlement', resetHelpRedeemDecide($rs)['ok'] === true);
+chk('a site link dies when: the issuer lost the entitlement', resetHelpRedeemDecide(['issuer_entitled' => false] + $rs)['ok'] === false);
+chk('a site link dies when: the issuer is disabled', resetHelpRedeemDecide(['issuer_active' => false] + $rs)['ok'] === false);
+chk('a site link dies when: an email was added', resetHelpRedeemDecide(['target_has_email' => true] + $rs)['ok'] === false);
+chk('a site link dies when: the person was promoted above the issuer', resetHelpRedeemDecide(['target_level' => 3] + $rs)['ok'] === false);
+chk('an email link needs nothing more', resetHelpRedeemDecide(['kind' => 'email'])['ok'] === true);
+chk('an unknown or missing kind is refused', resetHelpRedeemDecide(['kind' => 'other'])['ok'] === false && resetHelpRedeemDecide([])['ok'] === false);
+foreach (array_keys($rc) as $missing) {
+    $f = $rc; unset($f[$missing]);
+    chk("church link, a missing fact refuses: $missing", resetHelpRedeemDecide($f)['ok'] === false);
+}
+
+echo "\n3. limits, wording, link shape\n";
+chk('the limits are 5 an hour, 20 a day for the actor and 3 a day for the person', RESET_HELP_ACTOR_PER_HOUR === 5 && RESET_HELP_ACTOR_PER_DAY === 20 && RESET_HELP_TARGET_PER_DAY === 3);
+chk('under every limit goes on', resetHelpLimitVerdict(4, 19, 2, 4) === 'ok');
+chk('the hourly actor limit stops it', resetHelpLimitVerdict(5, 5, 0, 0) === 'rate_limited');
+chk('the daily actor limit stops it', resetHelpLimitVerdict(0, 20, 0, 0) === 'rate_limited');
+chk('the per-person daily limit stops it', resetHelpLimitVerdict(0, 0, 3, 0) === 'rate_limited');
+chk('too many wrong identity proofs stops it', resetHelpLimitVerdict(0, 0, 0, 5) === 'rate_limited');
+$made = resetHelpMadeNoticeWords('Ruth A.', 'Grace Chapel');
+chk('the "made" notice names the person and church and the way to cancel', str_contains($made['body'], 'Ruth A.') && str_contains($made['body'], 'Grace Chapel') && str_contains($made['body'], 'Settings > Security'));
+chk('no notice wording contains a link', !preg_match('~https?://|reset_token|login#~i', $made['body'] . resetHelpUsedNoticeWords('Ruth A.')['body'] . resetHelpMadeNoticeWords('x', '')['body']));
+chk('the used notice names who made the link', str_contains(resetHelpUsedNoticeWords('Ruth A.')['body'], 'Ruth A.'));
+chk('the link lasts one hour', RESET_HELP_LINK_SECONDS === 3600);
+chk('the three kinds', RESET_HELP_KINDS === ['email', 'church_admin', 'site_admin']);
+
+/* ---------- 4. the tree ---------- */
+echo "\n4. the code\n";
+$core = stripc((string)file_get_contents($web . '/includes/password_reset_admin.php'));
+$auth = stripc((string)file_get_contents($web . '/manage/includes/auth.php'));
+$sec  = stripc((string)file_get_contents($web . '/includes/account_security_notice.php'));
+
+$inserters = [];
+foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($repo . '/appWeb', FilesystemIterator::SKIP_DOTS)) as $f) {
+    $p = $f->getPathname();
+    if (!str_ends_with($p, '.php') || str_contains($p, '/private_html/lib/') || str_contains($p, '/vendor/')) { continue; }
+    if (preg_match('/INSERT\s+(?:IGNORE\s+)?INTO\s+tblPasswordResetTokens/i', stripc((string)file_get_contents($p)))) {
+        $inserters[] = substr($p, strlen($repo) + 1);
+    }
+}
+chk('only the one core inserts a reset link (tree-derived)', $inserters === ['appWeb/public_html/includes/password_reset_admin.php'], implode(', ', $inserters));
+chk('inside the core only passwordResetMint inserts', substr_count($core, 'INTO tblPasswordResetTokens') === 2 && str_contains(body($core, 'passwordResetMint'), 'INTO tblPasswordResetTokens'));
+chk('making a link replaces the old unused one under a row lock',
+    str_contains(body($core, 'passwordResetMint'), 'FOR UPDATE') && str_contains(body($core, 'passwordResetMint'), 'DELETE FROM tblPasswordResetTokens WHERE UserId = ? AND Used = 0'));
+chk('a nested transaction is never opened inside another', str_contains(body($core, 'passwordResetMint'), '$alreadyInTransaction'));
+chk('only the hash is stored', str_contains(body($core, 'passwordResetMint'), "hash('sha256', \$token)"));
+chk('generatePasswordResetToken uses the shared mint', str_contains(body($auth, 'generatePasswordResetToken'), 'passwordResetMint('));
+$gen = body($auth, 'generatePasswordResetToken');
+$posEmpty = strpos($gen, "trim((string)(\$user['Email'] ?? '')) === ''");
+$posMint  = strpos($gen, 'passwordResetMint(');
+chk('the forgot-password path makes nothing for an account with no email address', $posEmpty !== false && $posMint !== false && $posEmpty < $posMint);
+
+$rp = body($auth, 'resetPassword');
+chk('a link is claimed with one conditional UPDATE that must change exactly one row', str_contains($rp, 'SET Used = 1 WHERE Token = ? AND Used = 0 AND ExpiresAt > ?') && str_contains($rp, 'affected_rows === 1'));
+chk('the claim and the password change are in one transaction', inorder($rp, 'begin_transaction', 'SET Used = 1', 'UPDATE tblUsers SET PasswordHash', '$db->commit()'));
+chk('the link row is read under a lock', str_contains($rp, 'FOR UPDATE'));
+chk('signing out every device happens after the commit', inorder($rp, '$db->commit()', 'apiTokenRevokeAllForUser'));
+chk('a failed sign-out is tried once more and then reported loudly', str_contains($rp, '$try < 2') && str_contains($rp, 'URGENT'));
+chk('an administrator-made link is checked again when used', str_contains($rp, 'resetHelpRedeemAllowed('));
+chk('the helped-back-in marker is written inside the transaction', inorder($rp, 'resetHelpWriteMarker', '$db->commit()'));
+
+$issue = body($core, 'resetHelpIssue');
+chk('the facts are read after the row lock and before the decision', inorder($issue, 'FOR UPDATE', 'resetHelpFactsForIssue(', 'resetHelpDecide('));
+chk('the decision comes before the link is made, and the commit after', inorder($issue, 'resetHelpDecide(', 'passwordResetMint(', '$db->commit()'));
+chk('the log and the notice come after the commit', inorder($issue, '$db->commit()', 'logActivity(', 'notifyUser('));
+chk('the link is built from the canonical host with the secret after "#"', str_contains(body($core, 'resetHelpLinkFor'), 'appCanonicalHost()') && str_contains(body($core, 'resetHelpLinkFor'), "/login#reset_token="));
+chk('the link is never built from the request host', !str_contains($core, 'HTTP_HOST') && !str_contains($core, 'SERVER_NAME'));
+$leaks = [];
+foreach ([$core, $auth] as $src) {
+    if (preg_match_all('/(?:logActivity|notifyUser|error_log)\s*\((?:[^;]|\n)*?;/', $src, $mm)) {
+        foreach ($mm[0] as $call) {
+            if (preg_match('/\$(?:link|token|made|hashed|hashedToken|raw)\b|\[\'token\'\]/', $call) && !str_contains($call, 'token_prefix')) {
+                $leaks[] = trim(preg_replace('/\s+/', ' ', substr($call, 0, 100)));
+            }
+        }
+    }
+}
+chk('no log, notice or error line receives a link, a token or its hash', $leaks === [], implode(' | ', $leaks));
+chk('the limit counter is read strictly (an error refuses, it never lets requests through)',
+    !str_contains(body($core, 'resetHelpCount'), 'catch') && str_contains(body($core, 'resetHelpRateGate'), "return 'limit_unavailable'") && !str_contains($core, 'checkRateLimit('));
+
+chk('the marker word is the same in both files', RESET_HELP_MARKER_EVENT === ACCOUNT_SECURITY_INTERNAL_EVENTS[0] && str_contains($sec, "Event <> 'helped_reset'"));
+chk('the marker is not one of the reportable events', !in_array(RESET_HELP_MARKER_EVENT, ACCOUNT_SECURITY_EVENTS, true) && count(ACCOUNT_SECURITY_EVENTS) === 4);
+chk('the "This wasn\'t me" button refuses the marker (the claim excludes it)', str_contains(body($sec, 'accountSecurityReport'), "Event <> 'helped_reset'"));
+chk('the marker does not count towards the hourly notice cap', str_contains(body($sec, 'accountSecurityNoticeAllowed'), "Event <> 'helped_reset'"));
+chk('the marker lasts seven days and stores a hash whose raw value is thrown away', RESET_HELP_MARKER_DAYS === 7 && str_contains(body($core, 'resetHelpWriteMarker'), "hash('sha256', random_bytes(32))"));
+
+echo "\n" . ($fail === 0 ? 'ALL PASS' : "$fail FAILED") . "\n";
+exit($fail === 0 ? 0 : 1);

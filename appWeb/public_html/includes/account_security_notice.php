@@ -34,6 +34,13 @@ declare(strict_types=1);
 
 /** The changes we tell people about. A growing list, so a VARCHAR checked here (rule #20). */
 const ACCOUNT_SECURITY_EVENTS = ['password_change', 'email_change', 'username_change', 'deletion_request'];
+/**
+ * Internal marker rows kept in the same table. They are NOT reportable events: no email carries a button
+ * for them, accountSecurityReport() refuses them, and they do not count towards the hourly notice cap.
+ * 'helped_reset' = the person was helped back in with a link made by someone else (see
+ * includes/password_reset_admin.php); the 30-day deletion phase reads it.
+ */
+const ACCOUNT_SECURITY_INTERNAL_EVENTS = ['helped_reset'];
 /** The answers of the report action. */
 const ACCOUNT_SECURITY_REASONS = ['secured', 'link_invalid', 'link_unusable', 'rate_limited', 'try_again'];
 /** How long a link works. */
@@ -120,7 +127,7 @@ function accountSecurityDeletionColumnsReady(\mysqli $db): bool
 function accountSecurityNoticeAllowed(\mysqli $db, int $userId): bool
 {
     $since = gmdate('Y-m-d H:i:s', time() - 3600);
-    $stmt = $db->prepare('SELECT COUNT(*) FROM tblAccountSecurityTokens WHERE UserId = ? AND CreatedAt > ?');
+    $stmt = $db->prepare("SELECT COUNT(*) FROM tblAccountSecurityTokens WHERE UserId = ? AND CreatedAt > ? AND Event <> 'helped_reset'");
     $stmt->bind_param('is', $userId, $since);
     $stmt->execute();
     $n = (int)($stmt->get_result()->fetch_row()[0] ?? 0);
@@ -276,7 +283,7 @@ function accountSecurityReport(\mysqli $db, string $token, string $clientIp): ar
     $now  = gmdate('Y-m-d H:i:s');
 
     /* Single use: ONE statement claims the link. Whoever it changes a row for owns it. */
-    $claim = $db->prepare('UPDATE tblAccountSecurityTokens SET UsedAt = ? WHERE TokenHash = ? AND UsedAt IS NULL AND ExpiresAt > ?');
+    $claim = $db->prepare("UPDATE tblAccountSecurityTokens SET UsedAt = ? WHERE TokenHash = ? AND UsedAt IS NULL AND ExpiresAt > ? AND Event <> 'helped_reset'");
     $claim->bind_param('sss', $now, $hash, $now);
     $claim->execute();
     $claimed = $claim->affected_rows === 1;
