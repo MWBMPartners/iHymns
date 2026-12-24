@@ -84,6 +84,7 @@ export async function flushEverything(app, deps = {}) {
         [app?.setList, ['setlists-sync']],
         [app?.settings, []],
         [app?.profileSync, []],
+        [app?.history, []],   /* #2300 W14: a clear or remove made offline */
     ];
     const run = Promise.allSettled(jobs.map(async ([store, types]) => {
         if (typeof store?.flushNow !== 'function') return true;
@@ -105,7 +106,7 @@ export async function flushEverything(app, deps = {}) {
  */
 export async function countUnsentChanges(app, deps = {}) {
     const queueCount = deps.queueCount || ((t) => offlineQueue.count(t));
-    const parts = { profile: 0, favourites: 0, setlistDeletes: 0, settings: 0, queued: 0, edits: 0, setAside: 0, undoWaiting: 0 };
+    const parts = { profile: 0, favourites: 0, setlistDeletes: 0, settings: 0, queued: 0, edits: 0, setAside: 0, undoWaiting: 0, historyOps: 0 };
     const safely = (fn) => { try { return fn(); } catch (_e) { return 0; } };
     parts.profile = safely(() => (app?.profileSync?.isActive?.() ? app.profileSync.pendingCount() : 0)) || 0;
     parts.favourites = safely(() => (app?.favorites?.getPendingAdds?.().length || 0) + (app?.favorites?.getPendingDeletes?.().length || 0)) || 0;
@@ -128,6 +129,9 @@ export async function countUnsentChanges(app, deps = {}) {
     /* #2300 W7: a delete still inside its ten seconds of Undo has not been carried out yet, so it is in none of the
        lists above. It counts as one waiting change each: signing out now would drop it. */
     parts.undoWaiting = safely(() => (deps.undoCount || pendingUndoCount)()) || 0;
+    /* #2300 W14: a "Clear history" or per-song remove that could not reach the account (offline) is kept in a waiting list.
+       Each waiting removal counts once: signing out now would drop it and the account would keep showing the old list. */
+    parts.historyOps = safely(() => app?.history?.pendingCount?.() || 0) || 0;
     for (const type of UNSENT_QUEUE_TYPES) {
         let rows = 0;
         try { rows = Number(await queueCount(type)) || 0; } catch (_e) { rows = 0; }
@@ -139,7 +143,7 @@ export async function countUnsentChanges(app, deps = {}) {
         if (type === 'custom-tags-sync' && tagMark > 0) continue;
         parts.queued += 1;
     }
-    return { total: parts.profile + parts.favourites + parts.setlistDeletes + parts.settings + parts.queued + parts.edits + parts.setAside + parts.undoWaiting, parts };
+    return { total: parts.profile + parts.favourites + parts.setlistDeletes + parts.settings + parts.queued + parts.edits + parts.setAside + parts.undoWaiting + parts.historyOps, parts };
 }
 
 /**

@@ -46,7 +46,7 @@ import {
     STORAGE_DATA_OWNER_UID, STORAGE_STASH_PREFIX, STORAGE_SEARCH_HISTORY, STORAGE_SYNC_SEARCH_HISTORY,
     STORAGE_PROFILE_OUTBOX, STORAGE_PROFILE_CURSOR, STORAGE_ADMIN_DRAFT_PREFIX,
     STORAGE_SETLISTS_UNSENT, STORAGE_FAVORITES_UNSENT, STORAGE_CUSTOM_TAGS_UNSENT, STORAGE_SERVICE_MODE,
-    STORAGE_SET_ASIDE_LOCAL, STORAGE_MERGE_ASK_PENDING,
+    STORAGE_SET_ASIDE_LOCAL, STORAGE_MERGE_ASK_PENDING, STORAGE_PAUSE_HISTORY, STORAGE_HISTORY_OPS_UNSENT,
 } from '../constants.js';
 
 /** The personal-content keys that belong to ONE person. Stashed, cleared, restored. */
@@ -62,6 +62,8 @@ export const PERSONAL_DATA_KEYS = Object.freeze([
        then uploaded them into B's account. The LIST is only set aside while the choice is on (see searchListTravels()): while it
        is off the list is the older, device-only kind and stays where it is, as before. */
     STORAGE_SYNC_SEARCH_HISTORY, STORAGE_SEARCH_HISTORY,
+    /* #2300 W14: the "Pause history" choice, and the removals from the viewing history that have not reached the account yet. */
+    STORAGE_PAUSE_HISTORY, STORAGE_HISTORY_OPS_UNSENT,
     /* PR 2c review: the "has edits the account has not seen" marks. They describe the lists above, so they travel and clear with them. */
     STORAGE_SETLISTS_UNSENT, STORAGE_FAVORITES_UNSENT, STORAGE_CUSTOM_TAGS_UNSENT,
     /* #2305 (W2a): the service being run (which own set list, which slot). Names a person's own list, so it is cleared with the rest. */

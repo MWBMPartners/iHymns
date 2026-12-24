@@ -237,6 +237,7 @@ console.log('\n4 - the same count as sign-out\n');
         setlistDeletes: (a) => { a.setList = { getPendingDeletes: () => ['sl-1'] }; return 1; },
         settings: (a) => { a.settings = { hasUnsentChanges: () => true }; return 1; },
         edits: (a) => { a.setList = { getPendingDeletes: () => [], getUnsentStamp: () => 'stamp' }; return 1; },
+        historyOps: (a) => { a.history = { pendingCount: () => 1 }; return 1; },   /* #2300 W14: a clear or remove made offline */
     };
     const byIdentity = ['queued', 'setAside', 'undoWaiting'];   /* undoWaiting is the Undo module's own count (tests/test-undo-delete.js drives it); need IndexedDB or a set-aside copy; covered because the line calls the sign-out function itself */
     for (const key of realParts) {

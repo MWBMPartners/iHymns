@@ -79,8 +79,8 @@ declare(strict_types=1);
 
 /* ===== The vocabularies. The test checks every entry uses only these. ===== */
 
-/** Bump when an entry is ADDED (never for a change to an existing one). Version 2 (PR 2b, #2177) added the `map` type and four entries. */
-const PROFILE_REGISTRY_SCHEMA_VERSION = 2;
+/** Bump when an entry is ADDED (never for a change to an existing one). Version 2 (PR 2b, #2177) added the `map` type and four entries. Version 3 (#2300 W14) added `privacy.pauseHistory`. */
+const PROFILE_REGISTRY_SCHEMA_VERSION = 3;
 
 const PROFILE_TYPES     = ['bool', 'int', 'float', 'enum', 'string', 'json', 'list', 'map'];
 const PROFILE_SCOPES    = ['device', 'account', 'shared'];
@@ -255,6 +255,14 @@ function profileRegistry(): array
         /* Does the person want their recent searches kept in their account? Off unless they choose (decision for #2177). */
         _profileAccount('privacy', 'syncSearchHistory', 'bool', [
             'default' => false, 'since' => 2,
+        ]),
+        /* #2300 W14, schema version 3: "Pause history". While it is on, the SERVER leaves the person's name off every new
+           song view (the view still counts, so song totals stay right). Works even where the wider settings sync is off:
+           the song_history_pause action saves it straight to the account, and song_view / song_history_backfill read it
+           there (includes/history_controls.php). Like privacy.syncSearchHistory, the browser's copy is set aside at sign-out
+           by PERSONAL_DATA_KEYS (account-data-owner.js), not by the clearAtSignOut flag, which is only for saved content and lists. */
+        _profileAccount('privacy', 'pauseHistory', 'bool', [
+            'default' => false, 'legacyWebKey' => 'ihymns_pause_history', 'since' => 3,
         ]),
         /* The recent searches themselves. Only ever sent while privacy.syncSearchHistory is on; cleared at sign-out. */
         _profileAccount('history', 'searches', 'list', [

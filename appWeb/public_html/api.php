@@ -258,6 +258,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'profile_sync_gate.php'; /* PR 2a: the per-site switch for the new account behaviour (off by default) */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'device_signin_gate.php'; /* PR 3 H2: the per-site switch for one sign-in per device (off by default) */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_history_provenance.php'; /* PR 2a: what a view is stamped with, and which views count */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'history_controls.php'; /* #2300 W14: pause, clear and remove for the viewing history */
 /* #1671 F5 — the ONE namespaced user-preference store. `user_settings` used to
    be a whole-blob replace, which cannot survive a second product sharing this
    database: whichever client saved last wiped the other's keys. The pure merge
@@ -12248,6 +12249,10 @@ if ($action !== null) {
 
             try {
                 $db = getDbMysqli();
+                /* #2300 W14: while the person has paused their history the view still counts, but WITHOUT their name.
+                   Read from the account here (not from the browser), so an older app obeys too, and so it works even
+                   where the wider settings sync is off. */
+                $viewUserId = historyViewPersonId($db, $viewUserId);
                 /* #1343-B — resolve a PublicId to its SongId so the history row keys
                    on the canonical SongId, not the opaque permalink. Inside the try
                    so a DB outage still degrades gracefully. Gated/no-op pre-migration. */
@@ -12390,6 +12395,13 @@ if ($action !== null) {
             $db = getDbMysqli();
             $userId = (int)$authUser['Id'];
 
+            /* #2300 W14: an upload of old views would put the person's name on rows, so while their history is paused
+               nothing is stored at all (an uploaded view never counts towards "most popular" anyway). */
+            if (historyViewPersonId($db, $userId) === null) {
+                sendJson(['ok' => true, 'imported' => 0, 'paused' => true]);
+                break;
+            }
+
             /* PR 2a (2a-6): with the new account behaviour on, an upload of old views is limited to a
                few an hour per person, and each row is stamped as an UPLOAD so it never counts towards
                "most popular". #1636's two-call contract: the check reads, the record writes. */
@@ -12484,15 +12496,106 @@ if ($action !== null) {
                organisation licence reports, which a delete used to lower
                quietly. `cleared` still means "how many of your rows were
                cleared". */
-            $stmt = $db->prepare('UPDATE tblSongHistory SET UserId = NULL WHERE UserId = ?');
-            $authUserId = (int)$authUser['Id'];
-            $stmt->bind_param('i', $authUserId);
-            $stmt->execute();
-            $cleared = $stmt->affected_rows;
-            $stmt->close();
+            $cleared = historyClearForPerson($db, (int)$authUser['Id']);   /* #2300 W14: the ONE core (includes/history_controls.php) */
 
             sendJson(['ok' => true, 'cleared' => $cleared]);
             break;
+
+        /* -----------------------------------------------------------------
+         * Remove ONE song from the signed-in person's viewing history (#2300 W14)
+         *
+         * POST ?action=song_history_remove   { "song_id": "CP-0001" }
+         *
+         * Takes the person's name off every past view of that song. The view rows stay (they still count
+         * towards popularity). Replies: 200 {ok, removed}; 400 invalid song id; 401; 403 cross-origin;
+         * 405; 409 account_writes_off_here (saving to accounts is paused on this site); 503
+         * {reason:'history_unavailable'}. Logic: includes/history_controls.php.
+         * ----------------------------------------------------------------- */
+        case 'song_history_remove': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
+            if (!validateCsrfRequest(null)) {
+                sendJson(['error' => 'Cross-origin request rejected.'], 403);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) {
+                sendJson(['error' => 'Not authenticated.'], 401);
+                break;
+            }
+            if (accountWritesRefuseIfOff()) { break; }
+            $hrBody = json_decode((string)file_get_contents('php://input'), true);
+            $hrSongId = is_array($hrBody) && is_string($hrBody['song_id'] ?? null) ? trim($hrBody['song_id']) : '';
+            if (!historySongIdValid($hrSongId)) {
+                sendJson(['error' => 'Invalid song ID.', 'reason' => 'invalid_song_id'], 400);
+                break;
+            }
+            try {
+                $db = getDbMysqli();
+                /* A permalink id is turned into the canonical song id, exactly as song_view does, so the right rows are found. */
+                if (songPublicId_looksLikePublicId($hrSongId)) {
+                    $hrSongId = songPublicId_resolveToSongId($db, $hrSongId);
+                }
+                $removed = historyRemoveSongForPerson($db, (int)$authUser['Id'], $hrSongId);
+                sendJson(['ok' => true, 'removed' => $removed]);
+            } catch (\Throwable $e) {
+                error_log('[api/song_history_remove] ' . $e->getMessage());
+                sendJson(['error' => 'Could not remove that right now, please retry.', 'reason' => 'history_unavailable'], 503);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * Pause or resume the signed-in person's viewing history (#2300 W14)
+         *
+         * POST ?action=song_history_pause   { "paused": true|false }
+         *
+         * While paused, song_view and song_history_backfill leave the person's name off new views (the view
+         * still counts). Saved straight to the account, so it works even where the wider settings sync is
+         * off, and another device sees it through the normal sync when that is on. Replies: 200 {ok, paused};
+         * 400 invalid_request; 401; 403; 405; 409 account_writes_off_here, or history_pause_unavailable
+         * (the account's settings table has not been created on this site); 503 history_unavailable.
+         * Logic: includes/history_controls.php.
+         * ----------------------------------------------------------------- */
+        case 'song_history_pause': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
+            if (!validateCsrfRequest(null)) {
+                sendJson(['error' => 'Cross-origin request rejected.'], 403);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) {
+                sendJson(['error' => 'Not authenticated.'], 401);
+                break;
+            }
+            if (accountWritesRefuseIfOff()) { break; }
+            $hpBody = json_decode((string)file_get_contents('php://input'), true);
+            if (!is_array($hpBody) || !is_bool($hpBody['paused'] ?? null)) {
+                sendJson(['error' => 'Invalid request. Required: paused (true or false).', 'reason' => 'invalid_request'], 400);
+                break;
+            }
+            try {
+                /* Saved through the ONE door for small account settings (profileSyncApply), so another device
+                   learns of it through the normal pull when the wider sync is on. It does not need that sync to be on. */
+                $hpResult = profileSyncApply(getDbMysqli(), (int)$authUser['Id'], historyPauseChanges($hpBody['paused']), 'web');
+                if (!$hpResult['ready'] || $hpResult['rejected'] !== []) {
+                    sendJson(['error' => 'This cannot be changed on this site yet.', 'reason' => 'history_pause_unavailable'], 409);
+                    break;
+                }
+                sendJson(['ok' => true, 'paused' => $hpBody['paused']]);
+            } catch (\Throwable $e) {
+                error_log('[api/song_history_pause] ' . $e->getMessage());
+                sendJson(['error' => 'Could not change that right now, please retry.', 'reason' => 'history_unavailable'], 503);
+            }
+            break;
+        }
 
         /* =================================================================
          * BROWSE BY TAG (#305)

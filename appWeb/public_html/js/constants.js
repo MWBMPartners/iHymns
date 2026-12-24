@@ -36,6 +36,14 @@ export const STORAGE_OWNER_ID       = 'ihymns_owner_id';
    one-time backfill doesn't re-stack rows on every login (WS-G #1019). */
 export const STORAGE_HISTORY_BACKFILLED = 'ihymns_history_backfilled';
 
+/* #2300 W14 — "Pause history" (registry entry privacy.pauseHistory). 'true' while the person has paused their viewing history:
+   this browser stops adding to its own Recently Viewed list, and the server leaves the person's name off new views. */
+export const STORAGE_PAUSE_HISTORY = 'ihymns_pause_history';
+/* #2300 W14 — removals from the viewing history that have not reached the account yet (a clear or a per-song remove made
+   offline). A JSON list of {op:'clear'} / {op:'remove', songId}. Personal, so it is set aside at sign-out with the rest
+   (and counted as unsent by the sign-out guard): without that, person A's waiting "clear" could run on person B's account. */
+export const STORAGE_HISTORY_OPS_UNSENT = 'ihymns_history_ops_unsent';
+
 /* User preferences */
 /* #2280 — which kind of viewer the server last said this browser is ('public-domain' | 'licensed'); not personal data. */
 export const STORAGE_CONTENT_SCOPE      = 'ihymns_content_scope';

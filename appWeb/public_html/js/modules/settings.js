@@ -34,6 +34,7 @@ import {
 import { escapeHtml } from '../utils/html.js';
 import { formatInstant } from '../utils/datetime.js';
 import { bindSearchHistorySyncRow } from './search-history-sync-row.js';
+import { bindHistoryControlsRow } from './history-controls-row.js';   /* #2300 W14 — Pause / Clear history */
 import { CROSS_SITE_KEYS } from './settings-sync-registry.js';
 import { refreshSettingsBadges } from './settings-badges.js';   /* #2300 W9 — where-it-applies badges */
 import { sectionForHash, jumpToSection, bindSettingsJumpNav } from './settings-sections.js';   /* #2300 W9 — one page, jump links */
@@ -2104,6 +2105,9 @@ export class Settings {
         /* "Keep my recent searches in my account" (#2177). Off unless switched on; the row only appears where the new
            account sync is active for this site. The switch itself is a setting that follows the account. */
         bindSearchHistorySyncRow(document, this.app, localStorage);
+
+        /* "Pause history" and "Clear history" (#2300 W14). */
+        bindHistoryControlsRow(document, this.app, localStorage);
 
         /* Profile save — update display name + email */
         const profileForm = document.getElementById('profile-form');

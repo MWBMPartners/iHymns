@@ -355,9 +355,26 @@ $a = strpos($apiSrc, "case 'profile_sync'");
 $b = strpos($apiSrc, "case 'songs_exist'", (int)$a);
 $caseText = ($a !== false && $b !== false) ? substr($apiSrc, $a, $b - $a) : '';
 preg_match_all($doorRe, $apiSrc, $allCalls, PREG_OFFSET_CAPTURE);
-$outside = array_filter($allCalls[0], fn($c) => $a === false || $c[1] < $a || $c[1] > $b);
-chk('every such call in api.php sits inside case \'profile_sync\', which asks profileSyncEnabledHere() before the first of them',
+/* ONE named exception (#2300 W14, owner-approved plan: "Pause history ... must work even where wider settings sync is
+   off"): the `song_history_pause` case saves the person's own pause choice through profileSyncApply() WITHOUT the site
+   switch, because the server has to obey a pause on every site, and an older app that never turns the sync on must still be
+   able to pause. profileSyncApply() asks the table's ready-check itself, so a site without the table changes nothing. Any
+   other call outside the profile_sync case is still red. */
+$outsideOf = function (string $src) use ($doorRe): array {
+    $a = strpos($src, "case 'profile_sync'");
+    $b = strpos($src, "case 'songs_exist'", (int)$a);
+    $pa = strpos($src, "case 'song_history_pause'");
+    $pb = $pa === false ? false : strpos($src, "\n        case '", $pa + 10);
+    preg_match_all($doorRe, $src, $m, PREG_OFFSET_CAPTURE);
+    return array_values(array_filter($m[0], fn($c) => ($a === false || $c[1] < $a || $c[1] > $b)
+        && !($pa !== false && $pb !== false && $c[1] >= $pa && $c[1] <= $pb)));
+};
+$outside = $outsideOf($apiSrc);
+chk('every such call in api.php sits inside case \'profile_sync\' (which asks profileSyncEnabledHere() before the first of them), or in the one named exception case \'song_history_pause\'',
     $caseText !== '' && $allCalls[0] !== [] && $outside === [] && strpos($caseText, 'profileSyncEnabledHere()') !== false && strpos($caseText, 'profileSyncEnabledHere()') < $allCalls[0][0][1] - $a);
+$sneaky = str_replace("case 'song_history_clear': {", "case 'song_history_clear': { profileSyncApply(\$db, 1, [], null);", $apiSrc);
+$sneaky = $sneaky === $apiSrc ? str_replace("case 'song_history_clear':", "case 'song_history_clear': profileSyncApply(\$db, 1, [], null);", $apiSrc) : $sneaky;
+chk('MUTATION (another case calls the sync core with no switch check): it is found outside the allowed cases', $sneaky !== $apiSrc && count($outsideOf($sneaky)) === 1);
 
 /* ---------------------------------------------------------------------------------------------
  * 4. The real tree. */

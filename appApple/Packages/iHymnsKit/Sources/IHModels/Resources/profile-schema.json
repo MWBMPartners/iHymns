@@ -1,5 +1,5 @@
 {
-    "schemaVersion": 2,
+    "schemaVersion": 3,
     "entries": [
         {
             "id": "appearance.theme",
@@ -525,6 +525,24 @@
             "cookie": false,
             "legacyWebKey": null,
             "since": 2
+        },
+        {
+            "id": "privacy.pauseHistory",
+            "section": "privacy",
+            "key": "pauseHistory",
+            "type": "bool",
+            "default": false,
+            "scope": "account",
+            "platforms": [
+                "all"
+            ],
+            "sync": "profile_sync",
+            "cap": null,
+            "claim": false,
+            "clearAtSignOut": false,
+            "cookie": false,
+            "legacyWebKey": "ihymns_pause_history",
+            "since": 3
         },
         {
             "id": "history.searches",

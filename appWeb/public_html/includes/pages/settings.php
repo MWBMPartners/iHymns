@@ -1247,6 +1247,50 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'settings_badges.php';
         </div>
     </div>
     <?php endif; ?>
+    <!-- ============================================================
+         VIEWING HISTORY (#2300 W14)
+
+         ELI5: two controls over the "Recently viewed" list. Pause stops new
+         songs being added (and the site leaves your name off new views,
+         which still count for the song). Clear empties the list. Behaviour is
+         wired by js/modules/history-controls-row.js, imported from settings.js
+         (rule #30: no script in a fragment).
+         ============================================================ -->
+    <div class="card card-settings mb-3">
+        <div class="card-body">
+            <h3 class="h6 mb-3">
+                <i class="fa-solid fa-clock-rotate-left me-2" aria-hidden="true"></i>
+                Viewing history
+            </h3>
+            <div class="settings-item form-check form-switch mb-3" data-settings-item="pause-history">
+                <input class="form-check-input"
+                       type="checkbox"
+                       id="setting-pause-history"
+                       role="switch"
+                       aria-label="Pause history">
+                <label class="form-check-label" for="setting-pause-history">
+                    <strong>Pause history</strong>
+                    <small class="form-text text-muted d-block">
+                        While this is on, the songs you open are not added to your
+                        Recently Viewed list. A song still counts your visit in its
+                        totals, but not your name. Songs already in the list stay
+                        until you clear them.
+                    </small>
+                </label>
+                <div class="settings-item-badge mt-2"><?= settingsRegistryBadge('privacy.pauseHistory') ?></div>
+            </div>
+            <div class="settings-item" data-settings-item="clear-history">
+                <button type="button" class="btn btn-outline-danger btn-sm" id="setting-clear-history-btn">
+                    <i class="fa-solid fa-eraser me-1" aria-hidden="true"></i>
+                    Clear history
+                </button>
+                <small class="text-muted mt-1 d-block" id="setting-clear-history-note">
+                    Empties your Recently Viewed list on this device and on your account. Song totals are not affected.
+                </small>
+                <div class="settings-item-badge mt-2"><?= settingsBadge('account-action', 'Empties your viewing history on your account as well as on this device; it is not a preference.') ?></div>
+            </div>
+        </div>
+    </div>
     <div class="card card-settings mb-3">
         <div class="card-body">
             <div class="settings-item" data-settings-item="privacy-policy">

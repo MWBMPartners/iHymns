@@ -16,8 +16,9 @@
 import { escapeHtml, verifiedBadge } from '../utils/html.js';
 import { toTitleCase } from '../utils/text.js';
 import { songsExist } from '../utils/song-existence.js';
-import { STORAGE_HISTORY, STORAGE_HISTORY_BACKFILLED, songbookLabel } from '../constants.js';
+import { STORAGE_HISTORY, STORAGE_HISTORY_BACKFILLED, STORAGE_PAUSE_HISTORY, STORAGE_HISTORY_OPS_UNSENT, songbookLabel } from '../constants.js';
 import { apiFetch } from '../utils/api-client.js';
+import { confirmDialog } from '../utils/confirm-dialog.js';
 
 export class History {
     /**
@@ -33,8 +34,139 @@ export class History {
         this.maxEntries = 20;
     }
 
-    /** Initialise — nothing needed on startup */
-    init() {}
+    /** Initialise. A removal made offline is sent again as soon as the browser is back online. */
+    init() {
+        try { window.addEventListener('online', () => { this.flushNow(); }); } catch { /* no window (tests) */ }
+    }
+
+    /* =====================================================================
+     * W14 (#2300): PAUSE, REMOVE ONE, CLEAR
+     *
+     * ELI5: three controls over the Recently Viewed list. PAUSE stops this
+     * browser adding to the list (and the server leaves the person's name off
+     * new views, which still count for the song). REMOVE takes one song off.
+     * CLEAR takes them all off. A removal that cannot reach the account right
+     * now (offline) is kept in a small waiting list and sent again later; the
+     * sign-out check counts it, so it is never thrown away unasked.
+     * ===================================================================== */
+
+    /** Is the person's history paused on this browser? */
+    isPaused() {
+        try { return localStorage.getItem(STORAGE_PAUSE_HISTORY) === 'true'; } catch { return false; }
+    }
+
+    /**
+     * Pause or resume. For a signed-in person the ACCOUNT is told first (that is what makes the server leave their
+     * name off new views), and this browser only changes once the account has accepted it, so the switch never
+     * disagrees with the account. Signed out, it only changes this browser.
+     *
+     * @param {boolean} paused
+     * @returns {Promise<boolean>} true when it was changed
+     */
+    async setPaused(paused) {
+        const want = paused === true;
+        if (this.app?.userAuth?.isLoggedIn?.()) {
+            const r = await this._post('song_history_pause', { paused: want });
+            if (!r.ok) return false;
+        }
+        try { localStorage.setItem(STORAGE_PAUSE_HISTORY, want ? 'true' : 'false'); } catch { return false; }
+        this.app.syncStorage?.(STORAGE_PAUSE_HISTORY);   /* where the wider sync is on, other devices follow */
+        return true;
+    }
+
+    /** POST a small JSON body to one action. Never throws. @returns {Promise<{ok:boolean,status:number,reason:?string}>} */
+    async _post(action, body) {
+        try {
+            const res = await apiFetch(`${this.app.config.apiUrl}?action=${action}`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                    ...this.app.userAuth.authHeaders(),
+                },
+                body: JSON.stringify(body),
+            });
+            let reason = null;
+            if (!res.ok) { try { reason = (await res.json())?.reason ?? null; } catch { /* no body */ } }
+            return { ok: res.ok, status: res.status, reason };
+        } catch {
+            return { ok: false, status: 0, reason: null };   /* offline */
+        }
+    }
+
+    /** The removals still waiting to reach the account (clean list). */
+    _readOps() {
+        let raw;
+        try { raw = JSON.parse(localStorage.getItem(STORAGE_HISTORY_OPS_UNSENT)); } catch { return []; }
+        if (!Array.isArray(raw)) return [];
+        return raw.filter(o => o && (o.op === 'clear' || (o.op === 'remove' && typeof o.songId === 'string' && o.songId !== '')));
+    }
+
+    _writeOps(ops) {
+        try {
+            if (ops.length === 0) localStorage.removeItem(STORAGE_HISTORY_OPS_UNSENT);
+            else localStorage.setItem(STORAGE_HISTORY_OPS_UNSENT, JSON.stringify(ops));
+        } catch { /* blocked storage: nothing can be kept */ }
+    }
+
+    /** Keep a removal for later. A clear makes every earlier removal pointless, so it replaces them. */
+    _queueOp(op) {
+        const ops = this._readOps();
+        if (op.op === 'clear') { this._writeOps([{ op: 'clear' }]); return; }
+        if (ops.some(o => o.op === 'clear' || (o.op === 'remove' && o.songId === op.songId))) return;
+        ops.push(op);
+        this._writeOps(ops);
+    }
+
+    /** How many removals are waiting (read by the sign-out check). */
+    pendingCount() { return this._readOps().length; }
+
+    /** Drop from a list every entry a waiting removal has already taken off, so a pull cannot bring it back. */
+    _withoutPending(list) {
+        const ops = this._readOps();
+        if (ops.some(o => o.op === 'clear')) return [];
+        const gone = new Set(ops.map(o => o.songId));
+        return (list || []).filter(h => !gone.has(h.id));
+    }
+
+    /**
+     * Send what is waiting. Used on coming back online, before the home list is read, and at sign-out.
+     * A refused or failed send keeps the removal; one the server says is unacceptable (a bad request) is dropped.
+     *
+     * @returns {Promise<boolean>} true when nothing is left waiting
+     */
+    async flushNow() {
+        if (this._flushing) return this._flushing;
+        if (this._readOps().length === 0) return true;
+        if (!this.app?.userAuth?.isLoggedIn?.()) return false;   /* nothing can be sent until someone signs in */
+        this._flushing = (async () => {
+            for (const op of this._readOps()) {
+                const r = op.op === 'clear'
+                    ? await this._post('song_history_clear', {})
+                    : await this._post('song_history_remove', { song_id: op.songId });
+                const unacceptable = !r.ok && r.status >= 400 && r.status < 500 && r.status !== 401 && r.status !== 403 && r.status !== 409 && r.status !== 429;
+                if (!r.ok && !unacceptable) return false;   /* keep it; try again later */
+                this._writeOps(this._readOps().filter(o => !(o.op === op.op && o.songId === op.songId)));
+            }
+            return this._readOps().length === 0;
+        })();
+        try { return await this._flushing; } finally { this._flushing = null; }
+    }
+
+    /**
+     * Remove ONE song from the list (and from the account's list for a signed-in person).
+     *
+     * @param {string} songId
+     * @returns {Promise<boolean>} true when the account has it; false when it is waiting to be sent
+     */
+    async removeOne(songId) {
+        this.saveAll(this.getAll().filter(h => h.id !== songId));
+        if (!this.app?.userAuth?.isLoggedIn?.()) return true;
+        const r = await this._post('song_history_remove', { song_id: songId });
+        if (r.ok) return true;
+        this._queueOp({ op: 'remove', songId });
+        return false;
+    }
 
     /**
      * Record a song view. Adds the song to the top of history,
@@ -46,6 +178,7 @@ export class History {
      * @param {number} number   Song number
      */
     recordView(songId, title, songbook, number) {
+        if (this.isPaused()) return;   /* W14: paused — this browser keeps no list while it is on */
         let history = this.getAll();
 
         /* Remove duplicate if already in history */
@@ -120,27 +253,28 @@ export class History {
 
     /**
      * Clear all history — local cache and, for signed-in users, the
-     * server's per-user history too (WS-G #1019) so the cleared state
-     * propagates across devices instead of repopulating on the next pull.
+     * account's too (WS-G #1019) so the cleared state propagates across
+     * devices instead of repopulating on the next pull. The account keeps
+     * the view rows (they still count for the song) and only forgets whose
+     * they were. A clear that cannot be sent right now (offline) is kept and
+     * retried (W14), and counts as unsent at sign-out.
+     *
+     * @returns {Promise<boolean>} true when the account has it (or nobody is signed in)
      */
-    clearAll() {
+    async clearAll() {
         localStorage.removeItem(this.storageKey);
         this.app.syncStorage?.(this.storageKey);
-        if (this.app?.userAuth?.isLoggedIn?.()) {
-            /* Suppress the next server pull for one render cycle so a SELECT
-               can't beat the in-flight DELETE below and resurrect the cleared
-               rows (review #6). Set ONLY when a server DELETE actually fires
-               (logged in) so the flag can't leak across an auth boundary and
-               suppress a legitimate cross-device pull on a later login. */
-            this._clearedLocally = true;
-            apiFetch(`${this.app.config.apiUrl}?action=song_history_clear`, {
-                method: 'POST',
-                headers: {
-                    'X-Requested-With': 'XMLHttpRequest',
-                    ...this.app.userAuth.authHeaders(),
-                },
-            }).catch(() => { /* offline — local clear stands; server retried never, acceptable */ });
-        }
+        if (!this.app?.userAuth?.isLoggedIn?.()) return true;
+        /* Suppress the next server pull for one render cycle so a SELECT
+           can't beat the in-flight request below and resurrect the cleared
+           rows (review #6). Set ONLY when a server request actually fires
+           (logged in) so the flag can't leak across an auth boundary and
+           suppress a legitimate cross-device pull on a later login. */
+        this._clearedLocally = true;
+        const r = await this._post('song_history_clear', {});
+        if (r.ok) return true;
+        this._queueOp({ op: 'clear' });
+        return false;
     }
 
     /* =====================================================================
@@ -199,6 +333,7 @@ export class History {
     async backfillToServer() {
         if (!this.app?.userAuth?.isLoggedIn?.()) return;
         if (localStorage.getItem(STORAGE_HISTORY_BACKFILLED) === 'true') return;
+        if (this.isPaused()) return;   /* W14: a paused history sends nothing (the server would refuse it anyway) */
         if (this.app.userAuth.mergeAskOpen?.()) return;   /* #2300 W8: this device's history is not sent before the person answers */
         /* In-flight guard: renderHomeSection awaits this AND triggerUserDataSync
            fires it — without the guard the two could double-POST before the
@@ -265,6 +400,8 @@ export class History {
                 this._clearedLocally = false;
                 return;
             }
+            /* W14: send any waiting removal FIRST, so the pull below cannot bring a removed song back. */
+            await this.flushNow();
             /* Push the local backlog FIRST so the server-pull below can't
                overwrite (and lose) un-synced anonymous history. Idempotent
                + flag-guarded, so this is a no-op once done. */
@@ -283,7 +420,7 @@ export class History {
                    the server) so reconnecting doesn't silently drop them from
                    Recently Viewed (review #8). Server is still authoritative
                    for everything it knows; local-only views are additive. */
-                const merged = this._unionByRecency(this.getAll(), server);
+                const merged = this._withoutPending(this._unionByRecency(this.getAll(), server));
                 this.saveAll(merged);       /* mirror to the local cache */
                 this._renderSection(merged);
             }
@@ -372,8 +509,9 @@ export class History {
             </div>
             <div class="list-group" id="recent-songs-list">
                 ${history.slice(0, 10).map(h => `
+                    <div class="list-group-item p-0 d-flex align-items-stretch history-row" data-history-row="${escapeHtml(h.id)}">
                     <a href="/song/${escapeHtml(h.id)}"
-                       class="list-group-item list-group-item-action song-list-item"
+                       class="list-group-item-action song-list-item flex-grow-1 border-0"
                        data-navigate="song"
                        data-song-id="${escapeHtml(h.id)}">
                         <span class="song-number-badge" data-songbook="${escapeHtml(h.songbook)}">${Number(h.number) > 0 ? escapeHtml(String(h.number)) : ''}</span>
@@ -383,16 +521,41 @@ export class History {
                         </div>
                         <i class="fa-solid fa-chevron-right text-muted" aria-hidden="true"></i>
                     </a>
+                    <button type="button" class="btn btn-link text-muted px-3 history-remove-btn"
+                            data-history-remove="${escapeHtml(h.id)}"
+                            aria-label="Remove ${escapeHtml(toTitleCase(h.title))} from recently viewed">
+                        <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+                    </button>
+                    </div>
                 `).join('')}
             </div>`;
 
         homeSection.appendChild(section);
 
-        /* Bind clear button */
-        document.getElementById('clear-history-btn')?.addEventListener('click', () => {
-            this.clearAll();
+        /* Bind clear button: ask first (shared dialog), then clear. */
+        document.getElementById('clear-history-btn')?.addEventListener('click', async () => {
+            const yes = await confirmDialog({
+                title: 'Clear your recently viewed songs?',
+                body: 'The list is emptied on this device and, if you are signed in, on your account. Song totals are not affected.',
+                confirmLabel: 'Clear',
+            });
+            if (!yes) return;
             section.remove();
-            this.app.showToast('History cleared', 'info', 2000);
+            const done = await this.clearAll();
+            this.app.showToast(done
+                ? 'History cleared'
+                : 'History cleared here. It will be cleared on your account when you are back online.', done ? 'info' : 'warning', done ? 2000 : 5000);
+        });
+
+        /* Bind the per-song remove buttons. No question: removing one song is easy to put back by opening it again. */
+        section.querySelectorAll('[data-history-remove]').forEach((btn) => {
+            btn.addEventListener('click', async () => {
+                const id = btn.getAttribute('data-history-remove');
+                btn.closest('.history-row')?.remove();
+                if (!section.querySelector('.history-row')) section.remove();
+                const done = await this.removeOne(id);
+                if (!done) this.app.showToast('Removed here. It will be removed from your account when you are back online.', 'warning', 5000);
+            });
         });
     }
 

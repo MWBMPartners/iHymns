@@ -82,7 +82,14 @@ foreach ($all as $file => $text) {
 }
 chk('nothing deletes a person\'s tblSongHistory rows by UserId (account erasure walks the table links instead)',
     $deletesHistory === [], implode(', ', $deletesHistory));
-chk('song_history_clear unlinks the rows (UPDATE ... SET UserId = NULL WHERE UserId = ?)',
-    (bool)preg_match('/UPDATE\s+tblSongHistory\s+SET\s+UserId\s*=\s*NULL\s+WHERE\s+UserId\s*=\s*\?/i', $api));
+/* #2300 W14: the clear and the per-song remove live in ONE core (includes/history_controls.php), and api.php calls it. */
+$hc = $all['includes/history_controls.php'] ?? '';
+chk('history_controls.php was scanned', $hc !== '');
+chk('clearing unlinks the rows (UPDATE ... SET UserId = NULL WHERE UserId = ?)',
+    (bool)preg_match('/UPDATE\s+tblSongHistory\s+SET\s+UserId\s*=\s*NULL\s+WHERE\s+UserId\s*=\s*\?/i', $hc));
+chk('removing one song unlinks only that song\'s rows (... WHERE UserId = ? AND SongId = ?)',
+    (bool)preg_match('/UPDATE\s+tblSongHistory\s+SET\s+UserId\s*=\s*NULL\s+WHERE\s+UserId\s*=\s*\?\s+AND\s+SongId\s*=\s*\?/i', $hc));
+chk('api.php song_history_clear and song_history_remove go through that core',
+    str_contains(file_get_contents($root . '/api.php'), 'historyClearForPerson(') && str_contains(file_get_contents($root . '/api.php'), 'historyRemoveSongForPerson('));
 
 exit($fail === 0 ? 0 : 1);

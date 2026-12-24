@@ -8932,6 +8932,10 @@ paths:
         paused saving to accounts on this site, the view is still counted but
         WITHOUT the signed-in person (as an anonymous view), and the answer is
         still 200 (this action never returns the `account_writes_off_here` 409).
+        The same happens while the person has **paused their history**
+        (`song_history_pause`, #2300 W14): the view counts, the person's name is
+        left off. The server reads the pause from the account, so it works for any
+        app and even where the wider settings sync is off.
 
         **New account behaviour (account/profile rewrite, PR 2a).** Only on a site
         where an admin has switched **New account behaviour** on (and, for the
@@ -11205,6 +11209,9 @@ paths:
         client runs this once per device, guarded by a localStorage flag; the
         read path dedupes, so an occasional duplicate row is invisible.
         Capped at 50 views; ViewedAt preserved (invalid → NOW()).
+        While the person has **paused their history** (`song_history_pause`,
+        #2300 W14) nothing is stored and the answer is `{ok: true, imported: 0,
+        paused: true}`.
 
         **New account behaviour (account/profile rewrite, PR 2a).** On a site where
         an admin has switched it on: at most **10 uploads an hour per person**
@@ -11253,6 +11260,7 @@ paths:
                 properties:
                   ok:       { type: boolean }
                   imported: { type: integer }
+                  paused:   { type: boolean, description: "Present and true when nothing was stored because the person's history is paused." }
         "401":
           description: Not authenticated
           content:
@@ -11294,6 +11302,149 @@ paths:
                   cleared: { type: integer }
         "401":
           description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api.php?action=song_history_remove:
+    post:
+      operationId: songHistoryRemove
+      tags: [Song Metadata]
+      summary: Remove one song from the caller's viewing history (#2300 W14)
+      description: |
+        Takes the signed-in person's name off every past view of ONE song, so it
+        leaves their Recently Viewed list on every device. The view rows are
+        kept as anonymous views, so song popularity and organisation licence
+        report counts do not drop (the same rule as `song_history_clear`).
+        `removed` is the number of the person's rows that were unlinked. A
+        song that was never viewed is not an error: `removed` is 0.
+        Branch on the status and `reason`, never the sentence. The request must
+        carry `X-Requested-With: XMLHttpRequest`. An app that cannot reach the
+        server keeps the removal and sends it again later.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [song_history_remove] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [song_id]
+              properties:
+                song_id: { type: string, pattern: "^[A-Za-z0-9_-]{1,32}$" }
+      responses:
+        "200":
+          description: Removed count
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:      { type: boolean }
+                  removed: { type: integer }
+        "400":
+          description: The song id is not valid (`reason: invalid_song_id`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Not a same-origin request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          $ref: "#/components/responses/AccountWritesOff"
+        "503":
+          description: The database could not be reached (`reason: history_unavailable`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api.php?action=song_history_pause:
+    post:
+      operationId: songHistoryPause
+      tags: [Song Metadata]
+      summary: Pause or resume the caller's viewing history (#2300 W14)
+      description: |
+        Sets the account setting `privacy.pauseHistory`. While it is **on**,
+        `song_view` still counts every view but leaves the person's name off it,
+        and `song_history_backfill` stores nothing. It is read by the server, so
+        older apps obey it too, and it works even where an admin has not
+        switched the wider account settings sync on. Where that sync is on,
+        other devices learn of it through `profile_sync`.
+        A site whose account-settings table has not been created yet answers
+        **409** `history_pause_unavailable` and changes nothing. Branch on the
+        status and `reason`, never the sentence.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [song_history_pause] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [paused]
+              properties:
+                paused: { type: boolean }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:     { type: boolean }
+                  paused: { type: boolean }
+        "400":
+          description: The body is not `{paused: true|false}` (`reason: invalid_request`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Not a same-origin request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: |
+            Either saving to accounts is paused on this site
+            (`account_writes_off_here`) or this site has no account-settings
+            table yet (`history_pause_unavailable`). Nothing was changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: The database could not be reached (`reason: history_unavailable`)
           content:
             application/json:
               schema:
