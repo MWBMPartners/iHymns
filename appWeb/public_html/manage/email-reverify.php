@@ -8,9 +8,10 @@ declare(strict_types=1);
  * Copyright (c) 2026 iHymns. All rights reserved.
  *
  * A one-off clean-up, run by hand: lists accounts whose address is marked
- * verified with nothing on record showing it was proven, and marks the ticked
- * ones unverified when confirmed. Opening the page changes nothing. No mail is
- * sent. Each run can be undone. Rules: includes/email_reverify.php.
+ * verified with nothing on record showing the account holder proved it, and
+ * marks the ticked ones unverified when confirmed. Opening the page changes
+ * nothing. No mail is sent. Each run can be undone.
+ * Rules: includes/email_reverify.php.
  */
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
@@ -28,7 +29,9 @@ if (!$currentUser || !userHasEntitlement('manage_configuration', $currentUser['r
 }
 $activePage = 'email-reverify';
 
-/* At most this many are offered at once: PHP drops form fields past 1000. */
+/* At most this many per page: PHP drops form fields past 1000. The page is
+   chosen with ?after=<last account id seen>, not a page number, so accounts
+   leaving the list after a run do not make the next page skip any. */
 const EMAIL_REVERIFY_PAGE_SIZE = 500;
 
 $notice    = null;
@@ -37,6 +40,7 @@ $preview   = null;
 $runs      = [];
 
 try {
+    $after = max(0, (int)($_GET['after'] ?? 0));
     $db    = getDbMysqli();
     $actor = (int)$currentUser['id'];
 
@@ -86,8 +90,8 @@ $h = static fn(string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
 
         <h1 class="h4 mb-3"><i class="bi bi-envelope-check me-2"></i>Re-verify Email Addresses</h1>
         <p class="text-secondary small">
-            Lists accounts whose address is marked verified although nothing on record shows it was
-            proven. Marking one unverified stops email-code sign-in and automatic provider linking
+            Lists accounts whose address is marked verified although nothing on record shows the
+            account holder proved it. Marking one unverified stops email-code sign-in and automatic provider linking
             for it until the address is proven again. No mail is sent. Someone with a password can
             sign in and use "Send a verification link" in Settings.
         </p>
@@ -104,30 +108,48 @@ $h = static fn(string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
         <?php endif; ?>
 
         <?php if ($preview !== null):
-            $shown = array_slice($preview['candidates'], 0, EMAIL_REVERIFY_PAGE_SIZE);
+            $total  = count($preview['candidates']);
+            $rest   = array_values(array_filter($preview['candidates'], static fn(array $c): bool => $c['id'] > $after));
+            $shown  = array_slice($rest, 0, EMAIL_REVERIFY_PAGE_SIZE);
+            $before = $total - count($rest);
+            $here   = '/manage/email-reverify' . ($after > 0 ? '?after=' . $after : '');
             $ticked = count(array_filter($preview['candidates'], static fn(array $c): bool => $c['ticked']));
         ?>
             <ul class="small">
                 <li>Verified addresses: <strong><?= (int)$preview['verified'] ?></strong></li>
-                <li>With proof on record: <strong><?= (int)$preview['proven'] ?></strong></li>
-                <li>Without proof: <strong><?= count($preview['candidates']) ?></strong>
-                    (ticked: <?= $ticked ?>, to look at first: <?= count($preview['candidates']) - $ticked ?>)</li>
+                <li>With proof from the account holder on record: <strong><?= (int)$preview['proven'] ?></strong></li>
+                <li>Listed here: <strong><?= $total ?></strong>
+                    (ticked: <?= $ticked ?>, to look at first: <?= $total - $ticked ?>)</li>
                 <?php if ($preview['pruning']): ?>
                     <li>This installation prunes its activity log, so some proof may be gone.</li>
                 <?php endif; ?>
             </ul>
 
+            <?php if ($total > count($shown)): ?>
+                <p class="small">
+                    <?php if ($shown !== []): ?>
+                        Showing <?= $before + 1 ?> to <?= $before + count($shown) ?> of <?= $total ?>.
+                        The button changes only the ticked accounts on this page.
+                    <?php else: ?>
+                        There are no more accounts after this point.
+                    <?php endif; ?>
+                    <?php if ($after > 0): ?>
+                        <a href="/manage/email-reverify">First page</a>
+                    <?php endif; ?>
+                    <?php if (count($rest) > count($shown)): ?>
+                        <a href="/manage/email-reverify?after=<?= (int)$shown[count($shown) - 1]['id'] ?>">Next page</a>
+                    <?php endif; ?>
+                </p>
+            <?php endif; ?>
+
             <?php if ($shown !== []): ?>
-                <?php if (count($preview['candidates']) > count($shown)): ?>
-                    <p class="small">Showing the first <?= count($shown) ?>. Run again for the rest.</p>
-                <?php endif; ?>
-                <form method="post" action="/manage/email-reverify" class="mb-4">
+                <form method="post" action="<?= $h($here) ?>" class="mb-4">
                     <input type="hidden" name="csrf_token" value="<?= $h(csrfToken()) ?>">
                     <input type="hidden" name="action" value="apply">
                     <div class="form-check mb-2">
                         <input class="form-check-input" type="checkbox" name="confirm" value="yes" id="reverify-confirm">
                         <label class="form-check-label small" for="reverify-confirm">
-                            I have read the list. Mark the ticked accounts unverified.
+                            I have read this page. Mark its ticked accounts unverified.
                         </label>
                     </div>
                     <button type="submit" class="btn btn-sm btn-danger mb-3">Mark unverified</button>
