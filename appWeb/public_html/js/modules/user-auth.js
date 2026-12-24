@@ -745,6 +745,31 @@ export class UserAuth {
     }
 
     /**
+     * W5 (#2300): tell the sync status line how a sync went. The sync functions keep returning what they always returned
+     * (so no caller changes); this is how a failure is REPORTED instead of only returning nothing.
+     *
+     * @param {'ok'|'failed'|'refused'} outcome ok = the account took it; refused = saving is paused (read-only answer); failed = not reached
+     * @param {string} [kind] short machine word for a failure (never shown)
+     */
+    _reportSync(outcome, kind = 'failed') {
+        this.lastSyncOutcome = outcome === 'failed' ? { outcome, kind } : { outcome };
+        const status = this.app?.syncStatus;
+        if (!status) return;
+        try {
+            if (outcome === 'ok') status.noteSuccess();
+            else if (outcome === 'refused') status.noteRefused();
+            else status.noteFailure(kind);
+        } catch (_e) { /* the status line must never break a sync */ }
+    }
+
+    /** W5 (#2300): the Retry button. Forget the "already reconciled" and "paused, wait a while" marks, then reconcile again. */
+    async retrySync() {
+        this._userDataSynced = false;
+        this._userDataReadOnlyAt = 0;
+        await this.triggerUserDataSync();
+    }
+
+    /**
      * Note that the server answered a sync as READ-ONLY.
      *
      * ELI5: when an admin has paused saving on this site, the server still lets
@@ -974,6 +999,8 @@ export class UserAuth {
 
             if (!res.ok) {
                 if (res.status === 401) this.clearCredentials();
+                /* W5 (#2300): a 409 is "saving is paused" and the API client reports that itself (EVT_ACCOUNT_WRITES_OFF). */
+                if (res.status !== 409) this._reportSync('failed', 'http_' + res.status);
                 /* #1661/#1662 — 413: the payload was refused whole; nothing on
                    the server changed, so the local cache is intact and the user
                    must be told (unlike the silent truncation this replaced,
@@ -1020,7 +1047,7 @@ export class UserAuth {
             }
 
             const data = await res.json();
-            if (!Array.isArray(data.setlists)) return null;
+            if (!Array.isArray(data.setlists)) { this._reportSync('failed', 'bad_answer'); return null; }
 
             /* #1661 — the server accepted these deletions (they are now
                permanent tombstones), so stop announcing them. Only the ids
@@ -1036,6 +1063,7 @@ export class UserAuth {
                setlists cap is gone (#1661, `truncated` is now always false)
                because favourites and custom tags still cap. */
             this._warnTruncated(data, '_setlistCapWarned', 'set lists');
+            this._reportSync(data.readOnly === true ? 'refused' : 'ok');
 
             return {
                 setlists: data.setlists,
@@ -1056,6 +1084,7 @@ export class UserAuth {
             /* Network error mid-fetch — queue a sync marker so it runs
                again once we're online. TypeError is the usual fetch
                offline signal. */
+            this._reportSync('failed', err instanceof TypeError ? 'network' : 'error');
             if (err instanceof TypeError) {
                 try { await offlineQueue.enqueue('setlists-sync', { ts: Date.now() }); } catch (_e) {}
             }
@@ -1119,13 +1148,15 @@ export class UserAuth {
 
             if (!res.ok) {
                 if (res.status === 401) this.clearCredentials();
+                if (res.status !== 409) this._reportSync('failed', 'http_' + res.status);   /* 409 = paused: reported by the API client */
                 return null;
             }
 
             const data = await res.json();
-            if (!Array.isArray(data.favorites)) return null;
+            if (!Array.isArray(data.favorites)) { this._reportSync('failed', 'bad_answer'); return null; }
 
             this._warnTruncated(data, '_favCapWarned', 'favourites');
+            this._reportSync(data.readOnly === true ? 'refused' : 'ok');
 
             return {
                 favorites: data.favorites,
@@ -1140,6 +1171,7 @@ export class UserAuth {
                 uid,
             };
         } catch (err) {
+            this._reportSync('failed', err instanceof TypeError ? 'network' : 'error');
             if (err instanceof TypeError) {
                 try { await offlineQueue.enqueue('favorites-sync', { ts: Date.now() }); } catch (_e) {}
             }
@@ -1190,13 +1222,17 @@ export class UserAuth {
 
             if (!res.ok) {
                 if (res.status === 401) this.clearCredentials();
+                if (res.status !== 409) this._reportSync('failed', 'http_' + res.status);   /* 409 = paused: reported by the API client */
                 return null;
             }
 
             const data = await res.json();
             const readOnly = this._noteReadOnly(data);
-            return Array.isArray(data.tags) ? { tags: data.tags, readOnly, unsentStamp, uid } : null;
+            if (!Array.isArray(data.tags)) { this._reportSync('failed', 'bad_answer'); return null; }
+            this._reportSync(readOnly ? 'refused' : 'ok');
+            return { tags: data.tags, readOnly, unsentStamp, uid };
         } catch (err) {
+            this._reportSync('failed', err instanceof TypeError ? 'network' : 'error');
             if (err instanceof TypeError) {
                 try { await offlineQueue.enqueue('custom-tags-sync', { ts: Date.now() }); } catch (_e) {}
             }

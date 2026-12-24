@@ -8909,6 +8909,10 @@ if ($action !== null) {
                    is unaffected. `deviceSignin`: one sign-in per device (swap, automatic sign-in key);
                    `profileSync`: the account's new small-item sync (and the sign-out clearing). */
                 'deviceSignin'        => deviceSigninActiveHere($db),
+                /* #2300 W5 — false while an admin has paused saving to accounts on this channel (the existing
+                   account_writes_channels switch, accountWritesAllowedHere()); true otherwise. Clients show the
+                   "Saving is paused" banner ONLY on an explicit false, so an older server that lacks the key shows none. */
+                'accountWrites'       => accountWritesAllowedHere(),
                 'profileSync'         => (static function () use ($db): bool {
                     require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'profile_sync.php';
                     return profileSyncActiveHere($db);

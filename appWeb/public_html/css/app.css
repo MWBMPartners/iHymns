@@ -5363,3 +5363,19 @@ body.has-service-strip .main-content {
     min-height: 8rem;
     white-space: pre-wrap;
 }
+
+/* ==========================================================================
+   Sync status line + "Saving is paused" banner (#2300 W5)
+   The Retry button is a real, full-size target (44 px, rule R5 of the native-feel standard). The banner sits in the page
+   flow, so it never needs the safe-area handling a fixed bar does (rule #32 does not apply).
+   ========================================================================== */
+.sync-status-retry {
+    min-height: 44px;
+    min-width: 44px;
+    touch-action: manipulation;
+}
+.sync-paused-banner {
+    border-radius: 0;
+    padding: 0.5rem 1rem;
+    font-size: 0.9rem;
+}

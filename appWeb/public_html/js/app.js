@@ -53,6 +53,7 @@ import { OfflineIndicator } from './modules/offline-indicator.js';
 import { SubdomainSync } from './modules/subdomain-sync.js';
 import { CrossSiteSync } from './modules/settings-sync.js';
 import { ProfileSync } from './modules/profile-sync.js';
+import { SyncStatus } from './modules/sync-status.js';
 import { Gestures } from './modules/gestures.js';
 import { PullToRefresh } from './modules/pull-to-refresh.js';
 import { Analytics } from './modules/analytics.js';
@@ -176,6 +177,8 @@ class iHymnsApp {
 
         /** @type {ProfileSync|null} Per-item sync of small personal settings (PR 2b) — only when switched on for this site */
         this.profileSync = null;
+        /** @type {SyncStatus|null} #2300 W5: the sync status line + the "saving is paused" banner */
+        this.syncStatus = null;
 
         /** @type {Gestures} Touch gesture navigation (#143) */
         this.gestures = null;
@@ -289,6 +292,10 @@ class iHymnsApp {
                call even if not signed in; the drain handlers short-
                circuit and re-bind on next login. */
             this.userAuth.bindOfflineDrains();
+            /* #2300 W5: the sync status line (account menu, Settings) and the "saving is paused" banner. Created after userAuth and
+               profileSync so the first count can read every store; the sync functions tell it how each sync went. */
+            this.syncStatus = new SyncStatus(this);
+            this.syncStatus.start();
 
             /* Bridged-session catch-up (WS-F/G #1018/#1019): a token already
                in localStorage at page load (cross-subdomain sign-in) never

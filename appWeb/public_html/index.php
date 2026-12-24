@@ -1724,6 +1724,15 @@ if (!empty($breadcrumbItems)) {
                                     <i class="fa-solid fa-list-ol me-2" aria-hidden="true"></i> My Set Lists
                                 </a>
                             </li>
+                            <!-- #2300 W5: the sync status line. Drawn by js/modules/sync-status.js; not a live region (the shared
+                                 announcer says a change of state). The Retry button only shows after a failed sync. -->
+                            <li id="header-user-sync-status-li" class="d-none sync-status-line" data-sync-status>
+                                <span class="dropdown-item-text small text-muted d-flex align-items-center gap-2 flex-wrap">
+                                    <i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i>
+                                    <span data-sync-status-text></span>
+                                    <button type="button" class="btn btn-sm btn-outline-primary sync-status-retry d-none" data-sync-retry>Retry</button>
+                                </span>
+                            </li>
                             <li id="header-user-sync-li" class="d-none">
                                 <button class="dropdown-item" type="button" id="header-sync-btn">
                                     <i class="fa-solid fa-arrows-rotate me-2" aria-hidden="true"></i> Sync Set Lists
@@ -1786,6 +1795,11 @@ if (!empty($breadcrumbItems)) {
                 <p class="text-muted mb-0">Please turn JavaScript on in your browser's settings, or try a different browser, to search and read the songs.</p>
             </div>
         </noscript>
+
+        <!-- #2300 W5: "Saving is paused" banner. In the page flow (NOT fixed, so rule #32 does not apply). Empty and hidden until
+             js/modules/sync-status.js has a reason to show it; it is filled with its sentence when it appears, so a screen reader
+             reads it, and emptied when it goes. -->
+        <div class="sync-paused-banner alert alert-info d-none mb-0" role="status" data-sync-paused-banner></div>
 
         <!-- Loading spinner — shown during initial load and transitions -->
         <div id="page-loader" class="page-loader" role="status" aria-label="Loading content">

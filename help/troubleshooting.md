@@ -58,6 +58,17 @@ Following a worship leader or your church's live service and it's not working? S
 
 ---
 
+## What does the line "Synced", "changes waiting", "Offline" or "Couldn't sync" mean?
+
+When you are signed in, a short line in the account menu (the person icon) and at the top of **Settings → Account** says where your changes stand:
+
+- **Synced 2 min ago** - everything you changed has reached your account.
+- **3 changes waiting** - you changed things and they have not been sent yet. They are kept safely on this device and are sent by themselves.
+- **Offline** - this device cannot reach the internet. Your changes are kept here and are sent when it is back.
+- **Couldn't sync** - the last try did not reach your account. Press **Retry**. Nothing is lost; the changes stay on this device until they are sent.
+
+If a notice says **Saving is paused. Your changes are kept on this device.**, saving to accounts has been paused on this site. You can keep using iHymns. Your changes are kept here and are sent when saving is switched back on, and the notice goes away by itself.
+
 ## I got an email saying something on my account changed
 
 We email you when your password, email address or username changes, or when a request to delete your account is made. For an email address change, the email goes to the OLD address.

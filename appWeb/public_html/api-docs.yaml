@@ -6608,6 +6608,18 @@ paths:
                       decide whether signing out should first send, then clear, local personal data.
                       False by default; an older client that does not know this key reads it as false.
                     example: false
+                  accountWrites:
+                    type: boolean
+                    description: >-
+                      #2300 W5. False while an admin has paused saving to accounts on THIS channel (the
+                      existing `account_writes_channels` setting on `manage/configuration.php`); true
+                      otherwise. A client shows the "Saving is paused. Your changes are kept on this
+                      device." banner ONLY when this is an explicit `false`: a missing key (an older
+                      server) or a failed request is "not known" and shows no banner. While false every
+                      account write answers 409 with `reason: account_writes_off_here`, so a client
+                      should also show the banner at once when it meets that refusal, without waiting for
+                      the next `app_status`. Reads and sign-in are never paused.
+                    example: true
                   remoteFeatures:
                     type: object
                     description: >-

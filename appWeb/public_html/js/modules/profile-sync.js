@@ -357,6 +357,13 @@ export class ProfileSync {
         return run;
     }
 
+    /** W5 (#2300): tell the sync status line how a send went (a refusal because saving is paused is reported by the API client). */
+    _reportSync(ok, kind = 'failed') {
+        const status = this.app?.syncStatus;
+        if (!status) return;
+        try { if (ok) status.noteSuccess(); else status.noteFailure(kind); } catch (_e) { /* never break a sync */ }
+    }
+
     /** Send what is waiting, then read what changed elsewhere (the same reply carries both). Returns true when nothing is left to retry. */
     push() { return this._serial(() => this._pushLocked()); }
 
@@ -382,7 +389,7 @@ export class ProfileSync {
                         changes: batch.map((b) => b.change),
                     }),
                 });
-            } catch (_e) { this._scheduleRetry(ERROR_RETRY_MS); return false; }
+            } catch (_e) { this._reportSync(false, 'network'); this._scheduleRetry(ERROR_RETRY_MS); return false; }
             if (this._uid() !== uid) return false;                  /* a different person is signed in now: this reply is not for them */
             if (res.status === 409) { await this._handleRefusal(res); return false; }
             if (res.status === 413) {                               /* too big for one request: send half as many next time */
@@ -396,6 +403,7 @@ export class ProfileSync {
                 return false;
             }
             if (!res.ok) {                                          /* 401, 429, 5xx ...: keep everything and try again later */
+                this._reportSync(false, 'http_' + res.status);
                 if (res.status >= 500 || res.status === 429) this._scheduleRetry(ERROR_RETRY_MS);
                 return false;
             }
@@ -416,6 +424,7 @@ export class ProfileSync {
                 }
             }
             this._saveOutbox(after);
+            this._reportSync(true);
             this._applyReply(j);
             this._saveCursorFrom(j);
             if (j.more) await this._pullLocked();

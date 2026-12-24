@@ -351,6 +351,10 @@ export const EVT_PROFILE_APPLIED = 'ihymns:profile-applied';
    switch, or the site answering that it is off or not ready). detail.active = the new answer. Dispatcher: ProfileSync.refreshActive().
    Listener: search-history-sync-row.js, so the "Keep my recent searches" row appears and disappears at once. */
 export const EVT_PROFILE_ACTIVE_CHANGED = 'ihymns:profile-active-changed';
+/* #2300 W5 - fired on `window` by sync-status.js whenever what the sync status line or the "saving is paused" banner
+   shows has changed, `detail` = the result of deriveSyncState(). Dispatcher: sync-status.js (SyncStatus). Listener: the same
+   file's start() draws the line and the banner. Announcements to screen readers are separate and only on a change of state. */
+export const EVT_SYNC_STATUS_CHANGED = 'ihymns:sync-status-changed';
 
 /* ── Songbook Name Lookup ─────────────────────────────────────────────── */
 

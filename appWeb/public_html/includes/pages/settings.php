@@ -84,6 +84,16 @@ declare(strict_types=1);
                 Account
             </h2>
 
+            <!-- #2300 W5: the sync status line. Nothing personal is in this HTML (the page is a shared copy): the words are put in by
+                 js/modules/sync-status.js, and the line stays hidden until somebody is signed in. -->
+            <div class="d-none mb-3" data-sync-status>
+                <p class="small text-muted d-flex align-items-center gap-2 flex-wrap mb-0">
+                    <i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i>
+                    <span data-sync-status-text></span>
+                    <button type="button" class="btn btn-sm btn-outline-primary sync-status-retry d-none" data-sync-retry>Retry</button>
+                </p>
+            </div>
+
             <!--
                 Both states default to d-none so that if JS fails to toggle
                 (e.g. module load error, service worker cache stale),

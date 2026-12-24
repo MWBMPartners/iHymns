@@ -2,6 +2,7 @@
 
 ## [unreleased] — alpha
 
+- feat(accounts): sync status line and "saving is paused" banner (#2300, plan phase W5); full entry in the root `CHANGELOG.md`.
 - feat(accounts): clearer sign-in window, required email for self sign-up, emailed reset link (#2300, plan phase W2); full entry in the root `CHANGELOG.md`.
 - feat(accounts): security emails with a "This wasn't me" link (#2300, plan phase W4); full entry in the root `CHANGELOG.md`.
 
