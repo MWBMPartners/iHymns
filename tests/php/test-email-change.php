@@ -82,6 +82,22 @@ ok('opening it signed in only asks',
     $s === 200 && ($r['confirm_required'] ?? null) === true && ($r['username'] ?? '') === 'alice' && row($A)['Email'] === 'alice@example.org', "$s " . json_encode($r));
 [$s] = $confirm($firstLink, $alice['token'], false);
 ok('posting without the yes only asks', $s === 200 && row($A)['Email'] === 'alice@example.org');
+foreach (['1', 'true'] as $yes) {
+    [$s, $r] = call("auth_verify_email&token=$firstLink&confirm=$yes", null, $alice['token']);
+    ok("a yes in the address itself (confirm=$yes) only asks too",
+        $s === 200 && ($r['confirm_required'] ?? null) === true && row($A)['Email'] === 'alice@example.org', "$s " . json_encode($r));
+}
+
+/* A link past its time: refused at each of the three places it is looked at. */
+$old  = makeUser('olive', 'olive@example.org', 'olive pass 1');
+$late = emailConfirmIssue($db, $old['id'], 'olive2@example.org');
+$db->query("UPDATE tblEmailVerificationTokens SET ExpiresAt = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 MINUTE) WHERE UserId = {$old['id']}");
+[$s] = call("auth_verify_email&token=$late", null, $old['token']);
+ok('an expired link is not offered', $s === 400, (string)$s);
+[$s] = $confirm($late, $old['token']);
+ok('nor accepted', $s === 400 && row($old['id'])['Email'] === 'olive@example.org', (string)$s);
+ok('looking it up finds nothing', emailConfirmFind($db, $late) === null);
+ok('and applying it does nothing', emailConfirmApply($db, $late, $old['id'])['status'] === 'invalid' && row($old['id'])['Email'] === 'olive@example.org');
 
 /* Asking again replaces the earlier link. */
 $change($alice, 'newer@example.org', ['current_password' => 'correct horse']);
@@ -307,6 +323,9 @@ $oldLink = emailConfirmIssue($db, $P, 'patx@example.org');
 [$s] = $send($P, ['email' => 'pat2@example.org']);
 ok('a changed address applies at once, unverified', $s === 200 && row($P)['Email'] === 'pat2@example.org' && (int)row($P)['EmailVerified'] === 0, (string)$s);
 ok('the new address gets a link and the old one a notice', linkTo('pat2@example.org') !== '' && count(mailTo('pat@example.org')) === 1);
+[$s, $r] = call('auth_verify_email', ['token' => linkTo('pat2@example.org')]);
+ok('the account has a password, so that link does nothing without signing in',
+    $s === 403 && ($r['signin_required'] ?? null) === true && (int)row($P)['EmailVerified'] === 0, "$s " . json_encode($r));
 [$s] = $confirm($oldLink, $pat['token']);
 ok('a link asked for before the change is dead', $s === 400 && row($P)['Email'] === 'pat2@example.org', (string)$s);
 ok('and the old sign-in code', num("SELECT COUNT(*) FROM tblEmailLoginTokens WHERE UserId = $P AND Used = 0") === 0);
