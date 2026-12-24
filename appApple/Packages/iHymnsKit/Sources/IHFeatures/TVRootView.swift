@@ -192,5 +192,9 @@ public struct TVRootView: View {
         .onChange(of: scenePhase) { _, newPhase in
             followCoordinator.setScenePhaseActive(newPhase == .active)
         }
+        .onReceive(NotificationCenter.default.publisher(for: .ihTVSignInRequested)) { _ in
+            // The projection notice's "Sign in" button asks for Settings (it cannot change tabs itself).
+            selectedTab = TVTab.settings.rawValue
+        }
     }
 }
