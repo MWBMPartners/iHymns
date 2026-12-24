@@ -820,6 +820,19 @@ function createUser(string $username, string $password, string $displayName, str
         throw new \RuntimeException('Username already exists.');
     }
 
+    /* One account per address, as sign-up and address changes require. */
+    if (trim($email) !== '') {
+        $emailToCheck = trim($email);
+        $stmt = $db->prepare('SELECT Id FROM tblUsers WHERE Email = ? LIMIT 1');
+        $stmt->bind_param('s', $emailToCheck);
+        $stmt->execute();
+        $emailTaken = $stmt->get_result()->fetch_row() !== null;
+        $stmt->close();
+        if ($emailTaken) {
+            throw new \RuntimeException('That email address is already registered.');
+        }
+    }
+
     $stmt = $db->prepare('INSERT INTO tblUsers (Username, PasswordHash, DisplayName, Role, Email) VALUES (?, ?, ?, ?, ?)');
     $passHash = password_hash($password, PASSWORD_BCRYPT, ['cost' => 12]);
     $displayTrim = trim($displayName);
@@ -1364,15 +1377,34 @@ function changeUserPassword(int $userId, string $newPassword): bool
 }
 
 /**
- * Update a user's profile fields (display name, email).
+ * Update a user's display name and email from the admin paths
+ * (/manage/users.php and the admin_user_update API).
  *
- * @param int    $userId      Target user ID
- * @param string $displayName New display name
- * @param string $email       New email address
- * @return bool
+ * A changed address follows includes/email_change.php: stored unverified,
+ * old codes and links stop working, both addresses are written to. Changing
+ * your OWN address is refused here, because this path does not ask you to
+ * confirm it is you; the account settings page does.
+ *
+ * @param int         $userId       Target user ID
+ * @param string      $displayName  New display name
+ * @param string|null $email        New email address, '' to remove it, or
+ *                                  null to leave it as it is
+ * @param int         $actingUserId The signed-in user making the change
+ * @param string|null $error        Set to a readable message on refusal
+ * @param int         $status       Set to the matching HTTP status on refusal
+ * @return bool False when refused; nothing is changed in that case.
  */
-function updateUserProfile(int $userId, string $displayName, string $email): bool
-{
+function updateUserProfile(
+    int $userId,
+    string $displayName,
+    ?string $email,
+    int $actingUserId,
+    ?string &$error = null,
+    int &$status = 200
+): bool {
+    require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes'
+        . DIRECTORY_SEPARATOR . 'email_change.php';
+
     $db = getDbMysqli();
 
     /* Capture the before state for the audit row (#535) so admins
@@ -1385,17 +1417,39 @@ function updateUserProfile(int $userId, string $displayName, string $email): boo
     $beforeStmt->close();
 
     $newDisplayName = trim($displayName);
-    $newEmail       = trim($email);
+    $oldEmail       = (string)($before['email'] ?? '');
+    $newEmail       = $email === null ? $oldEmail : mb_strtolower(trim($email));
+    $emailChanged   = emailChangeIsNewAddress($oldEmail, $newEmail);
 
-    $stmt = $db->prepare('UPDATE tblUsers SET DisplayName = ?, Email = ?, UpdatedAt = CURRENT_TIMESTAMP WHERE Id = ?');
-    $stmt->bind_param('ssi', $newDisplayName, $newEmail, $userId);
-    $stmt->execute();
-    $stmt->close();
+    if ($emailChanged) {
+        if ($userId === $actingUserId) {
+            $error  = 'To change your own email address, use the account settings page in iHymns.';
+            $status = 403;
+            return false;
+        }
+        if ($newEmail !== '' && !filter_var($newEmail, FILTER_VALIDATE_EMAIL)) {
+            $error  = 'Invalid email address.';
+            $status = 400;
+            return false;
+        }
+        if (!emailChangeApply($db, $userId, $newEmail, $newDisplayName)['ok']) {
+            $error  = EMAIL_CHANGE_IN_USE_MESSAGE;
+            $status = 409;
+            return false;
+        }
+        emailChangeSendMessages($userId, $oldEmail, $newEmail, $newDisplayName);
+    } else {
+        $newEmail = $oldEmail;
+        $stmt = $db->prepare('UPDATE tblUsers SET DisplayName = ?, UpdatedAt = CURRENT_TIMESTAMP WHERE Id = ?');
+        $stmt->bind_param('si', $newDisplayName, $userId);
+        $stmt->execute();
+        $stmt->close();
+    }
 
     /* Build a fields-changed list so the audit row is concise. */
     $changed = [];
     if ($before['display_name'] !== $newDisplayName) $changed[] = 'DisplayName';
-    if ($before['email']        !== $newEmail)       $changed[] = 'Email';
+    if ($emailChanged)                               $changed[] = 'Email';
 
     if (!empty($changed)) {
         logActivity(
@@ -1404,7 +1458,7 @@ function updateUserProfile(int $userId, string $displayName, string $email): boo
             (string)$userId,
             [
                 'fields' => $changed,
-                'before' => array_intersect_key($before, array_flip(array_map('strtolower', $changed))),
+                'before' => array_intersect_key($before, ['display_name' => 1, 'email' => 1]),
                 'after'  => [
                     'display_name' => $newDisplayName,
                     'email'        => $newEmail,
@@ -1932,9 +1986,13 @@ function verifyEmailLoginToken(string $token): ?array
        Raw tokens never enter the table; storing only the sha256 hex
        means a DB dump can't be replayed against the verify endpoint. */
     $tokenHash = hash('sha256', $token);
+    /* A code or link issued for an account only works while that account
+       still has the address it was sent to. */
     $stmt = $db->prepare(
-        'SELECT Id, Email, UserId FROM tblEmailLoginTokens
-         WHERE Token = ? AND Used = 0 AND ExpiresAt > NOW()'
+        'SELECT t.Id, t.Email, t.UserId FROM tblEmailLoginTokens t
+         WHERE t.Token = ? AND t.Used = 0 AND t.ExpiresAt > NOW()
+           AND (t.UserId IS NULL OR EXISTS
+                (SELECT 1 FROM tblUsers u WHERE u.Id = t.UserId AND u.Email = t.Email))'
     );
     $stmt->bind_param('s', $tokenHash);
     $stmt->execute();
@@ -1975,10 +2033,14 @@ function verifyEmailLoginCode(string $email, string $code): ?array
     }
 
     $db = getDbMysqli();
+    /* Same rule as verifyEmailLoginToken(): the account must still have the
+       address the code was sent to. */
     $stmt = $db->prepare(
-        'SELECT Id, Email, UserId FROM tblEmailLoginTokens
-         WHERE Email = ? AND Code = ? AND Used = 0 AND ExpiresAt > NOW()
-         ORDER BY CreatedAt DESC LIMIT 1'
+        'SELECT t.Id, t.Email, t.UserId FROM tblEmailLoginTokens t
+         WHERE t.Email = ? AND t.Code = ? AND t.Used = 0 AND t.ExpiresAt > NOW()
+           AND (t.UserId IS NULL OR EXISTS
+                (SELECT 1 FROM tblUsers u WHERE u.Id = t.UserId AND u.Email = t.Email))
+         ORDER BY t.CreatedAt DESC LIMIT 1'
     );
     $stmt->bind_param('ss', $email, $code);
     $stmt->execute();

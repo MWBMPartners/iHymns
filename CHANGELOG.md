@@ -1,3 +1,10 @@
+## [Unreleased]
+
+- change(account): changing your email address now asks you to confirm it is you (your current
+  password, or a code sent to your current address), and the new address needs verifying. A notice
+  goes to the previous address. Saving only your display name is unchanged. The same address rules
+  apply when an administrator edits an account.
+
 ## [0.5250.0] — 2026-08-14 (alpha)
 
 Site-wide transport-routing fix (every browser POST to a literal `/manage/**.php` silently lost its
