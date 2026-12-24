@@ -6027,6 +6027,308 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /api.php?action=org_admin_member_reset_link:
+    post:
+      operationId: orgAdminMemberResetLink
+      tags: [Authentication]
+      summary: A church admin makes a one-use sign-in help link for a member (#2300)
+      description: |
+        Helps a member who has no email address get back into their account. The signed-in caller must be an
+        `admin` or `owner` of that active church, and the member must have said yes (while signed in) to being
+        helped by that church, have no email address, be an ordinary user, and lead no church anywhere. Every
+        reason about the member gives the same `409 not_eligible`.
+
+        The caller proves who they are again in the same request. The link works once, for one hour, and a new
+        link replaces an older one. It is returned only here, once.
+
+        Answers carry a machine `reason` word; clients branch on the status and the reason, never on the
+        `error` sentence: `200 ok`, `400 bad_request`, `401 reauth_failed` (the identity proof was wrong),
+        `403 not_allowed`, `409 not_eligible` / `has_email` / `not_ready`, `429 rate_limited`,
+        `503 limit_unavailable` (the limit counter could not be read, so nothing is done) / `try_again`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [org_admin_member_reset_link] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [org_id, user_id]
+              properties:
+                org_id: { type: integer }
+                user_id: { type: integer }
+                password:
+                  type: string
+                  description: The administrator's own password. Give exactly one proof (password, or `identityToken` + `nonce`, or `email_code`).
+                identityToken:
+                  type: string
+                  description: A fresh Sign in with Apple identity token (with `nonce`).
+                nonce:
+                  type: string
+                email_code:
+                  type: string
+                  description: A code emailed to the administrator's own address.
+      responses:
+        "200":
+          description: The link is made (`reason` is `ok`). It is shown once and cannot be fetched again.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  reason: { type: string, enum: [ok] }
+                  link: { type: string, description: 'One-use link. The secret is after `#`, so it never reaches a server log.' }
+                  expiresAt: { type: string, description: 'UTC time the link stops working (one hour after it was made).' }
+        "400":
+          description: Missing or invalid input (`reason` is `bad_request`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Not signed in, or the identity proof was wrong (`reason` is `reauth_failed`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Not allowed (`reason` is `not_allowed`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: The person cannot be helped this way (`reason` is `not_eligible`, `has_email` or `not_ready`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: Too many tries (`reason` is `rate_limited`): 5 an hour and 20 a day for the administrator, 3 a day for the person.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Not available right now (`reason` is `limit_unavailable` or `try_again`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api.php?action=admin_user_reset_link:
+    post:
+      operationId: adminUserResetLink
+      tags: [Authentication]
+      summary: A site admin makes a one-use sign-in help link for a person with no email (#2300)
+      description: |
+        The signed-in caller needs the `edit_users` entitlement, must outrank the person (or be a global admin),
+        and the person must be active and have no email address. The person's consent is not needed on this path.
+        The caller proves who they are again in the same request. The link works once, for one hour.
+
+        Answers carry a machine `reason` word; clients branch on the status and the reason, never on the
+        `error` sentence: `200 ok`, `400 bad_request`, `401 reauth_failed` (the identity proof was wrong),
+        `403 not_allowed`, `409 not_eligible` / `has_email` / `not_ready`, `429 rate_limited`,
+        `503 limit_unavailable` (the limit counter could not be read, so nothing is done) / `try_again`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [admin_user_reset_link] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [user_id]
+              properties:
+                user_id: { type: integer }
+                password:
+                  type: string
+                  description: The administrator's own password. Give exactly one proof (password, or `identityToken` + `nonce`, or `email_code`).
+                identityToken:
+                  type: string
+                  description: A fresh Sign in with Apple identity token (with `nonce`).
+                nonce:
+                  type: string
+                email_code:
+                  type: string
+                  description: A code emailed to the administrator's own address.
+      responses:
+        "200":
+          description: The link is made (`reason` is `ok`). It is shown once and cannot be fetched again.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  reason: { type: string, enum: [ok] }
+                  link: { type: string, description: 'One-use link. The secret is after `#`, so it never reaches a server log.' }
+                  expiresAt: { type: string, description: 'UTC time the link stops working (one hour after it was made).' }
+        "400":
+          description: Missing or invalid input (`reason` is `bad_request`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Not signed in, or the identity proof was wrong (`reason` is `reauth_failed`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Not allowed (`reason` is `not_allowed`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: The person cannot be helped this way (`reason` is `not_eligible`, `has_email` or `not_ready`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: Too many tries (`reason` is `rate_limited`): 5 an hour and 20 a day for the administrator, 3 a day for the person.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Not available right now (`reason` is `limit_unavailable` or `try_again`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api.php?action=account_reset_help:
+    post:
+      operationId: accountResetHelp
+      tags: [Authentication]
+      summary: Who may help me back in (my own answer, per church) (#2300)
+      description: |
+        Lists the active churches the signed-in person belongs to, with the names of the people who lead each and
+        the person's own answer. With `org_id` and `allowed` it records the person's yes or no for that church
+        first. Only the signed-in person can answer, only for their own membership; turning it off also cancels
+        that person's waiting church-made links. `has_email` is true for a person with an email address (they use
+        "forgot password" instead); in that case the list is empty unless an answer was just recorded.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [account_reset_help] }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                org_id: { type: integer }
+                allowed: { type: boolean }
+      responses:
+        "200":
+          description: The person's churches and answers.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  reason: { type: string, enum: [ok] }
+                  has_email: { type: boolean }
+                  churches:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        org_id: { type: integer }
+                        name: { type: string }
+                        admins: { type: array, items: { type: string } }
+                        allowed: { type: boolean }
+        "400":
+          description: `allowed` is not true or false (`reason` is `bad_request`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Not signed in.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Not a member of that church (`reason` is `not_a_member`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Not set up on this install yet (`reason` is `not_ready`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Try again (`reason` is `try_again`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api.php?action=account_reset_link_cancel:
+    post:
+      operationId: accountResetLinkCancel
+      tags: [Authentication]
+      summary: Cancel a sign-in help link someone made for me (#2300)
+      description: |
+        Deletes every waiting link that a church or site administrator made for the signed-in person.
+        It always works, including while saving to accounts is paused.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [account_reset_link_cancel] }
+      responses:
+        "200":
+          description: Done; `cancelled` is how many links were removed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  reason: { type: string, enum: [ok] }
+                  cancelled: { type: integer }
+        "401":
+          description: Not signed in.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Try again (`reason` is `try_again`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   # ===========================================================================
   # EMAIL LOGIN (PASSWORDLESS)
   # ===========================================================================

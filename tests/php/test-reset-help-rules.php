@@ -230,5 +230,47 @@ chk('the "This wasn\'t me" button refuses the marker (the claim excludes it)', s
 chk('the marker does not count towards the hourly notice cap', str_contains(body($sec, 'accountSecurityNoticeAllowed'), "Event <> 'helped_reset'"));
 chk('the marker lasts seven days and stores a hash whose raw value is thrown away', RESET_HELP_MARKER_DAYS === 7 && str_contains(body($core, 'resetHelpWriteMarker'), "hash('sha256', random_bytes(32))"));
 
+echo "\n5. the four API actions and the shared identity check\n";
+$apiSrc  = stripc((string)file_get_contents($web . '/api.php'));
+$reauth  = stripc((string)file_get_contents($web . '/includes/account_reauth.php'));
+$docs    = (string)file_get_contents($web . '/api-docs.yaml');
+$caseOf  = static function (string $name) use ($apiSrc): string {
+    $a = strpos($apiSrc, "case '$name':");
+    if ($a === false) { return ''; }
+    $b = strpos($apiSrc, "\n        case '", $a + 10);
+    $c = strpos($apiSrc, "\n        /* ---", $a + 10);
+    $e = min($b === false ? PHP_INT_MAX : $b, $c === false ? PHP_INT_MAX : $c);
+    return substr($apiSrc, $a, ($e === PHP_INT_MAX ? 6000 : $e - $a));
+};
+foreach (['org_admin_member_reset_link', 'admin_user_reset_link', 'account_reset_help', 'account_reset_link_cancel'] as $act) {
+    /* the two link actions share ONE body: the first case label falls through to the second */
+    $c = $caseOf($act === 'org_admin_member_reset_link' ? 'admin_user_reset_link' : $act);
+    chk("$act: is a case, POST only, never cached, checks the same-origin rule and a signed-in person",
+        $c !== '' && str_contains($c, "REQUEST_METHOD'] !== 'POST'") && str_contains($c, "Cache-Control: no-store")
+        && str_contains($c, 'validateCsrfRequest(null)') && str_contains($c, 'getAuthenticatedUser()'));
+    chk("$act: is documented in api-docs.yaml", str_contains($docs, "/api.php?action=$act:"));
+}
+$both = $caseOf('admin_user_reset_link');
+chk('both link actions share one case body (the first label falls through to the second)', str_contains($apiSrc, "case 'org_admin_member_reset_link':\n        case 'admin_user_reset_link':"));
+chk('the link actions ask the one core (no second server path)', str_contains($both, 'resetHelpApiIssue('));
+chk('the site action needs the edit_users entitlement, the same key the users page uses', str_contains($both, "userHasEntitlement('edit_users'") && str_contains((string)file_get_contents($web . '/manage/users.php'), "'reset_password' => 'edit_users'"));
+chk('the church action does not use the site-admin shortcut (userCanActOnOrg)', !str_contains($both, 'userCanActOnOrg'));
+$helpCase = $caseOf('account_reset_help');
+chk('only the signed-in person answers: the answer is written for the caller\'s own id, never a posted user id', str_contains($helpCase, "resetHelpSetConsent(\$rhDb, \$rhUid,") && !str_contains($helpCase, "\$rhBody['user_id']"));
+chk('cancelling goes through the one core deleter', str_contains($caseOf('account_reset_link_cancel'), 'resetHelpCancelWaiting('));
+
+$apiIssue = body($core, 'resetHelpApiIssue');
+chk('limits come first, then the identity check, then the decision', inorder($apiIssue, 'resetHelpRateGate(', '_accountDeleteReauth(', 'resetHelpIssue('));
+chk('a broken limit counter answers 503, not "carry on"', str_contains($apiIssue, "'limit_unavailable'"));
+chk('the "type DELETE" shortcut is not accepted for helping someone else', str_contains($apiIssue, "unset(\$body['confirm'])"));
+chk('a wrong proof is counted on its own counter, not the delete counter', str_contains($apiIssue, 'resetHelpRecordReauthFailure(') && !str_contains($apiIssue, '_accountDeleteRecordFailure('));
+chk('the response carries the link only on success', substr_count($apiIssue, "'link' =>") === 1);
+
+chk('the identity check lives in includes/account_reauth.php', str_contains($reauth, 'function _accountDeleteReauth(') && str_contains($reauth, 'function _accountDeleteReauthSiwa('));
+chk('api.php no longer defines it a second time', !str_contains($apiSrc, 'function _accountDeleteReauth') && str_contains($apiSrc, "includes' . DIRECTORY_SEPARATOR . 'account_reauth.php"));
+chk('a church administrator\'s link is limited per administrator and per person', str_contains($core, 'RESET_HELP_RATE_ACTOR') && str_contains($core, 'RESET_HELP_RATE_TARGET'));
+chk('the person\'s answer is read from the database inside the row lock when a link is made', str_contains(body($core, 'resetHelpFactsForIssue'), 'resetHelpReadMembership('));
+chk('withdrawing the answer cancels waiting church links', inorder(body($core, 'resetHelpSetConsent'), 'ResetHelpAllowedAt = NULL', 'resetHelpCancelWaiting('));
+
 echo "\n" . ($fail === 0 ? 'ALL PASS' : "$fail FAILED") . "\n";
 exit($fail === 0 ? 0 : 1);

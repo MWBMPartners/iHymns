@@ -5774,6 +5774,133 @@ if ($action !== null) {
             break;
 
         /* -----------------------------------------------------------------
+         * Helping a person with no email back in (#2300, plan phase W3, D-042)
+         *
+         * Four actions, all POST, all answering a status plus a `reason` word
+         * (rule #35), all `Cache-Control: no-store`. Every rule lives in
+         * includes/password_reset_admin.php; these cases only gather the request.
+         *
+         *   org_admin_member_reset_link  a church admin makes a one-use link for a member
+         *                                of THEIR church who said yes. body: org_id, user_id + proof
+         *   admin_user_reset_link        a site admin (edit_users) makes one for a person with
+         *                                no email. body: user_id + proof
+         *   account_reset_help           the person's own list of churches and answers; with
+         *                                org_id + allowed it records their yes or no
+         *   account_reset_link_cancel    the person cancels a link someone else made for them
+         *
+         * "proof" is the same identity check account deletion uses: password, or
+         * identityToken + nonce (Apple), or email_code. The link is returned ONCE.
+         * ----------------------------------------------------------------- */
+        case 'org_admin_member_reset_link':
+        case 'admin_user_reset_link': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            header('Cache-Control: no-store');
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'apple_siwa.php';
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'password_reset_admin.php';
+            if (!validateCsrfRequest(null)) {
+                sendJson(['error' => 'Cross-origin request rejected.', 'reason' => 'not_allowed'], 403);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) {
+                sendJson(['error' => 'Not authenticated.', 'reason' => 'reauth_failed'], 401);
+                break;
+            }
+            $rhPath = ($action === 'admin_user_reset_link') ? 'site' : 'church';
+            if ($rhPath === 'site' && !userHasEntitlement('edit_users', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Not allowed.', 'reason' => 'not_allowed'], 403);
+                break;
+            }
+            $rhBody = json_decode((string)file_get_contents('php://input'), true);
+            $rhOut  = resetHelpApiIssue(getDbMysqli(), $rhPath, $authUser, is_array($rhBody) ? $rhBody : []);
+            sendJson($rhOut['body'], $rhOut['status']);
+            break;
+        }
+
+        case 'account_reset_help': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            header('Cache-Control: no-store');
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'password_reset_admin.php';
+            if (!validateCsrfRequest(null)) {
+                sendJson(['error' => 'Cross-origin request rejected.', 'reason' => 'not_allowed'], 403);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) {
+                sendJson(['error' => 'Not authenticated.', 'reason' => 'reauth_failed'], 401);
+                break;
+            }
+            $rhBody = json_decode((string)file_get_contents('php://input'), true);
+            $rhBody = is_array($rhBody) ? $rhBody : [];
+            $rhDb   = getDbMysqli();
+            $rhUid  = (int)$authUser['Id'];
+            try {
+                if (array_key_exists('org_id', $rhBody)) {
+                    /* Only the signed-in person can answer, only for their own membership row. */
+                    if (!is_bool($rhBody['allowed'] ?? null)) {
+                        sendJson(['error' => 'allowed must be true or false.', 'reason' => 'bad_request'], 400);
+                        break;
+                    }
+                    $rhR = resetHelpSetConsent($rhDb, $rhUid, (int)$rhBody['org_id'], $rhBody['allowed']);
+                    if (!$rhR['ok']) {
+                        sendJson(['error' => 'Could not save that.', 'reason' => $rhR['reason']], $rhR['status']);
+                        break;
+                    }
+                }
+                /* A person who has an email address is never asked: they use "forgot password". */
+                $rhEmail = trim((string)($authUser['Email'] ?? ''));
+                sendJson([
+                    'ok' => true, 'reason' => 'ok',
+                    'has_email' => $rhEmail !== '',
+                    'churches' => $rhEmail !== '' && !array_key_exists('org_id', $rhBody) ? [] : resetHelpChurchesFor($rhDb, $rhUid),
+                ]);
+            } catch (\Throwable $e) {
+                error_log('[account_reset_help] ' . $e->getMessage());
+                sendJson(['error' => 'Please try again.', 'reason' => 'try_again'], 503);
+            }
+            break;
+        }
+
+        case 'account_reset_link_cancel': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            header('Cache-Control: no-store');
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'password_reset_admin.php';
+            if (!validateCsrfRequest(null)) {
+                sendJson(['error' => 'Cross-origin request rejected.', 'reason' => 'not_allowed'], 403);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) {
+                sendJson(['error' => 'Not authenticated.', 'reason' => 'reauth_failed'], 401);
+                break;
+            }
+            try {
+                $rhDb = getDbMysqli();
+                $rhN  = resetHelpTokenColumnsReady($rhDb)
+                    ? resetHelpCancelWaiting($rhDb, (int)$authUser['Id'], [RESET_HELP_KIND_CHURCH, RESET_HELP_KIND_SITE])
+                    : 0;
+                logActivity('account.reset_help.cancel', 'user', (string)(int)$authUser['Id'], ['cancelled' => $rhN], 'success', (int)$authUser['Id']);
+                sendJson(['ok' => true, 'reason' => 'ok', 'cancelled' => $rhN]);
+            } catch (\Throwable $e) {
+                error_log('[account_reset_link_cancel] ' . $e->getMessage());
+                sendJson(['error' => 'Please try again.', 'reason' => 'try_again'], 503);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
          * "This wasn't me" button on a security email (#2300, plan phase W4)
          *
          * POST body (JSON): { "token": "<64 hex from the emailed link>" }

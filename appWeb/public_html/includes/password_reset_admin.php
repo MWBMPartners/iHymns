@@ -32,7 +32,7 @@ declare(strict_types=1);
  *   - Limits are read strictly: if the counter cannot be read, the action refuses (503).
  *
  * Reasons (rule #35: callers branch on status plus reason word, never the sentence):
- *   200 ok | 401 reauth_failed | 403 not_allowed | 409 not_eligible | 409 has_email
+ *   200 ok | 400 bad_request | 401 reauth_failed | 403 not_allowed | 409 not_eligible | 409 has_email
  *   | 409 not_ready | 429 rate_limited | 503 limit_unavailable | 503 try_again
  *
  * @see https://www.php.net/manual/en/mysqli.begin-transaction.php
@@ -51,7 +51,7 @@ const RESET_HELP_KINDS = [RESET_HELP_KIND_EMAIL, RESET_HELP_KIND_CHURCH, RESET_H
 
 /** The answers of the actions. The browser module keeps the same words; a guard compares them. */
 const RESET_HELP_REASONS = [
-    'ok', 'reauth_failed', 'not_allowed', 'not_eligible', 'has_email', 'not_ready',
+    'ok', 'bad_request', 'reauth_failed', 'not_allowed', 'not_eligible', 'has_email', 'not_ready',
     'rate_limited', 'limit_unavailable', 'try_again',
 ];
 
@@ -791,4 +791,77 @@ function resetHelpChurchesFor(\mysqli $db, int $userId): array
         ];
     }
     return $out;
+}
+
+/* =========================================================================
+ * THE API ENTRANCE (api.php only gathers the request and asks here)
+ * ========================================================================= */
+
+/**
+ * Make a link on behalf of a signed-in administrator, after the limits and the identity check.
+ *
+ * Order matters: the limits are counted BEFORE the identity check (so guessing is limited too); the
+ * identity check comes before anything is decided or written; the decision is made again inside the
+ * row lock by resetHelpIssue().
+ *
+ * @param string               $path   'church' | 'site'
+ * @param array<string,mixed>  $actor  the signed-in user row (needs Id)
+ * @param array<string,mixed>  $body   the request body: user_id, org_id (church path), and one identity proof
+ * @return array{status:int,body:array<string,mixed>}
+ */
+function resetHelpApiIssue(\mysqli $db, string $path, array $actor, array $body): array
+{
+    $reply = static function (int $status, string $reason, array $extra = []): array {
+        return ['status' => $status, 'body' => ['ok' => $status === 200, 'reason' => $reason] + $extra];
+    };
+    $actorId  = (int)($actor['Id'] ?? 0);
+    $targetId = (int)($body['user_id'] ?? 0);
+    $orgId    = $path === 'church' ? (int)($body['org_id'] ?? 0) : null;
+    if ($actorId <= 0 || $targetId <= 0 || ($path === 'church' && (int)$orgId <= 0)) {
+        return $reply(400, 'bad_request');
+    }
+
+    /* 1. Limits first. A broken counter refuses (it never lets requests through). */
+    $gate = resetHelpRateGate($db, $actorId, $targetId);
+    if ($gate === 'rate_limited') {
+        return $reply(429, 'rate_limited');
+    }
+    if ($gate !== 'ok') {
+        return $reply(503, 'limit_unavailable');
+    }
+
+    /* 2. The administrator proves who they are again (password, emailed code or Apple). The
+       "type DELETE" shortcut that account deletion allows for an account with no sign-in method is NOT
+       accepted here. */
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'account_reauth.php';
+    unset($body['confirm']);
+    try {
+        $stmt = $db->prepare('SELECT PasswordHash, Email, Role FROM tblUsers WHERE Id = ?');
+        $stmt->bind_param('i', $actorId);
+        $stmt->execute();
+        $detail = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+        if (!$detail) {
+            return $reply(401, 'reauth_failed');
+        }
+        $proof = _accountDeleteReauth($db, $actorId, $detail, $body);
+    } catch (\Throwable $e) {
+        error_log('[reset_help] identity check unavailable: ' . $e->getMessage());
+        return $reply(503, 'try_again');
+    }
+    if ($proof['ok'] !== true) {
+        if (($proof['recordFailure'] ?? false) === true) {
+            resetHelpRecordReauthFailure($db, $actorId);
+            logActivity('account.reset_help.issue', 'user', (string)$targetId, ['reason' => 'reauth_failed', 'actor_id' => $actorId], 'failure', $actorId);
+        }
+        return $reply((int)($proof['status'] ?? 401) >= 500 ? 503 : 401, (int)($proof['status'] ?? 401) >= 500 ? 'try_again' : 'reauth_failed');
+    }
+
+    /* 3. Decide and make the link, inside the person's row lock. */
+    $r = resetHelpIssue($db, $path, $actorId, $targetId, $orgId);
+    if (!$r['ok']) {
+        logActivity('account.reset_help.issue', 'user', (string)$targetId, ['reason' => $r['reason'], 'actor_id' => $actorId], 'failure', $actorId);
+        return $reply($r['status'], $r['reason']);
+    }
+    return $reply(200, 'ok', ['link' => $r['link'], 'expiresAt' => $r['expiresAt']]);
 }

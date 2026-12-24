@@ -502,9 +502,11 @@ $exemptions = [
                   . 'status (409 versions_unavailable on an un-migrated install) that api.php relays as JSON; it '
                   . 'never renders a page either. includes/public_profile.php (#2300 W12, the optional public '
                   . 'profile page) returns an array status (409 handle_taken / handle_is_username) that api.php '
-                  . 'relays as JSON; it never renders a page.',
+                  . 'relays as JSON; it never renders a page. includes/password_reset_admin.php (#2300 W3, helping a person '
+                  . 'with no email back in) returns an array status (409 not_eligible / has_email / not_ready) that '
+                  . 'api.php relays as JSON; it never renders a page.',
         'paths' => [
-            'api.php', 'includes/account_write_gate.php', 'includes/account_profile.php', 'includes/public_profile.php', 'includes/api_keys.php', 'includes/duplicate_song_admin.php',
+            'api.php', 'includes/account_write_gate.php', 'includes/password_reset_admin.php', 'includes/account_profile.php', 'includes/public_profile.php', 'includes/api_keys.php', 'includes/duplicate_song_admin.php',
             'includes/musician_duplicates.php', 'includes/setlist_versions.php', 'includes/song_link_admin.php',
             'includes/song_soft_delete.php', 'manage/api-keys.php',
             'manage/duplicate-songs.php', 'manage/editor/api.php', 'manage/editor/api2.php',
