@@ -510,6 +510,13 @@ export class Settings {
             if (profUsername) profUsername.value = user?.username || '';
             if (profDisplay)  profDisplay.value  = user?.display_name || '';
             if (profEmail)    profEmail.value    = user?.email || '';
+            /* Sign-in replies do not all carry the address; fetch it once. */
+            if (user && user.email === undefined) {
+                auth.verify().then((ok) => {
+                    const fresh = auth.getUser();
+                    if (ok && fresh && fresh.email !== undefined) this.refreshAccountSection();
+                });
+            }
 
             /* #616 — pre-tick the avatar-source radio matching the user's
                stored preference (NULL = "Use site default"). */
@@ -2114,12 +2121,46 @@ export class Settings {
                     msg.textContent = text;
                     msg.classList.remove('d-none');
                 };
-                const result = await auth.updateProfile({ displayName, email });
+                const passwordInput = document.getElementById('profile-confirm-password');
+                const codeInput     = document.getElementById('profile-confirm-code');
+                const passwordGroup = document.getElementById('profile-confirm-password-group');
+                const codeGroup     = document.getElementById('profile-confirm-code-group');
+                const result = await auth.updateProfile({
+                    displayName,
+                    email,
+                    currentPassword: passwordInput?.value || '',
+                    emailCode: codeInput?.value.trim() || '',
+                });
                 if (result.success) {
-                    show('Profile saved.', 'success');
+                    if (passwordInput) passwordInput.value = '';
+                    if (codeInput) codeInput.value = '';
+                    passwordGroup?.classList.add('d-none');
+                    codeGroup?.classList.add('d-none');
+                    if (!result.emailChanged) {
+                        show('Profile saved.', 'success');
+                    } else if (result.verificationSent) {
+                        show('Profile saved. Check your new email address for a link to verify it.', 'success');
+                    } else if (result.user?.email) {
+                        show('Profile saved. Your new email address is not verified yet.', 'warning');
+                    } else {
+                        show('Profile saved. Your email address was removed.', 'success');
+                    }
                 } else {
+                    passwordGroup?.classList.toggle('d-none', result.confirm !== 'password');
+                    codeGroup?.classList.toggle('d-none', result.confirm !== 'email_code');
                     show(result.error || 'Could not save profile.', 'danger');
                 }
+            });
+
+            document.getElementById('profile-send-code')?.addEventListener('click', async () => {
+                const result = await auth.sendEmailChangeCode();
+                const msg = document.getElementById('profile-msg');
+                if (!msg) return;
+                msg.className = 'alert py-2 small alert-' + (result.success ? 'info' : 'danger');
+                msg.textContent = result.success
+                    ? 'A code has been sent to your current email address. Enter it, then save again.'
+                    : (result.error || 'Could not send a code.');
+                msg.classList.remove('d-none');
             });
         }
 

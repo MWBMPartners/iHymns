@@ -4,6 +4,7 @@
 
 Outline of the web/PWA-relevant work landed since 0.880.0 (through 0.5100.0); see the root `CHANGELOG.md` for full narrative detail and the Apple/cross-platform items.
 
+- **Require confirmation when changing your email address** — current password (or a code sent to the current address), then verification of the new one. Display-name changes need nothing new.
 - **1.4.1 patch release, second attempt** — the first request for it (#2190) did not carry the release marker into its merge message, so only the build number moved. This change carries it in the commit message itself.
 - **Account safety fixes released as 1.4.1** (#2180) — one locked writer for the account settings box, no more re-fetching settings on every page change, language choice kept at first sign-in, searches no longer recorded against a person, clearing history unlinks rows instead of deleting them, sign-out no longer stops iPhone notifications, shared-device data kept apart, old Apple builds cannot delete set lists by leaving them out; plus the dormant account/profile groundwork. A deliberate patch release.
 - **Follow-up round + version bump 0.5050.0 → 0.5100.0** (owner-directed minor) — a migration deploy-path hotfix (renamed docroot, #1816), three post-merge CI fixes (#1811/#1814/#1820), a plain-language rewrite of the user-facing **What's New** page from a dedicated `WHATS-NEW.md` (#1818), and a plain-English overhaul of the whole **Manage** admin area — sidebar reorganisation + relabel, and every page header rewritten (#1822).
