@@ -49,24 +49,40 @@ public struct LiveBroadcastState: Sendable, Equatable, Codable {
     public let lineIndex: Int?
     public let scrollPct: Double?
     public let transposeOffset: Int?
+    /// Where the leader is in a running set-list service (#2341, D-037/D-038). Absent on an older server,
+    /// and dropped (never a failed decode) when the block is odd.
+    public let run: ServiceRun?
 
     public init(
         displayStateRaw: String? = nil,
         blank: Bool? = nil,
         lineIndex: Int? = nil,
         scrollPct: Double? = nil,
-        transposeOffset: Int? = nil
+        transposeOffset: Int? = nil,
+        run: ServiceRun? = nil
     ) {
         self.displayStateRaw = displayStateRaw
         self.blank = blank
         self.lineIndex = lineIndex
         self.scrollPct = scrollPct
         self.transposeOffset = transposeOffset
+        self.run = run
     }
 
     private enum CodingKeys: String, CodingKey {
         case displayStateRaw = "displayState"
-        case blank, lineIndex, scrollPct, transposeOffset
+        case blank, lineIndex, scrollPct, transposeOffset, run
+    }
+
+    /// Tolerant: `run` is read with `try?` so a malformed block means "no strip", never a failed poll.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        displayStateRaw = try c.decodeIfPresent(String.self, forKey: .displayStateRaw)
+        blank = try c.decodeIfPresent(Bool.self, forKey: .blank)
+        lineIndex = try c.decodeIfPresent(Int.self, forKey: .lineIndex)
+        scrollPct = try c.decodeIfPresent(Double.self, forKey: .scrollPct)
+        transposeOffset = try c.decodeIfPresent(Int.self, forKey: .transposeOffset)
+        run = (try? c.decodeIfPresent(ServiceRun.self, forKey: .run)) ?? nil
     }
 
     /// The client half of `serviceMode_cleanState()`'s bidirectional
@@ -104,12 +120,17 @@ public struct LiveBroadcastSnapshot: Sendable, Equatable {
     /// per session; a follower never rewinds its display for a
     /// lower-or-equal revision (`LiveFollowerReducer`, `IHLive`).
     public let revision: Int
+    /// True when the server says THIS follower may not see the broadcast song (public-domain-only
+    /// viewing, or a song that needs a church licence; D-019 O5). The screen shows a neutral "Song not
+    /// available" and never the title. False on an older server that does not send the field (#2341).
+    public let songUnavailable: Bool
 
-    public init(songId: String?, componentIndex: Int?, state: LiveBroadcastState?, revision: Int) {
+    public init(songId: String?, componentIndex: Int?, state: LiveBroadcastState?, revision: Int, songUnavailable: Bool = false) {
         self.songId = songId
         self.componentIndex = componentIndex
         self.state = state
         self.revision = revision
+        self.songUnavailable = songUnavailable
     }
 }
 

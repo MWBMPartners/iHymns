@@ -209,3 +209,53 @@ struct LiveFollowerReducerCadenceTests {
         #expect(LiveFollowerReducer.nextPollDelay(state, serverIntervalMs: 2500, config: config()) == .milliseconds(2500))
     }
 }
+
+@Suite("LiveFollowerReducer carries songUnavailable (#2341)")
+struct LiveFollowerReducerUnavailableTests {
+    @Test("an applied update keeps the server's songUnavailable flag; absent means false")
+    func carriesFlag() {
+        var state = LiveFollowerState()
+        let flagged = LivePollUpdate(active: true, changed: true, currentSongId: "MP-0031", componentIndex: 0, state: nil, revision: 2, songUnavailable: true)
+        guard case .apply(let snapshot) = LiveFollowerReducer.applyPoll(flagged, state: &state, now: Date()) else {
+            Issue.record("expected apply"); return
+        }
+        #expect(snapshot.songUnavailable)
+        let plain = LivePollUpdate(active: true, changed: true, currentSongId: "MP-0031", componentIndex: 0, state: nil, revision: 3)
+        guard case .apply(let next) = LiveFollowerReducer.applyPoll(plain, state: &state, now: Date()) else {
+            Issue.record("expected apply"); return
+        }
+        #expect(next.songUnavailable == false)
+    }
+
+    @Test("a stale revision is still ignored, even when it says songUnavailable")
+    func staleIgnored() {
+        var state = LiveFollowerState(revision: 5)
+        let stale = LivePollUpdate(active: true, changed: true, currentSongId: "MP-0031", componentIndex: 0, state: nil, revision: 4, songUnavailable: true)
+        #expect(LiveFollowerReducer.applyPoll(stale, state: &state, now: Date()) == .none)
+    }
+}
+
+@Suite("LiveSyncPersistence.projector is its own notebook (#1561)")
+struct LiveSyncPersistenceProjectorTests {
+    @Test("the shared .projector notebook uses the tv.projector. prefix, .standard none")
+    func projectorPrefix() {
+        #expect(LiveSyncPersistence.projector.keyPrefixForTesting == "tv.projector.")
+        #expect(LiveSyncPersistence.standard.keyPrefixForTesting == "")
+    }
+
+    @Test("the TV's presence record and the app's never see each other")
+    func separateKeys() throws {
+        let suite = "ihymns.test.projector.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let app = LiveSyncPersistence(defaults: defaults)
+        let tv = LiveSyncPersistence(defaults: defaults, keyPrefix: "tv.projector.")
+        tv.saveServicePresence(token: "tv-token", revision: 1, joinedAt: Date())
+        #expect(app.loadServicePresence() == nil)
+        app.saveServicePresence(token: "app-token", revision: 2, joinedAt: Date())
+        #expect(tv.loadServicePresence()?.token == "tv-token")
+        app.clearServicePresence()
+        #expect(tv.loadServicePresence()?.token == "tv-token")
+        #expect(app.loadServicePresence() == nil)
+    }
+}

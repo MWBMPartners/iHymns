@@ -31,14 +31,17 @@ public struct LivePollUpdate: Sendable, Equatable, Codable {
     public let componentIndex: Int?
     public let state: LiveBroadcastState?
     public let revision: Int?
+    /// `true` when the server says this follower may not see the broadcast song (#2341, D-019 O5); absent otherwise.
+    public let songUnavailable: Bool?
 
-    public init(active: Bool?, changed: Bool?, currentSongId: String?, componentIndex: Int?, state: LiveBroadcastState?, revision: Int?) {
+    public init(active: Bool?, changed: Bool?, currentSongId: String?, componentIndex: Int?, state: LiveBroadcastState?, revision: Int?, songUnavailable: Bool? = nil) {
         self.active = active
         self.changed = changed
         self.currentSongId = currentSongId
         self.componentIndex = componentIndex
         self.state = state
         self.revision = revision
+        self.songUnavailable = songUnavailable
     }
 }
 
@@ -153,6 +156,7 @@ extension APIClient {
             let componentIndex: Int?
             let state: LiveBroadcastState?
             let revision: Int
+            let songUnavailable: Bool?
         }
         do {
             let response = try JSONDecoder().decode(Response.self, from: data)
@@ -160,7 +164,8 @@ extension APIClient {
                 songId: response.currentSongId,
                 componentIndex: response.componentIndex,
                 state: response.state,
-                revision: response.revision
+                revision: response.revision,
+                songUnavailable: response.songUnavailable == true
             )
             let info = LiveFollowJoinInfo(code: response.code, hostDisplayName: response.hostDisplayName, initial: snapshot)
             return LiveFollowJoinResult(info: info, followToken: response.followToken)
@@ -189,6 +194,7 @@ extension APIClient {
             let componentIndex: Int?
             let state: LiveBroadcastState?
             let revision: Int
+            let songUnavailable: Bool?
         }
         do {
             let response = try JSONDecoder().decode(Response.self, from: data)
@@ -196,7 +202,8 @@ extension APIClient {
                 songId: response.currentSongId,
                 componentIndex: response.componentIndex,
                 state: response.state,
-                revision: response.revision
+                revision: response.revision,
+                songUnavailable: response.songUnavailable == true
             )
             let info = ServiceJoinInfo(pollIntervalMs: response.pollIntervalMs, initial: snapshot)
             return ServiceJoinResult(info: info, presenceToken: response.presenceToken)

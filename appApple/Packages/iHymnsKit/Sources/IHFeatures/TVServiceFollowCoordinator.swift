@@ -31,6 +31,7 @@
 // `TVServiceFollowBridge`, which never sees lyric text (that file's own
 // header) — this coordinator adds no content of its own, only phase/notice
 // bookkeeping for the UI.
+import IHAPI
 import IHLive
 import IHModels
 import Observation
@@ -83,14 +84,51 @@ public final class TVServiceFollowCoordinator {
     /// possibly-stale copy of "do we have a song" here.
     public var hasSnapshotSong: Bool { projectionViewModel.song != nil }
 
+    /// One VoiceOver announcement for a change of step. `id` makes a repeat of the same words still count
+    /// as a new announcement (#2341).
+    public struct StepAnnouncement: Equatable, Sendable {
+        public let id: Int
+        public let text: String
+    }
+
+    /// The leader's `run` block from the latest snapshot (nil on an older server, with no service plan, or
+    /// when the block was odd). Drives the position strip and the cue cards (#2341, plan F1).
+    public private(set) var run: ServiceRun?
+    /// True once any step in this service has been a cue card, which keeps the word "Step" steady (web parity).
+    public private(set) var sawCue = false
+    /// True while the leader is on a song this TV may not show (D-019 O5). The screen is neutral: no title.
+    public private(set) var isSongUnavailable = false
+    /// A quiet "Order changed: ..." line that clears itself (D-038 item 1).
+    public private(set) var orderNotice: String?
+    /// Set whenever the step changes; the view posts it to VoiceOver.
+    public private(set) var announcement: StepAnnouncement?
+
+    /// The words for `run`, or nil when there is no strip to show (no run, or the leader hid the order).
+    public var runPresentation: ServiceRunPresentation? {
+        guard let run else { return nil }
+        return ServiceRunPresentation(run: run, sawCue: sawCue)
+    }
+
     private let projectionViewModel: ProjectionViewModel
     private let engine: ServiceModeEngine
+    private let orderNoticeHold: Duration
     private var hasStarted = false
     private var eventsTask: Task<Void, Never>?
+    private var noticeTask: Task<Void, Never>?
+    private var lastAnnouncedKey = ""
+    private var announcementCounter = 0
 
-    public init(projectionViewModel: ProjectionViewModel, engine: ServiceModeEngine) {
+    public init(projectionViewModel: ProjectionViewModel, engine: ServiceModeEngine, orderNoticeHold: Duration = .seconds(8)) {
         self.projectionViewModel = projectionViewModel
         self.engine = engine
+        self.orderNoticeHold = orderNoticeHold
+    }
+
+    /// The TV's own service engine (#1561, #2341): its saved state lives under its own key names, so it can
+    /// never resume or clear the app's main engine's presence token. `TVRootView` builds the coordinator's
+    /// engine with this.
+    public static func makeProjectorEngine(apiClient: APIClient) -> ServiceModeEngine {
+        ServiceModeEngine(apiClient: apiClient, persistence: .projector)
     }
 
     /// Spawns the ONE consumer of `engine.events`, then attempts a
@@ -120,6 +158,7 @@ public final class TVServiceFollowCoordinator {
     public func join(code rawCode: String) async {
         joinErrorMessage = nil
         songNotice = nil
+        resetRunState()
         let code = AppRootViewModel.normalizedJoinCode(rawCode)
         guard AppRootViewModel.isValidJoinCode(code) else {
             joinErrorMessage = "That code isn't active right now. Check the screen and try again."
@@ -192,6 +231,7 @@ public final class TVServiceFollowCoordinator {
             await applySnapshotAndUpdateNotice(snapshot)
         case .left:
             songNotice = nil
+            resetRunState()
         case .freshnessChanged, .presenceChanged:
             break
         }
@@ -228,6 +268,16 @@ public final class TVServiceFollowCoordinator {
         if let displayState = plan.displayState {
             projectionViewModel.setDisplayState(displayState)
         }
+        updateRun(from: snapshot)
+        // D-019 O5: the server says this TV may not show the song. Clear the old lyrics at once (the previous
+        // song must never stay up under a new one) and show the neutral card. Never fetch it, never name it.
+        if snapshot.songUnavailable {
+            projectionViewModel.clearSong()
+            isSongUnavailable = true
+            songNotice = nil
+            return
+        }
+        isSongUnavailable = false
         if plan.unparsableSongId != nil {
             songNotice = "This song can't be displayed on this TV."
             return
@@ -237,6 +287,9 @@ public final class TVServiceFollowCoordinator {
         case .shown:
             songNotice = nil
         case .unavailable:
+            // Same neutral card as the server's own answer: the old lyrics must not stay up.
+            projectionViewModel.clearSong()
+            isSongUnavailable = true
             songNotice = "Sign in on this TV to show this song."
         case .failed:
             // Never echoed verbatim on a shared venue screen — the SAME
@@ -244,6 +297,51 @@ public final class TVServiceFollowCoordinator {
             // `TVProjectionBridge`'s `.failed` branch already takes for the
             // LAN remote's wire reply.
             songNotice = "This song can't be displayed on this TV."
+        }
+    }
+
+    // MARK: - Service position, cue cards, order notice (#2341)
+
+    private func resetRunState() {
+        run = nil
+        sawCue = false
+        isSongUnavailable = false
+        orderNotice = nil
+        noticeTask?.cancel()
+        lastAnnouncedKey = ""
+    }
+
+    /// Reads the `run` block of one snapshot: keeps it, notices an edited order, and queues one VoiceOver
+    /// announcement when the step changes. A snapshot with no run clears the strip (the leader stopped).
+    private func updateRun(from snapshot: LiveBroadcastSnapshot) {
+        let newRun = snapshot.state?.run
+        guard let newRun else {
+            run = nil
+            lastAnnouncedKey = ""
+            return
+        }
+        if case .cue? = newRun.current { sawCue = true }
+        if let notice = ServiceRunOrderChange.notice(previous: run, current: newRun, sawCue: sawCue) {
+            showOrderNotice(notice)
+        }
+        run = newRun
+        guard let view = ServiceRunPresentation(run: newRun, sawCue: sawCue), view.showOrder else { return }
+        let key = "\(view.position)/\(view.total)/\(view.isCue ? view.cueTitle : "s")"
+        if key != lastAnnouncedKey {
+            lastAnnouncedKey = key
+            announcementCounter += 1
+            announcement = StepAnnouncement(id: announcementCounter, text: view.announcement)
+        }
+    }
+
+    private func showOrderNotice(_ text: String) {
+        orderNotice = text
+        noticeTask?.cancel()
+        let hold = orderNoticeHold
+        noticeTask = Task { [weak self] in
+            try? await Task.sleep(for: hold)
+            guard !Task.isCancelled else { return }
+            self?.orderNotice = nil
         }
     }
 

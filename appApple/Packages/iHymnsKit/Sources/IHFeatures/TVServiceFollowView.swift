@@ -74,6 +74,11 @@ struct TVServiceFollowView: View {
                 guard let newValue else { return }
                 AccessibilityNotification.Announcement(newValue).post()
             }
+            // #2341: a change of step is said once, politely (the web's announcer does the same).
+            .onChange(of: coordinator.announcement) { _, newValue in
+                guard let newValue else { return }
+                AccessibilityNotification.Announcement(newValue.text).post()
+            }
     }
 
     @ViewBuilder
@@ -128,8 +133,19 @@ struct TVServiceFollowView: View {
     private var followingSurface: some View {
         ZStack(alignment: .bottom) {
             canvas
-            if !coordinator.hasSnapshotSong {
-                ContentUnavailableView("Waiting for the first song…", systemImage: "music.note")
+            // #2341: a blackout or the logo covers everything, so none of these draw then.
+            if showsServiceLayers {
+                if coordinator.isSongUnavailable {
+                    ProjectionSongUnavailableView()
+                } else if let cue = coordinator.runPresentation, cue.isCue {
+                    ProjectionCueCardView(title: cue.cueTitle, countText: cue.countText, nextText: cue.nextText)
+                } else if !coordinator.hasSnapshotSong {
+                    ContentUnavailableView("Waiting for the first song…", systemImage: "music.note")
+                }
+            }
+            if showsServiceLayers, let run = coordinator.runPresentation, run.showOrder {
+                TVServiceStrip(presentation: run, orderNotice: coordinator.orderNotice)
+                    .frame(maxHeight: .infinity, alignment: .top)
             }
             // #1562 A-2: the strip holds the ONLY "Leave" control on this
             // screen — auto-reveal it under VoiceOver rather than relying
@@ -146,6 +162,12 @@ struct TVServiceFollowView: View {
         .accessibilityAction(named: "Show controls") { isStripVisible = true }
         .accessibilityHint("Shows the Leave button and connection status.")
         #endif
+    }
+
+    /// False during a blackout or the logo: those stay exactly as the leader set them.
+    private var showsServiceLayers: Bool {
+        let state = projectionViewModel.displayState
+        return state != .blackout && state != .logo
     }
 
     /// Mirrors `ProjectionSceneView.canvas` exactly — read `renderedContent`

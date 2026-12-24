@@ -98,7 +98,8 @@ public enum LiveFollowerReducer {
             songId: update.currentSongId,
             componentIndex: update.componentIndex,
             state: update.state,
-            revision: newRevision
+            revision: newRevision,
+            songUnavailable: update.songUnavailable == true
         )
         state.latest = snapshot
         return .apply(snapshot)

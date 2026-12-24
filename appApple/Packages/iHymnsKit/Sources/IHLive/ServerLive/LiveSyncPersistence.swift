@@ -24,12 +24,21 @@ import Foundation
 /// despite being documented thread-safe).
 public struct LiveSyncPersistence: @unchecked Sendable {
     private let defaults: UserDefaults
+    private let keyPrefix: String
+    /// The key-name prefix in use (empty for `.standard`); read by tests that prove the TV engine is separate.
+    var keyPrefixForTesting: String { keyPrefix }
 
     /// The real, `.standard`-backed instance every non-test caller uses.
     public static let standard = LiveSyncPersistence()
 
-    public init(defaults: UserDefaults = .standard) {
+    /// The Apple TV Live tab's OWN notebook (#1561, #2341): same store, different key names, so the TV's
+    /// service engine and the app's main engine can never read, resume or clear each other's presence
+    /// token. The TV builds its engine with this, never `.standard`.
+    public static let projector = LiveSyncPersistence(keyPrefix: "tv.projector.")
+
+    public init(defaults: UserDefaults = .standard, keyPrefix: String = "") {
         self.defaults = defaults
+        self.keyPrefix = keyPrefix
     }
 
     private enum Keys {
@@ -41,29 +50,29 @@ public struct LiveSyncPersistence: @unchecked Sendable {
     // MARK: - Host session (`LiveFollowEngine+Host.swift`)
 
     func saveHostSession(code: String) {
-        save(HostSessionRecord(code: code), forKey: Keys.hostSession)
+        save(HostSessionRecord(code: code), forKey: key(Keys.hostSession))
     }
 
     func clearHostSession() {
-        defaults.removeObject(forKey: Keys.hostSession)
+        defaults.removeObject(forKey: key(Keys.hostSession))
     }
 
     // MARK: - Follow session (`LiveFollowEngine+Follower.swift`)
 
     func saveFollowSession(code: String, token: String, revision: Int) {
-        save(FollowSessionRecord(code: code, token: token, revision: revision), forKey: Keys.followSession)
+        save(FollowSessionRecord(code: code, token: token, revision: revision), forKey: key(Keys.followSession))
     }
 
     /// Refreshes ONLY the revision on an already-persisted follow session —
     /// a no-op if none exists (e.g. persistence was cleared mid-poll-loop
     /// teardown, a benign race with no observable effect).
     func updateFollowRevision(_ revision: Int) {
-        guard let record: FollowSessionRecord = load(forKey: Keys.followSession) else { return }
-        save(FollowSessionRecord(code: record.code, token: record.token, revision: revision), forKey: Keys.followSession)
+        guard let record: FollowSessionRecord = load(forKey: key(Keys.followSession)) else { return }
+        save(FollowSessionRecord(code: record.code, token: record.token, revision: revision), forKey: key(Keys.followSession))
     }
 
     func clearFollowSession() {
-        defaults.removeObject(forKey: Keys.followSession)
+        defaults.removeObject(forKey: key(Keys.followSession))
     }
 
     // MARK: - Service presence (`ServiceModeEngine.swift`)
@@ -91,7 +100,7 @@ public struct LiveSyncPersistence: @unchecked Sendable {
     }
 
     func saveServicePresence(token: String, revision: Int, joinedAt: Date, pollIntervalMs: Int? = nil) {
-        save(ServicePresenceRecord(token: token, revision: revision, joinedAt: joinedAt, pollIntervalMs: pollIntervalMs), forKey: Keys.servicePresence)
+        save(ServicePresenceRecord(token: token, revision: revision, joinedAt: joinedAt, pollIntervalMs: pollIntervalMs), forKey: key(Keys.servicePresence))
     }
 
     /// Refreshes ONLY the revision — `pollIntervalMs` (like `token`/
@@ -102,21 +111,23 @@ public struct LiveSyncPersistence: @unchecked Sendable {
         guard let record = loadServicePresence() else { return }
         save(
             ServicePresenceRecord(token: record.token, revision: revision, joinedAt: record.joinedAt, pollIntervalMs: record.pollIntervalMs),
-            forKey: Keys.servicePresence
+            forKey: key(Keys.servicePresence)
         )
     }
 
     /// Reads the persisted presence record, if any — `ServiceModeEngine
     /// .resumeIfPossible()`'s cold-start entry point.
     public func loadServicePresence() -> ServicePresenceRecord? {
-        load(forKey: Keys.servicePresence)
+        load(forKey: key(Keys.servicePresence))
     }
 
     func clearServicePresence() {
-        defaults.removeObject(forKey: Keys.servicePresence)
+        defaults.removeObject(forKey: key(Keys.servicePresence))
     }
 
     // MARK: - Storage primitives
+
+    private func key(_ base: String) -> String { keyPrefix + base }
 
     private func save<T: Encodable>(_ value: T, forKey key: String) {
         guard let data = try? JSONEncoder().encode(value) else { return }

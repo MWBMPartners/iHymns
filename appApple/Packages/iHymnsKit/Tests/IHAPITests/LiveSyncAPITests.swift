@@ -316,3 +316,39 @@ struct LiveSyncDecodingTests {
         #expect(update.currentSongId == nil)
     }
 }
+
+@Suite("LiveSync: the service run block and songUnavailable (#2341)")
+struct LiveSyncServiceRunDecodingTests {
+
+    @Test("a service_poll with run and songUnavailable decodes both")
+    func pollWithRunAndUnavailable() throws {
+        let body = #"{"active":true,"changed":true,"currentSongId":"MP-0031","componentIndex":0,"state":{"displayState":"live","run":{"position":2,"total":5,"showOrder":true,"current":{"kind":"song"},"next":{"kind":"song","available":false}}},"revision":4,"songUnavailable":true}"#
+        let update = try APIClient.decodeLivePollUpdate(from: Data(body.utf8))
+        #expect(update.songUnavailable == true)
+        #expect(update.state?.run?.position == 2)
+        #expect(update.state?.run?.next == .song(title: nil))
+    }
+
+    @Test("an older server's poll (no run, no songUnavailable) decodes exactly as before")
+    func olderPoll() throws {
+        let update = try APIClient.decodeLivePollUpdate(from: ContractFixtures.servicePollChanged())
+        #expect(update.songUnavailable == nil)
+        #expect(update.state?.run == nil)
+    }
+
+    @Test("service_join carries songUnavailable into the first snapshot; absent means false")
+    func joinCarriesFlag() throws {
+        let with = #"{"presenceToken":"abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG","pollIntervalMs":1000,"currentSongId":"MP-0031","componentIndex":0,"state":null,"revision":1,"songUnavailable":true}"#
+        #expect(try APIClient.decodeServiceJoin(from: Data(with.utf8)).info.initial.songUnavailable == true)
+        let without = try APIClient.decodeServiceJoin(from: ContractFixtures.serviceJoinProjector())
+        #expect(without.info.initial.songUnavailable == false)
+    }
+
+    @Test("a bad run block in a poll never fails the poll")
+    func badRunDoesNotFailPoll() throws {
+        let body = #"{"active":true,"changed":true,"currentSongId":"MP-0031","componentIndex":0,"state":{"run":{"position":-4,"total":2}},"revision":5}"#
+        let update = try APIClient.decodeLivePollUpdate(from: Data(body.utf8))
+        #expect(update.revision == 5)
+        #expect(update.state?.run == nil)
+    }
+}
