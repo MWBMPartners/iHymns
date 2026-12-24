@@ -3,8 +3,11 @@
 //
 // ELI5: The actual full-screen picture on the TV — black background, then
 // either nothing (blackout), the "iHymns" logo, or the current
-// verse/chorus/bridge with (maybe) one line glowing to show where the
-// congregation should be singing.
+// verse/chorus/bridge, centred, with (maybe) one line standing out (bold and
+// brighter, never by colour alone) to show where the congregation should be singing.
+// A small caption (book label, number, title) sits in the corner and fades after a
+// few seconds. (#2337, plan L1: centred look, 80-point side margins, Reduce Motion,
+// high-contrast and colour-blind-safe colour sets, shrink-then-page for long verses.)
 //
 // DETAILED: #1504 (`.claude/apple-phase2-pr5-spec.md` §5.1). A PURE,
 // value-driven `View` — no `ProjectionViewModel` import at all, so it's
@@ -41,16 +44,31 @@ public struct ProjectionCanvasView: View {
     let displayState: IHRPDisplayState
     let isLoading: Bool
     let textScale: Double
+    let style: ProjectionStyle
+    /// Which page of a long section to show (component mode only; line mode follows the sung line).
+    let pageIndex: Int
+    /// True while the control strip is open: the caption stays up so the number can be read.
+    let isCaptionPinned: Bool
+    /// Told how many pages the current section needs (1 when it fits).
+    let onPageCountChange: (@MainActor (Int) -> Void)?
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    @State private var captionVisible = true
 
     /// 10-foot legibility multiplier layered on top of the body-derived
     /// lyric font size (`ihLyricLineStyle`'s own base) — tune in device
     /// testing; kept as ONE named constant rather than a scattered magic
     /// number (spec §5.1).
     private static let projectionBaseScale: CGFloat = 2.6
+    /// tvOS body text is about 29 points; only used to ESTIMATE where pages split (the real size is chosen by the font).
+    private static let estimatedBodyPoints: CGFloat = 29
 
     public init(
         song: SongDetail?, componentIndex: Int?, lineIndex: Int?,
-        displayState: IHRPDisplayState, isLoading: Bool, textScale: Double
+        displayState: IHRPDisplayState, isLoading: Bool, textScale: Double,
+        style: ProjectionStyle = .tv, pageIndex: Int = 0, isCaptionPinned: Bool = false,
+        onPageCountChange: (@MainActor (Int) -> Void)? = nil
     ) {
         self.song = song
         self.componentIndex = componentIndex
@@ -58,12 +76,20 @@ public struct ProjectionCanvasView: View {
         self.displayState = displayState
         self.isLoading = isLoading
         self.textScale = textScale
+        self.style = style
+        self.pageIndex = pageIndex
+        self.isCaptionPinned = isCaptionPinned
+        self.onPageCountChange = onPageCountChange
+    }
+
+    private var palette: IHProjectionPalette {
+        .palette(for: style.effectiveColourSet(increaseContrast: colorSchemeContrast == .increased))
     }
 
     public var body: some View {
         let core = ZStack {
-            // Always a black full-bleed (Decision D-6) — never themed.
-            Color.black.ignoresSafeArea()
+            // Black by default (Decision D-6); the colour comes from the token file, never typed here.
+            palette.background.color.ignoresSafeArea()
             content
         }
         // Only override the natural accessibility reading when there's
@@ -100,38 +126,81 @@ public struct ProjectionCanvasView: View {
     @ViewBuilder
     private var lyricsOrPlaceholder: some View {
         if let song, let componentIndex, song.orderedComponents.indices.contains(componentIndex) {
-            lyrics(song: song, component: song.orderedComponents[componentIndex])
+            GeometryReader { proxy in
+                lyrics(song: song, component: song.orderedComponents[componentIndex], size: proxy.size)
+            }
         } else if isLoading {
-            ProgressView().tint(.white)
+            ProgressView().tint(palette.lyric.color)
         } else {
             Text("No song selected")
                 .font(.title)
-                .foregroundStyle(.white.opacity(0.4))
+                .foregroundStyle(palette.caption.color)
         }
     }
 
-    private func lyrics(song: SongDetail, component: SongComponent) -> some View {
-        VStack(alignment: .leading, spacing: 24) {
-            Text("\(song.songId.rawValue) · \(song.title)")
-                .font(.title3)
-                .foregroundStyle(.white.opacity(0.6))
+    private func lyrics(song: SongDetail, component: SongComponent, size: CGSize) -> some View {
+        let areaWidth = max(size.width - style.sideMargin * 2, 1)
+        let areaHeight = max(size.height - style.verticalMargin * 2, 1)
+        let baseFont = Self.estimatedBodyPoints * Self.projectionBaseScale * CGFloat(textScale)
+        let plan = ProjectionPaging.plan(
+            lines: component.lines, width: areaWidth, height: areaHeight, baseFont: baseFont,
+            minimumScale: style.minimumScale, allowsPaging: style.allowsPaging, extraHeight: 90)
+        let page: Int = {
+            if let lineIndex { return ProjectionPaging.pageIndex(containing: lineIndex, in: plan.pages) }
+            return min(max(pageIndex, 0), max(plan.pages.count - 1, 0))
+        }()
+        let visible = plan.pages.indices.contains(page) ? plan.pages[page] : 0..<component.lines.count
+        let direction: LayoutDirection = ProjectionStyle.isRightToLeft(language: song.language) ? .rightToLeft : .leftToRight
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text(componentLabel(component))
-                    .font(.caption.smallCaps().bold())
-                    .foregroundStyle(IHColorTokens.accent)
+        return VStack(spacing: 20) {
+            Text(componentLabel(component, page: page, pageCount: plan.pages.count))
+                .font(.title3.smallCaps().bold())
+                .foregroundStyle(palette.highlight.color)
 
-                ForEach(component.lines.indices, id: \.self) { index in
-                    lineView(component.lines[index], componentType: component.type, isCurrent: lineIndex == index)
+            VStack(spacing: 6) {
+                ForEach(Array(visible), id: \.self) { index in
+                    lineView(component.lines[index], componentType: component.type, isCurrent: lineIndex == index, scale: plan.scale)
                 }
             }
             // One accessible unit per component — mirrors
             // `SongComponentView`'s identical `.combine` posture.
             .accessibilityElement(children: .combine)
-            .animation(.easeInOut(duration: 0.25), value: lineIndex)
+            // Reduce Motion: no cross-fade between lines, the change is instant.
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: lineIndex)
         }
-        .padding(60)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .multilineTextAlignment(.center)
+        .environment(\.layoutDirection, direction)
+        .padding(.horizontal, style.sideMargin)
+        .padding(.vertical, style.verticalMargin)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        .overlay(alignment: .topLeading) { caption(for: song) }
+        .task(id: captionKey(song)) { await runCaption() }
+        .onChange(of: plan.pages.count, initial: true) { _, count in onPageCountChange?(max(count, 1)) }
+    }
+
+    // MARK: - Corner caption
+
+    private func captionKey(_ song: SongDetail) -> String { "\(song.songId.rawValue)|\(isCaptionPinned)" }
+
+    /// Shows the caption, holds it a few seconds, then fades it. Runs again on a song change or when
+    /// the strip opens or closes (the task id changes), which brings it back.
+    private func runCaption() async {
+        captionVisible = true
+        guard !isCaptionPinned else { return }
+        try? await Task.sleep(for: style.captionHold)
+        guard !Task.isCancelled else { return }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.8)) { captionVisible = false }
+    }
+
+    @ViewBuilder
+    private func caption(for song: SongDetail) -> some View {
+        Text(ProjectionStyle.captionText(number: song.number, songbook: song.songbookAbbreviation, title: song.title))
+            .font(.title3)
+            .foregroundStyle(palette.caption.color)
+            .lineLimit(1)
+            .padding(.leading, style.sideMargin)
+            .padding(.top, style.verticalMargin / 2)
+            .opacity(captionVisible || isCaptionPinned ? 1 : 0)
     }
 
     /// The section heading on the projector — mirrors `SongComponentView.label`'s
@@ -148,27 +217,30 @@ public struct ProjectionCanvasView: View {
     /// review caught it. Rule #45: a label must be honoured at EVERY place it is
     /// shown, or the feature only half ships — here a congregation would see one
     /// name on their phones and a different one on the screen at the front.
-    private func componentLabel(_ component: SongComponent) -> String {
-        if let custom = component.label?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !custom.isEmpty {
-            return custom
+    private func componentLabel(_ component: SongComponent, page: Int, pageCount: Int) -> String {
+        let base: String
+        if let custom = component.label?.trimmingCharacters(in: .whitespacesAndNewlines), !custom.isEmpty {
+            base = custom
+        } else {
+            base = component.number > 0 ? "\(component.type.capitalized) \(component.number)" : component.type.capitalized
         }
-        return component.number > 0 ? "\(component.type.capitalized) \(component.number)" : component.type.capitalized
+        return pageCount > 1 ? "\(base) · \(page + 1)/\(pageCount)" : base
     }
 
-    /// One lyric line — full opacity/no tint in component mode
-    /// (`lineIndex == nil`); the karaoke-current line glows in accent, every
-    /// other line dims to 0.35 opacity, when in line mode.
+    /// One lyric line. In line mode the sung line is bold and in the highlight colour while the rest
+    /// take the dimmed colour (still 7:1): the difference is weight and brightness, never colour alone.
     @ViewBuilder
-    private func lineView(_ line: String, componentType: String, isCurrent: Bool) -> some View {
+    private func lineView(_ line: String, componentType: String, isCurrent: Bool, scale: CGFloat) -> some View {
         let inLineMode = lineIndex != nil
+        let sung = inLineMode && isCurrent
         Text(line)
-            .ihLyricLineStyle(componentType: componentType, textScale: Self.projectionBaseScale * CGFloat(textScale))
-            .minimumScaleFactor(0.4)
+            .ihLyricLineStyle(componentType: componentType, textScale: Self.projectionBaseScale * CGFloat(textScale) * scale)
+            .fontWeight(sung ? .heavy : nil)
+            .minimumScaleFactor(0.5)
             .lineLimit(nil)
-            .foregroundStyle(inLineMode && isCurrent ? IHColorTokens.accent : .white)
-            .opacity(inLineMode && !isCurrent ? 0.35 : 1.0)
-            .shadow(color: inLineMode && isCurrent ? IHColorTokens.accent.opacity(0.6) : .clear, radius: 12)
+            .foregroundStyle((inLineMode ? (sung ? palette.highlight : palette.dimmedLyric) : palette.lyric).color)
+            // A soft glow only when motion is allowed; the bold weight carries the meaning either way.
+            .shadow(color: sung && !reduceMotion ? palette.highlight.color.opacity(0.5) : .clear, radius: 12)
     }
 
     /// "Blackout"/"Logo"/"Frozen" — the three cases spec §5.1 says a

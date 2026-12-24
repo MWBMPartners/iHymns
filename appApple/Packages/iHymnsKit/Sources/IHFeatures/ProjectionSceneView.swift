@@ -45,6 +45,11 @@ public struct ProjectionSceneView: View {
     /// — a transient overlay `Text` (spec §5.2's "fetch-failure surface").
     @State private var selectSongMessage: String?
 
+    /// Which page of a long section the TV is showing, and how many the canvas says there are.
+    /// Pages live INSIDE one section: the section number other devices see never changes (#2337).
+    @State private var pageIndex = 0
+    @State private var pageCount = 1
+
     public init(rootViewModel: AppRootViewModel, viewModel: ProjectionViewModel) {
         self.rootViewModel = rootViewModel
         self.viewModel = viewModel
@@ -63,6 +68,8 @@ public struct ProjectionSceneView: View {
             if showPicker { songPicker }
         }
         .task { await rootViewModel.loadCatalogueIfNeeded() }
+        .onChange(of: viewModel.position) { pageIndex = 0 }
+        .onChange(of: viewModel.song?.songId) { pageIndex = 0 }
         #if os(tvOS)
         .focusable()
         .onMoveCommand(perform: handleMove)
@@ -79,7 +86,11 @@ public struct ProjectionSceneView: View {
             lineIndex: content.position.lineIndex,
             displayState: viewModel.displayState,
             isLoading: viewModel.isLoadingSong,
-            textScale: viewModel.textScale
+            textScale: viewModel.textScale,
+            style: .tv,
+            pageIndex: pageIndex,
+            isCaptionPinned: isStripVisible,
+            onPageCountChange: { pageCount = $0 }
         )
     }
 
@@ -93,8 +104,10 @@ public struct ProjectionSceneView: View {
     #if os(tvOS)
     private func handleMove(_ direction: MoveCommandDirection) {
         switch direction {
-        case .left: viewModel.prevComponent()
-        case .right: viewModel.nextComponent()
+        case .left:
+            if pageIndex > 0 && viewModel.position.lineIndex == nil { pageIndex -= 1 } else { viewModel.prevComponent() }
+        case .right:
+            if pageIndex < pageCount - 1 && viewModel.position.lineIndex == nil { pageIndex += 1 } else { viewModel.nextComponent() }
         case .up: viewModel.prevLine()
         case .down: viewModel.nextLine()
         @unknown default: break
@@ -135,7 +148,7 @@ public struct ProjectionSceneView: View {
     /// bespoke row.
     private var songPicker: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Choose a Song").font(.title2.bold()).foregroundStyle(.white)
+            Text("Choose a Song").font(.title2.bold()).foregroundStyle(IHProjectionPalette.palette(for: .standard).lyric.color)
             List(rootViewModel.filteredSongs) { summary in
                 Button { selectSong(summary) } label: {
                     SongSummaryRow(summary)
@@ -151,7 +164,7 @@ public struct ProjectionSceneView: View {
             #endif
         }
         .padding()
-        .background(.black.opacity(0.85))
+        .background(IHProjectionPalette.palette(for: .standard).background.color.opacity(0.85))
     }
 
     private func selectSong(_ summary: SongSummary) {
@@ -170,7 +183,7 @@ public struct ProjectionSceneView: View {
 
     private func errorOverlay(_ message: String) -> some View {
         Text(message)
-            .foregroundStyle(.white)
+            .foregroundStyle(IHProjectionPalette.palette(for: .standard).lyric.color)
             .padding()
             .ihGlassCard()
             .padding(.top, 40)

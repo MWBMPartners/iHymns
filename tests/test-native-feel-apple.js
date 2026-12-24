@@ -39,8 +39,6 @@ const ALLOW = {
     'A1|AdaptiveTabShell.swift': 'a 1-point invisible host for keyboard shortcuts; never shown, so size is meaningless',
     'A1|ProjectionCanvasView.swift': 'the big-screen projector draws to a fixed 120 pt and shrinks with minimumScaleFactor; Dynamic Type is a phone setting',
     'A1|TVPairingOverlayView.swift': 'the pairing code is read across a room on a TV; fixed large size by design',
-    'A5|ProjectionCanvasView.swift': 'the projector stage is black with white words on purpose, in every theme',
-    'A5|ProjectionSceneView.swift': 'the projector picker sits on the same black stage as the canvas, white text on purpose',
     'A5|TVPairingOverlayView.swift': 'a dark scrim over the TV picture so the code is readable, in every theme',
     'A5|IHColorTokens.swift': 'the theme itself: the one place raw colour numbers belong',
 };
@@ -49,7 +47,6 @@ const ALLOW = {
 const PENDING = {
     'A4|LiveFollowingView.swift': { issue: 2321, reason: 'scrolls with withAnimation without reading Reduce Motion' },
     'A4|OnboardingView.swift': { issue: 2321, reason: 'page change animates without reading Reduce Motion' },
-    'A4|ProjectionCanvasView.swift': { issue: 2321, reason: 'line change cross-fades without reading Reduce Motion' },
     'A1|OnboardingView.swift': { issue: 2322, reason: 'fixed 56 pt icons do not grow with text size' },
 };
 

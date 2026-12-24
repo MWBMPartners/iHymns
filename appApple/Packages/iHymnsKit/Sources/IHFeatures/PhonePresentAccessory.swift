@@ -54,7 +54,8 @@ struct PhonePresentCanvas: View {
             lineIndex: content.position.lineIndex,
             displayState: presenter.projection.displayState,
             isLoading: presenter.projection.isLoadingSong,
-            textScale: presenter.projection.textScale
+            textScale: presenter.projection.textScale,
+            style: .phone
         )
     }
 }
