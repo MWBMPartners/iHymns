@@ -50,6 +50,14 @@ struct TVSignInView: View {
         .onAppear { if model.state == .idle { model.start() } }
         .onDisappear { model.cancel() }
         .onChange(of: model.state) { _, newState in
+            // Say every change of step once (waiting, signed in, refused, ...); the code itself is read by its own label.
+            if case .waiting(let display) = newState {
+                AccessibilityNotification.Announcement(
+                    "Code \(TVSignInText.spokenCode(display.userCode)). Scan the picture with your phone, or go to the web address on screen."
+                ).post()
+            } else if let text = TVSignInText.message(for: newState) {
+                AccessibilityNotification.Announcement(text).post()
+            }
             if newState == .signedIn {
                 // Let the person read "You are signed in" for a moment, then go back to Settings.
                 Task {

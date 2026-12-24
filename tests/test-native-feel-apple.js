@@ -16,6 +16,13 @@
  *   A3  a Button never fixes its height or minHeight under 44 points
  *   A4  a file that animates (withAnimation, .animation, .transition) respects Reduce Motion
  *   A5  colours come from the theme: no Color(red:...) outside IHDesign, no hard black/white text
+ *   T1  (Apple TV, X1 #2349) every Button in a TV view has a name VoiceOver can read: a text title, a
+ *       Label, or an accessibility label (stricter than A2: a Button wrapping a custom tile needs one too)
+ *   T2  every single animation in a TV view reads Reduce Motion right beside it (A4 only asks the file to
+ *       mention it somewhere)
+ *   T3  the TV screens keep their accessibility features: VoiceOver puts the strip up, first focus is set,
+ *       the section is announced (never the words), "Larger Text" uses the ONE text-size value
+ *   T4  no TV view keeps its own copy of the text size (T0's `textScale` is the only one)
  *   A6  the service screens keep their platform features: Dynamic Type layout switch and keyboard
  *       shortcuts (pager bar), haptics (pager), always-on dimming (Watch), focus (TV)
  *
@@ -165,6 +172,62 @@ export function mustHave(files) {
     return out;
 }
 
+/** The Apple TV views, found by walking the tree: a TV*.swift or ProjectionSceneView.swift that draws a View. */
+const isTVView = (file, code) => /\/(TV[^/]*|ProjectionSceneView)\.swift$/.test(file) && /:\s*View\b|some View/.test(code);
+
+/** T1, T2, T4 over every TV view in the tree. */
+export function tvScan(files) {
+    const out = [];
+    for (const [file, src] of Object.entries(files)) {
+        const code = stripSwift(src);
+        if (!isTVView(file, code)) continue;
+        for (const b of buttons(code)) {
+            // Button("Go") or Button(title) { } is named by its title; Button { } label: { ... } needs a Text, a Label or an accessibility label
+            const titled = /^Button\s*\(\s*(?!action\s*:|role\s*:\s*[^,)]*\))/.test(b.whole);
+            const named = titled || /\bText\(|\bLabel\(/.test(b.label) || /accessibilityLabel|\.help\(|accessibilityHidden/.test(b.whole);
+            if (!named) out.push(`T1: ${file}:${lineOf(code, b.at)} a TV Button has no readable name for VoiceOver`);
+        }
+        for (const m of code.matchAll(/\bwithAnimation\s*[({]|\.animation\(|\.transition\(/g)) {
+            // the line before, the line itself and the line after: a guard just above (guard !reduceMotion) counts, a mention far away does not
+            const rows = code.split('\n'), at = lineOf(code, m.index) - 1;
+            const near = rows.slice(Math.max(0, at - 1), at + 2).join('\n');
+            if (!/reduceMotion/.test(near)) out.push(`T2: ${file}:${lineOf(code, m.index)} a TV animation does not read Reduce Motion right beside it`);
+        }
+        if (/@(?:State|AppStorage|SceneStorage)[^\n]*\b(?:textScale|textSize|lyricSize|fontScale)\b/.test(code)) {
+            out.push(`T4: ${file} keeps its own text size; use ProjectionViewModel.textScale (T0) only`);
+        }
+    }
+    return out;
+}
+
+/** T3: what the TV screens must keep, found by file name in the tree. */
+export function tvMustHave(files) {
+    const need = [
+        ['ProjectionSceneView.swift', /accessibilityVoiceOverEnabled/, 'puts the strip up when VoiceOver is on'],
+        ['ProjectionSceneView.swift', /stripIsShown\(/, 'decides the strip through TVAccessibilityRules.stripIsShown'],
+        ['ProjectionSceneView.swift', /defaultFocus\(/, 'sets where the remote starts (first focus)'],
+        ['ProjectionSceneView.swift', /tvProjectionAccessibility\(/, 'announces the section and offers "Read the words"'],
+        ['ProjectionSceneView.swift', /TVAccessibilityControls\(/, 'has Larger Text and High Contrast on the strip'],
+        ['ProjectionSceneView.swift', /projectionStyle\(handSetHighContrast/, 'lets high contrast be set by hand'],
+        ['TVServiceFollowView.swift', /tvProjectionAccessibility\(/, 'announces the section and offers "Read the words"'],
+        ['TVServiceFollowView.swift', /TVAccessibilityControls\(/, 'has Larger Text and High Contrast on the strip'],
+        ['TVServiceFollowView.swift', /projectionStyle\(handSetHighContrast/, 'lets high contrast be set by hand'],
+        ['TVNumberPadView.swift', /defaultFocus\(/, 'sets first focus on the number pad'],
+        ['TVNumberPadView.swift', /AccessibilityNotification\.Announcement/, 'announces how many songs match'],
+        ['TVAccessibility.swift', /AccessibilityNotification\.Announcement/, 'speaks announcements'],
+        ['TVAccessibility.swift', /accessibilityAction\(named:\s*"Read the words"\)/, 'offers "Read the words" on request'],
+        ['TVAccessibility.swift', /nextLargerTextScale\([\s\S]*setAppearance\(theme:\s*nil,\s*textScale:/, 'steps Larger Text through the one text-size value'],
+        ['TVSettingsRemoteView.swift', /TVHighContrastToggleRow\(/, 'lets high contrast be set from Settings'],
+    ];
+    const out = [];
+    for (const [base, re, what] of need) {
+        const key = Object.keys(files).find((f) => f.endsWith('/' + base));
+        if (!key) { out.push(`T3: ${base} not found (renamed? update the guard)`); continue; }
+        if (!re.test(stripSwift(files[key]))) out.push(`T3: ${base} no longer ${what}`);
+    }
+    return out;
+}
+
 export function runChecks(files) {
     const out = [];
     const raw = scan(files);
@@ -185,7 +248,7 @@ export function runChecks(files) {
         if (!used.has(key)) out.push(`ALLOW ${key} no longer matches anything: remove it`);
         if (SERVICE_FAMILY.test(key.split('|')[1])) out.push(`ALLOW ${key} is a service file; fix it, do not list it`);
     }
-    return [...out, ...mustHave(files)];
+    return [...out, ...mustHave(files), ...tvScan(files), ...tvMustHave(files)];
 }
 
 const load = () => Object.fromEntries(appSwiftFiles().map((f) => [f, read(f)]));
@@ -220,6 +283,17 @@ if (process.argv[1] && process.argv[1].endsWith('test-native-feel-apple.js')) {
         ['A6 pager loses haptics', withSrc(pager, (s) => s.replaceAll('sensoryFeedback', 'removedThing')), /A6/],
         ['A6 watch loses always-on dimming', withSrc(watch, (s) => s.replaceAll('isLuminanceReduced', 'removedThing')), /A6/],
         ['A6 TV loses focus', withSrc(tv, (s) => s.replaceAll('.focusable(', '.removedThing(')), /A6/],
+        ['T1 TV button with a custom label and no name', add(pick(/TVHomeView\.swift$/), 'struct X: View { var body: some View { Button { } label: { TVBookTileView(book: b) } } }'), /T1/],
+        ['T1 TV icon button with no name', add(pick(/TVNowShowingBar\.swift$/), 'struct X: View { var body: some View { Button { } label: { Image(systemName: "plus") } } }'), /T1/],
+        ['T2 TV animation without Reduce Motion beside it', add(pick(/TVShelfRow\.swift$/), 'struct X: View { var body: some View { Text("a").animation(.easeIn, value: 1) } }'), /T2/],
+        ['T2 TV transition without Reduce Motion', withSrc(pick(/TVIdleView\.swift$/), (s) => s.replace('.transition(reduceMotion ? .identity : .opacity)', '.transition(.opacity)')), /T2/],
+        ['T3 scene stops putting the strip up for VoiceOver', withSrc(pick(/ProjectionSceneView\.swift$/), (s) => s.replaceAll('accessibilityVoiceOverEnabled', 'removedThing')), /T3/],
+        ['T3 scene loses first focus', withSrc(pick(/ProjectionSceneView\.swift$/), (s) => s.replaceAll('.defaultFocus(', '.removedThing(')), /T3/],
+        ['T3 number pad loses first focus', withSrc(pick(/TVNumberPadView\.swift$/), (s) => s.replaceAll('.defaultFocus(', '.removedThing(')), /T3/],
+        ['T3 Larger Text stops using the one text-size value', withSrc(pick(/TVAccessibility\.swift$/), (s) => s.replaceAll('setAppearance(theme: nil, textScale:', 'removedThing(theme: nil, textScale:')), /T3/],
+        ['T3 words can no longer be read on request', withSrc(pick(/TVAccessibility\.swift$/), (s) => s.replaceAll('"Read the words"', '"Nothing"')), /T3/],
+        ['T3 high contrast cannot be set by hand on the follow screen', withSrc(pick(/TVServiceFollowView\.swift$/), (s) => s.replaceAll('projectionStyle(handSetHighContrast', 'removedThing(handSetHighContrast')), /T3/],
+        ['T4 a TV view keeps its own text size', add(pick(/TVHomeView\.swift$/), 'struct X: View { @State private var textScale = 1.0\n var body: some View { Text("a") } }'), /T4/],
         ['comment-only mention does not count (A6)', withSrc(bar, (s) => s.replaceAll('keyboardShortcut', '// keyboardShortcut')), /A6/],
         ['stale PENDING entry (gap fixed, list not shrunk)', withSrc(Object.keys(real).find((f) => f.endsWith('OnboardingView.swift')), (s) => s.replace('.font(.system(size: 56))', '.font(.largeTitle)')), /PENDING A1\|OnboardingView.*remove/],
         ['stale ALLOW entry', withSrc(Object.keys(real).find((f) => f.endsWith('AdaptiveTabShell.swift')), (s) => s.replace('.font(.system(size: 1))', '.font(.caption)')), /ALLOW A1\|AdaptiveTabShell/],
@@ -232,6 +306,10 @@ if (process.argv[1] && process.argv[1].endsWith('test-native-feel-apple.js')) {
     // a white-on-own-fill badge must NOT trip A5 (narrowness)
     const badge = runChecks(add(bar, 'struct Z { var body: some View { Text("a").padding().background(Color.red, in: Capsule()).foregroundStyle(.white) } }'));
     if (badge.some((p) => /A5/.test(p))) no('a white badge on its own fill was flagged'); else ok('white text on its own fill is not flagged');
+    // narrowness: a TV button with a text title, one with an accessibility label, and a reduce-motion animation are fine
+    const tvGood = runChecks(add(pick(/TVHomeView\.swift$/), 'struct Q: View { @Environment(\\.accessibilityReduceMotion) var reduceMotion\n var body: some View { VStack { Button("Go") { }; Button { } label: { TVBookTileView(book: b) }.accessibilityLabel("Book"); Text("a").animation(reduceMotion ? nil : .easeIn, value: 1) } } }'));
+    if (tvGood.some((p) => /^T[124]:/.test(p))) no('a correct TV view was flagged: ' + tvGood.filter((p) => /^T[124]:/.test(p)).join(' | '));
+    else ok('a named TV button and a Reduce-Motion-aware animation are not flagged');
     // a correct button must NOT trip A2/A3 (narrowness)
     const good = runChecks(add(bar, 'struct Y { var body: some View { Button { } label: { Image(systemName: "plus") }.accessibilityLabel("Add").frame(minHeight: 44) } }'));
     if (good.some((p) => /^A[23]:/.test(p))) no('a correct labelled 44pt button was flagged');

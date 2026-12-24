@@ -60,6 +60,18 @@ public struct ProjectionSceneView: View {
     @State private var idle = TVIdleController(owner: "project")
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// X1 (#2349): VoiceOver puts the strip on screen by itself; high contrast can also be set by hand.
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverRunning
+    @AppStorage(TVAccessibilitySettings.highContrastKey) private var handSetHighContrast = false
+
+    /// Where the Siri Remote's focus starts: on the first strip button when the strip is up, else the screen.
+    private enum FocusTarget: Hashable { case screen, stripFirst }
+    @FocusState private var focus: FocusTarget?
+
+    /// The strip is shown when asked for (a click) or whenever VoiceOver is on.
+    private var stripShown: Bool {
+        TVAccessibilityRules.stripIsShown(requested: isStripVisible, voiceOverRunning: voiceOverRunning)
+    }
 
     public init(rootViewModel: AppRootViewModel, viewModel: ProjectionViewModel) {
         self.rootViewModel = rootViewModel
@@ -83,7 +95,7 @@ public struct ProjectionSceneView: View {
     private var screen: some View {
         ZStack(alignment: .bottom) {
             canvas
-            if isStripVisible { controlStrip }
+            if stripShown { controlStrip }
             if let selectSongMessage { errorOverlay(selectSongMessage) }
             if showPicker { songPicker }
             if isEnteringNumber { numberPad }
@@ -91,6 +103,7 @@ public struct ProjectionSceneView: View {
             if idle.showsIdleScreen { TVIdleView(onWake: { idle.noteInput() }) }
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 1.5), value: idle.showsIdleScreen)
+        .defaultFocus($focus, stripShown ? .stripFirst : .screen)
         .task { await rootViewModel.loadCatalogueIfNeeded() }
         .task {
             while !Task.isCancelled {
@@ -110,6 +123,13 @@ public struct ProjectionSceneView: View {
             Task { @MainActor in syncIdle() }
         }
         .onChange(of: viewModel.position) { pageIndex = 0 }
+        .onChange(of: pageIndex) {
+            // A long section is shown a page at a time: say which page, never the words.
+            if voiceOverRunning && pageCount > 1 { AccessibilityNotification.Announcement("Page \(pageIndex + 1) of \(pageCount)").post() }
+        }
+        .onChange(of: selectSongMessage) { _, message in
+            if let message { AccessibilityNotification.Announcement(message).post() }
+        }
         .onChange(of: viewModel.song?.songId) {
             pageIndex = 0
             syncIdle()
@@ -125,6 +145,7 @@ public struct ProjectionSceneView: View {
         }
         #if os(tvOS)
         .focusable()
+        .focused($focus, equals: .screen)
         .onMoveCommand(perform: handleMove)
         .onTapGesture { idle.noteInput(); isStripVisible.toggle() }
         #endif
@@ -172,11 +193,12 @@ public struct ProjectionSceneView: View {
             displayState: viewModel.displayState,
             isLoading: viewModel.isLoadingSong,
             textScale: viewModel.textScale,
-            style: .tv,
+            style: TVAccessibilityRules.projectionStyle(handSetHighContrast: handSetHighContrast),
             pageIndex: pageIndex,
-            isCaptionPinned: isStripVisible,
+            isCaptionPinned: stripShown,
             onPageCountChange: { pageCount = $0 }
         )
+        .tvProjectionAccessibility(viewModel)
     }
 
     /// Auto-shown whenever nothing is projected yet — the real affordance
@@ -206,22 +228,29 @@ public struct ProjectionSceneView: View {
     /// button calls straight into `ProjectionViewModel`, the same intents a
     /// future LAN remote (PR-6) would issue.
     private var controlStrip: some View {
-        HStack(spacing: 20) {
-            Button("Lyrics") { viewModel.setDisplayState(.lyrics) }
-            Button("Blackout") { viewModel.setDisplayState(.blackout) }
-            Button("Logo") { viewModel.setDisplayState(.logo) }
-            Button(viewModel.displayState == .frozen ? "Unfreeze" : "Freeze") {
-                viewModel.setDisplayState(viewModel.displayState == .frozen ? .lyrics : .frozen)
+        VStack(spacing: 16) {
+            HStack(spacing: 20) {
+                Button("Lyrics") { viewModel.setDisplayState(.lyrics) }
+                    .focused($focus, equals: .stripFirst)
+                Button("Blackout") { viewModel.setDisplayState(.blackout) }
+                Button("Logo") { viewModel.setDisplayState(.logo) }
+                Button(viewModel.displayState == .frozen ? "Unfreeze" : "Freeze") {
+                    viewModel.setDisplayState(viewModel.displayState == .frozen ? .lyrics : .frozen)
+                }
+                Button("Choose Song") { isPickingSong = true }
+                Button("Number") { isEnteringNumber = true }
+                if viewModel.displayState == .frozen {
+                    IHBadge("Frozen", tint: IHColorTokens.accent)
+                }
             }
-            Button("Choose Song") { isPickingSong = true }
-            Button("Number") { isEnteringNumber = true }
-            if viewModel.displayState == .frozen {
-                IHBadge("Frozen", tint: IHColorTokens.accent)
-            }
+            // X1 (#2349): Larger Text, High Contrast and (VoiceOver only) Read Words.
+            TVAccessibilityControls(viewModel: viewModel)
         }
         .padding()
         .ihGlassCard()
         .padding(.bottom, 40)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Controls")
     }
 
     /// A focusable list of the loaded catalogue (`AppRootViewModel
@@ -231,6 +260,7 @@ public struct ProjectionSceneView: View {
     private var songPicker: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Choose a Song").font(.title2.bold()).foregroundStyle(IHProjectionPalette.palette(for: .standard).lyric.color)
+                .accessibilityAddTraits(.isHeader)
             if selectSongMessage == Self.signInNotice {
                 HStack(spacing: 20) {
                     Text(Self.signInNotice).foregroundStyle(IHProjectionPalette.palette(for: .standard).lyric.color)
@@ -244,6 +274,8 @@ public struct ProjectionSceneView: View {
                     SongSummaryRow(summary)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("\(summary.songbookAbbreviation) \(summary.displayNumber), \(summary.title)")
+                .accessibilityHint("Shows this song on the screen")
             }
             // `.scrollContentBackground` is unavailable on tvOS (D-1,
             // #1504) — its `List` already renders on a transparent/focus-

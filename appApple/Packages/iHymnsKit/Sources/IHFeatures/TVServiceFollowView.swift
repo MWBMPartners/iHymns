@@ -50,6 +50,8 @@ struct TVServiceFollowView: View {
     /// for its own navigation, and the strip holds the ONLY "Leave" control
     /// on this whole screen).
     @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverRunning
+    /// X1 (#2349): high contrast set by hand (the system's Increase Contrast is read by the canvas itself).
+    @AppStorage(TVAccessibilitySettings.highContrastKey) private var handSetHighContrast = false
 
     /// Whether the translucent status strip is showing while following —
     /// same "starts hidden on tvOS, a tap reveals it; always visible
@@ -207,8 +209,10 @@ struct TVServiceFollowView: View {
             lineIndex: rendered.position.lineIndex,
             displayState: projectionViewModel.displayState,
             isLoading: projectionViewModel.isLoadingSong,
-            textScale: projectionViewModel.textScale
+            textScale: projectionViewModel.textScale,
+            style: TVAccessibilityRules.projectionStyle(handSetHighContrast: handSetHighContrast)
         )
+        .tvProjectionAccessibility(projectionViewModel)
     }
 
     private var statusStrip: some View {
@@ -223,6 +227,7 @@ struct TVServiceFollowView: View {
                 // continuously updating for assistive tech.
                 .accessibilityAddTraits(.updatesFrequently)
             Button("Leave", role: .destructive) { Task { await coordinator.leave() } }
+            TVAccessibilityControls(viewModel: projectionViewModel)
         }
         .padding()
         .ihGlassCard()

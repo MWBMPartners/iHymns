@@ -32,6 +32,9 @@ struct TVHomeView: View {
                 }
         }
         .task { await viewModel.load() }
+        .onChange(of: message) { _, text in
+            if let text { AccessibilityNotification.Announcement(text).post() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .ihContentScopeDidReset)) { note in
             let reason = note.userInfo?[ContentScopeReset.reasonKey] as? String
             Task { await viewModel.handleScopeReset(reason: reason) }

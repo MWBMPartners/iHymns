@@ -51,6 +51,13 @@ struct TVAccountView: View {
             }
         }
         .navigationTitle("Account")
+        // A sign-out result or problem appears as plain text; say it, since VoiceOver does not re-read a changed view.
+        .onChange(of: message) { _, text in
+            if let text { AccessibilityNotification.Announcement(text).post() }
+        }
+        .onChange(of: isSigningOut) { _, now in
+            if now { AccessibilityNotification.Announcement("Signing out").post() }
+        }
         .confirmationDialog(
             "Some changes have not reached your account.",
             isPresented: Binding(get: { blocked != nil }, set: { if !$0 { blocked = nil } }),

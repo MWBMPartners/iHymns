@@ -19,6 +19,10 @@ struct TVNumberPadView: View {
     var onClose: () -> Void
 
     @State private var model: NumberEntryModel
+    /// X1 (#2349): the Siri Remote starts on key 1 (not on the book chips), so a number can be typed at once.
+    private enum FocusTarget: Hashable { case firstKey }
+    @FocusState private var focus: FocusTarget?
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverRunning
     private let memory: NumberEntryMemory
     private let palette = IHProjectionPalette.palette(for: .standard)
     private let keys: [[Int]] = [[1, 2, 3], [4, 5, 6], [7, 8, 9]]
@@ -34,11 +38,12 @@ struct TVNumberPadView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
-            Text("Song number").font(.title2.bold())
+            Text("Song number").font(.title2.bold()).accessibilityAddTraits(.isHeader)
             bookChoice
             Text(model.digits.isEmpty ? "Type a number" : model.digits)
                 .font(.system(.largeTitle, design: .rounded, weight: .bold)).monospacedDigit()
                 .accessibilityLabel(model.digits.isEmpty ? "No number typed" : "Number \(model.digits)")
+                .accessibilityAddTraits(.updatesFrequently)
             HStack(alignment: .top, spacing: 60) {
                 keypad
                 matchList
@@ -49,12 +54,26 @@ struct TVNumberPadView: View {
         .foregroundStyle(palette.lyric.color)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(palette.background.color.opacity(0.96))
+        .defaultFocus($focus, .firstKey)
+        // Say how many songs match, politely, as digits are typed.
+        .onChange(of: matchSummary) { _, text in
+            if voiceOverRunning, let text { AccessibilityNotification.Announcement(text).post() }
+        }
         #if os(tvOS)
         .onExitCommand(perform: onClose)
         #endif
     }
 
     private var result: NumberEntryResult { model.result(in: catalogue) }
+
+    /// What is said as the number grows: nothing for an empty number.
+    private var matchSummary: String? {
+        switch result {
+        case .empty: return nil
+        case .none: return NumberEntryResult.noneMessage
+        case .matches(let songs): return songs.count == 1 ? "1 song matches" : "\(songs.count) songs match"
+        }
+    }
 
     private var bookChoice: some View {
         ScrollView(.horizontal) {
@@ -95,7 +114,16 @@ struct TVNumberPadView: View {
         }
     }
 
+    @ViewBuilder
     private func digitKey(_ digit: Int) -> some View {
+        if digit == 1 {
+            digitButton(digit).focused($focus, equals: .firstKey)
+        } else {
+            digitButton(digit)
+        }
+    }
+
+    private func digitButton(_ digit: Int) -> some View {
         Button { model.append(digit: digit) } label: {
             Text("\(digit)").font(.title.bold()).frame(width: 90, height: 60)
         }

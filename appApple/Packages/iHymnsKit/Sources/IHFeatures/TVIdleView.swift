@@ -26,7 +26,7 @@ struct TVIdleView: View {
                 .foregroundStyle(IHColorTokens.accent.opacity(0.6))
                 .offset(x: drifted ? 140 : -140, y: drifted ? 70 : -70)
         }
-        .transition(.opacity)
+        .transition(reduceMotion ? .identity : .opacity)
         .onAppear {
             guard !reduceMotion else { return }
             withAnimation(.easeInOut(duration: 90).repeatForever(autoreverses: true)) { drifted = true }
