@@ -27,7 +27,8 @@ public struct SongEntityQuery: EntityStringQuery {
     }
 
     public func entities(matching string: String) async throws -> [SongEntity] {
-        SongEntityResolver.match(string, in: await rootViewModel.songSummariesForIntents())
+        // #2347: title/number/book first, then the server's lyric search, then offline fallback.
+        await rootViewModel.songsForSiriSearch(string).map(SongEntity.init(summary:))
     }
 
     /// The picker's default rows before the user types anything — "songs

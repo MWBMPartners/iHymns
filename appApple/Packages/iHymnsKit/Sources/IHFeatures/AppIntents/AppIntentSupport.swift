@@ -53,6 +53,7 @@ enum AppIntentGateError: Error, CustomLocalizedStringResourceConvertible {
     case joinCodeNotActive
     case serviceUnavailable
     case network
+    case noTVConnected
 
     /// Maps `AppRootViewModel.joinWithCode(_:)`'s thrown `LiveSyncError`
     /// onto the equivalent spoken-copy case — `.alreadyHosting`/
@@ -84,6 +85,8 @@ enum AppIntentGateError: Error, CustomLocalizedStringResourceConvertible {
             "iHymns is briefly unavailable — try again in a minute."
         case .network:
             "iHymns couldn't be reached. Check your connection and try again."
+        case .noTVConnected:
+            "No TV is connected."
         }
     }
 }

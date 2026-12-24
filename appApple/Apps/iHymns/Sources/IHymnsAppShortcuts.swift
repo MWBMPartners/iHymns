@@ -1,7 +1,7 @@
 // IHymnsAppShortcuts.swift
 // iHymns (iOS / iPadOS / macOS / visionOS shell)
 //
-// ELI5: Tells iOS/macOS "here are the eight things you can ask Siri to do in
+// ELI5: Tells iOS/macOS "here are the ten things you can ask Siri to do in
 // iHymns, and here's every phrase that should trigger each one" — this is
 // what makes "Hey Siri, open Amazing Grace in iHymns" (or the matching
 // Shortcuts action) actually work, system-wide, without the app even being
@@ -31,7 +31,7 @@ struct IHymnsAppIntentsPackage: AppIntentsPackage {
     }
 }
 
-/// The eight App Shortcuts this app exposes to Siri/Spotlight/the Shortcuts
+/// The ten App Shortcuts (Apple's limit is 10) this app exposes to Siri/Spotlight/the Shortcuts
 /// app out of the box — no user setup required, unlike a custom Shortcut
 /// the user builds themselves.
 struct IHymnsAppShortcuts: AppShortcutsProvider {
@@ -109,6 +109,26 @@ struct IHymnsAppShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "Resume Service",
             systemImageName: "play.circle"
+        )
+        // #2347 V1: find a song by some of its words. Siri asks "What words?" when none were said.
+        AppShortcut(
+            intent: SearchSongsIntent(),
+            phrases: [
+                "Search \(.applicationName)",
+                "Find a song in \(.applicationName)"
+            ],
+            shortTitle: "Search for a Song",
+            systemImageName: "magnifyingglass"
+        )
+        // #2347 V1: send a song to the connected TV; says "No TV is connected" until the phone link (R1) lands.
+        AppShortcut(
+            intent: ShowOnTVIntent(),
+            phrases: [
+                "Show on the TV in \(.applicationName)",
+                "Show \(\.$song) on the TV in \(.applicationName)"
+            ],
+            shortTitle: "Show on the TV",
+            systemImageName: "tv"
         )
     }
 }
