@@ -327,3 +327,7 @@ build or release is authorised. Details:
 
 One file per decision in `docs/decisions/` (index: `docs/decisions/README.md`). Search it before asking the owner
 anything; never edit a record, add a new one that names the one it replaces.
+
+## Apple security checkpoint · #2317 and #2318 · 24 December 2026
+
+Read the P0 checklist in `docs/HANDOFF.md` and D-040 before Apple work. Only use `bash appApple/Scripts/swift-test-isolated.sh` on a fixed branch. Use its `--recovery-core` option for synthetic recovery tests. Never run old tests, launch UI tests on personal environments, touch personal credentials or bypass a failed probe. Require explicit absence, verified removal, ownership checks and bounded TLS waits. Keep private diagnostics out of public records.

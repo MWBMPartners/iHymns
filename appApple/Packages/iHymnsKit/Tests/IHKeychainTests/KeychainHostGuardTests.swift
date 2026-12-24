@@ -17,7 +17,8 @@ struct KeychainHostGuardTests {
     }
 
     @Test("every real-Keychain operation answers 'not available' in a test host")
-    func realClientDoesNothing() {
+    func realClientDoesNothing() throws {
+        try #require(KeychainHostGuard.isRefused)
         let client = SystemSecItemClient()
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "app.ihymns.guard-probe"]
         #expect(client.add(query).status == errSecNotAvailable)
@@ -42,6 +43,11 @@ struct KeychainHostGuardTests {
         facts = app
         facts.environment = ["XCODE_RUNNING_FOR_PREVIEWS": "1"]
         #expect(KeychainHostGuard.isTestHost(facts))
+        for marker in ["IHYMNS_DENY_KEYCHAIN", "XCTestBundlePath", "XCTestSessionIdentifier", "XCTestConfigurationFilePath"] {
+            facts = app
+            facts.environment = [marker: "0"]
+            #expect(KeychainHostGuard.isTestHost(facts))
+        }
         for image in ["/a/PkgTests.xctest/Contents/MacOS/PkgTests", "/a/Testing.framework/Testing", "/a/libTesting.dylib"] {
             facts = app
             facts.loadedImagePaths = [image]

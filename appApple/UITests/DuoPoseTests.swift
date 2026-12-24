@@ -187,6 +187,7 @@ final class DuoPoseTests: DuoUITestCase {
         app.terminate()
         let again = XCUIApplication()
         again.launchArguments = ["-IHYMNS_SCREENSHOT_DEMO", "-IHYMNS_PLACE_FROM_DEFAULTS"]
+        again.launchEnvironment["IHYMNS_DENY_KEYCHAIN"] = "1"
         again.launch()
         XCTAssertTrue(again.wait(for: .runningForeground, timeout: 20))
         XCTAssertTrue(lyric(again).waitForExistence(timeout: 15), "the same song is shown after a relaunch")
@@ -209,6 +210,7 @@ final class DuoPoseTests: DuoUITestCase {
         app.terminate()
         let again = XCUIApplication()
         again.launchArguments = ["-IHYMNS_SCREENSHOT_DEMO", "-IHYMNS_PLACE_FROM_DEFAULTS"]
+        again.launchEnvironment["IHYMNS_DENY_KEYCHAIN"] = "1"
         again.launch()
         XCTAssertTrue(again.wait(for: .runningForeground, timeout: 20))
         XCTAssertTrue(lyric(again).waitForExistence(timeout: 15), "the pushed song is shown after a relaunch")

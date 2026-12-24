@@ -98,3 +98,7 @@ _Last updated: 2026-11-24._
 - **Editor safety and time zones (#2286):** rules 58 and 59 in `.claude/CLAUDE.md`; current state in `docs/HANDOFF.md`; plan `docs/plans/editor-safety-and-timezones-2286.md`. Pointer only.
 
 - Apple tests must never touch the Keychain (#2317, D-040, rule 60 in `.claude/CLAUDE.md`): run them only with `bash appApple/Scripts/swift-test-isolated.sh`.
+
+## Apple security checkpoint · #2317 and #2318 · 24 December 2026
+
+Read the P0 checklist in `docs/HANDOFF.md` and D-040 before Apple work. Only use `bash appApple/Scripts/swift-test-isolated.sh` on a fixed branch. Use its `--recovery-core` option for synthetic recovery tests. Never run old tests, launch UI tests on personal environments, touch personal credentials or bypass a failed probe. Require explicit absence, verified removal, ownership checks and bounded TLS waits. Keep private diagnostics out of public records.

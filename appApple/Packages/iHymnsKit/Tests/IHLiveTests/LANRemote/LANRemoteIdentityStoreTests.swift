@@ -202,4 +202,51 @@ struct LANRemoteIdentityStoreTests {
         #expect(client.items.isEmpty)
         #expect(try store.loadOrCreate().identity.fingerprint != first.fingerprint)
     }
+
+    @Test("success with no value is not absence, including legacy certificate reads")
+    func malformedSuccess() throws {
+        _ = try store.loadOrCreate()
+        client.removeAll { $0.attributes[kSecClass as String] as? String == kSecClassGenericPassword as String }
+        let before = client.snapshot()
+        client.fail(.copy, call: 3, with: errSecSuccess)
+        #expect(throws: LANRemoteIdentityError.self) { try store.loadOrCreate() }
+        #expect(client.snapshot() == before)
+    }
+
+    @Test("invalid public certificate data cannot cause key replacement")
+    func corruptRecordWithoutKey() throws {
+        _ = try store.loadOrCreate()
+        client.removeAll { $0.attributes[kSecClass as String] as? String == kSecClassKey as String }
+        #expect(client.update([kSecClass as String: kSecClassGenericPassword],
+                              [kSecValueData as String: Data([1])]) == errSecSuccess)
+        let before = client.snapshot()
+        #expect(throws: LANRemoteIdentityError.self) { try store.loadOrCreate() }
+        #expect(client.snapshot() == before)
+    }
+
+    @Test("a failed replacement key write preserves the old certificate")
+    func replacementFailure() throws {
+        _ = try store.loadOrCreate()
+        client.removeAll { $0.attributes[kSecClass as String] as? String == kSecClassKey as String }
+        let before = client.snapshot()
+        client.fail(.add, with: errSecInteractionNotAllowed)
+        #expect(throws: LANRemoteIdentityError.self) { try store.loadOrCreate() }
+        #expect(client.snapshot() == before)
+    }
+
+    @Test("expired credentials renew once with the same key")
+    func renewExpired() throws {
+        let old = try LANRemoteIdentityFactory.makeCredential(commonName: "TV", validityDays: 0)
+        client.seed([kSecClass as String: kSecClassKey, kSecAttrKeyClass as String: kSecAttrKeyClassPrivate,
+                     kSecAttrApplicationTag as String: Data(LANRemoteIdentityStore.persistentLabel.utf8),
+                     kSecValueRef as String: old.privateKey])
+        client.seed([kSecClass as String: kSecClassGenericPassword,
+                     kSecAttrService as String: LANRemoteIdentityStore.certificateDERService,
+                     kSecAttrAccount as String: LANRemoteIdentityStore.persistentLabel,
+                     kSecValueData as String: old.certificateDER])
+        let renewed = try store.loadOrCreate()
+        #expect(renewed.outcome == .replacedUnrecoverable)
+        #expect(try store.loadOrCreate().identity.fingerprint == renewed.identity.fingerprint)
+        #expect(client.items.count == 2)
+    }
 }

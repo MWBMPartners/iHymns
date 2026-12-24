@@ -60,3 +60,7 @@ The main tool for this project is **Claude Code**. Codex is usually the **review
 change, the fixes are made, and it reviews again until it finds nothing (standing-directives §13).
 Codex is also the **first fallback** if Claude is unavailable (§14). If you take over, record that in
 the handoff, and keep the handoff up to date as you go.
+
+## Apple security checkpoint · #2317 and #2318 · 24 December 2026
+
+Read the P0 checklist in `docs/HANDOFF.md` and D-040 before Apple work. Only use `bash appApple/Scripts/swift-test-isolated.sh` on a fixed branch. Use its `--recovery-core` option for synthetic recovery tests. Never run old tests, launch UI tests on personal environments, touch personal credentials or bypass a failed probe. Require explicit absence, verified removal, ownership checks and bounded TLS waits. Keep private diagnostics out of public records.

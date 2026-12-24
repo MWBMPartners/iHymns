@@ -11,3 +11,11 @@
 **Where:** #2317; `appApple/Packages/iHymnsKit/Sources/IHKeychain/`, `LANRemoteIdentityStore.swift`, `appApple/Scripts/swift-test-isolated.sh`, `tests/test-apple-keychain-isolation.js`, `tools/keychain-recovery/`; rule 60 in `.claude/CLAUDE.md`.
 
 **Supersedes:** Nothing.
+
+## Implementation clarification · 24 December 2026 · #2317 and #2318
+
+This extends the existing decision. Keep production credentials separate from every test, including UI child apps. Require in-memory clients and an operating system refusal check. Treat missing test evidence as a failed gate. Check repeated and concurrent resource counts even on disposable runners. Every temporary resource needs an owner and a bounded lifetime.
+
+Only an explicit not-found response establishes absence. Check every security-sensitive result and verify deletion. Preserve uncertain identities, including keys matched by public key despite legacy labels. Block reconnect on a pending revocation and tell the user when to retry or pair again.
+
+A recovery plan needs proven ownership, file identity, freshness, explicit approval and a verified recoverable backup. A typed statement or certificate export cannot establish recoverability. Recheck after confirmation and at each deletion. Test destructive operations only in a disposable environment with disposable credentials. Never lower TLS or authentication requirements to pass a test.

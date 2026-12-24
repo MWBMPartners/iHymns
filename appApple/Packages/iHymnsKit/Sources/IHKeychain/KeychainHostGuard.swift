@@ -16,8 +16,8 @@ import MachO
 
 /// Decides whether this process may touch the real Keychain.
 public enum KeychainHostGuard {
-    /// `true` inside a test host or an Xcode preview. Worked out once.
-    public static let isRefused: Bool = isTestHost(HostFacts.current())
+    /// Recheck on each call because a host can load a test bundle after startup.
+    public static var isRefused: Bool { isTestHost(HostFacts.current()) }
 
     /// The facts the decision rests on, separated so tests can feed any mix.
     public struct HostFacts: Sendable {
@@ -51,6 +51,9 @@ public enum KeychainHostGuard {
     public static func isTestHost(_ facts: HostFacts) -> Bool {
         if facts.hasXCTestClass { return true }
         if ["swiftpm-testing-helper", "xctest"].contains(facts.processName) { return true }
+        if facts.environment["IHYMNS_DENY_KEYCHAIN"] != nil { return true }
+        if facts.environment["XCTestBundlePath"] != nil { return true }
+        if facts.environment["XCTestSessionIdentifier"] != nil { return true }
         if facts.environment["XCTestConfigurationFilePath"] != nil { return true }
         if facts.environment["XCODE_RUNNING_FOR_PREVIEWS"] != nil { return true }
         return facts.loadedImagePaths.contains { path in

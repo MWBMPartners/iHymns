@@ -57,39 +57,49 @@ public struct LANRemoteIdentityStore: Sendable {
         var keys = try storedKeys()
 
         if let record {
+            // Validate before deciding that a missing private key means replacement.
+            let expired = try isExpired(record)
             if keys.isEmpty {
-                // Look twice before deciding the key is gone for good.
                 Thread.sleep(forTimeInterval: 0.25)
                 keys = try storedKeys()
-                if keys.isEmpty {
-                    // An older save may have left the key without our tag.
-                    // Replace only when NO private key fits the record.
-                    if let key = matchingKey(for: record, in: try allPrivateKeys()) {
-                        return (try LANRemoteIdentityFactory.assemble(certificateDER: record, privateKey: key), .loaded)
-                    }
-                    return try replaceRecord(commonName: commonName)
-                }
             }
-            if let key = matchingKey(for: record, in: keys) {
+            let candidates = keys.isEmpty ? try allPrivateKeys() : keys
+            if let key = try matchingKey(for: record, in: candidates) {
+                if expired { return try renew(key, commonName: commonName, previous: record) }
                 return (try LANRemoteIdentityFactory.assemble(certificateDER: record, privateKey: key), .loaded)
             }
-        } else if keys.isEmpty {
-            return try create(commonName: commonName, mayRetry: mayRetry)
+            guard keys.isEmpty else { throw LANRemoteIdentityError.persistentIdentityInconsistent }
+            return try replaceRecord(commonName: commonName, previous: record)
         }
+        if keys.isEmpty { return try create(commonName: commonName, mayRetry: mayRetry) }
+        guard keys.count == 1, let key = keys.first else { throw LANRemoteIdentityError.persistentIdentityInconsistent }
 
-        // There is a key but no usable certificate record. An older version
-        // may have left the certificate itself in the Keychain.
-        for der in try storedCertificateItems() {
-            if let key = matchingKey(for: der, in: keys) {
-                try writeRecord(der)
-                return (try LANRemoteIdentityFactory.assemble(certificateDER: der, privateKey: key), .restoredCertificateRecord)
-            }
+        // Multiple matching legacy certificates can have different pins. Never
+        // pick one according to the order in which the Keychain returned them.
+        let matches = try Set(storedCertificateItems().filter { try matchingKey(for: $0, in: keys) != nil })
+        guard matches.count <= 1 else { throw LANRemoteIdentityError.persistentIdentityInconsistent }
+        if let der = matches.first, try !isExpired(der) {
+            let identity = try LANRemoteIdentityFactory.assemble(certificateDER: der, privateKey: key)
+            try writeRecord(der, previous: nil)
+            return (identity, .restoredCertificateRecord)
         }
-        // A record that matches no key, and nothing to repair it with: stop.
-        guard record == nil, let key = keys.first else { throw LANRemoteIdentityError.persistentIdentityInconsistent }
+        return try renew(key, commonName: commonName, previous: nil)
+    }
+
+    private func isExpired(_ der: Data) throws -> Bool {
+        guard let cert = SecCertificateCreateWithData(nil, der as CFData),
+              SecCertificateCopyKey(cert) != nil,
+              let start = SecCertificateCopyNotValidBeforeDate(cert) as Date?,
+              let end = SecCertificateCopyNotValidAfterDate(cert) as Date?,
+              start < end, start <= Date() else { throw LANRemoteIdentityError.persistentIdentityInconsistent }
+        return end <= Date()
+    }
+
+    private func renew(_ key: SecKey, commonName: String, previous: Data?) throws -> (LANRemoteIdentity, Outcome) {
         let credential = try LANRemoteIdentityFactory.makeCredential(commonName: commonName, reusing: key)
-        try writeRecord(credential.certificateDER)
-        return (try LANRemoteIdentityFactory.assemble(certificateDER: credential.certificateDER, privateKey: key), .replacedUnrecoverable)
+        let identity = try LANRemoteIdentityFactory.assemble(certificateDER: credential.certificateDER, privateKey: key)
+        try writeRecord(credential.certificateDER, previous: previous)
+        return (identity, .replacedUnrecoverable)
     }
 
     // MARK: - Writing
@@ -105,35 +115,53 @@ public struct LANRemoteIdentityStore: Sendable {
         var record = recordQuery()
         record[kSecValueData as String] = credential.certificateDER
         record[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-        let recordStatus = client.add(record).status
+        record[kSecReturnPersistentRef as String] = true
+        let (recordStatus, result) = client.add(record)
         if recordStatus == errSecDuplicateItem, mayRetry { return try load(commonName: commonName, mayRetry: false) }
         try check(recordStatus, "add-certificate-record")
 
+        guard let recordRef = result as? Data, !recordRef.isEmpty else {
+            throw LANRemoteIdentityError.persistentIdentityInconsistent
+        }
         let added = addKey(credential.privateKey)
         guard added.status == errSecSuccess else {
-            try rollBack(keyRef: nil, original: added.status)
+            try removeOwned(recordRef, original: added.status)
             throw LANRemoteIdentityError.keychainUnavailable(operation: "add-key", status: added.status)
         }
+        // If the reference is missing, preserve both items for a fresh load.
+        guard let keyRef = added.ref, !keyRef.isEmpty else { throw LANRemoteIdentityError.persistentIdentityInconsistent }
         do {
             guard try storedCertificate() == credential.certificateDER,
-                  matchingKey(for: credential.certificateDER, in: try storedKeys()) != nil else {
+                  try matchingKey(for: credential.certificateDER, in: try storedKeys()) != nil else {
                 throw LANRemoteIdentityError.persistentIdentityInconsistent
             }
         } catch {
-            try rollBack(keyRef: added.ref, original: errSecInternalComponent)
+            try removeOwned(keyRef, original: errSecInternalComponent)
+            try removeOwned(recordRef, original: errSecInternalComponent)
             throw error
         }
         return (identity, .created)
     }
 
-    private func replaceRecord(commonName: String) throws -> (identity: LANRemoteIdentity, outcome: Outcome) {
+    private func replaceRecord(commonName: String, previous: Data) throws -> (identity: LANRemoteIdentity, outcome: Outcome) {
         let credential = try LANRemoteIdentityFactory.makeCredential(commonName: commonName)
         let identity = try LANRemoteIdentityFactory.assemble(
             certificateDER: credential.certificateDER, privateKey: credential.privateKey
         )
-        try writeRecord(credential.certificateDER)
-        // If this fails, the next launch sees "record, no key" and tries again.
-        try check(addKey(credential.privateKey).status, "add-key")
+        // Do not destroy the last copy of the previous pin if the key write fails.
+        let added = addKey(credential.privateKey)
+        try check(added.status, "add-key")
+        guard let ref = added.ref, !ref.isEmpty else { throw LANRemoteIdentityError.persistentIdentityInconsistent }
+        do {
+            guard try matchingKey(for: credential.certificateDER, in: storedKeys()) != nil else {
+                throw LANRemoteIdentityError.persistentIdentityInconsistent
+            }
+            try writeRecord(credential.certificateDER, previous: previous)
+        } catch {
+            // A failed read-back may hide a successful write. Keep a matching pair.
+            if try storedCertificate() == previous { try removeOwned(ref, original: errSecInternalComponent) }
+            throw error
+        }
         return (identity, .replacedUnrecoverable)
     }
 
@@ -147,31 +175,40 @@ public struct LANRemoteIdentityStore: Sendable {
         return (added.status, added.result as? Data)
     }
 
-    private func writeRecord(_ der: Data) throws {
-        let updated = client.update(recordQuery(), [kSecValueData as String: der])
-        guard updated == errSecItemNotFound else { return try check(updated, "update-certificate-record") }
-        var record = recordQuery()
-        record[kSecValueData as String] = der
-        record[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-        try check(client.add(record).status, "add-certificate-record")
+    private func writeRecord(_ der: Data, previous: Data?) throws {
+        if let previous {
+            guard try storedCertificate() == previous else { throw LANRemoteIdentityError.persistentIdentityInconsistent }
+            try check(client.update(recordQuery(), [kSecValueData as String: der]), "update-certificate-record")
+        } else {
+            var record = recordQuery()
+            record[kSecValueData as String] = der
+            record[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+            try check(client.add(record).status, "add-certificate-record")
+        }
+        guard try storedCertificate() == der else { throw LANRemoteIdentityError.persistentIdentityInconsistent }
     }
 
-    /// Removes only what `create` added.
-    private func rollBack(keyRef: Data?, original: OSStatus) throws {
-        var failure: OSStatus?
-        if let keyRef {
-            let status = client.delete(withPlatformKeychain([kSecValuePersistentRef as String: keyRef]))
-            if status != errSecSuccess, status != errSecItemNotFound { failure = status }
+    /// Never use a broad service or tag query to undo an individual insertion.
+    private func removeOwned(_ ref: Data, original: OSStatus) throws {
+        let query = withPlatformKeychain([kSecValuePersistentRef as String: ref])
+        let status = client.delete(query)
+        guard status == errSecSuccess || status == errSecItemNotFound else {
+            throw LANRemoteIdentityError.rollbackFailed(original: original, rollback: status)
         }
-        let status = client.delete(recordQuery())
-        if status != errSecSuccess, status != errSecItemNotFound { failure = status }
-        if let failure { throw LANRemoteIdentityError.rollbackFailed(original: original, rollback: failure) }
+        let after = client.copyMatching(query).status
+        guard after == errSecItemNotFound else {
+            throw LANRemoteIdentityError.rollbackFailed(original: original, rollback: after == errSecSuccess ? errSecDuplicateItem : after)
+        }
     }
 
     /// Deletes the persisted identity and checks it is gone. Un-pairs every
     /// remote, so no screen calls this; tests use it with a pretend Keychain.
     func reset() throws {
-        for query in [recordQuery(), keyQuery()] {
+        Self.lock.lock()
+        defer { Self.lock.unlock() }
+        guard let der = try storedCertificate(), try matchingKey(for: der, in: storedKeys()) != nil,
+              try storedKeys().count == 1 else { throw LANRemoteIdentityError.persistentIdentityInconsistent }
+        for query in [keyQuery(), recordQuery()] {
             let status = client.delete(query)
             if status != errSecItemNotFound { try check(status, "delete") }
         }
@@ -212,7 +249,7 @@ public struct LANRemoteIdentityStore: Sendable {
         let (status, result) = client.copyMatching(query)
         if status == errSecItemNotFound { return [] }
         try check(status, "read-key")
-        guard let values = result as? [AnyObject] else { throw LANRemoteIdentityError.persistentIdentityInconsistent }
+        guard let values = result as? [AnyObject], !values.isEmpty else { throw LANRemoteIdentityError.persistentIdentityInconsistent }
         return try values.map { value in
             // An odd answer must stop the load, never read as "no key".
             guard CFGetTypeID(value) == SecKeyGetTypeID() else { throw LANRemoteIdentityError.persistentIdentityInconsistent }
@@ -231,14 +268,21 @@ public struct LANRemoteIdentityStore: Sendable {
         let (status, result) = client.copyMatching(query)
         if status == errSecItemNotFound { return [] }
         try check(status, "read-certificates")
-        return result as? [Data] ?? []
+        guard let values = result as? [Data], !values.isEmpty else {
+            throw LANRemoteIdentityError.persistentIdentityInconsistent
+        }
+        return values
     }
 
-    private func matchingKey(for der: Data, in keys: [SecKey]) -> SecKey? {
+    private func matchingKey(for der: Data, in keys: [SecKey]) throws -> SecKey? {
         guard let certificate = SecCertificateCreateWithData(nil, der as CFData),
               let publicKey = SecCertificateCopyKey(certificate),
-              let wanted = SecKeyCopyExternalRepresentation(publicKey, nil) as Data? else { return nil }
-        return keys.first { (try? LANRemoteIdentityFactory.publicKeyData(of: $0)) == wanted }
+              let wanted = SecKeyCopyExternalRepresentation(publicKey, nil) as Data? else {
+            throw LANRemoteIdentityError.persistentIdentityInconsistent
+        }
+        let matches = try keys.filter { try LANRemoteIdentityFactory.publicKeyData(of: $0) == wanted }
+        guard matches.count <= 1 else { throw LANRemoteIdentityError.persistentIdentityInconsistent }
+        return matches.first
     }
 
     // MARK: - Queries

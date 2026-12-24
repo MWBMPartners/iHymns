@@ -142,3 +142,7 @@ same lockfile, so whichever merges first leaves the others conflicted and invite
 Dependabot settings group everything per ecosystem and branch; if several PRs already exist, fold them
 into one and close the rest with a pointer. Each branch is its own PR. Full text:
 `.claude/standing-directives.md` section 15.
+
+## Apple security checkpoint · #2317 and #2318 · 24 December 2026
+
+Read the P0 checklist in `docs/HANDOFF.md` and D-040 before Apple work. Only use `bash appApple/Scripts/swift-test-isolated.sh` on a fixed branch. Use its `--recovery-core` option for synthetic recovery tests. Never run old tests, launch UI tests on personal environments, touch personal credentials or bypass a failed probe. Require explicit absence, verified removal, ownership checks and bounded TLS waits. Keep private diagnostics out of public records.

@@ -24,6 +24,7 @@ class DuoUITestCase: XCTestCase {
         if requireHinge, XCUIDevice.shared.hinge != nil { setHinge(closed) }
         let app = XCUIApplication()
         app.launchArguments = ["-IHYMNS_SCREENSHOT_DEMO"] + extra
+        app.launchEnvironment["IHYMNS_DENY_KEYCHAIN"] = "1"
         app.launch()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
         return app

@@ -14,5 +14,7 @@
   (global-name-regex #"^com\.apple\.trustd"))
 (deny file-read* file-write*
   (regex #"^/Users/[^/]+/Library/Keychains(/|$)")
+  (subpath "/System/Library/Keychains")
+  (subpath "/private/var/root/Library/Keychains")
   (subpath "/Library/Keychains")
   (subpath "/private/var/db/mds"))

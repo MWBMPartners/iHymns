@@ -20,7 +20,7 @@
  *   4. Tests never construct the real client (except the test that proves it refuses), never build a
  *      Keychain-backed store without `client:`, and never call `AuthStorage.live()`.
  *   5. A `delete` on the client is never thrown away.
- *   6. The host guard reads no environment variable beyond the two that mark a test or preview.
+ *   6. The host guard reads no environment variable beyond the markers for tests and previews.
  *   7. Nothing runs a bare `swift test`: only the isolated runner does, and it keeps its probe, its
  *      sandbox and no unsandboxed fallback.
  *   8. Self-tests: each rule is run on a deliberately broken copy of the real tree and must report it.
@@ -65,7 +65,7 @@ function judge(swiftMap, scriptMap) {
     const p = [];
 
     // 1: one doorway
-    const callers = [...swiftMap].filter(([, c]) => /\bSecItem(Add|CopyMatching|Update|Delete)\s*\(/.test(c)).map(([f]) => f);
+    const callers = [...swiftMap].filter(([, c]) => /\bSecItem(Add|CopyMatching|Update|Delete)\b/.test(c)).map(([f]) => f);
     const doorway = [...swiftMap].find(([, c]) => /\bstruct\s+SystemSecItemClient\b/.test(c));
     if (!doorway) p.push('rule1: SystemSecItemClient not found');
     else {
@@ -76,7 +76,7 @@ function judge(swiftMap, scriptMap) {
     }
 
     // 2: nothing goes round it
-    const banned = /\b(kSecAttrIsPermanent|SecKeyGeneratePair|SecPKCS12Import|SecKeychain[A-Z]\w*|SecIdentityCreateWithCertificate|kSecClassIdentity|SecTrustSettings\w*|SecCertificateAddToKeychain)\b/;
+    const banned = /\b(kSecAttrIsPermanent|SecKeyGeneratePair|SecPKCS12Import|SecItemImport|SecKeychainItemImport|SecIdentitySetPreferred|SecCertificateSetPreferred|SecKeychain[A-Z]\w*|SecIdentityCreateWithCertificate|kSecClassIdentity|SecTrustSettings\w*|SecCertificateAddToKeychain)\b/;
     for (const [f, c] of swiftMap) {
         const m = banned.exec(c);
         if (m) p.push('rule2: ' + name(f) + ' uses ' + m[1]);
@@ -94,13 +94,23 @@ function judge(swiftMap, scriptMap) {
     // 4: tests cannot fall back to the real Keychain
     for (const [f, c] of swiftMap) {
         if (!isTest(f)) continue;
-        if (c.includes('SystemSecItemClient(') && name(f) !== 'KeychainHostGuardTests.swift') p.push('rule4: ' + name(f) + ' constructs the real client');
+        if (/\bSystemSecItemClient\b/.test(c) && name(f) !== 'KeychainHostGuardTests.swift') p.push('rule4: ' + name(f) + ' constructs the real client');
         for (const type of ['KeychainTokenStore', 'KeychainPairedTVStore', 'KeychainLANRemotePairingAuthority', 'LANRemoteIdentityStore']) {
             for (const call of callArguments(c, type)) {
                 if (!/\bclient\s*:/.test(call.args)) p.push('rule4: ' + name(f) + ' builds ' + type + ' without client:');
             }
         }
         if (/AuthStorage\s*\.\s*live\s*\(/.test(c)) p.push('rule4: ' + name(f) + ' calls AuthStorage.live()');
+    }
+
+    // A UI test launches a separate app. Each launch must deny access there too.
+    for (const [f, c] of swiftMap) {
+        if (!f.includes('UITests/')) continue;
+        for (const launch of c.matchAll(/(\w+)\.launch\s*\(/g)) {
+            if (!c.slice(0, launch.index).trimEnd().endsWith(launch[1] + '.launchEnvironment["IHYMNS_DENY_KEYCHAIN"] = "1"')) {
+                p.push('rule4: ' + name(f) + ' launches an app without Keychain denial');
+            }
+        }
     }
 
     // 5: delete results are used
@@ -113,7 +123,7 @@ function judge(swiftMap, scriptMap) {
     if (!guard) p.push('rule6: KeychainHostGuard not found');
     else {
         const read6 = [...guard[1].matchAll(/environment\s*\[\s*"([^"]+)"\s*\]/g)].map((m) => m[1]).sort();
-        if (read6.join(',') !== 'XCODE_RUNNING_FOR_PREVIEWS,XCTestConfigurationFilePath') p.push('rule6: the guard reads ' + read6.join(', '));
+        if (read6.join(',') !== 'IHYMNS_DENY_KEYCHAIN,XCODE_RUNNING_FOR_PREVIEWS,XCTestBundlePath,XCTestConfigurationFilePath,XCTestSessionIdentifier') p.push('rule6: the guard reads ' + read6.join(', '));
         if (/getenv\s*\(/.test(guard[1])) p.push('rule6: the guard must not call getenv');
     }
 
@@ -127,11 +137,16 @@ function judge(swiftMap, scriptMap) {
             p.push('rule7: ' + f + ' runs tests outside the isolated runner');
         }
     }
+    const ui = [...swiftMap.keys()].some(f => f.endsWith('UITests/DuoUITestCase.swift'));
+    if (!ui) p.push('rule4: UI launch sources missing');
     const runner = scriptMap.get(RUNNER);
+    if (runner && (!runner.includes('swift build --build-tests --disable-keychain') ||
+        runner.includes('--disable-sandbox') || !runner.includes('export IHYMNS_DENY_KEYCHAIN=1'))) p.push('rule7: build or child protection missing');
     if (!runner) p.push('rule7: the isolated runner is missing');
     else {
-        const lines = runner.split('\n').filter((l) => /^\s*[^#]*\bswift test\b/.test(l) && !/printf|echo/.test(l));
-        if (lines.length !== 1 || !/^\s*sandbox-exec -f "\$PROFILE" swift test /.test(lines[0])) p.push('rule7: the runner must run `swift test` once, inside sandbox-exec');
+        const lines = runner.split('\n').filter(l => l.includes('"$HELPER"') && !l.includes('-x "$HELPER"'));
+        if (lines.length !== 1 || !lines[0].trimStart().startsWith('sandbox-exec -f "$PROFILE" /usr/bin/env ') ||
+            /^\s*[^#\n]*\bswift test\b/m.test(runner)) p.push('rule7: only the isolated Swift Testing helper may run tests');
         if (!/sandbox-exec -f "\$PROFILE" "\$\{WORK\}\/probe" \|\| stop/.test(runner)) p.push('rule7: the runner must stop when the probe fails');
     }
     if (![...scriptMap].some(([f, c]) => f === '.github/workflows/apple.yml' && c.includes('run: bash appApple/Scripts/swift-test-isolated.sh'))) {
@@ -160,6 +175,8 @@ function broken(rule, map, suffix, fn) {
     const found = map === swift ? judge(copy, scripts) : judge(swift, copy);
     check('self-test: ' + rule, found.some((m) => m.startsWith(rule.split(' ')[0])), found.join('; ') || 'nothing reported');
 }
+broken('rule1: function alias', swift, 'KeychainPairedTVStore.swift', c => c + '\nlet save = Security.SecItemAdd\n');
+broken('rule4: UI app launch', swift, 'UITests/DuoUITestCase.swift', c => c + '\napp.launch()\n');
 broken('rule1: a direct SecItemAdd is caught', swift, 'KeychainPairedTVStore.swift', (c) => c + '\nfunc x() { SecItemAdd(q, nil) }\n');
 broken('rule1: a removed host check is caught', swift, 'IHKeychain/SecItemClient.swift', (c) => c.replace('guard !KeychainHostGuard.isRefused else { return errSecNotAvailable }', ''));
 broken('rule2: a permanent key is caught', swift, 'LANRemoteIdentity.swift', (c) => c + '\nlet a = kSecAttrIsPermanent\n');
@@ -170,7 +187,7 @@ broken('rule5: a discarded delete is caught', swift, 'LANRemoteIdentityStore.swi
 broken('rule6: an override variable is caught', swift, 'KeychainHostGuard.swift', (c) => c + '\nlet a = facts.environment["ALLOW_REAL_KEYCHAIN"]\n');
 broken('rule7: a bare swift test is caught', scripts, 'Scripts/check.sh', (c) => c + '\nswift test\n');
 broken('rule7: a bare swift test in the Fastfile is caught', scripts, 'fastlane/Fastfile', (c) => c + '\n  sh("cd x && swift test")\n');
-broken('rule7: an unsandboxed runner is caught', scripts, 'swift-test-isolated.sh', (c) => c.replace('sandbox-exec -f "$PROFILE" swift test', 'swift test'));
+broken('rule7: an unsandboxed runner is caught', scripts, 'swift-test-isolated.sh', (c) => c.replace('sandbox-exec -f "$PROFILE" /usr/bin/env', 'swift test'));
 broken('rule7: a runner that ignores the probe is caught', scripts, 'swift-test-isolated.sh', (c) => c.replace('"${WORK}/probe" || stop', '"${WORK}/probe" || true ||'));
 
 if (failures > 0) {
