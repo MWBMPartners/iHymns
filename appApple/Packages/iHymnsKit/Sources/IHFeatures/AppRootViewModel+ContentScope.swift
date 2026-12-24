@@ -14,6 +14,7 @@ import IHAPI
 import IHModels
 import IHPersistence
 import IHAppSupport
+import IHTopShelf
 
 extension Notification.Name {
     /// Posted (on the main actor) whenever what this device may show changed: a sign-in, a sign-out,
@@ -34,6 +35,8 @@ public enum ContentScopeReset {
     /// Posts the notification.
     @MainActor
     static func post(_ reason: Reason) {
+        // H2 (#2344): the Top Shelf banner is seen by the whole room, so it is emptied before anything else hears of the change.
+        TopShelfClearing.clearNow()
         NotificationCenter.default.post(name: .ihContentScopeDidReset, object: nil, userInfo: [reasonKey: reason.rawValue])
     }
 }
@@ -44,6 +47,7 @@ extension AppRootViewModel {
     func applyContentScope(_ scope: ContentScope?, memory: ContentScopeMemory = ContentScopeMemory()) async {
         let decision = ContentScopeChange.decide(previous: memory.load(), next: scope)
         if decision == .clear {
+            TopShelfClearing.clearNow() // H2: before anything else is emptied
             await clearContentScopedLocalData()
         }
         if decision != .none, let scope {
@@ -69,6 +73,7 @@ extension AppRootViewModel {
     /// kind seen was `.licensed` everything saved for a licensed reader goes. Always forgets the
     /// remembered kind.
     func clearContentScopeAtSignOut(memory: ContentScopeMemory = ContentScopeMemory()) async {
+        TopShelfClearing.clearNow() // H2: first thing, before the sign-out finishes its cleaning
         if memory.load() == .licensed {
             await clearContentScopedLocalData(post: false)
         }

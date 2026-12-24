@@ -182,6 +182,9 @@ public enum DeepLinkRouter {
     /// a partial match — a Universal Link with a missing trailing segment
     /// is malformed, never "close enough."
     public static func resolve(_ url: URL) -> DeepLink? {
+        // H2 (#2344): the Apple TV Top Shelf banner opens the app with `ihymns://song/<SongId>`. A TV app is
+        // not handed web Universal Links, so this one own-scheme shape is understood as well. Nothing else is.
+        if url.scheme?.lowercased() == "ihymns" { return resolveOwnScheme(url) }
         // Host compared case-insensitively — DNS hosts are case-insensitive,
         // and while Apple normally normalizes the delivered host, an
         // uppercased `HTTPS://IHYMNS.APP/...` link would otherwise fail-closed
@@ -213,6 +216,14 @@ public enum DeepLinkRouter {
         default:
             return nil
         }
+    }
+
+    /// `ihymns://song/<SongId>` only (what `TopShelfLink.url(forSong:)` builds). Any other shape is nil.
+    private static func resolveOwnScheme(_ url: URL) -> DeepLink? {
+        guard url.host?.lowercased() == "song" else { return nil }
+        let segments = url.pathComponents.filter { $0 != "/" }
+        guard segments.count == 1, let songID = SongID(rawValue: segments[0]) else { return nil }
+        return .song(songID)
     }
 
     /// The `/song/<id>` · `/songbook/<abbr>` · `/work/<slug>` ·

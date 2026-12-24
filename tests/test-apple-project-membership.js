@@ -81,6 +81,13 @@ const gone = missing(pbx, tracked);
 check(gone.length === 0, 'every one of them is built by its own target');
 gone.forEach((f) => console.log(`        not in its target: appApple/${f} (add it to the target in Xcode)`));
 
+/* H2 (#2344): the Top Shelf extension is a real target and builds its own files (a new extension file that nobody
+ * adds is caught by the scan above; this proves the target itself is there to be scanned). */
+const topShelf = membership(pbx).get('iHymnsTopShelf');
+check(!!topShelf && topShelf.has('Apps/iHymnsTopShelf/Sources/ContentProvider.swift'), 'the Top Shelf extension target builds ContentProvider.swift');
+check(!!topShelf && [...topShelf].every((f) => f.startsWith('Apps/iHymnsTopShelf/')), 'the Top Shelf extension builds only its own files');
+check(tracked.some((f) => f.startsWith('Apps/iHymnsTopShelf/Sources/')), 'the extension sources are tracked by git (git add them)');
+
 /* Self-tests: a file the project has never heard of, and a file taken out of a build phase. */
 check(missing(pbx, [...tracked, 'Apps/iHymns/Sources/NotAdded.swift']).length === 1, 'self-test: an unlisted new file is caught');
 const dropped = pbx.replace(/^\t\t\t\t[0-9A-F]{24} \/\* IHymnsAppShortcuts\.swift in Sources \*\/,\n/m, '');

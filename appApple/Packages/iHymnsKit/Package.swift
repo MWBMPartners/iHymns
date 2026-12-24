@@ -18,7 +18,7 @@
 // enforced by the `dependencies:` arrays and the gates in Scripts/):
 //
 //   IHFeatures  (screens + view models)
-//      ├── IHModels, IHAPI, IHAuth, IHPersistence, IHLive, IHDesign, IHAppSupport, IHLog, IHLiveActivity
+//      ├── IHModels, IHAPI, IHAuth, IHPersistence, IHLive, IHDesign, IHAppSupport, IHLog, IHLiveActivity, IHTopShelf
 //   IHAuth        → IHAPI, IHModels, IHLog, IHKeychain
 //   IHAPI         → IHModels, IHLog
 //   IHPersistence → IHModels                (+ GRDB.swift, external dep)
@@ -62,7 +62,8 @@ let package = Package(
         .library(name: "IHDesign", targets: ["IHDesign"]),
         .library(name: "IHFeatures", targets: ["IHFeatures"]),
         .library(name: "IHAppSupport", targets: ["IHAppSupport"]),
-        .library(name: "IHLiveActivity", targets: ["IHLiveActivity"])
+        .library(name: "IHLiveActivity", targets: ["IHLiveActivity"]),
+        .library(name: "IHTopShelf", targets: ["IHTopShelf"])
     ],
 
     dependencies: [
@@ -343,7 +344,8 @@ let package = Package(
                 "IHDesign",
                 "IHAppSupport",
                 "IHLog",
-                "IHLiveActivity"
+                "IHLiveActivity",
+                "IHTopShelf"
             ],
             swiftSettings: sharedSwiftSettings
         ),
@@ -368,6 +370,17 @@ let package = Package(
                 "IHFeatures", "IHAPI", "IHAuth", "IHLive", "IHModels", "IHPersistence",
                 "IHAppSupport", "IHTestFixtures", "IHAPITestSupport", "IHLiveActivity"
             ],
+            swiftSettings: sharedSwiftSettings
+        ),
+
+        // MARK: - IHTopShelf (→ Foundation only)
+        // The tiny file the Apple TV app writes for its Top Shelf extension, and the link a tile opens
+        // (#2344, D-045). The extension imports ONLY this: no sign-in, no Keychain, no network, no IHAPI.
+        // Keep it free of every other iHymnsKit module (guarded by tests/test-apple-top-shelf.js).
+        .target(name: "IHTopShelf", swiftSettings: sharedSwiftSettings),
+        .testTarget(
+            name: "IHTopShelfTests",
+            dependencies: ["IHTopShelf", "IHAppSupport", "IHModels"],
             swiftSettings: sharedSwiftSettings
         ),
 

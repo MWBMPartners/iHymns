@@ -24,6 +24,8 @@ public final class TVHomeViewModel {
     private let rootViewModel: AppRootViewModel
     private let store: RecentlyProjectedStore
     private let defaults: UserDefaults
+    /// H2 (#2344): writes the Apple TV home-screen banner's note from what Home shows.
+    private let topShelf: TopShelfPublisher
 
     private(set) var songbooks: [Songbook] = []
     private(set) var recentlyProjected: [RecentlyProjectedEntry]
@@ -31,11 +33,12 @@ public final class TVHomeViewModel {
     private(set) var isRefreshingAfterReset = false
 
     public init(rootViewModel: AppRootViewModel, store: RecentlyProjectedStore = RecentlyProjectedStore(),
-                defaults: UserDefaults = .standard) {
+                defaults: UserDefaults = .standard, topShelf: TopShelfPublisher? = nil) {
         self.rootViewModel = rootViewModel
         self.home = HomeViewModel(rootViewModel: rootViewModel)
         self.store = store
         self.defaults = defaults
+        self.topShelf = topShelf ?? TopShelfPublisher()
         self.recentlyProjected = store.load()
     }
 
@@ -80,6 +83,14 @@ public final class TVHomeViewModel {
         await rootViewModel.loadCatalogueIfNeeded()
         await home.loadIfNeeded()
         if songbooks.isEmpty, let books = try? await rootViewModel.songbooks() { songbooks = books }
+        publishTopShelf()
+    }
+
+    /// Updates the banner note from what Home shows now. Never account history (the room sees the banner),
+    /// and nothing at all while the list is being fetched again after a change of reader.
+    private func publishTopShelf() {
+        guard !isRefreshingAfterReset, state == .ready else { return }
+        topShelf.publish(shelves: shelves(ownTV: false))
     }
 
     /// The Retry button: fetch everything again.
@@ -87,12 +98,14 @@ public final class TVHomeViewModel {
         await rootViewModel.loadCatalogue()
         await home.load()
         if let books = try? await rootViewModel.songbooks() { songbooks = books }
+        publishTopShelf()
     }
 
     /// Called when a song actually went on this TV's screen, by any driver (Siri Remote, phone, service).
     public func recordProjected(_ id: SongID) {
         store.record(id)
         recentlyProjected = store.load()
+        publishTopShelf()
     }
 
     /// The hook for `.ihContentScopeDidReset` (reason raw value as in `ContentScopeReset.Reason`).

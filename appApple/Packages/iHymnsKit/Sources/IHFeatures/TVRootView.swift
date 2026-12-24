@@ -39,6 +39,7 @@
 // branch, which this task does NOT touch (dead code for now — a future PR
 // may consolidate the two root views).
 import IHAPI
+import IHAppSupport
 import IHLive
 import SwiftUI
 
@@ -191,6 +192,13 @@ public struct TVRootView: View {
         }
         .onChange(of: scenePhase) { _, newPhase in
             followCoordinator.setScenePhaseActive(newPhase == .active)
+        }
+        .onOpenURL { url in
+            // A Top Shelf tile (#2344) opens `ihymns://song/<id>`. The song goes through the same gated
+            // fetch as every other press, so a song this reader may not see is refused, never shown.
+            guard case .song(let songId)? = DeepLinkRouter.resolve(url) else { return }
+            selectedTab = TVTab.project.rawValue
+            Task { _ = await projectionViewModel.selectSong(songId: songId) }
         }
         .onReceive(NotificationCenter.default.publisher(for: .ihTVSignInRequested)) { _ in
             // The projection notice's "Sign in" button asks for Settings (it cannot change tabs itself).

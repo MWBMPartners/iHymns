@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  PrivacyInfo.xcprivacy — `iHymnsTopShelf` (Apple TV Top Shelf extension), #2344.
+
+  ELI5: Apple's privacy form for the banner. The banner only reads a small note and some pictures the TV app
+  saved in a shared folder. It collects nothing, tracks nothing and uses none of the Apple "required reason"
+  features (no UserDefaults, no file dates, no disk space, no system clock readings beyond the current date).
+
+  DETAILED: The extension imports only `TVServices` and `IHTopShelf` (Foundation). It never touches the network,
+  the sign-in or the Keychain (guard: tests/test-apple-top-shelf.js), so this manifest is correctly empty.
+-->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>NSPrivacyTracking</key>
+    <false/>
+    <key>NSPrivacyTrackingDomains</key>
+    <array/>
+    <key>NSPrivacyCollectedDataTypes</key>
+    <array/>
+    <key>NSPrivacyAccessedAPITypes</key>
+    <array/>
+</dict>
+</plist>

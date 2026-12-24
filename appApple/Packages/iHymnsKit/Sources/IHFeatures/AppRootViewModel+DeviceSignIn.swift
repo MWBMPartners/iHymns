@@ -41,6 +41,7 @@ extension AppRootViewModel {
     /// Like `signOut(discardUnsent:)` (PR 3b, I5): with the account sync on, unsent changes are sent
     /// first, and if any remain this throws `SignOutBlockedByUnsentChanges` before anything is done.
     public func signOutEverywhere(discardUnsent: Bool = false) async throws {
+        TopShelfClearing.clearNow() // H2 (#2344): the banner goes before the sign-out completes
         try await ensureNothingUnsent(discardUnsent: discardUnsent)
         do {
             try await sessionController.signOutEverywhere()

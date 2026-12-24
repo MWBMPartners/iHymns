@@ -105,6 +105,7 @@ extension AppRootViewModel {
     /// `AppRootViewModel+SignOutCheck.swift`). `discardUnsent: true` is the person's explicit
     /// "Sign out anyway". With the account sync off this is exactly the older sign-out.
     public func signOut(discardUnsent: Bool = false) async throws {
+        TopShelfClearing.clearNow() // H2 (#2344): the banner goes before the sign-out completes
         try await ensureNothingUnsent(discardUnsent: discardUnsent)
         do {
             try await sessionController.signOut()
