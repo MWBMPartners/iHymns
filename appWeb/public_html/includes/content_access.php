@@ -138,6 +138,23 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'db_mysql.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'licences.php';
 
 /**
+ * Does this presence token ride a live CCLI licence? (#2338, rule #26)
+ *
+ * The ONE doorway to serviceMode_presenceCcliNumber(). Both the song-access
+ * check below and the TV projector's church-logo offer (service_mode.php)
+ * ask through here, so there is still only one call site of the licence core.
+ * Fails closed: any missing helper or DB trouble means "no".
+ *
+ * ELI5: "is this person sitting in a service whose church has paid for the words?"
+ */
+function contentAccessPresenceHoldsCcli(\mysqli $db, string $presenceToken): bool
+{
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'service_mode.php';
+    if (!function_exists('serviceMode_presenceCcliNumber')) { return false; }
+    return serviceMode_presenceCcliNumber($db, $presenceToken, serviceMode_channel()) !== null;
+}
+
+/**
  * Does a restriction whose AppliesToAction = $ruleAction govern the requested
  * $action? (#1120) CCLI (and most licences) separate DISPLAY from REPRODUCTION,
  * so a rule can target one action without gating the others:
@@ -415,8 +432,7 @@ function checkContentAccess(string $entityType, string $entityId, ?int $userId, 
        helper itself catches internally and returns null on any DB trouble. */
     if ($presenceToken !== null && $presenceToken !== '') {
         require_once __DIR__ . DIRECTORY_SEPARATOR . 'service_mode.php';
-        if (function_exists('serviceMode_presenceCcliNumber')
-            && serviceMode_presenceCcliNumber($db, $presenceToken, serviceMode_channel()) !== null) {
+        if (contentAccessPresenceHoldsCcli($db, $presenceToken)) {
             $userLicenceTypes[] = 'ccli';
         }
     }

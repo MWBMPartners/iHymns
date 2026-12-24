@@ -22541,6 +22541,14 @@ paths:
                   type: string
                   maxLength: 64
                   description: Client-minted stable per-device id.
+                role:
+                  type: string
+                  enum: [congregant, projector]
+                  description: |
+                    Optional. `congregant` (default; also used for anything unrecognised) or
+                    `projector` (a venue screen such as the Apple TV app). Only `projector`
+                    can receive `orgName` / `orgLogo` in the reply. The request never names
+                    an organisation: the server uses the session's own.
       responses:
         "200":
           description: Joined — includes the session's current broadcast state for an immediate follow
@@ -22559,6 +22567,28 @@ paths:
                   state:
                     $ref: "#/components/schemas/LiveSessionState"
                   revision: { type: integer }
+                  orgName:
+                    type: string
+                    description: |
+                      Present only for `role: projector`, only when the session's own organisation
+                      is active and holds a live licence (the same check that unlocks copyrighted
+                      words for a present congregation), and only on this docroot's channel.
+                      The church's name, for the venue screen to show when there is no picture.
+                  orgLogo:
+                    type: object
+                    description: |
+                      Present only under the same conditions as `orgName`, and only when the church
+                      has an active **PNG** logo (the TV must not be assumed to draw SVG; an
+                      SVG-only church gets no `orgLogo`). Chosen with the shared projector logo
+                      rules (emblem, then reversed, then favicon).
+                    properties:
+                      type: { type: string, enum: [image/png] }
+                      url:
+                        type: string
+                        description: Root-relative address (`/org-logo?org=…&kind=…&variant=…&v=…`, never `.php`) of the picture for a dark backdrop. Load it from the same host the API call went to.
+                      lightUrl:
+                        type: string
+                        description: Same, for a light backdrop. Absent when the church has no picture suitable for one (for example only a white-on-dark `reversed` logo).
         "400":
           description: Missing/invalid code or presenceDeviceId
           content: { application/json: { schema: { type: object, properties: { ok: { type: boolean, example: false }, error: { type: string } } } } }

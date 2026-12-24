@@ -77,6 +77,8 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'environment.php';
    db_mysql.php + ccli_validator.php and depends on nothing here, so there is no
    require cycle. */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'licences.php';
+/* L2 (#2338): the themed logo resolver the TV projector branding delegates to (no includes of its own). */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'org_logo_helpers.php';
 
 /** Rotation horizon + grace for a join code (the current+previous window). */
 const SERVICE_MODE_CODE_TTL_SECONDS   = 75;
@@ -1487,6 +1489,181 @@ function serviceMode_presenceCcliNumber(\mysqli $db, string $presenceToken, stri
         error_log('[service_mode/presenceCcli] ' . $e->getMessage());
         return null;
     }
+}
+
+/* =============================================================================
+ * L2 (#2338, Apple TV programme) — the church's logo for the TV projector.
+ * =============================================================================
+ * ELI5: when an Apple TV joins a service as the venue's screen, it can show the
+ * church's logo while it follows. This section decides, on the SERVER, whether
+ * the TV is allowed to be told about that logo, and if so which picture and
+ * which address. The TV never tells the server which church it wants.
+ *
+ * DETAILED: four gates, ALL must pass, otherwise nothing at all is sent (the
+ * response is byte-identical to a plain congregant's):
+ *   1. role is 'projector' (a phone follower never gets branding);
+ *   2. the session is on THIS docroot's Channel (rule #26 — re-checked here on
+ *      top of serviceMode_resolveJoin()'s own Channel filter, so a future
+ *      change to the lookup cannot silently drop the wall);
+ *   3. the organisation is the SESSION'S own (`tblLiveFollowSessions.OrgId`) —
+ *      never a value from the request body;
+ *   4. the church holds a live licence: delegated to
+ *      serviceMode_presenceCcliNumber() (the ONE licence core, #1668), called
+ *      with the presence token just minted — not a second licence query.
+ * The picture comes from the ONE themed resolver
+ * (`ihymnsOrgLogoResolveThemedAsset(..., 'projector', ...)`, rule #42) over
+ * ACTIVE **PNG** rows only: the TV must not be assumed to draw SVG. An
+ * SVG-only church gets its NAME (if any) but no picture address. The address
+ * is the extensionless `/org-logo?...` alias (never `.php`, rule #42) so the TV
+ * loads it as a plain image from the same host. `lightUrl` is for a light
+ * backdrop; the `reversed` kind's 'default' variant (light-on-dark by
+ * definition) is never offered for it, so a white logo never lands on white.
+ *
+ * @link .claude/CLAUDE.md rule #42  organisation logos / themed resolver
+ * @link docs/plans/apple-tv-programme.md  phase L2
+ */
+
+/**
+ * PURE gate 1-3: the organisation id the TV may be shown branding for, or null.
+ *
+ * @param array<string,mixed> $sess  a row from serviceMode_resolveJoin()
+ */
+function serviceMode_projectorBrandingOrgId(array $sess, string $role, string $channel): ?int
+{
+    if ($role !== 'projector') {
+        return null;
+    }
+    if ((string)($sess['Channel'] ?? '') !== $channel) {
+        return null;
+    }
+    $org = $sess['OrgId'] ?? null;
+    if ($org === null || (int)$org <= 0) {
+        return null;
+    }
+    return (int)$org;
+}
+
+/**
+ * PURE: build the root-relative serving address for one resolved logo asset.
+ *
+ * @param array{kind:string,variant:string} $asset
+ */
+function serviceMode_projectorLogoUrl(int $orgId, array $asset, string $sha): string
+{
+    return '/org-logo?org=' . $orgId
+        . '&kind=' . rawurlencode($asset['kind'])
+        . '&variant=' . rawurlencode($asset['variant'])
+        . '&v=' . rawurlencode($sha);
+}
+
+/**
+ * PURE: from an organisation's logo rows (orgLogoListForOrg() shape) work out
+ * the TV picture addresses. PNG + ACTIVE rows only.
+ *
+ * @param list<array<string,mixed>> $logoRows
+ * @return array{type:string,url:string,lightUrl?:string}|null  null = no usable PNG
+ */
+function serviceMode_projectorLogoFromRows(int $orgId, array $logoRows): ?array
+{
+    $png = array_values(array_filter(
+        $logoRows,
+        static fn(array $r): bool => (int)($r['IsActive'] ?? 0) === 1 && (string)($r['Mime'] ?? '') === 'image/png'
+    ));
+    if (!$png) {
+        return null;
+    }
+    $shaByKey = [];
+    $toAvail  = static function (array $rows) use (&$shaByKey): array {
+        $out = [];
+        foreach ($rows as $r) {
+            $k = (string)$r['Kind'] . '|' . (string)$r['Variant'];
+            $shaByKey[$k] = (string)($r['Sha256'] ?? '');
+            $out[] = ['kind' => (string)$r['Kind'], 'variant' => (string)$r['Variant']];
+        }
+        return $out;
+    };
+    $dark = ihymnsOrgLogoResolveThemedAsset($toAvail($png), 'projector', 'dark');
+    if ($dark === null) {
+        return null;
+    }
+    $result = [
+        'type' => 'image/png',
+        'url'  => serviceMode_projectorLogoUrl($orgId, $dark, $shaByKey[$dark['kind'] . '|' . $dark['variant']] ?? ''),
+    ];
+    /* A light backdrop: never offer the 'reversed' kind's default (light-on-dark) rendition. */
+    $lightRows = array_values(array_filter(
+        $png,
+        static fn(array $r): bool => !((string)$r['Kind'] === 'reversed' && (string)$r['Variant'] === 'default')
+    ));
+    $light = ihymnsOrgLogoResolveThemedAsset($toAvail($lightRows), 'projector', 'light');
+    if ($light !== null) {
+        $result['lightUrl'] = serviceMode_projectorLogoUrl($orgId, $light, $shaByKey[$light['kind'] . '|' . $light['variant']] ?? '');
+    }
+    return $result;
+}
+
+/**
+ * The branding the TV projector may be told about its church, or null (send nothing).
+ *
+ * @param array<string,mixed> $sess  a row from serviceMode_resolveJoin()
+ * @return array{orgName:string,orgLogo:?array}|null
+ */
+function serviceMode_projectorOrgBranding(\mysqli $db, array $sess, string $role, string $channel, string $presenceToken): ?array
+{
+    $orgId = serviceMode_projectorBrandingOrgId($sess, $role, $channel);
+    if ($orgId === null) {
+        return null;
+    }
+    try {
+        /* Gate 4 — the ONE licence doorway (content_access.php wraps the licence
+           core, rule #26). Not licensed (or any error) = nothing. */
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'content_access.php';
+        if (!contentAccessPresenceHoldsCcli($db, $presenceToken)) {
+            return null;
+        }
+        $stmt = $db->prepare('SELECT Name FROM tblOrganisations WHERE Id = ? AND IsActive = 1 LIMIT 1');
+        $stmt->bind_param('i', $orgId);
+        $stmt->execute();
+        $row = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+        if (!$row) {
+            return null;
+        }
+        $name = trim((string)($row['Name'] ?? ''));
+        $logo = null;
+        if (orgLogoTableExists($db)) {
+            $logo = serviceMode_projectorLogoFromRows($orgId, orgLogoListForOrg($db, $orgId));
+        }
+        if ($name === '' && $logo === null) {
+            return null;
+        }
+        return ['orgName' => mb_substr($name, 0, 100), 'orgLogo' => $logo];
+    } catch (\Throwable $e) {
+        error_log('[service_mode/projectorBranding] ' . $e->getMessage());
+        return null;
+    }
+}
+
+/**
+ * PURE: the extra `service_join` response fields for a branding result — `[]`
+ * when there is none, so the response is then identical to a congregant's.
+ *
+ * @param array{orgName:string,orgLogo:?array}|null $branding
+ * @return array<string,mixed>
+ */
+function serviceMode_projectorBrandingFields(?array $branding): array
+{
+    if ($branding === null) {
+        return [];
+    }
+    $fields = [];
+    if ($branding['orgName'] !== '') {
+        $fields['orgName'] = $branding['orgName'];
+    }
+    if (!empty($branding['orgLogo'])) {
+        $fields['orgLogo'] = $branding['orgLogo'];
+    }
+    return $fields;
 }
 
 /* =============================================================================

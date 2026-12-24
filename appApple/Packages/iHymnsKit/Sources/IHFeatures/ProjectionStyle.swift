@@ -20,6 +20,8 @@ public struct ProjectionStyle: Sendable, Equatable {
     public var verticalMargin: CGFloat
     /// Colour set used when the system's Increase Contrast is off.
     public var colourSet: IHProjectionColourSet
+    /// What is behind the words (black by default; the phone's theme menu chooses, #2338).
+    public var backdrop: ProjectionBackdrop
     /// How long the corner caption stays before it fades.
     public var captionHold: Duration
     /// Smallest the words may shrink to (fraction of the full size) before a verse is split into pages.
@@ -30,11 +32,12 @@ public struct ProjectionStyle: Sendable, Equatable {
     public init(
         sideMargin: CGFloat = 80, verticalMargin: CGFloat = 60,
         colourSet: IHProjectionColourSet = .standard, captionHold: Duration = .seconds(5),
-        minimumScale: CGFloat = 0.6, allowsPaging: Bool = true
+        minimumScale: CGFloat = 0.6, allowsPaging: Bool = true, backdrop: ProjectionBackdrop = .default
     ) {
         self.sideMargin = sideMargin
         self.verticalMargin = verticalMargin
         self.colourSet = colourSet
+        self.backdrop = backdrop
         self.captionHold = captionHold
         self.minimumScale = minimumScale
         self.allowsPaging = allowsPaging
@@ -49,6 +52,11 @@ public struct ProjectionStyle: Sendable, Equatable {
     /// The set to draw with: the system's Increase Contrast always wins.
     public func effectiveColourSet(increaseContrast: Bool) -> IHProjectionColourSet {
         increaseContrast ? .highContrast : colourSet
+    }
+
+    /// The colours to draw with: the backdrop's own set, in the effective colour set (Increase Contrast wins).
+    public func palette(increaseContrast: Bool) -> IHProjectionPalette {
+        .palette(for: effectiveColourSet(increaseContrast: increaseContrast), backdrop: backdrop)
     }
 
     /// True for a language written right to left (Arabic, Hebrew, Persian, Urdu...).

@@ -34,6 +34,7 @@
 import IHAPI
 import IHLive
 import IHModels
+import Foundation
 import Observation
 
 /// Drives the tvOS Live tab: join-by-code, phase tracking, and keeping the
@@ -103,6 +104,10 @@ public final class TVServiceFollowCoordinator {
     /// Set whenever the step changes; the view posts it to VoiceOver.
     public private(set) var announcement: StepAnnouncement?
 
+    /// The church being followed: its name and PNG logo address, from the join reply (L2, #2338). Only ever set
+    /// while following, and thrown away the moment the TV leaves, so it can never outlive the service.
+    public private(set) var churchBrand: ProjectionChurchBrand?
+
     /// The words for `run`, or nil when there is no strip to show (no run, or the leader hid the order).
     public var runPresentation: ServiceRunPresentation? {
         guard let run else { return nil }
@@ -112,16 +117,22 @@ public final class TVServiceFollowCoordinator {
     private let projectionViewModel: ProjectionViewModel
     private let engine: ServiceModeEngine
     private let orderNoticeHold: Duration
+    /// The host the logo address is resolved against (the app's own API host); `nil` = never show a church logo.
+    private let assetBaseURL: URL?
     private var hasStarted = false
     private var eventsTask: Task<Void, Never>?
     private var noticeTask: Task<Void, Never>?
     private var lastAnnouncedKey = ""
     private var announcementCounter = 0
 
-    public init(projectionViewModel: ProjectionViewModel, engine: ServiceModeEngine, orderNoticeHold: Duration = .seconds(8)) {
+    public init(
+        projectionViewModel: ProjectionViewModel, engine: ServiceModeEngine, orderNoticeHold: Duration = .seconds(8),
+        assetBaseURL: URL? = nil
+    ) {
         self.projectionViewModel = projectionViewModel
         self.engine = engine
         self.orderNoticeHold = orderNoticeHold
+        self.assetBaseURL = assetBaseURL
     }
 
     /// The TV's own service engine (#1561, #2341): its saved state lives under its own key names, so it can
@@ -158,6 +169,7 @@ public final class TVServiceFollowCoordinator {
     public func join(code rawCode: String) async {
         joinErrorMessage = nil
         songNotice = nil
+        churchBrand = nil
         resetRunState()
         let code = AppRootViewModel.normalizedJoinCode(rawCode)
         guard AppRootViewModel.isValidJoinCode(code) else {
@@ -166,7 +178,8 @@ public final class TVServiceFollowCoordinator {
         }
         phase = .joining
         do {
-            _ = try await engine.join(code: code, role: .projector)
+            let info = try await engine.join(code: code, role: .projector)
+            churchBrand = ProjectionChurchBrand.resolve(info.orgBranding, base: assetBaseURL)
             // On success `phase` is NOT set here — the events consumer's
             // `phase(after:current:)` flips it to `.following` the moment
             // it processes the `.joined` event `engine.join(...)` itself
@@ -231,6 +244,7 @@ public final class TVServiceFollowCoordinator {
             await applySnapshotAndUpdateNotice(snapshot)
         case .left:
             songNotice = nil
+            churchBrand = nil
             resetRunState()
         case .freshnessChanged, .presenceChanged:
             break

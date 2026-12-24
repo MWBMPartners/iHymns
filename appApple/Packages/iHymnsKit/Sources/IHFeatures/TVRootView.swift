@@ -105,7 +105,8 @@ public struct TVRootView: View {
         _coordinator = State(initialValue: TVRemoteControlCoordinator(projectionViewModel: projectionViewModel))
         _homeViewModel = State(initialValue: TVHomeViewModel(rootViewModel: viewModel))
         _followCoordinator = State(initialValue: TVServiceFollowCoordinator(
-            projectionViewModel: projectionViewModel, engine: TVServiceFollowCoordinator.makeProjectorEngine(apiClient: viewModel.apiClient)
+            projectionViewModel: projectionViewModel, engine: TVServiceFollowCoordinator.makeProjectorEngine(apiClient: viewModel.apiClient),
+            assetBaseURL: viewModel.apiClient.environment.baseURL
         ))
     }
 

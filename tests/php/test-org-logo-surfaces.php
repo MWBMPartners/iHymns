@@ -750,6 +750,39 @@ if (is_file($svcProjPath)) {
     }
 }
 
+/* =============================================================================
+ * (l) L2 (#2338) — the Apple TV projector's church logo, offered by
+ * `service_join`. Anchored on the feature's own function names (never a typed
+ * file list): the ONE themed resolver is used with the 'projector' surface, the
+ * rows are filtered to PNG (the TV must not be assumed to draw SVG), the
+ * address is the extensionless /org-logo alias (never .php), the licence gate
+ * is the ONE licence core, and api.php never reads an organisation from the
+ * request. Behaviour is proven by tests/php/test-tv-projector-logo.php.
+ * ============================================================================= */
+$svcModePath = $pub . '/includes/service_mode.php';
+$apiPath     = $pub . '/api.php';
+if (is_file($svcModePath) && is_file($apiPath)) {
+    $svcModeCode = orgLogoStripComments((string)file_get_contents($svcModePath));
+    $apiCode     = orgLogoStripComments((string)file_get_contents($apiPath));
+    if (str_contains($svcModeCode, 'serviceMode_projectorOrgBranding(')) {
+        if (!str_contains($svcModeCode, "ihymnsOrgLogoResolveThemedAsset(") || !str_contains($svcModeCode, "'projector'")) {
+            orgLogoFail($failures, "service_mode.php offers a TV logo but doesn't resolve it through ihymnsOrgLogoResolveThemedAsset(..., 'projector', ...) — a second kind/variant ladder (#2338, rule #42).");
+        }
+        if (!str_contains($svcModeCode, "image/png")) {
+            orgLogoFail($failures, 'service_mode.php offers a TV logo without restricting it to image/png — the TV must not be assumed to draw SVG (#2338).');
+        }
+        if (preg_match("/'\/org-logo\?org='/", $svcModeCode) !== 1 || str_contains($svcModeCode, '/org-logo.php')) {
+            orgLogoFail($failures, "service_mode.php must build the TV logo address as the extensionless '/org-logo?org=…' alias, never '/org-logo.php' (#2338, rule #42).");
+        }
+        if (!str_contains($svcModeCode, 'contentAccessPresenceHoldsCcli(')) {
+            orgLogoFail($failures, 'service_mode.php offers a TV logo without the ONE licence core contentAccessPresenceHoldsCcli() — an unlicensed church must get nothing (#2338).');
+        }
+        if (!str_contains($apiCode, 'serviceMode_projectorOrgBranding(')) {
+            orgLogoFail($failures, 'service_mode.php defines the TV branding but api.php service_join never calls it — dead feature (#2338).');
+        }
+    }
+}
+
 if ($failures) {
     fwrite(STDERR, 'FAIL: ' . count($failures) . " organisation-logo surface wiring smell(s):\n");
     foreach ($failures as $f) {

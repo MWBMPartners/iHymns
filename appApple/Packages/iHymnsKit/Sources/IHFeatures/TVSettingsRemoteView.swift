@@ -76,6 +76,7 @@ public struct TVSettingsRemoteView: View {
         Section("This TV") {
             TVOwnTVToggleRow()
             TVHighContrastToggleRow()
+            TVChurchLogoToggleRow()
             Button {
                 TVRemoteHelpStore().requestShow()
             } label: {

@@ -28023,7 +28023,13 @@ if ($action !== null) {
                 'componentIndex' => isset($m['CurrentComponentIndex']) ? (int)$m['CurrentComponentIndex'] : null,
                 'state' => serviceMode_followerState(getDbMysqli(), $m['StateJson'] ?? null),
                 'revision' => (int)($m['StateRevision'] ?? 0),
-            ] + pdScopeFollowerSongFlag(getDbMysqli(), $m['CurrentSongId'] ?? null));
+            ] + pdScopeFollowerSongFlag(getDbMysqli(), $m['CurrentSongId'] ?? null)
+              /* L2 (#2338) — church name + PNG logo address for the TV projector ONLY:
+                 the session's own org, this Channel, licence checked by the one
+                 licence core; `[]` (no extra keys) in every other case. */
+              + serviceMode_projectorBrandingFields(
+                    serviceMode_projectorOrgBranding($db, $sess, $joinRole, $channel, $token)
+                ));
             break;
         }
 

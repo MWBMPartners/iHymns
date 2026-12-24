@@ -193,7 +193,8 @@ public struct ProjectionSceneView: View {
             displayState: viewModel.displayState,
             isLoading: viewModel.isLoadingSong,
             textScale: viewModel.textScale,
-            style: TVAccessibilityRules.projectionStyle(handSetHighContrast: handSetHighContrast),
+            style: TVAccessibilityRules.projectionStyle(handSetHighContrast: handSetHighContrast,
+                backdrop: ProjectionBackdrop(themeHint: viewModel.appearanceThemeHint)),
             pageIndex: pageIndex,
             isCaptionPinned: stripShown,
             onPageCountChange: { pageCount = $0 }

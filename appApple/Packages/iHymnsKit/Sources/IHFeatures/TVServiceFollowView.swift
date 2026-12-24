@@ -52,6 +52,8 @@ struct TVServiceFollowView: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverRunning
     /// X1 (#2349): high contrast set by hand (the system's Increase Contrast is read by the canvas itself).
     @AppStorage(TVAccessibilitySettings.highContrastKey) private var handSetHighContrast = false
+    /// L2 (#2338): the faint church logo in the corner while words show. Off unless switched on in Settings.
+    @AppStorage(TVChurchLogoSettings.cornerMarkKey) private var showsCornerMark = false
 
     /// Whether the translucent status strip is showing while following —
     /// same "starts hidden on tvOS, a tap reveals it; always visible
@@ -163,9 +165,9 @@ struct TVServiceFollowView: View {
             // #2341: a blackout or the logo covers everything, so none of these draw then.
             if showsServiceLayers {
                 if coordinator.isSongUnavailable {
-                    ProjectionSongUnavailableView()
+                    ProjectionSongUnavailableView(style: followStyle)
                 } else if let cue = coordinator.runPresentation, cue.isCue {
-                    ProjectionCueCardView(title: cue.cueTitle, countText: cue.countText, nextText: cue.nextText)
+                    ProjectionCueCardView(title: cue.cueTitle, countText: cue.countText, nextText: cue.nextText, style: followStyle)
                 } else if !coordinator.hasSnapshotSong {
                     ContentUnavailableView("Waiting for the first song…", systemImage: "music.note")
                 }
@@ -210,9 +212,17 @@ struct TVServiceFollowView: View {
             displayState: projectionViewModel.displayState,
             isLoading: projectionViewModel.isLoadingSong,
             textScale: projectionViewModel.textScale,
-            style: TVAccessibilityRules.projectionStyle(handSetHighContrast: handSetHighContrast)
+            style: followStyle,
+            churchBrand: coordinator.churchBrand,
+            showsCornerMark: showsCornerMark
         )
         .tvProjectionAccessibility(projectionViewModel)
+    }
+
+    /// The look for every layer: the TV look, the backdrop the phone chose, and any hand-set high contrast.
+    private var followStyle: ProjectionStyle {
+        TVAccessibilityRules.projectionStyle(handSetHighContrast: handSetHighContrast,
+            backdrop: ProjectionBackdrop(themeHint: projectionViewModel.appearanceThemeHint))
     }
 
     private var statusStrip: some View {

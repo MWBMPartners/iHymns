@@ -159,10 +159,63 @@ public struct ServiceJoinInfo: Sendable, Equatable {
     /// spine's fallback literal applies (`LiveSyncConfiguration`).
     public let pollIntervalMs: Int?
     public let initial: LiveBroadcastSnapshot
+    /// The church's name and PNG logo address, sent ONLY to a projector joining a licensed church (L2, #2338).
+    /// `nil` for a congregant, an unlicensed church, another channel, or an older server.
+    public let orgBranding: ServiceOrgBranding?
 
-    public init(pollIntervalMs: Int?, initial: LiveBroadcastSnapshot) {
+    public init(pollIntervalMs: Int?, initial: LiveBroadcastSnapshot, orgBranding: ServiceOrgBranding? = nil) {
         self.pollIntervalMs = pollIntervalMs
         self.initial = initial
+        self.orgBranding = orgBranding
+    }
+}
+
+/// The church's logo as the server offered it: a root-relative address on the app's own host for a PNG
+/// (never SVG: the TV is not assumed to draw it), plus one for a light backdrop when the church has one.
+///
+/// ELI5: "where to load the church's picture from". Anything that is not a plain address on our own
+/// server is thrown away, so a bad reply can never make the TV load a picture from somewhere else.
+public struct ServiceOrgLogo: Sendable, Equatable {
+    /// `/org-logo?...` for a dark backdrop.
+    public let path: String
+    /// `/org-logo?...` for a light backdrop; `nil` when none suits one.
+    public let lightPath: String?
+
+    public init(path: String, lightPath: String?) {
+        self.path = path
+        self.lightPath = lightPath
+    }
+
+    /// The only shape of address accepted (the extensionless alias; never `.php`, never another host).
+    public static func isAcceptable(path: String) -> Bool {
+        path.hasPrefix("/org-logo?") && !path.hasPrefix("//") && !path.contains(".php")
+            && !path.contains("://") && !path.contains("\\") && path.count <= 400
+    }
+
+    /// Builds a logo from the wire's fields, or `nil` when the type is not PNG or the address is not acceptable.
+    public static func validated(type: String?, url: String?, lightUrl: String?) -> ServiceOrgLogo? {
+        guard type == "image/png", let url, isAcceptable(path: url) else { return nil }
+        let light = lightUrl.flatMap { isAcceptable(path: $0) ? $0 : nil }
+        return ServiceOrgLogo(path: url, lightPath: light)
+    }
+}
+
+/// What a projector is told about its church. Either part may be missing.
+public struct ServiceOrgBranding: Sendable, Equatable {
+    public let name: String?
+    public let logo: ServiceOrgLogo?
+
+    public init(name: String?, logo: ServiceOrgLogo?) {
+        self.name = name
+        self.logo = logo
+    }
+
+    /// Cleans the wire's name (trimmed, 100 characters at most, empty = none) and returns `nil` when there is nothing at all.
+    public static func validated(name: String?, logo: ServiceOrgLogo?) -> ServiceOrgBranding? {
+        let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let clean = (trimmed?.isEmpty == false) ? String(trimmed!.prefix(100)) : nil
+        guard clean != nil || logo != nil else { return nil }
+        return ServiceOrgBranding(name: clean, logo: logo)
     }
 }
 

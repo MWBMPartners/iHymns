@@ -184,6 +184,13 @@ extension APIClient {
         }
     }
 
+    /// `service_join`'s optional `orgLogo` object (L2, #2338). Every field optional; checked again by `ServiceOrgLogo.validated`.
+    private struct OrgLogoWire: Decodable {
+        let type: String?
+        let url: String?
+        let lightUrl: String?
+    }
+
     /// Decodes a `service_join` success body into a `ServiceJoinResult`
     /// (public info + the engine-only `presenceToken`).
     nonisolated public static func decodeServiceJoin(from data: Data) throws -> ServiceJoinResult {
@@ -195,6 +202,9 @@ extension APIClient {
             let state: LiveBroadcastState?
             let revision: Int
             let songUnavailable: Bool?
+            // L2 (#2338): branding is decoded leniently: an odd shape must never fail the join itself.
+            let orgName: Lenient<String>?
+            let orgLogo: Lenient<OrgLogoWire>?
         }
         do {
             let response = try JSONDecoder().decode(Response.self, from: data)
@@ -205,10 +215,19 @@ extension APIClient {
                 revision: response.revision,
                 songUnavailable: response.songUnavailable == true
             )
-            let info = ServiceJoinInfo(pollIntervalMs: response.pollIntervalMs, initial: snapshot)
+            let logoWire = response.orgLogo?.value
+            let logo = ServiceOrgLogo.validated(type: logoWire?.type, url: logoWire?.url, lightUrl: logoWire?.lightUrl)
+            let branding = ServiceOrgBranding.validated(name: response.orgName?.value, logo: logo)
+            let info = ServiceJoinInfo(pollIntervalMs: response.pollIntervalMs, initial: snapshot, orgBranding: branding)
             return ServiceJoinResult(info: info, presenceToken: response.presenceToken)
         } catch {
             throw APIError.decoding
         }
     }
+}
+
+/// A value that decodes to `nil` instead of throwing when its shape is wrong.
+private struct Lenient<Value: Decodable>: Decodable {
+    let value: Value?
+    init(from decoder: Decoder) throws { value = try? Value(from: decoder) }
 }

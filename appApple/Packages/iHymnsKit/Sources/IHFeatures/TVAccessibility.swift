@@ -39,8 +39,9 @@ enum TVAccessibilityRules {
 
     /// The projection style: the TV look, with the high-contrast colours when set by hand.
     /// (The system's Increase Contrast is read by the canvas itself and also gives high contrast.)
-    static func projectionStyle(handSetHighContrast: Bool) -> ProjectionStyle {
+    static func projectionStyle(handSetHighContrast: Bool, backdrop: ProjectionBackdrop = .default) -> ProjectionStyle {
         var style = ProjectionStyle.tv
+        style.backdrop = backdrop
         if handSetHighContrast { style.colourSet = .highContrast }
         return style
     }

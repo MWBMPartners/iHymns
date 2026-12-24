@@ -352,3 +352,51 @@ struct LiveSyncServiceRunDecodingTests {
         #expect(update.state?.run == nil)
     }
 }
+
+@Suite("LiveSync: the church name and logo for the TV projector (#2338)")
+struct LiveSyncProjectorBrandingDecodingTests {
+
+    private func join(_ extra: String) throws -> ServiceJoinInfo {
+        let body = #"{"ok":true,"presenceToken":"abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG","pollIntervalMs":1000,"currentSongId":null,"componentIndex":null,"state":null,"revision":1"# + extra + "}"
+        return try APIClient.decodeServiceJoin(from: Data(body.utf8)).info
+    }
+
+    @Test("an older server's reply (no branding) decodes with none")
+    func none() throws {
+        #expect(try APIClient.decodeServiceJoin(from: ContractFixtures.serviceJoinProjector()).info.orgBranding == nil)
+    }
+
+    @Test("a name and a PNG logo are read, with the light picture")
+    func nameAndLogo() throws {
+        let info = try join(#","orgName":"  St Mary  ","orgLogo":{"type":"image/png","url":"/org-logo?org=12&kind=emblem&variant=dark&v=ab","lightUrl":"/org-logo?org=12&kind=emblem&variant=light&v=cd"}"#)
+        #expect(info.orgBranding?.name == "St Mary")
+        #expect(info.orgBranding?.logo?.path == "/org-logo?org=12&kind=emblem&variant=dark&v=ab")
+        #expect(info.orgBranding?.logo?.lightPath == "/org-logo?org=12&kind=emblem&variant=light&v=cd")
+    }
+
+    @Test("a name alone is kept")
+    func nameOnly() throws {
+        let info = try join(#","orgName":"St Mary""#)
+        #expect(info.orgBranding == ServiceOrgBranding(name: "St Mary", logo: nil))
+    }
+
+    @Test("an SVG type, another host, a .php address or a scheme is thrown away, never followed")
+    func refusesBadAddresses() throws {
+        #expect(try join(#","orgLogo":{"type":"image/svg+xml","url":"/org-logo?org=1&kind=emblem"}"#).orgBranding == nil)
+        #expect(try join(#","orgLogo":{"type":"image/png","url":"https://evil.example/org-logo?org=1"}"#).orgBranding == nil)
+        #expect(try join(#","orgLogo":{"type":"image/png","url":"//evil.example/org-logo?org=1"}"#).orgBranding == nil)
+        #expect(try join(#","orgLogo":{"type":"image/png","url":"/org-logo.php?org=1"}"#).orgBranding == nil)
+        #expect(try join(#","orgLogo":{"type":"image/png","url":"/elsewhere?org=1"}"#).orgBranding == nil)
+        // a good dark address with a bad light one keeps the dark one only
+        let mixed = try join(#","orgLogo":{"type":"image/png","url":"/org-logo?org=1&kind=emblem","lightUrl":"https://evil.example/x"}"#)
+        #expect(mixed.orgBranding?.logo?.path == "/org-logo?org=1&kind=emblem")
+        #expect(mixed.orgBranding?.logo?.lightPath == nil)
+    }
+
+    @Test("an odd branding shape never fails the join")
+    func oddShapeDoesNotFailJoin() throws {
+        let info = try join(#","orgName":42,"orgLogo":"nope""#)
+        #expect(info.orgBranding == nil)
+        #expect(info.initial.revision == 1)
+    }
+}

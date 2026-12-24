@@ -51,6 +51,10 @@ public struct ProjectionCanvasView: View {
     let isCaptionPinned: Bool
     /// Told how many pages the current section needs (1 when it fits).
     let onPageCountChange: (@MainActor (Int) -> Void)?
+    /// The church being followed (L2, #2338): its logo fills the Logo screen. `nil` = the plain "iHymns" mark.
+    let churchBrand: ProjectionChurchBrand?
+    /// A faint church logo in the top corner while words are showing (off unless switched on in Settings).
+    let showsCornerMark: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
@@ -68,7 +72,8 @@ public struct ProjectionCanvasView: View {
         song: SongDetail?, componentIndex: Int?, lineIndex: Int?,
         displayState: IHRPDisplayState, isLoading: Bool, textScale: Double,
         style: ProjectionStyle = .tv, pageIndex: Int = 0, isCaptionPinned: Bool = false,
-        onPageCountChange: (@MainActor (Int) -> Void)? = nil
+        onPageCountChange: (@MainActor (Int) -> Void)? = nil,
+        churchBrand: ProjectionChurchBrand? = nil, showsCornerMark: Bool = false
     ) {
         self.song = song
         self.componentIndex = componentIndex
@@ -80,15 +85,17 @@ public struct ProjectionCanvasView: View {
         self.pageIndex = pageIndex
         self.isCaptionPinned = isCaptionPinned
         self.onPageCountChange = onPageCountChange
+        self.churchBrand = churchBrand
+        self.showsCornerMark = showsCornerMark
     }
 
     private var palette: IHProjectionPalette {
-        .palette(for: style.effectiveColourSet(increaseContrast: colorSchemeContrast == .increased))
+        style.palette(increaseContrast: colorSchemeContrast == .increased)
     }
 
     public var body: some View {
         let core = ZStack {
-            // Black by default (Decision D-6); the colour comes from the token file, never typed here.
+            // Black by default (Decision D-6, #2338 lets the phone choose another backdrop); the colour comes from the colour files, never typed here.
             palette.background.color.ignoresSafeArea()
             content
         }
@@ -117,10 +124,54 @@ public struct ProjectionCanvasView: View {
         }
     }
 
+    /// The Logo screen: the followed church's PNG logo when there is one that suits the backdrop, otherwise
+    /// the church's name if the server sent it, otherwise "iHymns" (L2, #2338). A failed or slow picture
+    /// shows the same words, so the screen is never empty.
+    @ViewBuilder
     private var logo: some View {
-        Text("iHymns")
+        if let url = churchBrand?.logoURL(for: style.backdrop) {
+            AsyncImage(url: url) { phase in
+                if let image = phase.image {
+                    image.resizable().scaledToFit()
+                        .padding(.horizontal, style.sideMargin).padding(.vertical, style.verticalMargin)
+                        .accessibilityHidden(true)
+                } else {
+                    logoWords
+                }
+            }
+        } else {
+            logoWords
+        }
+    }
+
+    private var logoWords: some View {
+        Text(churchBrand?.fallbackTitle ?? "iHymns")
             .font(.system(size: 120, weight: .bold))
-            .foregroundStyle(IHColorTokens.accent)
+            .minimumScaleFactor(0.3)
+            .lineLimit(2)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, style.sideMargin)
+            .foregroundStyle(palette.highlight.color)
+    }
+
+    /// The faint corner mark: outside the lyric area (inside the top margin, opposite the caption), tiny and
+    /// see-through, never read out, and drawn only once the picture has loaded.
+    @ViewBuilder
+    private var cornerMark: some View {
+        if showsCornerMark, let url = churchBrand?.logoURL(for: style.backdrop) {
+            AsyncImage(url: url) { phase in
+                if let image = phase.image {
+                    image.resizable().scaledToFit().opacity(0.3)
+                } else {
+                    EmptyView()
+                }
+            }
+            .frame(height: max(style.verticalMargin - 20, 24))
+            .padding(.top, 8)
+            .padding(.trailing, style.sideMargin)
+            .accessibilityHidden(true)
+            .allowsHitTesting(false)
+        }
     }
 
     @ViewBuilder
@@ -174,6 +225,7 @@ public struct ProjectionCanvasView: View {
         .padding(.vertical, style.verticalMargin)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         .overlay(alignment: .topLeading) { caption(for: song) }
+        .overlay(alignment: .topTrailing) { cornerMark }
         .task(id: captionKey(song)) { await runCaption() }
         .onChange(of: plan.pages.count, initial: true) { _, count in onPageCountChange?(max(count, 1)) }
     }

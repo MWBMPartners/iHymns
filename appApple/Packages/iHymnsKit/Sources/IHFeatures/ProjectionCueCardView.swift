@@ -30,7 +30,7 @@ public struct ProjectionCueCardView: View {
     }
 
     private var palette: IHProjectionPalette {
-        .palette(for: style.effectiveColourSet(increaseContrast: colorSchemeContrast == .increased))
+        style.palette(increaseContrast: colorSchemeContrast == .increased)
     }
 
     public var body: some View {
@@ -66,7 +66,7 @@ public struct ProjectionSongUnavailableView: View {
     public init(style: ProjectionStyle = .tv) { self.style = style }
 
     private var palette: IHProjectionPalette {
-        .palette(for: style.effectiveColourSet(increaseContrast: colorSchemeContrast == .increased))
+        style.palette(increaseContrast: colorSchemeContrast == .increased)
     }
 
     public var body: some View {

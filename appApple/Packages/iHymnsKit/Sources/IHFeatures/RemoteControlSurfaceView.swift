@@ -250,9 +250,9 @@ public struct RemoteControlSurfaceView: View {
                     } label: {
                         // T0 (#2332): show which choice the TV reports (newer TVs only).
                         if state.backdrop == theme {
-                            Label(theme.capitalized, systemImage: "checkmark")
+                            Label(Self.themeTitle(theme), systemImage: "checkmark")
                         } else {
-                            Text(theme.capitalized)
+                            Text(Self.themeTitle(theme))
                         }
                     }
                 }
@@ -280,6 +280,11 @@ public struct RemoteControlSurfaceView: View {
         .ihGlassCard()
     }
 
+    /// The menu name for a theme id: the backdrop's own title, or the id capitalised for the extra entry.
+    private static func themeTitle(_ id: String) -> String {
+        ProjectionBackdrop(rawValue: id)?.title ?? id.capitalized
+    }
+
     /// T0 (#2332): an ABSOLUTE size worked out from the TV's reported size, so
     /// every press moves it (the old fixed 0.9 / 1.1 did nothing the second time).
     private func sendTextScale(larger: Bool) {
@@ -299,11 +304,11 @@ public struct RemoteControlSurfaceView: View {
         return RemoteAppearanceRules.displayTitle(for: state.songId, in: songs) ?? "Loading song name…"
     }
 
-    /// Cosmetic-only names (`ProjectionViewModel.appearanceThemeHint`'s own
-    /// doc comment: "stored but DELIBERATELY NEVER APPLIED") — free-text,
-    /// never a shared enum with the TV side, so this list is this view's
-    /// own choice, not a protocol contract.
-    private static let themeOptions = ["default", "warm", "cool", "highContrast"]
+    /// The backdrop choices (L2, #2338): the ONE list `ProjectionBackdrop` (`IHDesign`), the same one the TV
+    /// draws from, so the menu and the TV cannot disagree. (Before L2 these were free-text names the TV stored
+    /// and ignored; the ids are unchanged, so an older TV still just stores them.) "highContrast" stays as the
+    /// last entry for the same reason: the TV treats it as black and keeps its own high-contrast switch.
+    private static let themeOptions = ProjectionBackdrop.allCases.map(\.id) + ["highContrast"]
 
     // MARK: - 6. Congregant mirror (#1425)
 
