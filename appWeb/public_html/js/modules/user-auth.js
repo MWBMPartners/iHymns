@@ -27,7 +27,9 @@ import { undoAllPending } from './account-undo.js';
 import { observeContentScope, onSignOutContentScope } from './content-scope.js';   /* #2280 */
 import { apiFetch } from '../utils/api-client.js';
 import { resolveAvatar } from './avatar-services.js';   /* #2300 W11: the one list of avatar choices + initials */
-import { showAuthWindow, AUTH_RESET_PARAM } from './auth-window.js';   /* #2300 W2: the sign-in window lives there */
+import { showAuthWindow, AUTH_RESET_PARAM } from './auth-window.js';
+import { takeResetTokenFromHash } from './reset-link.js';   /* #2300 W3: the sign-in help link keeps its secret after "#" */
+import { installResetHelpQuestion } from './reset-help.js';   /* #2300 W3: the one-time "may your church help you back in?" question */
 /* #947/#340 — dormant CAPTCHA widget, wired into the four gated auth forms
    (registration / login / password_reset / email_login) below. No-op unless
    a provider is configured server-side AND the specific form is ticked —
@@ -35,6 +37,10 @@ import { showAuthWindow, AUTH_RESET_PARAM } from './auth-window.js';   /* #2300 
 import {
     initCaptcha, captchaRequired, mountCaptcha, isCaptchaRefusal, CAPTCHA_BODY_KEY,
 } from './captcha-widget.js';
+
+/* #2300 W3: capture the secret of a sign-in help link (`/login#reset_token=...`) NOW, while this module loads, which is before the
+   router starts and rewrites the address. It is taken off the address bar here and kept until the sign-in window has used it. */
+let pendingHashResetToken = (typeof window !== 'undefined') ? takeResetTokenFromHash(window.location, window.history) : '';
 
 export class UserAuth {
     /**
@@ -1649,7 +1655,9 @@ export class UserAuth {
             return;
         }
         const magicToken  = (params.get('token')         || '').trim();
-        const resetToken  = (params.get(AUTH_RESET_PARAM) || '').trim();
+        /* The emailed link carries the secret in the query string; a link made by an administrator carries it after "#" (see reset-link.js). */
+        const resetToken  = (params.get(AUTH_RESET_PARAM) || pendingHashResetToken || '').trim();
+        pendingHashResetToken = '';
         const verifyToken = (params.get('verify_token')  || '').trim();
         if (!magicToken && !resetToken && !verifyToken) return;
 
@@ -1743,6 +1751,9 @@ export class UserAuth {
      */
     initUserMenu() {
         this._updateHeaderState();
+
+        /* #2300 W3: the one-time "may your church help you back in?" question (only ever for a signed-in person with no email). */
+        installResetHelpQuestion(this.app);
 
         /* #898 follow-up — auto-consume any /login?{token,reset_token,
            verify_token}=... params landed via a transactional email.

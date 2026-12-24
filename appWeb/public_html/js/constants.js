@@ -44,6 +44,11 @@ export const STORAGE_PAUSE_HISTORY = 'ihymns_pause_history';
    (and counted as unsent by the sign-out guard): without that, person A's waiting "clear" could run on person B's account. */
 export const STORAGE_HISTORY_OPS_UNSENT = 'ihymns_history_ops_unsent';
 
+/* #2300 W3 — the churches this person has already been asked, once, whether the church's administrators may help them back in
+   (registry entry privacy.resetHelpAsked). A JSON list of church ids. Only remembers that the question was SHOWN. Personal, so it
+   is set aside at sign-out with the rest. */
+export const STORAGE_RESET_HELP_ASKED = 'ihymns_reset_help_asked';
+
 /* User preferences */
 /* #2280 — which kind of viewer the server last said this browser is ('public-domain' | 'licensed'); not personal data. */
 export const STORAGE_CONTENT_SCOPE      = 'ihymns_content_scope';

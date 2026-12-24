@@ -35,6 +35,7 @@ import { escapeHtml } from '../utils/html.js';
 import { formatInstant } from '../utils/datetime.js';
 import { bindSearchHistorySyncRow } from './search-history-sync-row.js';
 import { bindHistoryControlsRow } from './history-controls-row.js';   /* #2300 W14 — Pause / Clear history */
+import { bindResetHelpSettings } from './reset-help.js';   /* #2300 W3 — who can help me back in */
 import { CROSS_SITE_KEYS } from './settings-sync-registry.js';
 import { refreshSettingsBadges } from './settings-badges.js';   /* #2300 W9 — where-it-applies badges */
 import { sectionForHash, jumpToSection, bindSettingsJumpNav } from './settings-sections.js';   /* #2300 W9 — one page, jump links */
@@ -2123,6 +2124,9 @@ export class Settings {
 
         /* "Pause history" and "Clear history" (#2300 W14). */
         bindHistoryControlsRow(document, this.app, localStorage);
+
+        /* "Who can help me back in" (#2300 W3): the person's own yes or no per church, and cancelling a waiting link. */
+        bindResetHelpSettings(document, this.app, localStorage);
 
         /* Profile save — update display name + email */
         const profileForm = document.getElementById('profile-form');

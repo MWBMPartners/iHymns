@@ -79,8 +79,8 @@ declare(strict_types=1);
 
 /* ===== The vocabularies. The test checks every entry uses only these. ===== */
 
-/** Bump when an entry is ADDED (never for a change to an existing one). Version 2 (PR 2b, #2177) added the `map` type and four entries. Version 3 (#2300 W14) added `privacy.pauseHistory`. */
-const PROFILE_REGISTRY_SCHEMA_VERSION = 3;
+/** Bump when an entry is ADDED (never for a change to an existing one). Version 2 (PR 2b, #2177) added the `map` type and four entries. Version 3 (#2300 W14) added `privacy.pauseHistory`. Version 4 (#2300 W3) added `privacy.resetHelpAsked`. */
+const PROFILE_REGISTRY_SCHEMA_VERSION = 4;
 
 const PROFILE_TYPES     = ['bool', 'int', 'float', 'enum', 'string', 'json', 'list', 'map'];
 const PROFILE_SCOPES    = ['device', 'account', 'shared'];
@@ -263,6 +263,14 @@ function profileRegistry(): array
            by PERSONAL_DATA_KEYS (account-data-owner.js), not by the clearAtSignOut flag, which is only for saved content and lists. */
         _profileAccount('privacy', 'pauseHistory', 'bool', [
             'default' => false, 'legacyWebKey' => 'ihymns_pause_history', 'since' => 3,
+        ]),
+        /* #2300 W3, schema version 4: the churches this person has already been asked, once, whether the church's administrators
+           may help them back in if they forget their password. It only remembers that the question was SHOWN (so a person who
+           said no, or closed it, is not asked again); the answer itself is kept on the server per church. Web only. The list of
+           church ids is one item, like recentSongbooks; set aside at sign-out by PERSONAL_DATA_KEYS (account-data-owner.js). */
+        _profileAccount('privacy', 'resetHelpAsked', 'list', [
+            'item' => ['type' => 'int', 'min' => 1, 'max' => 2147483647, 'step' => 1, 'from' => 1], 'maxItems' => 50, 'cap' => 50,
+            'platforms' => ['web'], 'default' => null, 'legacyWebKey' => 'ihymns_reset_help_asked', 'since' => 4,
         ]),
         /* The recent searches themselves. Only ever sent while privacy.syncSearchHistory is on; cleared at sign-out. */
         _profileAccount('history', 'searches', 'list', [

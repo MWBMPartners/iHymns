@@ -1,5 +1,5 @@
 {
-    "schemaVersion": 3,
+    "schemaVersion": 4,
     "entries": [
         {
             "id": "appearance.theme",
@@ -543,6 +543,32 @@
             "cookie": false,
             "legacyWebKey": "ihymns_pause_history",
             "since": 3
+        },
+        {
+            "id": "privacy.resetHelpAsked",
+            "section": "privacy",
+            "key": "resetHelpAsked",
+            "type": "list",
+            "default": null,
+            "scope": "account",
+            "platforms": [
+                "web"
+            ],
+            "sync": "profile_sync",
+            "cap": 50,
+            "claim": false,
+            "clearAtSignOut": false,
+            "cookie": false,
+            "legacyWebKey": "ihymns_reset_help_asked",
+            "since": 4,
+            "item": {
+                "type": "int",
+                "min": 1,
+                "max": 2147483647,
+                "step": 1,
+                "from": 1
+            },
+            "maxItems": 50
         },
         {
             "id": "history.searches",

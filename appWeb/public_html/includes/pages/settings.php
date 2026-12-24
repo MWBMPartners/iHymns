@@ -446,6 +446,20 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'avatar.php';   /* #2300 W
     <div class="settings-item-badge settings-item-badge--after-card mt-2"><?= settingsBadge('account-action', 'Signs devices in and out of your account; it is not a preference.') ?></div>
     </div>
 
+    <div class="card card-settings mb-3 d-none" id="reset-help-card">
+        <div class="card-body">
+            <div class="settings-item" data-settings-item="reset-help">
+                <h3 class="h6 mb-2" id="reset-help-heading">Who can help me back in</h3>
+                <p class="text-muted small" id="reset-help-note">Loading&hellip;</p>
+                <div id="reset-help-list" aria-labelledby="reset-help-heading"></div>
+                <div id="reset-help-cancel-row" class="d-none mt-2">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" id="reset-help-cancel-btn">Cancel a waiting reset link</button>
+                    <p class="text-muted small mt-1 mb-0">If someone made you a one-use link and you did not ask for it, cancel it here.</p>
+                </div>
+                <div class="settings-item-badge mt-2"><?= settingsRegistryBadge('privacy.resetHelpAsked') ?></div>
+            </div>
+        </div>
+    </div>
     </section>
     <section class="settings-section" id="settings-sync" aria-labelledby="settings-sync-title">
         <h2 class="h5 settings-section-title" id="settings-sync-title" tabindex="-1">
