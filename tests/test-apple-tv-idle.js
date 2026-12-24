@@ -74,7 +74,9 @@ export function check(files) {
     if (!/accessibilityReduceMotion/.test(v)) problems.push('the idle screen ignores Reduce Motion');
     if (/\.font\(\.system\(size/.test(v)) problems.push('the idle screen uses a fixed font size, not a text style');
     if (!/accessibilityLabel/.test(viewF && files[viewF])) problems.push('the idle screen has no accessibility label');
-    if (!/onPlayPauseCommand/.test(v) || !/onMoveCommand/.test(v) || !/onTapGesture/.test(v)) problems.push('the idle screen does not wake on every button');
+    if (!/onMoveCommand/.test(v) || !/onTapGesture/.test(v) || !/onExitCommand/.test(v)) problems.push('the idle screen does not wake on every button');
+    // Play/Pause is owned by the one press view (a projection rule), which must wake the idle screen.
+    if (!/onPress:\s*\{\s*idle\.noteInput\(\)/.test(c[projF])) problems.push('the idle screen does not wake on every button (Play/Pause must wake it through the press view)');
     if (!/TVIdleView\(/.test(c[projF])) problems.push('the Project screen never shows the idle screen');
     return problems;
 }
@@ -106,7 +108,8 @@ if (process.argv[1] && process.argv[1].endsWith('test-apple-tv-idle.js')) {
         ['idle screen ignores Reduce Motion', m(viewF, (s) => s.replaceAll('accessibilityReduceMotion', 'other')), /Reduce Motion/],
         ['idle screen uses a fixed size', m(viewF, (s) => s.replace('.font(.largeTitle.bold())', '.font(.system(size: 90))')), /fixed font size/],
         ['idle screen has no label', m(viewF, (s) => s.replace('.accessibilityLabel(', '.accessibilityHint(')), /accessibility label/],
-        ['idle screen does not wake on Play/Pause', m(viewF, (s) => s.replace('.onPlayPauseCommand(perform: onWake)', '')), /every button/],
+        ['idle screen does not wake on Play/Pause', m(projF, (s) => s.replace('onPress: { idle.noteInput(); ', 'onPress: { ')), /every button/],
+        ['idle screen does not wake on a swipe', m(viewF, (s) => s.replace('.onMoveCommand { _ in onWake() }', '')), /every button/],
         ['project screen never shows it', m(projF, (s) => s.replace('TVIdleView(', 'EmptyView(')), /never shows the idle screen/],
         ['project screen drops the controller', m(projF, (s) => s.replaceAll('TVIdleController(', 'Other(')), /no longer uses the idle controller/],
     ];

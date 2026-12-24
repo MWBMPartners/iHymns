@@ -37,7 +37,6 @@ struct TVIdleView: View {
         .focusable()
         .onTapGesture(perform: onWake)
         .onMoveCommand { _ in onWake() }
-        .onPlayPauseCommand(perform: onWake)
         .onExitCommand(perform: onWake)
         #endif
     }
