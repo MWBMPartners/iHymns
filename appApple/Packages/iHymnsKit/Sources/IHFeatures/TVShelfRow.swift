@@ -26,7 +26,9 @@ struct TVShelfRow<Content: View>: View {
                     .padding(.horizontal, 4)
             }
         }
-        .focusSection()
+        #if os(tvOS)
+        .focusSection()   // tvOS only: the API does not exist on iOS or watchOS, which build this file too
+        #endif
     }
 }
 
