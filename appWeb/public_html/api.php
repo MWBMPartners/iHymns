@@ -10143,7 +10143,7 @@ if ($action !== null) {
             if (!is_array($body)) { $body = []; }
             $deviceCode = (string)($body['device_code'] ?? '');
             if (!preg_match('/^[a-f0-9]{64}$/', $deviceCode)) {
-                sendJson(['error' => 'invalid_request'], 400); break;
+                sendJson(['error' => 'invalid_request', 'reason' => 'invalid_request'], 400); break;
             }
             $hash = hash('sha256', $deviceCode);
 
@@ -10182,7 +10182,7 @@ if ($action !== null) {
             if (!$row) {
                 /* Opaque — unknown device_code (never seen / already pruned)
                    reads identically to "expired" (anti-probe, RFC 8628 §3.5). */
-                sendJson(['error' => 'expired_token'], 400); break;
+                sendJson(['error' => 'expired_token', 'reason' => 'expired_token'], 400); break;
             }
 
             $id      = (int)$row['Id'];
@@ -10199,7 +10199,7 @@ if ($action !== null) {
             $bump->close();
 
             if ($tooFast) {
-                sendJson(['error' => 'slow_down'], 400); break;
+                sendJson(['error' => 'slow_down', 'reason' => 'slow_down'], 400); break;
             }
 
             /* Expiry is authoritative over Status (RFC 8628 §3.4/§3.5) — an
@@ -10212,12 +10212,12 @@ if ($action !== null) {
                     $exp = $db->prepare("UPDATE tblAuthDeviceCodes SET Status = 'expired' WHERE Id = ? AND Status = 'pending'");
                     $exp->bind_param('i', $id); $exp->execute(); $exp->close();
                 }
-                sendJson(['error' => 'expired_token'], 400); break;
+                sendJson(['error' => 'expired_token', 'reason' => 'expired_token'], 400); break;
             }
 
-            if ($status === 'pending')  { sendJson(['error' => 'authorization_pending'], 400); break; }
-            if ($status === 'denied')   { sendJson(['error' => 'access_denied'], 400); break; }
-            if ($status !== 'approved') { sendJson(['error' => 'expired_token'], 400); break; } /* consumed | unknown */
+            if ($status === 'pending')  { sendJson(['error' => 'authorization_pending', 'reason' => 'authorization_pending'], 400); break; }
+            if ($status === 'denied')   { sendJson(['error' => 'access_denied', 'reason' => 'access_denied'], 400); break; }
+            if ($status !== 'approved') { sendJson(['error' => 'expired_token', 'reason' => 'expired_token'], 400); break; } /* consumed | unknown */
 
             /* Atomic single-use consume. The UPDATE's WHERE clause — not the
                SELECT above — is the actual race guard: InnoDB serialises
@@ -10232,7 +10232,7 @@ if ($action !== null) {
             $won = $consume->affected_rows > 0;
             $consume->close();
             if (!$won) {
-                sendJson(['error' => 'expired_token'], 400); break;
+                sendJson(['error' => 'expired_token', 'reason' => 'expired_token'], 400); break;
             }
 
             $userId  = (int)($row['UserId'] ?? 0);
@@ -10244,21 +10244,21 @@ if ($action !== null) {
                    in the seconds between /link approval and this poll) but
                    never silently mints a token for a stale/absent account. */
                 logActivity('auth.device_code.consume', 'user', (string)$userId, ['channel' => $channel, 'reason' => 'account_unavailable'], 'failure');
-                sendJson(['error' => 'access_denied'], 400); break;
+                sendJson(['error' => 'access_denied', 'reason' => 'access_denied'], 400); break;
             }
 
             /* Mint the standard bearer token — byte-identical machinery to
                auth_login (api.php ~2216) / auth_apple (api.php ~3286).
-               #1975 no-device-meta: this is the DEVICE-CODE pairing flow for
-               limited-input devices (a TV / set-top box), whose request UA is
-               not a browser — the web auto-name fallback would mislabel it, so
-               naming is left to that device's own client sending platform +
-               device name. Guarded by tests/php/test-api-token-device-meta.php. */
-            /* C3 (epic #2180): through the ONE token maker. `null` meta = no-device-meta
-               (the reason is the paragraph above). */
-            /* H1: only the install id is passed (NOT device details: the guard above stays), so a TV that pairs again
-               replaces its own earlier sign-in instead of adding a row. A missing/bad id is simply ignored. */
-            $token       = apiTokenMint($db, (int)$userId, null, 'device_code', $expiresAtTs, apiTokenCleanInstallId($body['deviceInstallId'] ?? null));
+               device-meta: S1 (#2333) — the TV now sends its platform, a generic
+               device name ("Apple TV") and app version in this poll body, so the
+               devices list can say "Apple TV" instead of "Unnamed device". They are
+               the same four optional fields every other sign-in takes, cleaned by
+               the one shared reader; anything malformed is dropped, never a failed
+               sign-in. A client that sends none gets the older no-details row. */
+            /* C3 (epic #2180): through the ONE token maker. H1: the install id rides in the meta,
+               so a TV that pairs again replaces its own earlier sign-in instead of adding a row. */
+            $devMeta     = apiTokenDeviceMetaFromBody($body);
+            $token       = apiTokenMint($db, (int)$userId, $devMeta, 'device_code', $expiresAtTs);
             setAuthTokenCookie($token, $expiresAtTs);
             $updLogin = $db->prepare('UPDATE tblUsers SET LastLoginAt = NOW(), LoginCount = LoginCount + 1 WHERE Id = ?');
             $updLogin->bind_param('i', $userId);

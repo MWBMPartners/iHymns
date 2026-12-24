@@ -20,14 +20,22 @@ import SwiftUI
 /// The tvOS Settings tab's remote-control content.
 public struct TVSettingsRemoteView: View {
     let coordinator: TVRemoteControlCoordinator
+    /// The app's root view model, for the "Account" row (S1, #2333). `nil` hides the row.
+    let rootViewModel: AppRootViewModel?
     @State private var pendingRevokeTarget: PairedRemoteRecord?
 
-    public init(coordinator: TVRemoteControlCoordinator) {
+    public init(coordinator: TVRemoteControlCoordinator, rootViewModel: AppRootViewModel? = nil) {
         self.coordinator = coordinator
+        self.rootViewModel = rootViewModel
     }
 
     public var body: some View {
         List {
+            if let rootViewModel {
+                Section {
+                    NavigationLink("Account") { TVAccountView(rootViewModel: rootViewModel) }
+                }
+            }
             remoteControlSection
             pairSection
             trustedRemotesSection

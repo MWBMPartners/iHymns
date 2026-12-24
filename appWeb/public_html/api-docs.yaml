@@ -6101,6 +6101,20 @@ paths:
                 device_code:
                   type: string
                   description: 64-char lowercase hex, from `auth_device_code_request`.
+                deviceInstallId:
+                  type: string
+                  description: Optional (S1, #2333). The client's install id (8 to 64 letters, digits, dashes); signing in again from the same install replaces its earlier sign-in.
+                platform:
+                  type: string
+                  enum: [apple, android, web]
+                  description: Optional. Recorded with the sign-in so the devices list can name the device.
+                deviceName:
+                  type: string
+                  maxLength: 120
+                  description: Optional generic device name, for example "Apple TV".
+                appVersion:
+                  type: string
+                  description: Optional app version, up to 20 letters, digits, dots and dashes.
       responses:
         "200":
           description: Approved — signed in
@@ -6116,7 +6130,9 @@ paths:
             `slow_down` (polled faster than `interval`), `access_denied`
             (human denied it, or the approved account is no longer active),
             `expired_token` (unknown / expired / already-consumed code —
-            opaque, same message for all three).
+            opaque, same message for all three). Each also carries a flat
+            machine `reason` word equal to the code (S1, #2333), so a client
+            can branch on status plus reason, never on a sentence.
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "405":
           description: POST method required

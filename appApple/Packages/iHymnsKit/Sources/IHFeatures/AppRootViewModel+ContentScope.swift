@@ -15,6 +15,29 @@ import IHModels
 import IHPersistence
 import IHAppSupport
 
+extension Notification.Name {
+    /// Posted (on the main actor) whenever what this device may show changed: a sign-in, a sign-out,
+    /// or the server's content scope. `userInfo[ContentScopeReset.reasonKey]` is a `ContentScopeReset.Reason`
+    /// raw value. Whatever holds songs on screen or ready (the projected song, prepared songs, the
+    /// frozen picture, Home, Top Shelf) listens and empties itself; after `signedIn` it may try a song
+    /// that was blocked again. (S1, #2333.)
+    public static let ihContentScopeDidReset = Notification.Name("app.ihymns.contentScopeDidReset")
+}
+
+/// The vocabulary of `.ihContentScopeDidReset`.
+public enum ContentScopeReset {
+    public static let reasonKey = "reason"
+    public enum Reason: String, Sendable {
+        case signedIn, signedOut, scopeChanged
+    }
+
+    /// Posts the notification.
+    @MainActor
+    static func post(_ reason: Reason) {
+        NotificationCenter.default.post(name: .ihContentScopeDidReset, object: nil, userInfo: [reasonKey: reason.rawValue])
+    }
+}
+
 extension AppRootViewModel {
     /// Compares the server's answer with the last one remembered and empties everything saved for
     /// the other kind of reader when it changed. `nil` (rule off) changes nothing.
@@ -38,6 +61,8 @@ extension AppRootViewModel {
         guard let status = try? await apiClient.appStatus() else { return }
         appStatus = status
         await applyContentScope(status.contentScope)
+        // S1 (#2333): the TV may be showing a "sign in" notice for a song; tell it to try again.
+        ContentScopeReset.post(.signedIn)
     }
 
     /// Sign-out: whoever signs in next on this device may be an unlicensed reader, so if the last
@@ -45,18 +70,21 @@ extension AppRootViewModel {
     /// remembered kind.
     func clearContentScopeAtSignOut(memory: ContentScopeMemory = ContentScopeMemory()) async {
         if memory.load() == .licensed {
-            await clearContentScopedLocalData()
+            await clearContentScopedLocalData(post: false)
         }
         memory.forget()
+        // Always: the song on screen may be there only because of the account that just left.
+        ContentScopeReset.post(.signedOut)
     }
 
     /// Empties every store that can hold song titles or words for the other kind of reader.
-    func clearContentScopedLocalData() async {
+    func clearContentScopedLocalData(post: Bool = true) async {
         try? await offlineStore.removeAllSavedSongs()
         try? await offlineStore.removeAllCachedMedia()
         try? await offlineStore.removeAllSongSummaries()
         recentlyViewedStore.clear()
         recentlyViewedSongs = recentlyViewedStore.load()
         await spotlightIndexer.removeAll()
+        if post { ContentScopeReset.post(.scopeChanged) }
     }
 }

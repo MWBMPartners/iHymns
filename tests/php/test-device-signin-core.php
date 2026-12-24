@@ -56,8 +56,11 @@ chk('the emailed-link route passes the install id through completeEmailLogin int
     preg_match('/completeEmailLogin\(\$verified\[.email.\][^;]*\$deviceMeta\[.deviceInstallId.\]\)/', $api) === 1
     && strpos($auth, '_completeEmailLoginTxn($db, $email, $userId, $installId)') !== false
     && strpos($auth, "'email', installId: \$installId") !== false);
-chk('the TV pairing route passes the install id (and only that) to the mint',
-    preg_match("/apiTokenMint\(\\\$db, \(int\)\\\$userId, null, 'device_code', \\\$expiresAtTs, apiTokenCleanInstallId\(/", $api) === 1);
+/* S1 (#2333) changed this on purpose: the TV now also sends its platform, a generic name and version, so the devices list
+   says "Apple TV". All of it goes through the ONE reader (apiTokenDeviceMetaFromBody), which cleans the install id the same way. */
+chk('the TV pairing route passes its cleaned device details (install id included) to the mint',
+    preg_match("/\\\$devMeta\\s*=\\s*apiTokenDeviceMetaFromBody\\(\\\$body\\);/", $api) === 1
+    && preg_match("/apiTokenMint\\(\\\$db, \\(int\\)\\\$userId, \\\$devMeta, 'device_code', \\\$expiresAtTs\\)/", $api) === 1);
 
 echo "part 1b (review finding 8): the reason words the five actions can answer are exactly the ones api-docs.yaml lists\n";
 /* Both sides are READ from the tree, not typed (rule #34/#35). Code side: every `reason` word in the device sign-in core, the switch's own two words,

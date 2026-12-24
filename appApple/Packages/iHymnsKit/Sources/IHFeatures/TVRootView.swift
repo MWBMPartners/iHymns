@@ -126,7 +126,7 @@ public struct TVRootView: View {
                     .tag(3)
 
                 NavigationStack {
-                    TVSettingsRemoteView(coordinator: coordinator)
+                    TVSettingsRemoteView(coordinator: coordinator, rootViewModel: viewModel)
                 }
                 .tabItem { Label("Settings", systemImage: "gear") }
                     .tag(4)

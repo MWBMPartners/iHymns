@@ -567,8 +567,8 @@ return [
          * consumer is the tvOS client, which has no device-code code yet.
          * api-docs.yaml:3564/11097 already declares the family live-dormant.
          * --------------------------------------------------------------- */
-        'auth_device_code_request'    => '#1511 live-dormant; consumer = tvOS client, approve side already live',
-        'auth_device_code_poll'       => '#1511 live-dormant; consumer = tvOS client, approve side already live',
+        /* auth_device_code_request / _poll were here until S1 (#2333): the tvOS client now calls them
+           (IHAPI/AuthDeviceCodeDecoding.swift), so the guard demanded their removal. */
         'service_control_token_mint'  => '#1511 live-dormant; documented dormant at api-docs.yaml:11097',
         'service_control_token_revoke'=> '#1511 live-dormant; documented dormant at api-docs.yaml:11097',
         /* #1791 collab-by-link — setlist_token_update / setlist_share_list /

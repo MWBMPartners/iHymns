@@ -213,5 +213,14 @@ _tdcAssert(count($pollLogCalls) === 2, "case 'auth_device_code_poll' calls logAc
 $pollLogNames = array_map(static fn($c) => str_contains($c, "'auth.device_code.consume'"), $pollLogCalls);
 _tdcAssert(!in_array(false, $pollLogNames, true), "every logActivity() call in case 'auth_device_code_poll' is tagged 'auth.device_code.consume'");
 
+/* S1 (#2333): every refusal the TV must tell apart carries a machine `reason` word equal to the RFC `error`
+   (the app branches on status + reason, never on a sentence, rule #35), and the token is made WITH the device
+   details the TV sent, so the devices list can say "Apple TV". */
+$pollBody = $bodies['auth_device_code_poll'];
+foreach (['authorization_pending', 'slow_down', 'access_denied', 'expired_token', 'invalid_request'] as $w) {
+    _tdcAssert(str_contains($pollBody, "sendJson(['error' => '$w', 'reason' => '$w'], 400)"), "poll refusal '$w' also carries reason '$w'");
+}
+_tdcAssert(str_contains($pollBody, 'apiTokenDeviceMetaFromBody($body)') && str_contains($pollBody, "\$devMeta, 'device_code'"), 'poll makes the token with the device details from its body (S1)');
+
 echo "\n$passed passed, $failures failed.\n";
 exit($failures > 0 ? 1 : 0);
