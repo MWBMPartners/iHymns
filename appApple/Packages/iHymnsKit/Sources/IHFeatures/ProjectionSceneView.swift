@@ -20,6 +20,7 @@
 // reveal-strip gesture is guarded alongside them, since `isStripVisible`
 // starts already-`true` on every OTHER platform (there is no remote swipe
 // to "reveal" it with there; strategy §2.2's projector role is tvOS-only).
+import IHAppSupport
 import IHDesign
 import IHLive
 import IHModels
@@ -55,6 +56,11 @@ public struct ProjectionSceneView: View {
     @State private var isEnteringNumber = false
     private let remoteHelpStore = TVRemoteHelpStore()
 
+    /// Keep-awake and the quiet idle screen (#2342). Time is checked every few seconds.
+    @State private var idle = TVIdleController(owner: "project")
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     public init(rootViewModel: AppRootViewModel, viewModel: ProjectionViewModel) {
         self.rootViewModel = rootViewModel
         self.viewModel = viewModel
@@ -69,7 +75,7 @@ public struct ProjectionSceneView: View {
         TVPlayPausePressView(
             isEnabled: !showPicker && !isEnteringNumber,
             isHelpShowing: isShowingRemoteHelp,
-            onPress: { _ = viewModel.handlePlayPause($0, advance: advanceSection) },
+            onPress: { idle.noteInput(); _ = viewModel.handlePlayPause($0, advance: advanceSection) },
             onHelpDismiss: dismissRemoteHelp
         ) { screen }
     }
@@ -82,11 +88,31 @@ public struct ProjectionSceneView: View {
             if showPicker { songPicker }
             if isEnteringNumber { numberPad }
             if isShowingRemoteHelp { TVRemoteHelpOverlay(onClose: dismissRemoteHelp) }
+            if idle.showsIdleScreen { TVIdleView(onWake: { idle.noteInput() }) }
         }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 1.5), value: idle.showsIdleScreen)
         .task { await rootViewModel.loadCatalogueIfNeeded() }
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(15))
+                idle.tick()
+            }
+        }
+        .onAppear { syncIdle() }
+        .onDisappear { idle.release() }
+        .onChange(of: viewModel.displayState) { syncIdle() }
+        .onChange(of: isPickingSong) { syncIdle() }
+        .onChange(of: isEnteringNumber) { syncIdle() }
+        .onChange(of: scenePhase) { idle.setSceneActive(scenePhase == .active) }
+        .onReceive(NotificationCenter.default.publisher(for: .ihContentScopeDidReset)) { _ in
+            // A sign-out or a change of what this TV may show: let go first, then look at what is really left.
+            idle.release()
+            Task { @MainActor in syncIdle() }
+        }
         .onChange(of: viewModel.position) { pageIndex = 0 }
         .onChange(of: viewModel.song?.songId) {
             pageIndex = 0
+            syncIdle()
             if viewModel.song != nil && selectSongMessage == Self.signInNotice {
                 selectSongMessage = nil
                 isPickingSong = false
@@ -100,8 +126,15 @@ public struct ProjectionSceneView: View {
         #if os(tvOS)
         .focusable()
         .onMoveCommand(perform: handleMove)
-        .onTapGesture { isStripVisible.toggle() }
+        .onTapGesture { idle.noteInput(); isStripVisible.toggle() }
         #endif
+    }
+
+    /// Tells the idle controller what is on this screen. A song, a blackout, a logo, a freeze or an
+    /// open picker or number pad all count as "something is up".
+    private func syncIdle() {
+        let somethingUp = viewModel.song != nil || viewModel.displayState != .lyrics || isPickingSong || isEnteringNumber
+        idle.update(showingSomething: somethingUp)
     }
 
     /// "Next section" for the Play/Pause button: walks the pages of a long verse first, like a
@@ -155,6 +188,7 @@ public struct ProjectionSceneView: View {
 
     #if os(tvOS)
     private func handleMove(_ direction: MoveCommandDirection) {
+        idle.noteInput()
         switch direction {
         case .left:
             if pageIndex > 0 && viewModel.position.lineIndex == nil { pageIndex -= 1 } else { viewModel.prevComponent() }

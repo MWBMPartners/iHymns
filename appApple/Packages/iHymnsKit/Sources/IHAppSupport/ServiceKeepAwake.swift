@@ -99,3 +99,41 @@ public final class ProcessInfoKeepAwake: KeepAwakeControlling {
     }
 }
 #endif
+
+// MARK: - Several screens, one screen-awake switch (I1, #2342)
+
+/// ELI5: On the Apple TV two screens can each want the TV to stay awake (the Project screen showing a
+/// song, and the Live screen following a service). The TV only has ONE "stay awake" switch, so if one
+/// screen turned it off it would also switch off the other's. This keeps a list of who wants it: the
+/// switch is on while the list is not empty, and off the moment the last one lets go.
+///
+/// DETAILED: every `hold(_:)` is paired with a `release(_:)` by the same owner name; both are
+/// idempotent. `releaseAll()` is the "app is leaving / signing out" backstop. The real platform call is
+/// still the injected `ServiceKeepAwake`, so tests use a fake (rule #60: nothing here touches the Keychain).
+@MainActor
+public final class KeepAwakeLedger {
+    /// The one ledger the real app uses.
+    public static let shared = KeepAwakeLedger(awake: .forThisPlatform())
+
+    private let awake: ServiceKeepAwake
+    private var owners = Set<String>()
+
+    public init(awake: ServiceKeepAwake) { self.awake = awake }
+
+    public var isHeld: Bool { !owners.isEmpty }
+
+    public func hold(_ owner: String) {
+        owners.insert(owner)
+        awake.begin()
+    }
+
+    public func release(_ owner: String) {
+        owners.remove(owner)
+        if owners.isEmpty { awake.end() }
+    }
+
+    public func releaseAll() {
+        owners.removeAll()
+        awake.end()
+    }
+}

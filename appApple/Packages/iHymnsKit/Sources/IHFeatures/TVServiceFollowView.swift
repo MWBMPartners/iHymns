@@ -27,6 +27,7 @@
 // (`.onTapGesture`'s reveal gesture starts hidden ONLY on tvOS, mirroring
 // `ProjectionSceneView`'s identical `isStripVisible` posture) — this file
 // still compiles for the macOS `swift build`/`swift test` gate.
+import IHAppSupport
 import IHDesign
 import SwiftUI
 
@@ -37,6 +38,10 @@ struct TVServiceFollowView: View {
     let coordinator: TVServiceFollowCoordinator
 
     @State private var codeText = ""
+
+    /// Keep the TV awake while a service is being followed, and only then (#2342).
+    private static let awakeOwner = "follow"
+    @Environment(\.scenePhase) private var scenePhase
 
     /// #1562 A-2: drives the status-strip auto-reveal below — a VoiceOver
     /// user has no reliable way to discover/trigger the bare `.onTapGesture`
@@ -65,8 +70,15 @@ struct TVServiceFollowView: View {
 
     var body: some View {
         content
-            .onAppear { coordinator.setSurfaceVisible(true) }
-            .onDisappear { coordinator.setSurfaceVisible(false) }
+            .onAppear { coordinator.setSurfaceVisible(true); syncAwake() }
+            .onDisappear { coordinator.setSurfaceVisible(false); KeepAwakeLedger.shared.release(Self.awakeOwner) }
+            .onChange(of: isFollowingNow) { syncAwake() }
+            .onChange(of: scenePhase) { syncAwake() }
+            .onReceive(NotificationCenter.default.publisher(for: .ihContentScopeDidReset)) { _ in
+                // A sign-out or scope change: let go; the next phase change picks it up again if still following.
+                KeepAwakeLedger.shared.release(Self.awakeOwner)
+                Task { @MainActor in syncAwake() }
+            }
             // #1562 A-3: a failed `join(code:)` only ever shows up as a red
             // `Text` next to the code field — silent to VoiceOver, which
             // doesn't re-read a view that merely changed its text.
@@ -79,6 +91,19 @@ struct TVServiceFollowView: View {
                 guard let newValue else { return }
                 AccessibilityNotification.Announcement(newValue.text).post()
             }
+    }
+
+    private var isFollowingNow: Bool {
+        if case .following = coordinator.phase { return true }
+        return false
+    }
+
+    private func syncAwake() {
+        if isFollowingNow && scenePhase == .active {
+            KeepAwakeLedger.shared.hold(Self.awakeOwner)
+        } else {
+            KeepAwakeLedger.shared.release(Self.awakeOwner)
+        }
     }
 
     @ViewBuilder
