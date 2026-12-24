@@ -7,8 +7,8 @@
   applies at once and is marked unverified.
 - change(account): an unverified address can be verified from Settings.
 - add(admin): "Re-verify Email Addresses" (`/manage/email-reverify`, global admin only) lists
-  accounts marked verified with no record of proof and marks the chosen ones unverified, with a
-  preview and undo. It never runs by itself and sends no mail. No database migration is needed.
+  accounts marked verified with no record that the account holder proved the address, and marks
+  the chosen ones unverified, with a preview, paging and undo. It never runs by itself and sends no mail. No database migration is needed.
 
 ## [1.7.0] — 2026-12-22
 

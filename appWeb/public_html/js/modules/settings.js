@@ -2143,7 +2143,7 @@ export class Settings {
                     passwordGroup?.classList.add('d-none');
                     codeGroup?.classList.add('d-none');
                     if (result.pendingEmail) {
-                        show(`Profile saved. Your email address stays as it is until you open the link sent to ${result.pendingEmail}.`, 'success');
+                        show(`Profile saved. Your email address stays as it is until you open the link sent to ${result.pendingEmail} and confirm it while signed in.`, 'success');
                     } else if (result.sendFailed) {
                         show('Profile saved, but the link could not be sent, so your email address is unchanged.', 'warning');
                     } else if (result.emailRemoved) {

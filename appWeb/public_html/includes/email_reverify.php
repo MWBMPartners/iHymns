@@ -18,11 +18,16 @@ declare(strict_types=1);
  *   - a verification link that was used, issued for that address;
  *   - a successful e-mail code or link sign-in to the account at that address
  *     (from tblActivityLog — NOT from tblEmailLoginTokens, where "Used" also
- *     means "replaced by a newer code", and used rows are cleared away);
- *   - a linked sign-in provider with that address, which the provider marked
- *     verified.
+ *     means "replaced by a newer code", and used rows are cleared away), or a
+ *     linked sign-in provider with that address, which the provider marked
+ *     verified — but ONLY when the first of these happened as the account was
+ *     made.
+ * Why the timing: signing up by code or provider records it in the same request
+ * as the account. A first record made later does not show that the person who
+ * made the account proved the address, so the account is listed, unticked, for
+ * an administrator to look at.
  * A missing record is not proof of anything wrong: logs can be pruned. That is
- * why some accounts are listed but not ticked (see emailReverifyFlags()).
+ * why some accounts are listed but not ticked (see EMAIL_REVERIFY_FLAGS).
  *
  * UNDO: each run stores the account ids with a hash of the address (never the
  * address) in tblAppSettings. Undo restores only accounts still unverified and
@@ -39,9 +44,16 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'email_change.php';
 const EMAIL_REVERIFY_RUN_PREFIX = 'email_reverify_run_';
 const EMAIL_REVERIFY_CHUNK      = 400;
 
+/* How long after the account was made a first code sign-in or provider link
+   still counts as part of signing up. Both are written by the same request as
+   the account, seconds apart, so five minutes only allows for a slow server
+   and is still far shorter than the life of an ordinary account. */
+const EMAIL_REVERIFY_SIGNUP_SECONDS = 300;
+
 /** Why an account is listed unticked. Key => what the page says. */
 const EMAIL_REVERIFY_FLAGS = [
-    'locked_out'  => 'No password and no linked sign-in: it could not sign in at all.',
+    'later_proof' => 'The only proof is an e-mail code sign-in or linked provider from after the account was made. That does not show that the person who made the account proved this address.',
+    'locked_out'  => 'No password and no linked sign-in: once unverified, its way back in is “Forgot password”.',
     'staff'       => 'Has an editor or admin role.',
     'relay'       => 'Apple private relay address.',
     'log_gap'     => 'The activity log does not reach back to when this account was made, so proof may have been pruned.',
@@ -61,14 +73,15 @@ function emailReverifyTableExists(\mysqli $db, string $table): bool
 }
 
 /**
- * Account ids that have proof for their current address.
+ * What is on record for each account's current address.
  *
  * @param int $onlyId limit to one account (0 = all)
- * @return array<int, true>
+ * @return array<int, bool> account id => true when that settles it; false when
+ *         the only proof came after the account was made. No entry = no proof.
  */
-function emailReverifyProven(\mysqli $db, int $onlyId = 0): array
+function emailReverifyProof(\mysqli $db, int $onlyId = 0): array
 {
-    $proven = [];
+    $proof = [];
     $run = static function (string $sql) use ($db, $onlyId): array {
         $stmt = $db->prepare($sql);
         $stmt->bind_param('ii', $onlyId, $onlyId);
@@ -77,6 +90,13 @@ function emailReverifyProven(\mysqli $db, int $onlyId = 0): array
         $stmt->close();
         return $rows;
     };
+    /* Once settled, a later record cannot unsettle it: so the EARLIEST one
+       that was made at sign-up wins. */
+    $note = static function (array $row, bool $settles) use (&$proof): void {
+        $id         = (int)$row['Id'];
+        $proof[$id] = ($proof[$id] ?? false) || $settles;
+    };
+    $atSignUp = static fn(array $row): bool => (int)$row['Gap'] <= EMAIL_REVERIFY_SIGNUP_SECONDS;
 
     if (emailVerificationTableExists($db)) {
         foreach ($run(
@@ -84,40 +104,44 @@ function emailReverifyProven(\mysqli $db, int $onlyId = 0): array
                JOIN tblUsers u ON u.Id = t.UserId AND u.Email = t.Email
               WHERE t.Used = 1 AND (? = 0 OR u.Id = ?)'
         ) as $row) {
-            $proven[(int)$row['Id']] = true;
+            $note($row, true);
         }
     }
 
     if (emailReverifyTableExists($db, 'tblActivityLog')) {
         foreach ($run(
-            "SELECT DISTINCT u.Id FROM tblActivityLog l
+            "SELECT u.Id, TIMESTAMPDIFF(SECOND, u.CreatedAt, MIN(l.CreatedAt)) AS Gap
+               FROM tblActivityLog l
                JOIN tblUsers u ON u.Id = l.UserId
               WHERE l.Action = 'auth.login_email_verify' AND l.Result = 'success'
                 AND LOWER(JSON_UNQUOTE(JSON_EXTRACT(l.Details, '$.email'))) = LOWER(u.Email)
-                AND (? = 0 OR u.Id = ?)"
+                AND (? = 0 OR u.Id = ?)
+              GROUP BY u.Id, u.CreatedAt"
         ) as $row) {
-            $proven[(int)$row['Id']] = true;
+            $note($row, $atSignUp($row));
         }
     }
 
     if (emailReverifyTableExists($db, 'tblUserAuthProviders')) {
         foreach ($run(
-            'SELECT u.Id, p.IdentityJson FROM tblUserAuthProviders p
+            'SELECT u.Id, p.IdentityJson, TIMESTAMPDIFF(SECOND, u.CreatedAt, p.CreatedAt) AS Gap
+               FROM tblUserAuthProviders p
                JOIN tblUsers u ON u.Id = p.UserId AND LOWER(u.Email) = LOWER(p.Email)
               WHERE (? = 0 OR u.Id = ?)'
         ) as $row) {
             $identity = json_decode((string)$row['IdentityJson'], true);
             if (is_array($identity) && in_array($identity['email_verified'] ?? null, [true, 'true'], true)) {
-                $proven[(int)$row['Id']] = true;
+                $note($row, $atSignUp($row));
             }
         }
     }
 
-    return $proven;
+    return $proof;
 }
 
 /**
- * The preview. Changes nothing.
+ * The preview. Changes nothing. Candidates are in account-id order, which the
+ * page relies on to page through them.
  *
  * @return array{verified:int, proven:int, pruning:bool,
  *               candidates: list<array{id:int, username:string, email:string, role:string,
@@ -125,7 +149,7 @@ function emailReverifyProven(\mysqli $db, int $onlyId = 0): array
  */
 function emailReverifyPreview(\mysqli $db, int $actingUserId): array
 {
-    $proven = emailReverifyProven($db);
+    $proof = emailReverifyProof($db);
 
     $hasProvider = [];
     if (emailReverifyTableExists($db, 'tblUserAuthProviders')) {
@@ -156,10 +180,13 @@ function emailReverifyPreview(\mysqli $db, int $actingUserId): array
     while ($row = $res->fetch_assoc()) {
         $verified++;
         $id = (int)$row['Id'];
-        if (isset($proven[$id])) {
+        if ($proof[$id] ?? false) {
             continue;
         }
         $flags = [];
+        if (isset($proof[$id])) {
+            $flags[] = 'later_proof';
+        }
         if ((string)$row['PasswordHash'] === '' && !isset($hasProvider[$id])) {
             $flags[] = 'locked_out';
         }
@@ -185,9 +212,6 @@ function emailReverifyPreview(\mysqli $db, int $actingUserId): array
         ];
     }
     $res->close();
-
-    /* Ticked ones first, so a long list does not hide them behind the others. */
-    usort($candidates, static fn(array $a, array $b): int => [!$a['ticked'], $a['id']] <=> [!$b['ticked'], $b['id']]);
 
     return [
         'verified'   => $verified,
@@ -224,7 +248,7 @@ function emailReverifyApply(\mysqli $db, array $ids, int $actingUserId): array
             $stmt->execute();
             $row = $stmt->get_result()->fetch_row();
             $stmt->close();
-            if ($row === null || isset(emailReverifyProven($db, $id)[$id])) {
+            if ($row === null || (emailReverifyProof($db, $id)[$id] ?? false)) {
                 continue;
             }
             $email = (string)$row[0];

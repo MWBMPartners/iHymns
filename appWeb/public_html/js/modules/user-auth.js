@@ -2191,6 +2191,7 @@ export class UserAuth {
                                         <span id="auth-email-code-submit-text">Verify Code</span>
                                         <span id="auth-email-code-spinner" class="spinner-border spinner-border-sm ms-2 d-none" role="status"><span class="visually-hidden">Checking your code…</span></span>
                                     </button>
+                                    <p class="small text-secondary mt-2 mb-0">No email? Go back to password sign-in and use “Forgot password?”.</p>
                                 </form>
                             </div>
                             <div class="text-center mt-2">
