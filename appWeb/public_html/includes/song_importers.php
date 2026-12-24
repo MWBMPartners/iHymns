@@ -7857,6 +7857,9 @@ function _bulkImport_processProplaylist(int $userId, string $bytes, ?string $fil
         $slotsReady = setlistSlotsColumnReady($db);
 
         if (!_bulkImport_dryRun()) {
+            /* @setlist-version-exempt: creates a brand-new set list under a freshly
+               minted id; it replaces nothing, so there is no earlier copy to keep
+               (#2300 W6). */
             if ($slotsReady && $sanitisedPlan !== null) {
                 $slotsJson = setlistTemplateEncodePlan($sanitisedPlan);
                 $ins = $db->prepare(

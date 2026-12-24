@@ -296,4 +296,15 @@ chk('the endpoint streams to a temporary file and sends it with fpassthru, inste
 chk('the large-text tables have lower row limits than the general one', accountExportRowCap('tblSongRevisions') < ACCOUNT_EXPORT_MAX_ROWS && accountExportRowCap('tblActivityLog') < ACCOUNT_EXPORT_MAX_ROWS && accountExportRowCap('tblUserFavorites') === ACCOUNT_EXPORT_MAX_ROWS);
 chk('the person id is only ever bound, never joined into SQL', substr_count($core, "bind_param('i', \$userId)") >= 1 && strpos($core, 'array_fill(0, 1 + count($skip), $userId)') !== false && strpos($core, 'bind_param(str_repeat(\'i\', count($ids)), ...$ids)') !== false && !preg_match('/WHERE[^;]*\.\s*\$userId/', $core));
 
+echo "6. other people's words stay out of the file (#2300 W6 review)\n";
+/* The curators' private staff notes about a song request must never reach the
+   requester's download. The message meant for the requester (MessageToRequester)
+   is a different column and IS allowed. Mutation-proven: removing the omit entry
+   turns this red. */
+$omit = accountExportOmitColumns();
+chk("tblSongRequests.AdminNotes is omitted from the requester's export, with a stated reason",
+    isset($omit['tblsongrequests']['adminnotes']) && trim((string)$omit['tblsongrequests']['adminnotes']) !== '');
+chk('the message meant for the requester is NOT omitted',
+    !isset($omit['tblsongrequests']['messagetorequester']));
+
 exit($fail === 0 ? 0 : 1);

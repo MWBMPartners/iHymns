@@ -1192,6 +1192,9 @@ if (!function_exists('userSyncExpireSetlists')) {
            watermark, which userSyncNow() mints from NOW(). */
         $deletedAt = userSyncNow($db);
 
+        /* @setlist-version-exempt: an expiry the person set themselves; the kept
+           copy for expired lists ("Recently deleted", Reason 'expired') lands
+           with #2300 W7. */
         $del = $db->prepare(
             'DELETE FROM tblUserSetlists
               WHERE UserId = ? AND SetlistId = ? AND ExpiresAt IS NOT NULL AND ExpiresAt <= ?'

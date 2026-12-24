@@ -3550,6 +3550,18 @@ paths:
                           counts (#2207): sending null CLEARS a stored expiry,
                           omitting the key KEEPS the stored expiry (a new
                           setlist then has none).
+                      ageSeconds:
+                        type: number
+                        minimum: 0
+                        description: >
+                          #2300 W6 — ADDITIVE. How many seconds ago this list
+                          was last edited ON THIS DEVICE. On a real clash the
+                          server subtracts it from its OWN clock to decide
+                          which change is newest: the device's wall clock is
+                          never trusted. A negative value counts as 0; a tie
+                          keeps the account copy; omitting the field keeps
+                          the pre-W6 answer (the account copy stays) — but the
+                          refused copy is still saved under Earlier versions.
                       songs:
                         type: array
                         maxItems: 200
@@ -3628,6 +3640,19 @@ paths:
                         serverUpdatedAt:
                           type: string
                           description: The kept server row's UpdatedAt (19-char).
+                        resolution:
+                          type: string
+                          enum: [account, device]
+                          description: >
+                            #2300 W6 — ADDITIVE; present only on an install
+                            that keeps earlier versions. `device` = the
+                            device's copy was NEWER and replaced the account
+                            copy (the replaced copy was saved first);
+                            `account` = the account copy was kept and the
+                            refused device copy was saved. Either way the
+                            losing copy is under "Earlier versions" for 30
+                            days. Absent = the pre-W6 behaviour (the account
+                            copy was kept, nothing was saved).
         "400":
           description: Invalid request body
           content:
@@ -3657,6 +3682,162 @@ paths:
             `maxSongs` + the offending `setlistId`). The songs cap is enforced
             only for protocol-2 clients (those sending `deleted`); a legacy
             native still silently truncates the tail until it adopts protocol 2.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api.php?action=setlist_versions:
+    get:
+      operationId: listSetlistVersions
+      tags: [Setlists]
+      summary: Earlier versions of one set list
+      description: |
+        #2300 W6 (D-036) — the saved earlier copies of ONE of the signed-in
+        person's set lists, newest first. A copy is kept for 30 days when a
+        clash between two devices replaced or refused it, or when a
+        collaborator or edit-link holder changed the list; at most 20 per
+        list. `available: false` means this install cannot keep earlier
+        versions yet (the versions table has not been created) — the screen
+        shows "no earlier versions", and nothing is an error.
+
+        Titles obey the public-domain rule (#2280): songs the viewer may not
+        see are listed in `unavailableSongs` and their stored titles are
+        blanked, so the client shows "Song not available".
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [setlist_versions]
+        - name: setlistId
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The saved copies, newest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  available:
+                    type: boolean
+                    description: false = this install keeps no earlier versions yet.
+                  versions:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        versionId: { type: integer }
+                        savedAt:
+                          type: string
+                          description: UTC, 'YYYY-MM-DD HH:MM:SS'.
+                        reason:
+                          type: string
+                          description: >
+                            overwritten | refused (W6) — later also deleted |
+                            expired (W7). App-validated VARCHAR vocabulary.
+                        changedByKind:
+                          type: string
+                          description: owner | collaborator | share_link.
+                        name: { type: string }
+                        songCount: { type: integer }
+                        songs:
+                          type: array
+                          items:
+                            $ref: "#/components/schemas/SetlistSongEntry"
+                        plan:
+                          nullable: true
+                          description: The saved service plan, decoded, or null.
+                  unavailableSongs:
+                    type: array
+                    items: { type: string }
+                    description: >
+                      #2280 — song ids the viewer may not see; their titles in
+                      `songs` are blanked. Present only when non-empty.
+        "400":
+          description: setlistId missing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api.php?action=setlist_version_restore:
+    post:
+      operationId: restoreSetlistVersion
+      tags: [Setlists]
+      summary: Use an earlier version of a set list
+      description: |
+        #2300 W6 (D-036) — "Use this version". The server saves the CURRENT
+        copy first (so this step can itself be undone from the same screen),
+        then writes the chosen copy's name, songs and plan back onto the live
+        list — both inside one transaction; if the save fails, nothing
+        changes. The list's current expiry is left alone. A deleted
+        (tombstoned) list cannot be brought back through here; that is
+        "Recently deleted" (W7).
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [setlist_version_restore]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [setlistId, versionId]
+              properties:
+                setlistId: { type: string }
+                versionId: { type: integer }
+      responses:
+        "200":
+          description: The list now holds the chosen copy.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  setlist:
+                    type: object
+                    description: The restored wire row (id, name, songs, plan).
+        "404":
+          description: >
+            `reason: version_not_found` (no such saved copy, or it has been
+            tidied away) or `reason: setlist_gone` (the list itself no longer
+            exists).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: >
+            `reason: versions_unavailable` (this install keeps no earlier
+            versions yet) or `reason: account_writes_off_here` (saving to
+            accounts is paused on this site).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Not authenticated
           content:
             application/json:
               schema:

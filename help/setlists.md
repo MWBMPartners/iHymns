@@ -86,6 +86,19 @@ Every link you've created is listed under **Active links**, and you can revoke a
 
 ---
 
+## 🕰 Earlier versions (when two changes collide)
+
+If you're signed in, a set list can be changed from more than one place: your phone and your laptop, a collaborator you invited, or someone using an edit link. When two changes collide, **the newest change wins** — and the copy it replaced is kept, so nothing is lost. You'll see: *"This list was also changed on another device. The newest version was kept. See earlier versions."*
+
+- **Where to find them.** Open the set list and tap the **Earlier versions** button (the clock-with-an-arrow icon, next to Share). Each saved copy shows when it was saved and what happened — before a collaborator's change, before a change through a shared link, or a change from another device that was not kept.
+- **Preview** shows the songs that copy held, without changing anything.
+- **Use this version** puts that copy back. What the list says *now* is saved first, so you can always come back to it from the same screen — using a version is never a one-way door.
+- **How long they're kept.** Up to 20 copies per set list, each for 30 days. Quick repeated edits by the same person are kept as one copy, not twenty.
+- Ordinary saves you make yourself don't create versions — only collisions and other people's changes do.
+- This needs an account: versions are kept with the set list in your account, not on the device.
+
+---
+
 ## ⏳ Setting an expiry
 
 Tap the **Expiry** button to give a set list an expiry date — useful for a link you only ever meant to be live for one particular service. Once that date passes, a shared link stops working and shows "no longer shared" instead of the songs; nothing is deleted, and you (the owner) can still open the set list normally, extend the date, or clear it back to "never expires."

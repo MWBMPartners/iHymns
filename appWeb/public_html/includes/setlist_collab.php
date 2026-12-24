@@ -80,6 +80,10 @@ declare(strict_types=1);
    buried in a DB-touching branch would make the pure function fatal in exactly
    the context it exists to serve. */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'user_status.php';
+/* Earlier copies of a set list (#2300 W6). setlistCollabPerformUpdate() saves
+   the copy a collaborator or link holder is about to replace, in the same
+   transaction as the replacement. Required explicitly (never transitively). */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'setlist_versions.php';
 
 /**
  * The complete permission vocabulary. Anything outside this list is refused.
@@ -555,11 +559,26 @@ class SetlistCollabEncodeException extends \RuntimeException {}
  * assumes $cleanSongs is already the stored shape and $ownerUserId is the
  * resolved, trusted owner.
  *
+ * #2300 W6 — THE COPY ABOUT TO BE REPLACED IS SAVED FIRST, IN THE SAME
+ * TRANSACTION. When the writer is ANOTHER person (`$changedByKind` of
+ * 'collaborator' or 'share_link'), the owner's current copy goes into
+ * tblUserSetlistVersions before the UPDATE lands, so the owner can get it back
+ * from "Earlier versions" for 30 days. If that save fails, the whole
+ * transaction rolls back and the replacement does not happen (never lose the
+ * only copy). The owner's OWN ordinary saves ($changedByKind 'owner') are not
+ * versioned, and an install without the versions table behaves exactly as
+ * before — setlistVersionsSaveCurrent() is a quiet no-op there.
+ *
  * @param \mysqli $db          Live connection.
  * @param int     $ownerUserId The RESOLVED owner (never the client's claim).
  * @param string  $setlistId   tblUserSetlists.SetlistId.
  * @param array   $cleanSongs  Output of setlistCollabSanitiseSongs().
  * @param string  $newName     Optional rename; '' leaves the owner's title alone.
+ * @param string  $changedByKind   'owner' | 'collaborator' | 'share_link' —
+ *                                 who this write is from (#2300 W6). Callers
+ *                                 pass 'owner' when the editor IS the owner.
+ * @param ?int    $changedByUserId The editor's account id, or null (anonymous
+ *                                 link holder / the owner).
  * @return array{changed:int,songs:array}
  * @throws SetlistCollabEncodeException on malformed-UTF-8 encode failure.
  */
@@ -568,7 +587,9 @@ function setlistCollabPerformUpdate(
     int $ownerUserId,
     string $setlistId,
     array $cleanSongs,
-    string $newName = ''
+    string $newName = '',
+    string $changedByKind = 'owner',
+    ?int $changedByUserId = null
 ): array {
     /* #2305 W8: a collaborator or a link holder can neither read nor set the
        owner's private notes. Their notes key (if any) is dropped, and the stored
@@ -588,6 +609,27 @@ function setlistCollabPerformUpdate(
        the list. */
     if ($songsJson === false) {
         throw new SetlistCollabEncodeException('Song list could not be encoded (invalid characters).');
+    }
+
+    /* #2300 W6 — another person's change: photograph the owner's current copy
+       first, in the SAME transaction as the replacement. A failure to save the
+       copy rolls the whole thing back and the UPDATE below never lands (the
+       throw reaches the caller's catch and the request answers with an error
+       instead of silently losing the only copy). Owner writes skip this, and
+       an un-migrated install skips it too ($saveCopy stays false), keeping
+       today's behaviour byte-for-byte. The 10-minute same-person burst rule
+       and the 20-per-list cap live inside setlistVersionsSave(). */
+    $saveCopy = $changedByKind !== 'owner'
+        && $changedByUserId !== $ownerUserId
+        && setlistVersionsReady($db);
+    if ($saveCopy) {
+        $db->begin_transaction();
+        try {
+            setlistVersionsSaveCurrent($db, $ownerUserId, $setlistId, 'overwritten', $changedByKind, $changedByUserId);
+        } catch (\Throwable $e) {
+            try { $db->rollback(); } catch (\Throwable $_e) { /* connection already gone */ }
+            throw $e;
+        }
     }
 
     /* #1675 — UpdatedAt is stamped with NOW() (the DB SESSION clock), not
@@ -617,12 +659,25 @@ function setlistCollabPerformUpdate(
         );
         $upd->bind_param('sis', $songsJson, $ownerUserId, $setlistId);
     }
-    $upd->execute();
+    try {
+        $upd->execute();
+    } catch (\Throwable $e) {
+        /* #2300 W6 — the replacement failed after the copy was photographed:
+           undo the photograph too, so the versions list never shows a "before"
+           for a change that never happened. */
+        if ($saveCopy) {
+            try { $db->rollback(); } catch (\Throwable $_e) { /* connection already gone */ }
+        }
+        throw $e;
+    }
     /* affected_rows is 0 both when the row vanished AND when the payload was
        byte-identical to what is already stored, so it is NOT a failure — only
        information the caller may report. */
     $changed = $upd->affected_rows;
     $upd->close();
+    if ($saveCopy) {
+        $db->commit();
+    }
 
     return ['changed' => $changed, 'songs' => $cleanSongs];
 }

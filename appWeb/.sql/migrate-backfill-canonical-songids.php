@@ -177,6 +177,9 @@ $restrictStmt  = $db->prepare("UPDATE tblContentRestrictions SET EntityId = ? WH
    old id (most rows don't), so we json_decode only the candidates. The exact `===`
    compare inside guards against a substring false-positive. */
 $setlistScanStmt = $db->prepare("SELECT UserId, SetlistId, SongsJson FROM tblUserSetlists WHERE SongsJson LIKE CONCAT('%', ?, '%')");
+/* @setlist-version-exempt: an administrative re-key of song ids inside the blob;
+   the list's content (which songs, in which order) is unchanged, so there is no
+   earlier copy a person would want back (#2300 W6). */
 $setlistUpdStmt  = $db->prepare('UPDATE tblUserSetlists SET SongsJson = ? WHERE UserId = ? AND SetlistId = ?');
 $shareScanStmt   = $db->prepare("SELECT ShareId, Data FROM tblSharedSetlists WHERE Data LIKE CONCAT('%', ?, '%')");
 $shareUpdStmt    = $db->prepare('UPDATE tblSharedSetlists SET Data = ? WHERE ShareId = ?');

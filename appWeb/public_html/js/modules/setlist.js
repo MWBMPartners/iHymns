@@ -665,6 +665,14 @@ export class SetList {
      *   server's own merged copy back — re-pushing it would be redundant.
      */
     saveAll(lists, { sync = true } = {}) {
+        /* #2300 W6 — remember WHEN each list was last edited on this device.
+           Only for local edits (sync=true): the sync-result write-backs
+           (sync=false) carry the server's own copies and must not be
+           re-stamped as "edited here just now". The stamp never leaves the
+           device as-is: syncSetlists() turns it into `ageSeconds` ("edited N
+           seconds ago") and strips it, so the server works from its OWN
+           clock and a wrong device clock cannot make an edit look newer. */
+        if (sync) lists = this._stampEditedAt(lists);
         localStorage.setItem(this.storageKey, JSON.stringify(lists));
         this.app.syncStorage(this.storageKey);
         /* #2305 — tell the playback bar the stored order may have changed
@@ -681,11 +689,229 @@ export class SetList {
         }
     }
 
+    /**
+     * #2300 W6 — stamp `editedAt` (ms epoch, this device's clock) onto each
+     * list whose CONTENT changed since the stored copy, and carry the old
+     * stamp forward for the rest.
+     *
+     * The comparison leaves `editedAt` itself out, so re-saving an unchanged
+     * list does not refresh its stamp (which would wrongly make a stale copy
+     * look newly edited in a clash). A list seen for the first time counts as
+     * edited now. Reads the PREVIOUS copy straight from storage, because the
+     * caller's array is usually the same objects mutated in place.
+     *
+     * @param {Array} lists The lists about to be saved.
+     * @returns {Array} The same lists, stamped (new objects where changed).
+     */
+    _stampEditedAt(lists) {
+        if (!Array.isArray(lists)) return lists;
+        let prev = [];
+        try { prev = JSON.parse(localStorage.getItem(this.storageKey)) || []; } catch { prev = []; }
+        const prevById = new Map(
+            (Array.isArray(prev) ? prev : []).filter((l) => l && l.id).map((l) => [l.id, l])
+        );
+        const bare = (l) => { const { editedAt, ...rest } = l; return JSON.stringify(rest); };
+        const now = Date.now();
+        return lists.map((l) => {
+            if (!l || typeof l !== 'object' || !l.id) return l;
+            const p = prevById.get(l.id);
+            if (p && bare(p) === bare(l)) {
+                /* Unchanged: keep whichever stamp it already carries. */
+                if (Number.isFinite(p.editedAt) && !Number.isFinite(l.editedAt)) {
+                    return { ...l, editedAt: p.editedAt };
+                }
+                return l;
+            }
+            return { ...l, editedAt: now };
+        });
+    }
+
     /** @returns {?string} the stamp of the oldest still-unsent local edit (null = everything has reached the account) */
     getUnsentStamp() { return readUnsent(localStorage, STORAGE_SETLISTS_UNSENT); }
 
     /** Take the "unsent" mark down, unless an edit happened after `stamp` was read. */
     clearUnsent(stamp) { return clearUnsentIf(localStorage, STORAGE_SETLISTS_UNSENT, stamp); }
+
+    /* =====================================================================
+     * EARLIER VERSIONS (#2300 W6, D-036)
+     * ===================================================================== */
+
+    /**
+     * Plain words for why a copy was kept and who caused that.
+     * @param {object} v One entry from the setlist_versions response.
+     * @returns {string}
+     */
+    _versionLabel(v) {
+        if (v.reason === 'refused') {
+            return 'A change from another device that was not kept';
+        }
+        if (v.changedByKind === 'collaborator') return 'Before a change by a collaborator';
+        if (v.changedByKind === 'share_link') return 'Before a change through a shared link';
+        return 'Before a change from another device';
+    }
+
+    /**
+     * The "Earlier versions" screen for one set list (#2300 W6).
+     *
+     * ELI5: shows the saved copies of this list (newest first), each with a
+     * Preview that opens its songs, and a "Use this version" button that puts
+     * that copy back — after first saving what the list says now, so the step
+     * can itself be undone from this same screen.
+     *
+     * Times go through the shared time formatter (rule #59) so each shows in
+     * the viewer's own time zone with the zone named. Songs the viewer may
+     * not see arrive with blanked titles plus an `unavailableSongs` list
+     * (#2280), and are shown as "Song not available".
+     *
+     * @param {string} listId
+     */
+    async renderVersionsScreen(listId) {
+        const container = document.getElementById('setlist-container');
+        if (!container) return;
+        const list = this.getById(listId);
+        if (!list) return;
+
+        container.innerHTML = `
+            <div class="mb-3">
+                <button type="button" class="btn btn-sm btn-outline-secondary" id="setlist-versions-back-btn">
+                    <i class="fa-solid fa-arrow-left me-1" aria-hidden="true"></i> Back
+                </button>
+            </div>
+            <h2 class="h5 mb-1">Earlier versions</h2>
+            <p class="text-muted small mb-3">${escapeHtml(list.name)}</p>
+            <div id="setlist-versions-body"><p class="text-muted">Loading…</p></div>`;
+        container.querySelector('#setlist-versions-back-btn')?.addEventListener('click', () => {
+            this.renderSetListDetail(listId);
+        });
+        const body = container.querySelector('#setlist-versions-body');
+
+        let data = null;
+        try {
+            const res = await apiFetch(
+                `${this.app.config.apiUrl}?action=setlist_versions&setlistId=${encodeURIComponent(listId)}`,
+                { headers: this.app.userAuth?.authHeaders?.() ?? {}, credentials: 'same-origin' }
+            );
+            if (res.ok) data = await res.json();
+        } catch (_e) { /* offline or a server hiccup — handled below */ }
+
+        if (!data || !Array.isArray(data.versions)) {
+            body.innerHTML = '<p class="text-muted">The earlier versions could not be loaded. Please try again.</p>';
+            return;
+        }
+        if (data.versions.length === 0) {
+            body.innerHTML = `
+                <p class="text-muted">No earlier versions yet.</p>
+                <p class="text-muted small">A copy is kept here for 30 days when this list is changed
+                   on another device at the same time, or by a collaborator or someone with an edit link.</p>`;
+            return;
+        }
+
+        const esc = escapeHtml;
+        body.innerHTML = `
+            <div class="list-group" id="setlist-versions-list">
+                ${data.versions.map((v, i) => {
+                    const f = formatInstant(v.savedAt);
+                    const when = f
+                        ? `<time datetime="${esc(f.iso)}" data-ihymns-time="readable" data-tz-done="1" title="${esc(f.title)}">${esc(f.text)}</time>`
+                        : 'earlier';
+                    const songsHtml = (Array.isArray(v.songs) ? v.songs : []).map((s) => s && s.unavailable
+                        ? '<li class="text-muted">Song not available</li>'
+                        : `<li>${esc(toTitleCase(String(s?.title || '')))}${s?.songbook ? ` <span class="text-muted small">(${esc(songbookLabel(s.songbook))}${s.number ? ' ' + esc(String(s.number)) : ''})</span>` : ''}</li>`
+                    ).join('');
+                    return `
+                    <div class="list-group-item" data-version-id="${esc(String(v.versionId))}">
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            <div class="flex-grow-1">
+                                <div>${esc(v.name)} <span class="text-muted small">· ${v.songCount} song${v.songCount !== 1 ? 's' : ''}</span></div>
+                                <small class="text-muted">${when} · ${esc(this._versionLabel(v))}</small>
+                            </div>
+                            <button type="button" class="btn btn-sm btn-outline-secondary btn-version-preview"
+                                    aria-expanded="false" aria-controls="version-preview-${i}"
+                                    aria-label="Preview the version of ${esc(v.name)} saved ${esc(f ? f.text : 'earlier')}">
+                                Preview
+                            </button>
+                            <button type="button" class="btn btn-sm btn-outline-primary btn-version-use"
+                                    data-version-id="${esc(String(v.versionId))}"
+                                    aria-label="Use the version of ${esc(v.name)} saved ${esc(f ? f.text : 'earlier')}">
+                                Use this version
+                            </button>
+                        </div>
+                        <ol id="version-preview-${i}" class="mt-2 mb-0 d-none">${songsHtml || '<li class="text-muted">No songs</li>'}</ol>
+                    </div>`;
+                }).join('')}
+            </div>`;
+
+        body.querySelectorAll('.btn-version-preview').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const panel = document.getElementById(btn.getAttribute('aria-controls'));
+                if (!panel) return;
+                const open = panel.classList.toggle('d-none') === false;
+                btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+            });
+        });
+        body.querySelectorAll('.btn-version-use').forEach((btn) => {
+            btn.addEventListener('click', async () => {
+                const ok = await this.app.showConfirm(
+                    'Use this version? What the list says now is saved first, so you can come back to it from this same screen.',
+                    { title: 'Use this version', okText: 'Use this version' }
+                );
+                if (!ok) return;
+                await this._useVersion(listId, Number(btn.dataset.versionId) || 0);
+            });
+        });
+    }
+
+    /**
+     * "Use this version": ask the server to put a saved copy back, then mirror
+     * the result locally WITHOUT scheduling a push (the server already holds
+     * it; re-pushing would settle as a no-op anyway).
+     *
+     * @param {string} listId
+     * @param {number} versionId
+     */
+    async _useVersion(listId, versionId) {
+        if (!versionId) return;
+        let res = null;
+        try {
+            res = await apiFetch(`${this.app.config.apiUrl}?action=setlist_version_restore`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                    ...(this.app.userAuth?.authHeaders?.() ?? {}),
+                },
+                credentials: 'same-origin',
+                body: JSON.stringify({ setlistId: listId, versionId }),
+            });
+        } catch (_e) { /* network — message below */ }
+        let bodyJson = null;
+        try { bodyJson = res ? await res.json() : null; } catch (_e) { /* non-JSON */ }
+        if (!res || !res.ok || !bodyJson?.ok || !bodyJson.setlist) {
+            /* Branch on status + reason, never the prose (rule #35). */
+            const reason = bodyJson?.reason;
+            const msg = reason === 'setlist_gone'
+                ? 'This set list no longer exists, so the version cannot be used here.'
+                : reason === 'versions_unavailable'
+                    ? 'Earlier versions are not available on this site yet.'
+                    : 'That version could not be used. Please try again.';
+            this.app.showToast?.(msg, 'warning', 6000);
+            return;
+        }
+        /* Mirror the server's restored copy locally, keeping everything the
+           restore deliberately left alone (expiry, share id, created time).
+           sync:false — the server already holds this exact copy. */
+        const lists = this.getAll();
+        const target = lists.find((l) => l && l.id === listId);
+        if (target) {
+            target.name = bodyJson.setlist.name;
+            target.songs = Array.isArray(bodyJson.setlist.songs) ? bodyJson.setlist.songs : [];
+            if (bodyJson.setlist.plan !== undefined) target.plan = bodyJson.setlist.plan;
+            delete target.editedAt;
+            this.saveAll(lists, { sync: false });
+        }
+        this.app.showToast?.('Done — the set list now shows that version.', 'success', 4000);
+        this.renderSetListDetail(listId);
+    }
 
     /**
      * Debounced authoritative push of the current setlists to the server
@@ -1403,6 +1629,7 @@ export class SetList {
             .catch(() => { /* link no longer resolves — stay on the overview */ });
     }
 
+
     /**
      * Render the detail view of a setlist somebody else shared.
      *
@@ -1743,6 +1970,10 @@ export class SetList {
                             aria-label="Share set list" title="Share">
                         <i class="fa-solid fa-share-nodes" aria-hidden="true"></i>
                     </button>
+                    ${this.app.userAuth?.isLoggedIn?.() ? `<button type="button" class="btn btn-outline-secondary" id="setlist-versions-btn"
+                            aria-label="Earlier versions of this set list" title="Earlier versions">
+                        <i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i>
+                    </button>` : ''}
                     <button type="button" class="btn btn-outline-secondary" id="setlist-export-btn"
                             aria-label="Export set list as text" title="Export">
                         <i class="fa-solid fa-file-export" aria-hidden="true"></i>
@@ -1816,6 +2047,11 @@ export class SetList {
         /* Share (#147, dialog #1791) */
         container.querySelector('#setlist-share-btn')?.addEventListener('click', () => {
             this.renderShareDialog(listId);
+        });
+
+        /* Earlier versions (#2300 W6, D-036) */
+        container.querySelector('#setlist-versions-btn')?.addEventListener('click', () => {
+            this.renderVersionsScreen(listId);
         });
 
         /* Rename */

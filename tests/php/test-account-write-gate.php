@@ -70,10 +70,13 @@ $CLASS = [
     'tblUserCustomTags' => 'gate', 'tblUserSyncTombstones' => 'gate', 'tblUserProfileItems' => 'gate',
     'tblUserSongMarkup' => 'gate', 'tblSongHistory' => 'gate',
     'tblUserAvatars' => 'gate', 'tblUserPublicProfiles' => 'gate',
+    /* #2300 W6 revisit of the W1 "exempt" classification: now that the history code
+       exists, these ARE the person's own saved data (copies of their set lists), so
+       every handler that writes them must check the brake like any other save. */
+    'tblUserSetlistVersions' => 'gate',
 
     'tblAccountEnrolKeys'  => 'exempt: device sign-in keys (access, not saved data)',
     'tblAccountSecurityTokens'  => 'exempt: security-email links written by the system, not saved data',
-    'tblUserSetlistVersions'    => 'exempt: copies made as a side effect of set-list saves, which are already gated (#2300 W1; revisit when the history code lands)',
     'tblActivityLog'       => 'exempt: audit log written by the system',
     'tblApiKeyRequests'    => 'exempt: developer API-key administration',
     'tblApiKeys'           => 'exempt: developer API-key administration',

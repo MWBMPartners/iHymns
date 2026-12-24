@@ -281,6 +281,12 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 
    own push and a collaborator's edit cannot write different shapes into the
    same tblUserSetlists.SongsJson column. */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'setlist_collab.php';
+/* Earlier copies of a set list (#2300 W6, D-036). ONE implementation of "save
+   the copy that is about to be replaced" and of the newest-change-wins
+   decision, used by user_setlists_sync's clash branch, the collaborator write
+   core, and the setlist_versions / setlist_version_restore endpoints. Required
+   explicitly rather than transitively through setlist_collab.php (rule #22). */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'setlist_versions.php';
 /* Set-list service plans / template slots (#301, #1671 F4). ONE definition of
    what a slot is, shared by the four setlist_template_* endpoints AND by
    user_setlists_sync — so a plan written through a template and a plan written
@@ -4439,6 +4445,8 @@ if ($action !== null) {
             $tombstonedNow = 0;
             if ($deletedIds !== [] && $tombstonesReady) {
                 userSyncTombstoneWrite($db, $userId, $deletedIds, userSyncNow($db), 'user');
+                /* @setlist-version-exempt: the person's own deliberate delete; the
+                   kept-copy-for-deletes ("Recently deleted") lands with #2300 W7. */
                 $del = $db->prepare('DELETE FROM tblUserSetlists WHERE UserId = ? AND SetlistId = ?');
                 $delId = '';
                 $del->bind_param('is', $userId, $delId);
@@ -4503,6 +4511,11 @@ if ($action !== null) {
                the user-editable columns. Fixes #568 — prior to this the
                SQL used PostgreSQL/SQLite ON CONFLICT syntax which MySQL
                doesn't recognise, silently breaking multi-device sync. */
+            /* @setlist-version-exempt: these are the ordinary owner saves (not
+               versioned, D-036); a REAL clash routes the same statements through
+               the clash branch below, which saves the losing copy via
+               setlist_versions.php in the same transaction (#2300 W6). This
+               marker covers the six upsert prepares down to the clash branch. */
             if ($expiryReady) {
                 /* #1661 — the expiry round-trips through the same upsert, so a
                    client setting/clearing it needs no second endpoint.
@@ -4633,6 +4646,55 @@ if ($action !== null) {
             }
             $conflicts = [];
 
+            /* #2300 W6 — the upsert chain, ONCE. It used to live inline at the
+               bottom of the loop; the newest-wins clash branch now also needs
+               to run it (inside a transaction with the losing copy's save), so
+               it is a closure both call rather than two copies that would
+               drift. The statement choice logic is byte-identical to the old
+               inline chain; see the doc-blocks on the prepares above for why
+               each variant exists. Type strings are still counted against the
+               value lists (tests/php/test-setlist-templates.php). */
+            $executeSetlistUpsert = function (
+                string $setlistId,
+                string $name,
+                string $songsJson,
+                string $createdAt,
+                bool $expiryStated,
+                ?string $expiresAt,
+                bool $planStatement,
+                ?string $planJson
+            ) use ($upsert, $upsertPlan, $upsertKeepExpiry, $upsertPlanKeepExpiry, $userId, $now, $expiryReady): void {
+                if ($planStatement) {
+                    if ($expiryStated) {
+                        $upsertPlan->bind_param('isssssss',
+                            $userId, $setlistId, $name, $songsJson, $createdAt, $now, $expiresAt, $planJson);
+                        $upsertPlan->execute();
+                    } elseif ($expiryReady) {
+                        /* #2207 — expiry not mentioned: keep the stored one. */
+                        $upsertPlanKeepExpiry->bind_param('issssss',
+                            $userId, $setlistId, $name, $songsJson, $createdAt, $now, $planJson);
+                        $upsertPlanKeepExpiry->execute();
+                    } else {
+                        $upsertPlan->bind_param('issssss',
+                            $userId, $setlistId, $name, $songsJson, $createdAt, $now, $planJson);
+                        $upsertPlan->execute();
+                    }
+                } elseif ($expiryStated) {
+                    $upsert->bind_param('issssss',
+                        $userId, $setlistId, $name, $songsJson, $createdAt, $now, $expiresAt);
+                    $upsert->execute();
+                } elseif ($expiryReady) {
+                    /* #2207 — expiry not mentioned: keep the stored one. */
+                    $upsertKeepExpiry->bind_param('isssss',
+                        $userId, $setlistId, $name, $songsJson, $createdAt, $now);
+                    $upsertKeepExpiry->execute();
+                } else {
+                    $upsert->bind_param('isssss',
+                        $userId, $setlistId, $name, $songsJson, $createdAt, $now);
+                    $upsert->execute();
+                }
+            };
+
             foreach ($localLists as $list) {
                 if (empty($list['id'])) continue;
 
@@ -4732,61 +4794,100 @@ if ($action !== null) {
                         $payloadIds[] = $setlistId;
                         continue;
                     }
-                    /* (b) CONFLICT — the row changed server-side after this
+                    /* (b) A REAL CLASH — the row changed server-side after this
                        client's last absorb, so this push would overwrite work
-                       the client has never seen. Keep the server row (#1649
-                       err-toward-keeping) and REPORT the refusal. The response's
-                       merged read already carries the authoritative row, so the
-                       entry is a status, not a data carrier. A refused row is
-                       refused WHOLE — name, songs, expiry and plan withheld
-                       together (single continue), never a partial write. */
+                       the client has never seen. #2300 W6 (D-036): the NEWEST
+                       change now wins, and the losing copy is saved under
+                       "Earlier versions" so nothing is lost quietly. "Newest"
+                       is the SERVER's clock minus the device's `ageSeconds`
+                       (how long ago the device made its edit) — a device's
+                       wall clock is never trusted, a negative age counts as 0,
+                       a tie keeps the account copy, and an older app that
+                       sends no age keeps today's answer (the account copy
+                       stays) with its refused copy saved too. On an install
+                       without the versions table the whole branch is exactly
+                       the pre-W6 refusal. A row is refused WHOLE or replaces
+                       WHOLE — never a partial write. */
                     if (userSyncRowNewerThanWatermark($since, (string)$srv['UpdatedAt'], $now)) {
-                        $conflicts[] = [
+                        $clashEntry = [
                             'id'              => $setlistId,
                             'reason'          => 'newer_on_server',
                             'serverUpdatedAt' => substr((string)$srv['UpdatedAt'], 0, 19),
                         ];
+                        $versionsReady = setlistVersionsReady($db);
+                        $deviceWins = $versionsReady && setlistVersionsDeviceWins(
+                            setlistVersionsParseAge($list['ageSeconds'] ?? null),
+                            $now,
+                            (string)$srv['UpdatedAt']
+                        );
+                        if ($deviceWins) {
+                            /* The device's edit is newer: photograph the account
+                               copy FIRST, then let the device's copy land — both
+                               in ONE transaction, so a failed photograph means
+                               the replacement does not happen (never lose the
+                               only copy) and the clash degrades to the refusal
+                               below. */
+                            $db->begin_transaction();
+                            try {
+                                setlistVersionsSave($db, $userId, $setlistId, [
+                                    'name'      => (string)$srv['Name'],
+                                    'songsJson' => (string)$srv['SongsJson'],
+                                    'slotsJson' => isset($srv['SlotsJson']) && $srv['SlotsJson'] !== null
+                                        ? (string)$srv['SlotsJson'] : null,
+                                    'expiresAt' => isset($srv['ExpiresAt']) && $srv['ExpiresAt'] !== null
+                                        ? (string)$srv['ExpiresAt'] : null,
+                                ], 'overwritten', 'owner', null);
+                                $executeSetlistUpsert($setlistId, $name, $songsJson, $createdAt,
+                                    $expiryStated, $expiresAt, $planStatement, $planJson);
+                                $db->commit();
+                                $clashEntry['resolution'] = 'device';
+                            } catch (\Throwable $e) {
+                                try { $db->rollback(); } catch (\Throwable $_e) { /* connection already gone */ }
+                                error_log('[user_setlists_sync] could not save the copy being replaced; keeping the account copy: ' . $e->getMessage());
+                                $deviceWins = false;
+                            }
+                        }
+                        if (!$deviceWins) {
+                            /* The account copy stays. The REFUSED device copy is
+                               saved too (reason 'refused') so the person can
+                               still get it back — best-effort, because nothing
+                               is being replaced here for a failure to endanger. */
+                            if ($versionsReady) {
+                                try {
+                                    setlistVersionsSave($db, $userId, $setlistId, [
+                                        'name'      => $name,
+                                        'songsJson' => $songsJson,
+                                        'slotsJson' => $planStatement ? $planJson : null,
+                                        'expiresAt' => $expiryStated ? $expiresAt : null,
+                                    ], 'refused', 'owner', null);
+                                } catch (\Throwable $e) {
+                                    if (songRelocateIsTransactionFatal($e)) { throw $e; }
+                                    error_log('[user_setlists_sync] could not save the refused copy: ' . $e->getMessage());
+                                }
+                                /* `resolution` is ADDITIVE (rule #35 / the
+                                   cap:null precedent): only emitted when this
+                                   install can actually keep earlier versions,
+                                   so an old client, or a new client against an
+                                   un-migrated install, sees exactly the pre-W6
+                                   entry shape. */
+                                $clashEntry['resolution'] = 'account';
+                            }
+                        }
+                        $conflicts[] = $clashEntry;
                         $payloadIds[] = $setlistId;
                         continue;
                     }
                     /* (c) otherwise fall through to the EXISTING upsert below. */
                 }
 
-                if ($planStatement) {
-                    /* Type strings counted against the value list, not eyeballed:
-                       8 values = 'i' + 7×'s'; 7 values = 'i' + 6×'s'. A
-                       mismatch here is an ArgumentCountError at runtime, which
-                       is why tests/php/test-setlist-templates.php asserts the
-                       lengths against the placeholder counts in these very
-                       statements rather than trusting the reading. */
-                    if ($expiryStated) {
-                        $upsertPlan->bind_param('isssssss',
-                            $userId, $setlistId, $name, $songsJson, $createdAt, $now, $expiresAt, $planJson);
-                        $upsertPlan->execute();
-                    } elseif ($expiryReady) {
-                        /* #2207 — expiry not mentioned: keep the stored one. */
-                        $upsertPlanKeepExpiry->bind_param('issssss',
-                            $userId, $setlistId, $name, $songsJson, $createdAt, $now, $planJson);
-                        $upsertPlanKeepExpiry->execute();
-                    } else {
-                        $upsertPlan->bind_param('issssss',
-                            $userId, $setlistId, $name, $songsJson, $createdAt, $now, $planJson);
-                        $upsertPlan->execute();
-                    }
-                } elseif ($expiryStated) {
-                    $upsert->bind_param('issssss',
-                        $userId, $setlistId, $name, $songsJson, $createdAt, $now, $expiresAt);
-                    $upsert->execute();
-                } elseif ($expiryReady) {
-                    /* #2207 — expiry not mentioned: keep the stored one. */
-                    $upsertKeepExpiry->bind_param('isssss',
-                        $userId, $setlistId, $name, $songsJson, $createdAt, $now);
-                    $upsertKeepExpiry->execute();
-                } else {
-                    $upsert->bind_param('isssss',
-                        $userId, $setlistId, $name, $songsJson, $createdAt, $now);
-                    $upsert->execute();
-                }
+                /* The one upsert chain — see $executeSetlistUpsert above the
+                   loop (#2300 W6 moved it there so the clash branch can run
+                   the same statements inside its transaction). Type strings
+                   are counted against the value lists, not eyeballed:
+                   tests/php/test-setlist-templates.php asserts the lengths
+                   against the placeholder counts in the prepared statements. */
+                $executeSetlistUpsert($setlistId, $name, $songsJson, $createdAt,
+                    $expiryStated, $expiresAt, $planStatement, $planJson);
 
                 /* Record what the client sent; the deletion decision is made
                    once, after the loop, by the shared helper (#1649). */
@@ -4827,6 +4928,8 @@ if ($action !== null) {
             );
             $deleted = 0;
             if (count($deletableIds) > 0) {
+                /* @setlist-version-exempt: a legacy-protocol deletion the person made on
+                   a device; kept copies for deletes ("Recently deleted") land with #2300 W7. */
                 $del = $db->prepare('DELETE FROM tblUserSetlists WHERE UserId = ? AND SetlistId = ?');
                 $delId = '';
                 $del->bind_param('is', $userId, $delId);
@@ -4938,6 +5041,131 @@ if ($action !== null) {
                    (§3.5). */
                 'conflicts' => $conflicts,
             ]);
+            break;
+
+        /* -----------------------------------------------------------------
+         * Earlier versions of ONE set list (#2300 W6, D-036).
+         *
+         * GET ?action=setlist_versions&setlistId=…   (signed in; own list only)
+         *   → { versions: [{versionId, savedAt, reason, changedByKind, name,
+         *       songCount, songs, plan}], available: bool,
+         *       unavailableSongs?: [songId…] }
+         *
+         * `available: false` means this install has no versions table yet —
+         * the screen shows "no earlier versions" rather than an error, and an
+         * un-migrated install stays byte-safe. Titles obey the public-domain
+         * rule (#57): songs a restricted viewer may not see are named in
+         * `unavailableSongs` and their stored titles are blanked, exactly as
+         * the shared set-list page does.
+         * ----------------------------------------------------------------- */
+        case 'setlist_versions':
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) { sendJson(['error' => 'Not authenticated.'], 401); break; }
+            $svSetlistId = userSyncSanitiseId($_GET['setlistId'] ?? '');
+            if ($svSetlistId === '') { sendJson(['error' => 'setlistId required.'], 400); break; }
+            try {
+                $db = getDbMysqli();
+                $svUserId = (int)$authUser['Id'];
+                $svAvailable = setlistVersionsReady($db);
+                $svRows = $svAvailable ? setlistVersionsList($db, $svUserId, $svSetlistId) : [];
+
+                /* #57 — one lookup over every song id in every version. */
+                $svAllIds = [];
+                $svVersions = [];
+                foreach ($svRows as $v) {
+                    $songs = json_decode($v['songsJson'], true);
+                    $songs = is_array($songs) ? $songs : [];
+                    foreach ($songs as $s) {
+                        if (is_array($s) && !empty($s['id'])) { $svAllIds[] = (string)$s['id']; }
+                    }
+                    $svVersions[] = [
+                        'versionId'     => $v['versionId'],
+                        'savedAt'       => $v['savedAt'],
+                        'reason'        => $v['reason'],
+                        'changedByKind' => $v['changedByKind'],
+                        'name'          => $v['name'],
+                        'songCount'     => count($songs),
+                        'songs'         => $songs,
+                        'plan'          => setlistTemplateDecodePlan($v['slotsJson']),
+                    ];
+                }
+                $svUnavailable = pdScopeUnavailableSongIds($db, $svAllIds);
+                if ($svUnavailable !== []) {
+                    $svDead = array_flip($svUnavailable);
+                    foreach ($svVersions as &$v) {
+                        foreach ($v['songs'] as &$s) {
+                            if (is_array($s) && isset($svDead[(string)($s['id'] ?? '')])) {
+                                /* Blank the stored title and number; the client
+                                   shows "Song not available" (#57 / #2280 O5). */
+                                $s['title'] = '';
+                                $s['number'] = 0;
+                                $s['unavailable'] = true;
+                            }
+                        }
+                        unset($s);
+                    }
+                    unset($v);
+                }
+                $svOut = ['versions' => $svVersions, 'available' => $svAvailable];
+                if ($svUnavailable !== []) { $svOut['unavailableSongs'] = $svUnavailable; }
+                sendJson($svOut);
+            } catch (\Throwable $e) {
+                error_log('[setlist_versions] ' . $e->getMessage());
+                sendJson(['error' => 'Could not load the earlier versions.'], 500);
+            }
+            break;
+
+        /* -----------------------------------------------------------------
+         * "Use this version" (#2300 W6, D-036).
+         *
+         * POST { setlistId, versionId } (signed in; own list only).
+         *   → 200 { ok: true, setlist: {id, name, songs, plan}, savedCurrent }
+         *   → 404 reason version_not_found | setlist_gone
+         *   → 409 reason versions_unavailable (table not on this install)
+         *         or account_writes_off_here (saving paused)
+         *
+         * The helper saves the CURRENT copy first, then writes the chosen copy
+         * back, both in one transaction — so using a version can itself be
+         * undone from the same screen. A deleted (tombstoned) list cannot be
+         * brought back through here (404 setlist_gone); that is W7's job.
+         * ----------------------------------------------------------------- */
+        case 'setlist_version_restore':
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) { sendJson(['error' => 'Not authenticated.'], 401); break; }
+            /* C2 (epic #2180): when saving to accounts is paused on this site,
+               refuse with 409 `account_writes_off_here` BEFORE any change. */
+            if (accountWritesRefuseIfOff()) { break; }
+            $svrBody = json_decode((string)file_get_contents('php://input'), true) ?? [];
+            $svrSetlistId = userSyncSanitiseId($svrBody['setlistId'] ?? '');
+            $svrVersionId = (int)($svrBody['versionId'] ?? 0);
+            if ($svrSetlistId === '' || $svrVersionId <= 0) {
+                sendJson(['error' => 'setlistId and versionId required.'], 400);
+                break;
+            }
+            try {
+                $db = getDbMysqli();
+                $svrUserId = (int)$authUser['Id'];
+                $svrResult = setlistVersionsRestore($db, $svrUserId, $svrSetlistId, $svrVersionId);
+                if ($svrResult['status'] !== 200) {
+                    sendJson([
+                        'error'  => 'This version could not be used.',
+                        'reason' => $svrResult['reason'],
+                    ], $svrResult['status']);
+                    break;
+                }
+                logActivity('setlist.version_restore', 'setlist', $svrSetlistId, [
+                    'owner_id'   => $svrUserId,
+                    'version_id' => $svrVersionId,
+                ]);
+                sendJson(['ok' => true, 'setlist' => $svrResult['setlist']]);
+            } catch (\Throwable $e) {
+                error_log('[setlist_version_restore] ' . $e->getMessage());
+                sendJson(['error' => 'This version could not be used.'], 500);
+            }
             break;
 
         /* -----------------------------------------------------------------
@@ -14316,9 +14544,17 @@ if ($action !== null) {
 
                 /* The ONE write core (#1791) — the encode-refuse-on-false →
                    targeted single-row UPDATE, shared with setlist_token_update
-                   so the two paths to SongsJson can never drift (rule #35). */
+                   so the two paths to SongsJson can never drift (rule #35).
+                   #2300 W6: name the writer, so the core saves the owner's
+                   current copy first when this is ANOTHER person's change
+                   (the owner editing through their own collab surface is an
+                   ordinary save and is not versioned). */
                 try {
-                    $writeResult = setlistCollabPerformUpdate($db, $realOwnerId, $setlistId, $cleanSongs, $newName);
+                    $writeResult = setlistCollabPerformUpdate(
+                        $db, $realOwnerId, $setlistId, $cleanSongs, $newName,
+                        $authUserId === $realOwnerId ? 'owner' : 'collaborator',
+                        $authUserId === $realOwnerId ? null : $authUserId
+                    );
                 } catch (\SetlistCollabEncodeException $enc) {
                     sendJson(['error' => $enc->getMessage()], 400);
                     break;
@@ -14493,8 +14729,18 @@ if ($action !== null) {
                 $tokName  = array_key_exists('name', $tokBody)
                     ? mb_substr(trim((string)$tokBody['name']), 0, 200)
                     : '';
+                /* #2300 W6: a change through an edit link saves the owner's
+                   current copy first (inside the core's transaction) — unless
+                   the signed-in editor IS the owner, which is an ordinary save. */
+                $tokEditorUser = getAuthenticatedUser();
+                $tokEditorId   = $tokEditorUser ? (int)$tokEditorUser['Id'] : null;
+                $tokIsOwner    = $tokEditorId !== null && $tokEditorId === (int)$tokOwnerUserId;
                 try {
-                    $tokResult = setlistCollabPerformUpdate($db, (int)$tokOwnerUserId, (string)$tokSetlistId, $tokClean, $tokName);
+                    $tokResult = setlistCollabPerformUpdate(
+                        $db, (int)$tokOwnerUserId, (string)$tokSetlistId, $tokClean, $tokName,
+                        $tokIsOwner ? 'owner' : 'share_link',
+                        $tokIsOwner ? null : $tokEditorId
+                    );
                 } catch (\SetlistCollabEncodeException $enc) {
                     sendJson(['error' => $enc->getMessage()], 400);
                     break;

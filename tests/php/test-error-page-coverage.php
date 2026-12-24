@@ -497,10 +497,13 @@ $exemptions = [
                   . 'accountWritesRefuseIfOff(): the "saving to accounts is paused on this site" 409, the same '
                   . 'JSON-only, no-render shape (it calls api.php\'s sendJson, and only the API ever does). '
                   . 'includes/account_profile.php (#2300, safer email changes) returns an array status (409 for an '
-                  . 'address another account uses) that api.php and the admin page relay; it never renders a page.',
+                  . 'address another account uses) that api.php and the admin page relay; it never renders a page. '
+                  . 'includes/setlist_versions.php (#2300 W6, earlier versions of a set list) returns an array '
+                  . 'status (409 versions_unavailable on an un-migrated install) that api.php relays as JSON; it '
+                  . 'never renders a page either.',
         'paths' => [
             'api.php', 'includes/account_write_gate.php', 'includes/account_profile.php', 'includes/api_keys.php', 'includes/duplicate_song_admin.php',
-            'includes/musician_duplicates.php', 'includes/song_link_admin.php',
+            'includes/musician_duplicates.php', 'includes/setlist_versions.php', 'includes/song_link_admin.php',
             'includes/song_soft_delete.php', 'manage/api-keys.php',
             'manage/duplicate-songs.php', 'manage/editor/api.php', 'manage/editor/api2.php',
             'manage/external-link-types.php', 'manage/gating.php', 'manage/languages.php', 'manage/musician-duplicates.php',

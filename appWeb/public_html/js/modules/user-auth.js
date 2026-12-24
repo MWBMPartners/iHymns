@@ -848,10 +848,20 @@ export class UserAuth {
            replacement for that id — a conflict entry with no matching row would
            otherwise delete the local copy leaving nothing. */
         const serverIds = new Set(res.setlists.map((s) => s && s.id).filter(Boolean));
+        /* #2300 W6 — a clash entry may now say WHO won (`resolution`):
+           'device' means OUR copy was accepted (the server's merged list
+           already carries it), so the local copy must stay on top of the
+           union exactly like any other in-flight edit — dropping it would
+           throw away an edit made during the request window. Only entries
+           where the ACCOUNT copy was kept (resolution 'account', or no
+           resolution from an older server) are dropped from the local side. */
+        const conflictEntries = (Array.isArray(res.conflicts) ? res.conflicts : [])
+            .filter((c) => c && c.id);
         const conflictIds = new Set(
-            (Array.isArray(res.conflicts) ? res.conflicts : [])
-                .map((c) => c && c.id)
-                .filter((id) => id && serverIds.has(id))
+            conflictEntries
+                .filter((c) => c.resolution !== 'device')
+                .map((c) => c.id)
+                .filter((id) => serverIds.has(id))
         );
         const localSide = conflictIds.size
             ? pruned.filter((l) => l && !conflictIds.has(l.id))
@@ -867,12 +877,21 @@ export class UserAuth {
            the requester keeps it right even if that check is ever loosened). */
         recordDataOwner(localStorage, res.uid ?? this.getUser()?.id);
 
-        /* One toast per absorb (not per row). The refused edit is replaced by
-           the newer server copy; the user re-applies it and the next push finds
-           the row content-identical (watermark advanced past the conflict) and
-           settles via the no-op skip — self-healing, no auto-retry (which would
-           be last-writer-wins with extra steps) and no auto-merge (no base). */
-        if (conflictIds.size) {
+        /* One toast per absorb (not per row). #2300 W6 (D-036): on a server
+           that keeps earlier versions, every clash entry carries `resolution`
+           and the losing copy was SAVED — so the message points at "Earlier
+           versions" instead of saying the change was lost. The older wording
+           below survives only for an older server / un-migrated install,
+           where nothing was saved and the old sentence is still the truth. */
+        const resolvedClashes = conflictEntries.filter((c) => typeof c.resolution === 'string');
+        if (resolvedClashes.length) {
+            this.app.showToast?.(
+                'This list was also changed on another device. '
+                + 'The newest version was kept. See earlier versions.',
+                'warning',
+                8000
+            );
+        } else if (conflictIds.size) {
             const names = res.setlists
                 .filter((s) => s && conflictIds.has(s.id) && s.name)
                 .map((s) => s.name);
@@ -976,7 +995,21 @@ export class UserAuth {
                     ...this.authHeaders(),
                 },
                 body: JSON.stringify({
-                    setlists: localSetlists,
+                    /* #2300 W6 — the device-local `editedAt` stamp (a wall-clock
+                       ms epoch) is STRIPPED and replaced with `ageSeconds`:
+                       "I edited this N seconds ago". The server subtracts the
+                       age from its OWN clock to decide which change is newest
+                       on a clash, so a wrong device clock can never make an
+                       edit look newer (a negative age is clamped to 0 on both
+                       sides). Lists with no stamp are sent as before, and the
+                       server keeps today's answer for them. */
+                    setlists: (Array.isArray(localSetlists) ? localSetlists : []).map((l) => {
+                        if (!l || typeof l !== 'object') return l;
+                        const { editedAt, ...rest } = l;
+                        return Number.isFinite(editedAt)
+                            ? { ...rest, ageSeconds: Math.max(0, Math.round((Date.now() - editedAt) / 1000)) }
+                            : rest;
+                    }),
                     mode,
                     /* #1649 — the watermark from our last ABSORBED sync. The
                        server will not delete rows written after it, so a stale

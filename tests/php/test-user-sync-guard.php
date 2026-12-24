@@ -826,6 +826,9 @@ _usgAssert(
    correct code gets weakened or deleted rather than fixed (rule #34). */
 $expiryAllowed = [
     'api.php',                                /* the two setlist handlers, gate-branched */
+    'includes/setlist_versions.php',          /* #2300 W6: reads ExpiresAt only under the same
+                                                 userSyncExpiryReady() gate (photographing a copy
+                                                 before it is replaced); it never writes the column */
     'includes/user_sync.php',                 /* the gated module */
     'manage/includes/migration-registry.php', /* _migProbe_columnExists — INFORMATION_SCHEMA, i.e. the gate */
 ];

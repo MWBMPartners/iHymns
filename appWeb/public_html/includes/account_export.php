@@ -332,6 +332,10 @@ function accountExportOmitColumns(): array
     return [
         'tblapikeys'       => ['lastusedip' => 'the address the key was last used from: it can be somebody else\'s'],
         'tblbulkimportjobs' => ['temppath'   => 'a file path on the server'],
+        /* #2300 W6 review: the curators' private staff notes about a song request are
+           the reviewers' own words, not the requester's data. The message meant for
+           the requester has its own column (MessageToRequester), which IS exported. */
+        'tblsongrequests'  => ['adminnotes'  => 'the curators\' private staff notes: another person\'s words, not the requester\'s own data'],
     ];
 }
 
