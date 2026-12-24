@@ -65,13 +65,14 @@ public enum ScreenshotDemo {
     }
     #endif
 
-    /// Apple TV: which tab to open (0 Project, 1 Songbooks, 2 Search, 4 Settings).
+    /// Apple TV: which tab to open (Home is the first tab; the tab order lives in `TVTab`).
     static var tvTab: Int {
         switch argument("-IHYMNS_DEMO_SCREEN") {
-        case "songbooks": 1
-        case "search": 2
-        case "settings": 4
-        default: 0
+        case "home": TVTab.home.rawValue
+        case "songbooks": TVTab.songbooks.rawValue
+        case "search": TVTab.search.rawValue
+        case "settings": TVTab.settings.rawValue
+        default: TVTab.project.rawValue
         }
     }
 

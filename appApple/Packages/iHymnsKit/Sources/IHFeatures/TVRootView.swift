@@ -1,17 +1,20 @@
 // TVRootView.swift
 // IHFeatures
 //
-// ELI5: The tvOS app's actual home screen — a tab bar with "Project" (the
-// live projection screen), "Songbooks," "Search," "Live" (PR-15's
-// server-following projector), and "Settings" (the trusted-remotes/pairing
-// screens), each reusing the EXACT SAME shared screens the iOS/Mac app
+// ELI5: The tvOS app's actual home screen — a tab bar with "Home" (shelves
+// of big tiles: Continue, Song of the Day, Songbooks, Recently projected),
+// "Project" (the live projection screen), "Songbooks," "Search," "Live"
+// (PR-15's server-following projector), and "Settings" (the trusted-remotes/
+// pairing screens), each reusing the EXACT SAME shared screens the iOS/Mac app
 // already has (or, for Settings/Live, tvOS-only content).
 //
 // DETAILED: #1504/#1421/#1428 (`.claude/apple-phase2-pr5-spec.md` §5.3,
 // `.claude/apple-phase2-pr6-spec.md` §6.3, `.claude/apple-native-strategy.md`
 // §2.4.7). Strategy §2.2's tvOS tab set is Home · Songbooks · Search ·
-// Project · Settings — Home remains DEFERRED here (it needs tvOS-specific
-// "shelf" layout work nobody has designed yet); Settings is NO LONGER
+// Project · Settings. Home was deferred here until H1 (#2343, D-043): it is now
+// the FIRST tab (`TVHomeView`, shelves of large tiles; a press hands the song
+// to the one `ProjectionViewModel` and switches to Project). Tab numbers live
+// in the `TVTab` enum below, never as bare numbers. Settings is NO LONGER
 // deferred as of #1421 — PR-5's own header comment named "PR-6's
 // trusted-remotes/pairing screens" as the reason it was waiting, and this
 // is that PR. Shipping Project/Songbooks/Search/Settings now — reusing
@@ -34,12 +37,17 @@
 // (`IHymnsTVApp.swift`) actually instantiates it, mirroring the posture
 // `RootContainerView`'s own header documents for ITS `#else` (tvOS/watchOS)
 // branch, which this task does NOT touch (dead code for now — a future PR
-// may consolidate the two root views once tvOS gets Home).
+// may consolidate the two root views).
 import IHAPI
 import IHLive
 import SwiftUI
 
-/// The tvOS shell's root view: `TabView { Project · Songbooks · Search ·
+/// The tabs, in order. The raw value is the tag; always use the name, never a bare number.
+enum TVTab: Int {
+    case home = 0, project, songbooks, search, live, settings
+}
+
+/// The tvOS shell's root view: `TabView { Home · Project · Songbooks · Search ·
 /// Live · Settings }`, with the pairing overlay layered on top while active.
 public struct TVRootView: View {
     private let viewModel: AppRootViewModel
@@ -69,8 +77,12 @@ public struct TVRootView: View {
     /// composition root's responsibility, exactly like `coordinator` above.
     @State private var followCoordinator: TVServiceFollowCoordinator
 
+    /// H1 (#2343): the Home shelves' data and "recently projected" notebook. Fed by what the ONE
+    /// `projectionViewModel` shows, whichever driver moved it.
+    @State private var homeViewModel: TVHomeViewModel
+
     /// Which tab is showing. Only the Debug screenshot mode (#2275) ever sets it from outside.
-    @State private var selectedTab = 0
+    @State private var selectedTab = TVTab.home.rawValue
 
     /// PR-15: forwards app-level backgrounding to `followCoordinator` —
     /// the `RemoteControlView.swift`/`AppRootViewModel.setLiveScenePhaseActive(_:)`
@@ -90,9 +102,15 @@ public struct TVRootView: View {
         })
         _projectionViewModel = State(initialValue: projectionViewModel)
         _coordinator = State(initialValue: TVRemoteControlCoordinator(projectionViewModel: projectionViewModel))
+        _homeViewModel = State(initialValue: TVHomeViewModel(rootViewModel: viewModel))
         _followCoordinator = State(initialValue: TVServiceFollowCoordinator(
             projectionViewModel: projectionViewModel, engine: ServiceModeEngine(apiClient: viewModel.apiClient)
         ))
+    }
+
+    private var isFollowingService: Bool {
+        if case .following = followCoordinator.phase { return true }
+        return false
     }
 
     public var body: some View {
@@ -102,34 +120,44 @@ public struct TVRootView: View {
             // existing convention exactly (this repo's modularity rule: one
             // established pattern, not two competing ones for the same thing).
             TabView(selection: $selectedTab) {
+                TVHomeView(
+                    viewModel: homeViewModel,
+                    isFollowingService: isFollowingService,
+                    leaveService: { await followCoordinator.leave() },
+                    project: { id in await projectionViewModel.selectSong(songId: id) },
+                    onProjected: { selectedTab = TVTab.project.rawValue }
+                )
+                .tabItem { Label("Home", systemImage: "house") }
+                .tag(TVTab.home.rawValue)
+
                 ProjectionSceneView(rootViewModel: viewModel, viewModel: projectionViewModel)
                     .tabItem { Label("Project", systemImage: "tv") }
-                    .tag(0)
+                    .tag(TVTab.project.rawValue)
 
                 NavigationStack {
                     SongbooksView(rootViewModel: viewModel)
                 }
                 .tabItem { Label("Songbooks", systemImage: "books.vertical") }
-                    .tag(1)
+                    .tag(TVTab.songbooks.rawValue)
 
                 NavigationStack {
                     CatalogueListView(viewModel: viewModel)
                 }
                 .tabItem { Label("Search", systemImage: "magnifyingglass") }
-                    .tag(2)
+                    .tag(TVTab.search.rawValue)
 
                 // PR-15 (#1428) — the server-following projector tab. No
                 // `NavigationStack` (matches "Project" above, also a
                 // full-bleed surface with no navigation chrome of its own).
                 TVServiceFollowView(projectionViewModel: projectionViewModel, coordinator: followCoordinator)
                     .tabItem { Label("Live", systemImage: "dot.radiowaves.left.and.right") }
-                    .tag(3)
+                    .tag(TVTab.live.rawValue)
 
                 NavigationStack {
                     TVSettingsRemoteView(coordinator: coordinator, rootViewModel: viewModel)
                 }
                 .tabItem { Label("Settings", systemImage: "gear") }
-                    .tag(4)
+                    .tag(TVTab.settings.rawValue)
             }
 
             // The pairing ceremony overlay — a full-bleed layer ABOVE the
@@ -156,6 +184,10 @@ public struct TVRootView: View {
             // guard) — spawns the events consumer, then attempts a
             // cold-start resume.
             await followCoordinator.start()
+        }
+        .onChange(of: projectionViewModel.song?.songId) { _, newId in
+            // Whatever driver put a song on this TV's screen, write it in the "recently projected" notebook.
+            if let newId { homeViewModel.recordProjected(newId) }
         }
         .onChange(of: scenePhase) { _, newPhase in
             followCoordinator.setScenePhaseActive(newPhase == .active)

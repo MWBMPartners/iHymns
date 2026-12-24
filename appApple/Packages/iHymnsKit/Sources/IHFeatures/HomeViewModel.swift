@@ -87,6 +87,13 @@ public final class HomeViewModel {
         }
     }
 
+    /// Forgets today's Song of the Day so the next `loadIfNeeded()` fetches it again — called when what
+    /// this device may show changed (sign-in, sign-out, scope change; H1 #2343), so a title fetched for
+    /// the other kind of reader is never kept.
+    public func reset() {
+        songOfTheDayState = .idle
+    }
+
     /// The most recently opened song, if any — "Continue Reading"'s data
     /// source.
     ///
