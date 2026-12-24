@@ -189,7 +189,7 @@ struct TVServiceFollowView: View {
 
     private func noticeOverlay(_ message: String) -> some View {
         Text(message)
-            .foregroundStyle(.white)
+            .foregroundStyle(.primary)
             .padding()
             .ihGlassCard()
             .padding(.top, 40)

@@ -67,6 +67,8 @@ public struct SongPagerView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    /// Reduce Motion (native-feel rule A4, #2305): a fade instead of a slide, and no spring-back animation.
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(
         initialSongId: SongID, context: SongNavigationContext, rootViewModel: AppRootViewModel,
@@ -140,7 +142,7 @@ public struct SongPagerView: View {
         SongDetailView(songId: paging.currentSongId, rootViewModel: rootViewModel)
             .id(paging.pageKey)
             .transition(pageTransition)
-            .animation(.snappy(duration: 0.3), value: paging.pageKey)
+            .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: paging.pageKey)
     }
 
     // MARK: - Live order and titles
@@ -267,6 +269,7 @@ public struct SongPagerView: View {
     /// (next song) slides new-in-from-trailing/old-out-to-leading; a
     /// backward page (previous song) mirrors that.
     private var pageTransition: AnyTransition {
+        if reduceMotion { return .opacity }
         switch lastDirection {
         case .forward:
             .asymmetric(
@@ -306,7 +309,7 @@ public struct SongPagerView: View {
                 dragOffset = h * (atEdge ? 0.15 : 0.5)
             }
             .onEnded { value in
-                defer { withAnimation(.snappy(duration: 0.25)) { dragOffset = 0 } }
+                defer { withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { dragOffset = 0 } }
                 guard IHSettingsStore().swipeToChangeSong else { return }
                 let horizontal = value.translation.width
                 let vertical = value.translation.height

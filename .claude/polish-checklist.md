@@ -43,6 +43,9 @@ pass.
 - Work through `docs/standards/native-feel-web.md` (notch and home bar, no accidental zoom or
   bounce, fingertip-sized buttons, reduce motion, installed full-screen, offline). The mechanical
   half is `tests/test-native-feel.js`; the "needs a real device" list there is not covered by it.
+- Apple apps: work through `docs/standards/native-feel-apple.md` (text size, VoiceOver, 44 pt buttons,
+  Reduce Motion, themes, keyboard and pointer, Watch and TV). The mechanical half is
+  `tests/test-native-feel-apple.js`; the by-eye list there needs a real device.
 
 ## Consistency
 - One brand colour for primary actions (no framework-default blue next to the brand colour).
