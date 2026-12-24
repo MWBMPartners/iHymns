@@ -105,6 +105,7 @@ $CLASS = [
     'tblOrganisationExternalRefs' => 'exempt: organisation administration',
     'tblOrganisationLogos' => 'exempt: organisation administration',
     'tblOrganisationMembers' => 'exempt: organisation administration',
+    'tblPublicProfileReports' => 'exempt: a private report to the administrators about somebody\'s public page, not saved account data (#2300 W12 follow-up)',
     'tblPresentationThemeAssignments' => 'exempt: organisation projection settings',
     'tblPrintTemplateCustomLayout' => 'exempt: organisation print administration',
     'tblPrintTemplates'    => 'exempt: organisation print administration (not in the plan\'s list of saved data)',

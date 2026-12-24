@@ -25,6 +25,9 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEP
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'user_avatar_admin.php';
 /* An administrator hiding somebody's public profile page (#2300 W12) — the one shared core, also used by the API. */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'public_profile.php';
+/* The private reports about public pages (#2300 W12 follow-up) — the one shared core, also used by the API. */
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'public_profile_report.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'time_display.php';
 requireAuth();
 
 $currentUser = getCurrentUser();
@@ -94,6 +97,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'rename_user'    => 'edit_users',
         'remove_avatar'  => 'edit_users',
         'set_profile_hidden' => 'edit_users',
+        'handle_profile_report' => 'edit_users',
         'delete'         => 'delete_users',
     ];
     $requiredEntitlement = $ACTION_ENTITLEMENTS[$action] ?? null;
@@ -258,6 +262,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     } else {
                         $error = $ppRes['message'];
                     }
+                }
+                break;
+
+            /* ----- Mark a report about a public page as handled (#2300 W12 follow-up) ----- */
+            case 'handle_profile_report':
+                $ppReport = publicProfileReportMarkHandled(getDbMysqli(), (int)($_POST['report_id'] ?? 0), (int)$currentUser['id']);
+                if ($ppReport['ok']) {
+                    $success = 'The report was marked handled.';
+                } else {
+                    $error = $ppReport['message'];
                 }
                 break;
 
@@ -434,6 +448,11 @@ try {
     $usersWithProfile = [];
 }
 
+/* Reports about public pages (#2300 W12 follow-up): read only by people with the edit_users entitlement, the same one
+   the hide button needs. Empty on an install that has not run the migration. */
+$profileReports = userHasEntitlement('edit_users', $currentUser['role'] ?? null) ? publicProfileReportList($db, 50) : [];
+$profileReportsOpen = count(array_filter($profileReports, static fn(array $r): bool => $r['handledAt'] === null));
+
 /* Organisation memberships per user (#636). One round-trip groups
    the rows by UserId so the table renderer below can drop the list
    into a new column without an N+1 query. The table is gated on
@@ -516,6 +535,51 @@ function canManage(array $target, array $actor): bool {
                 <i aria-hidden="true" class="bi bi-exclamation-triangle me-1"></i><?= htmlspecialchars($error) ?>
                 <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
             </div>
+        <?php endif; ?>
+
+        <?php if ($profileReports !== []): ?>
+        <!-- Reports about public pages (#2300 W12 follow-up). Only administrators who can edit users see this. The person reported is never shown any of it. -->
+        <div class="card-admin p-3 mb-4" id="profile-reports">
+            <h2 class="h6 mb-3">Reports about public pages <span class="badge bg-<?= $profileReportsOpen > 0 ? 'warning text-dark' : 'secondary' ?> ms-1"><?= (int)$profileReportsOpen ?> open</span></h2>
+            <div class="table-responsive">
+                <table class="table table-sm table-borderless mb-0 admin-table-responsive">
+                    <thead><tr>
+                        <th scope="col" data-col-priority="primary">Page</th>
+                        <th scope="col" data-col-priority="primary">Reason</th>
+                        <th scope="col" data-col-priority="secondary">Note</th>
+                        <th scope="col" data-col-priority="tertiary">Reply address</th>
+                        <th scope="col" data-col-priority="tertiary">Reported by</th>
+                        <th scope="col" data-col-priority="secondary">When</th>
+                        <th scope="col" data-col-priority="primary">Status</th>
+                    </tr></thead>
+                    <tbody>
+                    <?php foreach ($profileReports as $pr): ?>
+                        <tr>
+                            <td data-label="Page"><?php if ($pr['handle'] !== ''): ?><a href="/profile/<?= htmlspecialchars(rawurlencode($pr['handle']), ENT_QUOTES) ?>" target="_blank" rel="noopener noreferrer">@<?= htmlspecialchars($pr['handle'], ENT_QUOTES) ?></a><?php else: ?><?= htmlspecialchars($pr['displayName'], ENT_QUOTES) ?><?php endif; ?></td>
+                            <td data-label="Reason"><?= htmlspecialchars($pr['reasonLabel'], ENT_QUOTES) ?></td>
+                            <td data-label="Note"><?= $pr['note'] !== '' ? htmlspecialchars($pr['note'], ENT_QUOTES) : '<span class="text-muted">—</span>' ?></td>
+                            <td data-label="Reply address"><?= $pr['replyEmail'] !== '' ? htmlspecialchars($pr['replyEmail'], ENT_QUOTES) : '<span class="text-muted">—</span>' ?></td>
+                            <td data-label="Reported by"><?= $pr['reporter'] !== '' ? htmlspecialchars($pr['reporter'], ENT_QUOTES) : '<span class="text-muted">Not signed in</span>' ?></td>
+                            <td data-label="When"><?= ihymnsTimeHtml($pr['createdAt']) ?></td>
+                            <td data-label="Status">
+                                <?php if ($pr['handledAt'] === null): ?>
+                                <form method="POST" class="d-inline" data-unsaved="off" data-unsaved-reason="One-click button; nothing typed to lose">
+                                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
+                                    <input type="hidden" name="action" value="handle_profile_report">
+                                    <input type="hidden" name="report_id" value="<?= (int)$pr['id'] ?>">
+                                    <button type="submit" class="btn btn-sm btn-outline-success">Mark handled</button>
+                                </form>
+                                <?php else: ?>
+                                <span class="text-muted small">Handled<?= $pr['handledBy'] !== '' ? ' by ' . htmlspecialchars($pr['handledBy'], ENT_QUOTES) : '' ?></span>
+                                <?php endif; ?>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+            <p class="small text-muted mt-2 mb-0">Handled reports are deleted <?= (int)PUBLIC_PROFILE_REPORT_KEEP_DAYS ?> days after they were handled. The person a report is about is never told it exists.</p>
+        </div>
         <?php endif; ?>
 
         <!-- Existing users -->

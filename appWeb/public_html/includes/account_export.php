@@ -182,6 +182,7 @@ function accountExportExcludedTables(): array
         'tblsongqualityfindings'              => $curate,
         'tbllyricsconflicts'                  => $curate,
         'tbllyricsreviewqueue'                => $curate,
+        'tblpublicprofilereports'             => 'Private reports about public profile pages (#2300). A report about your page names the person who sent it, and a report you sent holds your reply address, so they sit in a private moderation record and are never put in anyone\'s download. A reporter\'s reply address is blanked when their account is erased.',
         'tblsetlisttemplates'                 => 'Public set-list templates you made. They now belong to the site, so they are not personal data.',
     ];
 }

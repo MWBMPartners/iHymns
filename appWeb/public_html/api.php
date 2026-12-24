@@ -9940,6 +9940,107 @@ if ($action !== null) {
         }
 
         /* -----------------------------------------------------------------
+         * Report a public profile page, privately (#2300 W12 follow-up).
+         * POST JSON: { handle, reason, note?, replyEmail? }. Open to anybody, signed in or not. The report names
+         * the page by itself and goes ONLY to administrators who can edit users; the page's owner is never told.
+         * Same-origin only (validateCsrfRequest). Rate limits: per client address per hour (per-address is right
+         * here, nobody need be signed in) and per page per day (in the core). Not behind the "pause saving"
+         * brake: it is not saved account data.
+         * 200 {ok:true}; 400 reason_invalid | note_required | note_too_long | email_invalid; 403 not same-origin;
+         * 404 not_found (the SAME for unknown, switched-off and hidden pages); 429; 503 not_available.
+         * ----------------------------------------------------------------- */
+        case 'public_profile_report': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            header('Cache-Control: private, no-store');
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'public_profile_report.php';
+            if (!validateCsrfRequest(null)) {
+                sendJson(['error' => 'Cross-origin request rejected.'], 403);
+                break;
+            }
+            $prIp = $_SERVER['REMOTE_ADDR'] ?? '';
+            if (!checkRateLimit('public_profile_report', rateLimitKey($prIp, null), PUBLIC_PROFILE_REPORT_PER_CLIENT_PER_HOUR, 3600, true)) {
+                sendJson(['error' => 'Too many reports from this connection. Please wait a little and try again.', 'reason' => 'rate_limited'], 429);
+                break;
+            }
+            $prBody = json_decode((string)file_get_contents('php://input'), true);
+            $prBody = is_array($prBody) ? $prBody : [];
+            $prUser = getAuthenticatedUser();
+            $prRes  = publicProfileReportSubmit(getDbMysqli(), (string)($prBody['handle'] ?? ''), $prUser ? (int)$prUser['Id'] : null, $prBody);
+            if ($prRes['ok']) {
+                recordRateLimitHit('public_profile_report', rateLimitKey($prIp, null));
+                sendJson(['ok' => true]);
+                break;
+            }
+            sendJson(['error' => $prRes['message'], 'reason' => $prRes['reason']], (int)$prRes['status']);
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * Administrators: read the reports about public pages (#2300 W12 follow-up).
+         * GET. Gate parity with admin_public_profile_hide (edit_users). Returns the reporter's username and reply
+         * email, which only these administrators may see.
+         * ----------------------------------------------------------------- */
+        case 'admin_public_profile_reports': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+                sendJson(['error' => 'GET method required.'], 405);
+                break;
+            }
+            header('Cache-Control: private, no-store');
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !in_array($authUser['Role'], ['admin', 'global_admin'])) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+            if (!userHasEntitlement('edit_users', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The edit_users entitlement is required.'], 403);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'public_profile_report.php';
+            sendJson(['reports' => publicProfileReportList(getDbMysqli(), 100)]);
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * Administrators: mark a report handled (#2300 W12 follow-up).
+         * POST JSON: { report_id }. Gate parity with admin_public_profile_hide (edit_users, same-origin check).
+         * An operator action, so the "pause saving" brake does not apply.
+         * 200 {ok}; 404 not_found; 503 not_available.
+         * ----------------------------------------------------------------- */
+        case 'admin_public_profile_report_handle': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !in_array($authUser['Role'], ['admin', 'global_admin'])) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+            if (!userHasEntitlement('edit_users', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The edit_users entitlement is required.'], 403);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'public_profile_report.php';
+            if (!validateCsrfRequest(null)) {
+                sendJson(['error' => 'Cross-origin request rejected.'], 403);
+                break;
+            }
+            $hBody = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $hRes  = publicProfileReportMarkHandled(getDbMysqli(), (int)($hBody['report_id'] ?? 0), (int)$authUser['Id']);
+            if (!$hRes['ok']) {
+                sendJson(['error' => $hRes['message'], 'reason' => $hRes['reason']], (int)$hRes['status']);
+                break;
+            }
+            sendJson(['ok' => true]);
+            break;
+        }
+
+        /* -----------------------------------------------------------------
          * Change authenticated user's password
          *
          * POST body (JSON):

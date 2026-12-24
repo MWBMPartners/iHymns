@@ -5357,4 +5357,21 @@ return [
             || !_migProbe_indexExists($db, 'tblPasswordResetTokens', 'idx_IssuedBy')
             || !_migProbe_columnExists($db, 'tblOrganisationMembers', 'ResetHelpAllowedAt'),
     ],
+
+    /* Public profile reports, #2300 W12 follow-up: ONE additive, dormant table (rules #19, #20) for the
+       private "Report this page" form. Nothing reads or writes it until the report code runs. Normal
+       (non-manual) card: purely additive, safe in "Apply all". Pure DDL, so no include (rule #41). */
+    'public-profile-reports' => [
+        'script' => 'migrate-public-profile-reports.php',
+        'card' => [
+            'title'  => 'Public profile reports (#2300)',
+            'body'   => 'Creates one empty table, <code>tblPublicProfileReports</code>, that holds the private'
+                      . ' reports visitors send about a public profile page. Only administrators who can edit'
+                      . ' users can see them. Additive, idempotent and dormant: nothing uses it until the'
+                      . ' report form is used, and existing rows change in no visible way. Safe to re-run.',
+            'button' => 'Run Public Profile Reports Migration',
+        ],
+        /* Read from the live schema (rule #19), never `=> true`. */
+        'probe' => static fn(\mysqli $db): bool => !_migProbe_tableExists($db, 'tblPublicProfileReports'),
+    ],
 ];

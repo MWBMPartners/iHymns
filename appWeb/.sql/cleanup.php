@@ -318,6 +318,25 @@ try {
     echo "tblReadRateLimit:      ERROR — " . $e->getMessage() . "\n";
 }
 
+/* 9. Handled reports about public profile pages (#2300 W12 follow-up).
+   A report an administrator marked handled is deleted PUBLIC_PROFILE_REPORT_KEEP_DAYS (365) days after it was
+   handled; a report nobody has handled is NOT touched. The 365 here is the SAME number as that constant in
+   includes/public_profile_report.php, which this CLI cron cannot load (rule #41); tests/php/test-public-profile-report.php
+   fails if the two ever differ, and the privacy page's promise is tied to it. A missing table (migration not run)
+   is a clean no-op: mysqli STRICT throws, caught below and printed. */
+try {
+    $reportKeepDays = 365;
+    $stmt = $db->prepare('DELETE FROM tblPublicProfileReports WHERE HandledAt IS NOT NULL AND HandledAt < DATE_SUB(UTC_TIMESTAMP(), INTERVAL ? DAY)');
+    $stmt->bind_param('i', $reportKeepDays);
+    $stmt->execute();
+    $count = $stmt->affected_rows;
+    echo "tblPublicProfileReports: $count old handled report(s) deleted\n";
+    $totalDeleted += $count;
+    $stmt->close();
+} catch (\mysqli_sql_exception $e) {
+    echo "tblPublicProfileReports: ERROR — " . $e->getMessage() . "\n";
+}
+
 echo str_repeat('-', 50) . "\n";
 echo "Total deleted: $totalDeleted row(s)\n";
 echo "Cleanup complete.\n";

@@ -521,6 +521,20 @@ function accountErase(\mysqli $db, int $userId): array
     $stmt->execute();
     $stmt->close();
 
+    /* A reply address left on a report this person sent about somebody's public page (#2300 W12 follow-up).
+       The row stays (the report is about somebody else), but their address goes. Table-gated: the migration
+       may not have run, and mysqli is strict. */
+    $stmt = $db->prepare("SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblPublicProfileReports' LIMIT 1");
+    $stmt->execute();
+    $reportsTable = $stmt->get_result()->fetch_row() !== null;
+    $stmt->close();
+    if ($reportsTable) {
+        $stmt = $db->prepare('UPDATE tblPublicProfileReports SET ReplyEmail = NULL WHERE ReporterUserId = ?');
+        bindParamSafe('accountErase.scrubReports', $stmt, 'i', $userId);
+        $stmt->execute();
+        $stmt->close();
+    }
+
     $stmt = $db->prepare('DELETE FROM tblLoginAttempts WHERE Username = ?');
     bindParamSafe('accountErase.scrubAttempts', $stmt, 's', $username);
     $stmt->execute();

@@ -7744,6 +7744,145 @@ paths:
           description: Public profiles not switched on for this site (`not_available`)
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 
+  /api.php?action=public_profile_report:
+    post:
+      operationId: publicProfileReport
+      tags: [Account]
+      summary: Report a public profile page, privately (#2300 W12)
+      description: |
+        Open to anybody, signed in or not. The report names the page by its handle and goes ONLY to administrators who
+        hold the `edit_users` entitlement: it is never public, never shown to the page's owner, and never part of the
+        owner's data download. Same-origin only (`X-Requested-With`). Limited to 5 reports per connection per hour and 10
+        per page per day. An unknown, switched-off or hidden page all answer 404 `not_found`. Not behind the "pause
+        saving" brake: it is not saved account data. A handled report is deleted 365 days after it was handled.
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [public_profile_report] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [handle, reason]
+              properties:
+                handle:     { type: string, description: The handle of the page being reported. }
+                reason:     { type: string, enum: [offensive, impersonation, personal_info, spam, other] }
+                note:       { type: string, maxLength: 500, description: Optional. Required when the reason is `other`. }
+                replyEmail: { type: string, format: email, maxLength: 255, description: Optional address for a reply. Never required. }
+      responses:
+        "200":
+          description: The report was recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+        "400":
+          description: Refused (`reason_invalid`, `note_required`, `note_too_long`, `email_invalid`)
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "403":
+          description: Not a same-origin request
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: No such page (`not_found`; the same for unknown, switched-off and hidden pages)
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "429":
+          description: Too many reports from this connection (`rate_limited`) or about this page (`too_many_for_page`)
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "503":
+          description: Reports not switched on for this site (`not_available`)
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  /api.php?action=admin_public_profile_reports:
+    get:
+      operationId: adminPublicProfileReports
+      tags: [Admin — Users]
+      summary: Read the private reports about public pages (#2300 W12)
+      description: |
+        Needs the `edit_users` entitlement. Open reports first (oldest first), then handled ones. Includes the
+        reporter's username and optional reply email, which only these administrators may see.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [admin_public_profile_reports] }
+      responses:
+        "200":
+          description: The reports
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reports:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        handle: { type: string }
+                        displayName: { type: string }
+                        reason: { type: string }
+                        reasonLabel: { type: string }
+                        note: { type: string }
+                        replyEmail: { type: string }
+                        reporter: { type: string, description: Username of the signed-in reporter, empty when not signed in }
+                        createdAt: { type: string, description: UTC }
+                        handledAt: { type: string, nullable: true, description: UTC }
+                        handledBy: { type: string }
+        "403":
+          description: Admin access or the `edit_users` entitlement required
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  /api.php?action=admin_public_profile_report_handle:
+    post:
+      operationId: adminPublicProfileReportHandle
+      tags: [Admin — Users]
+      summary: Mark a report about a public page handled (#2300 W12)
+      description: |
+        Needs the `edit_users` entitlement and a same-origin request. Marking an already-handled report is a no-op.
+        An operator action, so the "pause saving" brake does not apply.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [admin_public_profile_report_handle] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [report_id]
+              properties:
+                report_id: { type: integer }
+      responses:
+        "200":
+          description: Done
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+        "403":
+          description: Admin access or the `edit_users` entitlement required, or a cross-origin request
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: No such report (`not_found`)
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "503":
+          description: Reports not switched on for this site (`not_available`)
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
   /api.php?action=admin_user_rename:
     post:
       operationId: adminUserRename

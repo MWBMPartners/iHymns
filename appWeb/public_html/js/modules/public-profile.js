@@ -31,6 +31,7 @@ import { EVT_AUTH_CHANGED, ACCOUNT_WRITES_OFF_REASON } from '../constants.js';
 
 const ENDPOINT = '/api?action=public_profile';
 const UPDATE_ENDPOINT = '/api?action=public_profile_update';
+const REPORT_ENDPOINT = '/api?action=public_profile_report';
 
 /**
  * PURE: the plain-English line for a refused save, chosen by status plus the machine reason word.
@@ -76,12 +77,98 @@ export function profilePath(handle) {
     return '/profile/' + encodeURIComponent(String(handle || ''));
 }
 
+/**
+ * PURE: the plain-English line for a refused report, chosen by status plus the machine reason word.
+ *
+ * @param {number} status
+ * @param {string|null} reason
+ * @returns {string}
+ */
+export function reportMessageFor(status, reason) {
+    switch (reason) {
+        case 'reason_invalid': return 'Please choose a reason.';
+        case 'note_required': return 'Please say in the note what is wrong.';
+        case 'note_too_long': return 'The note is too long. Please shorten it.';
+        case 'email_invalid': return 'That email address does not look right. You can leave it empty.';
+        case 'not_found': return 'This page is no longer available, so it could not be reported.';
+        case 'too_many_for_page': return 'This page has been reported several times today already. An administrator will look at it.';
+        case 'rate_limited': return 'Too many reports from this connection. Please wait a little and try again.';
+        case 'not_available': return 'Reports are not switched on for this site yet.';
+        default: break;
+    }
+    if (status === 429) return 'Too many reports from this connection. Please wait a little and try again.';
+    if (status === 403) return 'That could not be sent from this page. Reload the page and try again.';
+    return 'Your report could not be sent. Please try again.';
+}
+
+/**
+ * PURE: the body to send from what the form holds. Empty optional fields are left out.
+ *
+ * @param {{handle:string,reason:string,note:string,replyEmail:string}} f
+ * @returns {object}
+ */
+export function buildReportBody(f) {
+    const body = { handle: String(f.handle || '').trim(), reason: String(f.reason || '').trim() };
+    const note = String(f.note || '').trim();
+    const email = String(f.replyEmail || '').trim();
+    if (note !== '') body.note = note;
+    if (email !== '') body.replyEmail = email;
+    return body;
+}
+
 /* ---------- the profile page ---------- */
+
+/** Hooks up the private "Report this page" form. Safe to call when the form is absent. */
+function bootReportForm(page) {
+    const form = page.querySelector('[data-profile-report-form]');
+    if (!form || form.dataset.bound === '1') return;
+    form.dataset.bound = '1';
+    const handle = page.getAttribute('data-profile-handle') || '';
+    const msg = form.querySelector('#profile-report-msg');
+    const send = form.querySelector('#profile-report-send');
+    const say = (text, kind) => {
+        if (!msg) return;
+        msg.textContent = text;
+        msg.className = 'alert py-2 small mt-3 alert-' + kind;
+        announce(text);
+    };
+    form.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const body = buildReportBody({
+            handle,
+            reason: form.querySelector('#profile-report-reason')?.value,
+            note: form.querySelector('#profile-report-note')?.value,
+            replyEmail: form.querySelector('#profile-report-email')?.value,
+        });
+        if (body.reason === '') { say(reportMessageFor(400, 'reason_invalid'), 'warning'); return; }
+        if (send) send.disabled = true;
+        try {
+            const res = await apiFetch(REPORT_ENDPOINT, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body),
+                auth: true,
+            });
+            const data = await readJson(res);
+            if (res.ok) {
+                form.reset();
+                say('Thank you. Your report has been sent privately to the site administrators.', 'success');
+            } else {
+                say(reportMessageFor(res.status, data && data.reason ? String(data.reason) : null), 'warning');
+            }
+        } catch (_e) {
+            say(reportMessageFor(0, null), 'warning');
+        } finally {
+            if (send) send.disabled = false;
+        }
+    });
+}
 
 /** Entry point for /profile/<handle>: puts the person's name in the tab title. Safe to call on any page. */
 export function bootPublicProfilePage() {
     const page = document.querySelector('[data-public-profile-page]');
     if (!page) return;
+    bootReportForm(page);
     const name = (page.getAttribute('data-profile-name') || '').trim();
     if (name === '') return;
     const suffix = document.title.includes(' \u2014 ') ? document.title.split(' \u2014 ').pop() : 'iHymns';

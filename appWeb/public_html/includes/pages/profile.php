@@ -21,6 +21,7 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'db_mysql.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'public_profile.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'public_profile_report.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'error_page.php';
 
 $profileHandle = isset($profileSlug) ? (string)$profileSlug : '';
@@ -43,9 +44,9 @@ if ($profile === null) {
 }
 
 $avatar = $profile['avatar'];
-$reportUrl = (string)($app['Application']['Repo']['Issues']['URL'] ?? '');
+$reportReasons = publicProfileReportReasons();
 ?>
-<section class="page-profile" aria-labelledby="profile-title" data-public-profile-page data-profile-name="<?= htmlspecialchars($profile['displayName'], ENT_QUOTES) ?>">
+<section class="page-profile" aria-labelledby="profile-title" data-public-profile-page data-profile-name="<?= htmlspecialchars($profile['displayName'], ENT_QUOTES) ?>" data-profile-handle="<?= htmlspecialchars($profile['handle'], ENT_QUOTES) ?>">
 
     <header class="d-flex align-items-center gap-3 mb-4">
         <?php if ($avatar['url'] !== null): ?>
@@ -89,10 +90,32 @@ $reportUrl = (string)($app['Application']['Repo']['Issues']['URL'] ?? '');
     </div>
     <?php endforeach; ?>
 
-    <?php if ($reportUrl !== ''): ?>
-    <p class="small mt-4">
-        <a href="<?= htmlspecialchars($reportUrl, ENT_QUOTES) ?>" target="_blank" rel="noopener noreferrer" class="text-muted">Report this page</a>
-    </p>
-    <?php endif; ?>
+    <!-- "Report this page" (#2300 W12 follow-up): a PRIVATE report to the administrators, never a public place. The same
+         form is drawn for every visitor, so nothing on the page shows whether a report exists. public-profile.js sends it. -->
+    <details class="mt-4 small" data-profile-report>
+        <summary class="text-muted">Report this page</summary>
+        <form class="mt-3" data-profile-report-form novalidate style="max-width:32rem;">
+            <p class="text-muted mb-3">Your report goes privately to the site administrators. It is not shown on this page and the person who owns the page is not told about it.</p>
+            <div class="mb-3">
+                <label class="form-label" for="profile-report-reason">What is wrong with this page?</label>
+                <select class="form-select form-select-sm" id="profile-report-reason" required>
+                    <option value="">Choose a reason&hellip;</option>
+                    <?php foreach ($reportReasons as $rKey => $rLabel): ?>
+                    <option value="<?= htmlspecialchars($rKey, ENT_QUOTES) ?>"><?= htmlspecialchars($rLabel, ENT_QUOTES) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div class="mb-3">
+                <label class="form-label" for="profile-report-note">Anything we should know? <span class="text-muted">(optional, up to <?= (int)PUBLIC_PROFILE_REPORT_NOTE_MAX ?> characters)</span></label>
+                <textarea class="form-control form-control-sm" id="profile-report-note" rows="3" maxlength="<?= (int)PUBLIC_PROFILE_REPORT_NOTE_MAX ?>"></textarea>
+            </div>
+            <div class="mb-3">
+                <label class="form-label" for="profile-report-email">Your email address <span class="text-muted">(optional, only if you would like a reply)</span></label>
+                <input type="email" class="form-control form-control-sm" id="profile-report-email" maxlength="<?= (int)PUBLIC_PROFILE_REPORT_EMAIL_MAX ?>" autocomplete="email">
+            </div>
+            <button type="submit" class="btn btn-sm btn-outline-secondary" id="profile-report-send">Send report</button>
+            <div id="profile-report-msg" class="alert py-2 small mt-3 d-none" role="status"></div>
+        </form>
+    </details>
 
 </section>

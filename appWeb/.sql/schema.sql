@@ -1657,6 +1657,37 @@ CREATE TABLE IF NOT EXISTS tblUserPublicProfiles (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   COMMENT='The optional public profile page of a person, off until they switch it on (accounts plan, #2300). Dormant until the profile page code uses it.';
 
+-- ----------------------------------------------------------------------------
+-- tblPublicProfileReports (accounts plan, #2300, W12 follow-up)
+-- Private reports about public profile pages. Seen only by administrators who
+-- can edit users; never shown to the person reported. Added by
+-- migrate-public-profile-reports.php.
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS tblPublicProfileReports (
+    Id             BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    ProfileUserId  INT UNSIGNED  NOT NULL COMMENT 'FK tblUsers.Id - whose public page was reported. The report goes when that account is erased',
+    Reason         VARCHAR(30)   NOT NULL COMMENT 'The reason chosen from the list kept in includes/public_profile_report.php. App-validated, VARCHAR not ENUM (rule #20)',
+    Note           VARCHAR(500)  NULL DEFAULT NULL COMMENT 'Optional short note from the person reporting',
+    ReplyEmail     VARCHAR(255)  NULL DEFAULT NULL COMMENT 'Optional address for a reply. Never required. Blanked when the reporter account is erased',
+    ReporterUserId INT UNSIGNED  NULL DEFAULT NULL COMMENT 'FK tblUsers.Id - the signed-in account that sent the report. NULL = signed out, or the account was erased',
+    CreatedAt      DATETIME      NOT NULL COMMENT 'UTC time the report was sent',
+    HandledAt      DATETIME      NULL DEFAULT NULL COMMENT 'UTC time an administrator marked the report handled. NULL = still open',
+    HandledBy      INT UNSIGNED  NULL DEFAULT NULL COMMENT 'FK tblUsers.Id - the administrator who marked it handled',
+
+    INDEX idx_Profile (ProfileUserId, CreatedAt),
+    INDEX idx_Handled (HandledAt),
+    INDEX idx_Reporter (ReporterUserId),
+    INDEX idx_HandledBy (HandledBy),
+
+    CONSTRAINT fk_ProfileReports_Profile
+        FOREIGN KEY (ProfileUserId) REFERENCES tblUsers(Id) ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT fk_ProfileReports_Reporter
+        FOREIGN KEY (ReporterUserId) REFERENCES tblUsers(Id) ON DELETE SET NULL ON UPDATE CASCADE,
+    CONSTRAINT fk_ProfileReports_HandledBy
+        FOREIGN KEY (HandledBy) REFERENCES tblUsers(Id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  COMMENT='Private reports about public profile pages, visible only to administrators who can edit users (accounts plan, #2300). Dormant until the report code uses it.';
+
 
 -- ----------------------------------------------------------------------------
 -- tblSharedSetlists

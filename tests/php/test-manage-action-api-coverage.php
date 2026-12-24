@@ -985,6 +985,7 @@ $MAPPING = [
         'rename_user'    => 'api:admin_user_rename',
         'remove_avatar'  => 'api:admin_avatar_remove',
         'set_profile_hidden' => 'api:admin_public_profile_hide',
+        'handle_profile_report' => 'api:admin_public_profile_report_handle',
         'reset_password' => 'api:admin_user_password_reset',
         'toggle_active'  => 'api:admin_user_toggle_active',
         'update_profile' => 'api:admin_user_update',

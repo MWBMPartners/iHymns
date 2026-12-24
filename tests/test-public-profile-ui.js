@@ -141,5 +141,43 @@ check('the page fragment carries no script (rule #30)', !/<script/i.test(fragmen
 const router = fs.readFileSync(path.join(PUB, 'js', 'modules', 'router.js'), 'utf8');
 check('the router imports the module for the page and for Settings', /page === 'profile'[\s\S]{0,200}public-profile\.js[\s\S]{0,80}bootPublicProfilePage/.test(router) && /public-profile\.js'\)\s*\.then\(m => m\.bootPublicProfileCard/.test(router));
 
+
+/* ---- the private "Report this page" form (W12 follow-up) ---- */
+console.log('6. the private report form');
+const reportForm = (/<details[^>]*data-profile-report[\s\S]*?<\/details>/.exec(fragment) || [''])[0].replace(/<\?php[\s\S]*?\?>/g, '').replace(/<\?=[\s\S]*?\?>/g, '');
+const reportPage = '<section class="page-profile" data-public-profile-page data-profile-name="Ruth Example" data-profile-handle="ruth">' + reportForm.replace('<select class="form-select form-select-sm" id="profile-report-reason" required>', '<select class="form-select form-select-sm" id="profile-report-reason" required><option value="spam">Spam</option><option value="other">Other</option>') + '</section>';
+check('the page carries the report form', reportForm.includes('data-profile-report-form'));
+check('buildReportBody leaves empty optional fields out', JSON.stringify(M.buildReportBody({ handle: ' ruth ', reason: 'spam', note: ' ', replyEmail: '' })) === JSON.stringify({ handle: 'ruth', reason: 'spam' }));
+check('buildReportBody keeps a note and an email', M.buildReportBody({ handle: 'ruth', reason: 'other', note: ' bad ', replyEmail: 'a@b.org' }).note === 'bad' && M.buildReportBody({ handle: 'ruth', reason: 'other', note: 'x', replyEmail: 'a@b.org' }).replyEmail === 'a@b.org');
+check('refusals are worded by status plus reason word', M.reportMessageFor(400, 'reason_invalid') === 'Please choose a reason.' && /Too many/.test(M.reportMessageFor(429, 'rate_limited')) && /no longer available/.test(M.reportMessageFor(404, 'not_found')));
+check('an unknown refusal falls back on the status, never the sentence', /Reload the page/.test(M.reportMessageFor(403, null)) && /could not be sent/.test(M.reportMessageFor(500, 'weird')));
+calls.length = 0;
+script = () => ({ status: 200, body: { ok: true } });
+win = setup(reportPage);
+M.bootPublicProfilePage();
+win.document.querySelector('#profile-report-reason').value = 'spam';
+win.document.querySelector('#profile-report-note').value = 'ad for pills';
+win.document.querySelector('[data-profile-report-form]').dispatchEvent(new win.Event('submit', { cancelable: true, bubbles: true }));
+await new Promise((r) => setTimeout(r, 50));
+const sentReport = calls.find((c) => /action=public_profile_report($|[^\w])/.test(c.url));
+check('submitting posts to public_profile_report with the page handle, reason and note', !!sentReport && sentReport.init.method === 'POST' && JSON.parse(sentReport.init.body).handle === 'ruth' && JSON.parse(sentReport.init.body).reason === 'spam' && JSON.parse(sentReport.init.body).note === 'ad for pills');
+check('...and says thank you in the page', /Thank you/.test(win.document.querySelector('#profile-report-msg').textContent));
+calls.length = 0;
+script = () => ({ status: 429, body: { error: 'whatever', reason: 'rate_limited' } });
+win = setup(reportPage);
+M.bootPublicProfilePage();
+win.document.querySelector('#profile-report-reason').value = 'spam';
+win.document.querySelector('[data-profile-report-form]').dispatchEvent(new win.Event('submit', { cancelable: true, bubbles: true }));
+await new Promise((r) => setTimeout(r, 50));
+check('a 429 shows the rate-limit words, not the server sentence', /Too many reports/.test(win.document.querySelector('#profile-report-msg').textContent) && !/whatever/.test(win.document.querySelector('#profile-report-msg').textContent));
+calls.length = 0;
+win = setup(reportPage);
+M.bootPublicProfilePage();
+win.document.querySelector('#profile-report-reason').value = '';
+win.document.querySelector('[data-profile-report-form]').dispatchEvent(new win.Event('submit', { cancelable: true, bubbles: true }));
+await new Promise((r) => setTimeout(r, 20));
+check('with no reason chosen nothing is sent', !calls.some((c) => /public_profile_report($|[^\w])/.test(c.url)));
+check('the fragment no longer links to any public issue tracker', !/github\.com|Issues/.test(fragment.replace(/\/\*[\s\S]*?\*\//g, '')));
+
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILED`);
 process.exit(failures === 0 ? 0 : 1);

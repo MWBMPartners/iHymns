@@ -102,6 +102,18 @@ $appUrl = $app["Application"]["Website"]["URL"];
                     write down why; that is recorded in our activity log and shown to you. Your page and handle are
                     erased when your account is deleted, and they are included in the data download.
                 </li>
+                <li>
+                    <strong>Reports about a public profile page</strong> — every public profile page has a
+                    <strong>Report this page</strong> link, open to anyone, signed in or not. A report goes only to site
+                    administrators, privately: it is not shown on the page and the person who owns the page is not told
+                    about it, and it is never put in their data download. We keep what you send: the reason you chose, the
+                    note if you wrote one, your email address if you chose to give one (it is never required, and is only
+                    used to reply to you), the time, and which page it is about. If you were signed in, we also keep
+                    your account number with the report, which administrators can see as your username. A report is
+                    deleted 365 days after an administrator marks it handled; a report nobody has handled yet is kept
+                    until somebody does. If your own account is deleted, the email address on any report you sent is
+                    removed. To stop spam, we limit how many reports one connection and one page can receive.
+                </li>
                 <li><strong>Role &amp; access tier</strong> — your permission level and content-access tier; for organisation members, your organisation membership and any licence (e.g. CCLI) held by that organisation.</li>
                 <li><strong>Synced content</strong> — favourites and set lists you save are synchronised to your account so they follow you across devices. Set lists may be shared via a link or collaborated on if you choose to.</li>
                 <li><strong>Your choices</strong> — settings you pick while signed in follow your account to your other devices: display settings, chord style, the songbooks you opened lately, and the key, capo and octave you choose for a song.</li>

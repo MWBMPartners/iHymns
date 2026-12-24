@@ -214,4 +214,27 @@ chk('...and says a removed photo is listed as removed without the picture: the r
     && preg_match('/ImageData\s+MEDIUMBLOB\s+NULL/i', $schemaSrc) === 1);
 chk('the page says the address holds no account number: the picture address is built from a random id only', preg_match('#^/avatar\?id=[a-f0-9]{32}$#', userAvatarPhotoUrl(bin2hex(random_bytes(16)))) === 1);
 
+echo "10. the reports paragraph (accounts plan W12 follow-up)\n";
+/* Each sentence is tied to what makes it true. Numbers and words come from the code, not from this file (rule #34). */
+require_once $web . '/includes/public_profile_report.php';
+$cleanupSrc = (string)file_get_contents($repo . '/appWeb/.sql/cleanup.php');
+chk('the page says a handled report is deleted ' . PUBLIC_PROFILE_REPORT_KEEP_DAYS . ' days after it was handled: that is the real constant', preg_match('/deleted\s+' . PUBLIC_PROFILE_REPORT_KEEP_DAYS . ' days after an administrator marks it handled/', $text) === 1);
+chk('...and the nightly clean-up really deletes handled reports at that age, and leaves unhandled ones alone',
+    preg_match('/\$reportKeepDays\s*=\s*' . PUBLIC_PROFILE_REPORT_KEEP_DAYS . '\s*;/', $cleanupSrc) === 1
+    && str_contains($cleanupSrc, 'DELETE FROM tblPublicProfileReports WHERE HandledAt IS NOT NULL AND HandledAt < DATE_SUB(UTC_TIMESTAMP(), INTERVAL ? DAY)')
+    && stripos($text, 'a report nobody has handled yet is kept until somebody does') !== false);
+chk('the page says the report is never in the reported person\'s download: the table is excluded with a written reason',
+    isset(accountExportExcludedTables()['tblpublicprofilereports']) && stripos(accountExportExcludedTables()['tblpublicprofilereports'], 'never put in anyone') !== false
+    && stripos($text, 'never put in their data download') !== false);
+$lifeSrc = (string)file_get_contents($web . '/includes/account_lifecycle.php');
+chk('the page says a reply address is removed when the reporter\'s account is deleted: erasure blanks ReplyEmail', str_contains($lifeSrc, 'UPDATE tblPublicProfileReports SET ReplyEmail = NULL WHERE ReporterUserId = ?') && stripos($text, 'the email address on any report you sent is removed') !== false);
+chk('the page says the email is never required: the check accepts a report with none', publicProfileReportCheck(['reason' => 'spam'])['ok'] === true && stripos($text, 'it is never required') !== false);
+chk('the page says the page owner is not told: the public page and the profile core never read the reports table',
+    !str_contains((string)file_get_contents($web . '/includes/pages/profile.php'), 'tblPublicProfileReports') && !str_contains((string)preg_replace('#/\*.*?\*/#s', '', (string)file_get_contents($web . '/includes/public_profile.php')), 'tblPublicProfileReports')
+    && stripos($text, 'the person who owns the page is not told') !== false);
+chk('the page says there are limits on how many reports arrive: both limits are real constants',
+    PUBLIC_PROFILE_REPORT_PER_CLIENT_PER_HOUR > 0 && PUBLIC_PROFILE_REPORT_PER_PAGE_PER_DAY > 0 && stripos($text, 'we limit how many reports one connection and one page can receive') !== false);
+chk('the page says an administrator sees the reporter\'s username when signed in: the admin list returns it', str_contains((string)file_get_contents($web . '/includes/public_profile_report.php'), 'rep.Username AS ReporterName') && stripos($text, 'administrators can see as your username') !== false);
+chk('the page names the "Report this page" link that the profile page really shows', stripos($text, 'Report this page') !== false && str_contains((string)file_get_contents($web . '/includes/pages/profile.php'), '>Report this page</summary>'));
+
 exit($fail === 0 ? 0 : 1);
