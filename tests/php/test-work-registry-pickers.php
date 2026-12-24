@@ -1152,17 +1152,23 @@ $requestsPostBlock = wrpSliceIfBlockByCondition($requestsPhpView, "'POST'");
 if ($requestsPostBlock === '') {
     $failures[] = "could not locate if (\$_SERVER['REQUEST_METHOD'] === 'POST') { ... } in manage/requests.php (slicer or file shape changed)";
 } else {
-    $selectPos = -1;
-    if (preg_match('/SELECT\s+SongId\s+FROM\s+tblSongs\s+WHERE\s+SongId\s*=\s*\?/', $requestsPostBlock, $m, PREG_OFFSET_CAPTURE)) {
-        $selectPos = $m[0][1];
-    }
-    $updatePos = strpos($requestsPostBlock, 'UPDATE tblSongRequests');
-    if ($selectPos < 0) {
-        $failures[] = "requests.php's POST handler no longer verifies the submitted resolved_song_id against tblSongs before use (#1867, rule #43 — 'the server MUST verify the id exists')";
+    /* #2300 W13 — the update moved into the ONE core (includes/song_request_admin.php), which the page
+       and the API both call, so the existence check lives there. The guard follows it: the page must
+       still hand the posted id to the core, and the core must verify the song BEFORE its UPDATE. */
+    $coreSrc = (string)file_get_contents(dirname(__DIR__, 2) . '/appWeb/public_html/includes/song_request_admin.php');
+    $coreUpd = '';
+    if (preg_match('/function\s+songRequestStaffUpdate\s*\(.*?\nfunction\s/s', $coreSrc, $cm)) { $coreUpd = $cm[0]; }
+    $existsPos = strpos($coreUpd, 'songRequestSongExists(');
+    $updatePos = strpos($coreUpd, 'UPDATE `tblSongRequests`');
+    $existsFn  = preg_match('/function\s+songRequestSongExists\s*\(.*?\n}\n/s', $coreSrc, $em) ? $em[0] : '';
+    if (strpos($requestsPostBlock, "\$_POST['resolved_song_id']") === false || strpos($requestsPostBlock, 'songRequestStaffUpdate(') === false) {
+        $failures[] = "requests.php's POST handler no longer hands the submitted resolved_song_id to the update core (#1867 / #2300 W13)";
+    } elseif ($existsPos === false || !preg_match('/SELECT\s+1\s+FROM\s+`?tblSongs`?\s+WHERE\s+`?SongId`?\s*=\s*\?/', $existsFn)) {
+        $failures[] = "the update core no longer verifies the submitted resolved_song_id against tblSongs before use (#1867, rule #43 — 'the server MUST verify the id exists')";
     } elseif ($updatePos === false) {
-        $failures[] = "requests.php's POST handler no longer writes UPDATE tblSongRequests — the write itself is missing";
-    } elseif (!($selectPos < $updatePos)) {
-        $failures[] = "requests.php's POST handler's existence check does not run BEFORE the UPDATE that uses the id — a check that runs after the write is too late to prevent it";
+        $failures[] = "the update core no longer writes UPDATE tblSongRequests — the write itself is missing";
+    } elseif (!($existsPos < $updatePos)) {
+        $failures[] = "the update core's existence check does not run BEFORE the UPDATE that uses the id — a check that runs after the write is too late to prevent it";
     }
 
     /* ---- I2: no create arm — this surface must never mint a song. ---- */

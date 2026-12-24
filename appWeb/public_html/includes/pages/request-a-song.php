@@ -189,6 +189,11 @@ if ($_serverError !== '') {
                 </label>
                 <input type="email" class="form-control" id="request-email" name="email"
                        maxlength="255" autocomplete="email">
+                <div class="form-check mt-2">
+                    <input class="form-check-input" type="checkbox" id="request-notify" name="notify_requester" value="1" aria-describedby="request-notify-hint">
+                    <label class="form-check-label" for="request-notify">Tell me when this changes</label>
+                    <div id="request-notify-hint" class="form-text">Off unless you tick it. It needs your email above.</div>
+                </div>
             </div>
             <!-- Honeypot field for spam bots — real users never see it. -->
             <input type="text" name="website" tabindex="-1" autocomplete="off"

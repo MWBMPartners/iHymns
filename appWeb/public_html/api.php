@@ -8551,7 +8551,11 @@ if ($action !== null) {
             $requestId = (int)$db->insert_id;
             $stmt->close();
 
-            sendJson(['ok' => true, 'id' => $requestId], 201);
+            /* #2300 W13 — "Tell me when this changes": only honoured with an email; the stored answer is read back. */
+            require_once __DIR__ . '/includes/song_request_admin.php';
+            $notifyStored = songRequestStoreNotify($db, $requestId, !empty($body['notify_requester']), $reqEmail);
+
+            sendJson(['ok' => true, 'id' => $requestId, 'notifyRequester' => $notifyStored === 1], 201);
             break;
 
         /* -----------------------------------------------------------------
@@ -8565,24 +8569,33 @@ if ($action !== null) {
                 break;
             }
 
-            $db = getDbMysqli();
-            $stmt = $db->prepare(
-                'SELECT Id AS id, Title AS title, Songbook AS songbook,
-                        SongNumber AS songNumber, Language AS language,
-                        Details AS details, Status AS status,
-                        ResolvedSongId AS resolvedSongId,
-                        CreatedAt AS createdAt, UpdatedAt AS updatedAt
-                 FROM tblSongRequests
-                 WHERE UserId = ?
-                 ORDER BY CreatedAt DESC'
-            );
-            $authUserId = (int)$authUser['Id'];
-            $stmt->bind_param('i', $authUserId);
-            $stmt->execute();
-            $requests = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
-            $stmt->close();
+            /* #2300 W13 — the person's own requests, through the ONE core: it never selects the
+               private staff notes, adds the curator's message and the "Updated" flag, and offers
+               "Open song" only when this person may see that song (rule #57). */
+            require_once __DIR__ . '/includes/song_request_admin.php';
+            sendJson(['requests' => songRequestListForPerson(getDbMysqli(), (int)$authUser['Id'])]);
+            break;
 
-            sendJson(['requests' => $requests]);
+        /* -----------------------------------------------------------------
+         * The person opened their updates: clear the "Updated" dot (#2300 W13).
+         * POST JSON: { "ids": [12, 15] }  (omit or empty = all of their own)
+         * Only ever touches the caller's own rows.
+         * ----------------------------------------------------------------- */
+        case 'my_song_requests_seen':
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) {
+                sendJson(['error' => 'Not authenticated.', 'reason' => 'not_signed_in'], 401);
+                break;
+            }
+            require_once __DIR__ . '/includes/song_request_admin.php';
+            $seenBody = json_decode((string)file_get_contents('php://input'), true);
+            $seenIds  = is_array($seenBody['ids'] ?? null) ? $seenBody['ids'] : [];
+            $seenN    = songRequestMarkSeen(getDbMysqli(), (int)$authUser['Id'], $seenIds);
+            sendJson(['ok' => true, 'marked' => $seenN]);
             break;
 
         /* =================================================================
@@ -10596,51 +10609,32 @@ if ($action !== null) {
          * ----------------------------------------------------------------- */
         case 'admin_song_requests':
             $authUser = getAuthenticatedUser();
-            if (!$authUser || !in_array($authUser['Role'], ['editor', 'admin', 'global_admin'])) {
+            if (!$authUser) {
                 sendJson(['error' => 'Editor access required.'], 403);
                 break;
             }
-
-            $db = getDbMysqli();
-            $params = [];
-            $types  = '';
-            $where  = '';
-
-            if (!empty($_GET['status'])) {
-                $where    = 'WHERE r.Status = ?';
-                $params[] = trim($_GET['status']);
-                $types   .= 's';
+            /* #2300 W13 — the permission (review_song_requests), not a typed role list: the same gate
+               as manage/requests.php, checked inside the one core. */
+            require_once __DIR__ . '/includes/song_request_admin.php';
+            $listFilter = trim((string)($_GET['status'] ?? ''));
+            if ($listFilter !== '' && !in_array($listFilter, SONG_REQUEST_STATUSES, true)) {
+                $listFilter = '';
             }
-
-            $stmt = $db->prepare(
-                "SELECT r.Id AS id, r.Title AS title, r.Songbook AS songbook,
-                        r.SongNumber AS songNumber, r.Language AS language,
-                        r.Details AS details, r.ContactEmail AS contactEmail,
-                        r.Status AS status, r.AdminNotes AS adminNotes,
-                        r.ResolvedSongId AS resolvedSongId,
-                        r.CreatedAt AS createdAt, r.UpdatedAt AS updatedAt,
-                        u.Username AS submittedBy
-                 FROM tblSongRequests r
-                 LEFT JOIN tblUsers u ON u.Id = r.UserId
-                 {$where}
-                 ORDER BY r.CreatedAt DESC
-                 LIMIT 200"
-            );
-            if (!empty($params)) {
-                $stmt->bind_param($types, ...$params);
+            $listRes = songRequestStaffList(getDbMysqli(), (string)($authUser['Role'] ?? ''), $listFilter);
+            if (!$listRes['ok']) {
+                sendJson(['error' => $listRes['message'], 'reason' => $listRes['reason']], $listRes['status']);
+                break;
             }
-            $stmt->execute();
-            $requests = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
-            $stmt->close();
-
-            sendJson(['requests' => $requests]);
+            sendJson(['requests' => $listRes['requests']]);
             break;
 
         /* -----------------------------------------------------------------
-         * Update a song request status (admin/editor+ only)
+         * Update a song request (needs the review_song_requests permission)
          *
          * POST body (JSON):
-         *   { "id": 123, "status": "reviewed", "admin_notes": "..." }
+         *   { "id": 123, "status": "reviewed", "admin_notes": "private staff notes",
+         *     "message_to_requester": "shown to the person", "resolved_song_id": "MP-1008" }
+         * Any key but id and status may be left out to keep what is stored.
          * ----------------------------------------------------------------- */
         case 'admin_song_request_update':
             if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -10649,36 +10643,25 @@ if ($action !== null) {
             }
 
             $authUser = getAuthenticatedUser();
-            if (!$authUser || !in_array($authUser['Role'], ['editor', 'admin', 'global_admin'])) {
+            if (!$authUser) {
                 sendJson(['error' => 'Editor access required.'], 403);
                 break;
             }
+            require_once __DIR__ . '/includes/song_request_admin.php';
 
-            $rawBody = file_get_contents('php://input');
-            $body = json_decode($rawBody, true);
+            $body = json_decode((string)file_get_contents('php://input'), true);
+            $body = is_array($body) ? $body : [];
+            $in = ['status' => (string)($body['status'] ?? '')];
+            if (array_key_exists('admin_notes', $body))          { $in['adminNotes'] = (string)$body['admin_notes']; }
+            if (array_key_exists('message_to_requester', $body)) { $in['messageToRequester'] = (string)$body['message_to_requester']; }
+            if (array_key_exists('resolved_song_id', $body))     { $in['resolvedSongId'] = (string)$body['resolved_song_id']; }
 
-            $reqId     = (int)($body['id'] ?? 0);
-            $newStatus = trim($body['status'] ?? '');
-            $notes     = trim($body['admin_notes'] ?? '');
-            $resolved  = trim($body['resolved_song_id'] ?? '');
-
-            if ($reqId <= 0 || !in_array($newStatus, ['pending', 'reviewed', 'added', 'declined'])) {
-                sendJson(['error' => 'Valid id and status (pending/reviewed/added/declined) required.'], 400);
+            $upd = songRequestStaffUpdate(getDbMysqli(), (string)($authUser['Role'] ?? ''), (int)$authUser['Id'], (int)($body['id'] ?? 0), $in);
+            if (!$upd['ok']) {
+                sendJson(['error' => $upd['message'], 'reason' => $upd['reason']], $upd['status']);
                 break;
             }
-
-            $db = getDbMysqli();
-            $stmt = $db->prepare(
-                'UPDATE tblSongRequests
-                 SET Status = ?, AdminNotes = ?, ResolvedSongId = ?, UpdatedAt = NOW()
-                 WHERE Id = ?'
-            );
-            $resolvedOrNull = $resolved !== '' ? $resolved : null;
-            $stmt->bind_param('sssi', $newStatus, $notes, $resolvedOrNull, $reqId);
-            $stmt->execute();
-            $stmt->close();
-
-            sendJson(['ok' => true]);
+            sendJson(['ok' => true, 'changed' => (bool)($upd['changed'] ?? false), 'notified' => (bool)($upd['notified'] ?? false), 'emailed' => (bool)($upd['emailed'] ?? false)]);
             break;
 
         /* =================================================================
@@ -15168,17 +15151,19 @@ if ($action !== null) {
             $email   = trim((string)($body['email']    ?? ''));
             $honey   = (string)($body['website']       ?? '');
             $ip      = $_SERVER['REMOTE_ADDR'] ?? '';
+            /* #2300 W13 — "Tell me when this changes" (JSON: notifyRequester; form: notify_requester). */
+            $notifyTick = in_array($body['notifyRequester'] ?? ($body['notify_requester'] ?? false), [true, 1, '1', 'on', 'true'], true);
 
             /* Helper that returns either JSON (JS path) or a 302 redirect to
                /request?submitted=… (no-JS fallback). The redirect target shows
                a server-rendered success banner so the user gets the same
                feedback either way. (#711) */
-            $respondOk = function (int $trackingId) use ($isFormPost) {
+            $respondOk = function (int $trackingId, bool $notify = false) use ($isFormPost) {
                 if ($isFormPost) {
                     header('Location: /request?submitted=1&id=' . $trackingId, true, 302);
                     exit;
                 }
-                sendJson(['ok' => true, 'trackingId' => $trackingId]);
+                sendJson(['ok' => true, 'trackingId' => $trackingId, 'notifyRequester' => $notify]);
             };
             $respondErr = function (string $msg, int $code) use ($isFormPost) {
                 if ($isFormPost) {
@@ -15293,6 +15278,10 @@ if ($action !== null) {
                 $trackingId = (int)$db->insert_id;
                 $stmt->close();
 
+                /* #2300 W13 — store the tick only when there is a usable email; read the answer back. */
+                require_once __DIR__ . '/includes/song_request_admin.php';
+                $notifyStored = songRequestStoreNotify($db, $trackingId, $notifyTick, $email);
+
                 /* Audit (#535). Public endpoint — userId may be null
                    for anonymous submissions; logActivityResolveUserId()
                    will then leave UserId NULL on the row. */
@@ -15304,7 +15293,7 @@ if ($action !== null) {
                     'authenticated'=> $userId !== null,
                 ]);
 
-                $respondOk($trackingId);
+                $respondOk($trackingId, $notifyStored === 1);
             } catch (\Throwable $e) {
                 error_log('[song_request_submit] ' . $e->getMessage());
                 logActivityError('song.request_submit', 'song_request', '', $e);

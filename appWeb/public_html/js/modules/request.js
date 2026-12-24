@@ -22,6 +22,7 @@ import { apiFetch } from '../utils/api-client.js';
    song_request_submit surface beside the /request page). No-op unless the
    'song_request' form is ticked + a provider configured. */
 import { captchaRequired, mountCaptcha, isCaptchaRefusal, CAPTCHA_BODY_KEY } from './captcha-widget.js';
+import { bindNotifyTick } from './request-notify-tick.js';   /* #2300 W13 */
 
 export class SongRequest {
     /**
@@ -99,6 +100,11 @@ export class SongRequest {
                                 </label>
                                 <input type="email" class="form-control" id="request-email"
                                        placeholder="So we can let you know when it's added">
+                                <div class="form-check mt-2">
+                                    <input class="form-check-input" type="checkbox" id="request-notify" disabled aria-describedby="request-notify-hint">
+                                    <label class="form-check-label" for="request-notify">Tell me when this changes</label>
+                                    <div id="request-notify-hint" class="form-text">Off unless you tick it. It needs your email above.</div>
+                                </div>
                             </div>
                             <!-- #947/#340 — CAPTCHA host (markup only). Mounted
                                  on show only when 'song_request' is gated. -->
@@ -129,6 +135,8 @@ export class SongRequest {
                 mountCaptcha(host, 'song_request').then((h) => { this._captchaWidget = h; });
             }
         }
+
+        bindNotifyTick(modal.querySelector('#request-email'), modal.querySelector('#request-notify'));   /* #2300 W13 */
 
         /* Submit handler */
         modal.querySelector('#request-submit-btn')?.addEventListener('click', () => {
@@ -176,7 +184,8 @@ export class SongRequest {
         /* POST to the DB-backed endpoint — same contract as the /request page.
            `website` is the honeypot (must stay empty for a real submission). */
         /* #947/#340 — attach the challenge answer when the widget is mounted. */
-        const body = { title, songbook, details: notes || '', email: email || '', website: '' };
+        const notifyRequester = document.getElementById('request-notify')?.checked === true;   /* #2300 W13 — off unless ticked */
+        const body = { title, songbook, details: notes || '', email: email || '', notifyRequester, website: '' };
         if (this._captchaWidget) { body[CAPTCHA_BODY_KEY] = this._captchaWidget.getToken(); }
 
         try {

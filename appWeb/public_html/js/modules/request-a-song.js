@@ -62,6 +62,7 @@ import { apiFetch } from '../utils/api-client.js';
    the 'song_request' form + configured a provider (captchaRequired() false), so
    nothing below changes behaviour on a normal install. */
 import { captchaRequired, mountCaptcha, isCaptchaRefusal, CAPTCHA_BODY_KEY } from './captcha-widget.js';
+import { bindNotifyTick } from './request-notify-tick.js';   /* #2300 W13 */
 /* #1867 (epic #1863, rule #43) — side-effect import for the Songbook
    field's combobox keyboard/ARIA handling. `combobox-a11y.js` deliberately
    contains no import/export (see its own doc-block), so it attaches
@@ -581,6 +582,7 @@ function readPayload(form) {
         songbook: val('songbook').trim(),
         details:  val('details').trim(),
         email:    val('email').trim(),
+        notifyRequester: form.elements['notify_requester']?.checked === true,   /* #2300 W13 — off unless ticked */
         website:  val('website'),   /* honeypot — sent untrimmed, on purpose:
                                        the server only checks it is empty. */
     };
@@ -616,6 +618,7 @@ export function initRequestASong(params = {}) {
     form.dataset.requestBound = '1';
 
     const ui = collectUi(root);
+    bindNotifyTick(form.elements['email'] ?? null, form.elements['notify_requester'] ?? null);   /* #2300 W13 */
     applyPrefill(root, form, params);
     /* #1867 — Songbook search-assist (see the module's own doc-block above
        initSongbookPicker() for why this is a bespoke combobox rather than

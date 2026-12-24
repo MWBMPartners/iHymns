@@ -24,7 +24,11 @@
  * ============================================================================
  *
  *   { requests: [ { id, title, songbook, songNumber, language, details,
- *                   status, resolvedSongId, createdAt, updatedAt }, … ] }
+ *                   status, resolvedSongId, canOpenSong, messageToRequester,
+ *                   updated, notifyRequester, createdAt, updatedAt }, … ] }
+ *
+ * (#2300 W13 added the last five. `resolvedSongId` is null unless this person
+ * may open the song; `messageToRequester` is the curators' message to them.)
  *
  * ordered `CreatedAt DESC`, scoped `WHERE UserId = ?`, 401 when unauthenticated.
  * Note what is NOT there: `adminNotes` (deliberately internal), `requestType`,
@@ -56,6 +60,7 @@ import { serverTimestampToMs, formatInstant } from '../utils/datetime.js';
 import { EVT_AUTH_CHANGED } from '../constants.js';
 
 const ENDPOINT = '/api?action=my_song_requests';
+const SEEN_ENDPOINT = '/api?action=my_song_requests_seen';
 
 /* =========================================================================
  * PURE HELPERS — called by tests/test-batch8-ui-helpers.js, which imports this
@@ -159,6 +164,34 @@ export function formatDate(value) {
     /* #2290: shown in the viewer's own time zone, with the zone name beside it. */
     const f = formatInstant(value, { style: 'readable' });
     return f === null ? '' : f.text;
+}
+
+/**
+ * The ids of requests that carry an update the person has not opened yet
+ * (#2300 W13). The server decides this (`updated`); the client only reads it.
+ *
+ * @param {Array<object>} requests
+ * @returns {number[]}
+ */
+export function unseenUpdateIds(requests) {
+    if (!Array.isArray(requests)) return [];
+    return requests
+        .filter((r) => r && r.updated === true && Number.isFinite(Number(r.id)))
+        .map((r) => Number(r.id));
+}
+
+/**
+ * Should "Open song" be offered? Only when the server says this person may see
+ * the song (`canOpenSong`) and gave its id (#2300 W13, rule #57). The client
+ * never guesses from `status` alone.
+ *
+ * @param {object} request
+ * @returns {boolean}
+ */
+export function shouldOfferOpenSong(request) {
+    return request?.canOpenSong === true
+        && typeof request?.resolvedSongId === 'string'
+        && request.resolvedSongId.trim() !== '';
 }
 
 /**
@@ -294,11 +327,29 @@ async function loadRequests() {
         const requests = Array.isArray(data?.requests) ? data.requests : [];
         clearMessage();
         renderRequests(requests);
+        markSeen(unseenUpdateIds(requests));
     } catch (_e) {
         showMessage('Could not load your requests. Check your connection and try again.', 'warning');
     } finally {
         loading = false;
     }
+}
+
+/**
+ * Tell the server the person has now seen these updates, so the "Updated" dot
+ * is gone next time. Fire and forget: a failure here changes nothing the
+ * person can see, so it is never shown as an error (#2300 W13).
+ *
+ * @param {number[]} ids
+ */
+function markSeen(ids) {
+    if (ids.length === 0) return;
+    apiFetch(SEEN_ENDPOINT, {
+        method: 'POST',
+        auth: true,
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+        body: JSON.stringify({ ids }),
+    }).catch(() => { /* the dot simply stays until the next visit */ });
 }
 
 /**
@@ -338,7 +389,8 @@ function renderRow(request) {
     const subtitle = requestSubtitle(request);
     const explain  = statusExplanation(request?.status, request?.resolvedSongId);
     const details  = typeof request?.details === 'string' ? request.details.trim() : '';
-    const songId   = typeof request?.resolvedSongId === 'string' ? request.resolvedSongId.trim() : '';
+    const songId   = shouldOfferOpenSong(request) ? request.resolvedSongId.trim() : '';
+    const message  = typeof request?.messageToRequester === 'string' ? request.messageToRequester.trim() : '';
     const ref      = Number.isFinite(Number(request?.id)) ? Number(request.id) : null;
 
     /* `data-navigate` is what makes this an in-app route change rather than a
@@ -346,7 +398,7 @@ function renderRow(request) {
        uses (router.js binds it globally). */
     const songLink = songId !== ''
         ? '<a href="/song/' + encodeURIComponent(songId) + '" data-navigate="song"'
-          + ' class="song-meta-link d-inline-block mt-1">View the song</a>'
+          + ' class="song-meta-link d-inline-block mt-1">Open song</a>'
         : '';
 
     return '<li class="list-group-item px-0">'
@@ -365,8 +417,15 @@ function renderRow(request) {
         + (details !== ''
             ? '<small class="d-block mt-1">' + escapeHtml(details) + '</small>'
             : '')
+        + (message !== ''
+            ? '<div class="small mt-2 border-start border-3 ps-2"><span class="text-muted d-block">Message from the curators</span>'
+              + escapeHtml(message) + '</div>'
+            : '')
         + songLink
         + '</div>'
+        + (request?.updated === true
+            ? '<span class="badge rounded-pill text-bg-primary flex-shrink-0" data-request-updated>Updated</span>'
+            : '')
         + '<span class="badge ' + badge.cls + ' flex-shrink-0">' + escapeHtml(badge.label) + '</span>'
         + '</div>'
         + '</li>';

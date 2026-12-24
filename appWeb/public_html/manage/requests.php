@@ -22,6 +22,7 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEP
    works.php already carry for the same helper (rule #22 — reuse, not
    re-fork). */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_soft_delete.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_request_admin.php'; /* #2300 W13 the one update core, shared with the API */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'time_display.php'; /* #2290 shared <time> element, viewer-local via js/utils/datetime.js */
 
 if (!isAuthenticated()) {
@@ -101,70 +102,42 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!validateCsrfRequest((string)($_POST['csrf_token'] ?? ''))) {
         adminDenyCsrf();
     }
-    $id           = (int)($_POST['id']            ?? 0);
-    $newStatus    = (string)($_POST['new_status'] ?? '');
-    $adminNotes   = trim((string)($_POST['admin_notes'] ?? ''));
-    $resolvedSong = trim((string)($_POST['resolved_song_id'] ?? ''));
+    $id         = (int)($_POST['id'] ?? 0);
+    $newStatus  = (string)($_POST['new_status'] ?? '');
 
-    if ($id <= 0 || !in_array($newStatus, $statuses, true)) {
-        $err = 'Invalid request.';
-    } else {
-        try {
-            $db = getDbMysqli();
+    /* #2300 W13 — the ONE core (includes/song_request_admin.php) does the whole update: the
+       permission check, the song check (the "Resolved SongId" picker below posts an id that
+       arrives like any client value, so the core verifies it names a real, visible song; no
+       create arm, curators link an EXISTING song), the two separate text boxes, and telling
+       the person. The API's admin_song_request_update calls the same function, so the page
+       and the API cannot behave differently (rule #22). */
+    $in = ['status' => $newStatus];
+    if (isset($_POST['admin_notes']))           { $in['adminNotes'] = (string)$_POST['admin_notes']; }
+    if (isset($_POST['message_to_requester']))  { $in['messageToRequester'] = (string)$_POST['message_to_requester']; }
+    if (isset($_POST['resolved_song_id']))      { $in['resolvedSongId'] = (string)$_POST['resolved_song_id']; }
 
-            /* #1867 (epic #1863, rule #43) — SEARCH-SELECT ONLY: the picker
-               below resolves to a SongId, but it arrives over POST like any
-               other client-supplied value, so it is untrusted until checked
-               here — mirrors manage/catalogues.php's add_member verification
-               (#1866) and manage/groups.php's add-user verification (#1868).
-               tblSongRequests.ResolvedSongId already carries an FK to
-               tblSongs(SongId) (schema.sql fk_Requests_ResolvedSong), so a
-               bad id would previously surface as an uncaught FK-constraint
-               mysqli_sql_exception at UPDATE time (caught by the generic
-               try/catch below, but as an opaque "Database error"); checking
-               first turns that into the same friendly, actionable message
-               every other picker on this page's pattern gives, and — same
-               as the FK — a soft-deleted/hidden song is not a valid
-               resolution target either (songVisibleSql()). No create arm:
-               curators link an EXISTING song, never mint one here. */
-            $resolved = null;
-            if ($resolvedSong !== '') {
-                $stmt = $db->prepare(
-                    'SELECT SongId FROM tblSongs WHERE SongId = ? AND ' . songVisibleSql($db, '')
-                );
-                $stmt->bind_param('s', $resolvedSong);
-                $stmt->execute();
-                $foundSong = $stmt->get_result()->fetch_assoc();
-                $stmt->close();
-                if (!$foundSong) {
-                    throw new \RuntimeException('song_not_found');
-                }
-                $resolved = $resolvedSong;
-            }
-
-            $stmt = $db->prepare(
-                'UPDATE tblSongRequests
-                    SET Status = ?, AdminNotes = ?, ResolvedSongId = ?
-                  WHERE Id = ?'
-            );
-            $stmt->bind_param('sssi', $newStatus, $adminNotes, $resolved, $id);
-            $stmt->execute();
-            $stmt->close();
+    try {
+        $res = songRequestStaffUpdate(getDbMysqli(), (string)($currentUser['role'] ?? ''), (int)($currentUser['id'] ?? 0), $id, $in);
+        if ($res['ok']) {
             $flash = 'Request #' . $id . ' updated.';
-        } catch (\RuntimeException $e) {
-            /* Sentinel from the existence check above — not a DB failure,
-               so it skips the error_log/Activity-Log noise the generic
-               \Throwable branch below produces for genuine failures. */
+            if (!empty($res['emailed'])) {
+                $flash .= ' The person was emailed.';
+            } elseif (!empty($res['notified'])) {
+                $flash .= ' The person was sent a notice.';
+            }
+        } elseif ($res['reason'] === 'song_not_found') {
             $err = 'That song could not be found — pick one from the search results.';
-        } catch (\Throwable $e) {
-            error_log('[manage/requests.php] ' . $e->getMessage());
-            /* Mirror the failure into the in-app Activity Log so a
-               curator can self-diagnose without server-log access (#695). */
-            logActivityError('admin.requests.update', 'song_request', (string)$id, $e, [
-                'status' => $newStatus,
-            ]);
-            $err = 'Database error — check server logs for details.';
+        } else {
+            $err = $res['message'];
         }
+    } catch (\Throwable $e) {
+        error_log('[manage/requests.php] ' . $e->getMessage());
+        /* Mirror the failure into the in-app Activity Log so a
+           curator can self-diagnose without server-log access (#695). */
+        logActivityError('admin.requests.update', 'song_request', (string)$id, $e, [
+            'status' => $newStatus,
+        ]);
+        $err = 'Database error — check server logs for details.';
     }
 }
 
@@ -204,6 +177,9 @@ try {
     ]);
     $err = 'Could not load requests — check server logs for details.';
 }
+
+$msgReady = false;
+try { $msgReady = songRequestColsReady(getDbMysqli()); } catch (\Throwable $_e) {}
 
 $counts = [];
 try {
@@ -365,10 +341,19 @@ try {
                                     <input type="hidden" name="resolved_song_id" class="req-resolved-song-id"
                                            value="<?= htmlspecialchars((string)($r['ResolvedSongId'] ?? '')) ?>">
                                 </div>
+                                <?php if ($msgReady): ?>
                                 <div class="col-md-6">
-                                    <label class="form-label small" for="req-admin-notes-<?= (int)$r['Id'] ?>">Admin notes</label>
-                                    <input type="text" name="admin_notes" id="req-admin-notes-<?= (int)$r['Id'] ?>" class="form-control form-control-sm"
-                                           value="<?= htmlspecialchars($r['AdminNotes'] ?? '') ?>">
+                                    <label class="form-label small" for="req-message-<?= (int)$r['Id'] ?>">Message to requester (they will see this)</label>
+                                    <textarea name="message_to_requester" id="req-message-<?= (int)$r['Id'] ?>" class="form-control form-control-sm" rows="2" maxlength="2000"><?= htmlspecialchars((string)($r['MessageToRequester'] ?? '')) ?></textarea>
+                                    <?php if (!empty($r['NotifyRequester'])): ?>
+                                        <div class="form-text">This person asked to be told when this changes.</div>
+                                    <?php endif; ?>
+                                </div>
+                                <?php endif; ?>
+                                <div class="col-md-6">
+                                    <label class="form-label small" for="req-admin-notes-<?= (int)$r['Id'] ?>">Staff notes (private)</label>
+                                    <textarea name="admin_notes" id="req-admin-notes-<?= (int)$r['Id'] ?>" class="form-control form-control-sm" rows="2" maxlength="4000"><?= htmlspecialchars($r['AdminNotes'] ?? '') ?></textarea>
+                                    <div class="form-text">Only staff can see these.</div>
                                 </div>
                                 <div class="col-12 d-flex gap-2 mt-2">
                                     <button type="submit" class="btn btn-sm btn-amber-solid">Save</button>
