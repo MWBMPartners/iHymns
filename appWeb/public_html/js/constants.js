@@ -178,6 +178,18 @@ export const STORAGE_DATA_OWNER_UID     = 'ihymns_data_owner_id';
    (A7). Full key is this prefix plus the account id; at most ONE exists. */
 export const STORAGE_STASH_PREFIX       = 'ihymns_stash_';
 
+/* "Keep only on this device" (#2300, plan phase W8). When a person signs in and the browser already holds favourites, set lists,
+   custom tags or history that are not in their account, they are asked whether to add them. If they choose to keep them only on
+   this device, the items are set aside under this key (one JSON object of storage key to stored text, the same shape as a stash)
+   and are NOT sent anywhere; signing out puts them back where they were. Not a person's stash (it belongs to the device, not to an
+   account) so the "at most one stash" rule does not delete it. Cleared and restored by clearPersonalDataAtSignOut()
+   in account-data-owner.js (rule #54). */
+export const STORAGE_SET_ASIDE_LOCAL    = 'ihymns_set_aside_local';
+/* The question above has been raised for this account id and not yet answered. If the page is closed or reloaded before an answer,
+   the next start-up reads this mark and takes the SAFE answer (keep only on this device) instead of silently adding everything.
+   Holds only an account id; removed on an answer and at sign-out. */
+export const STORAGE_MERGE_ASK_PENDING  = 'ihymns_merge_ask_pending';
+
 /* Admin editors: private copies of unsaved work, kept only in this browser
    (#2288, D-025). Full key is this prefix + 'v1:' + user id + ':' + scope + ':' + record.
    Cleared at sign-out (account-data-owner.js) and purged by local-draft.js. */

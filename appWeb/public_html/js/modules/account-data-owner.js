@@ -46,6 +46,7 @@ import {
     STORAGE_DATA_OWNER_UID, STORAGE_STASH_PREFIX, STORAGE_SEARCH_HISTORY, STORAGE_SYNC_SEARCH_HISTORY,
     STORAGE_PROFILE_OUTBOX, STORAGE_PROFILE_CURSOR, STORAGE_ADMIN_DRAFT_PREFIX,
     STORAGE_SETLISTS_UNSENT, STORAGE_FAVORITES_UNSENT, STORAGE_CUSTOM_TAGS_UNSENT, STORAGE_SERVICE_MODE,
+    STORAGE_SET_ASIDE_LOCAL, STORAGE_MERGE_ASK_PENDING,
 } from '../constants.js';
 
 /** The personal-content keys that belong to ONE person. Stashed, cleared, restored. */
@@ -221,6 +222,10 @@ export function clearPersonalDataAtSignOut(storage) {
     remove(storage, STORAGE_PROFILE_OUTBOX);
     remove(storage, STORAGE_PROFILE_CURSOR);
     remove(storage, STORAGE_DATA_OWNER_UID);
+    remove(storage, STORAGE_MERGE_ASK_PENDING);
+    /* #2300 W8: items the person chose to "keep only on this device" were never in the account, so they come back (they are
+       the device's own, as they were before this person signed in). Done last, after everything of the account's is cleared. */
+    restoreSetAside(storage);
 }
 
 /**
@@ -274,19 +279,104 @@ function restoreStash(storage, uid) {
 }
 
 /**
+ * The registry's `claim` content entries and the storage key each one is held under (#2300 W8). The question "add this device's
+ * items to your account?" counts exactly these. tests/test-merge-ask.js derives the content entries that carry `claim` from
+ * profile_registry.php and fails when one is missing here (rule #35), so a new kind of saved item cannot be added to the
+ * account silently.
+ */
+export const ASK_COVERS = Object.freeze({
+    favorites: STORAGE_FAVORITES,
+    setlists: STORAGE_SETLISTS,
+    customTags: STORAGE_CUSTOM_TAGS,
+    history: STORAGE_HISTORY,
+});
+
+/** How many things a stored JSON list or map holds (0 for anything unreadable). */
+function countStored(raw) {
+    if (isEmptyValue(raw)) return 0;
+    try {
+        const v = JSON.parse(raw);
+        if (Array.isArray(v)) return v.length;
+        if (v && typeof v === 'object') return Object.keys(v).length;
+    } catch (_e) { /* not readable: counts as nothing */ }
+    return 0;
+}
+
+/** What the device holds that the account might not: {favorites, setlists, customTags, history, total}. */
+export function countLocalItems(storage) {
+    const out = { favorites: 0, setlists: 0, customTags: 0, history: 0, total: 0 };
+    for (const id of Object.keys(ASK_COVERS)) {
+        out[id] = countStored(get(storage, ASK_COVERS[id]));
+        out.total += out[id];
+    }
+    return out;
+}
+
+/** Put this device's items aside (not sent anywhere) and clear them from view. Items already set aside are kept (matched by id). */
+export function setAsideLocalData(storage) {
+    const data = snapshot(storage);
+    const earlier = get(storage, STORAGE_SET_ASIDE_LOCAL);
+    if (earlier !== null) {
+        try {
+            const old = JSON.parse(earlier);
+            if (old && typeof old === 'object') {
+                for (const k of Object.keys(old)) {
+                    if (typeof old[k] !== 'string') continue;
+                    data[k] = (typeof data[k] === 'string') ? mergeRestored(data[k], old[k]) : old[k];
+                }
+            }
+        } catch (_e) { /* unreadable earlier copy: replaced by this one */ }
+    }
+    if (Object.keys(data).length === 0) return false;
+    if (!set(storage, STORAGE_SET_ASIDE_LOCAL, JSON.stringify(data))) return false;   /* could not keep it: leave everything where it is */
+    clearLive(storage);
+    return true;
+}
+
+/** Is anything set aside on this device? */
+export function hasSetAside(storage) {
+    return get(storage, STORAGE_SET_ASIDE_LOCAL) !== null;
+}
+
+/** Put the set-aside items back where they were (after a sign-out), merging by id with whatever is there. */
+export function restoreSetAside(storage) {
+    const raw = get(storage, STORAGE_SET_ASIDE_LOCAL);
+    if (raw === null) return false;
+    remove(storage, STORAGE_SET_ASIDE_LOCAL);
+    let data;
+    try { data = JSON.parse(raw); } catch (_e) { return false; }
+    if (!data || typeof data !== 'object') return false;
+    for (const k of PERSONAL_DATA_KEYS) {
+        if (typeof data[k] !== 'string') continue;
+        set(storage, k, mergeRestored(get(storage, k), data[k]));
+    }
+    return true;
+}
+
+/** The account id the question is waiting on, or null. */
+export function readAskPending(storage) {
+    return norm(get(storage, STORAGE_MERGE_ASK_PENDING));
+}
+export function clearAskPending(storage) {
+    remove(storage, STORAGE_MERGE_ASK_PENDING);
+}
+
+/**
  * Run when a person is signed in and about to have the device's data reconciled
  * with their account. Idempotent: safe to call again and again.
  *
  * @param {Storage} storage
  * @param {unknown} currentUid  the signed-in account id
- * @returns {{action: 'none'|'claim'|'same'|'switched', stashed?: boolean, restored?: boolean}}
+ * @returns {{action: 'none'|'claim'|'same'|'switched'|'ask', stashed?: boolean, restored?: boolean, counts?: object}}
  *   none    - no signed-in id, nothing done.
  *   claim   - no recorded owner: anonymous data, claimed by this person (as before) and now
  *             recorded as theirs, after restoring their own stash if they have one.
  *   same    - the recorded owner is this person.
  *   switched- the recorded owner was someone else: their data was stashed and cleared.
+ *   ask     - (only with `{askBeforeClaim: true}`) anonymous items are here: nothing was changed, the caller must ask
+ *             (#2300 W8) and then call again without the option.
  */
-export function reconcileDataOwner(storage, currentUid) {
+export function reconcileDataOwner(storage, currentUid, opts = {}) {
     const uid = norm(currentUid);
     if (uid === null) return { action: 'none' };
     const owner = readDataOwner(storage);
@@ -294,6 +384,20 @@ export function reconcileDataOwner(storage, currentUid) {
     if (owner === uid) return { action: 'same' };
 
     if (owner === null) {
+        /* #2300 W8: this device holds items nobody had claimed. At a sign-in the caller asks first: nothing is claimed, cleared
+           or restored until the answer, so nothing can reach the account before it. */
+        if (opts && opts.askBeforeClaim === true) {
+            const counts = countLocalItems(storage);
+            if (counts.total > 0) {
+                set(storage, STORAGE_MERGE_ASK_PENDING, uid);
+                return { action: 'ask', counts };
+            }
+        } else if (readAskPending(storage) === uid) {
+            /* The question was raised for this person and never answered (the page was closed or reloaded). Take the safe
+               answer: keep the items on this device only, and never ask again from a silent start-up. */
+            clearAskPending(storage);
+            setAsideLocalData(storage);
+        }
         /* Nobody's data: anonymous. The removals noted while nobody was signed in were never
            about THIS person's account (the device had no account then), so whoever signs in first
            must not have them applied to their account: drop the lists of pending removals and

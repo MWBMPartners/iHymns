@@ -305,6 +305,8 @@ class iHymnsApp {
                the one-time DB-first backfill directly for an already-signed-in
                visitor; the _userDataSynced guard dedupes it against the
                listener on later navigations. */
+            /* #2300 W8: this silent start-up never asks "add this device's items?" (only a real sign-in does, in saveCredentials);
+               an unanswered question left by a closed page is settled safely inside reconcileDataOwner(). */
             if (this.userAuth.isLoggedIn()) this.userAuth.triggerUserDataSync();
 
             /* Re-refresh the Settings → Account section now that userAuth

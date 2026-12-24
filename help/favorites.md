@@ -33,8 +33,11 @@ every device you sign in on — your phone, a tablet, the church laptop. Add a f
 turns up on the others.
 
 **If you are not signed in, favorites stay on that device only.** They live in the browser's own
-storage, so they are not shared anywhere and clearing your browsing data removes them. Signing in
-afterwards keeps the favorites you already made and starts syncing them.
+storage, so they are not shared anywhere and clearing your browsing data removes them. When you sign
+in afterwards, iHymns asks whether to add the favorites (and set lists, custom tags and history) on
+that device to your account. Choose **Add to my account** to keep them everywhere, or **Keep only on
+this device** to leave them out; they are put aside while you are signed in and come back when you
+sign out. Closing the box adds nothing, and nothing is sent until you answer.
 
 That is the whole of it: sign in if you want your favorites everywhere; you do not have to.
 

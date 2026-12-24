@@ -211,7 +211,10 @@ check('Ben signing back in gets his songs back', good.benBack === true);
     localStorage.setItem(C.STORAGE_FAVORITES, JSON.stringify([{ id: 'MP-VISITOR', tags: [] }]));
     env.app.userAuth.saveCredentials('tok-carol', { id: 2, username: 'carol' });
     await env.settle();
-    check("a visitor's own songs are still claimed by the person who signs in first", JSON.stringify(env.mine(2).map((r) => r.body)).includes('MP-VISITOR'));
+    /* #2300 W8: they are no longer claimed silently. The person is asked first (see tests/test-merge-ask.js for each answer),
+       and until they answer nothing is sent. Here no dialog exists, so the safe answer applies: set aside, not sent. */
+    check("a visitor's own songs are NOT sent silently any more (the question comes first, W8)", !JSON.stringify(env.mine(2).map((r) => r.body)).includes('MP-VISITOR'));
+    check("...they are set aside on the device, not lost", core.hasSetAside(localStorage));
 }
 
 /* a FAST account switch: Ben's requests are still in flight when Carol signs in */
@@ -246,7 +249,7 @@ console.log('\n3 - mutation proof (owner check switched off)\n');
 let mutant = null;
 try {
     const src = fs.readFileSync(USER_AUTH, 'utf8');
-    const from = 'const r = reconcileDataOwner(localStorage, uid);';
+    const from = 'const r = reconcileDataOwner(localStorage, uid, { askBeforeClaim: ask });';
     if (!src.includes(from)) throw new Error('mutation setup: line not found; update this test');
     mutant = path.join(MODULES, `zz_ihymns_test_userauth_mutant_${Date.now()}_${Math.random().toString(16).slice(2)}.js`);
     fs.writeFileSync(mutant, src.replace(from, "const r = { action: 'none' }; /* MUTATED: owner check off */"));

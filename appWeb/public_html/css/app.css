@@ -5379,3 +5379,9 @@ body.has-service-strip .main-content {
     padding: 0.5rem 1rem;
     font-size: 0.9rem;
 }
+
+
+/* #2300 W8: the shared question boxes (js/utils/confirm-dialog.js, role alertdialog) have buttons at least 44px tall, the touch-target size. */
+.modal[role="alertdialog"] .modal-footer .btn {
+    min-height: 44px;
+}

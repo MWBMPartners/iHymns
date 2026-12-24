@@ -20,7 +20,8 @@ import {
     STORAGE_SETLISTS_SYNCED_AT, STORAGE_FAVORITES_SYNCED_AT, STORAGE_STASH_PREFIX, WEB_DEVICE_DETAILS,
 } from '../constants.js';
 import { performAppleSignIn } from './apple-signin.js';
-import { reconcileDataOwner, recordDataOwner, protectOnUnplannedSignOut, clearPersonalDataAtSignOut, removeStash } from './account-data-owner.js';
+import { reconcileDataOwner, recordDataOwner, protectOnUnplannedSignOut, clearPersonalDataAtSignOut, removeStash, setAsideLocalData, clearAskPending } from './account-data-owner.js';
+import { askMergeChoice, MERGE_ADD } from './merge-ask.js';   /* #2300 W8: ask before adding this device's items to the account */
 import { signOutGuardActive, confirmSignOut } from './sign-out-guard.js';
 import { undoAllPending } from './account-undo.js';
 import { observeContentScope, onSignOutContentScope } from './content-scope.js';   /* #2280 */
@@ -168,8 +169,12 @@ export class UserAuth {
         localStorage.setItem(STORAGE_AUTH_USER, JSON.stringify(user));
         /* A7 (epic #2180): BEFORE anything can merge this device's saved songs
            into the account that just signed in, make sure they are not
-           somebody else's. Every sign-in route ends here. */
-        this._reconcileDataOwner();
+           somebody else's. Every sign-in route ends here.
+           #2300 W8: this is also the ONE place a sign-in may ask "add this device's items to your account?" (a silent
+           start-up with a stored sign-in never comes through here, so it never asks). Nothing is claimed or sent until
+           the answer; _awaitMergeAnswer() holds every sync back. */
+        this._mergeAsk = null;
+        this._reconcileDataOwner({ ask: true });
         /* A fresh sign-in must re-run the one-time user-data backfill for the
            new session AND re-gate destructive 'replace' pushes until that new
            merge reconcile has hydrated the cache (a different account's data
@@ -193,6 +198,7 @@ export class UserAuth {
         }
         localStorage.removeItem(STORAGE_AUTH_TOKEN);
         localStorage.removeItem(STORAGE_AUTH_USER);
+        this._mergeAsk = null;   /* #2300 W8: a question still open belongs to a sign-in that no longer exists */
         this._resetUserDataSyncState();
         this._broadcastAuthChanged();
     }
@@ -204,19 +210,59 @@ export class UserAuth {
      * put back. Idempotent and cheap, so it is called wherever a sync could
      * otherwise start: at sign-in, and at the start of each reconcile.
      */
-    _reconcileDataOwner() {
+    _reconcileDataOwner({ ask = false } = {}) {
         try {
             const uid = this.getUser()?.id;
-            const r = reconcileDataOwner(localStorage, uid);
+            /* #2300 W8: while a question about this device's items is open, nothing may claim them. */
+            if (!ask && this._mergeAsk && this._mergeAsk.uid === String(uid)) return { action: 'ask' };
+            const r = reconcileDataOwner(localStorage, uid, { askBeforeClaim: ask });
             if (r.action === 'switched') {
                 /* The cached lists in memory (if any) are re-read from storage on use. */
                 this._dataOwnerSwitched = true;
             }
+            if (r.action === 'ask') this._mergeAsk = { uid: String(uid), counts: r.counts, promise: null };
             return r;
         } catch (e) {
             console.warn('[user-auth] data-owner check failed:', e);
             return { action: 'none' };
         }
+    }
+
+    /** #2300 W8: is the question "add this device's items to your account?" waiting for an answer? */
+    mergeAskOpen() {
+        return !!this._mergeAsk;
+    }
+
+    /**
+     * #2300 W8: wait for the answer to "add this device's items to your account?" if it is open. Every way a sync can start
+     * goes through here first, so nothing is sent before an answer. Asks once (the same promise is shared by every caller).
+     *
+     * @returns {Promise<boolean>} true when there is nothing to ask or the answer has been applied; false when the
+     *   sign-in the question belonged to has ended (the caller should stop).
+     */
+    async _awaitMergeAnswer() {
+        const pending = this._mergeAsk;
+        if (!pending) return true;
+        if (!pending.promise) pending.promise = this._askAndApplyMerge(pending);
+        return pending.promise;
+    }
+
+    /** Show the question, apply the answer to storage, then let the normal reconcile claim whatever is left. */
+    async _askAndApplyMerge(pending) {
+        const choice = await askMergeChoice(pending.counts);
+        if (this._mergeAsk !== pending || !this.isLoggedIn() || String(this.getUser()?.id) !== pending.uid) return false;
+        try {
+            if (choice === MERGE_ADD) {
+                clearAskPending(localStorage);
+            } else {
+                setAsideLocalData(localStorage);
+                clearAskPending(localStorage);
+                this.app.showToast?.('Kept on this device only. They come back when you sign out.', 'info', 5000);
+            }
+        } catch (e) { console.warn('[user-auth] could not apply the answer about this device\'s items:', e); }
+        this._mergeAsk = null;
+        this._reconcileDataOwner();   /* the normal claim: the device now holds only what the person agreed to add */
+        return true;
     }
 
     /**
@@ -970,6 +1016,7 @@ export class UserAuth {
      */
     async syncSetlists(localSetlists, mode = 'replace') {
         if (!this.isLoggedIn()) return null;
+        if (this.mergeAskOpen()) return null;   /* #2300 W8: nothing is sent while "add this device's items?" is unanswered */
         /* Who is asking: captured BEFORE the request, handed back on the result so the
            absorb step can tell if somebody else signed in while it was in flight. */
         const uid = this.getUser()?.id;
@@ -1149,6 +1196,7 @@ export class UserAuth {
      */
     async syncFavorites(localFavorites, mode = 'replace') {
         if (!this.isLoggedIn()) return null;
+        if (this.mergeAskOpen()) return null;   /* #2300 W8: nothing is sent while "add this device's items?" is unanswered */
         const uid = this.getUser()?.id; /* who is asking; see syncSetlists() */
 
         if (!navigator.onLine) {
@@ -1239,6 +1287,7 @@ export class UserAuth {
      */
     async syncCustomTagsDetailed(localTags, mode = 'replace') {
         if (!this.isLoggedIn()) return null;
+        if (this.mergeAskOpen()) return null;   /* #2300 W8: nothing is sent while "add this device's items?" is unanswered */
         const uid = this.getUser()?.id;
         const unsentStamp = this.app.favorites?.getTagsUnsentStamp?.() ?? null;   /* PR 2c review: see syncSetlists() */
 
@@ -2111,6 +2160,7 @@ export class UserAuth {
      */
     async triggerSetlistSync(silent = false) {
         if (!this.app.setList) return false;
+        if (!(await this._awaitMergeAnswer())) return false;
         this._reconcileDataOwner();
 
         const uid = this.getUser()?.id;
@@ -2163,6 +2213,7 @@ export class UserAuth {
      */
     async triggerFavoritesSync() {
         if (!this.app.favorites) return false;
+        if (!(await this._awaitMergeAnswer())) return false;
         this._reconcileDataOwner();
 
         const uid = this.getUser()?.id;
@@ -2184,6 +2235,7 @@ export class UserAuth {
      */
     async triggerCustomTagsSync() {
         if (!this.app.favorites?.getCustomTags) return false;
+        if (!(await this._awaitMergeAnswer())) return false;
         this._reconcileDataOwner();
 
         const local = this.app.favorites.getCustomTags();
@@ -2213,6 +2265,9 @@ export class UserAuth {
            one, wait a few minutes before the next, instead of re-asking on every
            page change. */
         if (this._userDataReadOnlyAt && Date.now() - this._userDataReadOnlyAt < 5 * 60 * 1000) return;
+        /* #2300 W8: if this device holds items that are not in the account, ask first; nothing is sent before the answer. */
+        if (!(await this._awaitMergeAnswer())) return;
+        if (this._userDataSynced || this._userDataSyncing || !this.isLoggedIn()) return;   /* things moved while the box was open */
         /* A7: before anything merges, make sure these saved songs are this
            person's (see _reconcileDataOwner). */
         this._reconcileDataOwner();

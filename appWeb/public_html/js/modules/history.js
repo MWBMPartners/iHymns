@@ -199,6 +199,7 @@ export class History {
     async backfillToServer() {
         if (!this.app?.userAuth?.isLoggedIn?.()) return;
         if (localStorage.getItem(STORAGE_HISTORY_BACKFILLED) === 'true') return;
+        if (this.app.userAuth.mergeAskOpen?.()) return;   /* #2300 W8: this device's history is not sent before the person answers */
         /* In-flight guard: renderHomeSection awaits this AND triggerUserDataSync
            fires it — without the guard the two could double-POST before the
            durable flag is set. (Harmless if they did — the read path dedupes —
