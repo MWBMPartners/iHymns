@@ -141,7 +141,10 @@ public actor KeychainLANRemotePairingAuthority: LANRemotePairingAuthority {
     ///
     /// - Returns: `true` only when the entry is confirmed gone.
     public func revoke(tokenHash: String) async -> Bool {
-        client.setCredentialBlocked(true, id: service + "." + tokenHash)
+        if !client.setCredentialBlocked(true, id: service + "." + tokenHash) {
+            // Still try the actual credential removal if independent storage fails.
+            IHLog.remote.fault("lanremote.removal denial persistence unavailable")
+        }
         pendingRevocations.insert(tokenHash)
         let query = baseAttributes(account: tokenHash)
         // Mark an existing item before deleting it. A failed delete or an
@@ -162,7 +165,7 @@ public actor KeychainLANRemotePairingAuthority: LANRemotePairingAuthority {
             IHLog.remote.fault("lanremote.authority revoke-failed status=\(status, privacy: .public) verify=\(remaining, privacy: .public)")
             return false
         }
-        client.setCredentialBlocked(false, id: service + "." + tokenHash)
+        guard client.setCredentialBlocked(false, id: service + "." + tokenHash) else { return false }
         pendingRevocations.remove(tokenHash)
         return true
     }
@@ -188,12 +191,10 @@ public actor KeychainLANRemotePairingAuthority: LANRemotePairingAuthority {
         listQuery[kSecReturnAttributes as String] = true
 
         let (listStatus, listResult) = client.copyMatching(listQuery)
-        guard listStatus == errSecSuccess, let items = listResult as? [[String: Any]] else {
-            return []
-        }
-
-        let records: [PairedRemoteRecord] = items.compactMap { item in
-            guard let hash = item[kSecAttrAccount as String] as? String else { return nil }
+        let items = listStatus == errSecSuccess ? listResult as? [[String: Any]] : nil
+        let accounts = Set((items ?? []).compactMap { $0[kSecAttrAccount as String] as? String })
+            .union(client.blockedAccounts(service: service)).union(pendingRevocations)
+        let records: [PairedRemoteRecord] = accounts.map { hash in
             var metadata = metadata(forAccount: hash) ?? LANRemotePairingMetadata(pairedAt: .distantPast)
             if pendingRevocations.contains(hash) || client.blocksCredential(service + "." + hash) { metadata.revocationPending = true }
             return PairedRemoteRecord(tokenHashHex: hash, metadata: metadata)

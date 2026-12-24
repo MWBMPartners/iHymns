@@ -217,14 +217,14 @@ extension TVListenerActor {
     /// already had).
     func promoteToPaired(id: UUID, token: String, metadata: LANRemotePairingMetadata) async -> Bool {
         guard let state = connections[id], state.pairingPhase == .pairing,
-              state.pendingReconnectHash == nil else { return false }
+              state.pendingReconnectHash == nil, mayAuthenticate(state) else { return false }
         state.pendingReconnectHash = LANRemoteFingerprint.sha256Hex(Data(token.utf8))
         defer { state.pendingReconnectHash = nil }
         let wasPairing = state.pairingPhase == .pairing
         await configuration.pairingAuthority.registerPairedToken(token, metadata: metadata)
         // Registration can fail or the socket can disappear while the actor waits.
         guard await configuration.pairingAuthority.isPairedToken(token),
-              connections[id] === state, state.pairingPhase == .pairing else {
+              mayAuthenticate(state), state.pairingPhase == .pairing else {
             teardownConnection(id: id, reason: "pairing could not be verified")
             return false
         }

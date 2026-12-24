@@ -63,7 +63,7 @@ extension TVListenerActor {
                 tokenAccepted = await configuration.pairingAuthority.isPairedToken(token)
                 state.pendingReconnectHash = nil
                 // Revocation can remove this connection while the trust check is suspended.
-                guard connections[id] === state else { return }
+                guard mayAuthenticate(state) else { return }
             }
             if let token, tokenAccepted {
                 state.authenticationTask?.cancel()

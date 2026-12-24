@@ -150,6 +150,21 @@ struct KeychainPairingAuthorityTests {
         let authority = makeAuthority()
         #expect(await authority.baseAttributesInvariantsHold(account: "some-hash"))
     }
+
+    @Test("a missing pairing row remains discoverable until removal is verified")
+    func retryMissingPairing() async throws {
+        let client = InMemorySecItemClient()
+        let first = KeychainLANRemotePairingAuthority(client: client)
+        await first.registerPairedToken("remote")
+        client.fail(.copy, call: 2, with: errSecNotAvailable)
+        #expect(await !first.revokePairedToken("remote"))
+        #expect(client.items.isEmpty)
+        let again = KeychainLANRemotePairingAuthority(client: client)
+        let pending = try #require(await again.listPairedRemotes().first)
+        #expect(pending.isRevocationPending)
+        #expect(await again.revoke(tokenHash: pending.tokenHashHex))
+        #expect(await again.listPairedRemotes().isEmpty)
+    }
 }
 
 extension KeychainLANRemotePairingAuthority {

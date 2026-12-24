@@ -249,4 +249,53 @@ struct LANRemoteIdentityStoreTests {
         #expect(try store.loadOrCreate().identity.fingerprint == renewed.identity.fingerprint)
         #expect(client.items.count == 2)
     }
+
+}
+
+// Failed writes and ambiguous legacy migrations must preserve recoverable data.
+extension LANRemoteIdentityStoreTests {
+    @Test("missing persistent references never cause a broad rollback or duplicate keys")
+    func missingReferences() throws {
+        for call in [1, 2] {
+            let memory = InMemorySecItemClient()
+            let identityStore = LANRemoteIdentityStore(client: memory)
+            memory.omitReference(onAdd: call)
+            #expect(throws: LANRemoteIdentityError.persistentIdentityInconsistent) { try identityStore.loadOrCreate() }
+            #expect(memory.items.count == call)
+            let repaired = try identityStore.loadOrCreate()
+            #expect(repaired.outcome == (call == 1 ? .replacedUnrecoverable : .loaded))
+            #expect(try identityStore.loadOrCreate().identity.fingerprint == repaired.identity.fingerprint)
+            #expect(memory.items.count == 2)
+        }
+    }
+
+    @Test("a failed restore after an interrupted replacement stays recoverable")
+    func interruptedReplacement() throws {
+        _ = try store.loadOrCreate()
+        client.removeAll { $0.attributes[kSecClass as String] as? String == kSecClassKey as String }
+        client.fail(.add, with: errSecNotAvailable)
+        client.fail(.update, call: 2, with: errSecNotAvailable)
+        #expect(throws: LANRemoteIdentityError.self) { try store.loadOrCreate() }
+        #expect(recordCount == 1)
+        #expect(keyCount == 0)
+        let repaired = try store.loadOrCreate()
+        #expect(repaired.outcome == .replacedUnrecoverable)
+        #expect(try store.loadOrCreate().identity.fingerprint == repaired.identity.fingerprint)
+        #expect(client.items.count == 2)
+    }
+
+    @Test("multiple legacy pins for the same key require explicit recovery")
+    func ambiguousLegacyPins() throws {
+        let original = try store.loadOrCreate().identity
+        let item = try #require(client.items.first { $0.attributes[kSecValueRef as String] != nil })
+        let key = unsafeDowncast(try #require(item.attributes[kSecValueRef as String] as AnyObject?), to: SecKey.self)
+        let other = try LANRemoteIdentityFactory.makeCredential(commonName: "Second", reusing: key)
+        client.removeAll { $0.attributes[kSecClass as String] as? String == kSecClassGenericPassword as String }
+        for der in [original.certificateDER, other.certificateDER] {
+            client.seed([kSecClass as String: kSecClassCertificate, kSecValueData as String: der])
+        }
+        let before = client.snapshot()
+        #expect(throws: LANRemoteIdentityError.persistentIdentityInconsistent) { try store.loadOrCreate() }
+        #expect(client.snapshot() == before)
+    }
 }

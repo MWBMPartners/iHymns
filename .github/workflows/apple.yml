@@ -143,6 +143,13 @@ jobs:
           bash appApple/Scripts/swift-test-isolated.sh --recovery-core
           bash appApple/Scripts/swift-test-isolated.sh --filter LANRemoteIdentityStoreTests
 
+      - name: LAN TLS rejection and deadline tests
+        if: ${{ steps.xcode.outputs.ok == 'true' }}
+        timeout-minutes: 10
+        env:
+          IHYMNS_LAN_LOOPBACK_TESTS: '1'
+        run: bash appApple/Scripts/swift-test-isolated.sh --no-parallel --filter 'pinMismatchIsRejected|unpairedControlMessageDropsConnection|fourWrongCodesTearDownConnection|LANRemoteDeadlineLoopbackTests|failedRegistrationDropsConnection'
+
       - name: Validate tracked native Xcode project
         if: ${{ steps.xcode.outputs.ok == 'true' }}
         working-directory: appApple

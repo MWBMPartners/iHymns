@@ -94,7 +94,7 @@ NAMES=(
     "Active keyboard"
 )
 PATTERNS=(
-    'UserDefaults'
+    'UserDefaults|CFPreferences'
     'creationDate|contentModificationDate|fileModificationDate|getattrlist|attributesOfItem|(^|[^A-Za-z0-9_])(stat|lstat|fstat)\('
     'volumeAvailableCapacity|systemFreeSize|(^|[^A-Za-z0-9_])(statfs|statvfs)\('
     'systemUptime|mach_absolute_time'

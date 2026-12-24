@@ -170,10 +170,10 @@ public actor KeychainPairedTVStore: PairedTVStoring {
 
     public func listPendingRemovals() async -> [String: String] {
         var result: [String: String] = [:]
-        for fingerprint in accounts() {
+        for fingerprint in Set(accounts()).union(client.blockedAccounts(service: service)).union(pendingRemovals) {
             if let marker = removalMarker(fingerprint: fingerprint) {
                 result[fingerprint] = marker.pendingRemovalName
-            } else if client.blocksCredential(service + "." + fingerprint) {
+            } else if pendingRemovals.contains(fingerprint) || client.blocksCredential(service + "." + fingerprint) {
                 result[fingerprint] = "this TV"
             }
         }
@@ -200,7 +200,10 @@ public actor KeychainPairedTVStore: PairedTVStoring {
 
     public func delete(fingerprint: String) async -> Bool {
         let name = read(fingerprint: fingerprint)?.name ?? removalMarker(fingerprint: fingerprint)?.pendingRemovalName ?? "this TV"
-        client.setCredentialBlocked(true, id: service + "." + fingerprint)
+        if !client.setCredentialBlocked(true, id: service + "." + fingerprint) {
+            // Still try the actual credential removal if independent storage fails.
+            IHLog.remote.fault("lanremote.removal denial persistence unavailable")
+        }
         pendingRemovals.insert(fingerprint)
         let query = baseAttributes(account: fingerprint)
         // Clear the token first, without adding an item, so an interrupted
@@ -218,7 +221,7 @@ public actor KeychainPairedTVStore: PairedTVStoring {
             IHLog.remote.fault("lanremote.pairedtvstore delete-failed status=\(status, privacy: .public) verify=\(remaining, privacy: .public)")
             return false
         }
-        client.setCredentialBlocked(false, id: service + "." + fingerprint)
+        guard client.setCredentialBlocked(false, id: service + "." + fingerprint) else { return false }
         pendingRemovals.remove(fingerprint)
         return true
     }

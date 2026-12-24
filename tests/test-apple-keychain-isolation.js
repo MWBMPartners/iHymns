@@ -51,7 +51,7 @@ function runnerFiles() {
             else if (/\.(sh|ya?ml|rb)$/.test(e.name) || e.name === 'Fastfile' || dir.startsWith('tools/githooks')) out.push(rel);
         }
     };
-    ['appApple/Scripts', 'appApple/fastlane', 'tools', '.github'].forEach(walk);
+    ['appApple/Scripts', 'appApple/fastlane', 'tools', '.github', 'scripts'].forEach(walk);
     return out;
 }
 
@@ -133,7 +133,9 @@ function judge(swiftMap, scriptMap) {
         const code = c.split('\n').filter((l) => !/^\s*(#|printf|echo)/.test(l)).join('\n');
         // a help line inside a quoted heredoc is text, not a command
         const commands = code.replace(/<<'EOF'\n[\s\S]*?\nEOF\n/g, '');
-        if (f !== RUNNER && /(^|[\s;&|(])(swift\s+test|xcrun\s+swift\s+test|xcodebuild\s[^\n]*\stest(\s|$))/m.test(commands)) {
+        const joined = commands.replace(/\\\r?\n/g, ' ');
+        const unsafe = /(?:^|[\s;&|("'\/])(?:swift\s+test\b|swiftpm-testing-helper\b|xctest\b|xcodebuild\s+(?:[^\n]*?\s)?test(?:-without-building)?\b|run_tests\s*\()/m;
+        if (f !== RUNNER && unsafe.test(joined)) {
             p.push('rule7: ' + f + ' runs tests outside the isolated runner');
         }
     }
@@ -152,7 +154,18 @@ function judge(swiftMap, scriptMap) {
     if (![...scriptMap].some(([f, c]) => f === '.github/workflows/apple.yml' && c.includes('run: bash appApple/Scripts/swift-test-isolated.sh'))) {
         p.push('rule7: Apple CI must use the isolated runner');
     }
-    const sb = read('appApple/Scripts/no-keychain.sb');
+    if (runner && (!runner.includes("grep -Eq 'Test run with [1-9][0-9]* test'") ||
+        !runner.includes("grep -E 'Test .* passed after'") ||
+        runner.indexOf('"${WORK}/probe" || stop') > runner.indexOf('--test-bundle-path'))) {
+        p.push('rule7: probe and positive test evidence required');
+    }
+    const ci = scriptMap.get('.github/workflows/apple.yml') ?? '';
+    if (!ci.includes('--recovery-core') || !ci.includes('IHYMNS_LAN_LOOPBACK_TESTS:') ||
+        !ci.includes('fourWrongCodesTearDownConnection')) p.push('rule7: recovery or TLS coverage missing from Apple CI');
+    const sb = read('appApple/Scripts/no-keychain.sb').replace(/^\s*;.*$/gm, '');
+    if (!sb.includes('(deny mach-lookup') || !sb.includes('(deny file-read* file-write*')) {
+        p.push('rule7: service and filesystem denial are both required');
+    }
     for (const needed of ['com.apple.SecurityServer', 'securityd', 'trustd', 'Library/Keychains']) {
         if (!sb.includes(needed)) p.push('rule7: the sandbox profile no longer denies ' + needed);
     }
@@ -185,6 +198,10 @@ broken('rule4: the real client in a test is caught', swift, 'LANRemoteIdentitySt
 broken('rule4: a store without client: in a test is caught', swift, 'KeychainPairingAuthorityTests.swift', (c) => c + '\nlet a = KeychainPairedTVStore(service: "x")\n');
 broken('rule5: a discarded delete is caught', swift, 'LANRemoteIdentityStore.swift', (c) => c + '\n    client.delete(query)\n');
 broken('rule6: an override variable is caught', swift, 'KeychainHostGuard.swift', (c) => c + '\nlet a = facts.environment["ALLOW_REAL_KEYCHAIN"]\n');
+broken('rule7: skipped rejection suite', scripts, 'workflows/apple.yml', c => c.replace('IHYMNS_LAN_LOOPBACK_TESTS:', 'IGNORED:'));
+broken('rule7: direct test helper', scripts, 'Scripts/check.sh', c => c + '\n/usr/bin/swiftpm-testing-helper --test-bundle-path path\n');
+broken('rule7: Xcode test without building', scripts, 'Scripts/check.sh', c => c + '\nxcodebuild test-without-building\n');
+broken('rule7: no positive test evidence', scripts, 'swift-test-isolated.sh', c => c.replace("grep -E 'Test .* passed after'", 'true'));
 broken('rule7: a bare swift test is caught', scripts, 'Scripts/check.sh', (c) => c + '\nswift test\n');
 broken('rule7: a bare swift test in the Fastfile is caught', scripts, 'fastlane/Fastfile', (c) => c + '\n  sh("cd x && swift test")\n');
 broken('rule7: an unsandboxed runner is caught', scripts, 'swift-test-isolated.sh', (c) => c.replace('sandbox-exec -f "$PROFILE" /usr/bin/env', 'swift test'));

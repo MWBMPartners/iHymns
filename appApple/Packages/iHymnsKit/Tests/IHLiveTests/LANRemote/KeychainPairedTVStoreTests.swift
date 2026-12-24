@@ -116,6 +116,23 @@ struct KeychainPairedTVStoreTests {
         let store = makeStore()
         #expect(await store.baseAttributesInvariantsHold(account: "aa"))
     }
+
+    @Test("a deleted row with an interrupted verification can be retried after restart")
+    func retryMissingRow() async {
+        let client = InMemorySecItemClient()
+        let first = KeychainPairedTVStore(client: client)
+        let original = record(fingerprint: "aa")
+        await first.save(original)
+        client.fail(.copy, call: 2, with: errSecNotAvailable)
+        #expect(await !first.delete(fingerprint: "aa"))
+        #expect(client.items.isEmpty)
+        let again = KeychainPairedTVStore(client: client)
+        #expect(await again.listPendingRemovals()["aa"] != nil)
+        #expect(await again.delete(fingerprint: "aa"))
+        #expect(await again.listPendingRemovals().isEmpty)
+        await again.save(original)
+        #expect(await again.record(forFingerprint: "aa")?.token == original.token)
+    }
 }
 
 extension KeychainPairedTVStore {

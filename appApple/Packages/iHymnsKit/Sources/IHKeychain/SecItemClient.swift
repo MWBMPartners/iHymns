@@ -20,7 +20,8 @@ import Security
 public protocol SecItemClient: Sendable {
     /// A denial contains no token. It must survive a failed Keychain write.
     func blocksCredential(_ id: String) -> Bool
-    func setCredentialBlocked(_ blocked: Bool, id: String)
+    func blockedAccounts(service: String) -> Set<String>
+    func setCredentialBlocked(_ blocked: Bool, id: String) -> Bool
     func add(_ attributes: [String: Any]) -> (status: OSStatus, result: Any?)
     func copyMatching(_ query: [String: Any]) -> (status: OSStatus, result: Any?)
     func update(_ query: [String: Any], _ attributes: [String: Any]) -> OSStatus
@@ -31,21 +32,33 @@ public protocol SecItemClient: Sendable {
 public struct SystemSecItemClient: SecItemClient {
     public init() {}
 
-    // Separate per-entry flags avoid read/modify/write races on a shared list.
-    // They only deny use. A missing flag never grants trust without the credential.
+    // Keep only denial flags for hashed identifiers, separate from Keychain
+    // availability. The exact app domain avoids command-line defaults.
+    private static let prefix = "ihymns.removal."
+
     public func blocksCredential(_ id: String) -> Bool {
         if KeychainHostGuard.isRefused { return true }
-        return UserDefaults.standard.object(forKey: "ihymns.removal." + id) != nil
+        return CFPreferencesCopyValue((Self.prefix + id) as CFString, kCFPreferencesCurrentApplication,
+                                      kCFPreferencesCurrentUser, kCFPreferencesAnyHost) != nil
     }
 
-    public func setCredentialBlocked(_ blocked: Bool, id: String) {
-        if KeychainHostGuard.isRefused { return }
-        let key = "ihymns.removal." + id
-        if blocked {
-            UserDefaults.standard.set(true, forKey: key)
-        } else {
-            UserDefaults.standard.removeObject(forKey: key)
-        }
+    /// A failed absence check can leave a retry flag with no Keychain row.
+    public func blockedAccounts(service: String) -> Set<String> {
+        if KeychainHostGuard.isRefused { return [] }
+        let prefix = Self.prefix + service + "."
+        let keys = CFPreferencesCopyKeyList(kCFPreferencesCurrentApplication, kCFPreferencesCurrentUser,
+                                            kCFPreferencesAnyHost) as? [String] ?? []
+        return Set(keys.filter { $0.hasPrefix(prefix) }.map { String($0.dropFirst(prefix.count)) })
+    }
+
+    /// Require a successful write to the preferences store and read-back.
+    /// A false return means persistence could not be established.
+    public func setCredentialBlocked(_ blocked: Bool, id: String) -> Bool {
+        if KeychainHostGuard.isRefused { return false }
+        CFPreferencesSetValue((Self.prefix + id) as CFString, blocked ? kCFBooleanTrue : nil,
+                              kCFPreferencesCurrentApplication, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+        return CFPreferencesSynchronize(kCFPreferencesCurrentApplication, kCFPreferencesCurrentUser,
+                                        kCFPreferencesAnyHost) && blocksCredential(id) == blocked
     }
 
     public func add(_ attributes: [String: Any]) -> (status: OSStatus, result: Any?) {

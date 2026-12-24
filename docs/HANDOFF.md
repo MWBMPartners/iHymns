@@ -17,14 +17,15 @@ Keep all local edits. Compare with b07bdfeb, including new files in git status. 
 - [x] First serial run completed across 11 test bundles with 1,323 tests passed and 42 skipped by the existing opt-in conditions. GitHub checkpoints on #2317, #2318 and #1558.
 - [x] D pending revocation, removal retry, launch and sign-out changes built. Session and length checks repaired.
 - [x] First full loopback-enabled run passed 1,364 tests, skipped one opt-in live API call. Local checkpoints 10182e7a and b858cfb9.
-- [x] Addressed all seven findings from Codex fallback review round 1. Changes cover read-only default, no pairing deletions, immediate inventory checks, durable double-failure blocks, strict sign-out notebook reads, interrupted replacement and absolute pre-authentication time limit. Follow-up review requested. Also require verified registration before granting control.
+- [x] Addressed all seven findings from Codex fallback review round 1. Changes cover read-only default, no pairing deletions, immediate inventory checks, durable double-failure blocks, strict sign-out notebook reads, interrupted replacement and absolute pre-authentication time limit. Follow-up review completed. Also require verified registration before granting control.
 - [x] Full serial run with loopback enabled now passed 1,368 individual tests, one live API test skipped. Updated synthetic recovery run passed 20. Standard recovery builds refuse execution. Disposable VM work is #2319.
-- [ ] Recheck remaining review feedback, final test counts, static checks and issue evidence. No real Keychain recovery or UI testing on this host.
-- [ ] Cross-tool review, disposable VM execution, CI, simulator and physical TV upgrade remain outstanding. Previous review and simulator evidence covers the baseline only.
+- [x] Local 98bac7c2 plus follow-up. Round two raised three issues. Verified independent preference writes, discoverable retries after a row disappears and a final authentication deadline check were added. Round three was clean for those fixes. First Codex reviewer reached quota, fresh Codex reviewer finished. Claude catch-up still required.
+- [x] Latest results supersede intermediate counts above. 1,374 package tests passed with live loopback, one live API case skipped. 20 recovery tests passed in each concurrent run. 32 focused tests passed after lint changes. Twelve JS guards passed. tvOS, iOS and watchOS IHFeatures simulator SDK compilation passed. See [evidence and limits](../appApple/dev-docs/Keychain-Hardening.md).
+- [ ] Next gates are Claude review without personal credentials, disposable recovery VM (#2319), simulator runtime, physical TV upgrade and CI. No approval to publish, open a PR, merge, tag or deploy in this pass.
 
 Use `bash appApple/Scripts/swift-test-isolated.sh` for the package, append `--recovery-core` for synthetic recovery tests. For E set `IHYMNS_LAN_LOOPBACK_TESTS=1` and append `--no-parallel --filter 'pinMismatchIsRejected|unpairedControlMessageDropsConnection|fourWrongCodesTearDownConnection|LANRemoteDeadlineLoopbackTests'`. Verify nonzero test counts. Do not bypass isolation if blocked.
 
-Local remote snapshots with unsafe direct test writes are alpha f099fed1, beta e11bc061, release-candidate 2250a49d and main 430f0b81. Block testing those versions. After approval integrate the complete fix into alpha first, then promote in order with fresh checks on each branch.
+GitHub tips verified against local snapshots with unsafe direct test writes are alpha f099fed1, beta e11bc061, release-candidate 2250a49d and main 430f0b81. Block testing those versions. After approval integrate the complete fix into alpha first, then promote in order with fresh checks on each branch.
 
 ## In progress
 - Local checks on the owner's Mac (#2272) (PHP, JS/CSS, Swift, Kotlin, SQL, workflows, secrets) so GitHub checks are only a backstop.

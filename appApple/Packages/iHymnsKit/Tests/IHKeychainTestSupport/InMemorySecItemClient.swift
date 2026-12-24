@@ -30,13 +30,27 @@ public final class InMemorySecItemClient: SecItemClient, @unchecked Sendable {
 
     public func blocksCredential(_ id: String) -> Bool { lock.withLock { denied.contains(id) } }
 
-    public func setCredentialBlocked(_ blocked: Bool, id: String) {
-        lock.withLock {
-            if blocked { denied.insert(id) } else { denied.remove(id) }
+    public func blockedAccounts(service: String) -> Set<String> {
+        let prefix = service + "."
+        return lock.withLock {
+            Set(denied.filter { $0.hasPrefix(prefix) }.map { String($0.dropFirst(prefix.count)) })
         }
     }
 
+    public func setCredentialBlocked(_ blocked: Bool, id: String) -> Bool {
+        lock.withLock {
+            if blocked { denied.insert(id) } else { denied.remove(id) }
+            return denied.contains(id) == blocked
+        }
+    }
+
+    private var missingReferenceAt: Int?
     private var halted = false
+
+    /// Simulate a successful persistent insert that returned no usable reference.
+    public func omitReference(onAdd number: Int) {
+        lock.withLock { missingReferenceAt = (counts[.add] ?? 0) + number }
+    }
 
     public init() {}
 
@@ -88,6 +102,7 @@ public final class InMemorySecItemClient: SecItemClient, @unchecked Sendable {
             if stored.contains(where: { Self.sameIdentity($0.attributes, kept) }) { return (errSecDuplicateItem, nil) }
             let item = Item(attributes: kept, persistentRef: Self.newRef())
             stored.append(item)
+            if counts[.add] == missingReferenceAt { return (errSecSuccess, nil) }
             let wantsRef = attributes[kSecReturnPersistentRef as String] as? Bool == true
             return (errSecSuccess, wantsRef ? item.persistentRef : nil)
         }

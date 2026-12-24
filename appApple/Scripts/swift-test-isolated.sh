@@ -30,7 +30,7 @@ command -v cc >/dev/null 2>&1 || stop "no C compiler for the safety probe"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-# Use the same private copy for the probe, compiler, manifest and test processes.
+# Use the same private profile for the refusal probe and every test process.
 PROFILE="${WORK}/no-keychain.sb"
 cp "${SCRIPT_DIR}/no-keychain.sb" "$PROFILE"
 chmod 400 "$PROFILE"

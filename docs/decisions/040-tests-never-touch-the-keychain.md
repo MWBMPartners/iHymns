@@ -25,3 +25,5 @@ A recovery plan needs proven ownership, file identity, freshness, explicit appro
 Standard recovery builds are read-only. Require a named target and never propose deleting pairing entries from naming evidence. Only an isolated VM test build may exercise the deletion adapter (#2319). Recheck the full inventory before and after every target. The OS offers no transaction spanning those checks.
 
 Do not grant control until the saved pairing reads back. A separate local denial flag backs up the Keychain removal marker. Neither the absence of a flag nor unreadable sign-out state establishes trust. Use an absolute authentication deadline even when a peer keeps sending pings. Leave interrupted replacement in a state that can be reopened without guessing which key to delete.
+
+For each denial, synchronise its independent store and check the result. Keep the retry visible even when the Keychain item disappears. Check the authentication deadline again after waiting for a credential lookup. See the [implementation and verification record](../../appApple/dev-docs/Keychain-Hardening.md).

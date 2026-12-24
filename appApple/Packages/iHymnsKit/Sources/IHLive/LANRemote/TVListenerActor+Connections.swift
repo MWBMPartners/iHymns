@@ -55,8 +55,10 @@ final class TVRemoteConnectionState {
     var remoteKind: IHRPRemoteKind?
     /// Receives start only once TLS has reached .ready.
     var transportReady = false
-    /// Covers handshake before .ready, then time to the next complete frame.
+    /// Fixed at accept time, independent of progress on the wire.
+    let authenticationDeadline: ContinuousClock.Instant
     var authenticationTask: Task<Void, Never>?
+    /// Covers handshake before .ready, then time to the next complete frame.
     var deadlineTask: Task<Void, Never>?
 
     /// The per-connection nonce minted the instant this connection entered
@@ -71,7 +73,8 @@ final class TVRemoteConnectionState {
     /// is GLOBAL per-code, not per-connection).
     var pairingAttempts: Int = 0
 
-    init(id: UUID, connection: NWConnection) {
+    init(id: UUID, connection: NWConnection, deadline: ContinuousClock.Instant) {
+        self.authenticationDeadline = deadline
         self.id = id
         self.connection = connection
     }
@@ -90,7 +93,8 @@ extension TVListenerActor {
         }
 
         let id = UUID()
-        let state = TVRemoteConnectionState(id: id, connection: connection)
+        let limit = ContinuousClock.now + configuration.authenticationTimeout
+        let state = TVRemoteConnectionState(id: id, connection: connection, deadline: limit)
         connections[id] = state
 
         connection.stateUpdateHandler = { [weak self] nwState in
@@ -99,12 +103,21 @@ extension TVListenerActor {
         }
         armConnectionDeadline(id: id, timeout: configuration.handshakeTimeout, reason: "TLS handshake timed out")
         // A peer can keep sending pings without proving that it is paired.
-        let limit = ContinuousClock.now + configuration.authenticationTimeout
         state.authenticationTask = Task { [weak self] in
             do { try await ContinuousClock().sleep(until: limit) } catch { return }
             await self?.expireUnauthenticated(id: id)
         }
         connection.start(queue: networkQueue)
+    }
+
+    /// A delayed timer must not let a late trust decision through.
+    func mayAuthenticate(_ state: TVRemoteConnectionState) -> Bool {
+        guard connections[state.id] === state else { return false }
+        guard ContinuousClock.now < state.authenticationDeadline else {
+            teardownConnection(id: state.id, reason: "late authentication")
+            return false
+        }
+        return true
     }
 
     private func expireUnauthenticated(id: UUID) {

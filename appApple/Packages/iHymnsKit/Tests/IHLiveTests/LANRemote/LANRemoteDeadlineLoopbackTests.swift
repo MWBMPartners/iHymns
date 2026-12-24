@@ -87,9 +87,9 @@ struct LANRemoteDeadlineLoopbackTests {
         #expect(throws: CancellationError.self) { try result.get() }
         #expect(await remote.connectionID == nil)
 
-        let (tv, identity) = try await RemoteControlSessionLoopbackTests().makeListener()
-        defer { Task { await tv.stop() } }
-        let tvPort = try #require(await tv.boundPort)
+        let (listenerActor, identity) = try await RemoteControlSessionLoopbackTests().makeListener()
+        defer { Task { await listenerActor.stop() } }
+        let tvPort = try #require(await listenerActor.boundPort)
         try await remote.connect(
             to: .hostPort(host: "127.0.0.1", port: tvPort), expectedFingerprint: identity.fingerprint, token: nil
         )
@@ -107,25 +107,25 @@ struct LANRemoteDeadlineLoopbackTests {
             port: .any, advertiseViaBonjour: false, pairingAuthority: InMemoryLANRemotePairingAuthority()
         )
         config.handshakeTimeout = .seconds(3)
-        let tv = TVListenerActor(identity: identity, configuration: config)
-        defer { Task { await tv.stop() } }
-        try await tv.start()
-        try await tv.waitUntilReady()
-        let port = try #require(await tv.boundPort)
+        let listenerActor = TVListenerActor(identity: identity, configuration: config)
+        defer { Task { await listenerActor.stop() } }
+        try await listenerActor.start()
+        try await listenerActor.waitUntilReady()
+        let port = try #require(await listenerActor.boundPort)
         let socket = NWConnection(host: "127.0.0.1", port: port, using: .tcp)
         defer { socket.cancel() }
         socket.start(queue: DispatchQueue(label: "ihymns.test.silent-tcp-client"))
 
-        try await waitForCondition { await tv.unpairedConnectionCount == 1 }
-        try await waitForCondition { await tv.unpairedConnectionCount == 0 }
-        #expect(await tv.pairedConnectionCount == 0)
+        try await waitForCondition { await listenerActor.unpairedConnectionCount == 1 }
+        try await waitForCondition { await listenerActor.unpairedConnectionCount == 0 }
+        #expect(await listenerActor.pairedConnectionCount == 0)
     }
 
     @Test("A TLS remote that stops receiving complete IHRP frames closes its socket")
     func remoteReadTimesOut() async throws {
-        let (tv, identity) = try await RemoteControlSessionLoopbackTests().makeListener()
-        defer { Task { await tv.stop() } }
-        let port = try #require(await tv.boundPort)
+        let (listenerActor, identity) = try await RemoteControlSessionLoopbackTests().makeListener()
+        defer { Task { await listenerActor.stop() } }
+        let port = try #require(await listenerActor.boundPort)
         var config = RemoteSessionActor.Configuration(kind: .phone)
         config.frameTimeout = .seconds(2)
         let remote = RemoteSessionActor(configuration: config)
@@ -142,7 +142,7 @@ struct LANRemoteDeadlineLoopbackTests {
             return false
         }
         #expect(phase == .failed(.transport("IHRP frame read timed out")))
-        try await waitForCondition { await tv.unpairedConnectionCount == 0 }
+        try await waitForCondition { await listenerActor.unpairedConnectionCount == 0 }
         #expect(await remote.connectionID == nil)
     }
 
@@ -153,20 +153,46 @@ struct LANRemoteDeadlineLoopbackTests {
             port: .any, advertiseViaBonjour: false, pairingAuthority: InMemoryLANRemotePairingAuthority()
         )
         config.authenticationTimeout = .seconds(2)
-        let tv = TVListenerActor(identity: identity, configuration: config)
-        defer { Task { await tv.stop() } }
-        try await tv.start()
-        try await tv.waitUntilReady()
-        let port = try #require(await tv.boundPort)
+        let listenerActor = TVListenerActor(identity: identity, configuration: config)
+        defer { Task { await listenerActor.stop() } }
+        try await listenerActor.start()
+        try await listenerActor.waitUntilReady()
+        let port = try #require(await listenerActor.boundPort)
         let remote = RemoteSessionActor(configuration: .init(kind: .phone))
         defer { Task { await remote.disconnect() } }
         try await remote.connect(to: .hostPort(host: "127.0.0.1", port: port), expectedFingerprint: identity.fingerprint, token: nil)
-        try await waitForCondition { await tv.unpairedConnectionCount == 1 }
+        try await waitForCondition { await listenerActor.unpairedConnectionCount == 1 }
         for _ in 0..<5 {
             try await remote.send(.ping)
             try await Task.sleep(for: .milliseconds(200))
         }
-        try await waitForCondition { await tv.unpairedConnectionCount == 0 }
-        #expect(await tv.pairedConnectionCount == 0)
+        try await waitForCondition { await listenerActor.unpairedConnectionCount == 0 }
+        #expect(await listenerActor.pairedConnectionCount == 0)
+    }
+}
+
+extension TVListenerActor {
+    /// Install an expired socket without scheduling its timer. This makes the
+    /// post-verification deadline check the only protection in this test.
+    fileprivate func checkLateRegistration() async -> Bool {
+        let id = UUID()
+        let socket = NWConnection(host: "127.0.0.1", port: 1, using: .tcp)
+        let state = TVRemoteConnectionState(id: id, connection: socket, deadline: .now - .seconds(1))
+        state.pairingPhase = .pairing
+        connections[id] = state
+        let allowed = mayAuthenticate(state)
+        return !allowed && connections[id] == nil
+    }
+}
+
+extension LANRemoteDeadlineLoopbackTests {
+    @Test("an expired connection is rejected even if its timer has not fired")
+    func lateVerification() async throws {
+        let identity = try LANRemoteIdentityFactory.generateSelfSigned()
+        let config = TVListenerActor.Configuration(
+            port: .any, advertiseViaBonjour: false, pairingAuthority: InMemoryLANRemotePairingAuthority()
+        )
+        let listener = TVListenerActor(identity: identity, configuration: config)
+        #expect(await listener.checkLateRegistration())
     }
 }
