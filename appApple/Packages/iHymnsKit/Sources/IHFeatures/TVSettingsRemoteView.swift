@@ -36,6 +36,7 @@ public struct TVSettingsRemoteView: View {
                     NavigationLink("Account") { TVAccountView(rootViewModel: rootViewModel) }
                 }
             }
+            thisTVSection
             remoteControlSection
             pairSection
             trustedRemotesSection
@@ -64,6 +65,22 @@ public struct TVSettingsRemoteView: View {
         Binding(get: { pendingRevokeTarget != nil }, set: { isPresented in
             if !isPresented { pendingRevokeTarget = nil }
         })
+    }
+
+    // MARK: - (0) This TV
+
+    /// H1 (#2343): "This is my own TV" (Continue may then include the account's history).
+    /// L3 (#2339): "Show remote help" shows the one-time remote picture again on the Project screen.
+    /// Plain buttons and toggles keep the large tvOS focus targets.
+    private var thisTVSection: some View {
+        Section("This TV") {
+            TVOwnTVToggleRow()
+            Button {
+                TVRemoteHelpStore().requestShow()
+            } label: {
+                Label("Show remote help", systemImage: "questionmark.circle")
+            }
+        }
     }
 
     // MARK: - (1) Remote Control info

@@ -108,6 +108,14 @@ export function checkRemoteAndNumber(files) {
     const catFile = Object.keys(files).find((f) => /AppRootViewModel\+LoadedCatalogue\.swift$/.test(f));
     if (!catFile || !/catalogueLoadState/.test(stripSwift(files[catFile]))) problems.push('loadedCatalogue is not read from catalogueLoadState (the scope-filtered catalogue)');
     if (!/Button\("Number"\)/.test(stripSwift(files[scene]))) problems.push('the control strip has no "Number" button');
+    // 6. Settings rows (H1 #2343, L3 #2339): "This is my own TV" and "Show remote help" must stay reachable
+    const settingsF = named(/\/TVSettingsRemoteView\.swift$/);
+    const settingsCode = settingsF ? stripSwift(files[settingsF]) : '';
+    if (!settingsF) problems.push('TVSettingsRemoteView.swift is missing');
+    else {
+        if (!/TVOwnTVToggleRow\(\)/.test(settingsCode)) problems.push('Settings has no "This is my own TV" row (TVOwnTVToggleRow)');
+        if (!/TVRemoteHelpStore\(\)\.requestShow\(\)/.test(settingsCode)) problems.push('Settings has no "Show remote help" button calling TVRemoteHelpStore().requestShow()');
+    }
     return problems;
 }
 
@@ -150,6 +158,8 @@ if (process.argv[1] && process.argv[1].endsWith('test-apple-tv-projection.js')) 
         ['model fetches songs', m2(modelF, (s) => s + '\nlet x = apiClient.songsIndex\n'), /reaches for songs itself/],
         ['pad uses an unfiltered list', m2(padF, (s) => s + '\nlet y = allSongs\n'), /reaches for songs itself/],
         ['pad fed from elsewhere', m2(sceneF, (s) => s.replace('rootViewModel.loadedCatalogue', 'rootViewModel.filteredSongs')), /not fed from rootViewModel.loadedCatalogue/],
+        ['own-TV row removed', m2(f(/TVSettingsRemoteView\.swift$/), (s) => s.replace('TVOwnTVToggleRow()', 'EmptyView()')), /own TV/],
+        ['remote help button removed', m2(f(/TVSettingsRemoteView\.swift$/), (s) => s.replace('TVRemoteHelpStore().requestShow()', '()')), /Show remote help/],
         ['strip button removed', m2(sceneF, (s) => s.replace('Button("Number")', 'Button("Num")')), /no "Number" button/],
     ];
     for (const [name, files, expect] of mutations2) say(checkRemoteAndNumber(files).some((p) => expect.test(p)), `mutation caught: ${name}`);
