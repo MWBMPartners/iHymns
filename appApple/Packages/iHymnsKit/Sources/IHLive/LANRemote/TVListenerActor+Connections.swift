@@ -53,6 +53,8 @@ final class TVRemoteConnectionState {
     var pairingPhase: TVConnectionPairingPhase = .unpaired
     var decoder = IHRPFrameDecoder()
     var remoteKind: IHRPRemoteKind?
+    /// T0 (#2332): optional features the phone announced in its `hello`; `nil` = older app.
+    var remoteFeatures: Set<String>?
     /// Receives start only once TLS has reached .ready.
     var transportReady = false
     /// Fixed at accept time, independent of progress on the wire.
@@ -234,6 +236,11 @@ extension TVListenerActor {
     /// clock's current time) and TLV-framed.
     func send(id: UUID, message: IHRPMessage) {
         guard let state = connections[id] else { return }
+        // T0 (#2332): never send a newer message to an app that has not announced it.
+        if let needed = message.requiredFeature, !IHRPFeatures.peerSupports(state.remoteFeatures, needed) {
+            IHLog.remote.debug("lanremote.send skipped type=\(message.caseName, privacy: .public) reason=peer-lacks-feature")
+            return
+        }
         outgoingSeq += 1
         let frame = IHRPFrame(seq: outgoingSeq, timestamp: configuration.clock.now(), message: message)
 

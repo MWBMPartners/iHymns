@@ -265,15 +265,17 @@ public final class TVRemoteControlCoordinator {
                    case .error(let code, let text) = reply {
                     await listener.sendError(code, message: text, to: event.connectionId)
                 }
+                // T0 (#2332): a text size or backdrop change is not navigation, so
+                // the view model never publishes it; tell the phones here.
+                if case .setAppearance = event.frame.message {
+                    await Self.pushState(listener: listener, viewModel: projectionViewModel)
+                }
                 await self?.refreshPairedRemotesIfNeeded()
             }
         }
         bridgeOutTask = Task {
-            for await state in projectionViewModel.stateUpdates {
-                await listener.updateState(
-                    songId: state.songId, componentIndex: state.componentIndex,
-                    lineIndex: state.lineIndex, displayState: state.displayState
-                )
+            for await _ in projectionViewModel.stateUpdates {
+                await Self.pushState(listener: listener, viewModel: projectionViewModel)
             }
         }
         pairingEventsTask = Task { [weak self] in
@@ -281,6 +283,19 @@ public final class TVRemoteControlCoordinator {
                 await self?.applyPairingEvent(event)
             }
         }
+    }
+
+    /// Sends the TV's current state, including the optional T0 (#2332) fields
+    /// (text size, backdrop id, section count). Never a title or any words.
+    private static func pushState(listener: TVListenerActor, viewModel: ProjectionViewModel) async {
+        let state = viewModel.projectionState
+        await listener.updateState(
+            songId: state.songId, componentIndex: state.componentIndex,
+            lineIndex: state.lineIndex, displayState: state.displayState,
+            textScale: viewModel.textScale,
+            backdrop: viewModel.appearanceThemeHint,
+            sectionCount: viewModel.song?.orderedComponents.count
+        )
     }
 
     /// A no-op today — kept as the ONE place `bridgeInTask` could refresh

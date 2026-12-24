@@ -99,6 +99,10 @@ extension RemoteSessionActor {
     /// concern, not this transport actor's).
     public func send(_ message: IHRPMessage) throws {
         guard let connection, phase.isConnected else { throw RemoteSessionError.notConnected }
+        // T0 (#2332): never send a newer message to a TV that has not announced it.
+        if let needed = message.requiredFeature, !IHRPFeatures.peerSupports(tvFeatures, needed) {
+            throw RemoteSessionError.unsupportedByTV
+        }
         outgoingSeq += 1
         let frame = IHRPFrame(seq: outgoingSeq, timestamp: configuration.clock.now(), message: message)
 
@@ -157,7 +161,8 @@ extension RemoteSessionActor {
         }
         guard connectionID == id, phase.isConnected else { throw RemoteSessionError.notConnected }
         do {
-            try send(.hello(token: pairingToken, kind: configuration.kind))
+            tvFeatures = nil
+            try send(.hello(token: pairingToken, kind: configuration.kind, capabilities: IHRPFeatures.announced))
         } catch let error as RemoteSessionError {
             failConnection(id: id, error: error)
             throw error
@@ -314,6 +319,7 @@ extension RemoteSessionActor {
 
         switch frame.message {
         case .capabilities(let capabilities):
+            tvFeatures = IHRPFeatures.parse(capabilities.features)
             setPhase(.controlling(capabilities.currentState))
         case .state(let state):
             setPhase(.controlling(state))

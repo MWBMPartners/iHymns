@@ -39,6 +39,9 @@ public enum RemoteSessionError: Error, Sendable, Equatable {
     /// The TLS verifier received a certificate that did not match the pin,
     /// or the peer supplied no certificate to verify.
     case pinMismatch
+    /// T0 (#2332): the TV has not announced the feature this message needs
+    /// (an older TV). Nothing was sent.
+    case unsupportedByTV
 }
 
 /// What a `RemoteSessionActor` is currently doing.
@@ -105,6 +108,8 @@ public actor RemoteSessionActor {
     var pendingConnectContinuation: CheckedContinuation<Void, Error>?
     var expectedFingerprint: String?
     var pairingToken: String?
+    /// T0 (#2332): features the TV announced in its `capabilities`; `nil` = an older TV.
+    var tvFeatures: Set<String>?
 
     /// The actual `host:port` the current (or just-was-current) connection
     /// resolved to, captured off `NWConnection.currentPath?.remoteEndpoint`

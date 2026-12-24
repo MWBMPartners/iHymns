@@ -43,6 +43,9 @@ public struct RemoteControlSurfaceView: View {
     let serviceMirror: ServiceMirrorController?
 
     @State private var isPresentingSongPicker = false
+    /// T0 (#2332): the text size this phone last asked for, used only when an
+    /// older TV does not report its own (`IHRPState.textScale` is absent).
+    @State private var lastSentTextScale: Double?
 
     public init(
         tvName: String, state: IHRPState, rootViewModel: AppRootViewModel,
@@ -127,7 +130,7 @@ public struct RemoteControlSurfaceView: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(tvName).font(.headline)
-                    Text(state.songId?.rawValue ?? "Nothing selected")
+                    Text(songTitleText)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -225,7 +228,16 @@ public struct RemoteControlSurfaceView: View {
             #else
             Menu {
                 ForEach(Self.themeOptions, id: \.self) { theme in
-                    Button(theme.capitalized) { onIntent(.setAppearance(theme: theme, textScale: nil)) }
+                    Button {
+                        onIntent(.setAppearance(theme: theme, textScale: nil))
+                    } label: {
+                        // T0 (#2332): show which choice the TV reports (newer TVs only).
+                        if state.backdrop == theme {
+                            Label(theme.capitalized, systemImage: "checkmark")
+                        } else {
+                            Text(theme.capitalized)
+                        }
+                    }
                 }
             } label: {
                 Label("Theme", systemImage: "paintbrush")
@@ -235,13 +247,13 @@ public struct RemoteControlSurfaceView: View {
                 Text("Text Size")
                 Spacer()
                 Button {
-                    onIntent(.setAppearance(theme: nil, textScale: 0.9))
+                    sendTextScale(larger: false)
                 } label: {
                     Image(systemName: "textformat.size.smaller")
                 }
                 .accessibilityLabel("Smaller text")
                 Button {
-                    onIntent(.setAppearance(theme: nil, textScale: 1.1))
+                    sendTextScale(larger: true)
                 } label: {
                     Image(systemName: "textformat.size.larger")
                 }
@@ -249,6 +261,25 @@ public struct RemoteControlSurfaceView: View {
             }
         }
         .ihGlassCard()
+    }
+
+    /// T0 (#2332): an ABSOLUTE size worked out from the TV's reported size, so
+    /// every press moves it (the old fixed 0.9 / 1.1 did nothing the second time).
+    private func sendTextScale(larger: Bool) {
+        let next = RemoteAppearanceRules.nextTextScale(
+            reported: state.textScale, lastSent: lastSentTextScale, larger: larger
+        )
+        lastSentTextScale = next
+        onIntent(.setAppearance(theme: nil, textScale: next))
+    }
+
+    /// T0 (#2332): the song name comes from this phone's own song list, never
+    /// from the TV link. "Song not available" when this account may not see it.
+    private var songTitleText: String {
+        guard state.songId != nil else { return "Nothing selected" }
+        var songs: [SongSummary]?
+        if case .loaded(let loaded) = rootViewModel.catalogueLoadState { songs = loaded }
+        return RemoteAppearanceRules.displayTitle(for: state.songId, in: songs) ?? "Loading song name…"
     }
 
     /// Cosmetic-only names (`ProjectionViewModel.appearanceThemeHint`'s own

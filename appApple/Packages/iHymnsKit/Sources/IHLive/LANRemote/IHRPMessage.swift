@@ -75,7 +75,7 @@ public enum IHRPMessage: Sendable, Equatable {
     /// **Never logged verbatim** — `token` is a high-entropy pairing
     /// credential (strategy §2.4.3); `IHLog`-facing code must reference only
     /// `caseName` below, never this case's associated value.
-    case hello(token: String?, kind: IHRPRemoteKind)
+    case hello(token: String?, kind: IHRPRemoteKind, capabilities: [String]? = nil)
 
     /// "I'm about to `selectSong` this — start fetching it now" (strategy
     /// §2.4.4: "a cold select adds one API RTT which `prepare` hides").
@@ -202,6 +202,26 @@ extension IHRPMessage {
         case .pairChallenge: return "pairChallenge"
         case .pairConfirm: return "pairConfirm"
         case .pairSuccess: return "pairSuccess"
+        }
+    }
+
+    /// The feature the OTHER end must have announced before this message may
+    /// be sent to it, or `nil` for the baseline messages that every IHRP/1
+    /// build understands.
+    ///
+    /// ELI5: "Does the other side have to know a new trick before I use this?"
+    ///
+    /// DETAILED: T0 (#2332). Every case below is a baseline case (it existed
+    /// before capability flags), hence `nil`. A message ADDED LATER must return
+    /// a feature here; `tests/test-apple-remote-protocol.js` fails if one does
+    /// not, and both sending places check this before they send.
+    public var requiredFeature: IHRPFeature? {
+        switch self {
+        case .hello, .prepare, .selectSong, .nextComponent, .prevComponent,
+             .nextLine, .prevLine, .jumpLine, .setDisplayState, .scroll,
+             .setAppearance, .endControl, .ping, .state, .ack, .error, .pong,
+             .capabilities, .pairChallenge, .pairConfirm, .pairSuccess:
+            return nil
         }
     }
 

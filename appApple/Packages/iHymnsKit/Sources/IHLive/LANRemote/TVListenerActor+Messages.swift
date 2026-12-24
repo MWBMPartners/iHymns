@@ -53,8 +53,10 @@ extension TVListenerActor {
         case .ping:
             send(id: id, message: .pong)
 
-        case .hello(let token, let kind):
+        case .hello(let token, let kind, let features):
             state.remoteKind = kind
+            // T0 (#2332): what the phone says it understands; `nil` = an older app.
+            state.remoteFeatures = IHRPFeatures.parse(features)
             send(id: id, message: .ack(ackSeq: frame.seq))
 
             var tokenAccepted = false
@@ -207,7 +209,10 @@ extension TVListenerActor {
     /// happens ABOVE this actor.
     ///
     /// ELI5: "Here's what's on screen now — tell every connected remote."
-    public func updateState(songId: SongID?, componentIndex: Int?, lineIndex: Int?, displayState: IHRPDisplayState) async {
+    public func updateState(
+        songId: SongID?, componentIndex: Int?, lineIndex: Int?, displayState: IHRPDisplayState,
+        textScale: Double? = nil, backdrop: String? = nil, sectionCount: Int? = nil
+    ) async {
         let signpostID = IHLog.signposter.makeSignpostID()
         let interval = IHLog.signposter.beginInterval("remote.apply", id: signpostID)
         defer { IHLog.signposter.endInterval("remote.apply", interval) }
@@ -217,7 +222,10 @@ extension TVListenerActor {
             componentIndex: componentIndex,
             lineIndex: lineIndex,
             displayState: displayState,
-            revision: canonicalState.revision + 1
+            revision: canonicalState.revision + 1,
+            textScale: textScale,
+            backdrop: backdrop,
+            sectionCount: sectionCount
         )
         broadcast(.state(canonicalState))
     }

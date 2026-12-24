@@ -92,13 +92,28 @@ public struct IHRPState: Sendable, Codable, Equatable {
     public let lineIndex: Int?
     public let displayState: IHRPDisplayState
     public let revision: UInt64
+    /// T0 (#2332): the TV's current text size multiplier, so a phone can
+    /// work out an absolute next value. Absent from an older TV.
+    public let textScale: Double?
+    /// T0 (#2332): the TV's current backdrop choice as a short id (for
+    /// example "default"). Never a title or words. Absent from an older TV.
+    public let backdrop: String?
+    /// T0 (#2332): how many sections the current song has. Never their text.
+    /// Absent from an older TV.
+    public let sectionCount: Int?
 
-    public init(songId: SongID?, componentIndex: Int?, lineIndex: Int?, displayState: IHRPDisplayState, revision: UInt64) {
+    public init(
+        songId: SongID?, componentIndex: Int?, lineIndex: Int?, displayState: IHRPDisplayState, revision: UInt64,
+        textScale: Double? = nil, backdrop: String? = nil, sectionCount: Int? = nil
+    ) {
         self.songId = songId
         self.componentIndex = componentIndex
         self.lineIndex = lineIndex
         self.displayState = displayState
         self.revision = revision
+        self.textScale = textScale
+        self.backdrop = backdrop
+        self.sectionCount = sectionCount
     }
 
     /// The state before anything has ever been selected — what a freshly
@@ -127,15 +142,20 @@ public struct IHRPCapabilities: Sendable, Codable, Equatable {
     public let protocolVersion: String
     public let maxFrameBytes: Int
     public let currentState: IHRPState
+    /// T0 (#2332): the optional features this TV understands
+    /// (`IHRPFeature` raw values). `nil` = an older TV.
+    public let features: [String]?
 
     public init(
         protocolVersion: String = IHRPProtocolVersion.current,
         maxFrameBytes: Int = IHRPFramer.maxFrameBytes,
-        currentState: IHRPState
+        currentState: IHRPState,
+        features: [String]? = IHRPFeatures.announced
     ) {
         self.protocolVersion = protocolVersion
         self.maxFrameBytes = maxFrameBytes
         self.currentState = currentState
+        self.features = features
     }
 }
 

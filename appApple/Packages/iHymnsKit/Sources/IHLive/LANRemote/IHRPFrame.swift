@@ -63,6 +63,8 @@ extension IHRPFrame: Codable {
         case token, kind, songId, componentIndex, lineIndex, index, delta
         case displayState, theme, textScale, ackSeq, errorCode, message
         case state, capabilities
+        // T0 (#2332): optional feature list on `hello`.
+        case features
         // #1421 (PR-6 spec §4) — the pairing sub-protocol's own fields.
         // `token` (above) is REUSED for `pairSuccess`, not re-declared.
         case proof, nonce, deviceName
@@ -93,7 +95,8 @@ extension IHRPFrame: Codable {
         case "hello":
             let kind = try container.decode(IHRPRemoteKind.self, forKey: .kind)
             let token = try container.decodeIfPresent(String.self, forKey: .token)
-            self.message = .hello(token: token, kind: kind)
+            let features = try container.decodeIfPresent([String].self, forKey: .features)
+            self.message = .hello(token: token, kind: kind, capabilities: features)
         case "prepare":
             self.message = .prepare(songId: try container.decode(SongID.self, forKey: .songId))
         case "selectSong":
@@ -176,9 +179,10 @@ extension IHRPFrame: Codable {
         try container.encode(message.caseName, forKey: .type)
 
         switch message {
-        case .hello(let token, let kind):
+        case .hello(let token, let kind, let features):
             try container.encodeIfPresent(token, forKey: .token)
             try container.encode(kind, forKey: .kind)
+            try container.encodeIfPresent(features, forKey: .features)
         case .prepare(let songId):
             try container.encode(songId, forKey: .songId)
         case .selectSong(let songId, let componentIndex, let lineIndex):
