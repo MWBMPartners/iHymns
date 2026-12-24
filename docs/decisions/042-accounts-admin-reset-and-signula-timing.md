@@ -12,4 +12,6 @@
 
 **Where:** `docs/plans/accounts-ux-2300.md` (phase W3 and the SIGNula.id hook in W2); #2300.
 
-**Supersedes:** Nothing. It settles details left open by D-035 and D-036 and replaces neither.
+**Supersedes:** Nothing.
+
+**Related:** it settles details the two earlier accounts decisions (D-035, D-036) left open, and replaces neither.
