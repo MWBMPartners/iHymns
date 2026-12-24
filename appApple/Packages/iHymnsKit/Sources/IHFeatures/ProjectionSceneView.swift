@@ -50,8 +50,9 @@ public struct ProjectionSceneView: View {
     @State private var pageIndex = 0
     @State private var pageCount = 1
 
-    /// The one-time remote picture (#2339).
+    /// The one-time remote picture (#2339) and the number pad (#2340).
     @State private var isShowingRemoteHelp = false
+    @State private var isEnteringNumber = false
     private let remoteHelpStore = TVRemoteHelpStore()
 
     public init(rootViewModel: AppRootViewModel, viewModel: ProjectionViewModel) {
@@ -66,7 +67,7 @@ public struct ProjectionSceneView: View {
 
     public var body: some View {
         TVPlayPausePressView(
-            isEnabled: !showPicker,
+            isEnabled: !showPicker && !isEnteringNumber,
             isHelpShowing: isShowingRemoteHelp,
             onPress: { _ = viewModel.handlePlayPause($0, advance: advanceSection) },
             onHelpDismiss: dismissRemoteHelp
@@ -79,6 +80,7 @@ public struct ProjectionSceneView: View {
             if isStripVisible { controlStrip }
             if let selectSongMessage { errorOverlay(selectSongMessage) }
             if showPicker { songPicker }
+            if isEnteringNumber { numberPad }
             if isShowingRemoteHelp { TVRemoteHelpOverlay(onClose: dismissRemoteHelp) }
         }
         .task { await rootViewModel.loadCatalogueIfNeeded() }
@@ -113,6 +115,17 @@ public struct ProjectionSceneView: View {
         isShowingRemoteHelp = false
     }
 
+    private var numberPad: some View {
+        TVNumberPadView(
+            catalogue: rootViewModel.loadedCatalogue,
+            onShow: { summary in
+                isEnteringNumber = false
+                selectSong(summary)
+            },
+            onClose: { isEnteringNumber = false }
+        )
+    }
+
     private var canvas: some View {
         let content = viewModel.renderedContent
         return ProjectionCanvasView(
@@ -133,7 +146,7 @@ public struct ProjectionSceneView: View {
     /// for "the canvas has no song selected" (`ProjectionCanvasView`'s own
     /// placeholder text just describes that state, it doesn't offer a fix).
     private var showPicker: Bool {
-        isPickingSong || viewModel.song == nil
+        isPickingSong || (viewModel.song == nil && !isEnteringNumber)
     }
 
     #if os(tvOS)
@@ -163,6 +176,7 @@ public struct ProjectionSceneView: View {
                 viewModel.setDisplayState(viewModel.displayState == .frozen ? .lyrics : .frozen)
             }
             Button("Choose Song") { isPickingSong = true }
+            Button("Number") { isEnteringNumber = true }
             if viewModel.displayState == .frozen {
                 IHBadge("Frozen", tint: IHColorTokens.accent)
             }
@@ -179,6 +193,7 @@ public struct ProjectionSceneView: View {
     private var songPicker: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Choose a Song").font(.title2.bold()).foregroundStyle(IHProjectionPalette.palette(for: .standard).lyric.color)
+            Button("Type a Number") { isEnteringNumber = true }
             List(rootViewModel.filteredSongs) { summary in
                 Button { selectSong(summary) } label: {
                     SongSummaryRow(summary)

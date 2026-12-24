@@ -36,6 +36,13 @@ struct CatalogueNumberQuery: Equatable {
     /// The song number to match against `SongSummary.number`.
     let number: Int
 
+    /// Builds a query directly from a book and a number (used by the TV number pad, #2340, whose
+    /// book comes from a list of real books and so may hold digits or hyphens a typed prefix cannot).
+    init(songbookAbbreviation: String?, number: Int) {
+        self.songbookAbbreviation = songbookAbbreviation?.uppercased()
+        self.number = number
+    }
+
     /// One-or-more letters (optional), then zero-or-more spaces/hyphens,
     /// then one-or-more digits — anchored at both ends so "Song 23 is
     /// great" (extra trailing words after the digits) correctly does NOT
