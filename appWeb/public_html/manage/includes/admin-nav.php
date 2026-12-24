@@ -82,16 +82,21 @@ if (!in_array($_role, ['admin', 'global_admin'], true)) {
     }
 }
 
-/* Gravatar/Libravatar/DiceBear avatar URL for the signed-in user
-   (#581). The dropdown header carries a 64px copy; the toggle button
-   carries a 32px copy so the network/cache pays for both sizes only
-   once each. Email may be missing on legacy accounts → helper falls
-   back to the static SVG identicon so the markup never breaks. */
+/* The signed-in person's picture (#581, #2300 W11): an uploaded photo, an outside service they chose,
+   or (the default) their initials on a colour. The dropdown header carries a 40px copy and the toggle
+   button a 24px one. It never contacts an outside service unless the person chose one. */
 require_once __DIR__ . DIRECTORY_SEPARATOR . '..' . DIRECTORY_SEPARATOR . '..' . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'avatar.php';
-$_userEmail      = $currentUser['email']          ?? '';
-$_userAvatarSvc  = $currentUser['avatar_service'] ?? null;  /* #616 — NULL = inherit project default */
-$_avatarUrlSmall = userAvatarUrl($_userEmail, 32, $_userAvatarSvc);
-$_avatarUrlLarge = userAvatarUrl($_userEmail, 64, $_userAvatarSvc);
+$_avatarPhotoId = ((($currentUser['avatar_service'] ?? null) === 'upload') && isset($currentUser['id']))
+    ? userAvatarPhotoPublicId(getDbMysqli(), (int)$currentUser['id'])
+    : null;
+$_avatarResolved = userAvatarResolve([
+    'username'       => (string)($currentUser['username'] ?? ''),
+    'display_name'   => (string)($currentUser['display_name'] ?? ''),
+    'email'          => (string)($currentUser['email'] ?? ''),
+    'avatar_service' => $currentUser['avatar_service'] ?? null,
+], $_avatarPhotoId, 64);
+$_avatarHtmlSmall = userAvatarHtml($_avatarResolved, 24);
+$_avatarHtmlLarge = userAvatarHtml($_avatarResolved, 40);
 
 ?>
 <!-- Skip link (a11y audit M7, 2026-08-28) — mirrors index.php's public-site
@@ -203,26 +208,14 @@ $_avatarUrlLarge = userAvatarUrl($_userEmail, 64, $_userAvatarSvc);
                             aria-expanded="false"
                             aria-label="Account menu"
                             id="admin-user-btn">
-                        <img src="<?= htmlspecialchars($_avatarUrlSmall) ?>"
-                             alt=""
-                             width="24" height="24"
-                             class="rounded-circle"
-                             loading="lazy"
-                             referrerpolicy="no-referrer"
-                             onerror="this.onerror=null;this.src='/assets/avatar-fallback.svg';">
+                        <?= $_avatarHtmlSmall ?>
                     </button>
                     <ul class="dropdown-menu dropdown-menu-end"
                         aria-labelledby="admin-user-btn"
                         id="admin-user-dropdown-menu">
                         <li class="dropdown-item-text">
                             <div class="d-flex align-items-center gap-2">
-                                <img src="<?= htmlspecialchars($_avatarUrlLarge) ?>"
-                                     alt=""
-                                     width="40" height="40"
-                                     class="rounded-circle"
-                                     loading="lazy"
-                                     referrerpolicy="no-referrer"
-                                     onerror="this.onerror=null;this.src='/assets/avatar-fallback.svg';">
+                                <?= $_avatarHtmlLarge ?>
                                 <div class="small">
                                     <div class="fw-semibold"><?= htmlspecialchars($_displayName) ?></div>
                                     <?php if ($_username && $_username !== $_displayName): ?>

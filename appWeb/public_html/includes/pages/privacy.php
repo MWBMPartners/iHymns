@@ -33,7 +33,7 @@ $appUrl = $app["Application"]["Website"]["URL"];
     </h1>
 
     <p class="text-muted small mb-4">
-        Last updated: 24 November 2026
+        Last updated: 24 December 2026
     </p>
 
     <!-- Overview -->
@@ -78,7 +78,19 @@ $appUrl = $app["Application"]["Website"]["URL"];
             </p>
             <ul>
                 <li><strong>Email address</strong> — used to sign you in (we email you a one-time code/link) and for essential service messages. It is never sold, and not used for marketing without your consent.</li>
-                <li><strong>Profile</strong> — an optional display name, your chosen avatar source, and your preferred-languages filter.</li>
+                <li><strong>Profile</strong> — an optional display name, your picture choice, and your preferred-languages filter.</li>
+                <li>
+                    <strong>Your picture</strong> — unless you choose otherwise, your picture is your initials on a
+                    coloured circle, drawn on your own device: nothing about it is sent anywhere. If you choose
+                    <strong>Upload a photo</strong> (in <strong>Settings &gt; Account</strong>, under
+                    <strong>Picture</strong>), the photo is kept on our servers. We accept JPEG, PNG or WebP pictures of up to
+                    5 MB, and we redraw the picture as a small 512 pixel square, which removes any location data or other
+                    hidden information inside the file. Anyone who has the photo's address (a long random one that does not
+                    contain your account number) can open it. You can delete it yourself at any time with
+                    <strong>Remove my photo</strong>. An administrator can also take down a photo that should not be on the
+                    site, and must write down why; that is recorded in our activity log. Your photo is erased when your
+                    account is deleted. It is not included in the data download, because you already have the original.
+                </li>
                 <li><strong>Role &amp; access tier</strong> — your permission level and content-access tier; for organisation members, your organisation membership and any licence (e.g. CCLI) held by that organisation.</li>
                 <li><strong>Synced content</strong> — favourites and set lists you save are synchronised to your account so they follow you across devices. Set lists may be shared via a link or collaborated on if you choose to.</li>
                 <li><strong>Your choices</strong> — settings you pick while signed in follow your account to your other devices: display settings, chord style, the songbooks you opened lately, and the key, capo and octave you choose for a song.</li>
@@ -346,16 +358,13 @@ $appUrl = $app["Application"]["Website"]["URL"];
                 <li><strong>Matomo</strong> (if enabled) — self-hosted analytics</li>
                 <li><strong>Fathom Analytics</strong> (if enabled) — privacy-focused analytics. <a href="https://usefathom.com/legal/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a></li>
                 <li>
-                    <strong>Avatar resolvers</strong> (signed-in users only) —
-                    a SHA-256 hash of your email address may be sent to one of
-                    Gravatar (default), Libravatar, or DiceBear so that your
-                    circular avatar can be resolved. Gravatar / Libravatar
-                    return your registered avatar (or a generated identicon);
-                    DiceBear renders a deterministic geometric pattern from
-                    the hash without performing a registered-avatar lookup.
-                    The full email never leaves <?= htmlspecialchars($appName) ?>'s servers — only its hash. You can change your
-                    avatar source — or disable third-party requests entirely —
-                    in Settings &gt; Profile &gt; Avatar source.
+                    <strong>Picture services</strong> (only if you choose one, signed-in users only) —
+                    <strong>Gravatar</strong>, <strong>Libravatar</strong> and <strong>DiceBear</strong> are each sent
+                    a scrambled form of your email address (a SHA-256 hash; the email address itself is never sent) so that
+                    they can send back a picture. Gravatar and Libravatar return the picture you registered with them, or a
+                    generated pattern; DiceBear draws a geometric pattern from the hash and has no picture of you. Nothing is
+                    sent to any of them unless you pick that service, and if you never made a choice you get your initials.
+                    You can change it any time in <strong>Settings &gt; Account</strong>, under <strong>Picture</strong>.
                     <a href="https://gravatar.com/support/data-and-privacy/" target="_blank" rel="noopener noreferrer">Gravatar privacy</a> ·
                     <a href="https://www.libravatar.org/privacy/" target="_blank" rel="noopener noreferrer">Libravatar privacy</a> ·
                     <a href="https://www.dicebear.com/legal/privacy-policy/" target="_blank" rel="noopener noreferrer">DiceBear privacy</a>

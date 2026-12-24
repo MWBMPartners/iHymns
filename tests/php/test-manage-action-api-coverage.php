@@ -983,6 +983,7 @@ $MAPPING = [
         'create'         => 'api:admin_user_create',
         'delete'         => 'api:admin_user_delete',
         'rename_user'    => 'api:admin_user_rename',
+        'remove_avatar'  => 'api:admin_avatar_remove',
         'reset_password' => 'api:admin_user_password_reset',
         'toggle_active'  => 'api:admin_user_toggle_active',
         'update_profile' => 'api:admin_user_update',

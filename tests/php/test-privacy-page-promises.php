@@ -179,4 +179,36 @@ $yamlFlat = (string)preg_replace('/\s+/', ' ', (string)file_get_contents($web . 
 chk('the OpenAPI says the same, on both single-device sign-out routes and on redeem', substr_count($yamlFlat, 'automatic sign-in keys are cancelled too') >= 2
     && stripos($yamlFlat, 'Whoever holds a LIVE key could get a sign-in for the account') !== false);
 
+echo "9. the picture paragraph (accounts plan W11)\n";
+/* Each sentence is tied to what makes it true. Words come from the code, not from this file (rule #34). */
+require_once $web . '/includes/avatar.php';
+require_once $web . '/includes/account_export.php';
+$settingsFlat = (string)preg_replace('/\s+/', ' ', $settings);
+$svc = userAvatarServices();
+foreach ($svc as $key => $def) {
+    if ($def['external']) {
+        chk("the page names the outside service \"{$def['label']}\" (every service in the one list must be named; a new one fails here)", stripos($text, preg_replace('/\s+pattern$/i', '', $def['label'])) !== false);
+    }
+}
+chk('the page says the upload choice by the label the list gives it ("' . $svc['upload']['label'] . '")', stripos($text, $svc['upload']['label']) !== false);
+chk('...and Settings has a button with the removal words the page uses ("Remove my photo")', stripos($text, 'Remove my photo') !== false && preg_match('/id="avatar-photo-remove">\s*Remove my photo\s*</', $settings) === 1);
+chk('...and Settings has a section called "Picture" for the choice, as the page says', preg_match('/<h3 class="h6 mb-1">Picture<\/h3>/', $settings) === 1 && preg_match('/Settings\s*>\s*Account.{0,40}Picture/', $text) === 1);
+chk('the page says 5 MB: the real limit is ' . (USER_AVATAR_PHOTO_MAX_BYTES / 1048576) . ' MB', USER_AVATAR_PHOTO_MAX_BYTES === 5 * 1048576 && preg_match('/up to\s+5 MB/', $text) === 1);
+chk('the page says a 512 pixel square: the real size is ' . USER_AVATAR_PHOTO_SIZE, USER_AVATAR_PHOTO_SIZE === 512 && preg_match('/512 pixel square/', $text) === 1);
+chk('the page says JPEG, PNG or WebP: the server really sniffs exactly those three and never SVG', preg_match('/JPEG, PNG or WebP/', $text) === 1
+    && str_contains((string)file_get_contents($web . '/includes/avatar.php'), 'IMAGETYPE_JPEG') && str_contains((string)file_get_contents($web . '/includes/avatar.php'), 'IMAGETYPE_PNG') && str_contains((string)file_get_contents($web . '/includes/avatar.php'), 'IMAGETYPE_WEBP')
+    && stripos((string)preg_replace('#/\*.*?\*/#s', '', (string)file_get_contents($web . '/includes/avatar.php')), 'image/svg') === false);
+chk('the page says that with no choice you get initials and nothing is sent: a person with no choice resolves to initials with no address',
+    userAvatarEffectiveService(null) === 'initials' && userAvatarResolve(['username' => 'a', 'display_name' => 'A B', 'email' => 'a@example.org', 'avatar_service' => null], null)['url'] === null
+    && stripos($text, 'you get your initials') !== false);
+$schemaSrc = (string)file_get_contents($repo . '/appWeb/.sql/schema.sql');
+chk('the page says the photo is erased with the account: the photo table is tied to the account with ON DELETE CASCADE',
+    preg_match('/CREATE TABLE IF NOT EXISTS tblUserAvatars \(.*?fk_UserAvatars_User\s+FOREIGN KEY \(UserId\) REFERENCES tblUsers\(Id\) ON DELETE CASCADE/s', $schemaSrc) === 1
+    && stripos($text, 'Your photo is erased when your account is deleted') !== false);
+chk('the page says an administrator must write down why and it is logged: the shared removal refuses an empty reason and logs',
+    str_contains((string)file_get_contents($web . '/includes/user_avatar_admin.php'), "'reason_required'") && str_contains((string)file_get_contents($web . '/includes/user_avatar_admin.php'), "logActivity('admin.avatar.remove'")
+    && stripos($text, 'must write down why') !== false);
+chk('the page says the photo is not in the data download: the export leaves binary columns out', in_array('mediumblob', accountExportBinaryTypes(), true) && stripos($text, 'not included in the data download') !== false);
+chk('the page says the address holds no account number: the picture address is built from a random id only', preg_match('#^/avatar\?id=[a-f0-9]{32}$#', userAvatarPhotoUrl(bin2hex(random_bytes(16)))) === 1);
+
 exit($fail === 0 ? 0 : 1);

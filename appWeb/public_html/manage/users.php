@@ -21,6 +21,8 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEP
    userEraseConfirmMatches(), so a require placed with the read path would fatal
    on the one action that most needs to work correctly. */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'user_status.php';
+/* An administrator removing a photo (#2300 W11) — the one shared core, also used by the API. */
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'user_avatar_admin.php';
 requireAuth();
 
 $currentUser = getCurrentUser();
@@ -88,6 +90,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'reset_password' => 'edit_users',
         'update_profile' => 'edit_users',
         'rename_user'    => 'edit_users',
+        'remove_avatar'  => 'edit_users',
         'delete'         => 'delete_users',
     ];
     $requiredEntitlement = $ACTION_ENTITLEMENTS[$action] ?? null;
@@ -213,6 +216,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 } else {
                     changeUserPassword($targetId, $newPassword);
                     $success = 'Password reset successfully for "' . $target['username'] . '".';
+                }
+                break;
+
+            /* ----- Remove somebody's uploaded photo (#2300 W11) ----- */
+            case 'remove_avatar':
+                $targetId = (int)($_POST['user_id'] ?? 0);
+                $target   = getUserById($targetId);
+                if (!$target) {
+                    $error = 'User not found.';
+                } elseif (roleLevel($target['role']) >= roleLevel($currentUser['role']) && $currentUser['role'] !== 'global_admin' && $targetId !== $currentUser['id']) {
+                    $error = 'Cannot edit a user at or above your role level.';
+                } else {
+                    $removal = userAvatarAdminRemove(getDbMysqli(), $targetId, (int)$currentUser['id'], (string)($_POST['reason'] ?? ''));
+                    if ($removal['ok']) {
+                        $success = 'The photo of "' . $target['username'] . '" was removed. They now show as their initials.';
+                    } else {
+                        $error = $removal['message'];
+                    }
                 }
                 break;
 
@@ -362,6 +383,19 @@ $stmt = $db->prepare(
 $stmt->execute();
 $users = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
 $stmt->close();
+
+/* Who has an uploaded photo in place (#2300 W11): drives the "Remove photo" button. One query, no N+1; empty on an
+   install that has not run the migration. */
+$usersWithPhoto = [];
+try {
+    if (userAvatarPhotoTableReady($db)) {
+        $pr = $db->query('SELECT UserId FROM tblUserAvatars WHERE ImageData IS NOT NULL AND RemovedAt IS NULL');
+        while ($pr && ($prow = $pr->fetch_row())) { $usersWithPhoto[(int)$prow[0]] = true; }
+        if ($pr) { $pr->close(); }
+    }
+} catch (\Throwable $e) {
+    $usersWithPhoto = [];
+}
 
 /* Organisation memberships per user (#636). One round-trip groups
    the rows by UserId so the table renderer below can drop the list
@@ -560,6 +594,14 @@ function canManage(array $target, array $actor): bool {
                                         <i class="bi bi-stars" aria-hidden="true"></i>
                                     </button>
                                     <?php endif; ?>
+                                    <!-- Remove photo (#2300 W11): only when the person has one. Needs a written reason. -->
+                                    <?php if (isset($usersWithPhoto[(int)$u['id']]) && !$isSelf): ?>
+                                    <button class="btn btn-outline-warning" title="Remove photo"
+                                            aria-label="Remove the photo of <?= htmlspecialchars($u['username'], ENT_QUOTES) ?>"
+                                            onclick="openAvatarModal(<?= (int)$u['id'] ?>, '<?= htmlspecialchars($u['username'], ENT_QUOTES) ?>')">
+                                        <i class="bi bi-person-bounding-box" aria-hidden="true"></i>
+                                    </button>
+                                    <?php endif; ?>
                                     <!-- Reset Password -->
                                     <button class="btn btn-outline-secondary" title="Reset password"
                                             aria-label="Reset password for <?= htmlspecialchars($u['username'], ENT_QUOTES) ?>"
@@ -700,6 +742,34 @@ function canManage(array $target, array $actor): bool {
                     <div class="modal-footer" style="border-color: var(--ih-border);">
                         <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
                         <button type="submit" class="btn btn-amber">Save Changes</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Remove Photo Modal (#2300 W11): the reason is required and is written to the activity log. -->
+    <div class="modal fade" id="avatarModal" tabindex="-1" aria-labelledby="avatarModal-label">
+        <div class="modal-dialog">
+            <div class="modal-content" style="background: var(--ih-surface); color: var(--ih-text); border-color: var(--ih-border);">
+                <form data-unsaved="off" data-unsaved-reason="A short pop-up reason; nothing worth keeping as a draft" method="POST">
+                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
+                    <input type="hidden" name="action" value="remove_avatar">
+                    <input type="hidden" name="user_id" id="avatar-user-id">
+                    <div class="modal-header" style="border-color: var(--ih-border);">
+                        <h5 class="modal-title" id="avatarModal-label"><i aria-hidden="true" class="bi bi-person-bounding-box me-2"></i>Remove photo — <span id="avatar-username"></span></h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="mb-3">
+                            <label class="form-label" for="avatar-reason">Why is the photo being removed?</label>
+                            <input type="text" class="form-control" name="reason" id="avatar-reason" minlength="3" maxlength="<?= (int)USER_AVATAR_REASON_MAX ?>" required>
+                            <div class="form-text">This is written to the activity log. The person will show as their initials and can upload a different picture.</div>
+                        </div>
+                    </div>
+                    <div class="modal-footer" style="border-color: var(--ih-border);">
+                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                        <button type="submit" class="btn btn-warning">Remove photo</button>
                     </div>
                 </form>
             </div>
@@ -869,6 +939,14 @@ function canManage(array $target, array $actor): bool {
             document.getElementById('role-username').textContent = username;
             document.getElementById('role-select').value = currentRole;
             new bootstrap.Modal(document.getElementById('roleModal')).show();
+        }
+
+        /* Open Remove-photo modal (#2300 W11) */
+        function openAvatarModal(userId, username) {
+            document.getElementById('avatar-user-id').value = userId;
+            document.getElementById('avatar-username').textContent = username;
+            document.getElementById('avatar-reason').value = '';
+            new bootstrap.Modal(document.getElementById('avatarModal')).show();
         }
 
         /* Open Reset Password modal */

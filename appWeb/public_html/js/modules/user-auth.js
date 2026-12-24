@@ -26,6 +26,7 @@ import { signOutGuardActive, confirmSignOut } from './sign-out-guard.js';
 import { undoAllPending } from './account-undo.js';
 import { observeContentScope, onSignOutContentScope } from './content-scope.js';   /* #2280 */
 import { apiFetch } from '../utils/api-client.js';
+import { resolveAvatar } from './avatar-services.js';   /* #2300 W11: the one list of avatar choices + initials */
 import { showAuthWindow, AUTH_RESET_PARAM } from './auth-window.js';   /* #2300 W2: the sign-in window lives there */
 /* #947/#340 — dormant CAPTCHA widget, wired into the four gated auth forms
    (registration / login / password_reset / email_login) below. No-op unless
@@ -1841,42 +1842,43 @@ export class UserAuth {
         const manageLi = document.getElementById('nav-manage-li');
         if (manageLi) manageLi.classList.toggle('d-none', !canManage);
 
-        /* Update header user button: signed-in users get a Gravatar
-           (or configured-resolver) avatar; signed-out users keep the
-           generic Font Awesome icon (#581). The button slot is always
-           the same `#header-user-icon` element — we just swap the
-           tag (<i> ↔ <img>) so styling carried by `.btn-header-icon`
-           stays applied. Avatar URL computation is async (SHA-256 via
-           SubtleCrypto), so we fire-and-forget; if it resolves while
-           the user is still signed in, swap; otherwise no-op. */
+        /* Update header user button (#581, #2300 W11): a signed-in person gets their avatar: an uploaded
+           photo, an outside service they chose, or (the default) their initials on a colour. Signed-out
+           visitors keep the generic person icon. The slot is always the same `#header-user-icon` element;
+           we swap its tag so the styling on `.btn-header-icon` stays applied. Working out the picture is
+           async (a scrambled email address is only made if an outside service was chosen), so we fire and
+           forget; if it resolves while the person is still signed in, swap; otherwise do nothing. */
         const slot = document.getElementById('header-user-icon');
         if (!slot) return;
         if (loggedIn && user) {
-            /* #616 — honour the per-user avatar-service preference. NULL
-               or unrecognised string falls through to the default
-               (Gravatar) inside _avatarUrl. */
-            this._avatarUrl(user.email || user.username, 64, user.avatar_service).then(url => {
-                /* User may have signed out by the time the hash resolves. */
+            resolveAvatar(user, 64).then(av => {
+                /* The person may have signed out by the time it resolves. */
                 if (!this.isLoggedIn()) return;
                 const current = document.getElementById('header-user-icon');
                 if (!current) return;
-                if (current.tagName === 'IMG' && current.getAttribute('src') === url) return;
-                const img = document.createElement('img');
-                img.id = 'header-user-icon';
-                img.src = url;
-                img.alt = '';
-                /* 24px to match the optical weight of the FA / BI glyphs
-                   in the adjacent header buttons (#646). */
-                img.width = 24;
-                img.height = 24;
-                img.className = 'rounded-circle header-user-avatar';
-                img.loading = 'lazy';
-                img.referrerPolicy = 'no-referrer';
-                img.onerror = () => {
-                    img.onerror = null;
-                    img.src = '/assets/avatar-fallback.svg';
-                };
-                current.replaceWith(img);
+                let el;
+                if (av.url) {
+                    if (current.tagName === 'IMG' && current.getAttribute('src') === av.url) return;
+                    el = document.createElement('img');
+                    el.src = av.url;
+                    el.alt = '';
+                    /* 24px to match the optical weight of the FA / BI glyphs in the adjacent header buttons (#646). */
+                    el.width = 24;
+                    el.height = 24;
+                    el.className = 'rounded-circle header-user-avatar';
+                    el.loading = 'lazy';
+                    el.referrerPolicy = 'no-referrer';
+                    /* A picture that cannot load falls back to the person's initials, never a broken image. */
+                    el.onerror = () => {
+                        el.onerror = null;
+                        const f = this._initialsElement(av);
+                        el.replaceWith(f);
+                    };
+                } else {
+                    if (current.tagName === 'SPAN' && current.dataset.avatarKey === av.initials + av.colour) return;
+                    el = this._initialsElement(av);
+                }
+                current.replaceWith(el);
             });
         } else if (slot.tagName !== 'I' || slot.classList.contains('header-user-avatar')) {
             /* Restore the generic icon for signed-out users. */
@@ -1889,47 +1891,21 @@ export class UserAuth {
     }
 
     /**
-     * Build an avatar URL. Mirrors PHP `userAvatarUrl()` so signed-in
-     * users see the same avatar in both surfaces. Uses SHA-256 via
-     * SubtleCrypto (Gravatar accepts both MD5 (legacy) and SHA-256
-     * (since 2022) — SHA-256 lets us avoid shipping a hand-rolled
-     * hash).
+     * The header's initials circle: two capital letters on a colour, drawn here (nothing is requested
+     * from anywhere). Decorative: the person's name is on the account menu beside it (#2300 W11).
      *
-     * @param {string} email
-     * @param {number} size
-     * @param {string|null} userOverride Per-user resolver preference
-     *        (#616). NULL = use Gravatar (the default for the JS path).
-     *        One of 'gravatar' | 'libravatar' | 'dicebear' | 'none'.
-     * @returns {Promise<string>}
+     * @param {{initials:string,colour:string}} av
+     * @returns {HTMLSpanElement}
      */
-    async _avatarUrl(email, size = 64, userOverride = null) {
-        const e = (email || '').trim().toLowerCase();
-        if (!e || !crypto?.subtle) return '/assets/avatar-fallback.svg';
-        const service = (typeof userOverride === 'string' ? userOverride.trim().toLowerCase() : '') || 'gravatar';
-        if (service === 'none') return '/assets/avatar-fallback.svg';
-
-        const buf = new TextEncoder().encode(e);
-        const hash = await crypto.subtle.digest('SHA-256', buf);
-        const hex = Array.from(new Uint8Array(hash))
-            .map(b => b.toString(16).padStart(2, '0'))
-            .join('');
-
-        if (service === 'libravatar') {
-            return `https://seccdn.libravatar.org/avatar/${hex}?s=${size}&d=identicon&r=g`;
-        }
-        if (service === 'dicebear') {
-            return `https://api.dicebear.com/7.x/identicon/svg?seed=${encodeURIComponent(hex)}&size=${size}`;
-        }
-        /* gravatar (default) — and any unknown string */
-        return `https://www.gravatar.com/avatar/${hex}?s=${size}&d=identicon&r=g`;
-    }
-
-    /* Backwards-compatible alias for the old name (#616). Kept so any
-       external caller still using `_gravatarUrl(email, size)` keeps
-       working — it just calls through to the new resolver with no
-       per-user override. */
-    _gravatarUrl(email, size = 64) {
-        return this._avatarUrl(email, size, null);
+    _initialsElement(av) {
+        const span = document.createElement('span');
+        span.id = 'header-user-icon';
+        span.className = 'rounded-circle header-user-avatar d-inline-flex align-items-center justify-content-center text-white fw-semibold';
+        span.dataset.avatarKey = av.initials + av.colour;
+        span.setAttribute('aria-hidden', 'true');
+        span.style.cssText = `width:24px;height:24px;background:${av.colour};font-size:10px;line-height:1;`;
+        span.textContent = av.initials;
+        return span;
     }
 
     /**

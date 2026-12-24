@@ -131,6 +131,7 @@ $CASE_EXEMPT = [
     'admin_user_rename'           => 'operator action, as above',
     'admin_user_password_reset'   => 'operator action, as above',
     'admin_user_delete'           => 'operator action, as above',
+    'admin_avatar_remove'         => 'operator action, as above: an administrator taking down a photo with a written reason (#2300 W11)',
 ];
 
 /* Cases that must NEVER be gated (getting in and out). */

@@ -89,6 +89,14 @@ if ($fnSrc === null) {
    superglobals, no I/O. Safe: this is source we just extracted and are
    about to assert the shape of, not arbitrary/untrusted input. */
 eval($fnSrc);
+/* #2300 W11: the payload also asks apiAvatarPhotoField() for an optional avatar_photo_url key. Define it too. */
+$photoFnSrc = _tarsExtractFunction($apiSrc, 'apiAvatarPhotoField');
+if ($photoFnSrc === null) {
+    fwrite(STDERR, "FATAL: could not extract apiAvatarPhotoField() from api.php.\n");
+    exit(1);
+}
+require_once dirname(__DIR__, 2) . '/appWeb/public_html/includes/avatar.php';
+eval($photoFnSrc);
 
 if (!function_exists('apiAuthSuccessPayload')) {
     fwrite(STDERR, "FATAL: eval() of the extracted function did not define apiAuthSuccessPayload().\n");
@@ -112,6 +120,11 @@ _tarsAssert($payload['token'] === 'deadbeef' . str_repeat('0', 56), 'token round
 /* avatar_service null pass-through (#616 column-existence gate). */
 $payloadNullAvatar = apiAuthSuccessPayload('tok', 1, 'bob', 'Bob', 'admin', null);
 _tarsAssert(array_key_exists('avatar_service', $payloadNullAvatar['user']) && $payloadNullAvatar['user']['avatar_service'] === null, 'avatar_service accepts and preserves null');
+
+/* #2300 W11: the photo key is added ONLY for a person who chose "upload"; with no database (as here) it is absent
+   rather than an error, so every other payload stays exactly the five keys the apps expect. */
+$payloadUpload = apiAuthSuccessPayload('tok', 1, 'cy', 'Cy', 'user', 'upload');
+_tarsAssert(array_keys($payloadUpload['user']) === ['id', 'username', 'display_name', 'role', 'avatar_service'], 'a person who chose upload but whose photo cannot be read still gets exactly the five keys (never an error)');
 
 /* No stray keys sneak in — e.g. auth_email_login_verify's response ADDS an
    `email` key on purpose (a DIFFERENT, intentionally-divergent shape,

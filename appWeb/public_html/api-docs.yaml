@@ -5505,9 +5505,11 @@ paths:
       tags: [Authentication]
       summary: Update avatar-service preference (#616)
       description: |
-        Sets the authenticated user's avatar resolver. `null` clears the
-        override (inherit the project default). Returns 503 if the
-        tblUsers.AvatarService column has not been migrated yet.
+        Sets the authenticated user's picture choice (#2300 W11): `initials`, `upload`, `gravatar`,
+        `libravatar`, `dicebear` (the older `none` is still accepted and means `initials`). `null` or
+        an empty string means "no choice made", which also shows initials, so nobody contacts an
+        outside service unless they chose one. `upload` needs a photo first (409 `no_photo`; send
+        `avatar_upload`). Returns 503 if the tblUsers.AvatarService column has not been migrated yet.
       security:
         - bearerAuth: []
         - cookieAuth: []
@@ -5527,7 +5529,7 @@ paths:
                 avatar_service:
                   type: string
                   nullable: true
-                  description: Resolver name (gravatar / libravatar / dicebear / none), or null to inherit the project default.
+                  description: One of initials, upload, gravatar, libravatar, dicebear (or the older none), or null / empty for no choice (= initials).
       responses:
         "409":
           $ref: "#/components/responses/AccountWritesOff"
@@ -5540,6 +5542,7 @@ paths:
                 properties:
                   ok:             { type: boolean, example: true }
                   avatar_service: { type: string, nullable: true, example: gravatar }
+                  avatar_photo_url: { type: string, nullable: true, example: "/avatar?id=0123456789abcdef0123456789abcdef" }
         "400":
           description: Invalid avatar_service value
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
@@ -5548,6 +5551,110 @@ paths:
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "503":
           description: AvatarService column not yet migrated
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  /api.php?action=avatar_upload:
+    post:
+      operationId: avatarUpload
+      tags: [Authentication]
+      summary: Upload a profile photo (#2300 W11)
+      description: |
+        Send one picture in a multipart field named `photo` (JPEG, PNG or WebP, up to 5 MB). The
+        server checks the size and the picture's stated dimensions before decoding it (at most 8000 pixels
+        a side and 16 megapixels), then REDRAWS it as a 512 pixel square JPEG, which removes location data
+        and anything hidden in the file. SVG is never accepted. The person's avatar choice becomes
+        `upload`. A same-origin request, or a Bearer sign-in with `X-Requested-With`, is required.
+        Every refusal carries a machine `reason`: `photo_missing`, `photo_too_large`, `photo_type`,
+        `photo_invalid`, `photo_dimensions`, `photo_empty`, `photo_unavailable`. At most 20 uploads an hour.
+        While saving to accounts is paused on the site, this is refused with 409 `account_writes_off_here`.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [avatar_upload] }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [photo]
+              properties:
+                photo: { type: string, format: binary }
+      responses:
+        "409":
+          $ref: "#/components/responses/AccountWritesOff"
+        "200":
+          description: Photo saved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:               { type: boolean, example: true }
+                  avatar_service:   { type: string, example: upload }
+                  avatar_photo_url: { type: string, example: "/avatar?id=0123456789abcdef0123456789abcdef" }
+        "400":
+          description: No file, or the upload did not finish (`photo_missing`, `photo_empty`)
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "401":
+          description: Not authenticated
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "403":
+          description: Cross-origin request rejected
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "413":
+          description: Larger than 5 MB, or too many pixels (`photo_too_large`, `photo_dimensions`)
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "415":
+          description: Not a JPEG, PNG or WebP (`photo_type`)
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "422":
+          description: Not a real picture (`photo_invalid`)
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "503":
+          description: Photos not switched on for this site (the avatars migration has not run)
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  /api.php?action=avatar_delete:
+    post:
+      operationId: avatarDelete
+      tags: [Authentication]
+      summary: Delete your own profile photo (#2300 W11)
+      description: |
+        Deletes the signed-in person's stored photo. If they were showing it, their choice goes back to
+        "no choice" (initials); any other choice is left alone. Needs a same-origin request, or a Bearer
+        sign-in with `X-Requested-With`. While saving to accounts is paused on the site, this is refused
+        with 409 `account_writes_off_here`.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [avatar_delete] }
+      responses:
+        "409":
+          $ref: "#/components/responses/AccountWritesOff"
+        "200":
+          description: Photo deleted (or there was none)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:               { type: boolean, example: true }
+                  avatar_service:   { type: string, nullable: true }
+                  avatar_photo_url: { type: string, nullable: true, example: null }
+        "401":
+          description: Not authenticated
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "403":
+          description: Cross-origin request rejected
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 
   /api.php?action=auth_update_profile:
@@ -7441,6 +7548,55 @@ paths:
           description: Admin access required, or hierarchy gate
         "404":
           description: User id not found
+
+  /api.php?action=admin_avatar_remove:
+    post:
+      operationId: adminAvatarRemove
+      tags: [Admin — Users]
+      summary: Remove a person's uploaded photo (#2300 W11)
+      description: |
+        Wipes the stored picture and records who removed it, when and why (the reason is also written to the
+        activity log). The person shows as their initials again and may upload a different picture. Needs
+        the same `edit_users` entitlement as `admin_user_update`, and never a person at or above the caller's
+        own role level. An operator action, so the "pause saving" brake does not apply.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [admin_avatar_remove] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [user_id, reason]
+              properties:
+                user_id: { type: integer }
+                reason:  { type: string, minLength: 3, maxLength: 255, description: Why the photo is being removed (required). }
+      responses:
+        "200":
+          description: Photo removed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+        "400":
+          description: Reason missing or too long (`reason_required`, `reason_too_long`)
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "403":
+          description: Admin access or the `edit_users` entitlement required, a cross-origin request, or the hierarchy gate
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: User not found, or the person has no photo (`no_photo`)
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "503":
+          description: Photos not switched on for this site (`not_available`)
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 
   /api.php?action=admin_user_rename:
     post:

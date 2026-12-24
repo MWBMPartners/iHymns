@@ -4099,6 +4099,7 @@ if ($action !== null) {
                     'has_password'   => (string)$meRow['PasswordHash'] !== '',
                     'role'           => $authUser['Role'],
                     'avatar_service' => $authUser['AvatarService'] ?? null,   /* #616 */
+                    ...apiAvatarPhotoField((int)$authUser['Id'], $authUser['AvatarService'] ?? null),   /* #2300 W11 */
                 ],
             ]);
             break;
@@ -9561,6 +9562,7 @@ if ($action !== null) {
                     'email_verified' => (bool)(int)$nowRow['EmailVerified'],
                     'role'           => $authUser['Role'],
                     'avatar_service' => $authUser['AvatarService'] ?? null,   /* #616 */
+                    ...apiAvatarPhotoField((int)$authUser['Id'], $authUser['AvatarService'] ?? null),   /* #2300 W11 */
                 ],
             ]);
             break;
@@ -9593,23 +9595,17 @@ if ($action !== null) {
             $body = json_decode($rawBody, true);
             $svc  = $body['avatar_service'] ?? null;
 
-            /* Allowed: NULL ('inherit project default') or one of the
-               recognised resolver names. Mirrors USER_AVATAR_SERVICES
-               in includes/avatar.php — kept hand-typed here so the API
-               doesn't require the helper to be loaded. */
-            $allowed = ['gravatar', 'libravatar', 'dicebear', 'none'];
-            if ($svc !== null) {
-                if (!is_string($svc)) {
-                    sendJson(['error' => 'avatar_service must be a string or null.'], 400);
-                    break;
-                }
-                $svc = strtolower(trim($svc));
-                if ($svc === '') {
-                    $svc = null;
-                } elseif (!in_array($svc, $allowed, true)) {
-                    sendJson(['error' => 'avatar_service must be one of: ' . implode(', ', $allowed) . ', or null.'], 400);
-                    break;
-                }
+            /* The ONE list of choices lives in includes/avatar.php (userAvatarServices()); nothing here
+               is typed by hand any more (#2300 W11). NULL / '' means "no choice made" = initials. */
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'avatar.php';
+            if ($svc !== null && !is_string($svc)) {
+                sendJson(['error' => 'avatar_service must be a string or null.'], 400);
+                break;
+            }
+            $svc = userAvatarNormaliseService($svc);
+            if ($svc === false) {
+                sendJson(['error' => 'avatar_service must be one of: ' . implode(', ', userAvatarServiceKeys()) . ', or null.'], 400);
+                break;
             }
 
             $db = getDbMysqli();
@@ -9627,11 +9623,17 @@ if ($action !== null) {
                 ], 503);
                 break;
             }
+            $authUserId = (int)$authUser['Id'];
+            $photoId = userAvatarPhotoPublicId($db, $authUserId);
+            /* Choosing "upload" with no photo would silently show initials; say so instead. */
+            if ($svc === 'upload' && $photoId === null) {
+                sendJson(['error' => 'Upload a photo first.', 'reason' => 'no_photo'], 409);
+                break;
+            }
 
             $stmt = $db->prepare(
                 'UPDATE tblUsers SET AvatarService = ?, UpdatedAt = NOW() WHERE Id = ?'
             );
-            $authUserId = (int)$authUser['Id'];
             $stmt->bind_param('si', $svc, $authUserId);
             $stmt->execute();
             $stmt->close();
@@ -9639,8 +9641,165 @@ if ($action !== null) {
             sendJson([
                 'ok'             => true,
                 'avatar_service' => $svc,
+                'avatar_photo_url' => ($svc === 'upload' && $photoId !== null) ? userAvatarPhotoUrl($photoId) : null,
             ]);
             break;
+
+        /* -----------------------------------------------------------------
+         * Upload a profile photo (#2300 W11).
+         *
+         * POST multipart/form-data, one file field named `photo` (JPEG, PNG or WebP, up to 5 MB).
+         * The server checks it and redraws it as a 512 pixel square (see includes/avatar.php), stores
+         * it, and switches the person's avatar choice to "upload". Replies:
+         *   200 {ok, avatar_service:'upload', avatar_photo_url}
+         *   400 no file; 401 not signed in; 403 not same-origin; 405 not POST; 409 saving paused
+         *   413 too large / too many pixels; 415 not a JPEG, PNG or WebP; 422 not a real picture
+         *   429 more than 20 uploads in an hour; 503 photos not switched on (migration not run)
+         * Every refusal carries a machine `reason` word (photo_too_large, photo_type, ...).
+         * ----------------------------------------------------------------- */
+        case 'avatar_upload': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'avatar.php';
+            if (!validateCsrfRequest(null)) {
+                sendJson(['error' => 'Cross-origin request rejected.'], 403);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) {
+                sendJson(['error' => 'Not authenticated.'], 401);
+                break;
+            }
+            if (accountWritesRefuseIfOff()) { break; }
+            $avUserId = (int)$authUser['Id'];
+            enforceReadRateLimit('avatar_upload', 0, 0, 'uid:' . $avUserId, 20);
+
+            $file = $_FILES['photo'] ?? null;
+            if (!is_array($file) || !isset($file['error']) || is_array($file['error'])) {
+                sendJson(['error' => 'Choose a picture to upload.', 'reason' => 'photo_missing'], 400);
+                break;
+            }
+            if ($file['error'] === UPLOAD_ERR_INI_SIZE || $file['error'] === UPLOAD_ERR_FORM_SIZE) {
+                sendJson(['error' => 'That picture is larger than 5 MB. Please choose a smaller one.', 'reason' => 'photo_too_large'], 413);
+                break;
+            }
+            if ($file['error'] !== UPLOAD_ERR_OK || !is_uploaded_file((string)$file['tmp_name'])) {
+                sendJson(['error' => 'The upload did not finish. Please try again.', 'reason' => 'photo_missing'], 400);
+                break;
+            }
+            $avDb = getDbMysqli();
+            if (!userAvatarPhotoTableReady($avDb)) {
+                sendJson(['error' => 'Photos are not switched on for this site yet.', 'reason' => 'photo_unavailable'], 503);
+                break;
+            }
+            $processed = userAvatarPhotoProcess((string)$file['tmp_name']);
+            if (!$processed['ok']) {
+                sendJson(['error' => $processed['message'], 'reason' => $processed['reason']], (int)$processed['status']);
+                break;
+            }
+            $avPublicId = userAvatarPhotoSave($avDb, $avUserId, $processed['bytes'], $processed['mime']);
+            $avStmt = $avDb->prepare("UPDATE tblUsers SET AvatarService = 'upload', UpdatedAt = NOW() WHERE Id = ?");
+            $avStmt->bind_param('i', $avUserId);
+            $avStmt->execute();
+            $avStmt->close();
+            logActivity('account.avatar.upload', 'user', (string)$avUserId, ['bytes' => strlen($processed['bytes'])], 'success', $avUserId);
+            sendJson(['ok' => true, 'avatar_service' => 'upload', 'avatar_photo_url' => userAvatarPhotoUrl($avPublicId)]);
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * Delete the signed-in person's own photo (#2300 W11). They go back to initials.
+         * POST (no body needed). 200 {ok, avatar_service, avatar_photo_url:null}; 401; 403; 405; 409 saving paused.
+         * ----------------------------------------------------------------- */
+        case 'avatar_delete': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'avatar.php';
+            if (!validateCsrfRequest(null)) {
+                sendJson(['error' => 'Cross-origin request rejected.'], 403);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) {
+                sendJson(['error' => 'Not authenticated.'], 401);
+                break;
+            }
+            if (accountWritesRefuseIfOff()) { break; }
+            $avUserId = (int)$authUser['Id'];
+            $avDb = getDbMysqli();
+            if (userAvatarPhotoTableReady($avDb)) {
+                userAvatarPhotoDelete($avDb, $avUserId);
+            }
+            /* If they were showing the photo, go back to "no choice" (initials). Any other choice is left alone. */
+            $avStmt = $avDb->prepare("UPDATE tblUsers SET AvatarService = NULL, UpdatedAt = NOW() WHERE Id = ? AND AvatarService = 'upload'");
+            $avStmt->bind_param('i', $avUserId);
+            $avStmt->execute();
+            $avStmt->close();
+            $avKept = ($authUser['AvatarService'] ?? null) === 'upload' ? null : ($authUser['AvatarService'] ?? null);
+            sendJson(['ok' => true, 'avatar_service' => $avKept, 'avatar_photo_url' => null]);
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * An administrator removes somebody's uploaded photo (#2300 W11).
+         *
+         * POST JSON {user_id, reason}. The reason is required (3 to 255 characters) and is logged.
+         * Same gate as the sibling /manage/users actions: an admin with the `edit_users` entitlement,
+         * and never a person at or above their own role level. All the work is in
+         * includes/user_avatar_admin.php (shared with the page). Replies: 200 {ok}; 400 reason_required /
+         * reason_too_long; 403; 404 no_photo / user not found; 503 not_available.
+         * An operator action, so the "pause saving" brake (which protects people's OWN saved data) does not apply.
+         * ----------------------------------------------------------------- */
+        case 'admin_avatar_remove': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !in_array($authUser['Role'], ['admin', 'global_admin'])) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+            /* Same entitlement as admin_user_update, the sibling that edits another person's profile (gate parity, #1587). */
+            if (!userHasEntitlement('edit_users', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The edit_users entitlement is required.'], 403);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'user_avatar_admin.php';
+            if (!validateCsrfRequest(null)) {
+                sendJson(['error' => 'Cross-origin request rejected.'], 403);
+                break;
+            }
+            $body     = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $targetId = (int)($body['user_id'] ?? 0);
+            $target   = $targetId > 0 ? getUserById($targetId) : null;
+            if (!$target) {
+                sendJson(['error' => 'User not found.'], 404);
+                break;
+            }
+            $actingId   = (int)$authUser['Id'];
+            $actingRole = (string)$authUser['Role'];
+            if (roleLevel((string)$target['role']) >= roleLevel($actingRole)
+                && $actingRole !== 'global_admin'
+                && $targetId !== $actingId) {
+                sendJson(['error' => 'Cannot edit a user at or above your role level.'], 403);
+                break;
+            }
+            $res = userAvatarAdminRemove(getDbMysqli(), $targetId, $actingId, (string)($body['reason'] ?? ''));
+            if (!$res['ok']) {
+                sendJson(['error' => $res['message'], 'reason' => $res['reason']], (int)$res['status']);
+                break;
+            }
+            sendJson(['ok' => true]);
+            break;
+        }
 
         /* -----------------------------------------------------------------
          * Change authenticated user's password
@@ -28848,8 +29007,32 @@ function apiAuthSuccessPayload(
             'display_name'   => $displayName,
             'role'           => $role,
             'avatar_service' => $avatarService,
+            ...apiAvatarPhotoField($userId, $avatarService),   /* #2300 W11 */
         ],
     ];
+}
+
+/**
+ * The `avatar_photo_url` key for a signed-in user's payload (#2300 W11) — present ONLY when the person
+ * chose "upload" and has a photo, so every other payload is byte-identical to before. Never throws: a
+ * missing table or database trouble just means no key (the person shows as initials).
+ *
+ * @return array{avatar_photo_url?:string}
+ */
+function apiAvatarPhotoField(int $userId, ?string $avatarService): array
+{
+    if ($avatarService !== 'upload') {
+        return [];
+    }
+    try {
+        if (!function_exists('userAvatarPhotoPublicId')) {
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'avatar.php';
+        }
+        $id = userAvatarPhotoPublicId(getDbMysqli(), $userId);
+        return $id !== null ? ['avatar_photo_url' => userAvatarPhotoUrl($id)] : [];
+    } catch (\Throwable $e) {
+        return [];
+    }
 }
 
 /* =============================================================================

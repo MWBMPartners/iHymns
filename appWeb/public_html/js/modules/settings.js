@@ -41,6 +41,8 @@ import { sectionForHash, jumpToSection, bindSettingsJumpNav } from './settings-s
 /* #1031 — shared client: attaches X-Preferred-Languages + X-Requested-With
    on every same-origin request, replacing the old global fetch monkey-patch. */
 import { apiFetch } from '../utils/api-client.js';
+import { effectiveService } from './avatar-services.js';   /* #2300 W11 — the one list of avatar choices */
+import { avatarFileProblem, cropRect, drawCrop, cropToBlob, loadImage } from './avatar-crop.js';
 /* a11y audit m6 — the consent banner is revealed silently (a class toggle at
    the end of the DOM); this is how initConsentBanner() tells a screen-reader
    user it just appeared. */
@@ -534,11 +536,11 @@ export class Settings {
                 profStatus.classList.toggle('d-none', !(has && user?.email_verified === false));
             }
 
-            /* #616 — pre-tick the avatar-source radio matching the user's
-               stored preference (NULL = "Use site default"). */
-            const svc = (user?.avatar_service ?? '').toString();
+            /* #616, #2300 W11 — pre-tick the picture choice. No choice made means initials. */
+            const svc = effectiveService(user?.avatar_service);
             const radio = document.querySelector(`#avatar-form input[name="avatar_service"][value="${CSS.escape(svc)}"]`);
             if (radio) radio.checked = true;
+            this._syncAvatarPanel(user);
 
             /* Connected accounts (#1479 W3) — fire-and-forget; the card
                self-manages its own visibility/content once app_status +
@@ -548,6 +550,19 @@ export class Settings {
         } else {
             document.getElementById('auth-connected-accounts')?.classList.add('d-none');
         }
+    }
+
+    /**
+     * Show the photo controls only when "Upload a photo" is the ticked choice, and the "Remove my photo"
+     * button only when a photo is in place (#2300 W11).
+     * @param {object|null} user the cached signed-in person
+     */
+    _syncAvatarPanel(user) {
+        const panel = document.getElementById('avatar-photo-panel');
+        if (!panel) return;
+        const up = document.querySelector('#avatar-form input[name="avatar_service"][value="upload"]');
+        panel.classList.toggle('d-none', !(up && up.checked));
+        document.getElementById('avatar-photo-remove')?.classList.toggle('d-none', !user?.avatar_photo_url);
     }
 
     /* =====================================================================
@@ -2150,47 +2165,121 @@ export class Settings {
             });
         }
 
-        /* Avatar service preference (#616) — POSTs the chosen radio
-           value to auth_update_avatar_service. Empty string ('Use
-           site default') is sent as null so the column gets cleared
-           and inheritance kicks in. */
+        /* Picture choice (#616, #2300 W11) — POSTs the chosen radio value to auth_update_avatar_service.
+           The choices come from the page (which draws them from the one PHP list); nothing is typed here. */
         const avatarForm = document.getElementById('avatar-form');
         if (avatarForm && !avatarForm.dataset.bound) {
             avatarForm.dataset.bound = '1';
+            const msg = document.getElementById('avatar-msg');
+            const show = (text, kind) => {
+                if (!msg) return;
+                msg.className = 'alert py-2 small alert-' + kind;
+                msg.textContent = text;
+                msg.classList.remove('d-none');
+            };
+            /* Keep the cached person in step with what the server says, so the header changes at once.
+               saveCredentials broadcasts ihymns:auth-changed, which redraws the header picture. */
+            const remember = (data) => {
+                const cached = auth.getUser() || {};
+                cached.avatar_service = data.avatar_service ?? null;
+                if (data.avatar_photo_url) cached.avatar_photo_url = data.avatar_photo_url; else delete cached.avatar_photo_url;
+                const token = auth.getToken();
+                if (token) auth.saveCredentials(token, cached);
+            };
+            avatarForm.addEventListener('change', (e) => {
+                if (e.target?.name === 'avatar_service') this._syncAvatarPanel(auth.getUser());
+            });
             avatarForm.addEventListener('submit', async (e) => {
                 e.preventDefault();
-                const picked = avatarForm.querySelector('input[name="avatar_service"]:checked');
-                const value = picked ? picked.value : '';
-                const msg = document.getElementById('avatar-msg');
-                const show = (text, kind) => {
-                    if (!msg) return;
-                    msg.className = 'alert py-2 small alert-' + kind;
-                    msg.textContent = text;
-                    msg.classList.remove('d-none');
-                };
+                const chosen = avatarForm.querySelector('input[name="avatar_service"]:checked');
+                const value = chosen ? chosen.value : 'initials';
                 try {
                     const res = await apiFetch(`${this.app.config.apiUrl}?action=auth_update_avatar_service`, {
                         method: 'POST',
-                        headers: {
-                            'Content-Type': 'application/json',
-                            ...auth.authHeaders(),
-                        },
-                        body: JSON.stringify({ avatar_service: value === '' ? null : value }),
+                        headers: { 'Content-Type': 'application/json', ...auth.authHeaders() },
+                        body: JSON.stringify({ avatar_service: value }),
                     });
                     const data = await res.json();
                     if (!res.ok) {
-                        show(data.error || 'Could not save avatar source.', 'danger');
+                        show(data.reason === 'no_photo' ? 'Choose and upload a picture first.' : (data.error || 'Could not save your picture choice.'), 'danger');
                         return;
                     }
-                    /* Update the cached user record so the header swaps
-                       immediately without a re-login. saveCredentials
-                       broadcasts ihymns:auth-changed which triggers
-                       _updateHeaderState → new avatar URL. */
-                    const cached = auth.getUser() || {};
-                    cached.avatar_service = data.avatar_service;
-                    const token = auth.getToken();
-                    if (token) auth.saveCredentials(token, cached);
-                    show('Avatar source saved.', 'success');
+                    remember(data);
+                    show('Picture choice saved.', 'success');
+                } catch {
+                    show('Network error. Please try again.', 'danger');
+                }
+            });
+
+            /* The photo: choose, crop with the sliders, then send the cut-out square. */
+            const fileInput = document.getElementById('avatar-photo-file');
+            const cropArea  = document.getElementById('avatar-crop-area');
+            const canvas    = document.getElementById('avatar-crop-canvas');
+            const zoom = document.getElementById('avatar-crop-zoom');
+            const panX = document.getElementById('avatar-crop-x');
+            const panY = document.getElementById('avatar-crop-y');
+            let picked = null;
+            const redraw = () => {
+                if (!picked || !canvas) return;
+                drawCrop(canvas, picked, cropRect(picked.naturalWidth, picked.naturalHeight, zoom.value, panX.value, panY.value));
+            };
+            [zoom, panX, panY].forEach(el => el?.addEventListener('input', redraw));
+            fileInput?.addEventListener('change', async () => {
+                picked = null;
+                cropArea?.classList.add('d-none');
+                const file = fileInput.files?.[0];
+                if (!file) return;
+                const problem = avatarFileProblem(file);
+                if (problem) { show(problem, 'danger'); fileInput.value = ''; return; }
+                try {
+                    picked = await loadImage(file);
+                    zoom.value = '1'; panX.value = '0.5'; panY.value = '0.5';
+                    cropArea?.classList.remove('d-none');
+                    redraw();
+                    msg?.classList.add('d-none');
+                } catch (err) {
+                    show(err.message, 'danger');
+                }
+            });
+            document.getElementById('avatar-photo-use')?.addEventListener('click', async () => {
+                if (!picked) return;
+                try {
+                    const blob = await cropToBlob(picked, cropRect(picked.naturalWidth, picked.naturalHeight, zoom.value, panX.value, panY.value));
+                    const form = new FormData();
+                    form.append('photo', blob, 'photo.jpg');
+                    /* No Content-Type here: the browser adds the multipart boundary itself. */
+                    const res = await apiFetch(`${this.app.config.apiUrl}?action=avatar_upload`, {
+                        method: 'POST',
+                        headers: { 'X-Requested-With': 'XMLHttpRequest', ...auth.authHeaders() },
+                        body: form,
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (!res.ok) { show(data.error || 'Could not upload your photo.', 'danger'); return; }
+                    remember(data);
+                    picked = null;
+                    cropArea?.classList.add('d-none');
+                    if (fileInput) fileInput.value = '';
+                    const up = avatarForm.querySelector('input[name="avatar_service"][value="upload"]');
+                    if (up) up.checked = true;
+                    this._syncAvatarPanel(auth.getUser());
+                    show('Photo saved.', 'success');
+                } catch (err) {
+                    show(err?.message || 'Network error. Please try again.', 'danger');
+                }
+            });
+            document.getElementById('avatar-photo-remove')?.addEventListener('click', async () => {
+                try {
+                    const res = await apiFetch(`${this.app.config.apiUrl}?action=avatar_delete`, {
+                        method: 'POST',
+                        headers: { 'X-Requested-With': 'XMLHttpRequest', ...auth.authHeaders() },
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (!res.ok) { show(data.error || 'Could not remove your photo.', 'danger'); return; }
+                    remember(data);
+                    const cur = avatarForm.querySelector(`input[name="avatar_service"][value="${CSS.escape(effectiveService(data.avatar_service))}"]`);
+                    if (cur) cur.checked = true;
+                    this._syncAvatarPanel(auth.getUser());
+                    show('Photo removed. You now show as your initials.', 'success');
                 } catch {
                     show('Network error. Please try again.', 'danger');
                 }

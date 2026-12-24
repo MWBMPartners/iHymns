@@ -123,6 +123,10 @@ RewriteRule ^og-image$ og-image.php [QSA,L]
 RewriteRule ^qr$       qr.php       [QSA,L]
 RewriteRule ^org-logo$ org-logo.php [QSA,L]
 
+# /avatar → avatar.php (uploaded account pictures, #2300 W11). Same reasoning as /qr and
+# /org-logo above: pages emit <img src="/avatar?id=...">, never the .php form.
+RewriteRule ^avatar$   avatar.php   [QSA,L]
+
 # /webhook-drain → webhook-drain.php  (#1909)
 #
 # ELI5: a THIRD, independently-discovered instance of the SAME bug fixed

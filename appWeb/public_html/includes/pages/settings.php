@@ -32,6 +32,7 @@ declare(strict_types=1);
  */
 
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'settings_badges.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'avatar.php';   /* #2300 W11: the one list of avatar choices */
 
 ?>
 
@@ -160,62 +161,51 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'settings_badges.php';
 <div class="settings-item-badge mt-2"><?= settingsBadge('account-action', 'Edits the name and email on your account; it is not a preference.') ?></div>
 </form>
 
-                <!-- Avatar service preference (#616). Per-user override
-                     of the project-level APP_CONFIG['avatar']['service']
-                     setting from #581. Stored on tblUsers.AvatarService;
-                     NULL = inherit project default. The radio set
-                     covers the privacy / look-and-feel trade-offs
-                     called out in #581's privacy section. -->
+                <!-- Picture (#616, #2300 W11). The list of choices is NOT typed here: it comes from
+                     userAvatarServices() in includes/avatar.php, the one list (the browser's twin is
+                     js/modules/avatar-services.js, kept in step by tests/php/test-avatar-services-lockstep.php).
+                     Stored on tblUsers.AvatarService; no choice means initials, so nobody contacts an
+                     outside service unless they chose one. The photo (kept on this site) is handled by
+                     js/modules/settings.js + js/modules/avatar-crop.js. -->
                 <form id="avatar-form" class="settings-item mb-3 pt-3 border-top" autocomplete="off" data-settings-item="avatar-source">
-                    <h3 class="h6 mb-1">Avatar source</h3>
+                    <h3 class="h6 mb-1">Picture</h3>
                     <p class="text-muted small mb-2">
-                        How your circular avatar is generated when you're signed in.
-                        Some options send a hash of your email address to a third party;
-                        others stay entirely on this device.
+                        The round picture shown for you when you're signed in. Unless you choose otherwise it is
+                        your initials, drawn on this device. Choosing an outside service sends that service a
+                        scrambled form of your email address.
                     </p>
                     <div id="avatar-msg" class="alert d-none py-2 small" role="alert"></div>
 
+                    <?php foreach (userAvatarServices() as $avKey => $avDef): ?>
+                    <?php if (!$avDef['selectable']) { continue; } ?>
                     <div class="form-check small">
-                        <input class="form-check-input" type="radio" name="avatar_service" value="" id="avatar-svc-default">
-                        <label class="form-check-label" for="avatar-svc-default">
-                            <strong>Use site default</strong>
-                            — whatever the operator has chosen (currently Gravatar unless changed).
+                        <input class="form-check-input" type="radio" name="avatar_service" value="<?= htmlspecialchars($avKey) ?>" id="avatar-svc-<?= htmlspecialchars($avKey) ?>">
+                        <label class="form-check-label" for="avatar-svc-<?= htmlspecialchars($avKey) ?>">
+                            <strong><?= htmlspecialchars($avDef['label']) ?></strong>
+                            — <?= htmlspecialchars($avDef['note']) ?>
                         </label>
                     </div>
-                    <div class="form-check small">
-                        <input class="form-check-input" type="radio" name="avatar_service" value="gravatar" id="avatar-svc-gravatar">
-                        <label class="form-check-label" for="avatar-svc-gravatar">
-                            <strong>Gravatar</strong>
-                            — your email hash is sent to gravatar.com, which returns your
-                            registered avatar (or a generated identicon).
-                        </label>
-                    </div>
-                    <div class="form-check small">
-                        <input class="form-check-input" type="radio" name="avatar_service" value="libravatar" id="avatar-svc-libravatar">
-                        <label class="form-check-label" for="avatar-svc-libravatar">
-                            <strong>Libravatar</strong>
-                            — federated, Gravatar-protocol-compatible alternative.
-                        </label>
-                    </div>
-                    <div class="form-check small">
-                        <input class="form-check-input" type="radio" name="avatar_service" value="dicebear" id="avatar-svc-dicebear">
-                        <label class="form-check-label" for="avatar-svc-dicebear">
-                            <strong>DiceBear identicon</strong>
-                            — a deterministic geometric pattern from the email hash.
-                            No registered-avatar lookup; no third party sees your email.
-                        </label>
-                    </div>
-                    <div class="form-check small mb-2">
-                        <input class="form-check-input" type="radio" name="avatar_service" value="none" id="avatar-svc-none">
-                        <label class="form-check-label" for="avatar-svc-none">
-                            <strong>None</strong>
-                            — the generic person icon that signed-out users see.
-                        </label>
+                    <?php endforeach; ?>
+
+                    <div id="avatar-photo-panel" class="d-none border rounded p-2 mt-2 small">
+                        <label class="form-label mb-1" for="avatar-photo-file">Choose a picture (JPEG, PNG or WebP, up to 5 MB)</label>
+                        <input type="file" class="form-control form-control-sm mb-2" id="avatar-photo-file" accept="image/jpeg,image/png,image/webp">
+                        <div id="avatar-crop-area" class="d-none">
+                            <canvas id="avatar-crop-canvas" width="256" height="256" class="rounded-circle border d-block mb-2" role="img" aria-label="Preview of your picture, cropped to a circle"></canvas>
+                            <label class="form-label mb-0" for="avatar-crop-zoom">Zoom</label>
+                            <input type="range" class="form-range" id="avatar-crop-zoom" min="1" max="3" step="0.05" value="1">
+                            <label class="form-label mb-0" for="avatar-crop-x">Move left or right</label>
+                            <input type="range" class="form-range" id="avatar-crop-x" min="0" max="1" step="0.01" value="0.5">
+                            <label class="form-label mb-0" for="avatar-crop-y">Move up or down</label>
+                            <input type="range" class="form-range" id="avatar-crop-y" min="0" max="1" step="0.01" value="0.5">
+                            <button type="button" class="btn btn-primary btn-sm mt-1" id="avatar-photo-use">Use this photo</button>
+                        </div>
+                        <button type="button" class="btn btn-outline-danger btn-sm mt-1 d-none" id="avatar-photo-remove">Remove my photo</button>
                     </div>
 
-                    <button type="submit" class="btn btn-primary btn-sm" id="avatar-save-btn">
+                    <button type="submit" class="btn btn-primary btn-sm mt-2" id="avatar-save-btn">
                         <i class="fa-solid fa-floppy-disk me-1" aria-hidden="true"></i>
-                        Save avatar source
+                        Save picture choice
                     </button>
                 
 <div class="settings-item-badge mt-2"><?= settingsBadge('account-action', 'Stored on your account profile, not in the settings list.') ?></div>

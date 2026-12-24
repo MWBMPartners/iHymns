@@ -273,7 +273,7 @@ sv('2.3 manage/configuration.php\'s posted-field name is NOT the settings-key li
 
 /** basename => n/a — must contain searchVisibilityEmitNoindexHeader( */
 $WIRED = [
-    'index.php', 'api.php', 'og-image.php', 'qr.php', 'org-logo.php',
+    'index.php', 'api.php', 'og-image.php', 'qr.php', 'org-logo.php', 'avatar.php',
     'song-media.php', 'audio-media.php',
 ];
 /** basename => n/a — must contain searchEngineVisibleHere( (the 404 gate) */
