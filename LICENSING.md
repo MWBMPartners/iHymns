@@ -114,6 +114,7 @@ triage actually covered.
 |---|---|---|---|
 | **GRDB.swift** | 7.11.1 (exact-pinned, `Package.swift`) | MIT — © 2015-2025 Gwendal Roué | The offline cache engine (`IHPersistence`) — full-text search, on-disk migrations, Swift 6 concurrency support for saved songs, setlists, and favourites |
 | **OpenDyslexic** | Regular/Bold/Italic/BoldItalic | **SIL Open Font License 1.1** — © 2019 Abbie Gonzalez, Reserved Font Name "OpenDyslexic" ([scripts.sil.org/OFL](https://scripts.sil.org/OFL)) | Bundled font for the dyslexia-friendly reading mode (`IHDesign/IHReadingMode.swift`'s `dyslexiaFontName`/`dyslexiaItalicFontName`), registered at launch via CoreText (`IHDesign/IHFonts.swift`). The four `.otf` files + the full licence text ship at `appApple/Packages/iHymnsKit/Sources/IHDesign/Resources/Fonts/` (incl. `OpenDyslexic-OFL.txt`) |
+| **Bitter** (letter outlines only) | SemiBold | **SIL Open Font License 1.1** — Copyright 2011 The Bitter Project Authors (https://github.com/solmatas/BitterPro), Reserved Font Name "Bitter Pro" | The letters **i**, **H** and the name "iHymns" in the Hymn Board app icons and launch picture were drawn as outlines from Bitter. No font file is bundled or installed. Full licence text: `appApple/Brand/HymnBoard/OFL-Bitter.txt`; provenance: `appApple/Brand/HymnBoard/README.md` |
 
 Surfaced to the user in-app via Settings → Legal → Acknowledgements
 (`IHFeatures/AcknowledgementsView.swift`, backed by

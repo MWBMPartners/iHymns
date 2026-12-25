@@ -4,6 +4,7 @@
 
 ## Done
 - **Accounts programme (#2300), web phases W0 to W14** are built, with their help pages, privacy page, terms, changelog, What's New lines and `api-docs.yaml` (plan `docs/plans/accounts-ux-2300.md`; decisions D-035 to D-049; rules 54 to 56, 61, 62 in `.claude/CLAUDE.md`). W15 close-out is done in the repo; the wiki is not (see below).
+- **Brand (D-054 to D-057, #2298, #2275):** the Hymn Board mark replaces Doorway H and is approved as the base. It is now the app icon on every Apple platform (iPhone/iPad/Vision light, dark, tinted; Mac; Watch; Apple TV layers and Top Shelf), drawn by `appApple/Scripts/make-icons.sh` from `appApple/Brand/HymnBoard/`. Builds passed for macOS, iOS, visionOS, tvOS and watchOS simulators; not reviewed by a second AI tool; real devices NOT RUN. Still to do: the animated opening and launch screens in app code, the in-app Acknowledgements entry for Bitter, store pictures (after the brand work, D-043).
 - Apple TV work for the programme (#2331): shelf Home, sign-in by code or phone, phone remote, keep-awake, VoiceOver and Larger Text, backdrops, Siri search. Logo direction D-053 (Doorway H) is recorded.
 - P0 Keychain safety work (#2317, #2318): details in the 24 December handoff and D-040. Use only `bash appApple/Scripts/swift-test-isolated.sh` for Swift tests.
 
@@ -23,7 +24,6 @@
 - **Daily deletion call (after the code is live on alpha, beta AND production, since they share one database):** (1) press the accounts database card on `/manage/setup-database`; (2) on `/manage/configuration` under Account deletion press Generate key and copy it; (3) in the hosting panel add ONE daily job (about 03:15), production address only: `curl -fsS -X POST -H "X-Account-Deletion-Key: <key>" "https://<production address>/account-deletion-run"`; (4) run it once by hand, the card should say "Last run: just now"; (5) tick the sites that offer the 30-day option. After restoring a database backup: pause the job, press "Move all waiting deletions back by 30 days", restart it.
 - **Apple TV Top Shelf:** the shelf extension reads a small file in an App Group (storage shared by the app and its extension). The App Group has to be created in the Apple developer account and added to the app and extension, and the Top Shelf extension target added in Xcode. Plan: `docs/plans/apple-tv-programme.md`; runbook: `appApple/dev-docs/Provisioning-Runbook.md`. Project-file changes need the owner's approval.
 - **#2096:** decide whether to make the repository private or pay for a history rewrite (copyrighted files and an old password hash remain in history).
-- **Logo (D-053, #2298):** the free public trade-mark list check first, then the tiny-size drawing.
 - Create the `release-candidate` branch on GitHub from `main` (blocked for AI tools). Approval is needed before any push to protected branches, pull request, tag or upload.
 - Apple release setup (store key, certificates, TestFlight group names): `appApple/dev-docs/Apple-Credentials-Setup-Guide.md`.
 - Keychain recovery tool: disposable VM work is #2319; never run it on this Mac.
