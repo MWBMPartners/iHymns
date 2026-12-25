@@ -90,7 +90,7 @@ const RESET_HELP_RATE_REAUTH   = 'reset_help:reauth';
  *   actor_id, target_id      ints
  *   target_active            bool
  *   target_has_email         bool
- *   church path:  actor_org_role (string|null), org_active (bool), target_member_role (string|null),
+ *   church path:  actor_active (bool), actor_org_role (string|null), org_active (bool), target_member_role (string|null),
  *                 target_consent (bool), target_site_role (string), target_admin_elsewhere (bool)
  *   site path:    actor_active (bool), actor_entitled (bool), actor_is_global (bool),
  *                 actor_level (int), target_level (int)
@@ -117,11 +117,11 @@ function resetHelpDecide(array $f): array
     }
 
     if ($f['path'] === 'church') {
-        if (!$need(['actor_org_role', 'org_active', 'target_member_role', 'target_consent', 'target_site_role', 'target_admin_elsewhere'])) {
+        if (!$need(['actor_active', 'actor_org_role', 'org_active', 'target_member_role', 'target_consent', 'target_site_role', 'target_admin_elsewhere'])) {
             return $refuse(403, 'not_allowed');
         }
-        /* 1. The actor leads that church, and the church is active. */
-        if (!in_array($f['actor_org_role'], ['admin', 'owner'], true) || $f['org_active'] !== true) {
+        /* 1. The actor's own account is active, leads that church, and the church is active. */
+        if ($f['actor_active'] !== true || !in_array($f['actor_org_role'], ['admin', 'owner'], true) || $f['org_active'] !== true) {
             return $refuse(403, 'not_allowed');
         }
         /* 2-5. ONE refusal for every reason about the person, so a church administrator learns nothing
@@ -165,7 +165,7 @@ function resetHelpDecide(array $f): array
  * for the link's kind. An email link needs nothing more. An unknown kind is refused.
  *
  * Facts: kind, issuer_id, target_id, target_active, target_has_email,
- *   church_admin: issuer_org_role, org_active, target_member_role, target_consent, target_site_role, target_admin_elsewhere
+ *   church_admin: issuer_active, issuer_org_role, org_active, target_member_role, target_consent, target_site_role, target_admin_elsewhere
  *   site_admin:   issuer_active, issuer_entitled, issuer_is_global, issuer_level, target_level
  *
  * @param array<string,mixed> $f
@@ -181,10 +181,13 @@ function resetHelpRedeemDecide(array $f): array
     if ($kind !== RESET_HELP_KIND_CHURCH && $kind !== RESET_HELP_KIND_SITE) {
         return $no;
     }
-    foreach (['issuer_id', 'target_id', 'target_active', 'target_has_email'] as $k) {
+    foreach (['issuer_id', 'target_id', 'target_active', 'target_has_email', 'issuer_active'] as $k) {
         if (!array_key_exists($k, $f) || $f[$k] === null) {
             return $no;
         }
+    }
+    if ($f['issuer_active'] !== true) {
+        return $no;
     }
     if ((int)$f['issuer_id'] <= 0 || (int)$f['issuer_id'] === (int)$f['target_id']) {
         return $no;
@@ -206,13 +209,12 @@ function resetHelpRedeemDecide(array $f): array
             && $f['target_admin_elsewhere'] === false;
         return ['ok' => $ok];
     }
-    foreach (['issuer_active', 'issuer_entitled', 'issuer_is_global', 'issuer_level', 'target_level'] as $k) {
+    foreach (['issuer_entitled', 'issuer_is_global', 'issuer_level', 'target_level'] as $k) {
         if (!array_key_exists($k, $f) || $f[$k] === null) {
             return $no;
         }
     }
-    $ok = $f['issuer_active'] === true
-        && $f['issuer_entitled'] === true
+    $ok = $f['issuer_entitled'] === true
         && ((int)$f['target_level'] < (int)$f['issuer_level'] || $f['issuer_is_global'] === true);
     return ['ok' => $ok];
 }
@@ -407,6 +409,7 @@ function resetHelpFactsForIssue(\mysqli $db, string $path, int $actorId, int $ta
     if ($path === 'church') {
         $am = resetHelpReadMembership($db, $actorId, (int)$orgId);
         $tm = resetHelpReadMembership($db, $targetId, (int)$orgId);
+        $f['actor_active']            = (int)$actor['IsActive'] === 1;
         $f['actor_org_role']          = $am['role'] ?? ''; /* '' = no row (a known fact); null would mean unknown */
         $f['org_active']              = $am['active'] && $tm['active'];
         $f['target_member_role']      = $tm['role'] ?? '';
@@ -461,6 +464,7 @@ function resetHelpRedeemAllowed(\mysqli $db, array $tokenRow): bool
         $stmt->close();
         $f['target_site_role']       = (string)$target['Role'];
         $f['target_admin_elsewhere'] = resetHelpLeadsAnyChurch($db, $targetId);
+        $f['issuer_active']          = (int)$issuer['IsActive'] === 1;
         foreach ($orgIds as $orgId) {
             $im = resetHelpReadMembership($db, $issuerId, $orgId);
             $tm = resetHelpReadMembership($db, $targetId, $orgId);

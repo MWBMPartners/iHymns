@@ -68,7 +68,7 @@ function body(string $src, string $fn): string
 echo "1. who may make a link\n";
 $church = [
     'path' => 'church', 'actor_id' => 10, 'target_id' => 20,
-    'actor_org_role' => 'admin', 'org_active' => true, 'target_member_role' => 'member', 'target_consent' => true,
+    'actor_active' => true, 'actor_org_role' => 'admin', 'org_active' => true, 'target_member_role' => 'member', 'target_consent' => true,
     'target_active' => true, 'target_has_email' => false, 'target_site_role' => 'user', 'target_admin_elsewhere' => false,
 ];
 $d = resetHelpDecide($church);
@@ -80,6 +80,7 @@ foreach ([
     'a person with no row in that church cannot' => ['actor_org_role' => ''],
     'an inactive church cannot be used' => ['org_active' => false],
     'helping yourself is refused' => ['target_id' => 10],
+    'a disabled administrator account cannot' => ['actor_active' => false],
 ] as $label => $over) {
     $d = resetHelpDecide($over + $church);
     chk($label, $d['ok'] === false && $d['status'] === 403 && $d['reason'] === 'not_allowed', json_encode($d));
@@ -128,7 +129,7 @@ chk('the site path does not need the person\'s consent', !array_key_exists('targ
 echo "\n2. whether an existing link may still be used\n";
 $rc = [
     'kind' => 'church_admin', 'issuer_id' => 10, 'target_id' => 20, 'target_active' => true, 'target_has_email' => false,
-    'issuer_org_role' => 'admin', 'org_active' => true, 'target_member_role' => 'member', 'target_consent' => true,
+    'issuer_active' => true, 'issuer_org_role' => 'admin', 'org_active' => true, 'target_member_role' => 'member', 'target_consent' => true,
     'target_site_role' => 'user', 'target_admin_elsewhere' => false,
 ];
 chk('a church link works while every condition holds', resetHelpRedeemDecide($rc)['ok'] === true);
@@ -136,6 +137,7 @@ foreach ([
     'consent withdrawn' => ['target_consent' => false], 'membership removed' => ['target_member_role' => ''],
     'issuer demoted' => ['issuer_org_role' => 'member'], 'issuer left' => ['issuer_org_role' => ''],
     'an email was added' => ['target_has_email' => true], 'account disabled' => ['target_active' => false],
+    'issuer account disabled' => ['issuer_active' => false],
     'church inactive' => ['org_active' => false], 'person now leads a church' => ['target_admin_elsewhere' => true],
     'person is now staff' => ['target_site_role' => 'admin'],
 ] as $label => $over) {
@@ -288,6 +290,10 @@ chk('the per-person counter is read under the row lock, then written only after 
 chk('a church caller who does not lead that church is refused before any counter is touched', inorder($apiBody, 'resetHelpActorLeadsChurch(', 'if (!$leads)', "return \$reply(403, 'not_allowed')", 'resetHelpRateGate('));
 chk('a limit refusal is logged', inorder($apiBody, "=== 'rate_limited'", "logActivity('account.reset_help.issue'", "return \$reply(429"));
 chk('the limit verdict still refuses at the limits (target)', resetHelpLimitVerdict(0, 0, RESET_HELP_TARGET_PER_DAY, 0) === 'rate_limited');
+
+echo "\n7. a disabled administrator account is never enough (W3 review)\n";
+chk('the facts for making a church link include the administrator\'s own active flag', inorder(body($core, 'resetHelpFactsForIssue'), "if (\$path === 'church')", "'actor_active'", '} else {'));
+chk('the facts for using a church link include the issuer\'s own active flag', inorder(body($core, 'resetHelpRedeemAllowed'), 'RESET_HELP_KIND_CHURCH', "'issuer_active'", 'foreach ($orgIds'));
 
 echo "\n" . ($fail === 0 ? 'ALL PASS' : "$fail FAILED") . "\n";
 exit($fail === 0 ? 0 : 1);
