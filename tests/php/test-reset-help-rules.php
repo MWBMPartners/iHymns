@@ -295,5 +295,11 @@ echo "\n7. a disabled administrator account is never enough (W3 review)\n";
 chk('the facts for making a church link include the administrator\'s own active flag', inorder(body($core, 'resetHelpFactsForIssue'), "if (\$path === 'church')", "'actor_active'", '} else {'));
 chk('the facts for using a church link include the issuer\'s own active flag', inorder(body($core, 'resetHelpRedeemAllowed'), 'RESET_HELP_KIND_CHURCH', "'issuer_active'", 'foreach ($orgIds'));
 
+echo "\n8. the church answer does not depend on whether the person exists or belongs (W3 review)\n";
+chk('whether the church is active is read from the administrator\'s own row only',
+    str_contains(body($core, 'resetHelpFactsForIssue'), "'org_active']              = \$am['active'];")
+    && str_contains(body($core, 'resetHelpRedeemAllowed'), "\$f['org_active']          = \$im['active'];")
+    && !preg_match('/\$tm\[.active.\]\s*[;&)]/', preg_replace('/\$f\[.org_active.\]\s*=\s*[^;]*;/', '', body($core, 'resetHelpFactsForIssue') . body($core, 'resetHelpRedeemAllowed'))));
+
 echo "\n" . ($fail === 0 ? 'ALL PASS' : "$fail FAILED") . "\n";
 exit($fail === 0 ? 0 : 1);

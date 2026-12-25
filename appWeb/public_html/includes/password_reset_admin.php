@@ -411,7 +411,7 @@ function resetHelpFactsForIssue(\mysqli $db, string $path, int $actorId, int $ta
         $tm = resetHelpReadMembership($db, $targetId, (int)$orgId);
         $f['actor_active']            = (int)$actor['IsActive'] === 1;
         $f['actor_org_role']          = $am['role'] ?? ''; /* '' = no row (a known fact); null would mean unknown */
-        $f['org_active']              = $am['active'] && $tm['active'];
+        $f['org_active']              = $am['active'];   /* the administrator's own row only: nothing about the person leaks into this fact */
         $f['target_member_role']      = $tm['role'] ?? '';
         $f['target_consent']          = $tm['consent'];
         $f['target_site_role']        = (string)$target['Role'];
@@ -469,7 +469,7 @@ function resetHelpRedeemAllowed(\mysqli $db, array $tokenRow): bool
             $im = resetHelpReadMembership($db, $issuerId, $orgId);
             $tm = resetHelpReadMembership($db, $targetId, $orgId);
             $f['issuer_org_role']     = $im['role'] ?? '';
-            $f['org_active']          = $im['active'] && $tm['active'];
+            $f['org_active']          = $im['active'];
             $f['target_member_role']  = $tm['role'] ?? '';
             $f['target_consent']      = $tm['consent'];
             if (resetHelpRedeemDecide($f)['ok']) {
