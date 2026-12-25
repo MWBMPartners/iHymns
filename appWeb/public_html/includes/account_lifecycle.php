@@ -443,6 +443,30 @@ function accountEraseRefreezeShares(\mysqli $db, int $userId): int
 }
 
 /**
+ * Do ALL the named columns exist on this table right now?
+ *
+ * ELI5: some columns arrive with a later database step. Before touching one, ask whether it is there.
+ * Table and column names here are fixed words in this file, never user input.
+ *
+ * @param string[] $columns
+ */
+function accountEraseColumnsExist(\mysqli $db, string $table, array $columns): bool
+{
+    if ($columns === []) {
+        return false;
+    }
+    $marks = implode(',', array_fill(0, count($columns), '?'));
+    $stmt = $db->prepare(
+        'SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME IN (' . $marks . ')'
+    );
+    $stmt->bind_param('s' . str_repeat('s', count($columns)), $table, ...$columns);
+    $stmt->execute();
+    $n = (int)($stmt->get_result()->fetch_row()[0] ?? 0);
+    $stmt->close();
+    return $n === count($columns);
+}
+
+/**
  * ERASE an account: anonymised tombstone + real deletion of everything private.
  *
  * ELI5: empties the account and blanks the person, keeping only a numbered blank
@@ -520,6 +544,16 @@ function accountErase(\mysqli $db, int $userId): array
     bindParamSafe('accountErase.scrubRequests', $stmt, 'ssi', $blank, $blank, $userId);
     $stmt->execute();
     $stmt->close();
+
+    /* The message a reviewer left for the requester, and the "tell me when this changes" choice, belong to the
+       person who is leaving. Blank the message and switch the choice off. Column-gated: an install that has not
+       run the song-request migration has neither column, and mysqli is strict (#2300 W10). */
+    if (accountEraseColumnsExist($db, 'tblSongRequests', ['MessageToRequester', 'NotifyRequester'])) {
+        $stmt = $db->prepare('UPDATE tblSongRequests SET MessageToRequester = NULL, NotifyRequester = 0 WHERE UserId = ?');
+        bindParamSafe('accountErase.scrubRequesterMessage', $stmt, 'i', $userId);
+        $stmt->execute();
+        $stmt->close();
+    }
 
     /* A reply address left on a report this person sent about somebody's public page (#2300 W12 follow-up).
        The row stays (the report is about somebody else), but their address goes. Table-gated: the migration
@@ -669,6 +703,16 @@ function accountErase(\mysqli $db, int $userId): array
     bindParamSafe('accountErase.tombstone', $stmt, 'si', $placeholder, $userId);
     $stmt->execute();
     $stmt->close();
+
+    /* An erased row must not keep a deletion date: nothing is waiting any more (#2300 W10). The three columns
+       arrive with the accounts migration, so the statement is only made when all three exist. The 30-day
+       deletion core (includes/account_deletion.php) and this function are the only writers of them. */
+    if (accountEraseColumnsExist($db, 'tblUsers', ['DeletionRequestedAt', 'DeletionDueAt', 'DeletionReminderSentAt'])) {
+        $stmt = $db->prepare('UPDATE tblUsers SET DeletionRequestedAt = NULL, DeletionDueAt = NULL, DeletionReminderSentAt = NULL WHERE Id = ?');
+        bindParamSafe('accountErase.clearDeletion', $stmt, 'i', $userId);
+        $stmt->execute();
+        $stmt->close();
+    }
 
     /* tblApiTokens is in the CASCADE set, so step 5 already deleted the rows.
        Reported separately because token revocation is a STATED security
