@@ -543,11 +543,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($orgId <= 0 || $userId <= 0) { $error = 'Invalid request.'; break; }
                 if (!in_array($role, $MEMBER_ROLES, true)) { $error = 'Unknown member role.'; break; }
 
-                $stmt = $db->prepare('UPDATE tblOrganisationMembers SET Role = ? WHERE OrgId = ? AND UserId = ?');
-                $stmt->bind_param('sii', $role, $orgId, $userId);
-                $stmt->execute();
-                $stmt->close();
-                resetHelpClearConsentOnRoleChange($db, $orgId, $userId);
+                resetHelpApplyRoleWrite($db, $orgId, $userId, static function () use ($db, $role, $orgId, $userId): int {
+                    $stmt = $db->prepare('UPDATE tblOrganisationMembers SET Role = ? WHERE OrgId = ? AND UserId = ?');
+                    $stmt->bind_param('sii', $role, $orgId, $userId);
+                    $stmt->execute();
+                    $changed = $stmt->affected_rows;
+                    $stmt->close();
+                    return $changed;
+                });
                 logActivity('org.member_role_change', 'organisation', (string)$orgId, [
                     'user_id' => $userId,
                     'role'    => $role,

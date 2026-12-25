@@ -19626,20 +19626,22 @@ if ($action !== null) {
 
             try {
                 $db = getDbMysqli();
-                $stmt = $db->prepare(
-                    'UPDATE tblOrganisationMembers SET Role = ? WHERE OrgId = ? AND UserId = ?'
-                );
-                $stmt->bind_param('sii', $role, $orgId, $userId);
-                $stmt->execute();
-                $changed = $stmt->affected_rows;
-                $stmt->close();
+                require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'password_reset_admin.php';
+                $changed = resetHelpApplyRoleWrite($db, $orgId, $userId, static function () use ($db, $role, $orgId, $userId): int {
+                    $stmt = $db->prepare(
+                        'UPDATE tblOrganisationMembers SET Role = ? WHERE OrgId = ? AND UserId = ?'
+                    );
+                    $stmt->bind_param('sii', $role, $orgId, $userId);
+                    $stmt->execute();
+                    $n = $stmt->affected_rows;
+                    $stmt->close();
+                    return $n;
+                });
 
                 if ($changed === 0) {
                     sendJson(['error' => 'Member not found in this organisation.'], 404);
                     break;
                 }
-                require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'password_reset_admin.php';
-                resetHelpClearConsentOnRoleChange($db, $orgId, $userId);
 
                 logActivity('api.admin.organisation.member_role_change', 'organisation', (string)$orgId, [
                     'user_id' => $userId,
@@ -19796,16 +19798,19 @@ if ($action !== null) {
                     }
                 }
 
-                $stmt = $db->prepare(
-                    'INSERT INTO tblOrganisationMembers (UserId, OrgId, Role)
-                     VALUES (?, ?, ?)
-                     ON DUPLICATE KEY UPDATE Role = VALUES(Role)'
-                );
-                $stmt->bind_param('iis', $targetUserId, $orgId, $role);
-                $stmt->execute();
-                $stmt->close();
                 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'password_reset_admin.php';
-                resetHelpClearConsentOnRoleChange($db, $orgId, $targetUserId);
+                resetHelpApplyRoleWrite($db, $orgId, $targetUserId, static function () use ($db, $targetUserId, $orgId, $role): int {
+                    $stmt = $db->prepare(
+                        'INSERT INTO tblOrganisationMembers (UserId, OrgId, Role)
+                         VALUES (?, ?, ?)
+                         ON DUPLICATE KEY UPDATE Role = VALUES(Role)'
+                    );
+                    $stmt->bind_param('iis', $targetUserId, $orgId, $role);
+                    $stmt->execute();
+                    $changed = $stmt->affected_rows;
+                    $stmt->close();
+                    return $changed;
+                });
 
                 logActivity('api.org_admin.member_add', 'organisation', (string)$orgId, [
                     'user_id'    => $targetUserId,
@@ -19864,20 +19869,22 @@ if ($action !== null) {
 
             try {
                 $db = getDbMysqli();
-                $stmt = $db->prepare(
-                    'UPDATE tblOrganisationMembers SET Role = ? WHERE OrgId = ? AND UserId = ?'
-                );
-                $stmt->bind_param('sii', $role, $orgId, $targetUserId);
-                $stmt->execute();
-                $changed = $stmt->affected_rows;
-                $stmt->close();
+                require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'password_reset_admin.php';
+                $changed = resetHelpApplyRoleWrite($db, $orgId, $targetUserId, static function () use ($db, $role, $orgId, $targetUserId): int {
+                    $stmt = $db->prepare(
+                        'UPDATE tblOrganisationMembers SET Role = ? WHERE OrgId = ? AND UserId = ?'
+                    );
+                    $stmt->bind_param('sii', $role, $orgId, $targetUserId);
+                    $stmt->execute();
+                    $n = $stmt->affected_rows;
+                    $stmt->close();
+                    return $n;
+                });
 
                 if ($changed === 0) {
                     sendJson(['error' => 'Member not found in this organisation.'], 404);
                     break;
                 }
-                require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'password_reset_admin.php';
-                resetHelpClearConsentOnRoleChange($db, $orgId, $targetUserId);
 
                 logActivity('api.org_admin.member_role_change', 'organisation', (string)$orgId, [
                     'user_id' => $targetUserId,

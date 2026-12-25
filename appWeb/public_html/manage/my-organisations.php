@@ -188,15 +188,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if (!$row) { $error = "User '{$identifier}' not found."; break; }
                 $targetUserId = (int)$row['Id'];
 
-                $stmt = $db->prepare(
-                    'INSERT INTO tblOrganisationMembers (UserId, OrgId, Role)
-                     VALUES (?, ?, ?)
-                     ON DUPLICATE KEY UPDATE Role = VALUES(Role)'
-                );
-                $stmt->bind_param('iis', $targetUserId, $orgId, $role);
-                $stmt->execute();
-                $stmt->close();
-                resetHelpClearConsentOnRoleChange($db, $orgId, $targetUserId);
+                resetHelpApplyRoleWrite($db, $orgId, $targetUserId, static function () use ($db, $targetUserId, $orgId, $role): int {
+                    $stmt = $db->prepare(
+                        'INSERT INTO tblOrganisationMembers (UserId, OrgId, Role)
+                         VALUES (?, ?, ?)
+                         ON DUPLICATE KEY UPDATE Role = VALUES(Role)'
+                    );
+                    $stmt->bind_param('iis', $targetUserId, $orgId, $role);
+                    $stmt->execute();
+                    $changed = $stmt->affected_rows;
+                    $stmt->close();
+                    return $changed;
+                });
                 logActivity('org_admin.member_add', 'organisation', (string)$orgId, [
                     'user_id'    => $targetUserId,
                     'identifier' => $identifier,
@@ -212,11 +215,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($targetUserId <= 0) { $error = 'Invalid user.'; break; }
                 if (!in_array($role, $MEMBER_ROLES, true)) { $error = 'Unknown member role.'; break; }
 
-                $stmt = $db->prepare('UPDATE tblOrganisationMembers SET Role = ? WHERE OrgId = ? AND UserId = ?');
-                $stmt->bind_param('sii', $role, $orgId, $targetUserId);
-                $stmt->execute();
-                $stmt->close();
-                resetHelpClearConsentOnRoleChange($db, $orgId, $targetUserId);
+                resetHelpApplyRoleWrite($db, $orgId, $targetUserId, static function () use ($db, $role, $orgId, $targetUserId): int {
+                    $stmt = $db->prepare('UPDATE tblOrganisationMembers SET Role = ? WHERE OrgId = ? AND UserId = ?');
+                    $stmt->bind_param('sii', $role, $orgId, $targetUserId);
+                    $stmt->execute();
+                    $changed = $stmt->affected_rows;
+                    $stmt->close();
+                    return $changed;
+                });
                 logActivity('org_admin.member_role_change', 'organisation', (string)$orgId, [
                     'user_id' => $targetUserId,
                     'role'    => $role,

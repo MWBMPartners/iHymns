@@ -322,15 +322,30 @@ foreach ($rii as $fi) {
     if (preg_match_all('/UPDATE tblOrganisationMembers SET Role|INSERT INTO tblOrganisationMembers \(UserId, OrgId, Role\)[^;]{0,200}?ON DUPLICATE KEY UPDATE Role/s', $text, $mm, PREG_OFFSET_CAPTURE)) {
         foreach ($mm[0] as [$hit, $off]) {
             $roleWrites++;
-            if (!str_contains(substr($text, $off, 1100), 'resetHelpClearConsentOnRoleChange(')) {
+            $before = substr($text, max(0, $off - 700), min(700, $off));
+            $after  = substr($text, $off, 600);
+            /* Inside the one unit that also clears the yes, and counting the rows it really changed. */
+            if (!str_contains($before, 'resetHelpApplyRoleWrite(') || !str_contains($after, 'affected_rows')) {
                 $uncleared[] = str_replace($web . '/', '', (string)$fi) . '@' . substr_count(substr($text, 0, $off), "\n");
             }
         }
     }
 }
 chk('the tree has the role-changing places (a floor, so the scan cannot go quiet)', $roleWrites >= 7, (string)$roleWrites);
-chk('every role-changing place takes back the yes through the one helper', $uncleared === [], implode(', ', $uncleared));
+chk('every role-changing place runs inside the one unit and counts the rows it changed', $uncleared === [], implode(', ', $uncleared));
 chk('the helper does nothing where the column is missing', inorder(body($core, 'resetHelpClearConsentOnRoleChange'), 'resetHelpColumnExists(', 'return;', 'ResetHelpAllowedAt = NULL'));
+chk('the yes is taken back only when a role really changed', inorder(body($core, 'resetHelpClearConsentOnRoleChange'), '$changedRows <= 0', 'return;', 'ResetHelpAllowedAt = NULL'));
+chk('the role write and the taking back are one unit, undone together on a fault', inorder(body($core, 'resetHelpApplyRoleWrite'), 'begin_transaction', '$write()', 'resetHelpClearConsentOnRoleChange($db, $orgId, $userId, $changed)', 'commit()', 'rollback()', 'throw $e'));
+$allCalls = [];
+foreach ($rii as $fi2) {
+    if (!str_ends_with((string)$fi2, '.php') || str_contains((string)$fi2, '/vendor/')) { continue; }
+    $tx = stripc((string)file_get_contents((string)$fi2));
+    if (preg_match_all('/(?<!function )resetHelpClearConsentOnRoleChange\(([^;]*);/', $tx, $cm)) {
+        foreach ($cm[1] as $args) { $allCalls[] = basename((string)$fi2) . ': ' . $args; }
+    }
+}
+$badCalls = array_filter($allCalls, static fn(string $c): bool => !str_contains($c, '$changed'));
+chk('every direct call passes the number of changed rows', $badCalls === [], implode(' | ', $badCalls));
 
 echo "\n10. order and robustness in the reset flow (W3 review)\n";
 $rpBody = body($auth, 'resetPassword');

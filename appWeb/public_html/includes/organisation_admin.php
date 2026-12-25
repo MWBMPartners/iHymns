@@ -325,15 +325,18 @@ function orgAdminApplyLicenceRows(\mysqli $db, int $orgId, array $rows): array
  */
 function orgAdminMemberAdd(\mysqli $db, int $orgId, int $userId, string $role): void
 {
-    $stmt = $db->prepare(
-        'INSERT INTO tblOrganisationMembers (UserId, OrgId, Role)
-         VALUES (?, ?, ?)
-         ON DUPLICATE KEY UPDATE Role = VALUES(Role)'
-    );
-    $stmt->bind_param('iis', $userId, $orgId, $role);
-    $stmt->execute();
-    $stmt->close();
-    /* #2300 W3: a changed role takes back a church-help yes (the one shared helper). */
+    /* #2300 W3: a changed role takes back a church-help yes, in the same unit as the role write. */
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'password_reset_admin.php';
-    resetHelpClearConsentOnRoleChange($db, $orgId, $userId);
+    resetHelpApplyRoleWrite($db, $orgId, $userId, static function () use ($db, $orgId, $userId, $role): int {
+        $stmt = $db->prepare(
+            'INSERT INTO tblOrganisationMembers (UserId, OrgId, Role)
+             VALUES (?, ?, ?)
+             ON DUPLICATE KEY UPDATE Role = VALUES(Role)'
+        );
+        $stmt->bind_param('iis', $userId, $orgId, $role);
+        $stmt->execute();
+        $changed = $stmt->affected_rows;
+        $stmt->close();
+        return $changed;
+    });
 }

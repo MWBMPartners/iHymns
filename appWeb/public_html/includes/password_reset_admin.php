@@ -832,12 +832,15 @@ function resetHelpSetConsent(\mysqli $db, int $userId, int $orgId, bool $allowed
 }
 
 /**
- * A person's role in a church changed (or was set again by an upsert): take back their yes to being helped,
- * because it was given for the role they had. The ONE place that does it; every role-changing path calls it.
- * Does nothing where the column does not exist yet.
+ * A person's role in a church really changed: take back their yes to being helped, because it was given for the
+ * role they had. The ONE place that knows the column. It does nothing unless `$changedRows` is above zero, so
+ * saving the same role again keeps the yes. Does nothing where the column does not exist yet.
  */
-function resetHelpClearConsentOnRoleChange(\mysqli $db, int $orgId, int $userId): void
+function resetHelpClearConsentOnRoleChange(\mysqli $db, int $orgId, int $userId, int $changedRows): void
 {
+    if ($changedRows <= 0) {
+        return;
+    }
     if (!resetHelpColumnExists($db, 'tblOrganisationMembers', 'ResetHelpAllowedAt')) {
         return;
     }
@@ -845,6 +848,28 @@ function resetHelpClearConsentOnRoleChange(\mysqli $db, int $orgId, int $userId)
     $stmt->bind_param('ii', $orgId, $userId);
     $stmt->execute();
     $stmt->close();
+}
+
+/**
+ * Save a role write and, when it really changed something, take back the church-help yes, as ONE unit: both
+ * happen or neither does. `$write` runs the role statement and returns its affected-row count.
+ * Every role-writing path goes through this.
+ *
+ * @param callable():int $write
+ * @return int rows the role write changed
+ */
+function resetHelpApplyRoleWrite(\mysqli $db, int $orgId, int $userId, callable $write): int
+{
+    $db->begin_transaction();
+    try {
+        $changed = (int)$write();
+        resetHelpClearConsentOnRoleChange($db, $orgId, $userId, $changed);
+        $db->commit();
+        return $changed;
+    } catch (\Throwable $e) {
+        try { $db->rollback(); } catch (\Throwable $_e) { /* nothing more to do */ }
+        throw $e;
+    }
 }
 
 /**

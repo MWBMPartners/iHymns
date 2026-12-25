@@ -136,8 +136,23 @@ chk('a person with an email cannot say yes (409 has_email)', resetHelpSetConsent
 chk('a church leader cannot say yes (404 not_a_member)', resetHelpSetConsent($db, 1, 1, true)['reason'] === 'not_a_member');
 chk('only plain-member rows are listed, and the person is not among the names', resetHelpChurchesFor($db, 1) === [] && !in_array('Sam', resetHelpChurchesFor($db, 2)[0]['admins'] ?? ['Sam'], true));
 resetHelpSetConsent($db, 2, 1, true);
-resetHelpClearConsentOnRoleChange($db, 1, 2);
-chk('a role change takes back the yes', (int)$db->query('SELECT COUNT(*) FROM tblOrganisationMembers WHERE UserId = 2 AND ResetHelpAllowedAt IS NOT NULL')->fetch_row()[0] === 0);
+$yesCount = static fn(): int => (int)$db->query('SELECT COUNT(*) FROM tblOrganisationMembers WHERE UserId = 2 AND ResetHelpAllowedAt IS NOT NULL')->fetch_row()[0];
+$setRole = static function (string $role) use ($db): \Closure {
+    return static function () use ($db, $role): int {
+        $s = $db->prepare('UPDATE tblOrganisationMembers SET Role = ? WHERE OrgId = 1 AND UserId = 2');
+        $s->bind_param('s', $role);
+        $s->execute();
+        $n = $s->affected_rows;
+        $s->close();
+        return $n;
+    };
+};
+resetHelpApplyRoleWrite($db, 1, 2, $setRole('member'));
+chk('the same role saved again keeps the yes', $yesCount() === 1);
+resetHelpApplyRoleWrite($db, 1, 2, $setRole('editor'));
+chk('a role change takes back the yes', $yesCount() === 0);
+resetHelpApplyRoleWrite($db, 1, 2, $setRole('member'));
+resetHelpSetConsent($db, 2, 1, true);
 $db->query('UPDATE tblOrganisations SET IsActive = 0 WHERE Id = 1');
 chk('a yes for an inactive church is refused', resetHelpSetConsent($db, 2, 1, true)['reason'] === 'not_a_member');
 $db->query('UPDATE tblOrganisations SET IsActive = 1 WHERE Id = 1');
