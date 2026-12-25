@@ -36,7 +36,7 @@ export function outcomeWords(status, reason) {
     if (status === 200) return { kind: 'success', text: 'Here is the link. It works once, for one hour. Give it to them in person or in a message only they can read.' };
     if (status === 401) return { kind: 'danger', text: 'That did not check out. Please try again.' };
     if (status === 409)   /* not_eligible, has_email: one answer, so nothing extra is learnt */ return { kind: 'warning', text: 'This person cannot be helped from here. Ask them to contact the iHymns team.' };
-    if (status === 429) return { kind: 'warning', text: 'Too many links have been made recently. Please wait a while and try again.' };
+    if (status === 429) return { kind: 'warning', text: 'This has been tried too many times for now. Please wait a while and try again.' };
     if (status === 503) return { kind: 'warning', text: 'This is not available just now. Please try again later.' };
     if (status === 403) return { kind: 'danger', text: 'You are not able to do this.' };
     if (status === 400) return { kind: 'danger', text: 'Something was missing. Please close this window and try again.' };
@@ -129,6 +129,10 @@ export function bindAdminResetHelp(doc = document, deps = {}) {
 
     go.addEventListener('click', async () => {
         if (!current || go.disabled) return;
+        if (!pw.value && !code.value.trim()) {   /* nothing to prove with: ask, do not send */
+            say('Please enter your password, or the code sent to your email.', 'warning');
+            return;
+        }
         const asked = current;               /* the person this request is for */
         go.disabled = true;
         go.setAttribute('aria-busy', 'true');

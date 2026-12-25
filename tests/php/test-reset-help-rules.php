@@ -272,5 +272,22 @@ chk('a church administrator\'s link is limited per administrator and per person'
 chk('the person\'s answer is read from the database inside the row lock when a link is made', str_contains(body($core, 'resetHelpFactsForIssue'), 'resetHelpReadMembership('));
 chk('withdrawing the answer cancels waiting church links', inorder(body($core, 'resetHelpSetConsent'), 'ResetHelpAllowedAt = NULL', 'resetHelpCancelWaiting('));
 
+echo "\n6. limits count only what happened (W3 review)\n";
+$gateBody  = body($core, 'resetHelpRateGate');
+$issueBody = body($core, 'resetHelpIssue');
+$apiBody   = body($core, 'resetHelpApiIssue');
+foreach ([RESET_HELP_RATE_ACTOR, RESET_HELP_RATE_TARGET, RESET_HELP_RATE_REAUTH] as $counterName) {
+    chk("counter name '$counterName' can never be a username (it holds a colon; usernames do not)",
+        str_contains($counterName, ':') && !preg_match('/^[A-Za-z0-9_.\-]+$/', $counterName));
+}
+chk('the identity-check gate never writes the per-person counter', !str_contains($gateBody, 'resetHelpHit($db, RESET_HELP_RATE_TARGET'));
+chk('the gate counts under a named lock per administrator, released in finally', inorder($gateBody, 'GET_LOCK', 'resetHelpCount(', 'resetHelpHit(', 'finally', 'RELEASE_LOCK'));
+chk('a lock that cannot be taken refuses (limit_unavailable)', inorder($gateBody, '$got !== 1', "'limit_unavailable'"));
+chk('the per-person counter is read under the row lock, then written only after the link exists, before the commit',
+    inorder($issueBody, 'FOR UPDATE', 'resetHelpCount($db, RESET_HELP_RATE_TARGET', 'passwordResetMint(', 'resetHelpHit($db, RESET_HELP_RATE_TARGET', '$db->commit()'));
+chk('a church caller who does not lead that church is refused before any counter is touched', inorder($apiBody, 'resetHelpActorLeadsChurch(', 'if (!$leads)', "return \$reply(403, 'not_allowed')", 'resetHelpRateGate('));
+chk('a limit refusal is logged', inorder($apiBody, "=== 'rate_limited'", "logActivity('account.reset_help.issue'", "return \$reply(429"));
+chk('the limit verdict still refuses at the limits (target)', resetHelpLimitVerdict(0, 0, RESET_HELP_TARGET_PER_DAY, 0) === 'rate_limited');
+
 echo "\n" . ($fail === 0 ? 'ALL PASS' : "$fail FAILED") . "\n";
 exit($fail === 0 ? 0 : 1);

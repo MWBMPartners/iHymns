@@ -43,6 +43,7 @@ check('church body carries the church', mod.buildBody({ kind: 'church', orgId: 7
 check('site body has no church', !('org_id' in mod.buildBody({ kind: 'site', orgId: 7, userId: 9, password: 'p' })));
 check('the password wins over a code, never both', (() => { const b = mod.buildBody({ kind: 'site', userId: 9, password: 'p', emailCode: '1' }); return b.password === 'p' && !('email_code' in b); })());
 check('409 not_eligible says to contact the team', /contact the iHymns team/.test(mod.outcomeWords(409, 'not_eligible').text));
+check('429 does not claim links were made', !/links have been made/i.test(mod.outcomeWords(429, null).text));
 check('429 and 503 have their own words', mod.outcomeWords(429, null).text !== mod.outcomeWords(503, null).text);
 check('a refusal for any reason says the same thing', mod.outcomeWords(401, 'wrong_password').text === mod.outcomeWords(401, 'reauth_failed').text);
 
@@ -132,6 +133,11 @@ async function scenario(m) {
     close();
     await flush();
     out.lateReplyAfterCloseIgnored = g('reset-help-admin-link').value === '';
+    close(); g('b1').click(); await flush();
+    const before = asked;
+    g('reset-help-admin-password').value = ''; g('reset-help-admin-code').value = '  ';
+    g('reset-help-admin-go').click(); await tick();
+    out.noEmptyProofSent = asked === before && !g('reset-help-admin-msg').classList.contains('d-none');
     return out;
 }
 const real = await scenario(mod);
@@ -139,6 +145,7 @@ check('a double click makes one request', real.oneRequest);
 check('a late reply never fills the window now open for someone else', real.lateReplyIgnored);
 check('closing the window removes the link from the page', real.linkGoneAfterClose);
 check('a late reply after the window closed shows nothing', real.lateReplyAfterCloseIgnored);
+check('an empty proof is never sent', real.noEmptyProofSent);
 
 console.log('Mutation proofs');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rha-'));
@@ -163,6 +170,7 @@ await run("if (password) body.password = password;\n    else if (emailCode) body
 await run("if (status === 401) return { kind: 'danger', text: 'That did not check out. Please try again.' };", "if (status === 401) return { kind: 'danger', text: 'That did not check out. Please try again.' + (reason || '') };", 'refusal words');
 await run("if (current !== asked) return;   /* the window was closed or opened for someone else: show nothing */", "", 'scenario:lateReplyIgnored');
 await run("const wipe = () => { linkBox.value = ''; ", "const wipe = () => { ", 'scenario:linkGoneAfterClose');
+await run("        if (!pw.value && !code.value.trim()) {   /* nothing to prove with: ask, do not send */", "        if (false) {", 'scenario:noEmptyProofSent');
 await run("        go.disabled = true;\n        go.setAttribute('aria-busy', 'true');", "        go.setAttribute('aria-busy', 'true');", 'scenario:oneRequest');
 fs.rmSync(tmp, { recursive: true, force: true });
 

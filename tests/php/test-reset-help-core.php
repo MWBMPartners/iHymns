@@ -135,6 +135,17 @@ $r = resetHelpIssue($db, 'site', 4, 2, null);
 chk('a site admin may help a person with no email, without their yes', $r['ok'] && (int)$db->query("SELECT COUNT(*) FROM tblPasswordResetTokens WHERE UserId = 2 AND Kind = 'site_admin' AND IssuedByUserId = 4")->fetch_row()[0] === 1);
 chk('a person with an email gets has_email', resetHelpIssue($db, 'site', 4, 3, null)['reason'] === 'has_email');
 
+echo "\nthe per-person counter counts only links actually made\n";
+$db->query("INSERT INTO tblUsers (Id, Username, DisplayName, Email, PasswordHash, Role) VALUES (5,'noel','Noel','','h','user')");
+$refused = resetHelpIssue($db, 'site', 4, 3, null);
+chk('a refused request (the person has an email) leaves their counter at zero', !$refused['ok'] && resetHelpCount($db, RESET_HELP_RATE_TARGET, 'user:3', 86400) === 0);
+chk('the church-path gate does not touch the person\'s counter either', resetHelpRateGate($db, 4, 5) === 'ok' && resetHelpCount($db, RESET_HELP_RATE_TARGET, 'user:5', 86400) === 0);
+$last = null;
+for ($i = 0; $i < RESET_HELP_TARGET_PER_DAY + 2; $i++) { $last = resetHelpIssue($db, 'site', 4, 5, null); }
+chk('after the daily number of links has been made the next is refused (429 rate_limited)', $last !== null && $last['status'] === 429 && $last['reason'] === 'rate_limited');
+chk('the counter holds exactly the links that were made', resetHelpCount($db, RESET_HELP_RATE_TARGET, 'user:5', 86400) === RESET_HELP_TARGET_PER_DAY);
+chk('counter rows can never be matched by a username', (int)$db->query("SELECT COUNT(*) FROM tblLoginAttempts WHERE Username LIKE 'reset\\_help:%'")->fetch_row()[0] > 0);
+
 echo "\nthe limits\n";
 for ($i = 0; $i < RESET_HELP_ACTOR_PER_HOUR; $i++) { loginAttemptsInsert($db, 'user:99', RESET_HELP_RATE_ACTOR, true, RESET_HELP_RATE_ACTOR); }
 chk('the sixth request in an hour is refused (rate_limited)', resetHelpRateGate($db, 99, 2) === 'rate_limited');

@@ -69,10 +69,14 @@ const RESET_HELP_TARGET_PER_DAY = 3;
 const RESET_HELP_REAUTH_FAILURES = 5;
 const RESET_HELP_REAUTH_WINDOW   = 900;
 
-/** Names in the rate counter table (tblLoginAttempts: Username holds the action, IpAddress the key). */
-const RESET_HELP_RATE_ACTOR    = 'reset_help_actor';
-const RESET_HELP_RATE_TARGET   = 'reset_help_target';
-const RESET_HELP_RATE_REAUTH   = 'reset_help_reauth';
+/**
+ * Names in the rate counter table (tblLoginAttempts: Username holds the action, IpAddress the key).
+ * Each name holds a colon, which a username can never hold, so a counter name can never be somebody's
+ * username (and removing an account's own rows never removes a counter).
+ */
+const RESET_HELP_RATE_ACTOR    = 'reset_help:actor';
+const RESET_HELP_RATE_TARGET   = 'reset_help:target';
+const RESET_HELP_RATE_REAUTH   = 'reset_help:reauth';
 
 /* =========================================================================
  * THE RULES (pure: no database)
@@ -517,13 +521,27 @@ function resetHelpLimitVerdict(int $actorHour, int $actorDay, int $targetDay, in
 }
 
 /**
- * Count, decide, and (if allowed) record: BEFORE the identity check, so a flood of guesses is limited too.
+ * Count and (if allowed) record the administrator's own request, BEFORE the identity check, so a flood
+ * of guesses is limited too. The count and the write happen under one named lock for that administrator,
+ * so simultaneous requests are counted one after another. The per-person counter is only READ here: it
+ * is written by resetHelpIssue() once a link has actually been made.
  *
  * @return string 'ok' | 'rate_limited' | 'limit_unavailable'
  */
 function resetHelpRateGate(\mysqli $db, int $actorId, int $targetId): string
 {
+    $lockName = 'ihymns:reset_help:actor:' . $actorId;
+    $held = false;
     try {
+        $lk = $db->prepare('SELECT GET_LOCK(?, 5)');
+        $lk->bind_param('s', $lockName);
+        $lk->execute();
+        $got = (int)($lk->get_result()->fetch_row()[0] ?? 0);
+        $lk->close();
+        if ($got !== 1) {
+            return 'limit_unavailable';
+        }
+        $held = true;
         $actorKey  = 'user:' . $actorId;
         $targetKey = 'user:' . $targetId;
         $verdict = resetHelpLimitVerdict(
@@ -536,12 +554,27 @@ function resetHelpRateGate(\mysqli $db, int $actorId, int $targetId): string
             return $verdict;
         }
         resetHelpHit($db, RESET_HELP_RATE_ACTOR, $actorKey);
-        resetHelpHit($db, RESET_HELP_RATE_TARGET, $targetKey);
         return 'ok';
     } catch (\Throwable $e) {
         error_log('[reset_help] limit counter unavailable: ' . $e->getMessage());
         return 'limit_unavailable';
+    } finally {
+        if ($held) {
+            try {
+                $rl = $db->prepare('SELECT RELEASE_LOCK(?)');
+                $rl->bind_param('s', $lockName);
+                $rl->execute();
+                $rl->close();
+            } catch (\Throwable $_e) { /* the lock also ends with the connection */ }
+        }
     }
+}
+
+/** Does this administrator lead this active church? A read of their own membership row only. */
+function resetHelpActorLeadsChurch(\mysqli $db, int $actorId, int $orgId): bool
+{
+    $m = resetHelpReadMembership($db, $actorId, $orgId);
+    return in_array($m['role'], ['admin', 'owner'], true) && $m['active'] === true;
 }
 
 /** A wrong identity proof: counted on its own counter. Best effort (the refusal itself is already decided). */
@@ -614,8 +647,16 @@ function resetHelpIssue(\mysqli $db, string $path, int $actorId, int $targetId, 
             $db->rollback();
             return $fail($verdict['status'], $verdict['reason']);
         }
+        /* The per-person daily limit counts only links actually made: read it here, under the person's
+           row lock, and write it only after the link exists (a failure rolls both back). */
+        $targetKey = 'user:' . $targetId;
+        if (resetHelpCount($db, RESET_HELP_RATE_TARGET, $targetKey, 86400) >= RESET_HELP_TARGET_PER_DAY) {
+            $db->rollback();
+            return $fail(429, 'rate_limited');
+        }
         $kind = $path === 'church' ? RESET_HELP_KIND_CHURCH : RESET_HELP_KIND_SITE;
         $made = passwordResetMint($db, $targetId, $kind, $actorId, true);
+        resetHelpHit($db, RESET_HELP_RATE_TARGET, $targetKey);
         $db->commit();
     } catch (\Throwable $e) {
         try { $db->rollback(); } catch (\Throwable $_e) { /* nothing more to do */ }
@@ -821,9 +862,23 @@ function resetHelpApiIssue(\mysqli $db, string $path, array $actor, array $body)
         return $reply(400, 'bad_request');
     }
 
+    /* 0. A church path caller who does not lead that active church is refused before any counter is touched. */
+    if ($path === 'church') {
+        try {
+            $leads = resetHelpActorLeadsChurch($db, $actorId, (int)$orgId);
+        } catch (\Throwable $e) {
+            error_log('[reset_help] church check unavailable: ' . $e->getMessage());
+            return $reply(503, 'try_again');
+        }
+        if (!$leads) {
+            return $reply(403, 'not_allowed');
+        }
+    }
+
     /* 1. Limits first. A broken counter refuses (it never lets requests through). */
     $gate = resetHelpRateGate($db, $actorId, $targetId);
     if ($gate === 'rate_limited') {
+        logActivity('account.reset_help.issue', 'user', (string)$targetId, ['reason' => 'rate_limited', 'actor_id' => $actorId], 'failure', $actorId);
         return $reply(429, 'rate_limited');
     }
     if ($gate !== 'ok') {
