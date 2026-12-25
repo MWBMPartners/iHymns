@@ -1295,6 +1295,22 @@ if (!empty($breadcrumbItems)) {
     </script>
 
     <!-- ================================================================
+         SIGN-IN HELP LINK (#2300 W3) — a link made by an administrator carries its secret after "#"
+         (/login#reset_token=...). This runs BEFORE any analytics script below, moves that part out of
+         the address bar into a one-time hand-over variable, and js/modules/user-auth.js picks it up
+         from there. It has the page's nonce, so the enforcing CSP allows it (this is the shell, not a
+         page fragment, so rule #30 does not apply). Nothing else is touched.
+         ================================================================ -->
+    <script nonce="<?= $cspNonce ?>">
+        (function () {
+            var h = window.location.hash || '';
+            if (h.indexOf('reset_token=') === -1) { return; }
+            window.__ihymnsResetHash = h;
+            try { window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search); } catch (e) { /* the address keeps it: nothing more to do */ }
+        })();
+    </script>
+
+    <!-- ================================================================
          PRECONNECT — Speed up CDN resource loading
          ================================================================ -->
     <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>

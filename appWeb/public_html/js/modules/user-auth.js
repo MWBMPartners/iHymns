@@ -28,7 +28,7 @@ import { observeContentScope, onSignOutContentScope } from './content-scope.js';
 import { apiFetch } from '../utils/api-client.js';
 import { resolveAvatar } from './avatar-services.js';   /* #2300 W11: the one list of avatar choices + initials */
 import { showAuthWindow, AUTH_RESET_PARAM } from './auth-window.js';
-import { takeResetTokenFromHash, installResetHashListener } from './reset-link.js';   /* #2300 W3: the sign-in help link keeps its secret after "#" */
+import { takeResetTokenFromHash, takeStashedResetToken, installResetHashListener } from './reset-link.js';   /* #2300 W3: the sign-in help link keeps its secret after "#" */
 import { installResetHelpQuestion } from './reset-help.js';   /* #2300 W3: the one-time "may your church help you back in?" question */
 /* #947/#340 — dormant CAPTCHA widget, wired into the four gated auth forms
    (registration / login / password_reset / email_login) below. No-op unless
@@ -40,7 +40,7 @@ import {
 
 /* #2300 W3: capture the secret of a sign-in help link (`/login#reset_token=...`) NOW, while this module loads, which is before the
    router starts and rewrites the address. It is taken off the address bar here and kept until the sign-in window has used it. */
-let pendingHashResetToken = (typeof window !== 'undefined') ? takeResetTokenFromHash(window.location, window.history) : '';
+let pendingHashResetToken = (typeof window !== 'undefined') ? (takeStashedResetToken(window) || takeResetTokenFromHash(window.location, window.history)) : '';
 
 export class UserAuth {
     /**

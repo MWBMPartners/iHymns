@@ -70,3 +70,20 @@ export function installResetHashListener(win, onToken) {
     });
     return true;
 }
+
+/**
+ * The page shell (index.php) moves a "#reset_token=..." secret out of the address bar before any analytics script runs, and
+ * leaves it in `window.__ihymnsResetHash` for this module. Take it once.
+ *
+ * @param {{__ihymnsResetHash?: string}} win
+ * @returns {string} the secret, or '' when there is none or it is not shaped like one
+ */
+export function takeStashedResetToken(win) {
+    const raw = typeof win?.__ihymnsResetHash === 'string' ? win.__ihymnsResetHash : '';
+    try { delete win.__ihymnsResetHash; } catch (_e) { /* nothing to delete */ }
+    if (raw.length < 2) return '';
+    try {
+        const value = (new URLSearchParams(raw.replace(/^#/, '')).get(RESET_HASH_PARAM) || '').trim();
+        return TOKEN_SHAPE.test(value) ? value : '';
+    } catch (_e) { return ''; }
+}

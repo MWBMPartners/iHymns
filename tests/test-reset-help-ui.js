@@ -51,6 +51,18 @@ window.history.replaceState(null, '', '/login#other=1');
 check('another hash is left alone', link.takeResetTokenFromHash(window.location, window.history) === '' && window.location.hash === '#other=1');
 window.history.replaceState(null, '', '/');
 
+/* the page shell moves the secret before any analytics script runs */
+{
+    check('a stashed secret is taken once', (() => { const w = { __ihymnsResetHash: '#reset_token=' + 'e'.repeat(40) }; return link.takeStashedResetToken(w) === 'e'.repeat(40) && link.takeStashedResetToken(w) === ''; })());
+    check('a malformed stashed secret is refused', link.takeStashedResetToken({ __ihymnsResetHash: '#reset_token=short' }) === '');
+    const indexPhp = fs.readFileSync(path.join(PH, 'index.php'), 'utf8');
+    const mover = indexPhp.indexOf('window.__ihymnsResetHash = h;');
+    const firstTracker = Math.min(...['googletagmanager.com/gtag', 'plausible', 'clarity', 'usefathom', 'matomo'].map((k) => { const i = indexPhp.indexOf(k, indexPhp.indexOf('ANALYTICS')); return i < 0 ? Infinity : i; }));
+    const scriptStart = indexPhp.lastIndexOf('<script', mover);
+    check('index.php moves the secret in a nonce-carrying inline script, above every analytics script', mover > 0 && /<script nonce="<\?= \$cspNonce \?>">/.test(indexPhp.slice(scriptStart, scriptStart + 60)) && mover < firstTracker);
+    check('user-auth takes the stashed secret first, at module load', /takeStashedResetToken\(window\) \|\| takeResetTokenFromHash\(window\.location, window\.history\)/.test(fs.readFileSync(path.join(JS, 'modules', 'user-auth.js'), 'utf8')));
+}
+
 /* a link pasted into a tab that is already open */
 {
     const seen = [];
