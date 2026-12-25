@@ -33,6 +33,7 @@ import { isCaptchaRefusal } from './captcha-widget.js';
 import { EVT_AUTH_CHANGED, ACCOUNT_WRITES_OFF_REASON, ACCOUNT_DELETE_RECENT_HELP_REASON, ACCOUNT_DELETE_GRACE_UNAVAILABLE_REASON } from '../constants.js';
 import { formatInstant } from '../utils/datetime.js';
 import { signOutGuardActive, confirmSignOut } from './sign-out-guard.js';
+import { chooseDialog } from '../utils/confirm-dialog.js';
 
 const EXPORT_ENDPOINT = '/api?action=account_export';
 const DELETE_ENDPOINT = '/api?action=account_delete';
@@ -151,9 +152,10 @@ export function buildDeleteBody({ password = '', emailCode = '', typed = '', whe
  *
  * @param {number} status
  * @param {string|null} [reason] the `reason` field of the reply, when there is one
+ * @param {boolean} [graceOffered] the reply's `graceOffered` field: whether "Delete in 30 days" can be chosen on this site
  * @returns {string}
  */
-export function deleteMessageForResponse(status, reason = null) {
+export function deleteMessageForResponse(status, reason = null, graceOffered = true) {
     switch (status) {
         case 400:
             if (reason === 'invalid_when') return 'That choice was not understood. Reload the page and try again. Nothing has been changed.';
@@ -166,7 +168,9 @@ export function deleteMessageForResponse(status, reason = null) {
             return 'That could not be done from this page. Reload the page and try again.';
         case 409:
             if (reason === ACCOUNT_DELETE_RECENT_HELP_REASON) {
-                return 'Your sign-in details were changed in the last 7 days, so "Delete now" is not available yet. You can choose "Delete in 30 days" instead, try again in a few days, or contact the iHymns team.';
+                return graceOffered === false
+                    ? 'Your password was reset or your email address was changed in the last 7 days, so "Delete now" is not available yet. Please try again in a few days, or contact the iHymns team.'
+                    : 'Your password was reset or your email address was changed in the last 7 days, so "Delete now" is not available yet. You can choose "Delete in 30 days" instead, try again in a few days, or contact the iHymns team.';
             }
             if (reason === ACCOUNT_DELETE_GRACE_UNAVAILABLE_REASON) {
                 return '"Delete in 30 days" is not available on this site right now. Nothing has been changed. You can try again later, or choose "Delete now".';
@@ -184,6 +188,33 @@ export function deleteMessageForResponse(status, reason = null) {
             if (status > 500 && status !== 503) return DELETE_RESULT_UNKNOWN_MESSAGE;
             return 'Your account could not be deleted. Nothing has been changed. Please try again.';
     }
+}
+
+/**
+ * PURE: the sentence shown after a 30-day deletion was asked for. It names the date and, where there is no
+ * email address to remind, asks the person to write the date down.
+ *
+ * @param {string|null} dueIso the `deletionDueAt` of the reply
+ * @param {boolean} hasEmail whether the account has an email address
+ * @returns {string}
+ */
+export function scheduledDeletionMessage(dueIso, hasEmail) {
+    const t = dueIso ? formatInstant(dueIso, { style: 'date' }) : null;
+    return 'Your account will be deleted on ' + (t ? t.text : 'the date in 30 days') + '. Sign in before then to cancel. '
+        + (hasEmail ? 'We will email you a reminder 3 days before.' : "We have no email address for you, so we can't remind you. Write this date down.");
+}
+
+/**
+ * Show the date in the shared dialog. The dialog belongs to the page body, not to the "Your data" card, so it stays
+ * on screen after the person has been signed out and the card is hidden, until they close it.
+ *
+ * @param {string} line
+ * @param {{dialog?: Function}} [deps] test hook
+ * @returns {Promise<string>}
+ */
+export function showScheduledDeletionNotice(line, deps = {}) {
+    const dialog = deps.dialog || chooseDialog;
+    return dialog({ title: 'Your account is scheduled for deletion', body: line, choices: [{ id: 'ok', label: 'OK', primary: true }] });
 }
 
 /** What to say when we cannot tell whether the account was deleted (the connection was cut off after the request was sent). */
@@ -260,8 +291,13 @@ export async function deleteAccount(input, deps = {}) {
         return { ok: true, status: res.status };
     }
     let reason = null;
-    try { reason = (await res.clone().json())?.reason ?? null; } catch (_e) { /* not JSON */ }
-    return { ok: false, status: res.status, message: deleteMessageForResponse(res.status, reason) };
+    let graceOffered = true;
+    try {
+        const data = await res.clone().json();
+        reason = data?.reason ?? null;
+        if (data?.graceOffered === false) graceOffered = false;
+    } catch (_e) { /* not JSON */ }
+    return { ok: false, status: res.status, message: deleteMessageForResponse(res.status, reason, graceOffered) };
 }
 
 /* ---------- the card ---------- */
@@ -386,13 +422,13 @@ function bindDeletePanel(card) {
             const r = await deleteAccount({ password: password?.value || '', emailCode: code?.value || '', typed: typed?.value || '', when });
             if (!r.ok) { say(r.message, 'danger'); return; }
             if (r.scheduled) {
-                const t = formatInstant(r.deletionDueAt, { style: 'date' });
+                /* Read the email BEFORE signing out clears it. The date goes in a dialog that outlives the card. */
                 const hasEmail = !!app?.userAuth?.getUser?.()?.email;
-                const line = 'Your account will be deleted on ' + (t ? t.text : 'the date in 30 days') + '. Sign in before then to cancel. '
-                    + (hasEmail ? 'We will email you a reminder 3 days before.' : "We have no email address for you, so we can't remind you. Write this date down.");
+                const line = scheduledDeletionMessage(r.deletionDueAt, hasEmail);
                 app?.userAuth?.afterAccountDeleted?.();
                 app?.showToast?.('Your account is scheduled for deletion', 'info', 6000);
-                say(line, 'success');
+                announce(line);
+                showScheduledDeletionNotice(line);
                 return;
             }
             say('Your account has been deleted.', 'success');

@@ -2146,7 +2146,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             <p class="small text-secondary mb-2">
                 When this is on for a site, a person can choose &ldquo;Delete in 30 days&rdquo;. Their account
                 is kept for 30 days, then erased by one daily scheduled job. Signing in again cancels it, and
-                a reminder email goes out 3 days before. &ldquo;Delete now&rdquo; is always available.
+                a reminder email goes out 3 days before. &ldquo;Delete now&rdquo; stays available, except for 7 days after a password reset or an email address change, when only &ldquo;Delete in 30 days&rdquo; is offered.
             </p>
             <p class="small text-secondary mb-3">
                 Set up once, after this version is live on all three sites (they share one database):

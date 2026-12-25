@@ -8,6 +8,7 @@ declare(strict_types=1);
  * Vars: string $displayName
  */
 $displayName = isset($displayName) ? (string)$displayName : '';
+$via         = isset($via) && $via === 'admin' ? 'admin' : 'signin';
 
 $SUBJECT = 'Your iHymns account will not be deleted';
 
@@ -18,9 +19,14 @@ ob_start();
 ?>
 <h1>Your account will not be deleted</h1>
 <p><?= $greeting ?></p>
+<?php if ($via === 'admin'): ?>
+<p>A site administrator cancelled the deletion that was waiting on your iHymns account. Your account stays as it was.</p>
+<p>If you still want the account deleted, you can ask again in Settings.</p>
+<?php else: ?>
 <p>Somebody signed in to your iHymns account, so the deletion that was waiting has been cancelled. Your account stays as it was.</p>
 <p>If this was you, there is nothing more to do. If you want the account deleted, you can ask again in Settings.</p>
 <p>If it was not you, please choose a new password using "Forgot password?" on the sign-in page, then contact the iHymns team.</p>
+<?php endif; ?>
 <?php
 $bodyHtml    = (string)ob_get_clean();
 $previewText = $SUBJECT;

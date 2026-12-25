@@ -1426,8 +1426,9 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'avatar.php';   /* #2300 W
             <hr class="my-3">
             <h3 class="h6 text-danger">Delete my account</h3>
             <p class="text-muted small">
-                This permanently removes your favourites, set lists, settings and history, and signs you out
-                everywhere. It cannot be undone. Set lists you have already shared with other people stay
+                Deleting your account removes your favourites, set lists, settings and history, and signs you out
+                everywhere. Once the account has been deleted it cannot be undone; if you choose to delete in 30 days,
+                signing in again before the date cancels it. Set lists you have already shared with other people stay
                 visible to them, but can no longer be changed.
             </p>
             <button type="button" class="btn btn-outline-danger btn-sm" id="account-delete-open" aria-expanded="false" aria-controls="account-delete-panel">

@@ -13,6 +13,7 @@ $detail        = isset($detail) ? (string)$detail : '';
 $via           = isset($via) ? (string)$via : 'self';
 $link          = isset($link) ? (string)$link : '';
 $expiresInDays = isset($expiresInDays) ? (int)$expiresInDays : 7;
+$expiresOn     = isset($expiresOn) ? (string)$expiresOn : '';
 
 $parts   = accountSecurityNoticeWording($event, $via);
 $SUBJECT = $parts['subject'];
@@ -27,7 +28,7 @@ $greeting = $displayName !== '' ? 'Hi ' . $displayName . ',' : 'Hi,';
 If this was you, there is nothing more to do.
 <?php if ($link !== ''): ?>
 
-If it was not you, open the link below and press "This wasn't me". We then sign you out everywhere and email you a link to choose a new password. The link works once, for <?= (int)$expiresInDays ?> days:
+If it was not you, open the link below and press "This wasn't me". We then sign you out everywhere and email you a link to choose a new password. The link works once, <?= $expiresOn !== '' ? 'until ' . $expiresOn . '. Signing in to your account before then also cancels the deletion' : 'for ' . (int)$expiresInDays . ' days' ?>:
 
 <?= $link ?>
 <?php else: ?>

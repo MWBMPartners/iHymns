@@ -10564,15 +10564,18 @@ if ($action !== null) {
 
             /* #2300 W3/W10 (D-049): for 7 days after a password reset or an email change (including being helped
                back in by somebody else), deleting straight away is not offered; only the 30-day deletion is. If the
-               marker table is missing or cannot be read, the person is treated as not recently changed, so an
-               install without it keeps working. */
+               marker table is missing, the person is treated as not recently changed, so an install without it
+               keeps working. A table that is there but cannot be read answers 503 and nothing is erased. */
             require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'password_reset_admin.php';
             if ($deleteWhen === 'now') {
                 $recentlyHelped = false;
                 try {
                     $recentlyHelped = resetHelpRecentlyHelped($db, $authUserId);
                 } catch (\Throwable $e) {
+                    /* A real read error is not "no recent change": nothing is erased, and the person is asked to try again. */
                     error_log('[account_delete] recent-change marker unreadable: ' . $e->getMessage());
+                    sendJson(['error' => 'Something went wrong. Nothing was changed. Please try again.', 'reason' => 'try_again'], 503);
+                    break;
                 }
                 $mayNow = accountDeletionMayDeleteNow(['recentlyHelped' => $recentlyHelped]);
                 if (!$mayNow['ok']) {
@@ -10580,8 +10583,8 @@ if ($action !== null) {
                     logActivity('account.delete', 'user', (string)$authUserId, ['reason' => RESET_HELP_RECENT_REASON], 'failure', $authUserId);
                     sendJson([
                         'error'        => $graceOffered
-                            ? 'Your password or email address was changed recently, so deleting straight away is not offered. You can choose to delete in 30 days instead.'
-                            : 'Your password or email address was changed recently, so deleting straight away is not offered. Please try again in a few days, or contact the iHymns team.',
+                            ? 'Your password was reset or your email address was changed recently, so deleting straight away is not offered. You can choose to delete in 30 days instead.'
+                            : 'Your password was reset or your email address was changed recently, so deleting straight away is not offered. Please try again in a few days, or contact the iHymns team.',
                         'reason'       => RESET_HELP_RECENT_REASON,
                         'graceOffered' => $graceOffered,
                     ], 409);

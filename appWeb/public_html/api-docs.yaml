@@ -22188,12 +22188,27 @@ paths:
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "409":
           description: "Caller is the last active global_admin — transfer first. Also returned (reason account_writes_off_here) when saving to accounts is paused on this site, and (reason recent_account_help) for 7 days after a password reset, an email-address change or a helped sign-in: \"delete now\" is refused during that week (decision D-049; `graceOffered` says whether the 30-day choice is available). Also `grace_unavailable` when `when=grace` is not offered here. Callers branch on the status plus the reason word."
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Error"
+                  - type: object
+                    properties:
+                      reason:
+                        type: string
+                        description: The word to branch on (for example `recent_account_help`, `grace_unavailable`, `account_writes_off_here`).
+                      graceOffered:
+                        type: boolean
+                        description: Sent with `recent_account_help`. True when "delete in 30 days" can be chosen on this site now.
         "429":
           description: Too many re-auth attempts from this IP
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "503":
           description: |
+            Also `reason: try_again` (nothing was changed) when the 7-day marker or the last-administrator lock
+            could not be read. The rest of this answer is the erasure core REFUSING.
+
             The erasure core REFUSED, and the account is completely untouched
             (#1698). This is an operator condition, not a client error and not
             a server fault: either the `tblUsers.Status` migration has not been
@@ -29438,6 +29453,11 @@ components:
           example: "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
         user:
           $ref: "#/components/schemas/User"
+        deletion_cancelled:
+          type: boolean
+          description: >-
+            Present, and `true`, only when this sign-in cancelled a waiting 30-day account deletion
+            (`auth_login`, `auth_email_login_verify`, `auth_apple`). Absent otherwise. (#2300)
 
     LinkedProvider:
       type: object

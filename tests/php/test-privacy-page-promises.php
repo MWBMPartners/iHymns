@@ -254,6 +254,6 @@ chk('the page says 30 days and a reminder 3 days before: the real constants', AC
 chk('the page says signing in again cancels it, and the deletion happens on or shortly after the date', stripos($text, 'Signing in again before the date cancels the deletion') !== false && stripos($text, 'on or shortly after the date') !== false);
 chk('the page says a person with no email gets no reminder', stripos($text, 'if we do not, we cannot remind you') !== false);
 chk('the page names the two choices exactly as Settings does', stripos($text, 'Delete in 30 days') !== false && stripos($text, 'Delete now') !== false && str_contains($settings, '<strong>Delete in 30 days</strong>') && str_contains($settings, '<strong>Delete now</strong>'));
-chk('the page says "Delete now" waits 7 days after a change: the real hold', ACCOUNT_DELETION_HOLD_DAYS === 7 && RESET_HELP_MARKER_DAYS === 7 && stripos($text, '7 days after your password or email address was changed') !== false);
+chk('the page says "Delete now" waits 7 days after a change: the real hold', ACCOUNT_DELETION_HOLD_DAYS === 7 && RESET_HELP_MARKER_DAYS === 7 && stripos($text, '7 days after your password was reset or your email address was changed') !== false);
 
 exit($fail === 0 ? 0 : 1);

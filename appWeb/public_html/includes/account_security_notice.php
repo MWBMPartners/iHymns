@@ -120,7 +120,7 @@ function accountSecurityDeletionColumnsReady(\mysqli $db): bool
 function accountSecurityNoticeAllowed(\mysqli $db, int $userId): bool
 {
     $since = gmdate('Y-m-d H:i:s', time() - 3600);
-    $stmt = $db->prepare("SELECT COUNT(*) FROM tblAccountSecurityTokens WHERE UserId = ? AND CreatedAt > ? AND Event <> 'helped_reset'");
+    $stmt = $db->prepare("SELECT COUNT(*) FROM tblAccountSecurityTokens WHERE UserId = ? AND CreatedAt > ? AND Event NOT IN ('helped_reset', 'deletion_request')");
     $stmt->bind_param('is', $userId, $since);
     $stmt->execute();
     $n = (int)($stmt->get_result()->fetch_row()[0] ?? 0);
@@ -131,7 +131,7 @@ function accountSecurityNoticeAllowed(\mysqli $db, int $userId): bool
 /**
  * Make a link token. Only its sha256 is stored. Old expired rows are tidied away here.
  */
-function accountSecurityMakeToken(\mysqli $db, int $userId, string $event, ?string $previousEmail = null): ?string
+function accountSecurityMakeToken(\mysqli $db, int $userId, string $event, ?string $previousEmail = null, ?string &$expiresAtOut = null): ?string
 {
     if (!in_array($event, ACCOUNT_SECURITY_EVENTS, true)) {
         return null;
@@ -151,6 +151,7 @@ function accountSecurityMakeToken(\mysqli $db, int $userId, string $event, ?stri
             $expires = (string)$dueRow[0];
         }
     }
+    $expiresAtOut = $expires;
     $old     = gmdate('Y-m-d H:i:s', time() - 86400);
     $del = $db->prepare('DELETE FROM tblAccountSecurityTokens WHERE ExpiresAt < ?');
     $del->bind_param('s', $old);
@@ -205,14 +206,21 @@ function accountSecurityNotify(int $userId, string $event, array $ctx = []): boo
         }
 
         $link = '';
+        $expiresOn = '';
         if (accountSecurityTableReady($db)) {
-            if (!accountSecurityNoticeAllowed($db, $userId)) {
+            /* A deletion-request notice is never held back by the hourly cap: it is the person's own safety net. */
+            if ($event !== 'deletion_request' && !accountSecurityNoticeAllowed($db, $userId)) {
                 logActivity('account.security_notice', 'user', (string)$userId, ['event' => $event, 'sent' => false, 'why' => 'hourly_limit'], 'failure', $userId);
                 return false;
             }
-            $token = accountSecurityMakeToken($db, $userId, $event, $event === 'email_change' ? $to : null);
+            $tokenExpires = null;
+            $token = accountSecurityMakeToken($db, $userId, $event, $event === 'email_change' ? $to : null, $tokenExpires);
             if ($token !== null) {
                 $link = accountSecurityLink($token);
+                if ($event === 'deletion_request' && $tokenExpires !== null) {
+                    require_once __DIR__ . '/account_deletion.php';
+                    $expiresOn = accountDeletionDateWords($tokenExpires);
+                }
             }
         }
 
@@ -232,6 +240,7 @@ function accountSecurityNotify(int $userId, string $event, array $ctx = []): boo
             'via'           => in_array(($ctx['via'] ?? 'self'), ['self', 'reset', 'admin'], true) ? (string)$ctx['via'] : 'self',
             'link'          => $link,
             'expiresInDays' => ACCOUNT_SECURITY_LINK_DAYS,
+            'expiresOn'     => $expiresOn,
         ]);
         logActivity('account.security_notice', 'user', (string)$userId, ['event' => $event, 'sent' => $res->ok, 'button' => $link !== ''], $res->ok ? 'success' : 'failure', $userId);
         /* A deletion request soon after the email address changed: the previous address gets a copy too, with no

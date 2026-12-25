@@ -454,7 +454,7 @@ $appUrl = $app["Application"]["Website"]["URL"];
                     away and your account is kept for 30 days. Signing in again before the date cancels the deletion. If we have
                     an email address for you we send a reminder 3 days before; if we do not, we cannot remind you, so write the
                     date down. The deletion happens on or shortly after the date. <strong>Delete now</strong> is not available for
-                    7 days after your password or email address was changed, or after you were helped back into your account; the
+                    7 days after your password was reset or your email address was changed, or after you were helped back into your account; the
                     30 day choice stays open. Deleting removes your account
                     record and synced data from our live database and revokes any linked Sign in with Apple grant.
                     If you cannot sign in, use the contact link below</li>

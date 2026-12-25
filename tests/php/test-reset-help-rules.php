@@ -232,7 +232,7 @@ chk('the limit counter is read strictly (an error refuses, it never lets request
 chk('the marker word is the same in both files', RESET_HELP_MARKER_EVENT === ACCOUNT_SECURITY_INTERNAL_EVENTS[0] && str_contains($sec, "Event <> 'helped_reset'"));
 chk('the marker is not one of the reportable events', !in_array(RESET_HELP_MARKER_EVENT, ACCOUNT_SECURITY_EVENTS, true) && count(ACCOUNT_SECURITY_EVENTS) === 4);
 chk('the "This wasn\'t me" button refuses the marker (the claim excludes it)', str_contains(body($sec, 'accountSecurityReport'), "Event <> 'helped_reset'"));
-chk('the marker does not count towards the hourly notice cap', str_contains(body($sec, 'accountSecurityNoticeAllowed'), "Event <> 'helped_reset'"));
+chk('the marker does not count towards the hourly notice cap', str_contains(body($sec, 'accountSecurityNoticeAllowed'), "Event NOT IN ('helped_reset', 'deletion_request')"));
 chk('the marker lasts seven days and stores a hash whose raw value is thrown away', RESET_HELP_MARKER_DAYS === 7 && str_contains(body($core, 'resetHelpWriteMarker'), "hash('sha256', random_bytes(32))"));
 
 echo "\n5. the four API actions and the shared identity check\n";
@@ -363,7 +363,7 @@ echo "\n11. 'Delete now' waits after a helped reset (D-049)\n";
 $delCase = $caseOf('account_delete');
 chk('account_delete refuses with 409 and the reason word, after the identity check and before the last-administrator guard',
     inorder($delCase, '_accountDeleteReauth(', "if (\$deleteWhen === 'now')", 'resetHelpRecentlyHelped(', 'RESET_HELP_RECENT_REASON', '], 409)', "'global_admin'"));
-chk('a marker that cannot be read counts as "not recently helped", it never crashes the action', (bool)preg_match('/try \{\s*\$recentlyHelped = resetHelpRecentlyHelped\([^;]*;\s*\} catch \(\\\\Throwable/', $delCase));
+chk('a marker that cannot be read answers 503 try_again and erases nothing; a missing table counts as "not recently helped"', (bool)preg_match('/try \{\s*\$recentlyHelped = resetHelpRecentlyHelped\([^;]*;\s*\} catch \(\\\\Throwable[^}]*try_again/s', $delCase));
 $jsConsts = (string)file_get_contents($web . '/js/constants.js');
 chk('the reason word is the same in PHP and in the browser constants (rule #35)', RESET_HELP_RECENT_REASON === 'recent_account_help' && str_contains($jsConsts, "ACCOUNT_DELETE_RECENT_HELP_REASON = '" . RESET_HELP_RECENT_REASON . "'"));
 chk('the marker lookup refuses nothing when its table is missing (returns false) and counts only unexpired rows', inorder(body($core, 'resetHelpRecentlyHelped'), 'accountSecurityTableReady', 'return false;', 'ExpiresAt > ?'));

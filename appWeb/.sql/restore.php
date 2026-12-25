@@ -300,6 +300,22 @@ try {
 
 $mysql->query('SET FOREIGN_KEY_CHECKS = 1');
 
+/* #2300 W10: a restored copy may hold waiting 30-day deletions whose cancellations (people signing in
+   again) were made after the copy was taken. So every waiting deletion moves 30 days from now and its
+   reminder mark is cleared. Best effort: a problem here never changes the restore result. */
+try {
+    if (!function_exists('accountDeletionPushAllBack')) {
+        $_incDir = defined('IHYMNS_INCLUDES_DIR') ? IHYMNS_INCLUDES_DIR : dirname(__DIR__) . '/public_html/includes';
+        require_once $_incDir . '/account_deletion.php';
+    }
+    $_adMoved = accountDeletionPushAllBack($mysql);
+    if ($_adMoved > 0) {
+        output('  [OK] ' . $_adMoved . ' waiting account deletion(s) moved to 30 days from now');
+    }
+} catch (\Throwable $e) {
+    output('  [NOTE] waiting account deletions were not moved: ' . $e->getMessage());
+}
+
 output('');
 output('Re-check /manage/setup-database to verify table counts.');
 

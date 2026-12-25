@@ -514,8 +514,9 @@ function accountDeletionDateWords(string $dueAtUtc): string
  * reminder carries no sign-in link, on purpose.
  *
  * @param string $kind 'reminder' | 'cancelled' | 'done'
+ * @param string $via  'signin' (the default) or 'admin': who cancelled, for the 'cancelled' wording
  */
-function accountDeletionSendMail(string $kind, string $to, string $displayName, string $dueAtUtc = ''): bool
+function accountDeletionSendMail(string $kind, string $to, string $displayName, string $dueAtUtc = '', string $via = 'signin'): bool
 {
     $to = trim($to);
     if (!in_array($kind, ['reminder', 'cancelled', 'done'], true) || $to === '' || !filter_var($to, FILTER_VALIDATE_EMAIL)) {
@@ -529,6 +530,7 @@ function accountDeletionSendMail(string $kind, string $to, string $displayName, 
         $res = EmailService::sendTemplate('account-deletion-' . $kind, $to, [
             'displayName' => $displayName,
             'dueDate'     => $dueAtUtc !== '' ? accountDeletionDateWords($dueAtUtc) : '',
+            'via'         => $via === 'admin' ? 'admin' : 'signin',
         ]);
         return $res->ok;
     } catch (\Throwable $e) {
@@ -645,7 +647,7 @@ function accountDeletionAdminCancel(\mysqli $db, int $targetId, int $adminId, st
         }
         $mail = trim((string)($row['Email'] ?? ''));
         if ($mail !== '') {
-            accountDeletionSendMail('cancelled', $mail, (string)(($row['DisplayName'] ?? '') !== '' ? $row['DisplayName'] : $row['Username']));
+            accountDeletionSendMail('cancelled', $mail, (string)(($row['DisplayName'] ?? '') !== '' ? $row['DisplayName'] : $row['Username']), '', 'admin');
         }
         if (function_exists('logActivity')) {
             logActivity('account.deletion_cancelled_by_admin', 'user', (string)$targetId, ['reason' => $reason, 'admin' => $adminId], 'success');
@@ -683,7 +685,8 @@ function accountDeletionRecordRun(\mysqli $db): void
 }
 
 /**
- * Move every overdue deletion 7 days ahead (the long-gap guard, and the owner's "after a restore" button).
+ * Move every deletion that is overdue, or due within the next 7 days, to 7 days from now (the long-gap
+ * guard). A date that is further away than that is left alone.
  *
  * @return int how many accounts moved
  */
@@ -692,9 +695,9 @@ function accountDeletionPushOverdue(\mysqli $db): int
     $days = ACCOUNT_DELETION_HOLD_DAYS;
     $st = $db->prepare(
         'UPDATE tblUsers SET DeletionDueAt = DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? DAY), DeletionReminderSentAt = NULL
-          WHERE DeletionDueAt IS NOT NULL AND DeletionDueAt <= UTC_TIMESTAMP()'
+          WHERE DeletionDueAt IS NOT NULL AND DeletionDueAt < DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? DAY)'
     );
-    $st->bind_param('i', $days);
+    $st->bind_param('ii', $days, $days);
     $st->execute();
     $n = $st->affected_rows;
     $st->close();
@@ -745,6 +748,10 @@ function accountDeletionPurgeOne(\mysqli $db, int $userId, ?string $expectedDue 
     try {
         /* The same lock the request path takes, so two administrators cannot both leave. */
         $lockHeld = accountDeletionAdminLockAcquire($db, 5);
+        if (!$lockHeld) {
+            /* Without the last-administrator lock the rule cannot be checked, so nothing is touched. */
+            return 'held';
+        }
         $db->begin_transaction();
         $statusSql = $statusReady ? 'Status' : "'active'";
         $st = $db->prepare(
@@ -838,10 +845,11 @@ function accountDeletionPurgeOne(\mysqli $db, int $userId, ?string $expectedDue 
  * ELI5: send the reminders that are due, then erase the accounts whose date has come, a few at a time.
  * If the last run was too long ago, erase nothing and give everyone more time instead.
  *
- * @param int $limit most accounts to handle in this run
+ * @param int  $limit      most accounts to handle in this run
+ * @param bool $remindOnly true = send due reminders and nothing else (the fallback run)
  * @return array{busy:bool,notReady:bool,reminded:int,erased:int,cancelled:int,held:int,failed:int,gap:int}
  */
-function accountDeletionRunBatch(\mysqli $db, int $limit = ACCOUNT_DELETION_BATCH): array
+function accountDeletionRunBatch(\mysqli $db, int $limit = ACCOUNT_DELETION_BATCH, bool $remindOnly = false): array
 {
     $out = ['busy' => false, 'notReady' => false, 'reminded' => 0, 'erased' => 0, 'cancelled' => 0, 'held' => 0, 'failed' => 0, 'gap' => 0];
     if (!accountDeletionColumnsReady($db)) {
@@ -900,6 +908,11 @@ function accountDeletionRunBatch(\mysqli $db, int $limit = ACCOUNT_DELETION_BATC
             }
         }
 
+        if ($remindOnly) {
+            accountDeletionRecordRun($db);
+            return $out;
+        }
+
         /* 2. Erasures. The query only picks candidates; accountDeletionPurgeOne() decides under the row lock. */
         $minDays = ACCOUNT_DELETION_DAYS;
         $statusClause = userStatusColumnReady($db) ? " AND Status = 'active'" : '';
@@ -937,10 +950,11 @@ function accountDeletionRunBatch(\mysqli $db, int $limit = ACCOUNT_DELETION_BATC
 
 /**
  * The fallback run: after a page has been answered, if the last run is over 26 hours old, claim the turn
- * with one conditional settings update and handle at most ONE account. The long-gap guard applies.
+ * with one conditional settings update and send at most ONE reminder. It never erases anything. The
+ * long-gap guard applies.
  *
- * ELI5: if the daily job ever stops, ordinary traffic nudges things along slowly, one account at a time,
- * rather than doing nothing. It can never erase more than one account per visit.
+ * ELI5: if the daily job ever stops, ordinary traffic keeps the reminders going, one account at a time.
+ * Erasing only ever happens in the daily run.
  *
  * @return array<string,mixed>|null the counts, or null when it was not due or could not claim the turn
  */
@@ -977,7 +991,8 @@ function accountDeletionFallbackRun(\mysqli $db): ?array
         if (accountDeletionGapExceeded($last, $now)) {
             return ['gap' => accountDeletionPushOverdue($db)];
         }
-        return accountDeletionRunBatch($db, 1);
+        /* The fallback only sends reminders. Erasing is left to the daily run. */
+        return accountDeletionRunBatch($db, 1, true);
     } catch (\Throwable $e) {
         error_log('[account_deletion fallback] ' . $e->getMessage());
         return null;

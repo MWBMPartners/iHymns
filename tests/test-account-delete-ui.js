@@ -142,10 +142,10 @@ for (const [status, body, word] of [[409, { reason: C.ACCOUNT_DELETE_RECENT_HELP
 }
 
 console.log('\nthe panel in a browser\n');
-async function page({ status = 200, body = {} } = {}) {
+async function page({ status = 200, body = {}, offered = false, modal = false } = {}) {
     const dom = new JSDOM(`<!doctype html><html><body>${cardHtml}</body></html>`, { url: 'https://example.test/settings' });
     const { window } = dom;
-    Object.assign(globalThis, { window, document: window.document, localStorage: window.localStorage, CustomEvent: window.CustomEvent, Event: window.Event });
+    Object.assign(globalThis, { window, document: window.document, localStorage: window.localStorage, CustomEvent: window.CustomEvent, Event: window.Event, Element: window.Element });
     Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, configurable: true, writable: true });
     globalThis.requestAnimationFrame = (f) => setTimeout(f, 0);
     const requests = [];
@@ -156,7 +156,11 @@ async function page({ status = 200, body = {} } = {}) {
     };
     /* the REAL UserAuth, so the clearing is the real clearing */
     const { UserAuth } = await import(url(path.join(MODULES, 'user-auth.js')) + '?t=' + Math.random());
-    const app = { config: { apiUrl: '/api' }, syncStorage() {}, toasts: [], showToast(m) { this.toasts.push(m); }, router: { navigated: [], navigate(p) { this.navigated.push(p); } } };
+    if (modal) {
+        /* A tiny stand-in for Bootstrap's modal: show() does nothing, hide() says it was hidden. */
+        window.bootstrap = { Modal: class { constructor(el) { this.el = el; } show() {} hide() { this.el.dispatchEvent(new window.Event('hidden.bs.modal')); } dispose() {} } };
+    }
+    const app = { config: { apiUrl: '/api', accountDeletion: offered }, syncStorage() {}, toasts: [], showToast(m) { this.toasts.push(m); }, router: { navigated: [], navigate(p) { this.navigated.push(p); } } };
     app.userAuth = new UserAuth(app);
     app.userAuth.saveCredentials('tok', { id: 7, username: 'ann', email: 'ann@example.test' });
     window.localStorage.setItem(C.STORAGE_FAVORITES, JSON.stringify([{ id: 'MP-1', tags: [] }]));
@@ -214,6 +218,57 @@ async function page({ status = 200, body = {} } = {}) {
         && !Array.from({ length: ls.length }, (_, i) => ls.key(i)).some((k) => k.startsWith(C.STORAGE_STASH_PREFIX)));
     check('...but leaves display settings alone', ls.getItem('ihymns_theme') === 'dark');
     check('...and takes the person to the home page with a toast', app.router.navigated.join() === '/' && app.toasts.length === 1);
+}
+
+{
+    console.log('\nthe 30-day choice and its date\n');
+    const due = '2027-01-24T10:00:00Z';
+    const { window, app, requests, $ } = await page({ status: 200, body: { ok: true, scheduled: true, deleted: false, deletionDueAt: due }, offered: true, modal: true });
+    $('account-delete-open').click();
+    check('where the site offers it, the 30-day choice is shown and ticked', !$('account-delete-grace-row').classList.contains('d-none') && $('account-delete-when-grace').checked === true);
+    $('account-delete-password').value = 'pw'; $('account-delete-typed').value = 'DELETE';
+    $('account-delete-typed').dispatchEvent(new window.Event('input'));
+    $('account-delete-go').click();
+    await flush(80);
+    check('the request asks for "grace"', requests.length === 1 && requests[0].body.when === 'grace', JSON.stringify(requests));
+    check('the person is signed out and the "Your data" card is hidden', !app.userAuth.isLoggedIn() && window.document.getElementById('settings-account-data-card').classList.contains('d-none'));
+    const dlg = window.document.querySelector('.modal[role="alertdialog"]');
+    check('the date is shown in the shared dialog, which is outside the card', !!dlg && !window.document.getElementById('settings-account-data-card').contains(dlg) && /2027-01-24/.test(dlg.textContent), dlg ? dlg.textContent : 'no dialog');
+    check('...with the cancel-by-signing-in wording', !!dlg && /Sign in before then to cancel/.test(dlg.textContent));
+    check('...and, with an email address on the account, the reminder wording', !!dlg && /reminder 3 days before/.test(dlg.textContent));
+    check('the dialog stays until it is closed (still there after the sign-out has finished)', !!window.document.querySelector('.modal[role="alertdialog"]'));
+    window.document.querySelector('.modal[role="alertdialog"] button[data-choice="ok"]').click();
+    await flush(20);
+    check('closing it removes it', !window.document.querySelector('.modal[role="alertdialog"]'));
+}
+{
+    const line = M.scheduledDeletionMessage('2027-01-24T10:00:00Z', false);
+    check('with no email address the words ask the person to write the date down', /Write this date down/.test(line) && /cancel/.test(line) && !/reminder/.test(line));
+}
+{
+    check('the 7-day refusal says "reset" and drops the 30-day offer where it is not offered',
+        /password was reset/.test(M.deleteMessageForResponse(409, C.ACCOUNT_DELETE_RECENT_HELP_REASON, false)) && !/Delete in 30 days/.test(M.deleteMessageForResponse(409, C.ACCOUNT_DELETE_RECENT_HELP_REASON, false))
+        && /Delete in 30 days/.test(M.deleteMessageForResponse(409, C.ACCOUNT_DELETE_RECENT_HELP_REASON, true)));
+    const r = await M.deleteAccount({ password: 'pw', typed: 'DELETE' }, { request: async () => respond(409, { reason: C.ACCOUNT_DELETE_RECENT_HELP_REASON, graceOffered: false }) });
+    check('the reply\'s graceOffered field is honoured', r.ok === false && !/Delete in 30 days/.test(r.message));
+}
+{
+    console.log('\nevery config key the scripts read is written by index.php (tree-derived)\n');
+    const indexSrc = fs.readFileSync(path.join(PUB, 'index.php'), 'utf8');
+    const readKeys = new Map();
+    const walk = (dir) => { for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, e.name);
+        if (e.isDirectory()) { if (e.name !== 'vendor') walk(full); continue; }
+        if (!e.name.endsWith('.js')) continue;
+        const text = fs.readFileSync(full, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+        for (const m of text.matchAll(/iHymnsApp\??\.config\??\.([A-Za-z_]+)/g)) { if (!readKeys.has(m[1])) readKeys.set(m[1], path.relative(PUB, full)); }
+    } };
+    walk(path.join(PUB, 'js'));
+    check('the scan found the keys that scripts read (at least accountDeletion)', readKeys.has('accountDeletion'), [...readKeys.keys()].join(','));
+    for (const [key, file] of readKeys) {
+        check(`index.php writes "${key}" (read by ${file})`, new RegExp(`'${key}'\\s*=>`).test(indexSrc));
+    }
+    check('index.php writes accountDeletion from the real switch', /'accountDeletion'\s*=>\s*accountDeletionActiveHere\(\)/.test(indexSrc));
 }
 
 if (failures) { console.log(`\n${failures} failure(s)`); process.exit(1); }

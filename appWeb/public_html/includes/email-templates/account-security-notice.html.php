@@ -20,6 +20,7 @@ $detail        = isset($detail) ? (string)$detail : '';
 $via           = isset($via) ? (string)$via : 'self';
 $link          = isset($link) ? (string)$link : '';
 $expiresInDays = isset($expiresInDays) ? (int)$expiresInDays : 7;
+$expiresOn     = isset($expiresOn) ? (string)$expiresOn : '';
 
 $parts   = accountSecurityNoticeWording($event, $via);
 $SUBJECT = $parts['subject'];
@@ -34,7 +35,7 @@ ob_start();
 <p><?= $e($parts['sentence']) ?><?= $detail !== '' ? ' ' . $e($detail) : '' ?><?= $whenUtc !== '' ? ' (' . $e($whenUtc) . ')' : '' ?>.</p>
 <p>If this was you, there is nothing more to do.</p>
 <?php if ($link !== ''): ?>
-<p>If it was not you, press the button. It opens a page where you confirm; we then sign you out everywhere and email you a link to choose a new password. The button works once, for <?= (int)$expiresInDays ?> days.</p>
+<p>If it was not you, press the button. It opens a page where you confirm; we then sign you out everywhere and email you a link to choose a new password. The button works once, <?= $expiresOn !== '' ? 'until ' . $e($expiresOn) . '. Signing in to your account before then also cancels the deletion' : 'for ' . (int)$expiresInDays . ' days' ?>.</p>
 <p style="margin:20px 0;">
   <a class="btn" href="<?= $e($link) ?>">This wasn't me</a>
 </p>

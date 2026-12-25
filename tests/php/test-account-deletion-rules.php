@@ -202,7 +202,7 @@ chk('the run limit is capped at the batch size', str_contains($batch, 'min(ACCOU
 chk('the candidates need 30 days since the request AND the date passed', str_contains($batch, 'DeletionRequestedAt <= DATE_SUB(UTC_TIMESTAMP(), INTERVAL ? DAY)') && str_contains($batch, 'DeletionDueAt <= UTC_TIMESTAMP()'));
 chk('disabled accounts are never candidates', str_contains($batch, 'IsActive = 1'));
 $fb = body($core, 'accountDeletionFallbackRun');
-chk('the fallback handles at most one account', str_contains($fb, 'accountDeletionRunBatch($db, 1)'));
+chk('the fallback handles at most one account, and only sends reminders', str_contains($fb, 'accountDeletionRunBatch($db, 1, true)'));
 chk('the fallback claims the turn with a conditional update and never starts the clock', str_contains($fb, 'SettingValue = ?') && str_contains($fb, 'AND SettingValue = ?') && str_contains($fb, '$last === null'));
 chk('the fallback applies the long-gap guard', str_contains($fb, 'accountDeletionGapExceeded($last, $now)'));
 chk('reactivation moves the date at least 7 days ahead', str_contains(body($core, 'accountDeletionExtendOnReactivate'), 'GREATEST(DeletionDueAt, DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? DAY))'));
@@ -295,6 +295,43 @@ chk('both entry points check the rank rule before calling it', inorder($usersPg,
 chk('the people list shows the waiting date and the cancel button only while one is waiting', str_contains($usersPg, "!empty(\$u['deletion_due_at'])") && str_contains($usersPg, 'openCancelDeletionModal('));
 chk('a public page is hidden while a deletion waits', str_contains(src($web . '/includes/public_profile.php'), 'u.DeletionDueAt IS NULL'));
 chk('a photo is not served while a deletion waits', str_contains(src($web . '/includes/avatar.php'), 'DeletionDueAt` IS NOT NULL'));
+
+echo "\nThe erase decision is made in order, under the lock (#2300 review)\n";
+$purge2 = body($core, 'accountDeletionPurgeOne');
+chk('only a verdict of "erase" reaches the eraser: anything else is skipped first', inorder($purge2, "if (\$verdict['action'] !== 'erase') {", "return 'skipped'", 'accountErase('));
+chk('a live sign-in is counted from the database and fed to the verdict as it is', str_contains($purge2, '$live = (int)($st->get_result()->fetch_row()[0] ?? 0) > 0;') && str_contains($purge2, "'hasLiveSignIn'     => \$live,") && !preg_match('/\$live\s*=\s*(false|0)\s*;/', $purge2));
+chk('a "cancel" verdict cancels, commits and stops before the eraser', inorder($purge2, "\$verdict['action'] === 'cancel'", "accountDeletionCancel(\$db, \$userId, 'signed_in_again')", "return 'cancelled'", 'accountErase('));
+chk('a "hold" verdict stops before the eraser', inorder($purge2, "\$verdict['action'] === 'hold'", "return 'held'", 'accountErase('));
+chk('a run that cannot get the last-administrator lock holds the account and touches nothing', inorder($purge2, '$lockHeld = accountDeletionAdminLockAcquire(', 'if (!$lockHeld) {', "return 'held'", 'begin_transaction()'));
+$batch2 = body($core, 'accountDeletionRunBatch');
+chk('a run that cannot get the run lock stops at once, before it looks at anything', inorder($batch2, 'if (!$got) {', "\$out['busy'] = true", 'return $out', 'accountDeletionLastRunTs()'));
+chk('a reminders-only run stops before the erasures and is the only way the fallback calls it', inorder($batch2, 'if ($remindOnly) {', 'return $out', 'accountDeletionPurgeOne(') && str_contains($batch2, 'bool $remindOnly = false'));
+chk('the long-gap move reaches every deletion due within the next 7 days', str_contains(body($core, 'accountDeletionPushOverdue'), 'DeletionDueAt < DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? DAY)'));
+chk('an administrator cancel sends the "administrator cancelled" wording', str_contains(body($core, 'accountDeletionAdminCancel'), "accountDeletionSendMail('cancelled'") && str_contains(body($core, 'accountDeletionAdminCancel'), "'admin');") && str_contains(body($core, 'accountDeletionSendMail'), "'via'"));
+chk('both cancelled-email templates have the administrator wording', str_contains(src("$web/includes/email-templates/account-deletion-cancelled.html.php"), 'administrator') && str_contains(src("$web/includes/email-templates/account-deletion-cancelled.txt.php"), 'administrator'));
+
+echo "\nThe web request for a deletion, in order (#2300 review)\n";
+$ad0 = strpos($api, "case 'account_delete':");
+$ad1 = $ad0 === false ? false : strpos($api, "\n        case '", $ad0 + 10);
+$adCase = $ad0 === false ? '' : substr($api, $ad0, ($ad1 === false ? 40000 : $ad1 - $ad0));
+chk('the 30-day branch schedules, answers and stops before any erasing code', inorder($adCase, "if (\$deleteWhen === 'grace') {", 'accountDeletionGraceFlow(', 'sendJson($grace[\'body\']);', 'break;', 'accountErase('));
+chk('"Delete now" is refused during the 7-day hold, with the reason word, before anything is erased', inorder($adCase, "if (!\$mayNow['ok']) {", 'RESET_HELP_RECENT_REASON', '409', 'accountErase('));
+chk('the refusal says whether the 30-day choice is offered, and its words name a reset, not a bare change', inorder($adCase, '$graceOffered = accountDeletionActiveHere($db)', "'graceOffered' => \$graceOffered") && str_contains($adCase, 'Your password was reset or your email address was changed recently'));
+chk('a marker table that cannot be read answers 503 try_again and erases nothing', inorder($adCase, 'resetHelpRecentlyHelped(', 'catch (\Throwable $e)', "'reason' => 'try_again'", '503', 'accountDeletionMayDeleteNow('));
+chk('the deletion-request notice is not held back by the hourly limit, and the hourly count ignores it', str_contains(body($sec, 'accountSecurityNotify'), "\$event !== 'deletion_request' && !accountSecurityNoticeAllowed(") && str_contains(body($sec, 'accountSecurityNoticeAllowed'), "'deletion_request'"));
+chk('the deletion email names the date its button works until', inorder(body($sec, 'accountSecurityNotify'), '$tokenExpires', "'expiresOn'") && str_contains(src("$web/includes/email-templates/account-security-notice.html.php"), '$expiresOn'));
+chk('the runner key test stays "no key, or wrong key"', str_contains($run, "\$provided === '' || !hash_equals(\$expected, \$provided)"));
+chk('the runner loads the activity log', str_contains($run, "'activity_log.php'"));
+chk("the \"This wasn't me\" report cancels a waiting deletion and says so", inorder(body($sec, 'accountSecurityReport'), "accountDeletionCancel(\$db, \$userId, 'security_report')", "\$out['deletionCancelled'] = true"));
+
+echo "\nThe pieces the page and a restore depend on (#2300 review)\n";
+$indexSrc = src($web . '/index.php');
+$indexCfg = (string)preg_replace('/\s+/', ' ', $indexSrc);
+chk('the page tells the browser whether the 30-day choice is offered here', str_contains($indexCfg, "'accountDeletion' => accountDeletionActiveHere()") && str_contains($indexSrc, "'account_deletion_gate.php'"));
+$restoreSrc = src($repo . '/appWeb/.sql/restore.php');
+chk('the app\'s own restore moves every waiting deletion to 30 days from now, after the data step', inorder($restoreSrc, 'SET FOREIGN_KEY_CHECKS = 1', 'accountDeletionPushAllBack(', '$mysql->close()'));
+chk('the settings page shows the cancel-by-signing-in wording above the 30-day choice', str_contains(src($web . '/includes/pages/settings.php'), 'signing in again before the date cancels it'));
+chk('the owner card no longer says "Delete now" is always offered', !str_contains((string)file_get_contents($web . '/manage/configuration.php'), '&ldquo;Delete now&rdquo; is always available'));
 
 echo "\n" . ($fail === 0 ? 'All account-deletion rule checks passed.' : "$fail check(s) FAILED.") . "\n";
 exit($fail === 0 ? 0 : 1);

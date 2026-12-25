@@ -162,6 +162,7 @@ enforceMaintenanceForPublicSite();
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'search_visibility.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'cross_site_sync.php'; /* #2143 — per-channel switch for the settings sync */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'profile_sync.php'; /* account/profile rewrite PR 2a — the new-account-behaviour switch + "table exists" check */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'account_deletion_gate.php'; /* #2300 W10 — the "delete in 30 days" switch (accountDeletionActiveHere() fails closed) */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'device_signin_gate.php'; /* PR 3 H2 — the one-sign-in-per-device switch (deviceSigninActiveHere() loads its helpers only when ticked) */
 $searchEngineHidden = !searchEngineVisibleHere();
 searchVisibilityEmitNoindexHeader();
@@ -2267,6 +2268,8 @@ if (!empty($breadcrumbItems)) {
             'profileSync'     => ['enabled' => profileSyncActiveHere()],
             /* PR 3 H2: true only when this channel's switch is ticked AND the database objects exist. Off by default. */
             'deviceSignin'    => ['enabled' => deviceSigninActiveHere()],
+            /* #2300 W10: true only where "delete in 30 days" is switched on AND set up here. js/modules/account-data.js reads it. */
+            'accountDeletion' => accountDeletionActiveHere(),
             'analytics'       => [
                 'hasGa4'       => !empty(APP_CONFIG['analytics']['google_analytics_id']),
                 'hasClarity'   => !empty(APP_CONFIG['analytics']['clarity_id']),
