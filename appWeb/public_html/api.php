@@ -10481,8 +10481,8 @@ if ($action !== null) {
             $reauthMethod = (string)$reauth['method'];
 
             /* #2300 W3 (D-049): for 7 days after a person was helped back into their account, deleting it
-               straight away is not offered. Fails open to "not recently helped" if the marker table is
-               missing or cannot be read, so an install without it keeps working. */
+               straight away is not offered. If the marker table is missing or cannot be read, the person is treated as
+               not recently helped, so an install without it keeps working. */
             require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'password_reset_admin.php';
             $recentlyHelped = false;
             try {

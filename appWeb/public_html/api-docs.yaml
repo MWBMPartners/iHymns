@@ -22170,7 +22170,7 @@ paths:
           description: Cross-origin request rejected (CSRF gate)
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "409":
-          description: "Caller is the last active global_admin — transfer first. Also returned (reason account_writes_off_here) when saving to accounts is paused on this site, and (reason recent_account_help) for 7 days after the person was helped back into the account with a link made by an administrator: only the slower deletion is offered during that week (decision D-049). Callers branch on the status plus the reason word."
+          description: "Caller is the last active global_admin — transfer first. Also returned (reason account_writes_off_here) when saving to accounts is paused on this site, and (reason recent_account_help) for 7 days after the person was helped back into the account with a link made by an administrator: deleting the account is refused during that week (decision D-049). Callers branch on the status plus the reason word."
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "429":
           description: Too many re-auth attempts from this IP
