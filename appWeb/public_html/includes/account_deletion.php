@@ -535,6 +535,75 @@ function accountDeletionSendMail(string $kind, string $to, string $displayName, 
 }
 
 /* =========================================================================
+ * ASKING FOR DELETION IN 30 DAYS
+ * ========================================================================= */
+
+/**
+ * Do the steps of "delete in 30 days" once the caller has proved who the person is and checked the
+ * last-administrator rule. Returns a status and body so a test can call it without the web layer.
+ *
+ * ELI5: sign the person out everywhere FIRST. If that fails, stop: nothing has been scheduled, so nothing
+ * is half done. Then, all in one unit: set the date, and throw away every emailed sign-in code, every
+ * unused reset link and every waiting TV pairing code, so an old code can never quietly cancel the
+ * deletion afterwards.
+ *
+ * Detailed: apiTokenRevokeAllForUser() opens its own transaction, so it runs OUTSIDE ours. If the process
+ * stops between the two steps the person is signed out and nothing is scheduled; they simply ask again.
+ * Apple's permission is NOT withdrawn here (a cancelled deletion would leave Apple sign-in broken); the
+ * daily run withdraws it after erasing.
+ *
+ * @return array{status:int,body:array<string,mixed>,new:bool}
+ */
+function accountDeletionGraceFlow(\mysqli $db, int $userId): array
+{
+    $fail = static fn(int $status, string $reason, string $sentence): array
+        => ['status' => $status, 'body' => ['error' => $sentence, 'reason' => $reason], 'new' => false];
+    if ($userId <= 0 || !accountDeletionColumnsReady($db)) {
+        return $fail(409, 'grace_unavailable', 'Deleting after 30 days is not available on this site right now.');
+    }
+    try {
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'api_tokens.php';
+        apiTokenRevokeAllForUser($db, $userId, null, 'deletion_requested');
+    } catch (\Throwable $e) {
+        error_log('[account_deletion grace] could not end sign-ins: ' . $e->getMessage());
+        return $fail(503, 'try_again', 'Something went wrong. Nothing was changed. Please try again.');
+    }
+    $db->begin_transaction();
+    try {
+        $req = accountDeletionRequest($db, $userId);
+        if ($req['dueAt'] === null) {
+            $db->rollback();
+            return $fail(503, 'try_again', 'Something went wrong. Nothing was changed. Please try again.');
+        }
+        $st = $db->prepare('DELETE FROM tblEmailLoginTokens WHERE UserId = ?');
+        $st->bind_param('i', $userId);
+        $st->execute();
+        $st->close();
+        $st = $db->prepare('DELETE FROM tblPasswordResetTokens WHERE UserId = ? AND Used = 0');
+        $st->bind_param('i', $userId);
+        $st->execute();
+        $st->close();
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'device_code.php';
+        if (authDeviceCodesTableExists($db)) {
+            $st = $db->prepare('DELETE FROM tblAuthDeviceCodes WHERE UserId = ?');
+            $st->bind_param('i', $userId);
+            $st->execute();
+            $st->close();
+        }
+        $db->commit();
+    } catch (\Throwable $e) {
+        try { $db->rollback(); } catch (\Throwable $_e) { /* nothing more to do */ }
+        error_log('[account_deletion grace] ' . $e->getMessage());
+        return $fail(503, 'try_again', 'Something went wrong. Nothing was changed. Please try again.');
+    }
+    return [
+        'status' => 200,
+        'body'   => ['ok' => true, 'scheduled' => true, 'deleted' => false, 'deletionDueAt' => str_replace(' ', 'T', (string)$req['dueAt']) . 'Z'],
+        'new'    => $req['new'],
+    ];
+}
+
+/* =========================================================================
  * THE DAILY RUN
  * ========================================================================= */
 

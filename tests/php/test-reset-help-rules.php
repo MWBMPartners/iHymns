@@ -362,7 +362,7 @@ chk('the two link actions answer 503 if anything escapes, rather than losing a m
 echo "\n11. 'Delete now' waits after a helped reset (D-049)\n";
 $delCase = $caseOf('account_delete');
 chk('account_delete refuses with 409 and the reason word, after the identity check and before the last-administrator guard',
-    inorder($delCase, '_accountDeleteReauth(', 'resetHelpRecentlyHelped(', 'if ($recentlyHelped)', 'RESET_HELP_RECENT_REASON', '], 409)', "'global_admin'"));
+    inorder($delCase, '_accountDeleteReauth(', "if (\$deleteWhen === 'now')", 'resetHelpRecentlyHelped(', 'RESET_HELP_RECENT_REASON', '], 409)', "'global_admin'"));
 chk('a marker that cannot be read counts as "not recently helped", it never crashes the action', (bool)preg_match('/try \{\s*\$recentlyHelped = resetHelpRecentlyHelped\([^;]*;\s*\} catch \(\\\\Throwable/', $delCase));
 $jsConsts = (string)file_get_contents($web . '/js/constants.js');
 chk('the reason word is the same in PHP and in the browser constants (rule #35)', RESET_HELP_RECENT_REASON === 'recent_account_help' && str_contains($jsConsts, "ACCOUNT_DELETE_RECENT_HELP_REASON = '" . RESET_HELP_RECENT_REASON . "'"));

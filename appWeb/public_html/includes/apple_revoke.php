@@ -93,3 +93,63 @@ function _accountDeleteRevokeApple(array $linkRow, string $reauthMethod, array $
         return 'failed';
     }
 }
+
+/**
+ * Keep Apple's permission note for a person who asked for deletion in 30 days (#2300 W10).
+ *
+ * ELI5: when somebody asks for deletion in 30 days we must NOT withdraw Apple's permission yet, or a
+ * cancelled deletion would leave Apple sign-in broken. But if the app sent only a one-time code (and we
+ * hold no long-lived token for them), that code is spent now and the token it gives is stored the way
+ * sign-in stores it, so the daily run can withdraw permission after erasing.
+ *
+ * Best effort: never throws; a failure is simply "nothing stored".
+ *
+ * @return string 'stored' | 'already_held' | 'skipped_no_link' | 'skipped_no_key' | 'skipped_no_code' | 'failed'
+ */
+function appleStoreRefreshTokenFromCode(\mysqli $db, int $userId, string $reauthMethod, array $body): string
+{
+    try {
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'account_reauth.php';
+        if (!_accountDeleteSiwaTablesReady($db)) {
+            return 'skipped_no_link';
+        }
+        $st = $db->prepare("SELECT RefreshToken FROM tblUserAuthProviders WHERE UserId = ? AND Provider = 'apple'");
+        $st->bind_param('i', $userId);
+        $st->execute();
+        $row = $st->get_result()->fetch_row();
+        $st->close();
+        if ($row === null) {
+            return 'skipped_no_link';
+        }
+        if ($row[0] !== null && (string)$row[0] !== '') {
+            return 'already_held';
+        }
+        $code = $body['authorizationCode'] ?? null;
+        if ($reauthMethod !== 'siwa' || !is_string($code) || $code === '') {
+            return 'skipped_no_code';
+        }
+        $teamId = (string)(getAppSetting('apple_team_id', '') ?? '');
+        $keyId  = (string)(getAppSetting('apple_siwa_key_id', '') ?? '');
+        $p8Pem  = (string)(getAppSetting('apple_siwa_private_key', '') ?? '');
+        if ($teamId === '' || $keyId === '' || $p8Pem === '') {
+            return 'skipped_no_key';
+        }
+        $secret = appleSiwaBuildClientSecret($teamId, $keyId, IHYMNS_SIWA_CLIENT_ID, $p8Pem, time());
+        if ($secret === null) {
+            return 'skipped_no_key';
+        }
+        $resp = appleSiwaExchangeCode($code, $secret, IHYMNS_SIWA_CLIENT_ID);
+        if ($resp === null || empty($resp['refresh_token']) || !is_string($resp['refresh_token'])) {
+            return 'failed';
+        }
+        $token = $resp['refresh_token'];
+        $up = $db->prepare("UPDATE tblUserAuthProviders SET RefreshToken = ? WHERE UserId = ? AND Provider = 'apple'");
+        $up->bind_param('si', $token, $userId);
+        $up->execute();
+        $up->close();
+        return 'stored';
+    } catch (\Throwable $e) {
+        error_log('[apple_revoke store] ' . $e->getMessage());
+        return 'failed';
+    }
+}

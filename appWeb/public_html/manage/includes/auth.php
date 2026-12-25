@@ -1198,9 +1198,9 @@ function resetPassword(string $token, string $newPassword): bool
         $up->execute();
         $up->close();
 
-        if ($kind !== RESET_HELP_KIND_EMAIL) {
-            resetHelpWriteMarker($db, $resetUserId);
-        }
+        /* D-049 (#2300 W10): every reset, however the link was made, starts the 7 days in which only the
+           30-day deletion is offered. The marker is written in the same unit as the password. */
+        resetHelpWriteMarker($db, $resetUserId);
         $db->commit();
     } catch (\Throwable $e) {
         try { $db->rollback(); } catch (\Throwable $_e) { /* nothing more to do */ }

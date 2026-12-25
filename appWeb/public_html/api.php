@@ -10438,6 +10438,21 @@ if ($action !== null) {
             $db = getDbMysqli();
             $clientIp = $_SERVER['REMOTE_ADDR'] ?? '';
 
+            /* #2300 W10: "delete in 30 days" (`grace`) or "delete now" (`now`). An installed Apple app sends no
+               `when`, which means "now", exactly as before. A value that is present but unknown is refused, and
+               asking for `grace` where it is switched off or not set up is refused too: NOTHING falls through to
+               erasing. These answers carry a `reason` word; clients branch on status plus reason (rule #35). */
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'account_deletion_gate.php';
+            $deleteWhen = accountDeletionWhen($body);
+            if ($deleteWhen === null) {
+                sendJson(['error' => 'Choose "delete in 30 days" or "delete now".', 'reason' => 'invalid_when'], 400);
+                break;
+            }
+            if ($deleteWhen === 'grace' && !accountDeletionActiveHere($db)) {
+                sendJson(accountDeletionUnavailableBody(), 409);
+                break;
+            }
+
             /* Rate-limit re-auth guesses — without this, the re-auth rungs
                below (password / email code) are a guessing oracle. */
             $stmt = $db->prepare(
@@ -10482,37 +10497,71 @@ if ($action !== null) {
             }
             $reauthMethod = (string)$reauth['method'];
 
-            /* #2300 W3 (D-049): for 7 days after a person was helped back into their account, deleting it
-               straight away is not offered. If the marker table is missing or cannot be read, the person is treated as
-               not recently helped, so an install without it keeps working. */
+            /* #2300 W3/W10 (D-049): for 7 days after a password reset or an email change (including being helped
+               back in by somebody else), deleting straight away is not offered; only the 30-day deletion is. If the
+               marker table is missing or cannot be read, the person is treated as not recently changed, so an
+               install without it keeps working. */
             require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'password_reset_admin.php';
-            $recentlyHelped = false;
-            try {
-                $recentlyHelped = resetHelpRecentlyHelped($db, $authUserId);
-            } catch (\Throwable $e) {
-                error_log('[account_delete] helped-back-in marker unreadable: ' . $e->getMessage());
-            }
-            if ($recentlyHelped) {
-                logActivity('account.delete', 'user', (string)$authUserId, ['reason' => RESET_HELP_RECENT_REASON], 'failure', $authUserId);
-                sendJson([
-                    'error'  => 'This account was recently helped back in, so it cannot be deleted straight away. Please try again in a few days, or contact the iHymns team.',
-                    'reason' => RESET_HELP_RECENT_REASON,
-                ], 409);
-                break;
+            if ($deleteWhen === 'now') {
+                $recentlyHelped = false;
+                try {
+                    $recentlyHelped = resetHelpRecentlyHelped($db, $authUserId);
+                } catch (\Throwable $e) {
+                    error_log('[account_delete] recent-change marker unreadable: ' . $e->getMessage());
+                }
+                $mayNow = accountDeletionMayDeleteNow(['recentlyHelped' => $recentlyHelped]);
+                if (!$mayNow['ok']) {
+                    $graceOffered = accountDeletionActiveHere($db);
+                    logActivity('account.delete', 'user', (string)$authUserId, ['reason' => RESET_HELP_RECENT_REASON], 'failure', $authUserId);
+                    sendJson([
+                        'error'        => $graceOffered
+                            ? 'Your password or email address was changed recently, so deleting straight away is not offered. You can choose to delete in 30 days instead.'
+                            : 'Your password or email address was changed recently, so deleting straight away is not offered. Please try again in a few days, or contact the iHymns team.',
+                        'reason'       => RESET_HELP_RECENT_REASON,
+                        'graceOffered' => $graceOffered,
+                    ], 409);
+                    break;
+                }
             }
 
-            /* Last-global-admin guard — self-service deletion must never
-               brick /manage by removing the only remaining admin. */
+            /* Last-global-admin guard — self-service deletion must never brick /manage by removing the only
+               remaining admin. #2300 W10: administrators who are themselves waiting to be deleted do not count,
+               and one shared named lock covers this path, the 30-day path and the daily run, so two
+               administrators cannot both leave at once. The lock is held until the request ends. */
             if ((string)($userDetail['Role'] ?? '') === 'global_admin') {
-                $stmt = $db->prepare("SELECT COUNT(*) FROM tblUsers WHERE Role = 'global_admin' AND IsActive = 1 AND Id != ?");
-                $stmt->bind_param('i', $authUserId);
-                $stmt->execute();
-                $otherAdmins = (int)($stmt->get_result()->fetch_row()[0] ?? 0);
-                $stmt->close();
-                if ($otherAdmins === 0) {
+                if (!accountDeletionAdminLockAcquire($db, 5)) {
+                    sendJson(['error' => 'Something went wrong. Nothing was changed. Please try again.', 'reason' => 'try_again'], 503);
+                    break;
+                }
+                register_shutdown_function(static function () use ($db): void { accountDeletionAdminLockRelease($db); });
+                if (!accountDeletionOtherAdminAvailable($db, $authUserId)) {
                     sendJson(['error' => 'Transfer Global Admin to another account first.'], 409);
                     break;
                 }
+            }
+
+            /* #2300 W10: "delete in 30 days". Nothing is erased here. Apple's permission is kept (a cancelled
+               deletion must leave Apple sign-in working); if only a one-time code was sent, it is spent now to
+               keep a token the daily run can use after erasing. */
+            if ($deleteWhen === 'grace') {
+                require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'apple_revoke.php';
+                $appleKept = appleStoreRefreshTokenFromCode($db, $authUserId, $reauthMethod, $body);
+                $grace = accountDeletionGraceFlow($db, $authUserId);
+                if ($grace['status'] !== 200) {
+                    logActivity('account.delete', 'user', (string)$authUserId, ['reason' => (string)($grace['body']['reason'] ?? 'failed'), 'when' => 'grace'], 'failure', $authUserId);
+                    sendJson($grace['body'], $grace['status']);
+                    break;
+                }
+                clearAuthTokenCookie();
+                logActivity('account.delete_requested', 'user', (string)$authUserId, [
+                    'when' => 'grace', 'new' => $grace['new'], 'apple_token' => $appleKept, 'reauth_method' => $reauthMethod,
+                ], 'success', $authUserId);
+                if ($grace['new']) {
+                    require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'account_security_notice.php';
+                    accountSecurityNotify($authUserId, 'deletion_request', []);
+                }
+                sendJson($grace['body']);
+                break;
             }
 
             /* Pre-transaction (§3.3A): best-effort Apple revoke, BEFORE the

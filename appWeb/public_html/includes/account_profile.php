@@ -227,6 +227,9 @@ function accountProfileApply(\mysqli $db, int $userId, string $displayName, ?str
             $stmt->close();
 
             accountProfileCancelWaitingLinks($db, $userId, $oldEmail);
+            /* D-049 (#2300 W10): a changed address starts the 7 days in which only the 30-day deletion is offered. */
+            require_once __DIR__ . '/password_reset_admin.php';
+            resetHelpWriteMarker($db, $userId);
             $db->commit();
         } catch (\Throwable $e) {
             $db->rollback();
