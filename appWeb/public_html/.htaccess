@@ -155,6 +155,11 @@ RewriteRule ^webhook-drain$ webhook-drain.php [QSA,L]
 # @see appWeb/public_html/language-registry-refresh.php  the endpoint (+ its own doc-block)
 RewriteRule ^language-registry-refresh$ language-registry-refresh.php [QSA,L]
 
+# /account-deletion-run → account-deletion-run.php (#2300). The daily scheduled call; the .php name is blocked
+# by the rule above, so this extensionless alias is the only way in.
+# @see appWeb/public_html/account-deletion-run.php
+RewriteRule ^account-deletion-run$ account-deletion-run.php [QSA,L]
+
 # /opcache-bust → opcache-bust.php (the post-deploy cache clear in deploy.yml).
 # The fifth instance of the same lesson: deploy.yml asked for the .php address,
 # which the "block direct .php" rule answers with 404, so every deploy logged

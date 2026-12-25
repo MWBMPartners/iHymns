@@ -1356,6 +1356,54 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 error_log('[manage configuration save_device_signin] ' . $e->getMessage());
                 $saveError = 'Save failed: ' . $e->getMessage();
             }
+        } elseif ($action === 'save_account_deletion') {
+            /* The 30-day account deletion card (#2300). Three buttons share this one action:
+               "Generate key" (a fresh 192-bit key, shown ONCE), "Save" (which sites offer the 30-day
+               option; the ticks are refused until a daily run has succeeded, so a site can never offer a
+               promise nothing is keeping), and "Move all waiting deletions back by 30 days" (for after a
+               database backup is restored). Unticking only stops NEW requests; waiting ones carry on. */
+            require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'account_deletion_gate.php';
+            try {
+                $adDo = (string)($_POST['account_deletion_do'] ?? 'save');
+                if ($adDo === 'generate_key') {
+                    $adKey = bin2hex(random_bytes(24));
+                    $saveSetting($db, ACCOUNT_DELETION_RUNNER_KEY, $adKey);
+                    $accountDeletionNewKey = $adKey; /* one-shot render variable, never stored in the page */
+                    if (function_exists('logActivity')) {
+                        logActivity('app_setting.update', 'app_setting', ACCOUNT_DELETION_RUNNER_KEY, ['keys' => [ACCOUNT_DELETION_RUNNER_KEY]], 'success');
+                    }
+                    $saveSuccess = 'A new key was made. Copy it now: it is shown only once.';
+                } elseif ($adDo === 'push_back') {
+                    $adMoved = accountDeletionPushAllBack($db);
+                    if (function_exists('logActivity')) {
+                        logActivity('account.deletion_push_back', 'app_setting', ACCOUNT_DELETION_SETTING_KEY, ['count' => $adMoved], 'success');
+                    }
+                    $saveSuccess = 'Moved ' . $adMoved . ' waiting deletion(s) back by 30 days.';
+                } else {
+                    $adValid = ['alpha', 'beta', 'production'];
+                    $adOut = [];
+                    foreach ((array)($_POST['account_deletion_ch'] ?? []) as $c) {
+                        $c = trim((string)$c);
+                        if (in_array($c, $adValid, true) && !in_array($c, $adOut, true)) {
+                            $adOut[] = $c;
+                        }
+                    }
+                    $adReady = accountDeletionLastRunTs() !== null;
+                    if ($adOut !== [] && !$adReady) {
+                        $saveError = 'Not saved. Run the daily job once by hand first: the 30-day option stays locked until a run has worked.';
+                    } else {
+                        $adCsv = $adOut === [] ? 'none' : implode(',', $adOut);
+                        $saveSetting($db, ACCOUNT_DELETION_SETTING_KEY, $adCsv);
+                        if (function_exists('logActivity')) {
+                            logActivity('app_setting.update', 'app_setting', ACCOUNT_DELETION_SETTING_KEY, ['channels' => $adCsv], 'success');
+                        }
+                        $saveSuccess = 'Saved. The 30-day option is offered on: ' . ($adOut === [] ? 'no site' : implode(', ', $adOut)) . '. Deletions already waiting are not changed.';
+                    }
+                }
+            } catch (\Throwable $e) {
+                error_log('[manage configuration save_account_deletion] ' . $e->getMessage());
+                $saveError = 'Save failed: ' . $e->getMessage();
+            }
         } elseif ($action === 'save_account_writes') {
             /* Per-channel switch for WRITING into real accounts (account/profile
                rewrite C1, decision O3): the emergency brake that stops a test
@@ -1503,6 +1551,16 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEP
 $deviceSigninChannels = ihymns_parse_channels_csv(
     (string)(getAppSetting(DEVICE_SIGNIN_SETTING_KEY, DEVICE_SIGNIN_DEFAULT) ?? DEVICE_SIGNIN_DEFAULT)
 );
+
+/* The 30-day account deletion card (#2300): read through the same constants the runtime uses. */
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'account_deletion_gate.php';
+$accountDeletionChannels = ihymns_parse_channels_csv(
+    (string)(getAppSetting(ACCOUNT_DELETION_SETTING_KEY, ACCOUNT_DELETION_DEFAULT) ?? ACCOUNT_DELETION_DEFAULT)
+);
+$accountDeletionLastRun = null;
+try { $accountDeletionLastRun = accountDeletionLastRunTs(); } catch (\Throwable $e) { $accountDeletionLastRun = null; }
+$accountDeletionKeySet = (string)(getAppSetting(ACCOUNT_DELETION_RUNNER_KEY, '') ?? '') !== '';
+$accountDeletionNewKey = $accountDeletionNewKey ?? null;
 
 /* Account writes (account/profile rewrite C1) — read through the SAME constant and parse the
    runtime gate uses, so this card can never disagree with what actually happens. */
@@ -2069,6 +2127,74 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                 </div>
                 <button type="submit" class="btn btn-primary">
                     <i aria-hidden="true" class="bi bi-save me-1"></i>Save device sign-in switch
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- ===========================
+         ACCOUNT DELETION — daily job, key and per-channel switch (#2300)
+         =========================== -->
+    <div class="card bg-body-tertiary border-secondary mb-4" id="account-deletion">
+        <div class="card-header d-flex align-items-center justify-content-between admin-card-header">
+            <h2 class="h5 mb-0"><i aria-hidden="true" class="bi bi-person-x me-2"></i>Account deletion</h2>
+            <span class="badge <?= $accountDeletionChannels === [] ? 'bg-secondary' : 'bg-success' ?>">
+                <?= $accountDeletionChannels === [] ? 'Off everywhere' : 'On for ' . count($accountDeletionChannels) . ' of 3 sites' ?>
+            </span>
+        </div>
+        <div class="card-body">
+            <p class="small text-secondary mb-2">
+                When this is on for a site, a person can choose &ldquo;Delete in 30 days&rdquo;. Their account
+                is kept for 30 days, then erased by one daily scheduled job. Signing in again cancels it, and
+                a reminder email goes out 3 days before. &ldquo;Delete now&rdquo; is always available.
+            </p>
+            <p class="small text-secondary mb-3">
+                Set up once, after this version is live on all three sites (they share one database):
+                press <strong>Generate key</strong>, then in the hosting panel add ONE daily job on the
+                production address only, for example at 03:15:
+                <code>curl -fsS -X POST -H "X-Account-Deletion-Key: &lt;key&gt;" "https://&lt;production address&gt;/account-deletion-run"</code>.
+                Run it once by hand. The ticks below stay locked until a run has worked.
+            </p>
+            <?php if ($accountDeletionNewKey !== null): ?>
+                <div class="alert alert-warning small" role="alert">
+                    New key (shown once, copy it now): <code><?= htmlspecialchars((string)$accountDeletionNewKey, ENT_QUOTES, 'UTF-8') ?></code>
+                </div>
+            <?php endif; ?>
+            <p class="small mb-3">
+                Key: <strong><?= $accountDeletionKeySet ? 'set' : 'not set' ?></strong> &middot;
+                Last run: <strong><?= $accountDeletionLastRun === null ? 'never' : ihymnsTimeHtmlEpoch($accountDeletionLastRun) ?></strong>
+                <?php if ($accountDeletionLastRun !== null && (time() - $accountDeletionLastRun) > 48 * 3600): ?>
+                    <span class="badge bg-danger ms-1">The daily job looks stopped: the last run was over 48 hours ago.</span>
+                <?php endif; ?>
+            </p>
+            <form data-unsaved method="post" class="mb-3">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
+                <input type="hidden" name="action" value="save_account_deletion">
+                <div class="d-flex flex-column gap-2 mb-2" role="group" aria-label="Sites that offer the 30-day option">
+                    <?php foreach (['production' => 'Production (ihymns.app)', 'beta' => 'Beta (beta.ihymns.app)', 'alpha' => 'Alpha &mdash; dev (dev.ihymns.app)'] as $adOpt => $adLabel): ?>
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" role="switch" name="account_deletion_ch[]"
+                                   value="<?= $adOpt ?>" id="ad_ch_<?= $adOpt ?>"<?= in_array($adOpt, $accountDeletionChannels, true) ? ' checked' : '' ?><?= $accountDeletionLastRun === null ? ' disabled' : '' ?>>
+                            <label class="form-check-label" for="ad_ch_<?= $adOpt ?>"><?= $adLabel /* fixed strings */ ?></label>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+                <div class="form-text mb-2">Unticking stops new requests only. Deletions already waiting still finish, or can be cancelled.</div>
+                <button type="submit" name="account_deletion_do" value="save" class="btn btn-primary"<?= $accountDeletionLastRun === null ? ' disabled' : '' ?>>
+                    <i aria-hidden="true" class="bi bi-save me-1"></i>Save account deletion switch
+                </button>
+                <button type="submit" name="account_deletion_do" value="generate_key" class="btn btn-outline-secondary ms-2">
+                    <i aria-hidden="true" class="bi bi-key me-1"></i>Generate key
+                </button>
+            </form>
+            <form data-unsaved method="post">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
+                <input type="hidden" name="action" value="save_account_deletion">
+                <p class="small text-secondary mb-2">
+                    After restoring a database backup: pause the daily job first, press this, then start the job again.
+                </p>
+                <button type="submit" name="account_deletion_do" value="push_back" class="btn btn-outline-danger">
+                    Move all waiting deletions back by 30 days
                 </button>
             </form>
         </div>

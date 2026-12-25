@@ -324,6 +324,7 @@ $GATED = [
     'admin_organisation_member_remove'     => ['manage_organisations', 'organisations'],
     /* #2300 W3 — a new action gated on the SAME key the users page uses for its password reset (edit_users). */
     'admin_user_reset_link'                => ['edit_users', 'users'],
+    'admin_user_deletion_cancel'           => ['edit_users', 'users'],
 ];
 $pageSrcByTag = [
     'musicians'     => $musiciansPageSrc,

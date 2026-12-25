@@ -255,5 +255,30 @@ chk('"active" also needs the columns, the runner key and one successful run', in
 chk('the runner key is encrypted at rest', str_contains(src($web . '/includes/secret_crypto.php'), "'account_deletion_runner_key'"));
 chk('the last-run setting is not a secret', !str_contains(src($web . '/includes/secret_crypto.php'), ACCOUNT_DELETION_LAST_RUN_KEY));
 
+echo "\nThe web address, the owner card, the fallback and the emails (#2300)\n";
+$run  = stripc(src($web . '/account-deletion-run.php'));
+$htac = src($web . '/.htaccess');
+$conf = stripc(src($web . '/manage/configuration.php'));
+$api  = stripc(src($web . '/api.php'));
+chk('the runner reads the key only from the header, never from the address or the body', str_contains($run, "HTTP_X_ACCOUNT_DELETION_KEY") && !str_contains($run, '$_GET') && !str_contains($run, '$_POST') && !str_contains($run, '$_REQUEST'));
+chk('the runner compares in constant time and answers 403 with no body for a wrong key', inorder($run, 'hash_equals(', '_accountDeletionRunNoBody(403)', 'accountDeletionRunBatch('));
+chk('the runner answers 503 with no key set, before it looks at the supplied key', inorder($run, "if (\$expected === '')", '_accountDeletionRunNoBody(503)', 'HTTP_X_ACCOUNT_DELETION_KEY'));
+chk('the runner accepts POST only', str_contains($run, "!== 'POST'") && str_contains($run, '405'));
+chk('the runner answer holds counts only', str_contains($run, "'counts' => \$counts") && !preg_match('/Email|Username|DisplayName/', $run));
+chk('the extensionless address is routed', (bool)preg_match('/^RewriteRule \^account-deletion-run\$ account-deletion-run\.php/m', $htac));
+chk('no page or script points at the blocked .php address', !preg_match('#account-deletion-run\.php["\'?]#', $conf . $api));
+chk('the owner card locks the ticks until a run has worked', substr_count($conf, "\$accountDeletionLastRun === null ? ' disabled'") === 2 && inorder($conf, "\$adOut !== [] && !\$adReady", 'Not saved'));
+chk('the owner card shows a key only once and logs key names, not values', inorder($conf, "\$adKey = bin2hex(random_bytes(24))", 'ACCOUNT_DELETION_RUNNER_KEY, $adKey', "'keys' => [ACCOUNT_DELETION_RUNNER_KEY]") && !preg_match('/logActivity\([^;]*\$adKey/', $conf));
+chk('the card warns when the last run is over 48 hours old', str_contains($conf, '48 * 3600'));
+chk('the card has the move-everything-back button, using the core', str_contains($conf, 'accountDeletionPushAllBack($db)'));
+chk('the fallback runs after the status answer and only when the option is active', inorder($api, 'intappsRefreshIfDue($db', 'accountDeletionActiveHere($db)', 'accountDeletionFallbackRun($db)'));
+chk('app_status tells clients whether the 30-day choice is offered', str_contains($api, "'accountDeletion'     =>"));
+chk('the unknown-when refusal comes before the grace branch and the immediate path', inorder(body($api, 'handleAction') ?: $api, '$deleteWhen = accountDeletionWhen($body)', "'invalid_when'", "if (\$deleteWhen === 'grace' && !accountDeletionActiveHere"));
+chk('"grace" never falls back to "now" when the option is unavailable', inorder($api, "\$deleteWhen === 'grace' && !accountDeletionActiveHere", 'accountDeletionUnavailableBody()', '409'));
+foreach (['reminder', 'cancelled', 'done'] as $k) {
+    chk("the $k email exists as an HTML and a text template that set a subject", is_file("$web/includes/email-templates/account-deletion-$k.html.php") && is_file("$web/includes/email-templates/account-deletion-$k.txt.php") && str_contains(src("$web/includes/email-templates/account-deletion-$k.txt.php"), '$SUBJECT'));
+}
+chk('the reminder email has no sign-in link', !preg_match('#https?://|href=#', src("$web/includes/email-templates/account-deletion-reminder.html.php")));
+
 echo "\n" . ($fail === 0 ? 'All account-deletion rule checks passed.' : "$fail check(s) FAILED.") . "\n";
 exit($fail === 0 ? 0 : 1);

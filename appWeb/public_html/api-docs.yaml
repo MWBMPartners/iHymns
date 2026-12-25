@@ -6110,7 +6110,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "429":
-          description: Too many tries (`reason` is `rate_limited`): 5 an hour and 20 a day for the administrator, 3 a day for the person.
+          description: "Too many tries (`reason` is `rate_limited`): 5 an hour and 20 a day for the administrator, 3 a day for the person."
           content:
             application/json:
               schema:
@@ -6200,7 +6200,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "429":
-          description: Too many tries (`reason` is `rate_limited`): 5 an hour and 20 a day for the administrator, 3 a day for the person.
+          description: "Too many tries (`reason` is `rate_limited`): 5 an hour and 20 a day for the administrator, 3 a day for the person."
           content:
             application/json:
               schema:
@@ -6260,7 +6260,7 @@ paths:
                         admins: { type: array, items: { type: string } }
                         allowed: { type: boolean }
         "400":
-          description: `allowed` is not true or false (`reason` is `bad_request`).
+          description: "`allowed` is not true or false (`reason` is `bad_request`)."
           content:
             application/json:
               schema:
@@ -7454,6 +7454,13 @@ paths:
                       (`profile_sync`) is switched on for THIS site AND its table exists. Apps use it to
                       decide whether signing out should first send, then clear, local personal data.
                       False by default; an older client that does not know this key reads it as false.
+                    example: false
+                  accountDeletion:
+                    type: boolean
+                    description: >-
+                      True only when "Delete in 30 days" is offered on THIS site: the switch is on, the
+                      database is ready, a daily run key is set and a run has worked. Show the 30-day choice
+                      only on true. An older client that does not know this key reads it as false.
                     example: false
                   accountWrites:
                     type: boolean
@@ -12092,7 +12099,7 @@ paths:
                   ok:      { type: boolean }
                   removed: { type: integer }
         "400":
-          description: The song id is not valid (`reason: invalid_song_id`)
+          description: "The song id is not valid (`reason: invalid_song_id`)"
           content:
             application/json:
               schema:
@@ -12112,7 +12119,7 @@ paths:
         "409":
           $ref: "#/components/responses/AccountWritesOff"
         "503":
-          description: The database could not be reached (`reason: history_unavailable`)
+          description: "The database could not be reached (`reason: history_unavailable`)"
           content:
             application/json:
               schema:
@@ -12160,7 +12167,7 @@ paths:
                   ok:     { type: boolean }
                   paused: { type: boolean }
         "400":
-          description: The body is not `{paused: true|false}` (`reason: invalid_request`)
+          description: "The body is not `{paused: true|false}` (`reason: invalid_request`)"
           content:
             application/json:
               schema:
@@ -12187,7 +12194,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "503":
-          description: The database could not be reached (`reason: history_unavailable`)
+          description: "The database could not be reached (`reason: history_unavailable`)"
           content:
             application/json:
               schema:
@@ -22150,9 +22157,17 @@ paths:
                 authorizationCode: { type: string }
                 email_code:        { type: string, example: "123456" }
                 confirm:           { type: string, enum: [DELETE] }
+                when:
+                  type: string
+                  enum: [now, grace]
+                  description: >-
+                    `now` (also used when the key is absent) erases at once. `grace` signs the person out
+                    everywhere, keeps the account for 30 days and cancels if they sign in again; it answers
+                    409 `grace_unavailable` where the option is not offered (the client must not retry as
+                    `now`). Any other value answers 400 `invalid_when`.
       responses:
         "200":
-          description: Account deleted (or already gone — idempotent)
+          description: Account deleted (or already gone — idempotent), or, for `when=grace`, scheduled (`scheduled` true, `deleted` false, `deletionDueAt` a UTC time)
           content:
             application/json:
               schema:
@@ -22160,8 +22175,10 @@ paths:
                 properties:
                   ok:      { type: boolean }
                   deleted: { type: boolean }
+                  scheduled: { type: boolean }
+                  deletionDueAt: { type: string, format: date-time }
         "400":
-          description: No re-authentication proof supplied
+          description: No re-authentication proof supplied, or an unknown `when` (reason invalid_when)
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "401":
           description: Not authenticated, or the supplied re-auth proof is wrong
@@ -22170,7 +22187,7 @@ paths:
           description: Cross-origin request rejected (CSRF gate)
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "409":
-          description: "Caller is the last active global_admin — transfer first. Also returned (reason account_writes_off_here) when saving to accounts is paused on this site, and (reason recent_account_help) for 7 days after the person was helped back into the account with a link made by an administrator: deleting the account is refused during that week (decision D-049). Callers branch on the status plus the reason word."
+          description: "Caller is the last active global_admin — transfer first. Also returned (reason account_writes_off_here) when saving to accounts is paused on this site, and (reason recent_account_help) for 7 days after a password reset, an email-address change or a helped sign-in: \"delete now\" is refused during that week (decision D-049; `graceOffered` says whether the 30-day choice is available). Also `grace_unavailable` when `when=grace` is not offered here. Callers branch on the status plus the reason word."
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "429":
           description: Too many re-auth attempts from this IP
@@ -22187,6 +22204,51 @@ paths:
             an administrator acts, so a client should surface "try again later"
             rather than looping.
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  /api.php?action=admin_user_deletion_cancel:
+    post:
+      operationId: adminUserDeletionCancel
+      tags: [Authentication]
+      summary: A site admin cancels a person's waiting 30-day deletion (#2300)
+      description: |
+        Needs the `edit_users` entitlement and a role that outranks the person (or global admin). A short
+        `reason` is required and logged; the person is told by email (if they have an address) and by a notice.
+        Answers: `200 ok` (`cancelled` says whether something was waiting), `400 bad_request`, `401 reauth_failed`,
+        `403 not_allowed`, `404 not_found`, `409 not_waiting` / `not_ready`, `503 try_again`.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [admin_user_deletion_cancel] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [user_id, reason]
+              properties:
+                user_id: { type: integer }
+                reason:  { type: string, minLength: 3, maxLength: 500 }
+      responses:
+        "200":
+          description: Done
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:        { type: boolean }
+                  cancelled: { type: boolean }
+        "400": { description: "A person and a short reason are needed", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: "Not authenticated", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "403": { description: "Not allowed", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "404": { description: "No such person", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: "No deletion is waiting, or the feature is not ready", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "503": { description: "Try again", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
 
   /api.php?action=account_export:
     post:
@@ -22348,7 +22410,7 @@ paths:
           description: Saved
           content: { application/json: { schema: { $ref: "#/components/schemas/SuccessResponse" } } }
         "400": { description: Invalid surface, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
-        "401": { description: Not authenticated, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: "Not authenticated", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "403": { description: Customisation not permitted for this account, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
 
   /api.php?action=card_layout_reset_user:
@@ -22380,7 +22442,7 @@ paths:
           description: Override cleared
           content: { application/json: { schema: { $ref: "#/components/schemas/SuccessResponse" } } }
         "400": { description: Invalid surface, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
-        "401": { description: Not authenticated, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: "Not authenticated", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
 
   /api.php?action=card_layout_save_default:
     post:

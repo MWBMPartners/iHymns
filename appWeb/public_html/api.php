@@ -5827,6 +5827,82 @@ if ($action !== null) {
             break;
         }
 
+        case 'admin_user_deletion_cancel': {
+            /* #2300 — a site admin cancels a waiting 30-day deletion for a person who asked for it. The reason is
+               required, the person is told by email and by a notice, and the cancellation is logged. The change
+               itself is made by the one deletion core, never here. */
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            header('Cache-Control: no-store');
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'notifications.php';
+            if (!validateCsrfRequest(null)) {
+                sendJson(['error' => 'Cross-origin request rejected.', 'reason' => 'not_allowed'], 403);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) {
+                sendJson(['error' => 'Not authenticated.', 'reason' => 'reauth_failed'], 401);
+                break;
+            }
+            if (!userHasEntitlement('edit_users', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Not allowed.', 'reason' => 'not_allowed'], 403);
+                break;
+            }
+            $dcBody   = json_decode((string)file_get_contents('php://input'), true);
+            $dcBody   = is_array($dcBody) ? $dcBody : [];
+            $dcTarget = (int)($dcBody['user_id'] ?? 0);
+            $dcReason = trim((string)($dcBody['reason'] ?? ''));
+            if ($dcTarget <= 0 || mb_strlen($dcReason) < 3 || mb_strlen($dcReason) > 500) {
+                sendJson(['error' => 'A person and a short reason are needed.', 'reason' => 'bad_request'], 400);
+                break;
+            }
+            try {
+                $dcDb = getDbMysqli();
+                if (!accountDeletionColumnsReady($dcDb)) {
+                    sendJson(['error' => 'Not available yet.', 'reason' => 'not_ready'], 409);
+                    break;
+                }
+                $dcSt = $dcDb->prepare('SELECT `Role`, `Email`, `DisplayName`, `Username`, `DeletionDueAt` FROM tblUsers WHERE `Id` = ?');
+                $dcSt->bind_param('i', $dcTarget);
+                $dcSt->execute();
+                $dcRow = $dcSt->get_result()->fetch_assoc();
+                $dcSt->close();
+                if (!$dcRow) {
+                    sendJson(['error' => 'No such person.', 'reason' => 'not_found'], 404);
+                    break;
+                }
+                if (roleLevel((string)$dcRow['Role']) >= roleLevel((string)($authUser['Role'] ?? '')) && ($authUser['Role'] ?? '') !== 'global_admin') {
+                    sendJson(['error' => 'Not allowed.', 'reason' => 'not_allowed'], 403);
+                    break;
+                }
+                if ($dcRow['DeletionDueAt'] === null) {
+                    sendJson(['error' => 'No deletion is waiting for that person.', 'reason' => 'not_waiting'], 409);
+                    break;
+                }
+                $dcDone = accountDeletionCancel($dcDb, $dcTarget, 'admin', true);
+                if ($dcDone) {
+                    try {
+                        notifyUser($dcDb, $dcTarget, 'account', 'Your account will not be deleted', 'An administrator cancelled the deletion you asked for. Your account stays as it is.');
+                    } catch (\Throwable $e) {
+                        error_log('[account_deletion admin cancel notice] ' . $e->getMessage());
+                    }
+                    $dcMail = trim((string)($dcRow['Email'] ?? ''));
+                    if ($dcMail !== '') {
+                        accountDeletionSendMail('cancelled', $dcMail, (string)(($dcRow['DisplayName'] ?? '') !== '' ? $dcRow['DisplayName'] : $dcRow['Username']));
+                    }
+                    logActivity('account.deletion_cancelled_by_admin', 'user', (string)$dcTarget, ['reason' => $dcReason], 'success');
+                }
+                sendJson(['ok' => true, 'cancelled' => (bool)$dcDone]);
+            } catch (\Throwable $e) {
+                error_log('[account_deletion admin cancel] ' . $e->getMessage());
+                sendJson(['error' => 'Try again.', 'reason' => 'try_again'], 503);
+            }
+            break;
+        }
+
         case 'account_reset_help': {
             if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
                 sendJson(['error' => 'POST method required.'], 405);
@@ -9458,6 +9534,11 @@ if ($action !== null) {
                     require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'profile_sync.php';
                     return profileSyncActiveHere($db);
                 })(),
+                /* #2300 — whether "Delete in 30 days" is offered here. Clients show that choice only on true. */
+                'accountDeletion'     => (static function () use ($db): bool {
+                    require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'account_deletion_gate.php';
+                    try { return accountDeletionActiveHere($db); } catch (\Throwable $e) { return false; }
+                })(),
             ] + $intAppsStatusPayload + $captchaStatusPayload);
 
             /* #1725/#1730 — the gateway refresh happens AFTER the response is
@@ -9483,6 +9564,16 @@ if ($action !== null) {
             }
             if (intappsEnabled()) {
                 intappsRefreshIfDue($db, 'features');
+            }
+            /* #2300 — the slow fallback for the daily deletion job: at most ONE account per visit, only when the
+               last run is over 26 hours old. It never starts the clock and never throws. */
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'account_deletion_gate.php';
+            try {
+                if (accountDeletionActiveHere($db)) {
+                    accountDeletionFallbackRun($db);
+                }
+            } catch (\Throwable $e) {
+                /* never let the fallback break the status answer */
             }
             break;
 
