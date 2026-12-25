@@ -351,6 +351,9 @@ export const EVT_ACCOUNT_WRITES_OFF       = 'ihymns:account-writes-off';
    includes/account_write_gate.php (tests/php/test-account-write-gate.php compares
    them, rule #35). Clients branch on the 409 status and this code, never the sentence. */
 export const ACCOUNT_WRITES_OFF_REASON    = 'account_writes_off_here';
+/* The reason code account_delete answers (409) for 7 days after a person was helped back into their account
+   (includes/password_reset_admin.php RESET_HELP_RECENT_REASON; compared in tests/php/test-reset-help-rules.php, rule #35). */
+export const ACCOUNT_DELETE_RECENT_HELP_REASON = 'recent_account_help';
 export const EVT_LANGUAGE_FILTER_CHANGED  = 'ihymns:language-filter-changed';
 export const EVT_OFFLINE_SETTINGS_CHANGED = 'ihymns:offline-settings-changed';
 /* #1786 Option B — fired on `document` by list-sort.js every time a

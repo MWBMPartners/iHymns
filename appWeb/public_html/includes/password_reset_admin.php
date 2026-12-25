@@ -60,6 +60,8 @@ const RESET_HELP_LINK_SECONDS = 3600;
 /** The marker row that tells "Delete now" a person was helped back in (kept out of the reportable events). */
 const RESET_HELP_MARKER_EVENT = 'helped_reset';
 const RESET_HELP_MARKER_DAYS  = 7;
+/** The reason word account_delete answers (409) while the marker is in force. The browser keeps the same word (constants.js). */
+const RESET_HELP_RECENT_REASON = 'recent_account_help';
 
 /** Limits (counted before the identity check). */
 const RESET_HELP_ACTOR_PER_HOUR = 5;

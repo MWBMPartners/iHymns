@@ -10480,6 +10480,25 @@ if ($action !== null) {
             }
             $reauthMethod = (string)$reauth['method'];
 
+            /* #2300 W3 (D-049): for 7 days after a person was helped back into their account, deleting it
+               straight away is not offered. Fails open to "not recently helped" if the marker table is
+               missing or cannot be read, so an install without it keeps working. */
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'password_reset_admin.php';
+            $recentlyHelped = false;
+            try {
+                $recentlyHelped = resetHelpRecentlyHelped($db, $authUserId);
+            } catch (\Throwable $e) {
+                error_log('[account_delete] helped-back-in marker unreadable: ' . $e->getMessage());
+            }
+            if ($recentlyHelped) {
+                logActivity('account.delete', 'user', (string)$authUserId, ['reason' => RESET_HELP_RECENT_REASON], 'failure', $authUserId);
+                sendJson([
+                    'error'  => 'This account was recently helped back in, so it cannot be deleted straight away. Please try again in a few days, or contact the iHymns team.',
+                    'reason' => RESET_HELP_RECENT_REASON,
+                ], 409);
+                break;
+            }
+
             /* Last-global-admin guard — self-service deletion must never
                brick /manage by removing the only remaining admin. */
             if ((string)($userDetail['Role'] ?? '') === 'global_admin') {

@@ -57,6 +57,11 @@ const statuses = [400, 401, 403, 409, 429, 503, 500];
 check('every refusal has its own sentence, chosen by status', new Set(statuses.map((s) => M.deleteMessageForResponse(s))).size === statuses.length);
 check('a paused site (409 with its reason) is explained differently from "you are the only administrator" (409 without)',
     M.deleteMessageForResponse(409, C.ACCOUNT_WRITES_OFF_REASON) !== M.deleteMessageForResponse(409, null) && /paused/i.test(M.deleteMessageForResponse(409, C.ACCOUNT_WRITES_OFF_REASON)) && /administrator/i.test(M.deleteMessageForResponse(409, null)));
+check('a recent-help refusal (409 with its reason) says the account was helped back in and offers to try later or contact the team',
+    /recently helped back in/i.test(M.deleteMessageForResponse(409, C.ACCOUNT_DELETE_RECENT_HELP_REASON)) && /try again in a few days/i.test(M.deleteMessageForResponse(409, C.ACCOUNT_DELETE_RECENT_HELP_REASON))
+    && /contact the iHymns team/i.test(M.deleteMessageForResponse(409, C.ACCOUNT_DELETE_RECENT_HELP_REASON)));
+check('and it is chosen by the reason word, not by the sentence, and differs from the other 409s',
+    new Set([M.deleteMessageForResponse(409, C.ACCOUNT_DELETE_RECENT_HELP_REASON), M.deleteMessageForResponse(409, C.ACCOUNT_WRITES_OFF_REASON), M.deleteMessageForResponse(409, null)]).size === 3);
 /* The server's own statuses: read from the real case, so one added there must be explained here. */
 const a = apiSrc.indexOf("case 'account_delete'");
 const b = apiSrc.indexOf("\n        case '", a + 10);
@@ -78,7 +83,7 @@ const respond = (status, body = {}) => ({ ok: status >= 200 && status < 300, sta
     check('a confirmed request is a POST to account_delete with the sign-in and the body', r.ok === true && calls.length === 1 && calls[0].u === '/api?action=account_delete'
         && calls[0].init.method === 'POST' && calls[0].init.auth === true && JSON.parse(calls[0].init.body).password === 'pw' && JSON.parse(calls[0].init.body).confirm === 'DELETE');
 }
-for (const [status, body, word] of [[401, {}, /did not match/i], [409, { reason: C.ACCOUNT_WRITES_OFF_REASON }, /paused/i], [409, { error: 'Transfer Global Admin to another account first.' }, /administrator/i], [429, {}, /wait/i], [503, {}, /nothing has been changed/i]]) {
+for (const [status, body, word] of [[409, { reason: C.ACCOUNT_DELETE_RECENT_HELP_REASON }, /recently helped back in/i], [401, {}, /did not match/i], [409, { reason: C.ACCOUNT_WRITES_OFF_REASON }, /paused/i], [409, { error: 'Transfer Global Admin to another account first.' }, /administrator/i], [429, {}, /wait/i], [503, {}, /nothing has been changed/i]]) {
     const r = await M.deleteAccount({ password: 'pw', typed: 'DELETE' }, { request: async () => respond(status, body) });
     check(`a ${status}${body.reason ? ' (' + body.reason + ')' : ''} is explained in plain words`, r.ok === false && r.status === status && word.test(r.message), r.message);
 }

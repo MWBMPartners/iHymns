@@ -30,7 +30,7 @@
 import { apiFetch } from '../utils/api-client.js';
 import { announce } from '../utils/announce.js';
 import { isCaptchaRefusal } from './captcha-widget.js';
-import { EVT_AUTH_CHANGED, ACCOUNT_WRITES_OFF_REASON } from '../constants.js';
+import { EVT_AUTH_CHANGED, ACCOUNT_WRITES_OFF_REASON, ACCOUNT_DELETE_RECENT_HELP_REASON } from '../constants.js';
 
 const EXPORT_ENDPOINT = '/api?action=account_export';
 const DELETE_ENDPOINT = '/api?action=account_delete';
@@ -161,6 +161,9 @@ export function deleteMessageForResponse(status, reason = null) {
         case 403:
             return 'That could not be done from this page. Reload the page and try again.';
         case 409:
+            if (reason === ACCOUNT_DELETE_RECENT_HELP_REASON) {
+                return 'Your account was recently helped back in, so it cannot be deleted straight away. Please try again in a few days, or contact the iHymns team.';
+            }
             return reason === ACCOUNT_WRITES_OFF_REASON
                 ? 'Saving to accounts is paused on this site right now, so your account cannot be deleted from here yet. Please try again later.'
                 : 'You are the only administrator. Make someone else an administrator first, then delete your account.';

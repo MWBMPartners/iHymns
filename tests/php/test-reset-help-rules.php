@@ -342,5 +342,15 @@ chk('after the commit every read and log call is guarded, so the link is always 
 chk('the one logging helper never lets a log fault escape', inorder(body($core, 'resetHelpLog'), 'try {', 'logActivity(', 'catch (\Throwable'));
 chk('the two link actions answer 503 if anything escapes, rather than losing a made link silently', inorder($caseOf('admin_user_reset_link'), 'try {', 'resetHelpApiIssue(', 'catch (\Throwable', "'try_again'"));
 
+echo "\n11. 'Delete now' waits after a helped reset (D-049)\n";
+$delCase = $caseOf('account_delete');
+chk('account_delete refuses with 409 and the reason word, after the identity check and before the last-administrator guard',
+    inorder($delCase, '_accountDeleteReauth(', 'resetHelpRecentlyHelped(', 'if ($recentlyHelped)', 'RESET_HELP_RECENT_REASON', '], 409)', "'global_admin'"));
+chk('a marker that cannot be read counts as "not recently helped", it never crashes the action', (bool)preg_match('/try \{\s*\$recentlyHelped = resetHelpRecentlyHelped\([^;]*;\s*\} catch \(\\\\Throwable/', $delCase));
+$jsConsts = (string)file_get_contents($web . '/js/constants.js');
+chk('the reason word is the same in PHP and in the browser constants (rule #35)', RESET_HELP_RECENT_REASON === 'recent_account_help' && str_contains($jsConsts, "ACCOUNT_DELETE_RECENT_HELP_REASON = '" . RESET_HELP_RECENT_REASON . "'"));
+chk('the marker lookup refuses nothing when its table is missing (returns false) and counts only unexpired rows', inorder(body($core, 'resetHelpRecentlyHelped'), 'accountSecurityTableReady', 'return false;', 'ExpiresAt > ?'));
+chk('api-docs.yaml documents the 409 reason', str_contains($docs, 'recent_account_help'));
+
 echo "\n" . ($fail === 0 ? 'ALL PASS' : "$fail FAILED") . "\n";
 exit($fail === 0 ? 0 : 1);
