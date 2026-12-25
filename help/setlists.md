@@ -128,6 +128,20 @@ If you find yourself rebuilding the same shape of service every week, save one o
 
 ---
 
+## 🔁 While you follow a set list
+
+**Changes from another device.** While you follow one of your own set lists, someone (or you, on another device) may change its order. iHymns checks quietly about every 30 seconds, and straight away when you open a page, and keeps you on the song you are singing. If the song after yours changed you see a short note such as "Order changed: Next is now Amazing Grace". If the song on screen was taken out, you are told that too.
+
+**The end of the list.** Press **Next** on the last song and an "End of the set list" screen opens. Choose **Back to the set list** or **Leave**, or press **Escape** to stay on the last song. The Tab key stays inside the screen.
+
+**Bigger buttons.** The Previous, Next and Leave buttons are at least 44 pixels across, so they are easy to tap, and a song's whole title is shown on up to two lines.
+
+**The screen stays on.** From the moment you start following a set list until you leave it, your screen is kept awake (where your browser allows it), on every page including the set list page, and it lets go at midnight on your device. Opening Present inside a set does not switch it off.
+
+**Private notes.** On your own set list, tap the note button beside a song to write a note for yourself (a key, a cue, a reminder). During a service, a **Notes** button shows on a song that has a note. Notes are only for you: they are never shown to people following along, put in a share link or shown to someone you let edit the list. They are kept with your set list, so they follow you to your other devices, and they are in the file you get from **Download everything we hold about you** in Settings. They are removed from the device when you sign out. A note can be up to 2,000 characters. If you reorder the list, each note stays with its song.
+
+---
+
 ## 🛠 If something goes wrong
 
 - **A shared link says "no longer shared."** The set list's expiry date has passed, or the owner revoked that particular link. Ask the owner for a fresh one.
@@ -137,12 +151,3 @@ If you find yourself rebuilding the same shape of service every week, save one o
 ---
 
 Copyright &copy; 2026 MWBM Partners Ltd. All rights reserved.
-
-**Changes from another device.** While you follow one of your own set lists, someone (or you, on another device) may change its order. iHymns checks quietly about every 30 seconds, and straight away when you open a page, and keeps you on the song you are singing. If the song after yours changed you see a short note such as "Order changed: Next is now Amazing Grace". If the song on screen was taken out, you are told that too.
-
-**The end of the list.** Press **Next** on the last song and an "End of the set list" screen opens. Choose **Back to the set list** or **Leave**, or press **Escape** to stay on the last song. The Tab key stays inside the screen.
-
-**Bigger buttons.** The Previous, Next and Leave buttons are at least 44 pixels across, so they are easy to tap, and a song's whole title is shown on up to two lines.
-
-**The screen stays on.** From the moment you start following a set list until you leave it, your screen is kept awake (where your browser allows it), on every page including the set list page, and it lets go at the end of the day. Opening Present inside a set does not switch it off.
-- **Private notes.** On your own set list, tap the note button beside a song to write a note for yourself (a key, a cue, a reminder). During a service, a **Notes** button shows on a song that has a note. Notes are only for you: they are never shown to people following along, put in a share link or shown to someone you let edit the list. They are kept with your set list, so they follow you to your other devices, and they are in the file you get from **Download everything we hold about you** in Settings. They are removed from the device when you sign out. A note can be up to 2,000 characters. If you reorder the list, each note stays with its song.

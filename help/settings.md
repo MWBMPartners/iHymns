@@ -32,6 +32,24 @@ Every setting has a small label that says, in words, where it applies:
 
 Each label also has a small picture, so the meaning never depends on colour alone.
 
+## 🖼️ Your picture
+
+Under **Account**, **Picture** shows your round picture. Unless you choose otherwise it is your initials, drawn on your own device, and nothing is sent to anyone. You can instead choose an outside picture service (choosing one sends that service a scrambled form of your email address), or upload your own photo (a JPEG, PNG or WebP image up to 5 MB, which you can zoom and move before using it). **Remove my photo** takes it off again.
+
+## 🌐 Your public page
+
+Under **Account**, **Public profile** lets you switch on a small public page with your name, your picture and the set lists you choose to show. It is off until you switch it on. Anyone with the address can see it, and search engines are asked not to list it. Your email address and sign-in username are never shown. The handle in the page's address is 3 to 30 letters, numbers, hyphens or underscores. Every public profile page has a **Report this page** link that opens a private form.
+
+## 🕘 Viewing history
+
+Under **Privacy and history**, **Pause history** stops the songs you open from being added to your Recently Viewed list. A song still counts your visit in its totals, but not your name. Songs already in the list stay until you clear them. **Clear history** empties the list on this device and on your account.
+
+## 🗑️ Deleting your account
+
+Under **Your data**, **Delete my account** asks for your password (or, if you have none, a code emailed to you), asks you to type the word DELETE, and lets you choose **Delete in 30 days** or **Delete now**. Download your data first. With 30 days you are signed out everywhere straight away, and signing in again before the date cancels the deletion. **Delete now** cannot be undone, and it is not available for 7 days after your password is reset, your email address is changed, or you are helped back into your account (the 30-day choice stays open).
+
+---
+
 ---
 
 **Related:** [Signed-in Devices](signed-in-devices.md) · [Notifications](notifications.md) · [Favorites](favorites.md)

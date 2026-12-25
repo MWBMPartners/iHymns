@@ -22081,9 +22081,10 @@ paths:
     post:
       operationId: deleteAccount
       tags: [Authentication]
-      summary: Permanently delete the authenticated account (#1403)
+      summary: Delete the authenticated account now, or in 30 days (#1403, #2300)
       description: |
-        Self-service, irreversible account deletion (App Review 5.1.1(v)).
+        Self-service account deletion (App Review 5.1.1(v)). With `when` absent or `now` it is irreversible;
+        with `when=grace` it is scheduled and signing in again before the date cancels it (see `when` below).
         The account is ALWAYS the current bearer — there is no id/username
         selector, so this can never delete a different account. Requires
         the custom `X-Requested-With` header (a browser cannot set it

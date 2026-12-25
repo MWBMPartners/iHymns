@@ -1,5 +1,9 @@
 # 📋 iHymns — Project Brief
 
+## 📌 Current state — 2026-12-25 (newest; older sections below are history)
+
+- Current state, owner steps and what is next: `docs/HANDOFF.md` (the one handoff). Accounts programme (#2300): plan `docs/plans/accounts-ux-2300.md`, rules 54 to 56, 61 and 62 in `.claude/CLAUDE.md`, decisions D-035 to D-049 in `docs/decisions/`. Pointer only; the figures below are older.
+
 ## 📌 Current state — 2026-11-24 (newest; older sections below are history)
 
 - **Version 1.4.1** on `alpha`. No open pull requests.

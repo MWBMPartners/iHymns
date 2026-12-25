@@ -104,3 +104,5 @@ _Last updated: 2026-11-24._
 Read the P0 checklist in `docs/HANDOFF.md` and D-040 before Apple work. Only use `bash appApple/Scripts/swift-test-isolated.sh` on a fixed branch. Use its `--recovery-core` option for synthetic recovery tests. Never run old tests, launch UI tests on personal environments, touch personal credentials or bypass a failed probe. Require explicit absence, verified removal, ownership checks and bounded TLS waits. Keep private diagnostics out of public records.
 
 Standard recovery builds refuse deletion. [#2319](https://github.com/MWBMPartners/iHymns/issues/2319) is disposable VM work only. See `appApple/dev-docs/Keychain-Hardening.md` for tested paths, review history and release gates. A green build alone cannot establish safe runtime behaviour.
+
+- **Accounts programme (#2300):** plan `docs/plans/accounts-ux-2300.md`; rules 54 to 56, 61 and 62 in `.claude/CLAUDE.md`; decisions D-035 to D-049 in `docs/decisions/`; current state and owner steps in `docs/HANDOFF.md`. Pointer only.

@@ -150,7 +150,7 @@ $appUrl = $app["Application"]["Website"]["URL"];
                 on, and the site will say so before you sign out.)
             </p>
             <p>
-                <strong>Searches are not linked to you.</strong> When you search, the words you typed are counted
+                <strong>Searches are not linked to you.</strong> When you search, the words you typed or spoke to Siri are counted
                 for site statistics (for example, to see what people look for) but are recorded
                 <em>without</em> your name or account, even when you are signed in.
             </p>
