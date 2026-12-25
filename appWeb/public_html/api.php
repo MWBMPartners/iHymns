@@ -19614,6 +19614,8 @@ if ($action !== null) {
                     sendJson(['error' => 'Member not found in this organisation.'], 404);
                     break;
                 }
+                require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'password_reset_admin.php';
+                resetHelpClearConsentOnRoleChange($db, $orgId, $userId);
 
                 logActivity('api.admin.organisation.member_role_change', 'organisation', (string)$orgId, [
                     'user_id' => $userId,
@@ -19778,6 +19780,8 @@ if ($action !== null) {
                 $stmt->bind_param('iis', $targetUserId, $orgId, $role);
                 $stmt->execute();
                 $stmt->close();
+                require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'password_reset_admin.php';
+                resetHelpClearConsentOnRoleChange($db, $orgId, $targetUserId);
 
                 logActivity('api.org_admin.member_add', 'organisation', (string)$orgId, [
                     'user_id'    => $targetUserId,
@@ -19848,6 +19852,8 @@ if ($action !== null) {
                     sendJson(['error' => 'Member not found in this organisation.'], 404);
                     break;
                 }
+                require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'password_reset_admin.php';
+                resetHelpClearConsentOnRoleChange($db, $orgId, $targetUserId);
 
                 logActivity('api.org_admin.member_role_change', 'organisation', (string)$orgId, [
                     'user_id' => $targetUserId,

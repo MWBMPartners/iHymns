@@ -743,14 +743,32 @@ function resetHelpSetConsent(\mysqli $db, int $userId, int $orgId, bool $allowed
     }
     try {
         $db->begin_transaction();
-        $stmt = $db->prepare('SELECT 1 FROM tblOrganisationMembers WHERE UserId = ? AND OrgId = ? FOR UPDATE');
+        $stmt = $db->prepare(
+            'SELECT m.Role, o.IsActive, u.Email
+               FROM tblOrganisationMembers m
+               JOIN tblOrganisations o ON o.Id = m.OrgId
+               JOIN tblUsers u ON u.Id = m.UserId
+              WHERE m.UserId = ? AND m.OrgId = ? FOR UPDATE'
+        );
         $stmt->bind_param('ii', $userId, $orgId);
         $stmt->execute();
-        $member = $stmt->get_result()->fetch_row() !== null;
+        $row = $stmt->get_result()->fetch_assoc();
         $stmt->close();
-        if (!$member) {
+        if (!$row) {
             $db->rollback();
             return ['ok' => false, 'status' => 404, 'reason' => 'not_a_member'];
+        }
+        /* A yes is accepted only from a plain member of an active church, and only from a person with no email
+           address (a person with an email uses "forgot password"). Taking a yes back is always allowed. */
+        if ($allowed) {
+            if ((string)$row['Role'] !== 'member' || (int)$row['IsActive'] !== 1) {
+                $db->rollback();
+                return ['ok' => false, 'status' => 404, 'reason' => 'not_a_member'];
+            }
+            if (trim((string)$row['Email']) !== '') {
+                $db->rollback();
+                return ['ok' => false, 'status' => 409, 'reason' => 'has_email'];
+            }
         }
         if ($allowed) {
             $now = gmdate('Y-m-d H:i:s');
@@ -773,6 +791,22 @@ function resetHelpSetConsent(\mysqli $db, int $userId, int $orgId, bool $allowed
     }
     logActivity('account.reset_help.consent', 'organisation', (string)$orgId, ['allowed' => $allowed], 'success', $userId);
     return ['ok' => true, 'status' => 200, 'reason' => 'ok'];
+}
+
+/**
+ * A person's role in a church changed (or was set again by an upsert): take back their yes to being helped,
+ * because it was given for the role they had. The ONE place that does it; every role-changing path calls it.
+ * Does nothing where the column does not exist yet.
+ */
+function resetHelpClearConsentOnRoleChange(\mysqli $db, int $orgId, int $userId): void
+{
+    if (!resetHelpColumnExists($db, 'tblOrganisationMembers', 'ResetHelpAllowedAt')) {
+        return;
+    }
+    $stmt = $db->prepare('UPDATE tblOrganisationMembers SET ResetHelpAllowedAt = NULL WHERE OrgId = ? AND UserId = ?');
+    $stmt->bind_param('ii', $orgId, $userId);
+    $stmt->execute();
+    $stmt->close();
 }
 
 /**
@@ -806,9 +840,9 @@ function resetHelpChurchesFor(\mysqli $db, int $userId): array
         return [];
     }
     $stmt = $db->prepare(
-        'SELECT o.Id, o.Name, m.ResetHelpAllowedAt
+        "SELECT o.Id, o.Name, m.ResetHelpAllowedAt
            FROM tblOrganisationMembers m JOIN tblOrganisations o ON o.Id = m.OrgId
-          WHERE m.UserId = ? AND o.IsActive = 1 ORDER BY o.Name'
+          WHERE m.UserId = ? AND m.Role = 'member' AND o.IsActive = 1 ORDER BY o.Name"
     );
     $stmt->bind_param('i', $userId);
     $stmt->execute();
@@ -819,9 +853,9 @@ function resetHelpChurchesFor(\mysqli $db, int $userId): array
         $orgId = (int)$r['Id'];
         $a = $db->prepare(
             "SELECT u.Username, u.DisplayName FROM tblOrganisationMembers m JOIN tblUsers u ON u.Id = m.UserId
-              WHERE m.OrgId = ? AND m.Role IN ('admin','owner') AND u.IsActive = 1 ORDER BY u.DisplayName, u.Username LIMIT 10"
+              WHERE m.OrgId = ? AND m.UserId <> ? AND m.Role IN ('admin','owner') AND u.IsActive = 1 ORDER BY u.DisplayName, u.Username LIMIT 10"
         );
-        $a->bind_param('i', $orgId);
+        $a->bind_param('ii', $orgId, $userId);
         $a->execute();
         $names = [];
         foreach ($a->get_result()->fetch_all(MYSQLI_ASSOC) as $u) {

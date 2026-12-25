@@ -31,6 +31,7 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEP
    shape; the API layer uses userCanActOnOrg() with the bearer-token
    user shape. */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'organisation_validation.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'password_reset_admin.php'; /* #2300 W3: one helper takes back a church-help yes when a role changes */
 /* Licence-type registry (#459 / #1769 P2) — the ONE licence vocabulary; replaces
    the hardcoded key list below (fallback == today's literal exactly). */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'licence_registry.php';
@@ -190,6 +191,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $stmt->bind_param('iis', $targetUserId, $orgId, $role);
                 $stmt->execute();
                 $stmt->close();
+                resetHelpClearConsentOnRoleChange($db, $orgId, $targetUserId);
                 logActivity('org_admin.member_add', 'organisation', (string)$orgId, [
                     'user_id'    => $targetUserId,
                     'identifier' => $identifier,
@@ -209,6 +211,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $stmt->bind_param('sii', $role, $orgId, $targetUserId);
                 $stmt->execute();
                 $stmt->close();
+                resetHelpClearConsentOnRoleChange($db, $orgId, $targetUserId);
                 logActivity('org_admin.member_role_change', 'organisation', (string)$orgId, [
                     'user_id' => $targetUserId,
                     'role'    => $role,

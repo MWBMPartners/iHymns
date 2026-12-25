@@ -130,6 +130,18 @@ resetHelpIssue($db, 'church', 1, 2, 1);
 resetHelpSetConsent($db, 2, 1, false);
 chk('withdrawing the answer cancels the waiting church link', (int)$db->query("SELECT COUNT(*) FROM tblPasswordResetTokens WHERE UserId = 2 AND Used = 0")->fetch_row()[0] === 0);
 
+echo "\nwho may say yes, and role changes\n";
+$db->query("INSERT IGNORE INTO tblOrganisationMembers (UserId, OrgId, Role) VALUES (2,1,'member')");
+chk('a person with an email cannot say yes (409 has_email)', resetHelpSetConsent($db, 3, 1, true)['reason'] === 'has_email');
+chk('a church leader cannot say yes (404 not_a_member)', resetHelpSetConsent($db, 1, 1, true)['reason'] === 'not_a_member');
+chk('only plain-member rows are listed, and the person is not among the names', resetHelpChurchesFor($db, 1) === [] && !in_array('Sam', resetHelpChurchesFor($db, 2)[0]['admins'] ?? ['Sam'], true));
+resetHelpSetConsent($db, 2, 1, true);
+resetHelpClearConsentOnRoleChange($db, 1, 2);
+chk('a role change takes back the yes', (int)$db->query('SELECT COUNT(*) FROM tblOrganisationMembers WHERE UserId = 2 AND ResetHelpAllowedAt IS NOT NULL')->fetch_row()[0] === 0);
+$db->query('UPDATE tblOrganisations SET IsActive = 0 WHERE Id = 1');
+chk('a yes for an inactive church is refused', resetHelpSetConsent($db, 2, 1, true)['reason'] === 'not_a_member');
+$db->query('UPDATE tblOrganisations SET IsActive = 1 WHERE Id = 1');
+
 echo "\nthe site path\n";
 $r = resetHelpIssue($db, 'site', 4, 2, null);
 chk('a site admin may help a person with no email, without their yes', $r['ok'] && (int)$db->query("SELECT COUNT(*) FROM tblPasswordResetTokens WHERE UserId = 2 AND Kind = 'site_admin' AND IssuedByUserId = 4")->fetch_row()[0] === 1);

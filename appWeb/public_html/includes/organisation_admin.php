@@ -333,4 +333,7 @@ function orgAdminMemberAdd(\mysqli $db, int $orgId, int $userId, string $role): 
     $stmt->bind_param('iis', $userId, $orgId, $role);
     $stmt->execute();
     $stmt->close();
+    /* #2300 W3: a changed role takes back a church-help yes (the one shared helper). */
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'password_reset_admin.php';
+    resetHelpClearConsentOnRoleChange($db, $orgId, $userId);
 }

@@ -301,5 +301,33 @@ chk('whether the church is active is read from the administrator\'s own row only
     && str_contains(body($core, 'resetHelpRedeemAllowed'), "\$f['org_active']          = \$im['active'];")
     && !preg_match('/\$tm\[.active.\]\s*[;&)]/', preg_replace('/\$f\[.org_active.\]\s*=\s*[^;]*;/', '', body($core, 'resetHelpFactsForIssue') . body($core, 'resetHelpRedeemAllowed'))));
 
+echo "\n9. who may be asked and who may say yes (W3 review)\n";
+$churches = body($core, 'resetHelpChurchesFor');
+chk('only plain-member rows are listed for the person', str_contains($churches, "m.Role = 'member'"));
+chk('the person is left out of the administrators\' names', str_contains($churches, 'm.UserId <> ?') && str_contains($churches, "bind_param('ii', \$orgId, \$userId)"));
+$consent = body($core, 'resetHelpSetConsent');
+chk('a yes is accepted only from a plain member of an active church, and not from a person with an email',
+    inorder($consent, 'if ($allowed)', "'member'", "'IsActive'", "'not_a_member'", "'Email'", "'has_email'", 'ResetHelpAllowedAt = ?'));
+chk('taking a yes back is never refused for those reasons', inorder($consent, 'if ($allowed) {', "'has_email'", '$now = gmdate', '} else {', 'ResetHelpAllowedAt = NULL'));
+/* Every place that changes a person's role in a church takes back their yes (one shared helper). Derived from the tree. */
+$roleWrites = 0; $uncleared = [];
+$rii = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($web, FilesystemIterator::SKIP_DOTS));
+foreach ($rii as $fi) {
+    if (!str_ends_with((string)$fi, '.php') || str_contains((string)$fi, '/vendor/')) { continue; }
+    $text = stripc((string)file_get_contents((string)$fi));
+    if (basename((string)$fi) === 'password_reset_admin.php') { continue; }
+    if (preg_match_all('/UPDATE tblOrganisationMembers SET Role|INSERT INTO tblOrganisationMembers \(UserId, OrgId, Role\)[^;]{0,200}?ON DUPLICATE KEY UPDATE Role/s', $text, $mm, PREG_OFFSET_CAPTURE)) {
+        foreach ($mm[0] as [$hit, $off]) {
+            $roleWrites++;
+            if (!str_contains(substr($text, $off, 1100), 'resetHelpClearConsentOnRoleChange(')) {
+                $uncleared[] = str_replace($web . '/', '', (string)$fi) . '@' . substr_count(substr($text, 0, $off), "\n");
+            }
+        }
+    }
+}
+chk('the tree has the role-changing places (a floor, so the scan cannot go quiet)', $roleWrites >= 7, (string)$roleWrites);
+chk('every role-changing place takes back the yes through the one helper', $uncleared === [], implode(', ', $uncleared));
+chk('the helper does nothing where the column is missing', inorder(body($core, 'resetHelpClearConsentOnRoleChange'), 'resetHelpColumnExists(', 'return;', 'ResetHelpAllowedAt = NULL'));
+
 echo "\n" . ($fail === 0 ? 'ALL PASS' : "$fail FAILED") . "\n";
 exit($fail === 0 ? 0 : 1);

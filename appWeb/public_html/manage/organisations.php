@@ -33,6 +33,7 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEP
    `wizard_create_organisation` case below, and the new
    admin_organisation_create API twin (rule #22). */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'organisation_admin.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'password_reset_admin.php'; /* #2300 W3: one helper takes back a church-help yes when a role changes */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'time_display.php'; /* #2290 shared <time> element, viewer-local via js/utils/datetime.js */
 /* #1770 §4.7 — serviceMode_orgIdleColumnsExist() gates the ORG layer of the
    leader-idle precedence chain (LiveIdleTimeoutMins / EnforceIdleTimeout);
@@ -546,6 +547,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $stmt->bind_param('sii', $role, $orgId, $userId);
                 $stmt->execute();
                 $stmt->close();
+                resetHelpClearConsentOnRoleChange($db, $orgId, $userId);
                 logActivity('org.member_role_change', 'organisation', (string)$orgId, [
                     'user_id' => $userId,
                     'role'    => $role,
