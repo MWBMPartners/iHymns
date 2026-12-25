@@ -8,6 +8,8 @@
 - Apple TV work for the programme (#2331): shelf Home, sign-in by code or phone, phone remote, keep-awake, VoiceOver and Larger Text, backdrops, Siri search. Logo direction D-053 (Doorway H) is recorded.
 - P0 Keychain safety work (#2317, #2318): details in the 24 December handoff and D-040. Use only `bash appApple/Scripts/swift-test-isolated.sh` for Swift tests.
 
+- **Apple accounts phase A1 (#2300):** API calls, model types, `AccountReason`, VoiceOver labels and the icon-button guard are built (no screens). Next: A2 to A7. Found: set-list duplicate has no server action (client-side, phase A5); the old `AccountDeleteReauth` has no Apple proof (use `AccountProof.apple`); data download is held in memory (up to 32 MiB); reading order is #2329 (untouched). NOT RUN: real-device VoiceOver, simulator runs, live server. IHFeaturesTests has unrelated TV projection failures (#2365).
+
 ## In flight / not reviewed
 - Almost all of the above has **not been reviewed by a second AI tool** (Codex review owed, A6).
 - Public-domain gating (#2280), iPhone Duo (#2283), editor safety (#2286), Apple blockers and screenshots (#2275, #2278, #2282), local checks (#2272), Apple release flow (#2273), tags and releases (#2270): state and commits are in the 24 December handoff and the tracker.
