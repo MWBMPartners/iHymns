@@ -94,3 +94,4 @@ machine-detectable:
 | [D-048](048-profile-report-private-route.md) | 2026-12-24 | Reports about a public profile page go to a private form seen only by admins, which names the page automatically | In force, being built (#2300) |
 | [D-049](049-delete-now-waits-after-reset.md) | 2026-12-24 | "Delete now" is not offered for 7 days after a password reset or email change; only the 30-day deletion is | In force, not yet built (#2300) |
 | [D-050](050-animated-logo-and-sound-in-brand-kit.md) | 2026-12-24 | Animated logo with see-through reveal, animated SVG and animated PNG versions, and an original startup sound are part of the brand kit | In force, concepts being drafted (#2298) |
+| [D-051](051-startup-opening-rules.md) | 2026-12-25 | Startup opening plays every cold start with an off switch; its sound is off by default; the cover is the brand colour; more concepts are drafted before one is chosen | In force, concept not chosen (#2298) |
