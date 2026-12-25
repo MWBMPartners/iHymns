@@ -18,7 +18,7 @@ struct IHAcknowledgementTests {
     @Test("Lists exactly the third-party components this app actually ships")
     func listsExpectedComponents() {
         let names = IHAcknowledgements.all().map(\.name)
-        #expect(names == ["GRDB.swift", "OpenDyslexic"])
+        #expect(names == ["GRDB.swift", "OpenDyslexic", "Bitter"])
     }
 
     @Test("GRDB.swift is correctly attributed as MIT")

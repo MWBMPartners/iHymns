@@ -20,6 +20,7 @@
 import CoreSpotlight
 #endif
 import IHAppSupport
+import IHDesign
 import SwiftUI
 
 /// The focused window's navigation state, for Mac menu commands.
@@ -54,6 +55,8 @@ public struct WindowRootView: View {
     public var body: some View {
         RootContainerView(viewModel: rootViewModel, navigationState: navigationState, incomingDeepLink: $incomingDeepLink)
             .environment(presenter)
+            // The animated opening (D-051): once per launch, over the first screen, tap to skip.
+            .ihOpening()
             .phonePresentAccessory(presenter, isActiveWindow: registry.isActive(id: windowId))
             .focusedSceneValue(\.ihWindowNavigation, navigationState)
             .onOpenURL { handle(url: $0) }

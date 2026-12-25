@@ -40,6 +40,7 @@
 // may consolidate the two root views).
 import IHAPI
 import IHAppSupport
+import IHDesign
 import IHLive
 import SwiftUI
 
@@ -205,5 +206,7 @@ public struct TVRootView: View {
             // The projection notice's "Sign in" button asks for Settings (it cannot change tabs itself).
             selectedTab = TVTab.settings.rawValue
         }
+        // The animated opening (D-051): once per launch, over the first screen, Select or Play/Pause skips it.
+        .ihOpening()
     }
 }

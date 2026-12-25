@@ -290,7 +290,9 @@ let package = Package(
             name: "IHDesign",
             resources: [
                 .process("Resources/Colors.xcassets"),
-                .copy("Resources/Fonts")
+                .copy("Resources/Fonts"),
+                // The optional start-up sound for the opening (D-051). Off by default.
+                .copy("Resources/Audio")
             ],
             swiftSettings: sharedSwiftSettings
         ),

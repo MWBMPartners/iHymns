@@ -15,4 +15,6 @@ The approved iHymns mark (decisions D-050 to D-057, issues #2298 and #2275). `Sc
 
 **Colours** (adjustable later): board `#7a1f3d`, slot `#4d0a22`, cards `#fff6f0`, ledge `#e3a99f`, icon ground `#fff6f0`.
 
-Not here: the animated opening (a follow-up, to be drawn in the app's own code), store pictures (made after the brand work, D-043).
+The animated opening is drawn in code by `IHOpeningView` (IHDesign). Its shapes are `IHOpeningArtwork.swift`, made by `Scripts/make-opening-shapes.py` from the kit's `svg/reveal-animated.svg`; the sound is `IHDesign/Resources/Audio/startup-sound.m4a`.
+
+Not here: store pictures (made after the brand work, D-043).

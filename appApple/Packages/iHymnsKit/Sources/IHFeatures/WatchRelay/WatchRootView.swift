@@ -15,6 +15,7 @@
 // `WatchRootView` OWNS the controller for the lifetime of the watch app's
 // one window (D-12, "the watch app IS the remote screen for now") —
 // `WatchRemoteView` merely borrows it to render from.
+import IHDesign
 import SwiftUI
 #if os(watchOS) && canImport(WatchConnectivity)
 
@@ -31,7 +32,20 @@ public struct WatchRootView: View {
     public var body: some View {
         NavigationStack {
             WatchRemoteView(controller: controller)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        NavigationLink {
+                            List { IHOpeningSettingsRows(showsSound: false) }
+                                .navigationTitle("Settings")
+                        } label: {
+                            Image(systemName: "gearshape")
+                        }
+                        .accessibilityLabel("Settings")
+                    }
+                }
         }
+        // The very short opening (D-051): a still picture that fades; tap to skip.
+        .ihOpening()
         .task {
             // `.task` runs once per view identity, before the first
             // render — `activate()` wires up the WCSession delegate +

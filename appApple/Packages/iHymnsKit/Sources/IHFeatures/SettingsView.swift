@@ -87,6 +87,7 @@ public struct SettingsView: View {
         Form {
             accountSection
             appearanceSection
+            openingSection
             accessibilitySection
             storageSection
             activitySection
@@ -157,6 +158,19 @@ public struct SettingsView: View {
                     Text(mode.displayName).tag(mode)
                 }
             }
+        }
+    }
+
+    // MARK: - Opening (D-051)
+
+    /// "Show opening" (on by default) and "Opening sound" (off by default). Same switches on every platform.
+    private var openingSection: some View {
+        Section {
+            IHOpeningSettingsRows()
+        } header: {
+            Text("Opening")
+        } footer: {
+            Text("The short animation when iHymns starts. It plays once each time the app opens, and you can tap to skip it. The sound is off unless you turn it on, follows your silent switch, and never stops other audio. With Reduce Motion on, you see a still picture that fades instead.")
         }
     }
 

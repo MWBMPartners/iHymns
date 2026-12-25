@@ -73,6 +73,11 @@ public enum IHAcknowledgements {
                 name: "OpenDyslexic",
                 licenseName: "SIL Open Font License 1.1",
                 note: "© 2019 Abbie Gonzalez, Reserved Font Name \"OpenDyslexic\" — bundled with the app and used by the dyslexia-friendly reading mode (Settings → Accessibility). Full licence text ships alongside the font files."
+            ),
+            IHAcknowledgement(
+                name: "Bitter",
+                licenseName: "SIL Open Font License 1.1",
+                note: "Copyright 2011 The Bitter Project Authors. The letters of the iHymns name and the i and H on the hymn board were drawn from Bitter SemiBold and are built into the app as outlines; no font file is needed to show them."
             )
         ]
     }

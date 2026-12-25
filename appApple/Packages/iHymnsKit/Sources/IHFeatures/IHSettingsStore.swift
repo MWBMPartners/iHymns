@@ -101,6 +101,18 @@ public struct IHSettingsStore: @unchecked Sendable {
     /// extra guard to honour that default.
     ///
     /// ELI5: "Have you said yes to sharing anonymous usage stats?"
+    /// Whether the animated opening plays at start (D-051). On unless the person turns it off.
+    public var showOpening: Bool {
+        get { IHOpeningSettings.showOpening(defaults: defaults) }
+        nonmutating set { defaults.set(newValue, forKey: IHOpeningSettings.showKey) }
+    }
+
+    /// Whether the opening plays its sound (D-051). Off unless the person turns it on.
+    public var openingSound: Bool {
+        get { IHOpeningSettings.openingSound(defaults: defaults) }
+        nonmutating set { defaults.set(newValue, forKey: IHOpeningSettings.soundKey) }
+    }
+
     public var analyticsConsentEnabled: Bool {
         get { defaults.bool(forKey: Keys.analyticsConsent) }
         nonmutating set { defaults.set(newValue, forKey: Keys.analyticsConsent) }

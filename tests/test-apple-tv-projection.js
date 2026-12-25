@@ -80,7 +80,11 @@ export function checkRemoteAndNumber(files) {
     }
     if (problems.length) return problems;
     // 1. no SwiftUI play/pause command anywhere in the app source (it cannot see a hold)
+    // The one exception: the animated opening (D-051, 2.5 s at launch, before any press view exists) lets Play/Pause SKIP
+    // it. It only needs a short press, never a hold, and it is gone before the projection screens appear.
+    const OPENING_SKIP = /\/IHOpeningView\.swift$/;
     for (const f of Object.keys(files)) {
+        if (OPENING_SKIP.test(f)) continue;
         if (/\.onPlayPauseCommand\b/.test(stripSwift(files[f], { blankStrings: true }))) problems.push(`${f}: uses .onPlayPauseCommand; the one press view owns Play/Pause`);
     }
     // 2. a short press must never blank: the only setDisplayState(.blackout) in the rules is in the long branch
