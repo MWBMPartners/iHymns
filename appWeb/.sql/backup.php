@@ -248,6 +248,10 @@ $backups = glob($backupDir . '/ihymns-backup-*');
 usort($backups, fn($a, $b) => filemtime($b) - filemtime($a));
 $deleted = 0;
 foreach (array_slice($backups, 7) as $old) {
+    // A restore in progress names the file it is restoring; that file is always kept.
+    if (isset($_keepBackup) && realpath($old) === realpath($_keepBackup)) {
+        continue;
+    }
     unlink($old);
     $deleted++;
 }

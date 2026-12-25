@@ -183,6 +183,8 @@ if (!$skipSnapshot) {
     output('Taking pre-restore snapshot of current state…');
     $snapshotDir = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'data_share' . DIRECTORY_SEPARATOR . 'backups';
     $beforeCount = is_dir($snapshotDir) ? count(glob($snapshotDir . '/ihymns-backup-*.sql*') ?: []) : 0;
+    // The backup being restored is never removed by the snapshot's retention step.
+    $_keepBackup = $source;
     try {
         include __DIR__ . DIRECTORY_SEPARATOR . 'backup.php';
     } catch (\Throwable $e) {
