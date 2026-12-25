@@ -175,6 +175,10 @@ public struct SetlistDetailView: View {
                     NavigationLink(value: SongPagerRequest(songId: entry.songId, context: context, setlistId: setlistId, slot: offset)) {
                         SongSummaryRow(entry.summary)
                     }
+                    .accessibilityHint("Opens the song. Use the actions menu to remove it from this set list.")
+                    .accessibilityAction(named: "Remove from set list") {
+                        Task { await rootViewModel.removeSong(songId: entry.songId, from: setlistId) }
+                    }
                     .swipeActions(edge: .trailing) {
                         Button(role: .destructive) {
                             Task { await rootViewModel.removeSong(songId: entry.songId, from: setlistId) }
@@ -268,6 +272,7 @@ public struct SetlistDetailView: View {
             } label: {
                 Label("Add Songs", systemImage: "plus")
             }
+            .accessibilityHint("Opens the song list so you can add songs to this set list.")
         }
         #elseif os(tvOS) || os(watchOS)
         Button {
@@ -292,6 +297,7 @@ public struct SetlistDetailView: View {
     private var shareToolbarButton: some View {
         if isPreparingShare {
             ProgressView()
+                .accessibilityLabel("Preparing share link")
         } else if let shareResult, let url = shareResult.canonicalURL {
             // `ShareLink` is UNAVAILABLE on tvOS (D-1, #1504's tvOS-build
             // gate) — no share-sheet destination on that platform; the link
@@ -314,6 +320,7 @@ public struct SetlistDetailView: View {
                 Label("Share", systemImage: "square.and.arrow.up")
             }
             .disabled(setlist?.songs.isEmpty ?? true)
+            .accessibilityHint(setlist?.songs.isEmpty ?? true ? "Add a song first." : "Makes a link to this set list that you can send.")
         }
     }
 

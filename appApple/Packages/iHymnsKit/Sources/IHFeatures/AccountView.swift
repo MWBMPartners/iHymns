@@ -115,6 +115,7 @@ public struct AccountView: View {
                 Section {
                     Text(errorMessage)
                         .foregroundStyle(.red)
+                        .ihProblemLabel(errorMessage)
                 }
             }
 
@@ -123,12 +124,13 @@ public struct AccountView: View {
                     Task { await signOut() }
                 } label: {
                     if isSigningOut {
-                        ProgressView()
+                        ProgressView().ihBusyName("Sign Out", isBusy: true)
                     } else {
                         Text("Sign Out")
                     }
                 }
                 .disabled(isBusy)
+                .accessibilityHint("Signs you out on this device only.")
             }
 
             if deviceStatus?.switchedOn == true {
@@ -147,10 +149,12 @@ public struct AccountView: View {
                 } label: {
                     Text("Delete Account")
                 }
+                .accessibilityHint("Opens a screen that asks you to confirm before anything is deleted.")
             } header: {
                 Text("Danger Zone")
             }
         }
+        .ihAnnounce(errorMessage)
         .confirmationDialog(
             "Some changes have not reached your account",
             isPresented: Binding(get: { unsentPrompt != nil }, set: { if !$0 { unsentPrompt = nil } }),
@@ -185,18 +189,20 @@ public struct AccountView: View {
                     )
                 )
                 .disabled(isBusy)
+                .accessibilityHint("When on, a new Apple device on your iCloud account can sign in without asking.")
             }
             Button(role: .destructive) {
                 // Never signs out directly: it signs out EVERY Apple device, so it is asked about first.
                 isConfirmingSignOutEverywhere = true
             } label: {
                 if isSigningOutEverywhere {
-                    ProgressView()
+                    ProgressView().ihBusyName("Sign Out Everywhere", isBusy: true)
                 } else {
                     Text("Sign Out Everywhere")
                 }
             }
             .disabled(isBusy)
+            .accessibilityHint("Asks you to confirm, then signs you out on every device including this one.")
             .confirmationDialog(
                 "Sign out everywhere?",
                 isPresented: $isConfirmingSignOutEverywhere,
@@ -244,6 +250,7 @@ public struct AccountView: View {
                 Text("Loading your profile…")
                     .foregroundStyle(.secondary)
             }
+            .accessibilityElement(children: .combine)
         }
     }
 
@@ -256,6 +263,7 @@ public struct AccountView: View {
             if let errorMessage {
                 Text(errorMessage)
                     .foregroundStyle(.red)
+                    .ihProblemLabel(errorMessage)
             }
         } actions: {
             Button("Sign In") {
@@ -264,11 +272,13 @@ public struct AccountView: View {
             }
                 .buttonStyle(.borderedProminent)
                 .disabled(isRemovingSavedSignIn)
+                .accessibilityHint("Opens the sign-in screen.")
             if needsSavedSignInRemoval {
                 Button("Retry removing saved sign-in") {
                     Task { await retrySavedSignInRemoval() }
                 }
                 .disabled(isRemovingSavedSignIn)
+                .accessibilityHint("Tries again to remove the sign-in this device still holds.")
             }
         }
     }

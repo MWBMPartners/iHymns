@@ -55,6 +55,7 @@ public struct SetlistsView: View {
                         Label("New Setlist", systemImage: "plus")
                     }
                     .disabled(!rootViewModel.sessionState.isSignedIn)
+                    .accessibilityHint(rootViewModel.sessionState.isSignedIn ? "Asks for a name, then makes an empty set list." : "Sign in first to make set lists.")
                 }
             }
             .alert("New Setlist", isPresented: $isPresentingCreateAlert) {
@@ -118,6 +119,12 @@ public struct SetlistsView: View {
                 IHSectionLink(.setlist(setlist.id), legacy: setlist, kind: .row) {
                     setlistRow(setlist)
                 }
+                .accessibilityHint("Opens the set list. Use the actions menu to rename or delete it.")
+                .accessibilityAction(named: "Rename") {
+                    renameText = setlist.name
+                    renamingSetlist = setlist
+                }
+                .accessibilityAction(named: "Delete") { Task { await rootViewModel.deleteSetlist(setlist.id) } }
                 .swipeActions(edge: .trailing) {
                     Button(role: .destructive) {
                         Task { await rootViewModel.deleteSetlist(setlist.id) }
@@ -154,6 +161,7 @@ public struct SetlistsView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
+        .accessibilityElement(children: .combine)
     }
 
     private func songCountText(for setlist: Setlist) -> String {
@@ -172,6 +180,7 @@ public struct SetlistsView: View {
         } actions: {
             Button("Sign In") { isPresentingLogin = true }
                 .buttonStyle(.borderedProminent)
+                .accessibilityHint("Opens the sign-in screen so your set lists can sync.")
         }
     }
 

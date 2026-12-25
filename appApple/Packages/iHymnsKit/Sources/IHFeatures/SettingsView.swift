@@ -126,6 +126,7 @@ public struct SettingsView: View {
                     Image(systemName: "person.crop.circle")
                 }
             }
+            .accessibilityHint("Sign in or out, and manage your devices.")
         }
     }
 
@@ -158,6 +159,7 @@ public struct SettingsView: View {
                     Text(mode.displayName).tag(mode)
                 }
             }
+            .accessibilityHint("Changes colours to suit your type of colour vision.")
         }
     }
 
@@ -183,7 +185,9 @@ public struct SettingsView: View {
     private var accessibilitySection: some View {
         Section {
             Toggle("Dyslexia-Friendly Reading", isOn: $settings.dyslexiaReadingModeEnabled)
+                .accessibilityHint("Shows lyrics in a dyslexia-friendly font with extra spacing.")
             Toggle("Swipe to Change Song", isOn: $settings.swipeToChangeSong)
+                .accessibilityHint("Lets you move through a set list with a sideways swipe. The Previous and Next buttons always work.")
         } header: {
             Text("Accessibility")
         } footer: {
@@ -234,6 +238,7 @@ public struct SettingsView: View {
     private var privacySection: some View {
         Section {
             Toggle("Share Anonymous Usage Data", isOn: $settings.analyticsConsentEnabled)
+                .accessibilityHint("Off by default. Sends anonymous counts only, never who you are.")
         } header: {
             Text("Privacy")
         } footer: {
@@ -301,6 +306,7 @@ public struct SettingsView: View {
             } label: {
                 Label("Keyboard Shortcuts", systemImage: "keyboard")
             }
+            .accessibilityHint("Shows the list of keyboard shortcuts.")
         }
     }
 }

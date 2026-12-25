@@ -77,6 +77,8 @@ public struct FavoritesView: View {
                 IHSectionLink(.song(favorite.songId), legacy: favorite.songId, kind: .row) {
                     SongSummaryRow(displaySummary(for: favorite))
                 }
+                .accessibilityHint("Opens the song. Use the actions menu to remove it from favourites.")
+                .accessibilityAction(named: "Remove from favourites") { Task { await remove(favorite) } }
                 .swipeActions(edge: .trailing) {
                     Button(role: .destructive) {
                         Task { await remove(favorite) }
@@ -103,6 +105,7 @@ public struct FavoritesView: View {
         } actions: {
             Button("Sign In") { isPresentingLogin = true }
                 .buttonStyle(.borderedProminent)
+                .accessibilityHint("Opens the sign-in screen so your favourites can sync.")
         }
     }
 

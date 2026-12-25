@@ -111,6 +111,7 @@ public struct LoginView: View {
                     #else
                     .pickerStyle(.segmented)
                     #endif
+                    .accessibilityHint("Choose a password, or a code sent to your email.")
                     .onChange(of: mode) { _, _ in errorMessage = nil }
                 }
 
@@ -125,9 +126,11 @@ public struct LoginView: View {
                     Section {
                         Text(errorMessage)
                             .foregroundStyle(.red)
+                            .ihProblemLabel(errorMessage)
                     }
                 }
             }
+            .ihAnnounce(errorMessage)
             .navigationTitle("Sign In")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -148,6 +151,7 @@ public struct LoginView: View {
                 .textInputAutocapitalization(.never)
                 #endif
                 .autocorrectionDisabled()
+                .accessibilityHint("Your iHymns username, not your email address.")
             SecureField("Password", text: $password)
                 .onSubmit { Task { await signInWithPassword() } }
         }
@@ -159,6 +163,7 @@ public struct LoginView: View {
                 submitLabel("Sign In")
             }
             .disabled(username.trimmingCharacters(in: .whitespaces).isEmpty || password.isEmpty)
+            .accessibilityHint(username.trimmingCharacters(in: .whitespaces).isEmpty || password.isEmpty ? "Enter your username and password first." : "")
         }
     }
 
@@ -200,6 +205,7 @@ public struct LoginView: View {
                     submitLabel("Send Code")
                 }
                 .disabled(email.trimmingCharacters(in: .whitespaces).isEmpty)
+                .accessibilityHint(email.trimmingCharacters(in: .whitespaces).isEmpty ? "Enter your email address first." : "We email you a six-digit code.")
             }
 
         case .enterCode(let sentTo):
@@ -213,6 +219,7 @@ public struct LoginView: View {
                     #if os(iOS) || os(visionOS)
                     .keyboardType(.numberPad)
                     #endif
+                    .accessibilityHint("The six numbers from the email we sent.")
                     .onSubmit { Task { await verifyEmailCode(email: sentTo) } }
             }
             Section {
@@ -222,6 +229,7 @@ public struct LoginView: View {
                     submitLabel("Verify & Sign In")
                 }
                 .disabled(code.trimmingCharacters(in: .whitespaces).count != 6)
+                .accessibilityHint(code.trimmingCharacters(in: .whitespaces).count != 6 ? "Enter all six numbers first." : "")
 
                 Button("Use a Different Email") {
                     emailCodeStep = .requestCode
@@ -326,5 +334,6 @@ public struct LoginView: View {
             }
             Spacer()
         }
+        .ihBusyName(title, isBusy: isSubmitting)
     }
 }

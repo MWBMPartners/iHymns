@@ -141,6 +141,7 @@ public struct AccountDeleteView: View {
                 #else
                 .pickerStyle(.segmented)
                 #endif
+                .accessibilityHint("Choose how to prove it is you before the account is deleted.")
                 .onChange(of: reauthMode) { _, _ in errorMessage = nil }
             }
 
@@ -155,9 +156,11 @@ public struct AccountDeleteView: View {
                 Section {
                     Text(errorMessage)
                         .foregroundStyle(.red)
+                        .ihProblemLabel(errorMessage)
                 }
             }
         }
+        .ihAnnounce(errorMessage)
     }
 
     // MARK: - Password mode
@@ -175,6 +178,7 @@ public struct AccountDeleteView: View {
                 submitLabel("Permanently Delete Account")
             }
             .disabled(password.isEmpty)
+            .accessibilityHint(password.isEmpty ? "Enter your current password first." : "Deletes your account for good. This cannot be undone.")
         }
     }
 
@@ -308,5 +312,6 @@ public struct AccountDeleteView: View {
             }
             Spacer()
         }
+        .ihBusyName(title, isBusy: isSubmitting)
     }
 }
