@@ -82,6 +82,19 @@ struct IHOpeningTests {
         #expect(!off.claim(isEnabled: true, isInForeground: true))
     }
 
+    @MainActor
+    @Test("VoiceOver running skips the opening for the whole launch; without it the opening plays")
+    func voiceOverSkips() {
+        let speaking = IHOpeningGate()
+        #expect(!speaking.claim(isEnabled: true, isInForeground: true, isVoiceOverRunning: true))
+        // The first question decides for the whole launch, even if VoiceOver is switched off a moment later.
+        #expect(!speaking.claim(isEnabled: true, isInForeground: true, isVoiceOverRunning: false))
+        let quiet = IHOpeningGate()
+        #expect(quiet.claim(isEnabled: true, isInForeground: true, isVoiceOverRunning: false))
+        let omitted = IHOpeningGate()
+        #expect(omitted.claim(isEnabled: true, isInForeground: true))
+    }
+
     @Test("The sound file ships in the package")
     func resources() {
         #if !os(watchOS)

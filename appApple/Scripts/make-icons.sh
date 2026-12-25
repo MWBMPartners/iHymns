@@ -18,8 +18,8 @@
 #   - Apple TV icons are layers (Back + Front here). Back must be opaque; Front keeps its transparency.
 # The script is plain text and idempotent: it deletes and rewrites only the PNG files and Contents.json
 # files it owns, so a re-run never leaves stale pictures behind. It never touches the Xcode project file.
-# The animated opening and any launch picture are NOT drawn here (tvOS launch-image sets are deprecated and
-# actool warns about them): they are app code (follow-up).
+# The animated opening is app code; the burgundy launch screen is drawn by make-launch-screen.sh (tvOS
+# launch-image sets are deprecated and actool warns about them, so none is made).
 #
 # Usage: appApple/Scripts/make-icons.sh
 

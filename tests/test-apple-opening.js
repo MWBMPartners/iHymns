@@ -5,8 +5,8 @@
  * ELI5: the opening is the short animation when iHymns starts. This test reads the Swift source as
  * text (Swift cannot be compiled in this sandbox) and checks the promises made to the owner: it plays
  * once per launch, it can be skipped on every platform, it respects Reduce Motion, VoiceOver ignores it,
- * the sound is off unless chosen, the cover is the exact brand burgundy, and every platform has the
- * Settings switch.
+ * the sound is off unless chosen, the cover is the exact brand burgundy, every platform has the
+ * Settings switch, and the iPhone/iPad/Vision launch screen is the same burgundy with the board on it.
  *
  * NOTHING IS A TYPED FILE LIST: the opening's files are found by what they declare, and the platform
  * screens are found by the views they hold (CLAUDE.md rule #34). The bottom of this file breaks the input
@@ -32,7 +32,21 @@ const find = (files, re) => Object.keys(files).find((f) => re.test(files[f]));
 
 function loadSide() {
     const colour = JSON.parse(fs.readFileSync(path.join(DESIGN, 'Resources/Colors.xcassets/BrandBurgundy.colorset/Contents.json'), 'utf8'));
+    const appDir = path.join(REPO, 'appApple');
+    const pbx = fs.readFileSync(path.join(appDir, 'iHymns.xcodeproj/project.pbxproj'), 'utf8');
+    const infoPlist = fs.readFileSync(path.join(appDir, 'Apps/iHymns/Generated/Info.plist'), 'utf8');
+    // The catalogue holding the launch colour is found by what it contains, not by a typed path.
+    const apps = path.join(appDir, 'Apps');
+    const cats = fs.readdirSync(apps).map((d) => path.join(apps, d, 'Resources/Assets.xcassets')).filter((d) => fs.existsSync(d));
+    const withLaunch = cats.find((d) => fs.existsSync(path.join(d, 'LaunchBackground.colorset')));
+    const readJson = (f) => (withLaunch && fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : null);
+    const launchColour = withLaunch ? readJson(path.join(withLaunch, 'LaunchBackground.colorset/Contents.json')) : null;
+    const logoSet = withLaunch ? readJson(path.join(withLaunch, 'LaunchLogo.imageset/Contents.json')) : null;
     return {
+        pbx,
+        infoPlist,
+        launchColour: launchColour && launchColour.colors[0].color.components,
+        logoFiles: logoSet ? logoSet.images.map((i) => path.join(withLaunch, 'LaunchLogo.imageset', i.filename)) : [],
         burgundy: colour.colors[0].color.components,
         audioExists: fs.existsSync(path.join(DESIGN, 'Resources/Audio/startup-sound.m4a')),
         package: fs.readFileSync(path.join(KIT_SOURCES, '..', 'Package.swift'), 'utf8'),
@@ -115,6 +129,24 @@ function runChecks(files, side) {
     if (!/if isWatch \{ return \.watch \}/.test(T)) bad('O8: the Watch must always get the still');
     if (!/#if os\(watchOS\)\s*return/.test(S)) bad('O8: the Watch plays no sound');
 
+    // O10 VoiceOver: the opening is skipped entirely, the answer comes from the system, in the once-per-launch gate
+    if (!/isVoiceOverRunning: Bool = false/.test(P) || !/return isEnabled && isInForeground && !isVoiceOverRunning/.test(P)) bad('O10: the gate must refuse the opening when VoiceOver is running');
+    if (!/isVoiceOverRunning: IHOpeningAccessibility\.isVoiceOverRunning/.test(M)) bad('O10: the opening must ask the system whether VoiceOver is running');
+    if (!/NSWorkspace\.shared\.isVoiceOverEnabled/.test(P) || !/WKAccessibilityIsVoiceOverRunning\(\)/.test(P) || !/UIAccessibility\.isVoiceOverRunning/.test(P)) bad('O10: VoiceOver must be read on macOS, watchOS and the UIKit platforms');
+
+    // O11 launch screen: brand burgundy on iPhone/iPad/Vision, no deprecated launch images
+    const lc = side.launchColour;
+    const lhex = (v) => Math.round(parseInt(String(v), 16) || parseFloat(v) * 255);
+    if (!lc || !(lhex(lc.red) === 0x7a && lhex(lc.green) === 0x1f && lhex(lc.blue) === 0x3d)) bad('O11: LaunchBackground must exist and be exactly #7a1f3d (same as BrandBurgundy)');
+    // Xcode's INFOPLIST_KEY_UILaunchScreen_* settings only support Generation, so the colour and picture
+    // are named in the app's own Info.plist (found through the project file, not a typed path).
+    const plist = side.infoPlist;
+    const dict = plist.match(/<key>UILaunchScreen<\/key>\s*<dict>([\s\S]*?)<\/dict>/);
+    if (!dict || !/<key>UIColorName<\/key>\s*<string>LaunchBackground<\/string>/.test(dict[1]) || !/<key>UIImageName<\/key>\s*<string>LaunchLogo<\/string>/.test(dict[1])) bad('O11: the app Info.plist must name the LaunchBackground colour and the LaunchLogo picture in UILaunchScreen');
+    if (side.logoFiles.length !== 3 || !side.logoFiles.every((f) => fs.existsSync(f))) bad('O11: LaunchLogo needs its 1x, 2x and 3x pictures');
+    if (/UILaunchImage|LaunchImage\b[^;]*=\s*"?LaunchImage/.test(side.pbx.replace(/ASSETCATALOG_COMPILER_LAUNCHIMAGE_NAME = LaunchImage;/g, '')) || /UILaunchStoryboardName/.test(side.pbx)) bad('O11: no deprecated launch images or storyboards')
+    if (/UILaunchStoryboardName|UILaunchImage/.test(plist)) bad('O11: no deprecated launch images or storyboards');
+
     // O9 bitter acknowledgement; no Keychain
     const ack = find(files, /enum IHAcknowledgements\b/);
     if (!ack || !/name: "Bitter"/.test(files[ack]) || !/SIL Open Font License 1\.1/.test(files[ack])) bad('O9: the Bitter acknowledgement is missing');
@@ -130,7 +162,7 @@ if (process.argv[1] && process.argv[1].endsWith('test-apple-opening.js')) {
     const ok = (m) => { passes++; console.log('  ok  ' + m); };
     const no = (m) => { failures++; console.log('  FAIL ' + m); };
     const found = runChecks(real, side);
-    if (found.length) found.forEach(no); else ok('the opening keeps every promise (O1 to O9)');
+    if (found.length) found.forEach(no); else ok('the opening keeps every promise (O1 to O11)');
 
     /* ---- mutation proof: break one promise, the checker must go red ---- */
     const pick = (re) => Object.keys(real).find((f) => re.test(real[f]));
@@ -156,6 +188,15 @@ if (process.argv[1] && process.argv[1].endsWith('test-apple-opening.js')) {
         ['O7 Watch has no switch', withSrc(/struct WatchRootView\b/, (s) => s.replace('IHOpeningSettingsRows(', 'EmptyView(')), /O7: WatchRootView/, side],
         ['O7 TV settings has no switch', withSrc(/struct TVSettingsRemoteView\b/, (s) => s.replace('IHOpeningSettingsRows()', '')), /O7: TVSettingsRemoteView/, side],
         ['O8 Watch plays the full movement', withSrc(/enum IHOpeningTimeline\b/, (s) => s.replace('if isWatch { return .watch }', '')), /O8: the Watch must/, side],
+        ['O10 VoiceOver ignored by the gate', withSrc(/enum IHOpeningSettings\b/, (s) => s.replace('isEnabled && isInForeground && !isVoiceOverRunning', 'isEnabled && isInForeground')), /O10: the gate must refuse/, side],
+        ['O10 modifier never asks the system', withSrc(/struct IHOpeningModifier\b/, (s) => s.replace('isVoiceOverRunning: IHOpeningAccessibility.isVoiceOverRunning', 'isVoiceOverRunning: false')), /O10: the opening must ask/, side],
+        ['O10 macOS VoiceOver not read', withSrc(/enum IHOpeningSettings\b/, (s) => s.replace('NSWorkspace.shared.isVoiceOverEnabled', 'false')), /O10: VoiceOver must be read/, side],
+        ['O11 launch colour wrong', real, /O11: LaunchBackground/, { ...side, launchColour: { red: '0xA8', green: '0x45', blue: '0x6A' } }],
+        ['O11 launch colour missing', real, /O11: LaunchBackground/, { ...side, launchColour: null }],
+        ['O11 plist names no launch colour', real, /O11: the app Info\.plist/, { ...side, infoPlist: side.infoPlist.replace('<string>LaunchBackground</string>', '<string>Other</string>') }],
+        ['O11 plist names no launch picture', real, /O11: the app Info\.plist/, { ...side, infoPlist: side.infoPlist.replace('<string>LaunchLogo</string>', '') }],
+        ['O11 picture missing', real, /O11: LaunchLogo needs/, { ...side, logoFiles: side.logoFiles.slice(1) }],
+        ['O11 storyboard launch screen', real, /O11: no deprecated/, { ...side, infoPlist: side.infoPlist + '<key>UILaunchStoryboardName</key>' }],
         ['O9 Bitter acknowledgement removed', withSrc(/enum IHAcknowledgements\b/, (s) => s.replace('name: "Bitter"', 'name: "Other"')), /O9: the Bitter/, side],
         ['O9 touches the Keychain', withSrc(/struct IHOpeningView\b/, (s) => s + '\nlet k = SecItemAdd'), /O9: the opening must never/, side],
     ];

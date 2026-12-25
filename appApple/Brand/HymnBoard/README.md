@@ -6,7 +6,8 @@ The approved iHymns mark (decisions D-050 to D-057, issues #2298 and #2275). `Sc
 |---|---|
 | `icon-light.svg` | The 1024 app icon: board and two cards on cream. The dark and tinted icons are made from it by swapping colours inside `make-icons.sh` |
 | `mark.svg` | The board alone on a clear background (Apple TV front layer and Top Shelf) |
-| `launch-still.svg` | The opening's first still (brand burgundy cover `#7a1f3d`, board with a cream rim, name), 16:9. Not used by the script: the reference for the launch screen the app will draw itself (follow-up) |
+| `launch-still.svg` | The opening's first still (brand burgundy cover `#7a1f3d`, board with a cream rim, name), 16:9. Reference picture of the opening's first still |
+| `launch-logo.svg` | The board alone (400 x 400 points, clear background), placed where the opening draws it. `Scripts/make-launch-screen.sh` turns it into `LaunchLogo.imageset`, and writes the `LaunchBackground` colour set (`#7a1f3d`), for the burgundy launch screen of iPhone, iPad and Vision |
 | `OFL-Bitter.txt` | Licence of the Bitter typeface the letters were drawn from |
 
 **Where it came from:** the brand kit made outside the repository at `Build Infrastructure/Cache/ihymns-brand-drafts/final-candidate-hymn-board/` (copy in `Releases/ihymns-brand-drafts/`): `icon/app-icon-candidate.svg`, `static/mark-static.svg`, `static/reveal-static.svg`. The scripts that make those SVGs are in that folder's `_source/`.

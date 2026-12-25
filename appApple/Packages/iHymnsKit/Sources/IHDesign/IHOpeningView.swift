@@ -14,6 +14,7 @@
 //   * Plays once per launch (`IHOpeningGate`); never in the background; nothing when the person turned
 //     "Show opening" off in Settings.
 //   * Reduce Motion: a still picture that holds and then fades. No sliding, dipping or lifting.
+//   * VoiceOver running: the opening is skipped entirely (`IHOpeningGate`).
 //   * Decorative: hidden from VoiceOver, never traps focus, and every platform can skip it.
 //   * Sound: only when "Opening sound" is on (off by default); see `IHOpeningSound`.
 import SwiftUI
@@ -60,7 +61,10 @@ struct IHOpeningModifier: ViewModifier {
     private func begin() async {
         guard run == nil else { return }
         // `.inactive` is normal while a foreground launch settles; only `.background` means "no screen".
-        guard IHOpeningGate.shared.claim(isEnabled: showOpening, isInForeground: scenePhase != .background) else { return }
+        guard IHOpeningGate.shared.claim(
+            isEnabled: showOpening, isInForeground: scenePhase != .background,
+            isVoiceOverRunning: IHOpeningAccessibility.isVoiceOverRunning
+        ) else { return }
         let mode = IHOpeningMode.choose(reduceMotion: reduceMotion, isWatch: isWatch)
         run = IHOpeningRun(start: Date(), mode: mode)
         if soundOn && !isWatch { sound.play() }
