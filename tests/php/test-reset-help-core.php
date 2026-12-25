@@ -157,6 +157,14 @@ $db->query('UPDATE tblOrganisations SET IsActive = 0 WHERE Id = 1');
 chk('a yes for an inactive church is refused', resetHelpSetConsent($db, 2, 1, true)['reason'] === 'not_a_member');
 $db->query('UPDATE tblOrganisations SET IsActive = 1 WHERE Id = 1');
 
+$db->query("UPDATE tblOrganisationMembers SET ResetHelpAllowedAt = NULL WHERE UserId = 2");
+chk('the notice names no church the person has not agreed to', resetHelpSharedChurchName($db, 1, 2) === '');
+resetHelpSetConsent($db, 2, 1, true);
+chk('the notice names the church once the person agreed', resetHelpSharedChurchName($db, 1, 2) !== '');
+$db->query('UPDATE tblOrganisations SET IsActive = 0 WHERE Id = 1');
+chk('the notice names no inactive church', resetHelpSharedChurchName($db, 1, 2) === '');
+$db->query('UPDATE tblOrganisations SET IsActive = 1 WHERE Id = 1');
+
 echo "\nthe site path\n";
 $r = resetHelpIssue($db, 'site', 4, 2, null);
 chk('a site admin may help a person with no email, without their yes', $r['ok'] && (int)$db->query("SELECT COUNT(*) FROM tblPasswordResetTokens WHERE UserId = 2 AND Kind = 'site_admin' AND IssuedByUserId = 4")->fetch_row()[0] === 1);

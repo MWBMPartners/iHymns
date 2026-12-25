@@ -333,6 +333,8 @@ foreach ($rii as $fi) {
 }
 chk('the tree has the role-changing places (a floor, so the scan cannot go quiet)', $roleWrites >= 7, (string)$roleWrites);
 chk('every role-changing place runs inside the one unit and counts the rows it changed', $uncleared === [], implode(', ', $uncleared));
+$shared = body($core, 'resetHelpSharedChurchName');
+chk('the shared church named in a notice is an active one the person agreed to', str_contains($shared, 'o.IsActive = 1') && str_contains($shared, 't.ResetHelpAllowedAt IS NOT NULL') && inorder($shared, 'resetHelpColumnExists(', "return '';", 'o.IsActive = 1'));
 chk('the helper does nothing where the column is missing', inorder(body($core, 'resetHelpClearConsentOnRoleChange'), 'resetHelpColumnExists(', 'return;', 'ResetHelpAllowedAt = NULL'));
 chk('the yes is taken back only when a role really changed', inorder(body($core, 'resetHelpClearConsentOnRoleChange'), '$changedRows <= 0', 'return;', 'ResetHelpAllowedAt = NULL'));
 chk('the role write and the taking back are one unit, undone together on a fault', inorder(body($core, 'resetHelpApplyRoleWrite'), 'begin_transaction', '$write()', 'resetHelpClearConsentOnRoleChange($db, $orgId, $userId, $changed)', 'commit()', 'rollback()', 'throw $e'));

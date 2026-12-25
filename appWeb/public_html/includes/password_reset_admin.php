@@ -624,11 +624,17 @@ function resetHelpUsedNoticeWords(string $churchName): array
 /** The name of a church the issuer leads and the person belongs to (the first by name), or ''. */
 function resetHelpSharedChurchName(\mysqli $db, int $issuerId, int $targetId): string
 {
+    if (!resetHelpColumnExists($db, 'tblOrganisationMembers', 'ResetHelpAllowedAt')) {
+        return '';
+    }
+    /* Only a church that is active and that the person agreed to be helped by. */
     $stmt = $db->prepare(
         "SELECT o.Name FROM tblOrganisationMembers i
            JOIN tblOrganisationMembers t ON t.OrgId = i.OrgId AND t.UserId = ?
            JOIN tblOrganisations o ON o.Id = i.OrgId
-          WHERE i.UserId = ? AND i.Role IN ('admin','owner') ORDER BY o.Name LIMIT 1"
+          WHERE i.UserId = ? AND i.Role IN ('admin','owner')
+            AND o.IsActive = 1 AND t.ResetHelpAllowedAt IS NOT NULL
+          ORDER BY o.Name LIMIT 1"
     );
     $stmt->bind_param('ii', $targetId, $issuerId);
     $stmt->execute();
