@@ -28,7 +28,7 @@ import { observeContentScope, onSignOutContentScope } from './content-scope.js';
 import { apiFetch } from '../utils/api-client.js';
 import { resolveAvatar } from './avatar-services.js';   /* #2300 W11: the one list of avatar choices + initials */
 import { showAuthWindow, AUTH_RESET_PARAM } from './auth-window.js';
-import { takeResetTokenFromHash } from './reset-link.js';   /* #2300 W3: the sign-in help link keeps its secret after "#" */
+import { takeResetTokenFromHash, installResetHashListener } from './reset-link.js';   /* #2300 W3: the sign-in help link keeps its secret after "#" */
 import { installResetHelpQuestion } from './reset-help.js';   /* #2300 W3: the one-time "may your church help you back in?" question */
 /* #947/#340 — dormant CAPTCHA widget, wired into the four gated auth forms
    (registration / login / password_reset / email_login) below. No-op unless
@@ -1754,6 +1754,9 @@ export class UserAuth {
 
         /* #2300 W3: the one-time "may your church help you back in?" question (only ever for a signed-in person with no email). */
         installResetHelpQuestion(this.app);
+
+        /* #2300 W3: a help link pasted into a sign-in tab that is already open (only the part after "#" changes). */
+        installResetHashListener(window, (token) => { this._handleResetTokenLink(token); });
 
         /* #898 follow-up — auto-consume any /login?{token,reset_token,
            verify_token}=... params landed via a transactional email.

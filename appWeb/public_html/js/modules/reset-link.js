@@ -51,3 +51,22 @@ export function takeResetTokenFromHash(loc, hist) {
     try { hist?.replaceState?.(hist.state ?? {}, '', (loc.pathname || '/') + (loc.search || '')); } catch (_e) { /* the address bar keeps it: nothing more to do */ }
     return TOKEN_SHAPE.test(value) ? value : '';
 }
+
+/**
+ * A link pasted into a sign-in tab that is ALREADY open changes only the part after "#", so the page does not reload and
+ * the capture at load time never sees it. This listens for that change, takes the secret off the address bar the same way,
+ * and hands it to `onToken` (which opens the reset window). Safe to call twice.
+ *
+ * @param {Window} win  window (or a stand-in with addEventListener, location and history)
+ * @param {(token: string) => void} onToken
+ * @returns {boolean} true when the listener was added by this call
+ */
+export function installResetHashListener(win, onToken) {
+    if (!win || typeof win.addEventListener !== 'function' || win.__ihymnsResetHashListener) return false;
+    win.__ihymnsResetHashListener = true;
+    win.addEventListener('hashchange', () => {
+        const token = takeResetTokenFromHash(win.location, win.history);
+        if (token) onToken(token);
+    });
+    return true;
+}

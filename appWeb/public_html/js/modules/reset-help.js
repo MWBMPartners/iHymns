@@ -34,6 +34,9 @@ import { apiFetch } from '../utils/api-client.js';
 import { chooseDialog } from '../utils/confirm-dialog.js';
 import { STORAGE_RESET_HELP_ASKED, STORAGE_SERVICE_MODE, EVT_AUTH_CHANGED } from '../constants.js';
 
+/** Session keys that mean "this person is in the middle of a live service" (kept equal to service-follow.js and live-follow.js). */
+export const SESSION_LIVE_KEYS = Object.freeze(['ihymns_sf_presence', 'ihymns_lf_host', 'ihymns_lf_follow']);
+
 /** The two API actions this file talks to. A guard checks they exist in api.php. */
 export const RESET_HELP_ACTION = 'account_reset_help';
 export const RESET_LINK_CANCEL_ACTION = 'account_reset_link_cancel';
@@ -102,12 +105,21 @@ export function questionWords(church) {
     };
 }
 
-/** Is it a calm moment? Not in a service, not presenting, not on top of another dialog. */
-export function isQuietNow(doc, storage) {
+/** Is it a calm moment? Not in a service, not following or hosting a live session, not presenting, not on top of another dialog. */
+export function isQuietNow(doc, storage, session) {
     try {
         if (doc.querySelector('.modal.show, .presentation-overlay, [aria-modal="true"]')) return false;
         const sm = storage.getItem(STORAGE_SERVICE_MODE);
         if (sm !== null && sm !== '' && sm !== 'null' && sm !== '{}') return false;
+    } catch (_e) { /* unreadable: treat as quiet */ }
+    try {
+        const ss = session || doc.defaultView?.sessionStorage;
+        if (ss) {
+            for (const key of SESSION_LIVE_KEYS) {
+                const v = ss.getItem(key);
+                if (v !== null && v !== '' && v !== 'null' && v !== '{}') return false;
+            }
+        }
     } catch (_e) { /* unreadable: treat as quiet */ }
     return true;
 }
@@ -140,8 +152,11 @@ export async function maybeAskResetHelp(o) {
     const storage = o.storage || localStorage;
     const post = o.post || ((action, body) => postResetHelp(app, action, body));
     const ask = o.ask || chooseDialog;
+    const session = o.session;
     if (!app?.userAuth?.isLoggedIn?.()) return 'not_signed_in';
-    if (!isQuietNow(doc, storage)) {
+    /* Without the page's dialog library the only way to ask is the browser's own box: do not ask, and do not mark it as asked. */
+    if (!o.ask && !(doc.defaultView?.bootstrap?.Modal)) return 'unavailable';
+    if (!isQuietNow(doc, storage, session)) {
         const attempt = (o.attempt || 0) + 1;
         if (attempt <= ASK_RETRY_LIMIT) setTimeout(() => { maybeAskResetHelp({ ...o, attempt }); }, ASK_RETRY_MS);
         return 'busy';
@@ -150,6 +165,13 @@ export async function maybeAskResetHelp(o) {
     if (!r.ok || !r.data) return 'unavailable';
     const church = pickChurchToAsk({ churches: r.data.churches, hasEmail: r.data.has_email, asked: readAsked(storage) });
     if (!church) return 'nothing_to_ask';
+
+    /* The request took a moment: check again that nothing else has started, right before showing it. */
+    if (!isQuietNow(doc, storage, session)) {
+        const attempt = (o.attempt || 0) + 1;
+        if (attempt <= ASK_RETRY_LIMIT) setTimeout(() => { maybeAskResetHelp({ ...o, attempt }); }, ASK_RETRY_MS);
+        return 'busy';
+    }
 
     /* Remembered BEFORE it is shown: closing, saying no, or reloading must never ask again. */
     if (markAsked(storage, church.org_id)) app.syncStorage?.(STORAGE_RESET_HELP_ASKED);

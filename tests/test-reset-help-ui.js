@@ -51,6 +51,20 @@ window.history.replaceState(null, '', '/login#other=1');
 check('another hash is left alone', link.takeResetTokenFromHash(window.location, window.history) === '' && window.location.hash === '#other=1');
 window.history.replaceState(null, '', '/');
 
+/* a link pasted into a tab that is already open */
+{
+    const seen = [];
+    check('the listener is installed once', link.installResetHashListener(window, (t) => seen.push(t)) === true && link.installResetHashListener(window, () => {}) === false);
+    window.location.hash = '#reset_token=' + 'd'.repeat(40);
+    await new Promise((r) => setTimeout(r, 10));
+    check('a link pasted into an open tab opens the reset window with its secret', seen.length === 1 && seen[0] === 'd'.repeat(40));
+    check('and the secret is removed from the address bar', window.location.hash === '');
+    window.location.hash = '#something_else';
+    await new Promise((r) => setTimeout(r, 10));
+    check('another hash is ignored and left alone', seen.length === 1 && window.location.hash === '#something_else');
+    window.history.replaceState(null, '', '/');
+}
+
 /* ---------- picking a church ---------- */
 console.log('Who to ask');
 const ch = (id, over = {}) => ({ org_id: id, name: 'Grace Church', admins: ['Ruth A.', 'Tom B.'], allowed: false, ...over });
@@ -69,6 +83,7 @@ console.log('The question');
 const toasts = [];
 const mkApp = (signedIn = true) => ({ config: { apiUrl: '/api' }, userAuth: { isLoggedIn: () => signedIn, authHeaders: () => ({}) }, showToast: (m) => toasts.push(m), syncStorage() {} });
 const mkPost = (state) => { const calls = []; const fn = async (action, body) => { calls.push({ action, body }); if (state.fail && body?.allowed) return { ok: false, status: 500, reason: null, data: null }; return { ok: true, status: 200, reason: 'ok', data: { has_email: state.hasEmail, churches: state.churches } }; }; fn.calls = calls; return fn; };
+window.bootstrap = { Modal: class {} };      /* a page with its dialog library loaded */
 const run = (o) => rh.maybeAskResetHelp({ doc: document, storage: localStorage, ...o });
 
 localStorage.clear();
@@ -111,6 +126,34 @@ document.body.innerHTML = '';
 localStorage.setItem(C.STORAGE_SERVICE_MODE, '{"on":true}');
 r = await run({ app: mkApp(), post, ask: async () => 'yes', attempt: 99 });
 check('not asked during a service', r === 'busy');
+localStorage.clear();
+for (const key of ['ihymns_sf_presence', 'ihymns_lf_host', 'ihymns_lf_follow']) {
+    window.sessionStorage.setItem(key, '{"token":"x"}');
+    const before = post.calls.length;
+    r = await run({ app: mkApp(), post, ask: async () => 'yes', attempt: 99 });
+    check(`not asked while following or hosting a live session (${key})`, r === 'busy' && post.calls.length === before);
+    window.sessionStorage.removeItem(key);
+}
+{
+    /* a live session that starts while the request is on its way: checked again right before showing it */
+    localStorage.clear();
+    const slow = mkPost({ hasEmail: false, churches: [ch(1)] });
+    const slowPost = async (a, b) => { const out = await slow(a, b); window.sessionStorage.setItem('ihymns_lf_host', 'ABC123'); return out; };
+    let shown = 0;
+    r = await run({ app: mkApp(), post: slowPost, ask: async () => { shown++; return 'yes'; }, attempt: 99 });
+    check('a session that starts during the request stops the question, and it is not marked as asked', r === 'busy' && shown === 0 && readAskedNow() === 0);
+    window.sessionStorage.removeItem('ihymns_lf_host');
+}
+function readAskedNow() { try { return JSON.parse(localStorage.getItem(C.STORAGE_RESET_HELP_ASKED) || '[]').length; } catch (_e) { return 0; } }
+{
+    /* no dialog library: it must not ask with the browser's own box, nor mark the church as asked */
+    localStorage.clear();
+    delete window.bootstrap;
+    const p2 = mkPost({ hasEmail: false, churches: [ch(1)] });
+    r = await rh.maybeAskResetHelp({ app: mkApp(), doc: document, storage: localStorage, post: p2 });
+    check('without the dialog library it does not ask and does not mark it as asked', r === 'unavailable' && p2.calls.length === 0 && readAskedNow() === 0);
+    window.bootstrap = { Modal: class {} };
+}
 localStorage.clear();
 
 check('the answer is a personal key (cleared at sign-out)', owner.PERSONAL_DATA_KEYS.includes(C.STORAGE_RESET_HELP_ASKED));
@@ -160,6 +203,7 @@ check('user-auth reads the secret at module load (before any class code)', captu
 const appJs = fs.readFileSync(path.join(JS, 'app.js'), 'utf8');
 check('the capture runs before the router starts (user-auth is imported by app.js)', /from '\.\/modules\/user-auth\.js'/.test(appJs));
 check('user-auth installs the question', /installResetHelpQuestion\(this\.app\)/.test(ua));
+check('user-auth listens for a link pasted into an open tab', /installResetHashListener\(window, \(token\) => \{ this\._handleResetTokenLink\(token\); \}\)/.test(ua));
 check('settings binds the card', /bindResetHelpSettings\(/.test(fs.readFileSync(path.join(JS, 'modules', 'settings.js'), 'utf8')));
 check('every Settings id is in the page-ids snapshot', idsOf.every((id) => JSON.parse(fs.readFileSync(path.join(REPO, 'tests', 'fixtures', 'settings-page-ids.json'), 'utf8')).ids.includes(id)));
 check('no innerHTML with server text', !/innerHTML\s*=/.test(fs.readFileSync(path.join(JS, 'modules', 'reset-help.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')));
@@ -188,8 +232,26 @@ localStorage.clear();
 if (m) { await m.maybeAskResetHelp({ app: mkApp(), doc: document, storage: localStorage, post: mkPost({ hasEmail: false, churches: [ch(1)] }), ask: async () => 'no' }); }
 check('mutation: not remembering the question turns a row red', m && readAskedLen() === 0);
 function readAskedLen() { try { return JSON.parse(localStorage.getItem(C.STORAGE_RESET_HELP_ASKED) || '[]').length; } catch (_e) { return 0; } }
+m = await mutated("if (!isQuietNow(doc, storage, session)) {\n        const attempt = (o.attempt || 0) + 1;\n        if (attempt <= ASK_RETRY_LIMIT) setTimeout(() => { maybeAskResetHelp({ ...o, attempt }); }, ASK_RETRY_MS);\n        return 'busy';\n    }\n\n    /* Remembered", "/* Remembered");
+localStorage.clear();
+if (m) {
+    const slow2 = mkPost({ hasEmail: false, churches: [ch(1)] });
+    await m.maybeAskResetHelp({ app: mkApp(), doc: document, storage: localStorage, post: async (a, b) => { const out = await slow2(a, b); window.sessionStorage.setItem('ihymns_lf_host', 'ABC'); return out; }, ask: async () => 'no' });
+    window.sessionStorage.removeItem('ihymns_lf_host');
+}
+check('mutation: not re-checking right before asking turns a row red', m && readAskedLen() === 1);
+m = await mutated("if (!o.ask && !(doc.defaultView?.bootstrap?.Modal)) return 'unavailable';", "");
+localStorage.clear();
+delete window.bootstrap;
+if (m) { await m.maybeAskResetHelp({ app: mkApp(), doc: document, storage: localStorage, post: mkPost({ hasEmail: false, churches: [ch(1)] }) , ask: undefined }).catch(() => {}); }
+window.bootstrap = { Modal: class {} };
+check('mutation: asking without the dialog library turns a row red', m && readAskedLen() === 1);
+m = await mutated("for (const key of SESSION_LIVE_KEYS) {", "for (const key of []) {");
+window.sessionStorage.setItem('ihymns_sf_presence', '{"token":"x"}');
+check('mutation: ignoring live sessions turns a row red', m && m.isQuietNow(document, localStorage, window.sessionStorage) === true);
+window.sessionStorage.removeItem('ihymns_sf_presence');
 fs.rmSync(tmpDir, { recursive: true, force: true });
-check('the mutation harness really mutated (no skipped mutation)', n === 3);
+check('the mutation harness really mutated (no skipped mutation)', n === 6);
 
 console.log(failures ? `\n${failures} FAILED` : '\nALL PASS');
 process.exit(failures ? 1 : 0);
