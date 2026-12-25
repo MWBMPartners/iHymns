@@ -14,7 +14,7 @@ $greeting = $displayName !== '' ? 'Hi ' . $displayName . ',' : 'Hi,';
 <?= $greeting ?>
 
 
-Your iHymns account will be deleted on <?= $dueDate !== '' ? $dueDate : 'the date you were shown' ?>, or shortly after.
+Your iHymns account will be deleted on <?= $dueDate !== '' ? $dueDate . ' (UTC)' : 'the date you were shown' ?>, or shortly after.
 
 Sign in before then to keep it. Signing in cancels the deletion.
 

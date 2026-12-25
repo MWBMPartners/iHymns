@@ -26,10 +26,12 @@ if (!$isCli && !defined('IHYMNS_SETUP_DASHBOARD')) {
     header('Cache-Control: no-store');
 }
 
-function output(string $msg): void {
-    global $isCli;
-    echo $msg . ($isCli ? "\n" : "<br>\n");
-    if (!$isCli) flush();
+if (!function_exists('output')) {
+    function output(string $msg): void {
+        global $isCli;
+        echo $msg . ($isCli ? "\n" : "<br>\n");
+        if (!$isCli) flush();
+    }
 }
 
 /* ---- Load credentials ---- */
@@ -312,6 +314,7 @@ try {
     if ($_adMoved > 0) {
         output('  [OK] ' . $_adMoved . ' waiting account deletion(s) moved to 30 days from now');
     }
+    output('  [NOTE] If the backup was older than today, press "Move all waiting deletions back by 30 days" on /manage/configuration.');
 } catch (\Throwable $e) {
     output('  [NOTE] waiting account deletions were not moved: ' . $e->getMessage());
 }

@@ -47,10 +47,12 @@ if (!$isCli && !defined('IHYMNS_SETUP_DASHBOARD')) {
     header('Cache-Control: no-store');
 }
 
-function output(string $msg): void {
-    global $isCli;
-    echo $msg . ($isCli ? "\n" : "<br>\n");
-    if (!$isCli) flush();
+if (!function_exists('output')) {
+    function output(string $msg): void {
+        global $isCli;
+        echo $msg . ($isCli ? "\n" : "<br>\n");
+        if (!$isCli) flush();
+    }
 }
 
 /* Load credentials */

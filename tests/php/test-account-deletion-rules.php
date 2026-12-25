@@ -205,6 +205,10 @@ $fb = body($core, 'accountDeletionFallbackRun');
 chk('the fallback handles at most one account, and only sends reminders', str_contains($fb, 'accountDeletionRunBatch($db, 1, true)'));
 chk('the fallback claims the turn with a conditional update and never starts the clock', str_contains($fb, 'SettingValue = ?') && str_contains($fb, 'AND SettingValue = ?') && str_contains($fb, '$last === null'));
 chk('the fallback applies the long-gap guard', str_contains($fb, 'accountDeletionGapExceeded($last, $now)'));
+chk('the fallback claims its turn under its own settings key', str_contains($fb, 'ACCOUNT_DELETION_FALLBACK_KEY') && ACCOUNT_DELETION_FALLBACK_KEY !== ACCOUNT_DELETION_LAST_RUN_KEY);
+chk('the fallback never names the daily run\'s key, never records a run and never moves a date', !str_contains($fb, 'ACCOUNT_DELETION_LAST_RUN_KEY') && !str_contains($fb, 'accountDeletionRecordRun(') && !str_contains($fb, 'accountDeletionPushOverdue('));
+chk('the fallback checks its own 26 hours as well as the daily run\'s', substr_count($fb, 'accountDeletionFallbackDue(') >= 2);
+chk('the fallback\'s own key is not a secret', !str_contains(src($web . '/includes/secret_crypto.php'), ACCOUNT_DELETION_FALLBACK_KEY));
 chk('reactivation moves the date at least 7 days ahead', str_contains(body($core, 'accountDeletionExtendOnReactivate'), 'GREATEST(DeletionDueAt, DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? DAY))'));
 chk('the reminder email carries no sign-in link', !preg_match('/link/i', body($core, 'accountDeletionSendMail')));
 chk('the log never receives an email address (numeric ids only)', !preg_match('/logActivity\([^;]*(\$email|\$to\b|Email)/', $core));
@@ -302,10 +306,16 @@ chk('only a verdict of "erase" reaches the eraser: anything else is skipped firs
 chk('a live sign-in is counted from the database and fed to the verdict as it is', str_contains($purge2, '$live = (int)($st->get_result()->fetch_row()[0] ?? 0) > 0;') && str_contains($purge2, "'hasLiveSignIn'     => \$live,") && !preg_match('/\$live\s*=\s*(false|0)\s*;/', $purge2));
 chk('a "cancel" verdict cancels, commits and stops before the eraser', inorder($purge2, "\$verdict['action'] === 'cancel'", "accountDeletionCancel(\$db, \$userId, 'signed_in_again')", "return 'cancelled'", 'accountErase('));
 chk('a "hold" verdict stops before the eraser', inorder($purge2, "\$verdict['action'] === 'hold'", "return 'held'", 'accountErase('));
-chk('a run that cannot get the last-administrator lock holds the account and touches nothing', inorder($purge2, '$lockHeld = accountDeletionAdminLockAcquire(', 'if (!$lockHeld) {', "return 'held'", 'begin_transaction()'));
+chk('a run that cannot get the last-administrator lock holds the account and touches nothing', inorder($purge2, '$lockHeld = accountDeletionAdminLockAcquire(', 'if (!$lockHeld) {', "return 'lock_busy'", 'begin_transaction()'));
 $batch2 = body($core, 'accountDeletionRunBatch');
 chk('a run that cannot get the run lock stops at once, before it looks at anything', inorder($batch2, 'if (!$got) {', "\$out['busy'] = true", 'return $out', 'accountDeletionLastRunTs()'));
 chk('a reminders-only run stops before the erasures and is the only way the fallback calls it', inorder($batch2, 'if ($remindOnly) {', 'return $out', 'accountDeletionPurgeOne(') && str_contains($batch2, 'bool $remindOnly = false'));
+$remBlock = substr($batch2, (int)strrpos($batch2, 'if ($remindOnly) {'), 400);
+chk('a reminders-only run never writes the daily run\'s time', !str_contains(substr($remBlock, 0, (int)strpos($remBlock, 'return $out')), 'accountDeletionRecordRun('));
+$gapBlock = substr($batch2, (int)strpos($batch2, 'accountDeletionGapExceeded('), 600);
+chk('in the long-gap branch a reminders-only run returns before moving dates or recording a run', inorder($gapBlock, 'if ($remindOnly) {', 'return $out', 'accountDeletionPushOverdue(', 'accountDeletionRecordRun('));
+chk('after the first failed administrator-lock attempt the run stops trying the other accounts', str_contains($purge2, "return 'lock_busy'") && inorder($batch2, "case 'lock_busy':", 'break 2;'));
+chk('the date in the "waiting" dialog is the UTC date and says so, as the reminder email does', str_contains(src($web . '/js/modules/account-data.js'), "timeZone: 'UTC'") && str_contains(src($web . '/js/modules/account-data.js'), "' (UTC)'") && str_contains(src($web . '/includes/email-templates/account-deletion-reminder.txt.php'), "' (UTC)'") && str_contains(src($web . '/includes/email-templates/account-deletion-reminder.html.php'), '(UTC)'));
 chk('the long-gap move reaches every deletion due within the next 7 days', str_contains(body($core, 'accountDeletionPushOverdue'), 'DeletionDueAt < DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? DAY)'));
 chk('an administrator cancel sends the "administrator cancelled" wording', str_contains(body($core, 'accountDeletionAdminCancel'), "accountDeletionSendMail('cancelled'") && str_contains(body($core, 'accountDeletionAdminCancel'), "'admin');") && str_contains(body($core, 'accountDeletionSendMail'), "'via'"));
 chk('both cancelled-email templates have the administrator wording', str_contains(src("$web/includes/email-templates/account-deletion-cancelled.html.php"), 'administrator') && str_contains(src("$web/includes/email-templates/account-deletion-cancelled.txt.php"), 'administrator'));
@@ -332,6 +342,32 @@ $restoreSrc = src($repo . '/appWeb/.sql/restore.php');
 chk('the app\'s own restore moves every waiting deletion to 30 days from now, after the data step', inorder($restoreSrc, 'SET FOREIGN_KEY_CHECKS = 1', 'accountDeletionPushAllBack(', '$mysql->close()'));
 chk('the settings page shows the cancel-by-signing-in wording above the 30-day choice', str_contains(src($web . '/includes/pages/settings.php'), 'signing in again before the date cancels it'));
 chk('the owner card no longer says "Delete now" is always offered', !str_contains((string)file_get_contents($web . '/manage/configuration.php'), '&ldquo;Delete now&rdquo; is always available'));
+
+echo "\nThe emails have their own daily allowance, the restore helper names are shared safely (#2300)\n";
+$secSrc = src($web . '/includes/account_security_notice.php');
+require_once $web . '/includes/account_security_notice.php';
+$notify = body($secSrc, 'accountSecurityNotify');
+chk('the deletion-request email is checked against its own allowance and only the email is skipped', inorder($notify, "\$event === 'deletion_request' && !accountSecurityDeletionNoticeAllowed(", "return false;", 'accountSecurityMakeToken(') && ACCOUNT_SECURITY_DELETION_MAX_PER_DAY === 3);
+chk('the allowance counts deletion_request rows only, in the last 24 hours', str_contains(body($secSrc, 'accountSecurityDeletionNoticeAllowed'), '86400') && str_contains(body($secSrc, 'accountSecurityDeletionNoticeAllowed'), 'AND Event = ?'));
+chk('the hourly cap leaves the deletion and cancelled rows out of its count', str_contains(body($secSrc, 'accountSecurityNoticeAllowed'), "'deletion_request', 'deletion_cancelled'"));
+$cn = body($core, 'accountDeletionSendCancelledNotices');
+chk('the sign-in "cancelled" email is claimed against its allowance before it is sent; the cancellation itself is already done', inorder($cn, 'accountSecurityCancelledNoticeClaim(', 'continue;', "accountDeletionSendMail('cancelled'") && ACCOUNT_SECURITY_CANCELLED_MAX_PER_DAY === 3);
+$bk = src($repo . '/appWeb/.sql/backup.php');
+$rs = src($repo . '/appWeb/.sql/restore.php');
+foreach (['backup' => $bk, 'restore' => $rs] as $nm => $txt) {
+    chk("$nm.php declares output() only when it is not already declared", (bool)preg_match("/if \\(!function_exists\\('output'\\)\\) \\{\\s*function output\\(/", $txt) && substr_count($txt, 'function output(') === 1);
+}
+/* Run both declaration blocks one after the other in one process: the second must not collide. */
+$blocks = '';
+foreach ([$bk, $rs] as $txt) {
+    if (preg_match("/if \\(!function_exists\\('output'\\)\\) \\{.*?\\n\\}\\n/s", $txt, $m)) { $blocks .= $m[0] . "\n"; }
+}
+$tmp = tempnam(sys_get_temp_dir(), 'outb');
+file_put_contents($tmp, "<?php\n" . $blocks . "echo function_exists('output') ? 'ok' : 'missing';\n");
+$res = (string)shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($tmp) . ' 2>&1');
+@unlink($tmp);
+chk('both helper blocks load together without a redeclare error', $res === 'ok', $res);
+chk('the restore reminds the owner of the move-back button', str_contains($rs, 'Move all waiting deletions back by 30 days'));
 
 echo "\n" . ($fail === 0 ? 'All account-deletion rule checks passed.' : "$fail check(s) FAILED.") . "\n";
 exit($fail === 0 ? 0 : 1);

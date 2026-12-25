@@ -232,7 +232,7 @@ chk('the limit counter is read strictly (an error refuses, it never lets request
 chk('the marker word is the same in both files', RESET_HELP_MARKER_EVENT === ACCOUNT_SECURITY_INTERNAL_EVENTS[0] && str_contains($sec, "Event <> 'helped_reset'"));
 chk('the marker is not one of the reportable events', !in_array(RESET_HELP_MARKER_EVENT, ACCOUNT_SECURITY_EVENTS, true) && count(ACCOUNT_SECURITY_EVENTS) === 4);
 chk('the "This wasn\'t me" button refuses the marker (the claim excludes it)', str_contains(body($sec, 'accountSecurityReport'), "Event <> 'helped_reset'"));
-chk('the marker does not count towards the hourly notice cap', str_contains(body($sec, 'accountSecurityNoticeAllowed'), "Event NOT IN ('helped_reset', 'deletion_request')"));
+chk('the marker does not count towards the hourly notice cap', str_contains(body($sec, 'accountSecurityNoticeAllowed'), "Event NOT IN ('helped_reset', 'deletion_request', 'deletion_cancelled')"));
 chk('the marker lasts seven days and stores a hash whose raw value is thrown away', RESET_HELP_MARKER_DAYS === 7 && str_contains(body($core, 'resetHelpWriteMarker'), "hash('sha256', random_bytes(32))"));
 
 echo "\n5. the four API actions and the shared identity check\n";

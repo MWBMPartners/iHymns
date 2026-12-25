@@ -250,6 +250,15 @@ chk('an event we do not know makes no token', accountSecurityMakeToken($db, 1, '
 for ($i = 0; $i < 4; $i++) { accountSecurityMakeToken($db, 1, 'password_change'); }
 chk('the fifth notice in an hour is the last one allowed', !accountSecurityNoticeAllowed($db, 1) && accountSecurityNoticeAllowed($db, 2));
 
+/* The deletion-request email and the "cancelled" email each have their own allowance (3 in 24 hours). */
+chk('the deletion-request email is allowed even when the hourly cap is full', accountSecurityDeletionNoticeAllowed($db, 1));
+for ($i = 0; $i < 3; $i++) { accountSecurityMakeToken($db, 1, 'deletion_request'); }
+chk('the fourth deletion-request email in 24 hours is not allowed, and another account is unaffected', !accountSecurityDeletionNoticeAllowed($db, 1) && accountSecurityDeletionNoticeAllowed($db, 2));
+chk('deletion-request rows do not count towards the hourly cap', accountSecurityNoticeAllowed($db, 2));
+$c1 = [accountSecurityCancelledNoticeClaim($db, 2), accountSecurityCancelledNoticeClaim($db, 2), accountSecurityCancelledNoticeClaim($db, 2), accountSecurityCancelledNoticeClaim($db, 2)];
+chk('three "cancelled" emails are claimed in 24 hours, the fourth is not', $c1 === [true, true, true, false], json_encode($c1));
+chk('the "cancelled" claims do not use up the hourly cap', accountSecurityNoticeAllowed($db, 2) && accountSecurityCancelledNoticeClaim($db, 1) === true);
+
 $r = accountSecurityReport($db, 'nonsense', '10.0.0.1');
 chk('a malformed link is 400 link_invalid', !$r['ok'] && $r['status'] === 400 && $r['reason'] === 'link_invalid');
 $r = accountSecurityReport($db, str_repeat('c', 64), '10.0.0.1');

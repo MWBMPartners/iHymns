@@ -183,6 +183,43 @@ chk('the fallback does nothing when the last run was recent', accountDeletionFal
 setLastRun($db, null);
 chk('the fallback never starts the clock', accountDeletionFallbackRun($db) === null);
 
+function setFallbackKey(\mysqli $db, ?string $sqlExpr): void
+{
+    $db->query("DELETE FROM tblAppSettings WHERE SettingKey = '" . ACCOUNT_DELETION_FALLBACK_KEY . "'");
+    if ($sqlExpr !== null) {
+        $db->query("INSERT INTO tblAppSettings (SettingKey, SettingValue) VALUES ('" . ACCOUNT_DELETION_FALLBACK_KEY . "', DATE_FORMAT({$sqlExpr}, '%Y-%m-%d %H:%i:%s'))");
+    }
+}
+function lastRunText(\mysqli $db): string
+{
+    return (string)($db->query("SELECT SettingValue FROM tblAppSettings WHERE SettingKey = '" . ACCOUNT_DELETION_LAST_RUN_KEY . "'")->fetch_row()[0] ?? '');
+}
+reset_users($db);
+mk($db, 41, 31, 2);
+setLastRun($db, 'DATE_SUB(UTC_TIMESTAMP(), INTERVAL 30 HOUR)');
+setFallbackKey($db, null);
+$before = lastRunText($db);
+$fb1 = accountDeletionFallbackRun($db);
+chk('a fallback run leaves the daily run\'s time unchanged', is_array($fb1) && lastRunText($db) === $before, json_encode($fb1));
+chk('...and takes its own turn instead', (string)$db->query("SELECT SettingValue FROM tblAppSettings WHERE SettingKey = '" . ACCOUNT_DELETION_FALLBACK_KEY . "'")->fetch_row()[0] !== '');
+chk('a second fallback in the same day does not run', accountDeletionFallbackRun($db) === null && lastRunText($db) === $before);
+setFallbackKey($db, 'DATE_SUB(UTC_TIMESTAMP(), INTERVAL 30 HOUR)');
+accountDeletionFallbackRun($db);
+chk('...and a later one still leaves the daily run\'s time unchanged', lastRunText($db) === $before);
+
+reset_users($db);
+mk($db, 42, 40, -1);
+mk($db, 43, 5, 3);
+setLastRun($db, 'DATE_SUB(UTC_TIMESTAMP(), INTERVAL 8 DAY)');
+$dueBefore = (string)row($db, 43)['DeletionDueAt'];
+setFallbackKey($db, null);
+$fbGap = accountDeletionFallbackRun($db);
+setFallbackKey($db, 'DATE_SUB(UTC_TIMESTAMP(), INTERVAL 30 HOUR)');
+$fbGap2 = accountDeletionFallbackRun($db);
+chk('with the daily job stopped for 8 days the fallback does nothing and moves no date', $fbGap === null && $fbGap2 === null && (string)row($db, 43)['DeletionDueAt'] === $dueBefore && row($db, 42)['Status'] === 'active');
+$real = accountDeletionRunBatch($db);
+chk('then a real run triggers the long-gap guard and erases nothing', $real['gap'] >= 1 && $real['erased'] === 0 && row($db, 42)['Status'] === 'active', json_encode($real));
+
 echo "\naccountDeletionGraceFlow()\n";
 reset_users($db);
 mk($db, 50, null, null);

@@ -19,7 +19,7 @@ ob_start();
 ?>
 <h1>Your account will be deleted soon</h1>
 <p><?= $greeting ?></p>
-<p>Your iHymns account will be deleted on <?= $dueDate !== '' ? '<strong>' . $e($dueDate) . '</strong>' : 'the date you were shown' ?>, or shortly after.</p>
+<p>Your iHymns account will be deleted on <?= $dueDate !== '' ? '<strong>' . $e($dueDate) . '</strong> (UTC)' : 'the date you were shown' ?>, or shortly after.</p>
 <p>Sign in before then to keep it. Signing in cancels the deletion.</p>
 <p>If you want your account to be deleted, there is nothing more to do.</p>
 <?php

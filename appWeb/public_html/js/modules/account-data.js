@@ -199,8 +199,9 @@ export function deleteMessageForResponse(status, reason = null, graceOffered = t
  * @returns {string}
  */
 export function scheduledDeletionMessage(dueIso, hasEmail) {
-    const t = dueIso ? formatInstant(dueIso, { style: 'date' }) : null;
-    return 'Your account will be deleted on ' + (t ? t.text : 'the date in 30 days') + '. Sign in before then to cancel. '
+    const t = dueIso ? formatInstant(dueIso, { style: 'date', timeZone: 'UTC' }) : null;
+    /* The date is the UTC date, the same one the reminder email names, and it says so. */
+    return 'Your account will be deleted on ' + (t ? t.text + ' (UTC)' : 'the date in 30 days') + '. Sign in before then to cancel. '
         + (hasEmail ? 'We will email you a reminder 3 days before.' : "We have no email address for you, so we can't remind you. Write this date down.");
 }
 

@@ -66,6 +66,8 @@ const ACCOUNT_DELETION_BATCH = 20;
 const ACCOUNT_DELETION_FALLBACK_HOURS = 26;
 /** The settings row holding the UTC time of the last successful run (not a secret). */
 const ACCOUNT_DELETION_LAST_RUN_KEY = 'account_deletion_last_run';
+/** The settings row holding the UTC time the fallback last took its turn. It is separate from the daily run's row. */
+const ACCOUNT_DELETION_FALLBACK_KEY = 'account_deletion_fallback_last';
 /** The named database lock that keeps two runs from overlapping. */
 const ACCOUNT_DELETION_RUN_LOCK = 'ihymns_account_deletion_run';
 /** The named database lock that keeps the last global administrator from being removed. */
@@ -428,6 +430,10 @@ function accountDeletionSendCancelledNotices(array $userIds): void
                 continue;
             }
             if (trim((string)$u['Email']) !== '') {
+                require_once __DIR__ . DIRECTORY_SEPARATOR . 'account_security_notice.php';
+                if (!accountSecurityCancelledNoticeClaim($db, $uid)) {
+                    continue;
+                }
                 accountDeletionSendMail('cancelled', (string)$u['Email'], (string)$u['DisplayName']);
             }
         }
@@ -733,7 +739,7 @@ function accountDeletionPushAllBack(\mysqli $db): int
  * ELI5: the daily run found this account due. Before touching it, lock it, look again at everything,
  * and only then act. Anything that does not match leaves it alone.
  *
- * @return string erased | cancelled | held | skipped | failed
+ * @return string erased | cancelled | held | skipped | failed | lock_busy (the administrator lock could not be taken)
  */
 function accountDeletionPurgeOne(\mysqli $db, int $userId, ?string $expectedDue = null): string
 {
@@ -750,7 +756,7 @@ function accountDeletionPurgeOne(\mysqli $db, int $userId, ?string $expectedDue 
         $lockHeld = accountDeletionAdminLockAcquire($db, 5);
         if (!$lockHeld) {
             /* Without the last-administrator lock the rule cannot be checked, so nothing is touched. */
-            return 'held';
+            return 'lock_busy';
         }
         $db->begin_transaction();
         $statusSql = $statusReady ? 'Status' : "'active'";
@@ -872,6 +878,9 @@ function accountDeletionRunBatch(\mysqli $db, int $limit = ACCOUNT_DELETION_BATC
     try {
         $last = accountDeletionLastRunTs();
         if (accountDeletionGapExceeded($last, accountDeletionDbNow($db))) {
+            if ($remindOnly) {
+                return $out;
+            }
             $out['gap'] = accountDeletionPushOverdue($db);
             accountDeletionRecordRun($db);
             return $out;
@@ -909,7 +918,7 @@ function accountDeletionRunBatch(\mysqli $db, int $limit = ACCOUNT_DELETION_BATC
         }
 
         if ($remindOnly) {
-            accountDeletionRecordRun($db);
+            /* A reminders-only run never records a daily run: that mark means "the daily job ran". */
             return $out;
         }
 
@@ -933,6 +942,10 @@ function accountDeletionRunBatch(\mysqli $db, int $limit = ACCOUNT_DELETION_BATC
                 case 'cancelled': $out['cancelled']++; break;
                 case 'held':      $out['held']++; break;
                 case 'failed':    $out['failed']++; break;
+                case 'lock_busy':
+                    /* The lock was not free for 5 seconds: stop here instead of waiting again for every account. */
+                    $out['held']++;
+                    break 2;
             }
         }
         accountDeletionRecordRun($db);
@@ -949,12 +962,13 @@ function accountDeletionRunBatch(\mysqli $db, int $limit = ACCOUNT_DELETION_BATC
 }
 
 /**
- * The fallback run: after a page has been answered, if the last run is over 26 hours old, claim the turn
- * with one conditional settings update and send at most ONE reminder. It never erases anything. The
- * long-gap guard applies.
+ * The fallback run: after a page has been answered, if the daily run is over 26 hours old and the fallback
+ * itself has not run in the last 26 hours, claim the turn with one settings write under its OWN key and send
+ * at most ONE reminder. It never erases, never moves any date and never writes the daily run's time.
  *
  * ELI5: if the daily job ever stops, ordinary traffic keeps the reminders going, one account at a time.
- * Erasing only ever happens in the daily run.
+ * Erasing and moving dates only ever happen in the daily run. When the daily job has been stopped for over
+ * 7 days the fallback does nothing at all.
  *
  * @return array<string,mixed>|null the counts, or null when it was not due or could not claim the turn
  */
@@ -966,32 +980,44 @@ function accountDeletionFallbackRun(\mysqli $db): ?array
         }
         require_once __DIR__ . DIRECTORY_SEPARATOR . 'maintenance.php';
         $last = accountDeletionLastRunTs();
-        $now  = accountDeletionDbNow($db);
-        if (!accountDeletionFallbackDue($last, $now)) {
-            return null;
-        }
-        /* Claim the turn: move "last run" to now only if it is still the value we read. */
-        $r = $db->query("SELECT DATE_FORMAT(UTC_TIMESTAMP(), '%Y-%m-%d %H:%i:%s')");
-        $stamp = (string)($r->fetch_row()[0] ?? '');
-        $prev  = $last === null ? '' : gmdate('Y-m-d H:i:s', $last);
-        $key   = ACCOUNT_DELETION_LAST_RUN_KEY;
         if ($last === null) {
             /* Never run: only a deliberate first run by the owner may start the clock. */
             return null;
         }
-        $st = $db->prepare('UPDATE tblAppSettings SET SettingValue = ? WHERE SettingKey = ? AND SettingValue = ?');
-        $st->bind_param('sss', $stamp, $key, $prev);
+        $now = accountDeletionDbNow($db);
+        if (!accountDeletionFallbackDue($last, $now) || accountDeletionGapExceeded($last, $now)) {
+            return null;
+        }
+        $key  = ACCOUNT_DELETION_FALLBACK_KEY;
+        $prevTs = null;
+        $prevRaw = trim((string)getAppSettingStrict($key, ''));
+        if ($prevRaw !== '') {
+            $t = strtotime($prevRaw . ' UTC');
+            $prevTs = $t === false ? null : $t;
+        }
+        if (!accountDeletionFallbackDue($prevTs, $now)) {
+            return null;
+        }
+        /* Claim the turn: take the fallback's own row only if it is still the value we read. */
+        $r = $db->query("SELECT DATE_FORMAT(UTC_TIMESTAMP(), '%Y-%m-%d %H:%i:%s')");
+        $stamp = (string)($r->fetch_row()[0] ?? '');
+        if ($stamp === '') {
+            return null;
+        }
+        if ($prevRaw === '') {
+            $st = $db->prepare('INSERT IGNORE INTO tblAppSettings (SettingKey, SettingValue) VALUES (?, ?)');
+            $st->bind_param('ss', $key, $stamp);
+        } else {
+            $st = $db->prepare('UPDATE tblAppSettings SET SettingValue = ? WHERE SettingKey = ? AND SettingValue = ?');
+            $st->bind_param('sss', $stamp, $key, $prevRaw);
+        }
         $st->execute();
         $claimed = $st->affected_rows === 1;
         $st->close();
         if (!$claimed) {
             return null;
         }
-        /* The turn is claimed with the NEW time. If the gap was too long the batch moves everyone ahead. */
-        if (accountDeletionGapExceeded($last, $now)) {
-            return ['gap' => accountDeletionPushOverdue($db)];
-        }
-        /* The fallback only sends reminders. Erasing is left to the daily run. */
+        /* The fallback only sends reminders. Erasing and moving dates are left to the daily run. */
         return accountDeletionRunBatch($db, 1, true);
     } catch (\Throwable $e) {
         error_log('[account_deletion fallback] ' . $e->getMessage());

@@ -47,6 +47,12 @@ const ACCOUNT_SECURITY_REASONS = ['secured', 'link_invalid', 'link_unusable', 'r
 const ACCOUNT_SECURITY_LINK_DAYS = 7;
 /** At most this many notices per account per hour (the change itself is never refused). */
 const ACCOUNT_SECURITY_MAX_PER_HOUR = 5;
+/** The deletion-request email has its own allowance: this many per account in 24 hours. */
+const ACCOUNT_SECURITY_DELETION_MAX_PER_DAY = 3;
+/** The sign-in "deletion cancelled" email has its own allowance: this many per account in 24 hours. */
+const ACCOUNT_SECURITY_CANCELLED_MAX_PER_DAY = 3;
+/** The Event word of the marker row that counts one "deletion cancelled" email. It never holds a usable link. */
+const ACCOUNT_SECURITY_CANCELLED_MARKER = 'deletion_cancelled';
 /** Wrong or used links from one address in 15 minutes before it is slowed down. */
 const ACCOUNT_SECURITY_MAX_FAILURES = 10;
 
@@ -120,12 +126,63 @@ function accountSecurityDeletionColumnsReady(\mysqli $db): bool
 function accountSecurityNoticeAllowed(\mysqli $db, int $userId): bool
 {
     $since = gmdate('Y-m-d H:i:s', time() - 3600);
-    $stmt = $db->prepare("SELECT COUNT(*) FROM tblAccountSecurityTokens WHERE UserId = ? AND CreatedAt > ? AND Event NOT IN ('helped_reset', 'deletion_request')");
+    $stmt = $db->prepare("SELECT COUNT(*) FROM tblAccountSecurityTokens WHERE UserId = ? AND CreatedAt > ? AND Event NOT IN ('helped_reset', 'deletion_request', 'deletion_cancelled')");
     $stmt->bind_param('is', $userId, $since);
     $stmt->execute();
     $n = (int)($stmt->get_result()->fetch_row()[0] ?? 0);
     $stmt->close();
     return $n < ACCOUNT_SECURITY_MAX_PER_HOUR;
+}
+
+/**
+ * May one more deletion-request email be sent for this account? At most 3 in 24 hours, counted from the
+ * rows the emails leave in the token table. Only the email is held back, never the request.
+ */
+function accountSecurityDeletionNoticeAllowed(\mysqli $db, int $userId): bool
+{
+    $since = gmdate('Y-m-d H:i:s', time() - 86400);
+    $event = 'deletion_request';
+    $stmt = $db->prepare('SELECT COUNT(*) FROM tblAccountSecurityTokens WHERE UserId = ? AND CreatedAt > ? AND Event = ?');
+    $stmt->bind_param('iss', $userId, $since, $event);
+    $stmt->execute();
+    $n = (int)($stmt->get_result()->fetch_row()[0] ?? 0);
+    $stmt->close();
+    return $n < ACCOUNT_SECURITY_DELETION_MAX_PER_DAY;
+}
+
+/**
+ * Claim one "deletion cancelled" email for this account: true when fewer than 3 were claimed in the last
+ * 24 hours, and the claim is then recorded as a marker row (a random hash, so no link can ever match it).
+ * Only the email is held back, never the cancellation. False when the table is not there or on any error.
+ */
+function accountSecurityCancelledNoticeClaim(\mysqli $db, int $userId): bool
+{
+    try {
+        if (!accountSecurityTableReady($db)) {
+            return true;
+        }
+        $since = gmdate('Y-m-d H:i:s', time() - 86400);
+        $event = ACCOUNT_SECURITY_CANCELLED_MARKER;
+        $stmt = $db->prepare('SELECT COUNT(*) FROM tblAccountSecurityTokens WHERE UserId = ? AND CreatedAt > ? AND Event = ?');
+        $stmt->bind_param('iss', $userId, $since, $event);
+        $stmt->execute();
+        $n = (int)($stmt->get_result()->fetch_row()[0] ?? 0);
+        $stmt->close();
+        if ($n >= ACCOUNT_SECURITY_CANCELLED_MAX_PER_DAY) {
+            return false;
+        }
+        $hash = hash('sha256', 'marker:' . bin2hex(random_bytes(16)));
+        $now = gmdate('Y-m-d H:i:s');
+        $exp = gmdate('Y-m-d H:i:s', time() + 86400);
+        $ins = $db->prepare('INSERT INTO tblAccountSecurityTokens (TokenHash, UserId, Event, PreviousEmail, CreatedAt, ExpiresAt, UsedAt) VALUES (?, ?, ?, NULL, ?, ?, ?)');
+        $ins->bind_param('sissss', $hash, $userId, $event, $now, $exp, $now);
+        $ins->execute();
+        $ins->close();
+        return true;
+    } catch (\Throwable $e) {
+        error_log('[account_security cancelled allowance] ' . $e->getMessage());
+        return false;
+    }
 }
 
 /**
@@ -208,7 +265,12 @@ function accountSecurityNotify(int $userId, string $event, array $ctx = []): boo
         $link = '';
         $expiresOn = '';
         if (accountSecurityTableReady($db)) {
-            /* A deletion-request notice is never held back by the hourly cap: it is the person's own safety net. */
+            /* A deletion-request notice is not counted by the hourly cap; it has its own allowance below. */
+            if ($event === 'deletion_request' && !accountSecurityDeletionNoticeAllowed($db, $userId)) {
+                /* Its own allowance: only this email is skipped, the deletion request itself has already been made. */
+                logActivity('account.security_notice', 'user', (string)$userId, ['event' => $event, 'sent' => false, 'why' => 'daily_limit'], 'failure', $userId);
+                return false;
+            }
             if ($event !== 'deletion_request' && !accountSecurityNoticeAllowed($db, $userId)) {
                 logActivity('account.security_notice', 'user', (string)$userId, ['event' => $event, 'sent' => false, 'why' => 'hourly_limit'], 'failure', $userId);
                 return false;
