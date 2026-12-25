@@ -5837,7 +5837,6 @@ if ($action !== null) {
             }
             header('Cache-Control: no-store');
             require_once __DIR__ . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
-            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'notifications.php';
             if (!validateCsrfRequest(null)) {
                 sendJson(['error' => 'Cross-origin request rejected.', 'reason' => 'not_allowed'], 403);
                 break;
@@ -5851,51 +5850,26 @@ if ($action !== null) {
                 sendJson(['error' => 'Not allowed.', 'reason' => 'not_allowed'], 403);
                 break;
             }
-            $dcBody   = json_decode((string)file_get_contents('php://input'), true);
-            $dcBody   = is_array($dcBody) ? $dcBody : [];
+            $dcBody = json_decode((string)file_get_contents('php://input'), true);
+            $dcBody = is_array($dcBody) ? $dcBody : [];
             $dcTarget = (int)($dcBody['user_id'] ?? 0);
-            $dcReason = trim((string)($dcBody['reason'] ?? ''));
-            if ($dcTarget <= 0 || mb_strlen($dcReason) < 3 || mb_strlen($dcReason) > 500) {
-                sendJson(['error' => 'A person and a short reason are needed.', 'reason' => 'bad_request'], 400);
-                break;
-            }
             try {
                 $dcDb = getDbMysqli();
-                if (!accountDeletionColumnsReady($dcDb)) {
-                    sendJson(['error' => 'Not available yet.', 'reason' => 'not_ready'], 409);
-                    break;
-                }
-                $dcSt = $dcDb->prepare('SELECT `Role`, `Email`, `DisplayName`, `Username`, `DeletionDueAt` FROM tblUsers WHERE `Id` = ?');
+                $dcSt = $dcDb->prepare('SELECT `Role` FROM tblUsers WHERE `Id` = ?');
                 $dcSt->bind_param('i', $dcTarget);
                 $dcSt->execute();
                 $dcRow = $dcSt->get_result()->fetch_assoc();
                 $dcSt->close();
-                if (!$dcRow) {
-                    sendJson(['error' => 'No such person.', 'reason' => 'not_found'], 404);
-                    break;
-                }
-                if (roleLevel((string)$dcRow['Role']) >= roleLevel((string)($authUser['Role'] ?? '')) && ($authUser['Role'] ?? '') !== 'global_admin') {
+                if ($dcRow && roleLevel((string)$dcRow['Role']) >= roleLevel((string)($authUser['Role'] ?? '')) && ($authUser['Role'] ?? '') !== 'global_admin') {
                     sendJson(['error' => 'Not allowed.', 'reason' => 'not_allowed'], 403);
                     break;
                 }
-                if ($dcRow['DeletionDueAt'] === null) {
-                    sendJson(['error' => 'No deletion is waiting for that person.', 'reason' => 'not_waiting'], 409);
+                $dcRes = accountDeletionAdminCancel($dcDb, $dcTarget, (int)$authUser['Id'], (string)($dcBody['reason'] ?? ''));
+                if (!$dcRes['ok']) {
+                    sendJson(['error' => 'That could not be done.', 'reason' => $dcRes['reason']], $dcRes['status']);
                     break;
                 }
-                $dcDone = accountDeletionCancel($dcDb, $dcTarget, 'admin', true);
-                if ($dcDone) {
-                    try {
-                        notifyUser($dcDb, $dcTarget, 'account', 'Your account will not be deleted', 'An administrator cancelled the deletion you asked for. Your account stays as it is.');
-                    } catch (\Throwable $e) {
-                        error_log('[account_deletion admin cancel notice] ' . $e->getMessage());
-                    }
-                    $dcMail = trim((string)($dcRow['Email'] ?? ''));
-                    if ($dcMail !== '') {
-                        accountDeletionSendMail('cancelled', $dcMail, (string)(($dcRow['DisplayName'] ?? '') !== '' ? $dcRow['DisplayName'] : $dcRow['Username']));
-                    }
-                    logActivity('account.deletion_cancelled_by_admin', 'user', (string)$dcTarget, ['reason' => $dcReason], 'success');
-                }
-                sendJson(['ok' => true, 'cancelled' => (bool)$dcDone]);
+                sendJson(['ok' => true, 'cancelled' => $dcRes['cancelled']]);
             } catch (\Throwable $e) {
                 error_log('[account_deletion admin cancel] ' . $e->getMessage());
                 sendJson(['error' => 'Try again.', 'reason' => 'try_again'], 503);

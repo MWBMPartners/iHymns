@@ -466,7 +466,12 @@ function userAvatarPhotoFetchServeRow(\mysqli $db, string $publicId): ?array
     if (preg_match('/^[a-f0-9]{32}$/', $publicId) !== 1) {
         return null;
     }
-    $stmt = $db->prepare('SELECT ImageData, ContentType, Sha256 FROM tblUserAvatars WHERE PublicId = ? AND ImageData IS NOT NULL AND RemovedAt IS NULL');
+    /* While a 30-day deletion is waiting the photo is not shown (#2300). The column check keeps this safe before the migration. */
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'account_deletion.php';
+    $waitingClause = accountDeletionColumnsReady($db)
+        ? ' AND UserId NOT IN (SELECT `Id` FROM tblUsers WHERE `DeletionDueAt` IS NOT NULL)'
+        : '';
+    $stmt = $db->prepare('SELECT ImageData, ContentType, Sha256 FROM tblUserAvatars WHERE PublicId = ? AND ImageData IS NOT NULL AND RemovedAt IS NULL' . $waitingClause);
     $stmt->bind_param('s', $publicId);
     $stmt->execute();
     $row = $stmt->get_result()->fetch_assoc();

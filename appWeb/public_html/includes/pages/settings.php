@@ -1437,6 +1437,18 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'avatar.php';   /* #2300 W
             <div id="account-delete-msg" class="alert d-none py-2 small mt-3"></div>
             <div id="account-delete-panel" class="d-none mt-3" role="group" aria-labelledby="account-delete-heading">
                 <p class="small fw-semibold mb-2" id="account-delete-heading">To delete your account, prove it is you and confirm.</p>
+                <p class="small mb-2">Download your data first.</p>
+                <fieldset class="mb-3" id="account-delete-when-set">
+                    <legend class="form-label small fw-semibold mb-1">When should it be deleted?</legend>
+                    <div class="form-check d-none" id="account-delete-grace-row">
+                        <input class="form-check-input" type="radio" name="account-delete-when" id="account-delete-when-grace" value="grace" checked>
+                        <label class="form-check-label small" for="account-delete-when-grace"><strong>Delete in 30 days</strong> (recommended). You are signed out everywhere now. Signing in again before then cancels it.</label>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="radio" name="account-delete-when" id="account-delete-when-now" value="now">
+                        <label class="form-check-label small" for="account-delete-when-now"><strong>Delete now</strong>. This cannot be undone.</label>
+                    </div>
+                </fieldset>
                 <div class="mb-2">
                     <label for="account-delete-password" class="form-label small mb-1">Your password</label>
                     <input type="password" class="form-control form-control-sm" id="account-delete-password" autocomplete="current-password">

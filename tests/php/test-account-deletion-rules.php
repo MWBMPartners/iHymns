@@ -286,5 +286,15 @@ chk('the deletion button works until the due date, read from the account', inord
 chk('an already-erased account is refused plainly, before anything is changed', inorder(body($sec, 'accountSecurityReport'), "=== 'deleted'", 'already been deleted', 'apiTokenRevokeAllForUser('));
 chk('a deletion soon after an address change also goes to the previous address, with no button', inorder(body($sec, 'accountSecurityNotify'), "\$event === 'deletion_request'", "Event = 'email_change'", "'link' => ''"));
 
+echo "\nAdmin cancel, public page and photo (#2300)\n";
+$core2 = stripc(src($web . '/includes/account_deletion.php'));
+$usersPg = stripc(src($web . '/manage/users.php'));
+chk('the admin cancel needs a reason, tells the person, and writes to the log, all inside the one core function', inorder(body($core2, 'accountDeletionAdminCancel'), 'mb_strlen($reason) < 3', 'accountDeletionCancel($db, $targetId', 'notifyUser(', 'accountDeletionSendMail(', 'logActivity('));
+chk('the admin page and the API action both call that one function and neither writes the columns', substr_count($usersPg, 'accountDeletionAdminCancel(') === 1 && substr_count($api, 'accountDeletionAdminCancel(') === 1 && !preg_match('/Deletion(RequestedAt|DueAt|ReminderSentAt)`?\s*=/', $usersPg . $api));
+chk('both entry points check the rank rule before calling it', inorder($usersPg, "case 'cancel_deletion'", 'roleLevel($target[', 'accountDeletionAdminCancel(') && inorder(body($api, 'handleAction') ?: $api, "case 'admin_user_deletion_cancel'", 'roleLevel((string)$dcRow', 'accountDeletionAdminCancel('));
+chk('the people list shows the waiting date and the cancel button only while one is waiting', str_contains($usersPg, "!empty(\$u['deletion_due_at'])") && str_contains($usersPg, 'openCancelDeletionModal('));
+chk('a public page is hidden while a deletion waits', str_contains(src($web . '/includes/public_profile.php'), 'u.DeletionDueAt IS NULL'));
+chk('a photo is not served while a deletion waits', str_contains(src($web . '/includes/avatar.php'), 'DeletionDueAt` IS NOT NULL'));
+
 echo "\n" . ($fail === 0 ? 'All account-deletion rule checks passed.' : "$fail check(s) FAILED.") . "\n";
 exit($fail === 0 ? 0 : 1);

@@ -213,11 +213,14 @@ function publicProfileFindVisible(\mysqli $db, string $handleRaw): ?array
     try {
         if (!publicProfileTableReady($db)) { return null; }
         $svcCol = userAvatarServiceColumnPresent($db) ? 'u.AvatarService' : 'NULL';
+        /* A person whose 30-day deletion is waiting has no public page (#2300); the column check keeps this safe before the migration. */
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'account_deletion.php';
+        $waitingClause = accountDeletionColumnsReady($db) ? ' AND u.DeletionDueAt IS NULL' : '';
         $stmt = $db->prepare(
             "SELECT p.UserId, p.Handle, u.DisplayName, u.Username, u.Email, $svcCol AS AvatarService
                FROM tblUserPublicProfiles p
                JOIN tblUsers u ON u.Id = p.UserId
-              WHERE p.Handle = ? AND p.IsPublic = 1 AND p.HiddenAt IS NULL AND u.IsActive = 1
+              WHERE p.Handle = ? AND p.IsPublic = 1 AND p.HiddenAt IS NULL AND u.IsActive = 1$waitingClause
               LIMIT 1"
         );
         $stmt->bind_param('s', $handle);

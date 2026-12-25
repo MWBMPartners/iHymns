@@ -354,6 +354,8 @@ export const ACCOUNT_WRITES_OFF_REASON    = 'account_writes_off_here';
 /* The reason code account_delete answers (409) for 7 days after a person was helped back into their account
    (includes/password_reset_admin.php RESET_HELP_RECENT_REASON; compared in tests/php/test-reset-help-rules.php, rule #35). */
 export const ACCOUNT_DELETE_RECENT_HELP_REASON = 'recent_account_help';
+/* The 409 reason when "Delete in 30 days" is chosen on a site that does not offer it. MUST equal the reason in accountDeletionUnavailableBody() (guard: tests/php/test-account-deletion-rules.php). */
+export const ACCOUNT_DELETE_GRACE_UNAVAILABLE_REASON = 'grace_unavailable';
 export const EVT_LANGUAGE_FILTER_CHANGED  = 'ihymns:language-filter-changed';
 export const EVT_OFFLINE_SETTINGS_CHANGED = 'ihymns:offline-settings-changed';
 /* #1786 Option B — fired on `document` by list-sort.js every time a

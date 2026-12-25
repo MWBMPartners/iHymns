@@ -96,6 +96,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'update_profile' => 'edit_users',
         'rename_user'    => 'edit_users',
         'remove_avatar'  => 'edit_users',
+        'cancel_deletion' => 'edit_users',
         'set_profile_hidden' => 'edit_users',
         'handle_profile_report' => 'edit_users',
         'delete'         => 'delete_users',
@@ -240,6 +241,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $success = 'The photo of "' . $target['username'] . '" was removed. They now show as their initials.';
                     } else {
                         $error = $removal['message'];
+                    }
+                }
+                break;
+
+            /* ----- Cancel a waiting 30-day deletion (#2300). The same core as the API action. ----- */
+            case 'cancel_deletion':
+                $targetId = (int)($_POST['user_id'] ?? 0);
+                $target   = getUserById($targetId);
+                if (!$target) {
+                    $error = 'User not found.';
+                } elseif (roleLevel($target['role']) >= roleLevel($currentUser['role']) && $currentUser['role'] !== 'global_admin' && $targetId !== $currentUser['id']) {
+                    $error = 'Cannot edit a user at or above your role level.';
+                } else {
+                    require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'account_deletion.php';
+                    $cancelRes = accountDeletionAdminCancel(getDbMysqli(), $targetId, (int)$currentUser['id'], (string)($_POST['reason'] ?? ''));
+                    if ($cancelRes['ok'] && $cancelRes['cancelled']) {
+                        $success = 'The deletion of "' . $target['username'] . '" was cancelled. They have been told.';
+                    } elseif ($cancelRes['ok']) {
+                        $error = 'That deletion was no longer waiting.';
+                    } else {
+                        $error = $cancelRes['reason'] === 'not_waiting' ? 'No deletion is waiting for that person.' : 'A short reason is needed (at least 3 characters).';
                     }
                 }
                 break;
@@ -411,9 +433,11 @@ $db = getDbMysqli();
    falls back to IsActive inside userStateFromRow() and this page reads exactly
    as it did before. (user_status.php is required at the top of this file.) */
 $userStatusCol = userStatusColumnReady($db) ? 'Status' : 'NULL';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'account_deletion.php';
+$userDeletionCol = accountDeletionColumnsReady($db) ? 'DeletionDueAt' : 'NULL';
 $stmt = $db->prepare(
     'SELECT Id AS id, Username AS username, DisplayName AS display_name, Email AS email,
-            Role AS role, IsActive AS is_active, ' . $userStatusCol . ' AS status,
+            Role AS role, IsActive AS is_active, ' . $userStatusCol . ' AS status, ' . $userDeletionCol . ' AS deletion_due_at,
             AccessTier AS access_tier, CreatedAt AS created_at
        FROM tblUsers
       ORDER BY CreatedAt ASC'
@@ -703,6 +727,14 @@ function canManage(array $target, array $actor): bool {
                                         <i class="bi bi-person-bounding-box" aria-hidden="true"></i>
                                     </button>
                                     <?php endif; ?>
+                                    <!-- Cancel a waiting 30-day deletion (#2300): only while one is waiting. Needs a written reason. -->
+                                    <?php if (!empty($u['deletion_due_at']) && !$isSelf): ?>
+                                    <button class="btn btn-outline-warning" title="Cancel the deletion (due <?= htmlspecialchars((string)$u['deletion_due_at'], ENT_QUOTES) ?> UTC)"
+                                            aria-label="Cancel the waiting deletion of <?= htmlspecialchars($u['username'], ENT_QUOTES) ?>"
+                                            onclick="openCancelDeletionModal(<?= (int)$u['id'] ?>, '<?= htmlspecialchars($u['username'], ENT_QUOTES) ?>')">
+                                        <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>
+                                    </button>
+                                    <?php endif; ?>
                                     <!-- Hide / show public profile page (#2300 W12): only when the person has one. Hiding needs a written reason. -->
                                     <?php if (isset($usersWithProfile[(int)$u['id']]) && !$isSelf): ?>
                                     <button class="btn btn-outline-warning" title="<?= $usersWithProfile[(int)$u['id']] ? 'Show public page again' : 'Hide public page' ?>"
@@ -894,6 +926,34 @@ function canManage(array $target, array $actor): bool {
         </div>
     </div>
 
+    <!-- Cancel a waiting deletion (#2300): the reason is required and is written to the activity log. -->
+    <div class="modal fade" id="cancelDeletionModal" tabindex="-1" aria-labelledby="cancelDeletionModal-label">
+        <div class="modal-dialog">
+            <div class="modal-content" style="background: var(--ih-surface); color: var(--ih-text); border-color: var(--ih-border);">
+                <form data-unsaved="off" data-unsaved-reason="A short pop-up reason; nothing worth keeping as a draft" method="POST">
+                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
+                    <input type="hidden" name="action" value="cancel_deletion">
+                    <input type="hidden" name="user_id" id="cancel-deletion-user-id">
+                    <div class="modal-header" style="border-color: var(--ih-border);">
+                        <h5 class="modal-title" id="cancelDeletionModal-label"><i aria-hidden="true" class="bi bi-arrow-counterclockwise me-2"></i>Cancel the deletion — <span id="cancel-deletion-username"></span></h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="mb-3">
+                            <label class="form-label" for="cancel-deletion-reason">Why is the deletion being cancelled?</label>
+                            <input type="text" class="form-control" name="reason" id="cancel-deletion-reason" minlength="3" maxlength="500" required>
+                            <div class="form-text">This is written to the activity log. The person is told by notice and, if they have an email address, by email.</div>
+                        </div>
+                    </div>
+                    <div class="modal-footer" style="border-color: var(--ih-border);">
+                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Keep waiting</button>
+                        <button type="submit" class="btn btn-warning">Cancel the deletion</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
     <!-- Hide / show public page modal (#2300 W12): the reason is required when hiding and is written to the activity log. -->
     <div class="modal fade" id="profileModal" tabindex="-1" aria-labelledby="profileModal-label">
         <div class="modal-dialog">
@@ -1078,6 +1138,14 @@ function canManage(array $target, array $actor): bool {
             document.getElementById('edit-display-name').value = displayName;
             document.getElementById('edit-email').value = email;
             new bootstrap.Modal(document.getElementById('editModal')).show();
+        }
+
+        /* Open Cancel-deletion modal (#2300) */
+        function openCancelDeletionModal(userId, username) {
+            document.getElementById('cancel-deletion-user-id').value = userId;
+            document.getElementById('cancel-deletion-username').textContent = username;
+            document.getElementById('cancel-deletion-reason').value = '';
+            new bootstrap.Modal(document.getElementById('cancelDeletionModal')).show();
         }
 
         /* Open Change Role modal */

@@ -171,6 +171,17 @@ export class UserAuth {
      * @param {string} token Bearer token
      * @param {object} user  User info { id, username, display_name }
      */
+    /**
+     * #2300: when signing in cancelled a waiting 30-day deletion, the server says so with `deletion_cancelled`.
+     * Tell the person plainly. Any other sign-in answer is untouched.
+     * @param {object} data the sign-in answer
+     */
+    _welcomeBackIfDeletionCancelled(data) {
+        if (data && data.deletion_cancelled === true) {
+            try { this.app?.showToast?.('Welcome back. Your account will not be deleted.', 'success', 8000); } catch { /* best effort */ }
+        }
+    }
+
     saveCredentials(token, user) {
         localStorage.setItem(STORAGE_AUTH_TOKEN, token);
         localStorage.setItem(STORAGE_AUTH_USER, JSON.stringify(user));
@@ -466,6 +477,7 @@ export class UserAuth {
             return { success: false, error: r.error };
         }
         this.saveCredentials(r.data.token, r.data.user);
+        this._welcomeBackIfDeletionCancelled(r.data);
         return { success: true };
     }
 
@@ -1716,6 +1728,7 @@ export class UserAuth {
             const data = await r.json().catch(() => ({}));
             if (r.ok && data.token && data.user) {
                 this.saveCredentials(data.token, data.user);
+                this._welcomeBackIfDeletionCancelled(data);
                 this._updateHeaderState();
                 this.app.setList?.renderSyncBar();
                 this.app.showToast?.('Signed in! Syncing setlists...', 'success', 3000);
@@ -2129,6 +2142,7 @@ export class UserAuth {
      */
     _onLoginSuccess(data, bsModal) {
         this.saveCredentials(data.token, data.user);
+        this._welcomeBackIfDeletionCancelled(data);
         bsModal.hide();
         this._updateHeaderState();
         this.app.setList?.renderSyncBar();

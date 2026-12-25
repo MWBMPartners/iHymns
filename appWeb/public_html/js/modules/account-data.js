@@ -30,7 +30,9 @@
 import { apiFetch } from '../utils/api-client.js';
 import { announce } from '../utils/announce.js';
 import { isCaptchaRefusal } from './captcha-widget.js';
-import { EVT_AUTH_CHANGED, ACCOUNT_WRITES_OFF_REASON, ACCOUNT_DELETE_RECENT_HELP_REASON } from '../constants.js';
+import { EVT_AUTH_CHANGED, ACCOUNT_WRITES_OFF_REASON, ACCOUNT_DELETE_RECENT_HELP_REASON, ACCOUNT_DELETE_GRACE_UNAVAILABLE_REASON } from '../constants.js';
+import { formatInstant } from '../utils/datetime.js';
+import { signOutGuardActive, confirmSignOut } from './sign-out-guard.js';
 
 const EXPORT_ENDPOINT = '/api?action=account_export';
 const DELETE_ENDPOINT = '/api?action=account_delete';
@@ -134,8 +136,9 @@ export function deleteConfirmationOk(typed) {
  * @param {{password?: string, emailCode?: string, typed?: string}} input
  * @returns {object}
  */
-export function buildDeleteBody({ password = '', emailCode = '', typed = '' } = {}) {
+export function buildDeleteBody({ password = '', emailCode = '', typed = '', when = '' } = {}) {
     const body = {};
+    if (when === 'grace' || when === 'now') body.when = when;
     if (password !== '') body.password = password;
     else if (emailCode.trim() !== '') body.email_code = emailCode.trim();
     if (deleteConfirmationOk(typed)) body.confirm = DELETE_CONFIRM_WORD;
@@ -153,6 +156,7 @@ export function buildDeleteBody({ password = '', emailCode = '', typed = '' } = 
 export function deleteMessageForResponse(status, reason = null) {
     switch (status) {
         case 400:
+            if (reason === 'invalid_when') return 'That choice was not understood. Reload the page and try again. Nothing has been changed.';
             return 'Please enter your password, or ask for an email code, so we know it is really you. '
                 + 'If your account only signs in with Apple and has no email address, this page cannot confirm it is you: '
                 + 'please delete it in the iHymns app instead (Account, then Danger Zone).';
@@ -162,7 +166,10 @@ export function deleteMessageForResponse(status, reason = null) {
             return 'That could not be done from this page. Reload the page and try again.';
         case 409:
             if (reason === ACCOUNT_DELETE_RECENT_HELP_REASON) {
-                return 'Your account was recently helped back in, so it cannot be deleted straight away. Please try again in a few days, or contact the iHymns team.';
+                return 'Your sign-in details were changed in the last 7 days, so "Delete now" is not available yet. You can choose "Delete in 30 days" instead, try again in a few days, or contact the iHymns team.';
+            }
+            if (reason === ACCOUNT_DELETE_GRACE_UNAVAILABLE_REASON) {
+                return '"Delete in 30 days" is not available on this site right now. Nothing has been changed. You can try again later, or choose "Delete now".';
             }
             return reason === ACCOUNT_WRITES_OFF_REASON
                 ? 'Saving to accounts is paused on this site right now, so your account cannot be deleted from here yet. Please try again later.'
@@ -246,7 +253,12 @@ export async function deleteAccount(input, deps = {}) {
            "nothing has been changed". Tell the truth and show how to find out. */
         return { ok: false, status: 0, unknown: true, message: DELETE_RESULT_UNKNOWN_MESSAGE };
     }
-    if (res.ok) return { ok: true, status: res.status };
+    if (res.ok) {
+        let data = null;
+        try { data = await res.clone().json(); } catch (_e) { /* not JSON */ }
+        if (data && data.scheduled === true) return { ok: true, status: res.status, scheduled: true, deletionDueAt: data.deletionDueAt || null };
+        return { ok: true, status: res.status };
+    }
     let reason = null;
     try { reason = (await res.clone().json())?.reason ?? null; } catch (_e) { /* not JSON */ }
     return { ok: false, status: res.status, message: deleteMessageForResponse(res.status, reason) };
@@ -302,6 +314,16 @@ export function bootAccountDataCard() {
     syncVisibility(card);
 }
 
+/**
+ * PURE-ish: which choice is ticked in the panel. The 30-day choice is only offered where the site says so
+ * (app_status `accountDeletion`), and a hidden or missing choice always means "now" is NOT assumed: when the
+ * 30-day row is not there the older single "delete" behaviour is used, which is "now".
+ */
+export function chosenWhen(panel) {
+    const picked = panel?.querySelector?.('input[name="account-delete-when"]:checked');
+    return picked ? picked.value : 'now';
+}
+
 /** Wire the "Delete my account" panel inside the card. */
 function bindDeletePanel(card) {
     const open = card.querySelector('#account-delete-open');
@@ -318,6 +340,12 @@ function bindDeletePanel(card) {
     const refresh = () => { if (go) go.disabled = !deleteConfirmationOk(typed?.value); };
 
     open.addEventListener('click', () => {
+        /* Show the 30-day choice only where this site offers it. */
+        const offered = window.iHymnsApp?.config?.accountDeletion === true;
+        panel.querySelector('#account-delete-grace-row')?.classList.toggle('d-none', !offered);
+        const graceRadio = panel.querySelector('#account-delete-when-grace');
+        const nowRadio = panel.querySelector('#account-delete-when-now');
+        if (offered && graceRadio) graceRadio.checked = true; else if (nowRadio) nowRadio.checked = true;
         panel.classList.remove('d-none');
         open.setAttribute('aria-expanded', 'true');
         const known = window.iHymnsApp?.userAuth?.getUser?.()?.email;
@@ -348,8 +376,25 @@ function bindDeletePanel(card) {
         go.disabled = true;
         go.setAttribute('aria-busy', 'true');
         try {
-            const r = await deleteAccount({ password: password?.value || '', emailCode: code?.value || '', typed: typed?.value || '' });
+            /* Anything not yet sent is asked about first (rule #54), exactly as on sign-out. */
+            const app = window.iHymnsApp;
+            if (signOutGuardActive(app) && (await confirmSignOut(app, { uid: app?.userAuth?.getUser?.()?.id })) !== 'go') {
+                say('Nothing was deleted. You are still signed in.', 'info');
+                return;
+            }
+            const when = chosenWhen(panel);
+            const r = await deleteAccount({ password: password?.value || '', emailCode: code?.value || '', typed: typed?.value || '', when });
             if (!r.ok) { say(r.message, 'danger'); return; }
+            if (r.scheduled) {
+                const t = formatInstant(r.deletionDueAt, { style: 'date' });
+                const hasEmail = !!app?.userAuth?.getUser?.()?.email;
+                const line = 'Your account will be deleted on ' + (t ? t.text : 'the date in 30 days') + '. Sign in before then to cancel. '
+                    + (hasEmail ? 'We will email you a reminder 3 days before.' : "We have no email address for you, so we can't remind you. Write this date down.");
+                app?.userAuth?.afterAccountDeleted?.();
+                app?.showToast?.('Your account is scheduled for deletion', 'info', 6000);
+                say(line, 'success');
+                return;
+            }
             say('Your account has been deleted.', 'success');
             window.iHymnsApp?.userAuth?.afterAccountDeleted?.();
             window.iHymnsApp?.showToast?.('Your account has been deleted', 'info', 4000);

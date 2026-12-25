@@ -603,6 +603,54 @@ function accountDeletionGraceFlow(\mysqli $db, int $userId): array
     ];
 }
 
+/**
+ * An administrator cancels a person's waiting 30-day deletion. The one place that does it: the admin page and
+ * the API action both call this. The caller has already checked the entitlement and that the administrator
+ * outranks the person.
+ *
+ * ELI5: stop the deletion, tell the person by notice and by email, and write down who did it and why.
+ *
+ * @return array{ok:bool,status:int,reason:string,cancelled:bool}
+ */
+function accountDeletionAdminCancel(\mysqli $db, int $targetId, int $adminId, string $reason): array
+{
+    $reason = trim($reason);
+    if ($targetId <= 0 || mb_strlen($reason) < 3 || mb_strlen($reason) > 500) {
+        return ['ok' => false, 'status' => 400, 'reason' => 'bad_request', 'cancelled' => false];
+    }
+    if (!accountDeletionColumnsReady($db)) {
+        return ['ok' => false, 'status' => 409, 'reason' => 'not_ready', 'cancelled' => false];
+    }
+    $st = $db->prepare('SELECT `Email`, `DisplayName`, `Username`, `DeletionDueAt` FROM tblUsers WHERE `Id` = ?');
+    $st->bind_param('i', $targetId);
+    $st->execute();
+    $row = $st->get_result()->fetch_assoc();
+    $st->close();
+    if (!$row) {
+        return ['ok' => false, 'status' => 404, 'reason' => 'not_found', 'cancelled' => false];
+    }
+    if ($row['DeletionDueAt'] === null) {
+        return ['ok' => false, 'status' => 409, 'reason' => 'not_waiting', 'cancelled' => false];
+    }
+    $done = accountDeletionCancel($db, $targetId, 'admin', true);
+    if ($done) {
+        try {
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'notifications.php';
+            notifyUser($db, $targetId, 'account', 'Your account will not be deleted', 'An administrator cancelled the deletion you asked for. Your account stays as it is.');
+        } catch (\Throwable $e) {
+            error_log('[account_deletion admin cancel notice] ' . $e->getMessage());
+        }
+        $mail = trim((string)($row['Email'] ?? ''));
+        if ($mail !== '') {
+            accountDeletionSendMail('cancelled', $mail, (string)(($row['DisplayName'] ?? '') !== '' ? $row['DisplayName'] : $row['Username']));
+        }
+        if (function_exists('logActivity')) {
+            logActivity('account.deletion_cancelled_by_admin', 'user', (string)$targetId, ['reason' => $reason, 'admin' => $adminId], 'success');
+        }
+    }
+    return ['ok' => true, 'status' => 200, 'reason' => 'ok', 'cancelled' => (bool)$done];
+}
+
 /* =========================================================================
  * THE DAILY RUN
  * ========================================================================= */

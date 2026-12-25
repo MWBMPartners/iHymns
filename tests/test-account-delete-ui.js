@@ -57,9 +57,32 @@ const statuses = [400, 401, 403, 409, 429, 503, 500];
 check('every refusal has its own sentence, chosen by status', new Set(statuses.map((s) => M.deleteMessageForResponse(s))).size === statuses.length);
 check('a paused site (409 with its reason) is explained differently from "you are the only administrator" (409 without)',
     M.deleteMessageForResponse(409, C.ACCOUNT_WRITES_OFF_REASON) !== M.deleteMessageForResponse(409, null) && /paused/i.test(M.deleteMessageForResponse(409, C.ACCOUNT_WRITES_OFF_REASON)) && /administrator/i.test(M.deleteMessageForResponse(409, null)));
-check('a recent-help refusal (409 with its reason) says the account was helped back in and offers to try later or contact the team',
-    /recently helped back in/i.test(M.deleteMessageForResponse(409, C.ACCOUNT_DELETE_RECENT_HELP_REASON)) && /try again in a few days/i.test(M.deleteMessageForResponse(409, C.ACCOUNT_DELETE_RECENT_HELP_REASON))
+check('a recent-help refusal (409 with its reason) says "Delete now" is not available yet and offers to try later or contact the team',
+    /Delete now.*not available/i.test(M.deleteMessageForResponse(409, C.ACCOUNT_DELETE_RECENT_HELP_REASON)) && /try again in a few days/i.test(M.deleteMessageForResponse(409, C.ACCOUNT_DELETE_RECENT_HELP_REASON))
     && /contact the iHymns team/i.test(M.deleteMessageForResponse(409, C.ACCOUNT_DELETE_RECENT_HELP_REASON)));
+const phpGate = fs.readFileSync(path.join(PUB, 'includes', 'account_deletion_gate.php'), 'utf8');
+check('the "30 days not offered" reason is the same word in PHP and in the browser constants (rule #35)',
+    (phpGate.match(/ACCOUNT_DELETION_UNAVAILABLE_REASON = '([a-z_]+)'/) || [])[1] === C.ACCOUNT_DELETE_GRACE_UNAVAILABLE_REASON);
+check('a refused 30-day request says nothing changed and never suggests it was sent as "now"',
+    /not available/i.test(M.deleteMessageForResponse(409, C.ACCOUNT_DELETE_GRACE_UNAVAILABLE_REASON)) && /Nothing has been changed/i.test(M.deleteMessageForResponse(409, C.ACCOUNT_DELETE_GRACE_UNAVAILABLE_REASON)));
+check('the request carries `when` only when one was chosen', M.buildDeleteBody({ password: 'p', typed: 'DELETE', when: 'grace' }).when === 'grace' && M.buildDeleteBody({ password: 'p', typed: 'DELETE', when: 'bogus' }).when === undefined && M.buildDeleteBody({ password: 'p', typed: 'DELETE' }).when === undefined);
+{
+    const calls = [];
+    const fake = async (u, o) => { calls.push(JSON.parse(o.body)); return new Response(JSON.stringify({ reason: C.ACCOUNT_DELETE_GRACE_UNAVAILABLE_REASON }), { status: 409 }); };
+    const r = await M.deleteAccount({ password: 'p', typed: 'DELETE', when: 'grace' }, { request: fake });
+    check('a refused 30-day request is sent exactly once and is never retried as "now"', calls.length === 1 && calls[0].when === 'grace' && r.ok === false);
+    const ok = async () => new Response(JSON.stringify({ ok: true, scheduled: true, deleted: false, deletionDueAt: '2027-01-24T03:00:00Z' }), { status: 200 });
+    const r2 = await M.deleteAccount({ password: 'p', typed: 'DELETE', when: 'grace' }, { request: ok });
+    check('a scheduled answer is reported as scheduled with its date, not as deleted', r2.ok === true && r2.scheduled === true && r2.deletionDueAt === '2027-01-24T03:00:00Z');
+}
+check('the panel offers the two choices, with 30 days first and ticked, and the 30-day row hidden until the site offers it',
+    cardHtml.includes('id="account-delete-when-grace" value="grace" checked') && cardHtml.includes('id="account-delete-when-now" value="now"') && /id="account-delete-grace-row"/.test(cardHtml) && cardHtml.indexOf('account-delete-when-grace') < cardHtml.indexOf('account-delete-when-now') && cardHtml.includes('Download your data first.'));
+const acctSrc = fs.readFileSync(path.join(MODULES, 'account-data.js'), 'utf8');
+check('the unsent-changes question is asked before a delete is sent', /signOutGuardActive\(app\) && \(await confirmSignOut\(app/.test(acctSrc) && acctSrc.search(/signOutGuardActive\(app\) && \(await confirmSignOut\(app/) < acctSrc.indexOf('await deleteAccount({'));
+check('the 30-day choice is shown only when the site says it is offered', /config\?\.accountDeletion === true/.test(acctSrc));
+const authSrc = fs.readFileSync(path.join(MODULES, 'user-auth.js'), 'utf8');
+check('every password / email / device sign-in route tells the person their deletion was cancelled', (authSrc.match(/_welcomeBackIfDeletionCancelled\(/g) || []).length >= 4 && /Welcome back\. Your account will not be deleted\./.test(authSrc));
+check('a person with no email is told to write the date down', /We have no email address for you, so we can't remind you\. Write this date down\./.test(acctSrc));
 check('and it is chosen by the reason word, not by the sentence, and differs from the other 409s',
     new Set([M.deleteMessageForResponse(409, C.ACCOUNT_DELETE_RECENT_HELP_REASON), M.deleteMessageForResponse(409, C.ACCOUNT_WRITES_OFF_REASON), M.deleteMessageForResponse(409, null)]).size === 3);
 /* The server's own statuses: read from the real case, so one added there must be explained here. */
@@ -83,7 +106,7 @@ const respond = (status, body = {}) => ({ ok: status >= 200 && status < 300, sta
     check('a confirmed request is a POST to account_delete with the sign-in and the body', r.ok === true && calls.length === 1 && calls[0].u === '/api?action=account_delete'
         && calls[0].init.method === 'POST' && calls[0].init.auth === true && JSON.parse(calls[0].init.body).password === 'pw' && JSON.parse(calls[0].init.body).confirm === 'DELETE');
 }
-for (const [status, body, word] of [[409, { reason: C.ACCOUNT_DELETE_RECENT_HELP_REASON }, /recently helped back in/i], [401, {}, /did not match/i], [409, { reason: C.ACCOUNT_WRITES_OFF_REASON }, /paused/i], [409, { error: 'Transfer Global Admin to another account first.' }, /administrator/i], [429, {}, /wait/i], [503, {}, /nothing has been changed/i]]) {
+for (const [status, body, word] of [[409, { reason: C.ACCOUNT_DELETE_RECENT_HELP_REASON }, /Delete now.*not available/i], [401, {}, /did not match/i], [409, { reason: C.ACCOUNT_WRITES_OFF_REASON }, /paused/i], [409, { error: 'Transfer Global Admin to another account first.' }, /administrator/i], [429, {}, /wait/i], [503, {}, /nothing has been changed/i]]) {
     const r = await M.deleteAccount({ password: 'pw', typed: 'DELETE' }, { request: async () => respond(status, body) });
     check(`a ${status}${body.reason ? ' (' + body.reason + ')' : ''} is explained in plain words`, r.ok === false && r.status === status && word.test(r.message), r.message);
 }
