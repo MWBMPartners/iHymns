@@ -350,7 +350,7 @@ chk('every direct call passes the number of changed rows', $badCalls === [], imp
 echo "\n10. order and robustness in the reset flow (W3 review)\n";
 $rpBody = body($auth, 'resetPassword');
 chk('a missing or expired link is refused before the slow password hash and before the transaction', inorder($rpBody, 'validatePasswordResetToken(', 'return false;', 'password_hash(', 'begin_transaction'));
-chk('a link made by an administrator logs no part of its token', str_contains($rpBody, "link_no_longer_allowed', false") && str_contains($rpBody, 'if ($withPrefix)'));
+chk('no part of a link\'s hash is logged unless the link is known to be an emailed one', str_contains($rpBody, 'if ($emailedKind)') && substr_count($rpBody, "\$emailedKind = ") === 2 && !str_contains($rpBody, 'withPrefix') && !preg_match('/\\$failLog\\([^)]*,/', $rpBody) && inorder($rpBody, "\$emailedKind = false;", 'validatePasswordResetToken(', "\$failLog('invalid_or_expired_token')", "\$emailedKind = \$kind === RESET_HELP_KIND_EMAIL", "\$failLog('link_no_longer_allowed')", "\$failLog('try_again')"));
 chk('the used notice takes the church from the one shared lookup, never an administrator\'s name', inorder($rpBody, 'resetHelpSharedChurchName(', 'resetHelpUsedNoticeWords(') && !str_contains($rpBody, "['Username']") && !str_contains($rpBody, "['DisplayName']"));
 $issueAfter = substr($issueBody, (int)strpos($issueBody, "\$church = '';"));
 chk('after the commit every read and log call is guarded, so the link is always returned', substr_count($issueAfter, 'try {') >= 2 && substr_count($issueAfter, 'catch (\Throwable') >= 2 && !str_contains($issueAfter, 'logActivity(') && str_contains($issueAfter, "return ['ok' => true"));

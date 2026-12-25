@@ -1109,11 +1109,13 @@ function resetPassword(string $token, string $newPassword): bool
     $hashedToken = hash('sha256', $token);
     $columns     = resetHelpTokenColumnsReady($db);
 
-    $failLog = static function (string $reason, bool $withPrefix = true) use ($hashedToken): void {
-        /* Never the token itself. A link made by an administrator logs no part of it at all. For any
-           other failure only a short prefix of its hash is kept, as a debug handle (#535). */
+    /* Never the token itself. No part of its hash is logged either, unless the link is known to be one
+       that was emailed (`$emailedKind`, set only after the row has been read). Every other failure,
+       including the ones before the kind is known, logs the reason only. */
+    $emailedKind = false;
+    $failLog = static function (string $reason) use ($hashedToken, &$emailedKind): void {
         $details = ['reason' => $reason];
-        if ($withPrefix) {
+        if ($emailedKind) {
             $details['token_prefix'] = substr($hashedToken, 0, 12);
         }
         logActivity('auth.password_reset', 'user', '', $details, 'failure');
@@ -1151,11 +1153,12 @@ function resetPassword(string $token, string $newPassword): bool
         $resetUserId = (int)$row['UserId'];
         $kind        = $columns ? (string)$row['Kind'] : RESET_HELP_KIND_EMAIL;
         $issuerId    = $columns ? (int)($row['IssuedByUserId'] ?? 0) : 0;
+        $emailedKind = $kind === RESET_HELP_KIND_EMAIL;
 
         /* A link made by an administrator is only good while the facts that allowed it still hold. */
         if ($kind !== RESET_HELP_KIND_EMAIL && !resetHelpRedeemAllowed($db, $row)) {
             $db->rollback();
-            $failLog('link_no_longer_allowed', false);
+            $failLog('link_no_longer_allowed');
             return false;
         }
 
@@ -1167,7 +1170,7 @@ function resetPassword(string $token, string $newPassword): bool
         $claim->close();
         if (!$claimed) {
             $db->rollback();
-            $failLog('invalid_or_expired_token', $kind === RESET_HELP_KIND_EMAIL);
+            $failLog('invalid_or_expired_token');
             return false;
         }
 
