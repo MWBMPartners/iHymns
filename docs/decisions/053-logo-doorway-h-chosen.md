@@ -19,3 +19,5 @@
 **Supersedes:** Nothing.
 
 **Related:** D-050, D-051, D-052.
+
+**Superseded in part by:** D-054 (the design is now concept 8, Hymn Board).
