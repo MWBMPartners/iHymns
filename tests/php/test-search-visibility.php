@@ -283,6 +283,7 @@ $EXCLUDED = [
     'error.php'                     => 'includes/error_page.php already emits <meta name="robots" content="noindex"> unconditionally on every error page, every channel — already stronger than this feature needs.',
     'opcache-bust.php'              => 'Internal deploy utility — already sends an unconditional X-Robots-Tag: noindex of its own.',
     'webhook-drain.php'             => 'Key-authed machine endpoint, never linked from any indexable document; an unauthenticated fetch gets an auth error, not content.',
+    'account-deletion-run.php'      => 'Key-authed machine endpoint (header key, POST only), never linked from any indexable document; an unauthenticated call gets no body at all.',
     'language-registry-refresh.php' => 'Key-authed machine endpoint, never linked from any indexable document; an unauthenticated fetch gets an auth error, not content.',
     'service-worker.js.php'         => 'Fetched programmatically by the browser\'s service-worker machinery, not an indexable document — and deliberately DB-free today; wiring it would add a database dependency to a hot, light endpoint for zero SEO gain.',
 ];

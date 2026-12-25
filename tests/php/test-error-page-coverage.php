@@ -504,9 +504,9 @@ $exemptions = [
                   . 'profile page) returns an array status (409 handle_taken / handle_is_username) that api.php '
                   . 'relays as JSON; it never renders a page. includes/password_reset_admin.php (#2300 W3, helping a person '
                   . 'with no email back in) returns an array status (409 not_eligible / has_email / not_ready) that '
-                  . 'api.php relays as JSON; it never renders a page.',
+                  . 'api.php relays as JSON; it never renders a page. includes/account_deletion.php (#2300 W10, deleting an account in 30 days) returns an array status (409 grace_unavailable / not_waiting / not_ready) that api.php relays as JSON; it never renders a page.',
         'paths' => [
-            'api.php', 'includes/account_write_gate.php', 'includes/password_reset_admin.php', 'includes/account_profile.php', 'includes/public_profile.php', 'includes/api_keys.php', 'includes/duplicate_song_admin.php',
+            'api.php', 'includes/account_deletion.php', 'includes/account_write_gate.php', 'includes/password_reset_admin.php', 'includes/account_profile.php', 'includes/public_profile.php', 'includes/api_keys.php', 'includes/duplicate_song_admin.php',
             'includes/musician_duplicates.php', 'includes/setlist_versions.php', 'includes/song_link_admin.php',
             'includes/song_soft_delete.php', 'manage/api-keys.php',
             'manage/duplicate-songs.php', 'manage/editor/api.php', 'manage/editor/api2.php',

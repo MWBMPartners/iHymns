@@ -53,6 +53,8 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
 }
 
 /** How long a person has to change their mind. */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'transaction_fatal.php';
+
 const ACCOUNT_DELETION_DAYS = 30;
 /** How many days before the date the reminder email goes out. */
 const ACCOUNT_DELETION_REMINDER_DAYS = 3;
@@ -221,6 +223,7 @@ function accountDeletionColumnsReady(\mysqli $db): bool
         $ok = (int)($st->get_result()->fetch_row()[0] ?? 0) === 3;
         $st->close();
     } catch (\Throwable $_e) {
+        if (songRelocateIsTransactionFatal($_e)) { throw $_e; }
         $ok = false;
     }
     return $memo[$key] = $ok;

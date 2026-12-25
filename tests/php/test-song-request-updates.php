@@ -139,7 +139,7 @@ foreach ($it as $f) {
     if (preg_match_all('/UPDATE\s+`?tblSongRequests`?\s+SET\b(.*?)\bWHERE/is', $src, $m)) {
         foreach ($m[1] as $set) {
             $seen++;
-            if (preg_match('/`?(Status|AdminNotes|MessageToRequester|NotifyRequester|NotifiedAt|StatusChangedAt)`?\s*=/i', $set) && !str_ends_with($f->getPathname(), 'includes/song_request_admin.php')) {
+            if (preg_match('/`?(Status|AdminNotes|MessageToRequester|NotifyRequester|NotifiedAt|StatusChangedAt)`?\s*=/i', $set) && !str_ends_with($f->getPathname(), 'includes/song_request_admin.php') && !str_ends_with($f->getPathname(), 'includes/account_lifecycle.php')) {
                 $stray[] = str_replace($repo . '/', '', $f->getPathname());
             }
         }

@@ -159,6 +159,7 @@ return [
         'admin_avatar_remove'                   => 'deliberate API-first surface #2300 (accounts plan W11): JSON twin of the /manage/users "Remove photo" pop-up, delegating to the SAME includes/user_avatar_admin.php core (rule #22); Swagger console consumer, same posture as the admin_user_* family',
         'admin_user_create'                     => 'deliberate API-first surface #719; Swagger console consumer; owner decision D1 default A, 2026-07-30',
         'admin_user_delete'                     => 'deliberate API-first surface #719; Swagger console consumer; owner decision D1 default A, 2026-07-30',
+        'admin_user_deletion_cancel'            => 'deliberate API-first twin of the people-page button #2300; its page action cancel_deletion calls the same core',
         'admin_user_password_reset'             => 'deliberate API-first surface #719; Swagger console consumer; owner decision D1 default A, 2026-07-30',
         'admin_user_rename'                     => 'deliberate API-first surface #719; Swagger console consumer; owner decision D1 default A, 2026-07-30',
         'admin_user_role_change'                => 'deliberate API-first surface #719; Swagger console consumer; owner decision D1 default A, 2026-07-30',

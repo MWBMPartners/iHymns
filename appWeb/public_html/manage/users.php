@@ -729,7 +729,7 @@ function canManage(array $target, array $actor): bool {
                                     <?php endif; ?>
                                     <!-- Cancel a waiting 30-day deletion (#2300): only while one is waiting. Needs a written reason. -->
                                     <?php if (!empty($u['deletion_due_at']) && !$isSelf): ?>
-                                    <button class="btn btn-outline-warning" title="Cancel the deletion (due <?= htmlspecialchars((string)$u['deletion_due_at'], ENT_QUOTES) ?> UTC)"
+                                    <button class="btn btn-outline-warning" title="Cancel the waiting deletion"
                                             aria-label="Cancel the waiting deletion of <?= htmlspecialchars($u['username'], ENT_QUOTES) ?>"
                                             onclick="openCancelDeletionModal(<?= (int)$u['id'] ?>, '<?= htmlspecialchars($u['username'], ENT_QUOTES) ?>')">
                                         <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>
