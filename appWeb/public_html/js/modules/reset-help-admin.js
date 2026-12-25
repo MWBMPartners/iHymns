@@ -100,7 +100,7 @@ export function bindAdminResetHelp(doc = document, deps = {}) {
     let current = null;
 
     const say = (text, kind) => { msg.textContent = text; msg.className = 'alert py-2 small mb-2 alert-' + kind; msg.classList.remove('d-none'); };
-    const wipe = () => { linkBox.value = ''; pw.value = ''; code.value = ''; resultRow.classList.add('d-none'); formRow.classList.remove('d-none'); msg.classList.add('d-none'); go.disabled = false; };
+    const wipe = () => { linkBox.value = ''; pw.value = ''; code.value = ''; resultRow.classList.add('d-none'); formRow.classList.remove('d-none'); msg.classList.add('d-none'); go.disabled = false; go.removeAttribute('aria-busy'); };
 
     doc.addEventListener('click', (ev) => {
         const btn = ev.target instanceof Element ? ev.target.closest('[data-reset-help-admin]') : null;
@@ -129,10 +129,12 @@ export function bindAdminResetHelp(doc = document, deps = {}) {
 
     go.addEventListener('click', async () => {
         if (!current || go.disabled) return;
+        const asked = current;               /* the person this request is for */
         go.disabled = true;
         go.setAttribute('aria-busy', 'true');
         try {
-            const r = await send(current.kind, buildBody({ kind: current.kind, orgId: current.orgId, userId: current.userId, password: pw.value, emailCode: code.value.trim() }));
+            const r = await send(asked.kind, buildBody({ kind: asked.kind, orgId: asked.orgId, userId: asked.userId, password: pw.value, emailCode: code.value.trim() }));
+            if (current !== asked) return;   /* the window was closed or opened for someone else: show nothing */
             const w = outcomeWords(r.status, r.reason);
             say(w.text, w.kind);
             pw.value = ''; code.value = '';
@@ -145,7 +147,7 @@ export function bindAdminResetHelp(doc = document, deps = {}) {
             }
             go.disabled = (r.status === 429);
         } finally {
-            go.removeAttribute('aria-busy');
+            if (current === asked) go.removeAttribute('aria-busy');
         }
     });
 

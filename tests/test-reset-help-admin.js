@@ -95,6 +95,51 @@ const src = fs.readFileSync(path.join(JS, 'modules', 'reset-help-admin.js'), 'ut
 check('no innerHTML', !/innerHTML\s*=/.test(src.replace(/\/\*[\s\S]*?\*\//g, '')));
 check('the link is never logged or stored', !/console\.|localStorage|sessionStorage/.test(src.replace(/\/\*[\s\S]*?\*\//g, '')));
 
+
+console.log('Late replies, closing and double clicks');
+async function scenario(m) {
+    const d = new JSDOM('<!doctype html><html><body>' + partial +
+        '<button id="b1" data-reset-help-admin="church" data-org-id="7" data-user-id="9" data-username="Sam"></button>' +
+        '<button id="b2" data-reset-help-admin="site" data-user-id="12" data-username="Pat"></button></body></html>', { url: 'https://example.test/manage/' });
+    Object.assign(globalThis, { window: d.window, document: d.window.document, Element: d.window.Element, Event: d.window.Event });
+    const doc = d.window.document;
+    const g = (id) => doc.getElementById(id);
+    const tick = () => new Promise((r) => setTimeout(r, 5));
+    const waiting = [];
+    let asked = 0;
+    const send = () => { asked++; return new Promise((res) => waiting.push(() => res({ status: 200, reason: 'ok', link: 'https://x.test/login#reset_token=' + 'c'.repeat(40) }))); };
+    const flush = async () => { waiting.splice(0).forEach((f) => f()); await tick(); };
+    const close = () => g('reset-help-admin-modal').dispatchEvent(new d.window.Event('hidden.bs.modal'));
+    m.bindAdminResetHelp(doc, { requestLink: send, window: d.window });
+    const out = {};
+    g('b1').click(); g('reset-help-admin-password').value = 'p';
+    g('reset-help-admin-go').click(); await tick();
+    g('reset-help-admin-go').click(); await tick();
+    out.oneRequest = asked === 1;
+    close(); g('b2').click();
+    await flush();
+    out.lateReplyIgnored = g('reset-help-admin-link').value === ''
+        && g('reset-help-admin-result').classList.contains('d-none')
+        && g('reset-help-admin-who').textContent === 'Pat';
+    close();
+    g('b1').click(); g('reset-help-admin-password').value = 'p';
+    g('reset-help-admin-go').click(); await tick(); await flush();
+    const shown = g('reset-help-admin-link').value !== '';
+    close();
+    out.linkGoneAfterClose = shown && g('reset-help-admin-link').value === '';
+    close(); g('b1').click(); g('reset-help-admin-password').value = 'p';
+    g('reset-help-admin-go').click(); await tick();
+    close();
+    await flush();
+    out.lateReplyAfterCloseIgnored = g('reset-help-admin-link').value === '';
+    return out;
+}
+const real = await scenario(mod);
+check('a double click makes one request', real.oneRequest);
+check('a late reply never fills the window now open for someone else', real.lateReplyIgnored);
+check('closing the window removes the link from the page', real.linkGoneAfterClose);
+check('a late reply after the window closed shows nothing', real.lateReplyAfterCloseIgnored);
+
 console.log('Mutation proofs');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rha-'));
 let n = 0;
@@ -109,12 +154,16 @@ const run = async (find, repl, probe) => {
 async function probeOf(m, probe) {
     if (probe === 'action') return m.actionFor('church') === 'org_admin_member_reset_link';
     if (probe === 'both proofs') { const b = m.buildBody({ kind: 'site', userId: 1, password: 'p', emailCode: '1' }); return !('email_code' in b); }
+    if (probe.startsWith('scenario:')) return (await scenario(m))[probe.slice(9)] === true;
     if (probe === 'refusal words') return m.outcomeWords(401, 'a').text === m.outcomeWords(401, 'b').text;
     return true;
 }
 await run("kind === 'church' ? ACTION_CHURCH", "kind === 'church' ? ACTION_SITE", 'action');
 await run("if (password) body.password = password;\n    else if (emailCode) body.email_code = emailCode;", "if (password) body.password = password;\n    if (emailCode) body.email_code = emailCode;", 'both proofs');
 await run("if (status === 401) return { kind: 'danger', text: 'That did not check out. Please try again.' };", "if (status === 401) return { kind: 'danger', text: 'That did not check out. Please try again.' + (reason || '') };", 'refusal words');
+await run("if (current !== asked) return;   /* the window was closed or opened for someone else: show nothing */", "", 'scenario:lateReplyIgnored');
+await run("const wipe = () => { linkBox.value = ''; ", "const wipe = () => { ", 'scenario:linkGoneAfterClose');
+await run("        go.disabled = true;\n        go.setAttribute('aria-busy', 'true');", "        go.setAttribute('aria-busy', 'true');", 'scenario:oneRequest');
 fs.rmSync(tmp, { recursive: true, force: true });
 
 console.log(failures ? `\n${failures} FAILED` : '\nALL PASS');
