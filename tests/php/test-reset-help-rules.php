@@ -164,10 +164,13 @@ chk('the hourly actor limit stops it', resetHelpLimitVerdict(5, 5, 0, 0) === 'ra
 chk('the daily actor limit stops it', resetHelpLimitVerdict(0, 20, 0, 0) === 'rate_limited');
 chk('the per-person daily limit stops it', resetHelpLimitVerdict(0, 0, 3, 0) === 'rate_limited');
 chk('too many wrong identity proofs stops it', resetHelpLimitVerdict(0, 0, 0, 5) === 'rate_limited');
-$made = resetHelpMadeNoticeWords('Ruth A.', 'Grace Chapel');
-chk('the "made" notice names the person and church and the way to cancel', str_contains($made['body'], 'Ruth A.') && str_contains($made['body'], 'Grace Chapel') && str_contains($made['body'], 'Settings > Security'));
-chk('no notice wording contains a link', !preg_match('~https?://|reset_token|login#~i', $made['body'] . resetHelpUsedNoticeWords('Ruth A.')['body'] . resetHelpMadeNoticeWords('x', '')['body']));
-chk('the used notice names who made the link', str_contains(resetHelpUsedNoticeWords('Ruth A.')['body'], 'Ruth A.'));
+$made = resetHelpMadeNoticeWords('Grace Chapel');
+chk('the "made" notice names the church and the way to cancel', str_contains($made['body'], 'Grace Chapel') && str_contains($made['body'], 'Settings > Security'));
+chk('no notice wording contains a link', !preg_match('~https?://|reset_token|login#~i', $made['body'] . resetHelpUsedNoticeWords('Grace Chapel')['body'] . resetHelpMadeNoticeWords('')['body']));
+chk('the used notice names the same church as the made notice', str_contains(resetHelpUsedNoticeWords('Grace Chapel')['body'], 'Grace Chapel'));
+chk('both notices say the same general words when there is no church', str_contains(resetHelpMadeNoticeWords('')['body'], 'An iHymns administrator') && str_contains(resetHelpUsedNoticeWords('')['body'], 'an iHymns administrator'));
+chk('neither notice takes an administrator\'s own name (each wording function has one argument, the church)',
+    (new ReflectionFunction('resetHelpMadeNoticeWords'))->getNumberOfParameters() === 1 && (new ReflectionFunction('resetHelpUsedNoticeWords'))->getNumberOfParameters() === 1);
 chk('the link lasts one hour', RESET_HELP_LINK_SECONDS === 3600);
 chk('the three kinds', RESET_HELP_KINDS === ['email', 'church_admin', 'site_admin']);
 
@@ -209,12 +212,12 @@ chk('the helped-back-in marker is written inside the transaction', inorder($rp, 
 $issue = body($core, 'resetHelpIssue');
 chk('the facts are read after the row lock and before the decision', inorder($issue, 'FOR UPDATE', 'resetHelpFactsForIssue(', 'resetHelpDecide('));
 chk('the decision comes before the link is made, and the commit after', inorder($issue, 'resetHelpDecide(', 'passwordResetMint(', '$db->commit()'));
-chk('the log and the notice come after the commit', inorder($issue, '$db->commit()', 'logActivity(', 'notifyUser('));
+chk('the log and the notice come after the commit', inorder($issue, '$db->commit()', 'resetHelpLog(', 'notifyUser('));
 chk('the link is built from the canonical host with the secret after "#"', str_contains(body($core, 'resetHelpLinkFor'), 'appCanonicalHost()') && str_contains(body($core, 'resetHelpLinkFor'), "/login#reset_token="));
 chk('the link is never built from the request host', !str_contains($core, 'HTTP_HOST') && !str_contains($core, 'SERVER_NAME'));
 $leaks = [];
 foreach ([$core, $auth] as $src) {
-    if (preg_match_all('/(?:logActivity|notifyUser|error_log)\s*\((?:[^;]|\n)*?;/', $src, $mm)) {
+    if (preg_match_all('/(?:logActivity|resetHelpLog|notifyUser|error_log)\s*\((?:[^;]|\n)*?;/', $src, $mm)) {
         foreach ($mm[0] as $call) {
             if (preg_match('/\$(?:link|token|made|hashed|hashedToken|raw)\b|\[\'token\'\]/', $call) && !str_contains($call, 'token_prefix')) {
                 $leaks[] = trim(preg_replace('/\s+/', ' ', substr($call, 0, 100)));
@@ -288,7 +291,7 @@ chk('a lock that cannot be taken refuses (limit_unavailable)', inorder($gateBody
 chk('the per-person counter is read under the row lock, then written only after the link exists, before the commit',
     inorder($issueBody, 'FOR UPDATE', 'resetHelpCount($db, RESET_HELP_RATE_TARGET', 'passwordResetMint(', 'resetHelpHit($db, RESET_HELP_RATE_TARGET', '$db->commit()'));
 chk('a church caller who does not lead that church is refused before any counter is touched', inorder($apiBody, 'resetHelpActorLeadsChurch(', 'if (!$leads)', "return \$reply(403, 'not_allowed')", 'resetHelpRateGate('));
-chk('a limit refusal is logged', inorder($apiBody, "=== 'rate_limited'", "logActivity('account.reset_help.issue'", "return \$reply(429"));
+chk('a limit refusal is logged', inorder($apiBody, "=== 'rate_limited'", "resetHelpLog('account.reset_help.issue'", "return \$reply(429"));
 chk('the limit verdict still refuses at the limits (target)', resetHelpLimitVerdict(0, 0, RESET_HELP_TARGET_PER_DAY, 0) === 'rate_limited');
 
 echo "\n7. a disabled administrator account is never enough (W3 review)\n";
@@ -328,6 +331,16 @@ foreach ($rii as $fi) {
 chk('the tree has the role-changing places (a floor, so the scan cannot go quiet)', $roleWrites >= 7, (string)$roleWrites);
 chk('every role-changing place takes back the yes through the one helper', $uncleared === [], implode(', ', $uncleared));
 chk('the helper does nothing where the column is missing', inorder(body($core, 'resetHelpClearConsentOnRoleChange'), 'resetHelpColumnExists(', 'return;', 'ResetHelpAllowedAt = NULL'));
+
+echo "\n10. order and robustness in the reset flow (W3 review)\n";
+$rpBody = body($auth, 'resetPassword');
+chk('a missing or expired link is refused before the slow password hash and before the transaction', inorder($rpBody, 'validatePasswordResetToken(', 'return false;', 'password_hash(', 'begin_transaction'));
+chk('a link made by an administrator logs no part of its token', str_contains($rpBody, "link_no_longer_allowed', false") && str_contains($rpBody, 'if ($withPrefix)'));
+chk('the used notice takes the church from the one shared lookup, never an administrator\'s name', inorder($rpBody, 'resetHelpSharedChurchName(', 'resetHelpUsedNoticeWords(') && !str_contains($rpBody, "['Username']") && !str_contains($rpBody, "['DisplayName']"));
+$issueAfter = substr($issueBody, (int)strpos($issueBody, "\$church = '';"));
+chk('after the commit every read and log call is guarded, so the link is always returned', substr_count($issueAfter, 'try {') >= 2 && substr_count($issueAfter, 'catch (\Throwable') >= 2 && !str_contains($issueAfter, 'logActivity(') && str_contains($issueAfter, "return ['ok' => true"));
+chk('the one logging helper never lets a log fault escape', inorder(body($core, 'resetHelpLog'), 'try {', 'logActivity(', 'catch (\Throwable'));
+chk('the two link actions answer 503 if anything escapes, rather than losing a made link silently', inorder($caseOf('admin_user_reset_link'), 'try {', 'resetHelpApiIssue(', 'catch (\Throwable', "'try_again'"));
 
 echo "\n" . ($fail === 0 ? 'ALL PASS' : "$fail FAILED") . "\n";
 exit($fail === 0 ? 0 : 1);

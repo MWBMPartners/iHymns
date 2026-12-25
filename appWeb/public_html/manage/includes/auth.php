@@ -1108,12 +1108,24 @@ function resetPassword(string $token, string $newPassword): bool
     $db = getDbMysqli();
     $hashedToken = hash('sha256', $token);
     $columns     = resetHelpTokenColumnsReady($db);
-    $hash        = password_hash($newPassword, PASSWORD_BCRYPT, ['cost' => 12]);
 
-    $failLog = static function (string $reason) use ($hashedToken): void {
-        /* Never the token itself: only a short prefix of its hash, as a debug handle (#535). */
-        logActivity('auth.password_reset', 'user', '', ['reason' => $reason, 'token_prefix' => substr($hashedToken, 0, 12)], 'failure');
+    $failLog = static function (string $reason, bool $withPrefix = true) use ($hashedToken): void {
+        /* Never the token itself. A link made by an administrator logs no part of it at all. For any
+           other failure only a short prefix of its hash is kept, as a debug handle (#535). */
+        $details = ['reason' => $reason];
+        if ($withPrefix) {
+            $details['token_prefix'] = substr($hashedToken, 0, 12);
+        }
+        logActivity('auth.password_reset', 'user', '', $details, 'failure');
     };
+
+    /* A link that does not exist or has run out is refused BEFORE the slow password hash and before a
+       transaction is opened. The claim below checks it again under the row lock. */
+    if (validatePasswordResetToken($token) === null) {
+        $failLog('invalid_or_expired_token');
+        return false;
+    }
+    $hash = password_hash($newPassword, PASSWORD_BCRYPT, ['cost' => 12]);
 
     $resetUserId = 0;
     $kind        = RESET_HELP_KIND_EMAIL;
@@ -1143,7 +1155,7 @@ function resetPassword(string $token, string $newPassword): bool
         /* A link made by an administrator is only good while the facts that allowed it still hold. */
         if ($kind !== RESET_HELP_KIND_EMAIL && !resetHelpRedeemAllowed($db, $row)) {
             $db->rollback();
-            $failLog('link_no_longer_allowed');
+            $failLog('link_no_longer_allowed', false);
             return false;
         }
 
@@ -1155,7 +1167,7 @@ function resetPassword(string $token, string $newPassword): bool
         $claim->close();
         if (!$claimed) {
             $db->rollback();
-            $failLog('invalid_or_expired_token');
+            $failLog('invalid_or_expired_token', $kind === RESET_HELP_KIND_EMAIL);
             return false;
         }
 
@@ -1198,9 +1210,8 @@ function resetPassword(string $token, string $newPassword): bool
     if ($kind !== RESET_HELP_KIND_EMAIL) {
         try {
             require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'notifications.php';
-            $issuer = $issuerId > 0 ? resetHelpReadUser($db, $issuerId) : null;
-            $name = $issuer ? ((string)$issuer['DisplayName'] !== '' ? (string)$issuer['DisplayName'] : (string)$issuer['Username']) : '';
-            $words = resetHelpUsedNoticeWords($name);
+            $church = ($kind === RESET_HELP_KIND_CHURCH && $issuerId > 0) ? resetHelpSharedChurchName($db, $issuerId, $resetUserId) : '';
+            $words = resetHelpUsedNoticeWords($church);
             notifyUser($db, $resetUserId, 'reset_help_used', $words['title'], $words['body'], '/settings');
         } catch (\Throwable $e) {
             error_log('[resetPassword] notice failed: ' . $e->getMessage());

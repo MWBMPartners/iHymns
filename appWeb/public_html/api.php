@@ -5816,7 +5816,12 @@ if ($action !== null) {
                 break;
             }
             $rhBody = json_decode((string)file_get_contents('php://input'), true);
-            $rhOut  = resetHelpApiIssue(getDbMysqli(), $rhPath, $authUser, is_array($rhBody) ? $rhBody : []);
+            try {
+                $rhOut = resetHelpApiIssue(getDbMysqli(), $rhPath, $authUser, is_array($rhBody) ? $rhBody : []);
+            } catch (\Throwable $e) {
+                error_log('[reset_help] issue request failed: ' . $e->getMessage());
+                $rhOut = ['status' => 503, 'body' => ['ok' => false, 'reason' => 'try_again']];
+            }
             sendJson($rhOut['body'], $rhOut['status']);
             break;
         }

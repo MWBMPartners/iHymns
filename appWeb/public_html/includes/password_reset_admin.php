@@ -595,23 +595,54 @@ function resetHelpRecordReauthFailure(\mysqli $db, int $actorId): void
  * ISSUING
  * ========================================================================= */
 
-/** Wording of the bell notice when a link is made. No link, no token. @return array{title:string,body:string} */
-function resetHelpMadeNoticeWords(string $actorName, string $churchName): array
+/** Who a notice names: the church, or a general phrase. Never an administrator's own name. */
+function resetHelpNoticeWho(string $churchName): string
 {
-    $who = $churchName !== '' ? $actorName . ' (' . $churchName . ')' : 'An iHymns administrator';
+    return $churchName !== '' ? $churchName : 'an iHymns administrator';
+}
+
+/** Wording of the bell notice when a link is made. No link, no token. @return array{title:string,body:string} */
+function resetHelpMadeNoticeWords(string $churchName): array
+{
     return [
         'title' => 'A link to reset your password was made',
-        'body'  => $who . " made a link to reset your password. If you didn't ask for this, cancel it in Settings > Security.",
+        'body'  => ucfirst(resetHelpNoticeWho($churchName)) . " made a link to reset your password. If you didn't ask for this, cancel it in Settings > Security.",
     ];
 }
 
 /** Wording of the bell notice when the link is used. @return array{title:string,body:string} */
-function resetHelpUsedNoticeWords(string $issuerName): array
+function resetHelpUsedNoticeWords(string $churchName): array
 {
     return [
         'title' => 'Your password was reset',
-        'body'  => 'Your password was reset with a link made by ' . ($issuerName !== '' ? $issuerName : 'an iHymns administrator') . '.',
+        'body'  => 'Your password was reset with a link made by ' . resetHelpNoticeWho($churchName) . '.',
     ];
+}
+
+/** The name of a church the issuer leads and the person belongs to (the first by name), or ''. */
+function resetHelpSharedChurchName(\mysqli $db, int $issuerId, int $targetId): string
+{
+    $stmt = $db->prepare(
+        "SELECT o.Name FROM tblOrganisationMembers i
+           JOIN tblOrganisationMembers t ON t.OrgId = i.OrgId AND t.UserId = ?
+           JOIN tblOrganisations o ON o.Id = i.OrgId
+          WHERE i.UserId = ? AND i.Role IN ('admin','owner') ORDER BY o.Name LIMIT 1"
+    );
+    $stmt->bind_param('ii', $targetId, $issuerId);
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_row();
+    $stmt->close();
+    return (string)($row[0] ?? '');
+}
+
+/** Write an activity-log line; a logging fault never changes the answer. */
+function resetHelpLog(string $action, string $entity, string $id, array $details, string $outcome, int $userId): void
+{
+    try {
+        logActivity($action, $entity, $id, $details, $outcome, $userId);
+    } catch (\Throwable $e) {
+        error_log('[reset_help] activity log failed: ' . $e->getMessage());
+    }
 }
 
 /**
@@ -668,15 +699,20 @@ function resetHelpIssue(\mysqli $db, string $path, int $actorId, int $targetId, 
         return $fail(503, 'try_again');
     }
 
-    /* After the commit: the log and the notice never receive the link, the token or its hash. */
-    $actor  = resetHelpReadUser($db, $actorId);
-    $church = $path === 'church' ? resetHelpReadMembership($db, $actorId, (int)$orgId)['name'] : '';
-    logActivity('account.reset_help.issue', 'user', (string)$targetId, [
+    /* After the commit: the link is always returned. The log and the notice never receive the link, the
+       token or its hash, and a fault in either never changes the answer. */
+    $church = '';
+    try {
+        $church = $path === 'church' ? resetHelpReadMembership($db, $actorId, (int)$orgId)['name'] : '';
+    } catch (\Throwable $e) {
+        error_log('[reset_help] church name unavailable: ' . $e->getMessage());
+    }
+    resetHelpLog('account.reset_help.issue', 'user', (string)$targetId, [
         'actor_id' => $actorId, 'target_id' => $targetId, 'org_id' => $path === 'church' ? (int)$orgId : null, 'kind' => $kind,
     ], 'success', $actorId);
     try {
         require_once __DIR__ . DIRECTORY_SEPARATOR . 'notifications.php';
-        $words = resetHelpMadeNoticeWords((string)($actor['DisplayName'] ?? '') !== '' ? (string)$actor['DisplayName'] : (string)($actor['Username'] ?? ''), $church);
+        $words = resetHelpMadeNoticeWords($church);
         notifyUser($db, $targetId, 'reset_help_made', $words['title'], $words['body'], '/settings');
     } catch (\Throwable $e) {
         error_log('[reset_help] notice failed: ' . $e->getMessage());
@@ -789,7 +825,7 @@ function resetHelpSetConsent(\mysqli $db, int $userId, int $orgId, bool $allowed
         error_log('[reset_help] consent change failed: ' . $e->getMessage());
         return ['ok' => false, 'status' => 503, 'reason' => 'try_again'];
     }
-    logActivity('account.reset_help.consent', 'organisation', (string)$orgId, ['allowed' => $allowed], 'success', $userId);
+    resetHelpLog('account.reset_help.consent', 'organisation', (string)$orgId, ['allowed' => $allowed], 'success', $userId);
     return ['ok' => true, 'status' => 200, 'reason' => 'ok'];
 }
 
@@ -916,7 +952,7 @@ function resetHelpApiIssue(\mysqli $db, string $path, array $actor, array $body)
     /* 1. Limits first. A broken counter refuses (it never lets requests through). */
     $gate = resetHelpRateGate($db, $actorId, $targetId);
     if ($gate === 'rate_limited') {
-        logActivity('account.reset_help.issue', 'user', (string)$targetId, ['reason' => 'rate_limited', 'actor_id' => $actorId], 'failure', $actorId);
+        resetHelpLog('account.reset_help.issue', 'user', (string)$targetId, ['reason' => 'rate_limited', 'actor_id' => $actorId], 'failure', $actorId);
         return $reply(429, 'rate_limited');
     }
     if ($gate !== 'ok') {
@@ -945,7 +981,7 @@ function resetHelpApiIssue(\mysqli $db, string $path, array $actor, array $body)
     if ($proof['ok'] !== true) {
         if (($proof['recordFailure'] ?? false) === true) {
             resetHelpRecordReauthFailure($db, $actorId);
-            logActivity('account.reset_help.issue', 'user', (string)$targetId, ['reason' => 'reauth_failed', 'actor_id' => $actorId], 'failure', $actorId);
+            resetHelpLog('account.reset_help.issue', 'user', (string)$targetId, ['reason' => 'reauth_failed', 'actor_id' => $actorId], 'failure', $actorId);
         }
         return $reply((int)($proof['status'] ?? 401) >= 500 ? 503 : 401, (int)($proof['status'] ?? 401) >= 500 ? 'try_again' : 'reauth_failed');
     }
@@ -953,7 +989,7 @@ function resetHelpApiIssue(\mysqli $db, string $path, array $actor, array $body)
     /* 3. Decide and make the link, inside the person's row lock. */
     $r = resetHelpIssue($db, $path, $actorId, $targetId, $orgId);
     if (!$r['ok']) {
-        logActivity('account.reset_help.issue', 'user', (string)$targetId, ['reason' => $r['reason'], 'actor_id' => $actorId], 'failure', $actorId);
+        resetHelpLog('account.reset_help.issue', 'user', (string)$targetId, ['reason' => $r['reason'], 'actor_id' => $actorId], 'failure', $actorId);
         return $reply($r['status'], $r['reason']);
     }
     return $reply(200, 'ok', ['link' => $r['link'], 'expiresAt' => $r['expiresAt']]);
