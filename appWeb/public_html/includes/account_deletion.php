@@ -213,11 +213,13 @@ function accountDeletionColumnsReady(\mysqli $db): bool
         return $memo[$key];
     }
     try {
-        $r = $db->query(
+        $st = $db->prepare(
             "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblUsers'
                AND COLUMN_NAME IN ('DeletionRequestedAt','DeletionDueAt','DeletionReminderSentAt')"
         );
-        $ok = $r !== false && (int)($r->fetch_row()[0] ?? 0) === 3;
+        $st->execute();
+        $ok = (int)($st->get_result()->fetch_row()[0] ?? 0) === 3;
+        $st->close();
     } catch (\Throwable $_e) {
         $ok = false;
     }
@@ -313,6 +315,122 @@ function accountDeletionExtendOnReactivate(\mysqli $db, int $userId): void
     $st->bind_param('ii', $days, $userId);
     $st->execute();
     $st->close();
+}
+
+/* ---- signing in cancels a waiting deletion ---- */
+
+/**
+ * The one place a sign-in is checked against a waiting deletion. Called first thing by the one token maker
+ * (apiTokenMint) and by the /manage password sign-in, BEFORE any sign-in is made.
+ *
+ * ELI5: when somebody signs in, any deletion that was waiting is cancelled, and we make a note to tell them.
+ * If the account has been erased or switched off, no sign-in may be made for it at all, so this refuses.
+ *
+ * Detailed: runs in the caller's transaction, if there is one. The cancel is a single conditional update on
+ * an ACTIVE account. When it changes nothing, the account is read to make sure it is still active; a closed
+ * account throws, because a sign-in made for a blank tombstone would be a sign-in for nobody. Does nothing
+ * (and throws nothing) when the three deletion columns are not there yet.
+ *
+ * @return bool true when a waiting deletion was cancelled by this call
+ * @throws \RuntimeException when the account is erased or switched off
+ */
+function accountDeletionOnSignIn(\mysqli $db, int $userId): bool
+{
+    if ($userId <= 0 || !accountDeletionColumnsReady($db)) {
+        return false;
+    }
+    if (accountDeletionCancel($db, $userId, 'signed_in', true)) {
+        accountDeletionCancelledMemory($userId, true);
+        return true;
+    }
+    $st = $db->prepare('SELECT IsActive FROM tblUsers WHERE Id = ?');
+    $st->bind_param('i', $userId);
+    $st->execute();
+    $row = $st->get_result()->fetch_row();
+    $st->close();
+    if ($row === null || (int)$row[0] !== 1) {
+        throw new \RuntimeException('No sign-in can be made for a closed account.');
+    }
+    return false;
+}
+
+/**
+ * What this request has cancelled, so a sign-in answer can say so and the shutdown step can send the email.
+ *
+ * @param bool $record true = note that this person's deletion was cancelled by this request
+ * @return bool whether it is noted for this person
+ */
+function accountDeletionCancelledMemory(int $userId, bool $record = false): bool
+{
+    static $noted = [];
+    static $registered = false;
+    if ($record) {
+        $noted[$userId] = true;
+        if (!$registered) {
+            $registered = true;
+            register_shutdown_function(static function () use (&$noted): void {
+                accountDeletionSendCancelledNotices(array_keys($noted));
+            });
+        }
+    }
+    return isset($noted[$userId]);
+}
+
+/** True when a sign-in made by THIS request cancelled this person's waiting deletion. */
+function accountDeletionWasCancelledHere(int $userId): bool
+{
+    return accountDeletionCancelledMemory($userId, false);
+}
+
+/**
+ * Add `deletion_cancelled: true` to a sign-in answer, but only when this request really cancelled a waiting
+ * deletion. Every other answer is byte-for-byte what it was, so native apps that decode the answer strictly
+ * see no new key unless something was cancelled.
+ *
+ * @param array<string,mixed> $payload
+ * @return array<string,mixed>
+ */
+function accountDeletionAnswerFlag(array $payload, int $userId): array
+{
+    if ($userId > 0 && accountDeletionWasCancelledHere($userId)) {
+        $payload['deletion_cancelled'] = true;
+    }
+    return $payload;
+}
+
+/**
+ * After the response has gone: tell each person whose deletion was cancelled. It READS THE STATE AGAIN first,
+ * so a sign-in that was rolled back (and so did not really cancel anything) sends nothing.
+ *
+ * @param int[] $userIds
+ */
+function accountDeletionSendCancelledNotices(array $userIds): void
+{
+    if ($userIds === []) {
+        return;
+    }
+    if (function_exists('fastcgi_finish_request')) {
+        @fastcgi_finish_request();
+    }
+    try {
+        $db = getDbMysqli();
+        foreach ($userIds as $uid) {
+            $uid = (int)$uid;
+            $st = $db->prepare('SELECT IsActive, Email, DisplayName, DeletionDueAt FROM tblUsers WHERE Id = ?');
+            $st->bind_param('i', $uid);
+            $st->execute();
+            $u = $st->get_result()->fetch_assoc();
+            $st->close();
+            if (!$u || (int)$u['IsActive'] !== 1 || $u['DeletionDueAt'] !== null) {
+                continue;
+            }
+            if (trim((string)$u['Email']) !== '') {
+                accountDeletionSendMail('cancelled', (string)$u['Email'], (string)$u['DisplayName']);
+            }
+        }
+    } catch (\Throwable $e) {
+        error_log('[account_deletion cancel notice] ' . $e->getMessage());
+    }
 }
 
 /** Claim the reminder for an account: only if its date is unchanged and no reminder was marked. */

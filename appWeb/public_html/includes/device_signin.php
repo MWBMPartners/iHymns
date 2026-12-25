@@ -64,6 +64,11 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'device_signin_gate.php';
 /** Build one answer. */
 function deviceSigninAnswer(int $status, array $body, ?int $userId = null): array
 {
+    /* #2300 W10: a sign-in that cancelled a waiting deletion says so (only then; nothing else about the answer changes). */
+    if ($status === 200 && $userId !== null && isset($body['token'])) {
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'account_deletion.php';
+        $body = accountDeletionAnswerFlag($body, $userId);
+    }
     return ['status' => $status, 'body' => $body, 'userId' => $userId];
 }
 

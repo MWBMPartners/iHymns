@@ -209,6 +209,41 @@ chk('reactivation moves the date at least 7 days ahead', str_contains(body($core
 chk('the reminder email carries no sign-in link', !preg_match('/link/i', body($core, 'accountDeletionSendMail')));
 chk('the log never receives an email address (numeric ids only)', !preg_match('/logActivity\([^;]*(\$email|\$to\b|Email)/', $core));
 
+echo "signing in cancels a waiting deletion\n";
+$tok  = src($web . '/includes/api_tokens.php');
+$auth = src($web . '/manage/includes/auth.php');
+$mint = body($tok, 'apiTokenMint');
+chk('the token maker cancels a waiting deletion BEFORE it makes any sign-in', inorder($mint, 'accountDeletionOnSignIn(', 'random_bytes(32)', 'INSERT INTO tblApiTokens'));
+chk('...and it is the very first thing the maker does', preg_match('/function apiTokenMint\([^)]*\): string\s*\{\s*require_once[^;]*account_deletion\.php\x27;\s*accountDeletionOnSignIn\(\$db, \$uid\);/s', $tok) === 1);
+$onSign = body($core, 'accountDeletionOnSignIn');
+chk('the sign-in check cancels with the conditional update on an ACTIVE account', str_contains($onSign, "accountDeletionCancel(\$db, \$userId, 'signed_in', true)"));
+chk('an erased or switched-off account throws, so no sign-in is made for it', inorder($onSign, 'SELECT IsActive FROM tblUsers', '(int)$row[0] !== 1', 'throw new'));
+chk('it does nothing before the migration', str_contains($onSign, '!accountDeletionColumnsReady($db)'));
+$tokInserts = [];
+$it2 = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($repo . '/appWeb', FilesystemIterator::SKIP_DOTS));
+foreach ($it2 as $f) {
+    if ($f->isFile() && str_ends_with($f->getFilename(), '.php') && !str_contains($f->getPathname(), '/private_html/lib/')
+        && preg_match('/INSERT\s+INTO\s+tblApiTokens\b/i', stripc((string)file_get_contents($f->getPathname())))) {
+        $tokInserts[] = basename($f->getPathname());
+    }
+}
+chk('no route inserts a sign-in outside the one token maker', $tokInserts === ['api_tokens.php'], implode(',', $tokInserts));
+$login = body($auth, 'attemptLogin');
+chk('the /manage sign-in cancels the deletion itself, before it sets the session', inorder($login, 'password_verify(', "accountDeletionCancel(\$db, (int)\$user['Id'], 'manage_sign_in', true)", "\$_SESSION['user_id']"));
+chk('...and refuses the sign-in if the cancel fails', inorder($login, 'accountDeletionCancel(', 'catch (\Throwable $e)', 'return null;'));
+chk('an old browser session is ignored while a deletion waits', inorder(body($auth, 'getCurrentUser'), 'accountDeletionColumnsReady($db)', 'DeletionDueAt IS NULL', 'WHERE Id = ? AND IsActive = 1{$notWaiting}'));
+chk('switching an account back on moves a waiting date ahead', inorder(body($auth, 'setUserActive'), 'if ($isActive) {', 'accountDeletionExtendOnReactivate('));
+$sa = $api;
+foreach (['auth_login', 'auth_email_login_verify', 'auth_apple', 'auth_device_code_poll'] as $case) {
+    $a = strpos($sa, "case '" . $case . "'");
+    $b = $a === false ? false : strpos($sa, "\n        case '", $a + 10);
+    $seg = $a === false ? '' : substr($sa, $a, ($b === false ? 20000 : $b - $a));
+    chk("the answer of $case says so when a deletion was cancelled", str_contains($seg, 'accountDeletionAnswerFlag('));
+}
+chk('the flag is added only when a deletion was cancelled by this request', str_contains(body($core, 'accountDeletionAnswerFlag'), 'accountDeletionWasCancelledHere($userId)'));
+chk('the cancelled email goes after the response and reads the state again', inorder(body($core, 'accountDeletionSendCancelledNotices'), 'fastcgi_finish_request', 'SELECT IsActive, Email, DisplayName, DeletionDueAt', "DeletionDueAt'] !== null", "accountDeletionSendMail('cancelled'"));
+chk('a person with no email is simply not emailed', str_contains(body($core, 'accountDeletionSendCancelledNotices'), "trim((string)\$u['Email']) !== ''"));
+
 echo "the switch\n";
 chk('the setting key and default are the agreed ones', ACCOUNT_DELETION_SETTING_KEY === 'account_deletion_channels' && ACCOUNT_DELETION_DEFAULT === 'none');
 chk('the switch fails closed (onError is false)', str_contains($gate, 'ACCOUNT_DELETION_DEFAULT, false, $reader, $channel'));

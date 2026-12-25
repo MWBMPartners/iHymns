@@ -249,6 +249,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 
    apiTokensDeviceMetaColumnsExist() to decide whether to also piggyback a
    LastSeenAt bump onto its already-throttled UPDATE. */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'api_tokens.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'account_deletion.php';   /* #2300 W10: the 30-day deletion core */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'card_layout.php';
 /* #1649 — shared merge/replace sync guards (userSyncCap / userSyncParseSince /
    userSyncDeletableIds / userSyncNow). The three user-store sync handlers below
@@ -3990,14 +3991,14 @@ if ($action !== null) {
 
             /* #1402 — shared shape with auth_apple via apiAuthSuccessPayload().
                Output is byte-identical to the pre-refactor inline array. */
-            sendJson(apiAuthSuccessPayload(
+            sendJson(accountDeletionAnswerFlag(apiAuthSuccessPayload(
                 $token,
                 (int)$user['Id'],
                 $user['Username'],
                 $user['DisplayName'],
                 $user['Role'],
                 $user['AvatarService'] ?? null   /* #616 */
-            ));
+            ), (int)$user['Id']));   /* #2300 W10: adds deletion_cancelled only when a waiting deletion was just cancelled */
             break;
 
         /* -----------------------------------------------------------------
@@ -6329,7 +6330,7 @@ if ($action !== null) {
                 $loginUserId
             );
 
-            sendJson($loginResult);
+            sendJson(accountDeletionAnswerFlag($loginResult, (int)($loginUserId ?? 0)));   /* #2300 W10 */
             break;
 
         /* -----------------------------------------------------------------
@@ -6677,7 +6678,7 @@ if ($action !== null) {
                 $userRow['AvatarService'] ?? null
             );
             $authResponsePayload['flow'] = $flow;
-            sendJson($authResponsePayload);
+            sendJson(accountDeletionAnswerFlag($authResponsePayload, (int)$userId));   /* #2300 W10 */
             break;
 
         /* -----------------------------------------------------------------
@@ -10835,14 +10836,14 @@ if ($action !== null) {
                or a digest of either (includes/device_code.php header). */
             logActivity('auth.device_code.consume', 'user', (string)$userId, ['channel' => $channel]);
 
-            sendJson(apiAuthSuccessPayload(
+            sendJson(accountDeletionAnswerFlag(apiAuthSuccessPayload(
                 $token,
                 $userId,
                 $userRow['Username'],
                 $userRow['DisplayName'],
                 $userRow['Role'],
                 $userRow['AvatarService'] ?? null
-            ));
+            ), (int)$userId));   /* #2300 W10 */
             break;
         }
 

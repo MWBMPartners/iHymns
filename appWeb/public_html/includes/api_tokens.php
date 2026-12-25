@@ -259,6 +259,12 @@ function apiTokenMintLockRelease(\mysqli $db, string $lockName): void
  */
 function apiTokenMint(\mysqli $db, int $uid, ?array $meta, string $issuedVia, ?int &$expiresAtTs = null, ?string $installId = null): string
 {
+    /* #2300 W10: signing in cancels a waiting 30-day deletion, and this comes BEFORE anything else, so no sign-in
+       can exist for an account whose deletion was not cancelled first. It also refuses an erased or switched-off
+       account. It runs inside the caller's transaction, if there is one, and does nothing before the migration. */
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'account_deletion.php';
+    accountDeletionOnSignIn($db, $uid);
+
     $token       = bin2hex(random_bytes(32));
     $tokenHash   = hash('sha256', $token);
     $expiresAtTs = time() + API_TOKEN_LIFETIME_SECONDS;

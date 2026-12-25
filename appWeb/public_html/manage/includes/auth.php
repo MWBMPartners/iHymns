@@ -372,6 +372,11 @@ function getCurrentUser(): ?array
 
     $avatarSvcCol = $hasAvatarService ? ', AvatarService AS avatar_service' : ', NULL AS avatar_service';
 
+    /* #2300 W10: while a 30-day deletion is waiting, an old browser session counts for nothing. Only a real
+       sign-in (which cancels the deletion first) gets back in. Column-gated: before the accounts migration the
+       column is not there. */
+    require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'account_deletion.php';
+    $notWaiting = accountDeletionColumnsReady($db) ? ' AND DeletionDueAt IS NULL' : '';
     $stmt = $db->prepare(
         "SELECT Id AS id,
                 Username AS username,
@@ -380,7 +385,7 @@ function getCurrentUser(): ?array
                 Email AS email
                 {$avatarSvcCol}
          FROM tblUsers
-         WHERE Id = ? AND IsActive = 1"
+         WHERE Id = ? AND IsActive = 1{$notWaiting}"
     );
     $userId = (int)$_SESSION['user_id'];
     $stmt->bind_param('i', $userId);
@@ -681,6 +686,20 @@ function attemptLogin(string $username, string $password): ?array
             'failure',
             $user ? (int)$user['Id'] : null
         );
+        return null;
+    }
+
+    /* #2300 W10: a correct sign-in cancels a waiting 30-day deletion. It is done HERE, directly, because the
+       cross-site sign-in step below hides its own failures, so nothing there could be relied on. If the
+       cancel itself fails the sign-in is refused (nothing was changed), so a person is never signed in with
+       a deletion still waiting behind their back. */
+    try {
+        require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'account_deletion.php';
+        if (accountDeletionCancel($db, (int)$user['Id'], 'manage_sign_in', true)) {
+            accountDeletionCancelledMemory((int)$user['Id'], true);
+        }
+    } catch (\Throwable $e) {
+        error_log('[manage/auth] attemptLogin could not cancel a waiting deletion: ' . $e->getMessage());
         return null;
     }
 
@@ -1720,6 +1739,13 @@ function setUserActive(int $userId, bool $isActive): bool
     }
     $stmt->execute();
     $stmt->close();
+
+    /* #2300 W10: switching an account back on never lets a deletion that is already due fire straight away. Its
+       date moves to at least 7 days ahead, and its reminder mark is cleared. */
+    if ($isActive) {
+        require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'account_deletion.php';
+        accountDeletionExtendOnReactivate($db, $userId);
+    }
 
     /* If deactivating, invalidate all their tokens */
     if (!$isActive) {
