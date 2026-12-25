@@ -140,6 +140,17 @@ function accountSecurityMakeToken(\mysqli $db, int $userId, string $event, ?stri
     $hash    = accountSecurityHash($token);
     $now     = gmdate('Y-m-d H:i:s');
     $expires = gmdate('Y-m-d H:i:s', time() + ACCOUNT_SECURITY_LINK_DAYS * 86400);
+    if ($event === 'deletion_request' && accountSecurityDeletionColumnsReady($db)) {
+        /* The button on a deletion email works until the day the account would be erased, not just 7 days. */
+        $dueStmt = $db->prepare('SELECT `DeletionDueAt` FROM tblUsers WHERE `Id` = ? AND `DeletionDueAt` IS NOT NULL');
+        $dueStmt->bind_param('i', $userId);
+        $dueStmt->execute();
+        $dueRow = $dueStmt->get_result()->fetch_row();
+        $dueStmt->close();
+        if ($dueRow && (string)$dueRow[0] !== '' && strtotime((string)$dueRow[0] . ' UTC') > time() + ACCOUNT_SECURITY_LINK_DAYS * 86400) {
+            $expires = (string)$dueRow[0];
+        }
+    }
     $old     = gmdate('Y-m-d H:i:s', time() - 86400);
     $del = $db->prepare('DELETE FROM tblAccountSecurityTokens WHERE ExpiresAt < ?');
     $del->bind_param('s', $old);
@@ -223,6 +234,23 @@ function accountSecurityNotify(int $userId, string $event, array $ctx = []): boo
             'expiresInDays' => ACCOUNT_SECURITY_LINK_DAYS,
         ]);
         logActivity('account.security_notice', 'user', (string)$userId, ['event' => $event, 'sent' => $res->ok, 'button' => $link !== ''], $res->ok ? 'success' : 'failure', $userId);
+        /* A deletion request soon after the email address changed: the previous address gets a copy too, with no
+           button, so the person who used to own the address can see it. */
+        if ($event === 'deletion_request' && accountSecurityTableReady($db)) {
+            $pv = $db->prepare("SELECT PreviousEmail FROM tblAccountSecurityTokens WHERE UserId = ? AND Event = 'email_change' AND CreatedAt > ? AND PreviousEmail IS NOT NULL ORDER BY CreatedAt DESC LIMIT 1");
+            $since = gmdate('Y-m-d H:i:s', time() - ACCOUNT_SECURITY_LINK_DAYS * 86400);
+            $pv->bind_param('is', $userId, $since);
+            $pv->execute();
+            $pvRow = $pv->get_result()->fetch_row();
+            $pv->close();
+            $prevTo = trim((string)($pvRow[0] ?? ''));
+            if ($prevTo !== '' && strcasecmp($prevTo, $to) !== 0 && filter_var($prevTo, FILTER_VALIDATE_EMAIL)) {
+                EmailService::sendTemplate('account-security-notice', $prevTo, [
+                    'event' => $event, 'displayName' => (string)$u['DisplayName'], 'whenUtc' => gmdate('j F Y, H:i') . ' UTC',
+                    'detail' => '', 'via' => 'self', 'link' => '', 'expiresInDays' => ACCOUNT_SECURITY_LINK_DAYS,
+                ]);
+            }
+        }
         return $res->ok;
     } catch (\Throwable $e) {
         error_log('[account_security notify] ' . $e->getMessage());
@@ -272,6 +300,7 @@ function accountSecurityReport(\mysqli $db, string $token, string $clientIp): ar
         return ['ok' => false, 'status' => 503, 'reason' => 'try_again', 'message' => 'This is not available right now.'];
     }
 
+    require_once __DIR__ . '/account_lifecycle.php';
     $hash = accountSecurityHash($token);
     $now  = gmdate('Y-m-d H:i:s');
 
@@ -299,6 +328,17 @@ function accountSecurityReport(\mysqli $db, string $token, string $clientIp): ar
     $stmt->close();
     if (!$tok || !$user) {
         return ['ok' => false, 'status' => 410, 'reason' => 'link_unusable', 'message' => 'This link has expired or has already been used.'];
+    }
+    /* An account that has already been erased cannot be secured: say so plainly, never show success. */
+    if (accountEraseColumnsExist($db, 'tblUsers', ['Status'])) {
+        $stS = $db->prepare('SELECT `Status` FROM tblUsers WHERE `Id` = ?');
+        $stS->bind_param('i', $userId);
+        $stS->execute();
+        $statusRow = $stS->get_result()->fetch_row();
+        $stS->close();
+        if ((string)($statusRow[0] ?? '') === 'deleted') {
+            return ['ok' => false, 'status' => 410, 'reason' => 'link_unusable', 'message' => 'This account has already been deleted, so there is nothing left to secure.'];
+        }
     }
 
     $out = ['ok' => true, 'status' => 200, 'reason' => 'secured', 'message' => 'Your account is secured.',

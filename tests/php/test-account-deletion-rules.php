@@ -280,5 +280,11 @@ foreach (['reminder', 'cancelled', 'done'] as $k) {
 }
 chk('the reminder email has no sign-in link', !preg_match('#https?://|href=#', src("$web/includes/email-templates/account-deletion-reminder.html.php")));
 
+echo "\nThe \"This wasn't me\" notice (#2300)\n";
+$sec = stripc(src($web . '/includes/account_security_notice.php'));
+chk('the deletion button works until the due date, read from the account', inorder(body($sec, 'accountSecurityMakeToken'), "'deletion_request'", '`DeletionDueAt`', '$expires = (string)$dueRow[0]'));
+chk('an already-erased account is refused plainly, before anything is changed', inorder(body($sec, 'accountSecurityReport'), "=== 'deleted'", 'already been deleted', 'apiTokenRevokeAllForUser('));
+chk('a deletion soon after an address change also goes to the previous address, with no button', inorder(body($sec, 'accountSecurityNotify'), "\$event === 'deletion_request'", "Event = 'email_change'", "'link' => ''"));
+
 echo "\n" . ($fail === 0 ? 'All account-deletion rule checks passed.' : "$fail check(s) FAILED.") . "\n";
 exit($fail === 0 ? 0 : 1);
