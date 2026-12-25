@@ -1049,8 +1049,8 @@ function generatePasswordResetToken(string $usernameOrEmail): ?array
 
     if (!$user) return null;
 
-    /* A person with no email address cannot be sent a link, so none is made: making one here would
-       also replace a link their church or an administrator had just made for them. */
+    /* A link is emailed, so this path makes one only for an account that has an email address.
+       Asking for a reset here never replaces a link made by an administrator. */
     if (trim((string)($user['Email'] ?? '')) === '') return null;
 
     /* The one place a reset link is made (includes/password_reset_admin.php): it replaces any
@@ -1094,9 +1094,9 @@ function validatePasswordResetToken(string $token): ?array
 /**
  * Reset a user's password using a valid reset token.
  *
- * A link can be used once. The link is claimed with one UPDATE that must change exactly one row, in the
- * same transaction as the new password, so two quick submissions can never both succeed. A link made by
- * a church or site administrator is also checked again against who may help whom at this moment.
+ * A link can be used once: it is claimed with one UPDATE that changes exactly one row, in the same
+ * transaction as the new password. A link made by a church or site administrator is also checked
+ * against who may help whom at the moment it is used.
  *
  * @param string $token       The reset token
  * @param string $newPassword The new plaintext password

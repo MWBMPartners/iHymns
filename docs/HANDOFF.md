@@ -28,6 +28,7 @@ Use `bash appApple/Scripts/swift-test-isolated.sh` for the package, append `--re
 GitHub tips verified against local snapshots with unsafe direct test writes are alpha f099fed1, beta e11bc061, release-candidate 2250a49d and main 430f0b81. Block testing those versions. After approval integrate the complete fix into alpha first, then promote in order with fresh checks on each branch.
 
 ## In progress
+- Accounts W3 (#2300): reset help for people with no email (core `includes/password_reset_admin.php`); Opus review fixes built locally, not pushed. Real-database tests (`test-reset-help-core.php`, `test-reset-help-flow.php`) NOT RUN here.
 - Local checks on the owner's Mac (#2272) (PHP, JS/CSS, Swift, Kotlin, SQL, workflows, secrets) so GitHub checks are only a backstop.
 - Local Apple release from this Mac (#2273): DMG, TestFlight, GitHub (Android later).
 - Tags and GitHub Releases for every release (#2270, D-010): plan first, then change the workflows.
