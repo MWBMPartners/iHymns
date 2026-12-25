@@ -512,6 +512,9 @@ function secretSettingKeys(): array
            the encryption layer directly — same custody pattern as
            webhook_drain_key immediately above). */
         'language_registry_refresh_key',
+        /* #2300 W10 - the key the daily account-deletion job sends in a header. Registered the moment the
+           /manage/configuration card can write it, so it is encrypted at rest from its first save. */
+        'account_deletion_runner_key',
         /* API-coverage plan 2026-08-28 C1/X2 — Android/FireOS push credentials.
            NOT yet writable via any admin-UI field (manage/configuration.php has
            no push card in this change — see includes/fcm.php's file-header "NOT

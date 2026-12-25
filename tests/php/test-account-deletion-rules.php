@@ -1,0 +1,224 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * iHymns - deleting an account after 30 days: the rules (#2300, plan phase W10, D-035, D-049)
+ * ============================================================================
+ *
+ * ELI5
+ * ----
+ * Checks the rules for the 30-day deletion: who is erased and when, who gets a reminder, who may
+ * use "Delete now", and that the code is built so nobody can be erased by mistake.
+ *
+ * Detailed (rule #34: lists come from the tree; every check was broken once and watched going red)
+ *  1. PURE truth tables, one case per condition: accountDeletionMayPurge(), ReminderDue(),
+ *     MayDeleteNow(), GapExceeded(), FallbackDue(), and the reading of `when`. The exact 30-day and
+ *     3-day edges are tested on both sides.
+ *  2. TREE: from the source files, not from a typed list:
+ *       - only the deletion core and the eraser write the three deletion columns;
+ *       - the eraser clears them and blanks the requester message;
+ *       - every date in the core is the database clock;
+ *       - the daily run checks everything again under the row lock, including the due date;
+ *       - an unknown `when` can never reach the eraser, and a missing `when` means "now";
+ *       - the switch is off by default and fails closed.
+ *
+ *   php tests/php/test-account-deletion-rules.php
+ */
+
+$repo = dirname(__DIR__, 2);
+$web  = $repo . '/appWeb/public_html';
+require_once $web . '/includes/account_deletion_gate.php';
+
+$fail = 0;
+function chk(string $label, bool $cond, string $detail = ''): void
+{
+    global $fail;
+    echo ($cond ? '  PASS  ' : '  FAIL  ') . $label . ($cond || $detail === '' ? '' : " - $detail") . "\n";
+    if (!$cond) { $fail++; }
+}
+function stripc(string $src): string
+{
+    $o = '';
+    foreach (token_get_all($src) as $t) {
+        if (is_array($t)) { $o .= in_array($t[0], [T_COMMENT, T_DOC_COMMENT], true) ? str_repeat("\n", substr_count($t[1], "\n")) : $t[1]; } else { $o .= $t; }
+    }
+    return $o;
+}
+/** True only when every needle is present and they appear in the given order. */
+function inorder(string $s, string ...$needles): bool
+{
+    $at = -1;
+    foreach ($needles as $n) {
+        $p = strpos($s, $n, $at + 1);
+        if ($p === false) { return false; }
+        $at = $p;
+    }
+    return true;
+}
+/** The text of one named function, from its signature to the next top-level function (comments stripped). */
+function body(string $src, string $fn): string
+{
+    $a = strpos($src, 'function ' . $fn . '(');
+    if ($a === false) { return ''; }
+    $b = strpos($src, "\nfunction ", $a + 10);
+    return $b === false ? substr($src, $a) : substr($src, $a, $b - $a);
+}
+function src(string $path): string
+{
+    return is_file($path) ? stripc((string)file_get_contents($path)) : '';
+}
+
+/* ------------------------------------------------------------------ 1. pure rules */
+echo "the numbers\n";
+chk('30 days to change your mind', ACCOUNT_DELETION_DAYS === 30);
+chk('reminder 3 days before', ACCOUNT_DELETION_REMINDER_DAYS === 3);
+chk('7 days is the hold and the long-gap limit', ACCOUNT_DELETION_HOLD_DAYS === 7);
+chk('about 20 accounts a run', ACCOUNT_DELETION_BATCH === 20);
+chk('the fallback waits 26 hours', ACCOUNT_DELETION_FALLBACK_HOURS === 26);
+
+$D = 86400;
+$T = 2_000_000_000;
+$base = [
+    'now' => $T, 'requestedAt' => $T - 31 * $D, 'dueAt' => $T - 1 * $D, 'isActive' => true, 'status' => 'active',
+    'hasLiveSignIn' => false, 'lastLoginAt' => $T - 40 * $D, 'isLastGlobalAdmin' => false,
+];
+$with = static fn(array $c): array => array_merge($base, $c);
+echo "accountDeletionMayPurge()\n";
+$v = accountDeletionMayPurge($base);
+chk('every condition met: erase', $v['ok'] === true && $v['action'] === 'erase');
+chk('due exactly now: erase', accountDeletionMayPurge($with(['dueAt' => $T, 'requestedAt' => $T - 30 * $D]))['action'] === 'erase');
+chk('due one second from now: not due', accountDeletionMayPurge($with(['dueAt' => $T + 1]))['reason'] === 'not_due');
+chk('asked 30 days ago to the second: erase', accountDeletionMayPurge($with(['requestedAt' => $T - 30 * $D]))['action'] === 'erase');
+chk('asked one second short of 30 days ago: too soon', accountDeletionMayPurge($with(['requestedAt' => $T - 30 * $D + 1]))['reason'] === 'too_soon');
+chk('nothing requested: skip', accountDeletionMayPurge($with(['requestedAt' => null]))['action'] === 'skip');
+chk('no due date: skip', accountDeletionMayPurge($with(['dueAt' => null]))['action'] === 'skip');
+chk('account switched off: skip, never erased', accountDeletionMayPurge($with(['isActive' => false]))['action'] === 'skip');
+chk('status other than active: skip', accountDeletionMayPurge($with(['status' => 'disabled']))['action'] === 'skip');
+chk('status already deleted: skip', accountDeletionMayPurge($with(['status' => 'deleted']))['action'] === 'skip');
+chk('a live sign-in: cancel instead of erase', accountDeletionMayPurge($with(['hasLiveSignIn' => true]))['action'] === 'cancel');
+chk('logged in after asking: cancel instead of erase', accountDeletionMayPurge($with(['lastLoginAt' => $T - 31 * $D + 1]))['action'] === 'cancel');
+chk('logged in at the very second of asking: not later, so erase', accountDeletionMayPurge($with(['lastLoginAt' => $T - 31 * $D]))['action'] === 'erase');
+chk('never logged in (no time): erase', accountDeletionMayPurge($with(['lastLoginAt' => null]))['action'] === 'erase');
+chk('the last global administrator: hold', accountDeletionMayPurge($with(['isLastGlobalAdmin' => true]))['action'] === 'hold');
+chk('a live sign-in beats the last-administrator hold (cancel is checked first)', accountDeletionMayPurge($with(['hasLiveSignIn' => true, 'isLastGlobalAdmin' => true]))['action'] === 'cancel');
+chk('a missing time: skip', accountDeletionMayPurge(array_diff_key($base, ['now' => 1]))['action'] === 'skip');
+chk('a missing "asked at" key: skip', accountDeletionMayPurge(array_diff_key($base, ['requestedAt' => 1]))['action'] === 'skip');
+chk('a missing yes/no fact: skip', accountDeletionMayPurge(array_diff_key($base, ['hasLiveSignIn' => 1]))['action'] === 'skip');
+chk('a yes/no fact of the wrong kind: skip', accountDeletionMayPurge($with(['hasLiveSignIn' => 'no']))['action'] === 'skip');
+chk('only "erase" is ever ok', accountDeletionMayPurge($with(['hasLiveSignIn' => true]))['ok'] === false && accountDeletionMayPurge($with(['isLastGlobalAdmin' => true]))['ok'] === false);
+
+echo "accountDeletionReminderDue()\n";
+$rb = ['now' => $T, 'dueAt' => $T + 3 * $D, 'reminderSentAt' => null, 'hasEmail' => true, 'isActive' => true];
+chk('exactly 3 days before: due', accountDeletionReminderDue($rb));
+chk('3 days and one second before: not yet', !accountDeletionReminderDue(array_merge($rb, ['dueAt' => $T + 3 * $D + 1])));
+chk('one second before the date: due', accountDeletionReminderDue(array_merge($rb, ['dueAt' => $T + 1])));
+chk('at the date: no reminder any more', !accountDeletionReminderDue(array_merge($rb, ['dueAt' => $T])));
+chk('after the date: no reminder', !accountDeletionReminderDue(array_merge($rb, ['dueAt' => $T - 5])));
+chk('already sent: once only', !accountDeletionReminderDue(array_merge($rb, ['reminderSentAt' => $T - 10])));
+chk('no email: nothing to send', !accountDeletionReminderDue(array_merge($rb, ['hasEmail' => false])));
+chk('account off: no reminder', !accountDeletionReminderDue(array_merge($rb, ['isActive' => false])));
+chk('unknown time: no reminder', !accountDeletionReminderDue(['hasEmail' => true, 'isActive' => true]));
+
+echo "accountDeletionMayDeleteNow()\n";
+chk('not recently helped: allowed', accountDeletionMayDeleteNow(['recentlyHelped' => false])['ok'] === true);
+chk('recently helped: refused with the shared reason', accountDeletionMayDeleteNow(['recentlyHelped' => true]) === ['ok' => false, 'reason' => 'recent_account_help']);
+chk('nothing known: allowed (an install without the marker table keeps working)', accountDeletionMayDeleteNow([])['ok'] === true);
+
+echo "the long-gap guard and the fallback\n";
+chk('a run 7 days ago exactly is fine', accountDeletionGapExceeded($T - 7 * $D, $T) === false);
+chk('a run 7 days and one second ago is a gap', accountDeletionGapExceeded($T - 7 * $D - 1, $T) === true);
+chk('never having run is a gap', accountDeletionGapExceeded(null, $T) === true);
+chk('fallback: 26 hours ago exactly is not due', accountDeletionFallbackDue($T - 26 * 3600, $T) === false);
+chk('fallback: 26 hours and one second ago is due', accountDeletionFallbackDue($T - 26 * 3600 - 1, $T) === true);
+chk('fallback: never run is due (the caller still refuses to start the clock)', accountDeletionFallbackDue(null, $T) === true);
+
+echo "reading `when`\n";
+chk('absent means now (installed Apple apps send nothing)', accountDeletionWhen([]) === 'now');
+chk('grace', accountDeletionWhen(['when' => 'grace']) === 'grace');
+chk('now', accountDeletionWhen(['when' => 'now']) === 'now');
+chk('an unknown word is refused', accountDeletionWhen(['when' => 'later']) === null);
+chk('an empty word is refused (not read as "absent")', accountDeletionWhen(['when' => '']) === null);
+chk('a null is refused', accountDeletionWhen(['when' => null]) === null);
+chk('a number is refused', accountDeletionWhen(['when' => 1]) === null);
+chk('an array is refused', accountDeletionWhen(['when' => ['now']]) === null);
+chk('a different case is refused', accountDeletionWhen(['when' => 'NOW']) === null);
+
+/* ------------------------------------------------------------------ 2. the source tree */
+echo "the source tree\n";
+$core  = src($web . '/includes/account_deletion.php');
+$life  = src($web . '/includes/account_lifecycle.php');
+$gate  = src($web . '/includes/account_deletion_gate.php');
+$api   = src($web . '/api.php');
+
+/* Only the core and the eraser may write the three columns. Every PHP file under appWeb is looked at. */
+$allowed = ['includes/account_deletion.php', 'includes/account_lifecycle.php'];
+$writers = [];
+$it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($repo . '/appWeb', FilesystemIterator::SKIP_DOTS));
+$scanned = 0;
+foreach ($it as $f) {
+    if (!$f->isFile() || !str_ends_with($f->getFilename(), '.php')) { continue; }
+    $p = str_replace('\\', '/', $f->getPathname());
+    if (str_contains($p, '/.sql/') || str_contains($p, '/private_html/lib/')) { continue; }
+    $scanned++;
+    $s = stripc((string)file_get_contents($p));
+    if (preg_match('/\bSET\b[^;]{0,600}?\bDeletion(?:RequestedAt|DueAt|ReminderSentAt)\s*=/is', $s)
+        || preg_match('/\bINSERT\b[^;]{0,300}?\bDeletion(?:RequestedAt|DueAt|ReminderSentAt)\b/is', $s)) {
+        $rel = substr($p, strpos($p, '/public_html/') + 13);
+        if (!in_array($rel, $allowed, true)) { $writers[] = $rel; }
+    }
+}
+chk('files were really scanned (' . $scanned . ')', $scanned > 100);
+chk('only the core and the eraser write the three deletion columns', $writers === [], implode(', ', $writers));
+chk('the core itself does write them (the scan can see a write)', (bool)preg_match('/\bSET\b[^;]{0,600}?\bDeletionDueAt\s*=/is', $core));
+chk('the eraser clears all three on the erased row', str_contains($life, 'DeletionRequestedAt = NULL, DeletionDueAt = NULL, DeletionReminderSentAt = NULL'));
+chk('the eraser clears them only when all three columns exist', str_contains($life, "accountEraseColumnsExist(\$db, 'tblUsers', ['DeletionRequestedAt', 'DeletionDueAt', 'DeletionReminderSentAt'])"));
+chk('the eraser blanks the requester message and switches the choice off', str_contains($life, 'MessageToRequester = NULL, NotifyRequester = 0'));
+chk('...only when both columns exist', str_contains($life, "accountEraseColumnsExist(\$db, 'tblSongRequests', ['MessageToRequester', 'NotifyRequester'])"));
+
+echo "the core\n";
+chk('no date in the core comes from the PHP clock or NOW()', !preg_match('/(?<![\w>:])time\(\)|\b(?:gm)?date\(\s*\'[^\']*\'\s*\)|\bNOW\(\)|CURRENT_TIMESTAMP|CURDATE|new \\?DateTime\(\)/', $core));
+chk('dates use the database clock', substr_count($core, 'UTC_TIMESTAMP()') >= 8 && str_contains($core, 'UNIX_TIMESTAMP()'));
+chk('the three DATETIME columns are turned into seconds without a time zone', str_contains($core, "TIMESTAMPDIFF(SECOND, '1970-01-01 00:00:00', DeletionDueAt)"));
+chk('the request only schedules when nothing is waiting', str_contains(body($core, 'accountDeletionRequest'), 'DeletionDueAt IS NULL') && str_contains(body($core, 'accountDeletionRequest'), 'FOR UPDATE'));
+chk('the cancel is one conditional statement', str_contains(body($core, 'accountDeletionCancel'), 'WHERE Id = ? AND DeletionDueAt IS NOT NULL'));
+chk('the reminder is claimed by an update that needs the date unchanged and no mark yet', str_contains(body($core, 'accountDeletionClaimReminder'), 'DeletionDueAt = ? AND DeletionReminderSentAt IS NULL'));
+chk('a failed reminder gives the claim back', str_contains(body($core, 'accountDeletionRunBatch'), 'accountDeletionReleaseReminder('));
+$purge = body($core, 'accountDeletionPurgeOne');
+chk('the purge locks the row and checks again, with the due date compared to what the run saw',
+    inorder($purge, 'begin_transaction()', 'FOR UPDATE', '$expectedDue', 'accountDeletionMayPurge(', 'accountErase(', 'commit()'));
+chk('the purge counts any unexpired sign-in', str_contains($purge, 'UNIX_TIMESTAMP(ExpiresAt) > UNIX_TIMESTAMP()'));
+chk('the purge compares the last login with the request in seconds', str_contains($purge, 'UNIX_TIMESTAMP(LastLoginAt)'));
+chk('the purge takes the shared last-administrator lock', inorder($purge, 'accountDeletionAdminLockAcquire(', 'accountDeletionAdminLockRelease('));
+chk('the email address and the Apple token are read before the eraser runs', inorder($purge, '$email = trim(', "FROM tblUserAuthProviders", 'accountErase('));
+chk('Apple permission is withdrawn only AFTER the commit', inorder($purge, 'accountErase(', 'commit()', '_accountDeleteRevokeApple('));
+chk('one failure rolls back that account only and is counted', str_contains($purge, "return 'failed'") && str_contains(body($core, 'accountDeletionRunBatch'), "case 'failed':"));
+$batch = body($core, 'accountDeletionRunBatch');
+chk('the run takes a database lock without waiting', str_contains($batch, 'GET_LOCK(?, 0)') && str_contains($batch, '$out[\'busy\'] = true'));
+chk('the gap check comes before any reminder or erasure', inorder($batch, 'accountDeletionGapExceeded(', 'accountDeletionPushOverdue(', 'return $out', "'reminder'", 'accountDeletionPurgeOne('));
+chk('the run records its time only after the work', strrpos($batch, 'accountDeletionRecordRun($db)') > strpos($batch, 'accountDeletionPurgeOne('));
+chk('the run releases its lock even on an error', str_contains($batch, 'finally') && str_contains($batch, 'RELEASE_LOCK'));
+chk('the run limit is capped at the batch size', str_contains($batch, 'min(ACCOUNT_DELETION_BATCH, $limit)'));
+chk('the candidates need 30 days since the request AND the date passed', str_contains($batch, 'DeletionRequestedAt <= DATE_SUB(UTC_TIMESTAMP(), INTERVAL ? DAY)') && str_contains($batch, 'DeletionDueAt <= UTC_TIMESTAMP()'));
+chk('disabled accounts are never candidates', str_contains($batch, 'IsActive = 1'));
+$fb = body($core, 'accountDeletionFallbackRun');
+chk('the fallback handles at most one account', str_contains($fb, 'accountDeletionRunBatch($db, 1)'));
+chk('the fallback claims the turn with a conditional update and never starts the clock', str_contains($fb, 'SettingValue = ?') && str_contains($fb, 'AND SettingValue = ?') && str_contains($fb, '$last === null'));
+chk('the fallback applies the long-gap guard', str_contains($fb, 'accountDeletionGapExceeded($last, $now)'));
+chk('reactivation moves the date at least 7 days ahead', str_contains(body($core, 'accountDeletionExtendOnReactivate'), 'GREATEST(DeletionDueAt, DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? DAY))'));
+chk('the reminder email carries no sign-in link', !preg_match('/link/i', body($core, 'accountDeletionSendMail')));
+chk('the log never receives an email address (numeric ids only)', !preg_match('/logActivity\([^;]*(\$email|\$to\b|Email)/', $core));
+
+echo "the switch\n";
+chk('the setting key and default are the agreed ones', ACCOUNT_DELETION_SETTING_KEY === 'account_deletion_channels' && ACCOUNT_DELETION_DEFAULT === 'none');
+chk('the switch fails closed (onError is false)', str_contains($gate, 'ACCOUNT_DELETION_DEFAULT, false, $reader, $channel'));
+chk('nothing ticked means off', accountDeletionAllows('none', 'production') === false && accountDeletionAllows('', 'beta') === false);
+chk('a ticked channel is on for that channel only', accountDeletionAllows('beta', 'beta') && !accountDeletionAllows('beta', 'production'));
+chk('an unreadable switch is off', accountDeletionSwitchOnHere(static function (): string { throw new RuntimeException('x'); }, 'production') === false);
+chk('the switch is checked before any database question', inorder(body($gate, 'accountDeletionActiveHere'), 'accountDeletionSwitchOnHere()', 'getDbMysqli()'));
+chk('"active" also needs the columns, the runner key and one successful run', inorder(body($gate, 'accountDeletionActiveHere'), 'accountDeletionColumnsReady(', ACCOUNT_DELETION_RUNNER_KEY === 'account_deletion_runner_key' ? 'ACCOUNT_DELETION_RUNNER_KEY' : 'x', 'accountDeletionLastRunTs()'));
+chk('the runner key is encrypted at rest', str_contains(src($web . '/includes/secret_crypto.php'), "'account_deletion_runner_key'"));
+chk('the last-run setting is not a secret', !str_contains(src($web . '/includes/secret_crypto.php'), ACCOUNT_DELETION_LAST_RUN_KEY));
+
+echo "\n" . ($fail === 0 ? 'All account-deletion rule checks passed.' : "$fail check(s) FAILED.") . "\n";
+exit($fail === 0 ? 0 : 1);

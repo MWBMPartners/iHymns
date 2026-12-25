@@ -109,18 +109,11 @@ function accountSecurityTableReady(\mysqli $db): bool
     }
 }
 
-/** True when the 30-day deletion columns exist (plan phase W1; the code that sets them is phase W10). */
+/** True when the 30-day deletion columns exist (the one check lives in the deletion core). */
 function accountSecurityDeletionColumnsReady(\mysqli $db): bool
 {
-    try {
-        $r = $db->query(
-            "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblUsers'
-               AND COLUMN_NAME IN ('DeletionRequestedAt','DeletionDueAt','DeletionReminderSentAt')"
-        );
-        return $r !== false && (int)($r->fetch_row()[0] ?? 0) === 3;
-    } catch (\Throwable $_e) {
-        return false;
-    }
+    require_once __DIR__ . '/account_deletion.php';
+    return accountDeletionColumnsReady($db);
 }
 
 /** Fewer than the hourly cap of notices already made for this account? */
@@ -342,12 +335,10 @@ function accountSecurityReport(\mysqli $db, string $token, string $clientIp): ar
             $resetTo = trim((string)$user['Email']);
         }
 
-        /* 3. Cancel a waiting deletion (the 30-day wait is phase W10; the columns come from W1). */
-        if ((string)$tok['Event'] === 'deletion_request' && accountSecurityDeletionColumnsReady($db)) {
-            $stmt = $db->prepare('UPDATE tblUsers SET DeletionRequestedAt = NULL, DeletionDueAt = NULL, DeletionReminderSentAt = NULL WHERE Id = ?');
-            $stmt->bind_param('i', $userId);
-            $stmt->execute();
-            $stmt->close();
+        /* 3. Cancel a waiting deletion, whatever the event was: somebody who changes a password first and asks for
+              deletion second must not get the last word. The one cancel in the 30-day deletion core does it. */
+        require_once __DIR__ . '/account_deletion.php';
+        if (accountDeletionCancel($db, $userId, 'security_report')) {
             $out['deletionCancelled'] = true;
         }
 
