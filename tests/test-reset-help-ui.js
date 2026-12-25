@@ -63,6 +63,17 @@ window.history.replaceState(null, '', '/');
     check('user-auth takes the stashed secret first, at module load', /takeStashedResetToken\(window\) \|\| takeResetTokenFromHash\(window\.location, window\.history\)/.test(fs.readFileSync(path.join(JS, 'modules', 'user-auth.js'), 'utf8')));
 }
 
+/* the service worker never files a page under a "#fragment" */
+{
+    const sw = fs.readFileSync(path.join(PH, 'service-worker.js.php'), 'utf8');
+    const start = sw.indexOf("if (event.request.mode === 'navigate') {");
+    const end = sw.indexOf('inflightNavigations.set(navKey', start);
+    const nav = sw.slice(start, end);
+    check('a navigation is saved and looked up under the path and query only', start > 0 && end > start
+        && /const navCacheKey = url\.origin \+ url\.pathname \+ url\.search;/.test(nav) && /cache\.put\(navCacheKey, clone\)/.test(nav) && /caches\.match\(navCacheKey\)/.test(nav)
+        && !/cache\.put\(event\.request/.test(nav) && !/caches\.match\(event\.request\)/.test(nav));
+}
+
 /* a link pasted into a tab that is already open */
 {
     const seen = [];

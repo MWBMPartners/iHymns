@@ -1522,6 +1522,9 @@ self.addEventListener('fetch', (event) => {
     /* Deduplicates concurrent fetches for the same URL (#140) */
     if (event.request.mode === 'navigate') {
         const navKey = url.pathname + url.search;
+        /* The saved copy is filed under the path and query only, never a "#fragment" (a sign-in help link carries a secret
+           after "#"; it must never become part of a stored key, and one page must have one saved copy). */
+        const navCacheKey = url.origin + url.pathname + url.search;
         const inflight = inflightNavigations.get(navKey);
 
         if (inflight) {
@@ -1547,14 +1550,14 @@ self.addEventListener('fetch', (event) => {
                 if (response.ok) {
                     const clone = response.clone();
                     caches.open(CACHE_VERSION).then(cache => {
-                        cache.put(event.request, clone);
+                        cache.put(navCacheKey, clone);
                     });
                 }
                 return response;
             })
             .catch(() => {
                 /* Offline — serve cached version, app shell, or branded fallback */
-                return caches.match(event.request)
+                return caches.match(navCacheKey)
                     .then(cached => cached || caches.match('/'))
                     .then(resp => resp || offlineFallbackResponse());
             })
