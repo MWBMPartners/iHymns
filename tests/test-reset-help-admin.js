@@ -91,7 +91,11 @@ const orgs = fs.readFileSync(path.join(PH, 'manage', 'my-organisations.php'), 'u
 check('users.php has the site button and the shared window', /data-reset-help-admin="site"/.test(users) && /reset-help-dialog\.php/.test(users));
 check('my-organisations.php has the church button and the shared window', /data-reset-help-admin="church"/.test(orgs) && /reset-help-dialog\.php/.test(orgs));
 check('the site button is gated by the same entitlement as the action', /edit_users[^\n]*\)\): \?>\s*\n\s*<button[^>]*Help them sign in/.test(users));
-check('the church button never shows for yourself', /!== \$userId\): \?>\s*\n\s*<button[^>]*Help them sign in/.test(orgs));
+check('the church button never shows for yourself', /!== \$userId[^\n]*\): \?>\s*\n\s*<button[^>]*Help them sign in/.test(orgs));
+check('the church button shows only where the viewer really leads that church (not just any site administrator)', /!== \$userId && \$leadsThisOrg\(\$orgId\)\): \?>\s*\n\s*<button[^>]*Help them sign in/.test(orgs) && /\$leadsThisOrg = static function[^}]*userIsOrgAdminOf\(\$userId\)/.test(orgs));
+check('"has an email" and "not set up" are explained, and any other 409 stays one general answer',
+    /Forgot password/.test(mod.outcomeWords(409, 'has_email').text) && /not set up/.test(mod.outcomeWords(409, 'not_ready').text)
+    && mod.outcomeWords(409, 'not_eligible').text === mod.outcomeWords(409, 'anything').text && /contact the iHymns team/.test(mod.outcomeWords(409, 'not_eligible').text));
 const src = fs.readFileSync(path.join(JS, 'modules', 'reset-help-admin.js'), 'utf8');
 check('no innerHTML', !/innerHTML\s*=/.test(src.replace(/\/\*[\s\S]*?\*\//g, '')));
 check('the link is never logged or stored', !/console\.|localStorage|sessionStorage/.test(src.replace(/\/\*[\s\S]*?\*\//g, '')));

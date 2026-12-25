@@ -123,6 +123,11 @@ $ownedOrgIds = $systemAdmin ? null : userIsOrgAdminOf($userId);
    global_admin can act on any org; everyone else can only act on
    orgs they hold admin/owner role on. Returns true if allowed,
    false otherwise. (#707) */
+/* #2300 W3: "Help them sign in" is for the people who really lead that church. A site administrator who only sees every
+   church here (and holds no role in this one) does not get the button: the server would refuse it anyway. */
+$leadsThisOrg = static function (int $orgId) use ($userId): bool {
+    return $orgId > 0 && in_array($orgId, userIsOrgAdminOf($userId), true);
+};
 $canActOnOrg = function (int $orgId) use ($systemAdmin, $userId): bool {
     if ($orgId <= 0) return false;
     if ($systemAdmin) return true;
@@ -777,7 +782,7 @@ $csrf = csrfToken();
                                         </form>
                                     </td>
                                     <td class="text-end">
-                                        <?php if ((int)($m['UserId'] ?? 0) !== $userId): ?>
+                                        <?php if ((int)($m['UserId'] ?? 0) !== $userId && $leadsThisOrg($orgId)): ?>
                                         <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" title="Help them sign in"
                                                 data-reset-help-admin="church" data-org-id="<?= $orgId ?>" data-user-id="<?= (int)($m['UserId'] ?? 0) ?>"
                                                 data-username="<?= htmlspecialchars((string)$m['Username'], ENT_QUOTES) ?>"
