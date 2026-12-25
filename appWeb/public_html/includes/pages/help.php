@@ -250,11 +250,18 @@ declare(strict_types=1);
                         attached to it. That's deliberate: closing your account shouldn't take a service plan
                         away from somebody else halfway through a Sunday morning.
                     </p>
+                    <p>
+                        On the website, open <strong>Settings &rarr; Your data</strong> and choose <strong>Delete my
+                        account</strong>. You can pick <strong>Delete in 30 days</strong> (where it is offered) or
+                        <strong>Delete now</strong>. With <strong>Delete in 30 days</strong> you are signed out
+                        everywhere straight away, your account is kept for 30 days, and signing in again before
+                        then cancels the deletion. If we have your email address we send a reminder 3 days before.
+                        Download your data first if you want a copy.
+                    </p>
                     <p class="small text-muted mb-0">
-                        A self-service delete option in the web app is planned; until then, contact us via
+                        If you cannot sign in at all, contact us via
                         <a href="<?= htmlspecialchars($app["Application"]["Repo"]["Issues"]["URL"]) ?>"
-                           target="_blank" rel="noopener noreferrer">our GitHub repository</a>
-                        to request deletion of a web-only account.
+                           target="_blank" rel="noopener noreferrer">our GitHub repository</a>.
                     </p>
                 </div>
             </div>

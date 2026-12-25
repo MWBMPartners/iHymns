@@ -33,6 +33,11 @@ GitHub tips verified against local snapshots with unsafe direct test writes are 
 - Local Apple release from this Mac (#2273): DMG, TestFlight, GitHub (Android later).
 - Tags and GitHub Releases for every release (#2270, D-010): plan first, then change the workflows.
 
+## Accounts W10: delete in 30 days (#2300, D-049 remainder #2363; not yet reviewed by a second AI tool)
+**Built:** the core `includes/account_deletion.php` (only it and the eraser write the three deletion columns), the gate `includes/account_deletion_gate.php`, `account_delete` with `when`, the daily run `/account-deletion-run`, the owner card on `/manage/configuration`, the slow fallback after `app_status`, admin cancel (`admin_user_deletion_cancel` and the people page), three emails, Settings panel, welcome-back message, hidden public page and photo while waiting, privacy page / terms / help / api-docs / WHATS-NEW / CHANGELOG. Guards: `test-account-deletion-rules.php`, `test-account-delete-ui.js`, `test-privacy-page-promises.php` section 11.
+**NOT RUN:** anything needing a real MySQL (the run, the claims, the locks), the Apple app side (the app does not yet send `when`), a live daily call, Codex review.
+**Owner steps (after this is live on alpha, beta AND production, since they share one database):** (1) press the accounts database card on `/manage/setup-database` if not done; (2) on `/manage/configuration` > Account deletion press Generate key and copy it; (3) in the hosting panel add ONE daily job (about 03:15), production address only: `curl -fsS -X POST -H "X-Account-Deletion-Key: <key>" "https://<production address>/account-deletion-run"`; (4) run it once by hand, the card should say "Last run: just now"; (5) tick the sites that offer the 30-day option (locked until a run has worked). After restoring a database backup: pause the job, press "Move all waiting deletions back by 30 days", restart it. Unticking only stops new requests.
+
 ## Waiting on the owner
 - Create the `release-candidate` branch on GitHub from `main` (blocked for AI tools by the settings).
 - Approval before any push, pull request, tag or upload.

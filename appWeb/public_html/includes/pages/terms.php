@@ -198,9 +198,10 @@ $appUrl = $app["Application"]["Website"]["URL"];
             </p>
             <p>
                 You may sign in with a magic email link, a password (where one has been set), or
-                Sign in with Apple. You may permanently delete your account at any time from within
-                the iHymns app for iPhone, iPad, or Apple TV; see the Privacy Policy for what
-                deleting your account removes.
+                Sign in with Apple. You may permanently delete your account at any time, on the website
+                (Settings, then Your data) or from within the iHymns app for iPhone, iPad, or Apple TV. On the
+                website you may choose to delete it in 30 days, which you can cancel by signing in again. See
+                the Privacy Policy for what deleting your account removes.
             </p>
         </div>
     </div>

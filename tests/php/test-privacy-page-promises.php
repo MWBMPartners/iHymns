@@ -248,4 +248,12 @@ chk('...and the page names the place the answer can be changed: the Security and
     && str_contains($settings, 'Security and devices') && str_contains($settings, '>Who can help me back in</h3>'));
 chk('the page says the administrator proves who they are again, and the link works once for one hour: the real constants', RESET_HELP_LINK_SECONDS === 3600 && stripos($text, 'works once, for one hour') !== false);
 
+echo "\n11. deleting in 30 days (#2300)\n";
+require_once $web . '/includes/account_deletion.php';
+chk('the page says 30 days and a reminder 3 days before: the real constants', ACCOUNT_DELETION_DAYS === 30 && ACCOUNT_DELETION_REMINDER_DAYS === 3 && stripos($text, 'kept for 30 days') !== false && stripos($text, 'a reminder 3 days before') !== false);
+chk('the page says signing in again cancels it, and the deletion happens on or shortly after the date', stripos($text, 'Signing in again before the date cancels the deletion') !== false && stripos($text, 'on or shortly after the date') !== false);
+chk('the page says a person with no email gets no reminder', stripos($text, 'if we do not, we cannot remind you') !== false);
+chk('the page names the two choices exactly as Settings does', stripos($text, 'Delete in 30 days') !== false && stripos($text, 'Delete now') !== false && str_contains($settings, '<strong>Delete in 30 days</strong>') && str_contains($settings, '<strong>Delete now</strong>'));
+chk('the page says "Delete now" waits 7 days after a change: the real hold', ACCOUNT_DELETION_HOLD_DAYS === 7 && RESET_HELP_MARKER_DAYS === 7 && stripos($text, '7 days after your password or email address was changed') !== false);
+
 exit($fail === 0 ? 0 : 1);
