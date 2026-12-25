@@ -30,9 +30,34 @@ public struct AuthSession: Sendable, Hashable, Codable {
     /// token (no separate `auth_me` round-trip needed right after login).
     public let user: AuthUser
 
-    public init(token: String, user: AuthUser) {
+    /// #2300 W10: true when this sign-in just cancelled a waiting 30-day deletion, so the app can say
+    /// "Your deletion was cancelled". Absent from the answer almost always, which reads as false.
+    public let deletionCancelled: Bool
+
+    public init(token: String, user: AuthUser, deletionCancelled: Bool = false) {
         self.token = token
         self.user = user
+        self.deletionCancelled = deletionCancelled
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case token
+        case user
+        case deletionCancelled = "deletion_cancelled"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        token = try c.decode(String.self, forKey: .token)
+        user = try c.decode(AuthUser.self, forKey: .user)
+        deletionCancelled = try c.decodeIfPresent(Bool.self, forKey: .deletionCancelled) ?? false
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(token, forKey: .token)
+        try c.encode(user, forKey: .user)
+        if deletionCancelled { try c.encode(true, forKey: .deletionCancelled) }
     }
 }
 
@@ -63,7 +88,19 @@ public struct AuthUser: Sendable, Hashable, Codable, Identifiable {
     /// pre-#616 deployment that doesn't emit the key at all.
     public let avatarService: String?
 
-    public init(id: Int, username: String, displayName: String, role: String, avatarService: String? = nil) {
+    /// #2300 W2: the account's email address. Sent by `auth_update_profile` and, where the server
+    /// includes it, `auth_me`; `nil` when absent.
+    public let email: String?
+
+    /// False until the link sent to the current address has been opened; `nil` when the server did not say.
+    public let emailVerified: Bool?
+
+    public init(
+        id: Int, username: String, displayName: String, role: String, avatarService: String? = nil,
+        email: String? = nil, emailVerified: Bool? = nil
+    ) {
+        self.email = email
+        self.emailVerified = emailVerified
         self.id = id
         self.username = username
         self.displayName = displayName
@@ -77,5 +114,7 @@ public struct AuthUser: Sendable, Hashable, Codable, Identifiable {
         case displayName = "display_name"
         case role
         case avatarService = "avatar_service"
+        case email
+        case emailVerified = "email_verified"
     }
 }

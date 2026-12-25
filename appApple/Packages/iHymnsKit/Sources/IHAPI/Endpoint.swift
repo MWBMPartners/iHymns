@@ -90,6 +90,17 @@ public struct Endpoint: Sendable, Equatable {
     /// person keeps using `requiresAuth`; the two are never both set.
     public let optionalAuth: Bool
 
+    /// A5 / #2300 A1: also keep the machine `reason` word on a 401, 429 or 503, which
+    /// `capturesRefusalReason` alone leaves as the plain `.unauthorized` / `.rateLimited`
+    /// / `.maintenance` cases. Account actions need it (`wrong_password` and
+    /// `reauth_required` are both 401). A refusal with NO reason word is classified
+    /// exactly as before, so an expired sign-in is still `.unauthorized`.
+    public let capturesAuthReasons: Bool
+
+    /// The body's content type. `nil` means JSON; the picture upload sets a multipart
+    /// type that carries its boundary.
+    public let contentType: String?
+
     public init(
         action: String,
         queryItems: [(name: String, value: String)] = [],
@@ -97,7 +108,9 @@ public struct Endpoint: Sendable, Equatable {
         httpMethod: String = "GET",
         httpBody: Data? = nil,
         capturesRefusalReason: Bool = false,
-        optionalAuth: Bool = false
+        optionalAuth: Bool = false,
+        capturesAuthReasons: Bool = false,
+        contentType: String? = nil
     ) {
         self.action = action
         self.queryItems = queryItems
@@ -106,6 +119,8 @@ public struct Endpoint: Sendable, Equatable {
         self.httpBody = httpBody
         self.capturesRefusalReason = capturesRefusalReason
         self.optionalAuth = optionalAuth
+        self.capturesAuthReasons = capturesAuthReasons
+        self.contentType = contentType
     }
 
     /// `Equatable` is hand-written (rather than synthesized) only because
@@ -118,6 +133,8 @@ public struct Endpoint: Sendable, Equatable {
             && lhs.httpBody == rhs.httpBody
             && lhs.capturesRefusalReason == rhs.capturesRefusalReason
             && lhs.optionalAuth == rhs.optionalAuth
+            && lhs.capturesAuthReasons == rhs.capturesAuthReasons
+            && lhs.contentType == rhs.contentType
             && lhs.queryItems.elementsEqual(rhs.queryItems, by: { $0.name == $1.name && $0.value == $1.value })
     }
 }

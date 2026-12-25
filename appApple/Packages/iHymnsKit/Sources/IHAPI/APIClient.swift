@@ -198,7 +198,7 @@ public actor APIClient {
         // read leaves `httpBody` `nil`, so this is a no-op for them.
         if let body = endpoint.httpBody {
             request.httpBody = body
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue(endpoint.contentType ?? "application/json", forHTTPHeaderField: "Content-Type")
         }
 
         // Every request — authenticated or not — carries this header so

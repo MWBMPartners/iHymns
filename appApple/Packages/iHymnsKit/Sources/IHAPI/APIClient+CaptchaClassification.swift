@@ -70,9 +70,10 @@ extension APIClient {
     /// (`error.reason` in the v2 envelope, a flat `reason` in v1) and only
     /// when it is a short word of lower-case letters, digits and underscores,
     /// so a server sentence can never be mistaken for one.
-    nonisolated static func classifyMachineRefusal(httpStatus: Int, body: Data, capturingReason: Bool = false) -> APIError? {
+    nonisolated static func classifyMachineRefusal(httpStatus: Int, body: Data, capturingReason: Bool = false, includingAuthStatuses: Bool = false) -> APIError? {
         let captchaCandidate = httpStatus == 403
-        let reasonCandidate = capturingReason && httpStatus >= 400 && ![401, 423, 429, 503].contains(httpStatus)
+        let skipped: [Int] = includingAuthStatuses ? [423] : [401, 423, 429, 503]
+        let reasonCandidate = capturingReason && httpStatus >= 400 && !skipped.contains(httpStatus)
         guard captchaCandidate || reasonCandidate else { return nil }
         guard
             let object = try? JSONSerialization.jsonObject(with: body, options: [.fragmentsAllowed]),

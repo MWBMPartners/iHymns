@@ -176,7 +176,8 @@ extension APIClient {
             if let apiError = Self.classifyMachineRefusal(
                 httpStatus: http.statusCode,
                 body: data,
-                capturingReason: endpoint.capturesRefusalReason
+                capturingReason: endpoint.capturesRefusalReason || endpoint.capturesAuthReasons,
+                includingAuthStatuses: endpoint.capturesAuthReasons
             )
                 ?? Self.classify(httpStatus: http.statusCode, retryAfterSeconds: Self.retryAfterSeconds(from: http)) {
                 throw apiError

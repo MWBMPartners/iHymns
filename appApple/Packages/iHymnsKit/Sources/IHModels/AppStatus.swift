@@ -61,7 +61,30 @@ public struct AppStatus: Decodable, Sendable, Equatable {
     /// also reads as `nil`, never an error.
     public let contentScope: ContentScope?
 
-    public init(captcha: CaptchaConfig? = nil, deviceSignin: Bool = false, profileSync: Bool = false, contentScope: ContentScope? = nil) {
+    /// #2300 W10: true only when "Delete in 30 days" is offered on this site. Show that choice only on true.
+    /// An older server does not send it, which reads as false.
+    public let accountDeletion: Bool
+
+    /// #2300 W5: `false` while saving to accounts is paused on this site; `true` when it is on; `nil`
+    /// when the server did not say (an older server, or a failed read). Show the paused banner ONLY on an
+    /// explicit `false`.
+    public let accountWrites: Bool?
+
+    /// True when the server sent the account flags at all (`accountDeletion` is present). An app newer
+    /// than the server hides account features the server cannot do; this is how a screen asks "does this
+    /// server know about the new account features?".
+    public var knowsAccountFeatures: Bool { accountDeletionKnown }
+
+    private let accountDeletionKnown: Bool
+
+    public init(
+        captcha: CaptchaConfig? = nil, deviceSignin: Bool = false, profileSync: Bool = false,
+        contentScope: ContentScope? = nil, accountDeletion: Bool = false, accountWrites: Bool? = nil,
+        knowsAccountFeatures: Bool? = nil
+    ) {
+        self.accountDeletion = accountDeletion
+        self.accountWrites = accountWrites
+        self.accountDeletionKnown = knowsAccountFeatures ?? (accountDeletion || accountWrites != nil)
         self.captcha = captcha
         self.deviceSignin = deviceSignin
         self.profileSync = profileSync
@@ -73,6 +96,8 @@ public struct AppStatus: Decodable, Sendable, Equatable {
         case deviceSignin
         case profileSync
         case contentScope
+        case accountDeletion
+        case accountWrites
     }
 
     /// Hand-written only because the two new flags must default to `false`
@@ -84,6 +109,9 @@ public struct AppStatus: Decodable, Sendable, Equatable {
         self.captcha = try container.decodeIfPresent(CaptchaConfig.self, forKey: .captcha)
         self.deviceSignin = try container.decodeIfPresent(Bool.self, forKey: .deviceSignin) ?? false
         self.profileSync = try container.decodeIfPresent(Bool.self, forKey: .profileSync) ?? false
+        self.accountDeletion = try container.decodeIfPresent(Bool.self, forKey: .accountDeletion) ?? false
+        self.accountWrites = try container.decodeIfPresent(Bool.self, forKey: .accountWrites)
+        self.accountDeletionKnown = container.contains(.accountDeletion)
         self.contentScope = (try? container.decodeIfPresent(String.self, forKey: .contentScope)).flatMap { $0 }.flatMap(ContentScope.init(rawValue:))
     }
 }
