@@ -36,6 +36,7 @@ $repo = dirname(__DIR__, 2);
 $web  = $repo . '/appWeb/public_html';
 $_SERVER['SCRIPT_FILENAME'] = 'test';
 require_once $web . '/includes/profile_registry.php';
+require_once $web . '/includes/password_reset_admin.php';
 
 $fail = 0;
 function chk(string $label, bool $cond, string $detail = ''): void
@@ -236,5 +237,15 @@ chk('the page says there are limits on how many reports arrive: both limits are 
     PUBLIC_PROFILE_REPORT_PER_CLIENT_PER_HOUR > 0 && PUBLIC_PROFILE_REPORT_PER_PAGE_PER_DAY > 0 && stripos($text, 'we limit how many reports one connection and one page can receive') !== false);
 chk('the page says an administrator sees the reporter\'s username when signed in: the admin list returns it', str_contains((string)file_get_contents($web . '/includes/public_profile_report.php'), 'rep.Username AS ReporterName') && stripos($text, 'administrators can see as your username') !== false);
 chk('the page names the "Report this page" link that the profile page really shows', stripos($text, 'Report this page') !== false && str_contains((string)file_get_contents($web . '/includes/pages/profile.php'), '>Report this page</summary>'));
+
+echo "\n10. the helping-you-back-in paragraph (#2300 W3)\n";
+$rhJs = (string)file_get_contents($web . '/js/modules/reset-help.js');
+chk('the page says you are asked once for each church: a church is remembered by its id before the question is shown, and a church already asked is skipped',
+    stripos($text, 'You are asked once for each church') !== false
+    && preg_match('/markAsked\(storage, church\.org_id\).*?const id = await ask\(/s', $rhJs) === 1 && str_contains($rhJs, 'asked.includes(c.org_id)'));
+chk('...and the page names the place the answer can be changed: the Security and devices section and the Who can help me back in card both exist in Settings',
+    stripos($text, 'in Security and devices, under Who can help me back in') !== false
+    && str_contains($settings, 'Security and devices') && str_contains($settings, '>Who can help me back in</h3>'));
+chk('the page says the administrator proves who they are again, and the link works once for one hour: the real constants', RESET_HELP_LINK_SECONDS === 3600 && stripos($text, 'works once, for one hour') !== false);
 
 exit($fail === 0 ? 0 : 1);

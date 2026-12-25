@@ -180,8 +180,8 @@ $appUrl = $app["Application"]["Website"]["URL"];
             </p>
             <p>
                 <strong>Helping you back in.</strong> If your account has no email address, you can say that a church
-                you belong to may help you back in if you forget your password. It is asked once, and you can change
-                your answer at any time in Settings, under Security, in Who can help me back in. Nobody can make you
+                you belong to may help you back in if you forget your password. You are asked once for each church, and you
+                can change your answer at any time in Settings, in Security and devices, under Who can help me back in. Nobody can make you
                 a sign-in link unless you said yes (a site administrator can also do it for an account with no email
                 address). The administrator has to prove who they are
                 again first, and the link works once, for one hour. When a link is made, and when it is used, you get
