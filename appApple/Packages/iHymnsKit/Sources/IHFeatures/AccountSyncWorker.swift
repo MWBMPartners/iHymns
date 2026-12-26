@@ -83,6 +83,7 @@ public actor AccountSyncWorker {
     private let held: @Sendable () async -> Set<String>
     private var running = false
     private var goAgain = false
+    private var idleWaiters: [CheckedContinuation<Void, Never>] = []
 
     public init(
         store: OfflineStore,
@@ -106,13 +107,23 @@ public actor AccountSyncWorker {
             return AccountSyncRunResult(ending: .alreadyRunning, snapshot: nil, refusedLists: [:])
         }
         running = true
-        defer { running = false }
+        defer {
+            running = false
+            let waiting = idleWaiters
+            idleWaiters = []
+            for waiter in waiting { waiter.resume() }
+        }
         var result: AccountSyncRunResult
         repeat {
             goAgain = false
             result = await once(account, sending: sending)
         } while goAgain && result.ending == .finished
         return result
+    }
+
+    /// Returns once no run is going, including the repeat a request made during a run asks for.
+    public func waitUntilIdle() async {
+        while running { await withCheckedContinuation { idleWaiters.append($0) } }
     }
 
     // MARK: - One trip round

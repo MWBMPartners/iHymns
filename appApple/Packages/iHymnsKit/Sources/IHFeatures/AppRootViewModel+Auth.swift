@@ -24,6 +24,7 @@ import Foundation
 import IHAPI
 import IHAuth
 import IHModels
+import IHPersistence
 
 extension AppRootViewModel {
     /// Signs in with a username/password pair, then runs the same
@@ -154,6 +155,12 @@ extension AppRootViewModel {
         await resetLocalUserState()
         // The deleted account leaves nothing behind here: its items, held or not, and its records (step S8).
         if let accountId { try? await offlineStore.forgetAccount(accountId: accountId) }
+        await forgetLegacyNotesIfOldTablesGone()
+    }
+
+    /// The older notes were only needed by the one-off copy: forget them once the older tables are gone.
+    func forgetLegacyNotesIfOldTablesGone() async {
+        if let present = try? await offlineStore.oldSavedItemTablesPresent(), !present { LegacySavedItemNotes.forgetFromDefaults() }
     }
 
     /// Clears every piece of LOCAL, per-account state this device caches —
@@ -183,6 +190,9 @@ extension AppRootViewModel {
         let monitor = syncMonitor
         // The store says which account is open (not a copy kept here), so this works however the state was reached.
         if let open = try? await offlineStore.openAccount() { _ = try? await offlineStore.leaveAccount(openId: open.openId) }
+        // Items of a person whose account number was not known yet (no record on this device) go too.
+        _ = try? await offlineStore.clearItemsWithoutRecord()
+        await forgetLegacyNotesIfOldTablesGone()
         monitor.closeQuestion()
         monitor.accountState = .noAccount
         monitor.worker = nil
@@ -252,6 +262,7 @@ extension AppRootViewModel {
         // header explains why); failure is swallowed there, so this can
         // never itself fail or block the sign-in restore below.
         await loadAppStatus()
+        startWatchingConnection()
         // PR 3b: tell the controller whether the site has "one sign-in per device"
         // switched on (`false` when the read failed, which keeps every swap off).
         try? await sessionController.restoreFromStorage(deviceSignInEnabled: appStatus?.deviceSignin ?? false)
@@ -270,8 +281,8 @@ extension AppRootViewModel {
     /// Queries the AUTHORITATIVE sign-in state directly from
     /// `sessionController` — NOT the `sessionState` MainActor mirror, which
     /// can lag behind by one scheduling hop (see `restoreSessionIfNeeded()`
-    /// above). `AppRootViewModel+Favorites.swift`'s `toggleFavorite(...)`/
-    /// `refreshFavoritesFromServer()`/`flushPendingFavoriteOps()` all call
+    /// above). `AppRootViewModel+Favorites.swift`'s `toggleFavorite(...)`
+    /// and the sign-out check (`prepareSignOut()`) call
     /// this too, for the identical reason: each can run RIGHT AFTER a
     /// `sessionController` call in the same synchronous sequence
     /// (`syncAfterSignIn()`, called immediately after `sessionController

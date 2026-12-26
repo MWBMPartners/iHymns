@@ -107,7 +107,9 @@ function judge(src) {
     for (const q of queues) {
         if (new RegExp('try\\?\\s*await\\s+offlineStore\\.' + q + '\\b').test(counter)) problems.push('countUnsentChanges() counts "' + q + '" with try?, which turns an unreadable queue into 0');
     }
-    if ([...counter.matchAll(/\bcouldNotCount\s*=\s*true\b/g)].length < queues.length) problems.push('countUnsentChanges() must set couldNotCount for EVERY queue that cannot be read');
+    // One per queue for the open account, plus one for the "connecting" case (account number not known yet).
+    if ([...counter.matchAll(/\bcouldNotCount\s*=\s*true\b/g)].length < queues.length + 1) problems.push('countUnsentChanges() must set couldNotCount for EVERY queue that cannot be read, and for the connecting case');
+    if (!/\.connecting\s*:/.test(counter) || !/offlineStore\.unsentCountOfUnheldAccounts\s*\(/.test(counter)) problems.push('countUnsentChanges() must count the unsent items of accounts not held when the account number is not known (connecting)');
     // 3. the view model's sign-outs go through the check, before the controller
     for (const [name, controllerCall] of [['signOut', 'sessionController.signOut'], ['signOutEverywhere', 'sessionController.signOutEverywhere']]) {
         const body = funcBody(src.vmAll, name);
@@ -130,6 +132,7 @@ function judge(src) {
     if (reset === null) problems.push('resetLocalUserState() not found');
     else {
         if (!/offlineStore\.leaveAccount\s*\(/.test(reset)) problems.push('resetLocalUserState() must leave the open account (offlineStore.leaveAccount), which removes its saved items');
+        if (!/offlineStore\.clearItemsWithoutRecord\s*\(/.test(reset)) problems.push('resetLocalUserState() must also clear items of an account with no record (offlineStore.clearItemsWithoutRecord), which the connecting count includes');
         if (!/profileSync\.forget\s*\(/.test(reset)) problems.push('resetLocalUserState() must forget the shared-settings notebook (profileSync.forget)');
     }
     return problems;
@@ -173,6 +176,9 @@ check('self-test: a reset that does not leave the account is caught', judge(with
 check('self-test: a discard that skips the check by default is caught', judge(with_('check', (c) => mut(c, /guard !discardUnsent else \{ return \}/, 'guard false else { return }'))).length > 0);
 check('self-test: a new saved store nobody counts is caught', judge(with_('store', (s) => s + '\npublic func savedTagRows(owner: Int) async throws -> [Int] { [] }\n')).length > 0);
 check('self-test: a new table with an unsent mark and no reader is caught', judge(with_('migration', (m) => m + '\n        try database.create(table: "saved_tag") { table in\n            table.column("changeId", .text)\n        }\n')).length > 0);
+
+check('self-test: dropping the connecting count is caught', judge(with_('vmAll', (c) => mut(c, /offlineStore\.unsentCountOfUnheldAccounts\(\)/, 'offlineStore.savedFavoriteRows(owner: .device).count'))).length > 0);
+check('self-test: a reset that leaves items with no record is caught', judge({ ...sources, authVm: mut(sources.authVm, /offlineStore\.clearItemsWithoutRecord\(\)/, 'offlineStore.expireHeldItems()') }).length > 0);
 
 if (failures > 0) {
     console.log('\n' + failures + ' check(s) FAILED');

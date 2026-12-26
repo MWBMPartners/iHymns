@@ -28,8 +28,16 @@ extension AppRootViewModel {
     ///   API's own error (read it with `AccountRefusal`); every failure leaves this device signed in and its data untouched.
     public func deleteAccount(proof: AccountProof, when: AccountDeleteWhen, discardUnsent: Bool = false) async throws -> AccountDeletionResult {
         try await ensureNothingUnsent(discardUnsent: discardUnsent)
+        // Noted before the request: signing out below closes the account's record, and the number is needed afterwards.
+        let accountId = (try? await offlineStore.openAccount())?.accountId ?? currentUser?.id
         let result = try await sessionController.deleteAccount(proof: proof, when: when)
         await resetLocalUserState()
+        // Only a real deletion removes the account's rows and record from this device. A 30-day deletion can still be
+        // cancelled by signing in again, so its record stays.
+        if result.deleted, let accountId {
+            try? await offlineStore.forgetAccount(accountId: accountId)
+            await forgetLegacyNotesIfOldTablesGone()
+        }
         return result
     }
 

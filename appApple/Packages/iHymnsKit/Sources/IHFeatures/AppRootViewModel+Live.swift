@@ -81,7 +81,8 @@ extension AppRootViewModel {
             offlineStore: offlineStore,
             liveFollowEngine: liveFollowEngine,
             serviceModeEngine: serviceModeEngine,
-            nowSingingActivity: makeNowSingingActivityController()
+            nowSingingActivity: makeNowSingingActivityController(),
+            connectivityMonitor: NetworkPathConnectivityMonitor()
         )
     }
 

@@ -21,8 +21,8 @@ extension APIClient {
     ///
     /// - Parameter data: The raw HTTP response body — `{"setlists": [...]}`.
     /// - Throws: `APIError.decoding` on any shape mismatch. NOT lossy (unlike
-    ///   `decodeSongsIndex`'s per-row tolerance) — a user's setlist count is
-    ///   server-capped at 50, and every row was itself server-validated
+    ///   `decodeSongsIndex`'s per-row tolerance) — every row was itself
+    ///   server-validated
     ///   before being stored, so a decode failure here means genuine
     ///   contract drift, not "one bad row among thousands" (same reasoning
     ///   `decodeFavorites` documents).

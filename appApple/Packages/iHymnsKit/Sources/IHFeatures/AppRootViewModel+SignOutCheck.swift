@@ -67,7 +67,12 @@ extension AppRootViewModel {
         // Decision D-061 (B1): signing out ALWAYS asks when anything is unsent, whether or not the site has the newer
         // account sync switched on. Only "not signed in" has nothing to ask about.
         guard await isSignedInNow() else { return .none }
-        await syncAccount()
+        // A run that is already going is waited for (with its repeat) and then a fresh one goes, so the count below
+        // is never taken while a send is still on its way.
+        if let result = await syncAccount(), result.ending == .alreadyRunning {
+            await syncMonitor.worker?.waitUntilIdle()
+            await syncAccount()
+        }
         await syncProfileSettings()
         // The counting is `countUnsentChanges()` (`AppRootViewModel+SyncStatus.swift`), the one function the sync status
         // line uses too. A queue that cannot be read is "unknown", not "zero" (`couldNotCount`).

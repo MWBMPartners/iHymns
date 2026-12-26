@@ -39,9 +39,19 @@ extension AppRootViewModel {
         var couldNotCount = false
         var favourites = 0
         var lists = 0
-        if case .open(let account) = await refreshAccountState() {
+        switch await refreshAccountState() {
+        case .open(let account):
             do { favourites = try await offlineStore.savedFavoriteRows(owner: account.owner).filter(\.isMarked).count } catch { couldNotCount = true }
             do { lists = try await offlineStore.savedSetlistRows(owner: account.owner).filter(\.isMarked).count } catch { couldNotCount = true }
+        case .connecting:
+            // The account number is not known yet, so every unsent item that is not held for an earlier person counts.
+            do {
+                let unsent = try await offlineStore.unsentCountOfUnheldAccounts()
+                favourites = unsent.favorites
+                lists = unsent.setlists
+            } catch { couldNotCount = true }
+        case .noAccount:
+            break
         }
         let settings = currentUser.map { profileSync.pendingCount(userId: $0.id) } ?? 0
         return UnsentChanges(
@@ -65,6 +75,18 @@ extension AppRootViewModel {
     func noteSyncFailure(_ error: Error) async {
         syncMonitor.noteFailure(error)
         await refreshSyncStatus()
+    }
+
+    /// Starts watching the connection: each time it comes back, what is waiting is sent. Safe to call more than once.
+    /// A no-op when there is no monitor.
+    public func startWatchingConnection() {
+        connectivityMonitor?.start { [weak self] in
+            Task { @MainActor in
+                guard let self, self.sessionState.isSignedIn else { return }
+                await self.syncAccount()
+                await self.syncProfileSettings()
+            }
+        }
     }
 
     /// Asks the site whether saving is paused. A failed read changes nothing (an unknown is not a pause).

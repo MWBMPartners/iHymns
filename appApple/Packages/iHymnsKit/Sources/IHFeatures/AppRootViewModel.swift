@@ -215,6 +215,8 @@ public final class AppRootViewModel {
     /// `internal` (not `private`) — that method lives in the extension file.
     @ObservationIgnored
     var hasAttemptedSessionRestore = false
+    /// Tells the view model when the connection comes back (`nil` in tests that do not need it). See `+SyncStatus`.
+    var connectivityMonitor: (any ConnectivityMonitoring)?
     /// True once the saved sign-in has been looked at and `sessionState` agrees with it (#2283: set lists are only pruned after this).
     public internal(set) var hasFinishedSessionRestore = false
 
@@ -347,8 +349,10 @@ public final class AppRootViewModel {
         // unchanged; only `+Live.swift`'s `makeLive(environment:)` (iOS) passes a real one.
         nowSingingActivity: (any NowSingingActivityControlling)? = nil,
         spotlightIndexer: SpotlightIndexer = SpotlightIndexer(),
-        profileSync: ProfileSyncCoordinator? = nil
+        profileSync: ProfileSyncCoordinator? = nil,
+        connectivityMonitor: (any ConnectivityMonitoring)? = nil
     ) {
+        self.connectivityMonitor = connectivityMonitor
         self.sessionController = sessionController
         self.apiClient = apiClient
         self.offlineStore = offlineStore
