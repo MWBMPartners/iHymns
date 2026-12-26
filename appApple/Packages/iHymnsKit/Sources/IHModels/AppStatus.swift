@@ -202,12 +202,11 @@ public struct CaptchaConfig: Decodable, Sendable, Equatable {
 
 extension CaptchaConfig {
     /// Mirrors `captchaFormKeys()`'s `'login'` entry (`includes/captcha.php`)
-    /// — the form key `?action=auth_login` is gated under. One of only TWO
-    /// form keys this app can ever encounter (the other is
-    /// `emailLoginFormKey` below) — the app has no native UI for
-    /// `registration`/`password_reset`/`manage_login`, and `song_request`
-    /// is a web-only endpoint (`.claude/captcha-native-and-outage-plan.md`
-    /// §0-5/§0-7), so those three are never referenced from Swift at all.
+    /// — the form key `?action=auth_login` is gated under. The app meets four
+    /// form keys: this one, `emailLoginFormKey`, and (since #2300 A2)
+    /// `registrationFormKey` and `passwordResetFormKey`. `song_request` is a
+    /// web-only endpoint and `manage_login` is the admin site, so those are
+    /// never referenced from Swift.
     public static let loginFormKey = "login"
 
     /// Mirrors `captchaFormKeys()`'s `'email_login'` entry — the form key
@@ -215,4 +214,11 @@ extension CaptchaConfig {
     /// `auth_email_login_verify`, which is never CAPTCHA-gated server-side
     /// — the code was already spent requesting it).
     public static let emailLoginFormKey = "email_login"
+
+    /// Mirrors `captchaFormKeys()`'s `'registration'` entry (`auth_register`). #2300 A2: the app now has
+    /// a native "Create account" screen, so it can meet this one.
+    public static let registrationFormKey = "registration"
+
+    /// Mirrors `captchaFormKeys()`'s `'password_reset'` entry (`auth_forgot_password`). #2300 A2.
+    public static let passwordResetFormKey = "password_reset"
 }
