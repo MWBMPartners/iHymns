@@ -1,11 +1,11 @@
 // AccountSyncWorkerTests.swift
 // IHFeaturesTests
 //
-// ELI5: Checks the helper that sends unsent favourites to the account, using a pretend account that
-// can be told to misbehave: cut a request short, pause saving, or change who is signed in mid-way.
+// ELI5: Checks the helper that sends unsent favourites and set lists to the account, using a pretend account that
+// can be told to misbehave: cut a request short, pause saving, refuse one list, or change who is signed in mid-way.
 //
-// DETAILED: #2300 step S4. Each test names the change that must turn it red (plan section 8). The pretend
-// account keeps its own favourites and answers like the real one: every answer carries its full list.
+// DETAILED: #2300 steps S4 and S5. Each test names the change that must turn it red (plan section 8). The pretend
+// account keeps its own favourites and set lists and answers like the real one: every answer carries its full lists.
 import Foundation
 import Testing
 @testable import IHAPI
@@ -18,14 +18,19 @@ final class FakeAccountTransport: AccountSyncTransport, @unchecked Sendable {
     private let lock = NSLock()
     private func locked<T>(_ body: () -> T) -> T { lock.withLock(body) }
     private var favoritesOnAccount: [String: FavoriteEntry] = [:]
+    private var listsOnAccount: [String: Setlist] = [:]
     private(set) var addGroupSizes: [Int] = []
     private(set) var removedFavorites: [String] = []
+    private(set) var sentLists: [(id: String, since: String, age: Int)] = []
     private(set) var favoriteReads = 0
     var limit = FavoritesSyncOutcome.requestLimit
     var pausedOnSend = false
+    var refuseList: (String, Int)?
     var duringAdd: (@Sendable () async -> Void)?
+    var duringSend: (@Sendable (String) async -> Void)?
 
     func holdFavorite(_ id: String) { locked { favoritesOnAccount[id] = FavoriteEntry(songId: SongID(rawValue: id)!) } }
+    func holdList(_ list: Setlist) { locked { listsOnAccount[list.id] = list } }
 
     func addFavorites(_ entries: [FavoriteEntry]) async throws -> FavoritesSyncOutcome {
         locked { addGroupSizes.append(entries.count) }
@@ -46,10 +51,27 @@ final class FakeAccountTransport: AccountSyncTransport, @unchecked Sendable {
         return allFavorites()
     }
 
+    func sendSetlist(_ setlist: Setlist, accountUpdatedAt: String, ageSeconds: Int) async throws -> SetlistSyncResult {
+        locked { sentLists.append((setlist.id, accountUpdatedAt, ageSeconds)) }
+        await duringSend?(setlist.id)
+        if pausedOnSend { throw APIError.server(status: 409, message: AccountReason.accountWritesOffHere.rawValue) }
+        if let refuseList, refuseList.0 == setlist.id { throw APIError.server(status: refuseList.1, message: nil) }
+        locked { listsOnAccount[setlist.id] = Setlist(id: setlist.id, name: setlist.name, songs: setlist.songs, createdAt: "2026-12-01 08:00:00", updatedAt: "2026-12-26 10:00:00") }
+        return SetlistSyncResult(setlists: allLists(), syncedAt: "2026-12-26 10:00:00")
+    }
+
+    func removeSetlist(id: String, accountUpdatedAt: String) async throws -> SetlistSyncResult {
+        locked { listsOnAccount[id] = nil }
+        return SetlistSyncResult(setlists: allLists(), syncedAt: "2026-12-26 10:00:00")
+    }
+
+    func readSetlists() async throws -> [Setlist] { allLists() }
+
     private func allFavorites() -> [FavoriteEntry] { locked { Array(favoritesOnAccount.values) } }
+    private func allLists() -> [Setlist] { locked { Array(listsOnAccount.values) } }
 }
 
-@Suite("The account sync worker (#2300 S4)", .serialized)
+@Suite("The account sync worker (#2300 S4 and S5)", .serialized)
 struct AccountSyncWorkerTests {
     private func song(_ raw: String) -> SongID { SongID(rawValue: raw)! }
 
@@ -61,9 +83,14 @@ struct AccountSyncWorkerTests {
         for id in ids { _ = try await store.editFavorite(owner: account.owner, songId: song(id)) { _ in .save(self.favorite(id)) } }
     }
 
+    private func addList(_ store: OfflineStore, _ account: AccountOnDevice, _ id: String, at editedAt: Date = Date()) async throws {
+        _ = try await store.editSetlist(owner: account.owner, setlistId: id, now: editedAt) { _ in .save(Setlist(id: id, name: id)) }
+    }
+
     private func marked(_ store: OfflineStore, _ owner: SavedOwner) async throws -> [String] {
         let favorites = try await store.savedFavoriteRows(owner: owner).filter(\.isMarked).map(\.favorite.songId.rawValue)
-        return favorites
+        let lists = try await store.savedSetlistRows(owner: owner).filter(\.isMarked).map(\.setlist.id)
+        return favorites + lists
     }
 
     // MARK: - Favourites (S4)
@@ -133,12 +160,13 @@ struct AccountSyncWorkerTests {
         let store = try OfflineStore(path: nil)
         let account = try await store.openAccount(accountId: 7, signInMark: "m")
         try await addFavorites(store, account, ["MP-1"])
+        try await addList(store, account, "slist-a")
         let fake = FakeAccountTransport()
         fake.pausedOnSend = true
         fake.holdFavorite("MP-5")
         let result = await AccountSyncWorker(store: store, transport: fake).run(account: account)
         #expect(result.ending == .paused)
-        #expect(try await marked(store, account.owner) == ["MP-1"])
+        #expect(Set(try await marked(store, account.owner)) == ["MP-1", "slist-a"])
         #expect(fake.favoriteReads == 1)
         #expect(try await store.savedFavoriteRows(owner: account.owner).map(\.favorite.songId.rawValue).contains("MP-5"))
     }
@@ -156,6 +184,93 @@ struct AccountSyncWorkerTests {
         #expect(await inner.value == .alreadyRunning)
         #expect(result.ending == .finished)
         #expect(fake.favoriteReads == 2)
+    }
+
+    // MARK: - Set lists (S5)
+
+    @Test("each marked list goes in its own request, oldest edit first, with its own time and age")
+    func oneRequestPerList() async throws {
+        let store = try OfflineStore(path: nil)
+        let account = try await store.openAccount(accountId: 7, signInMark: "m")
+        let base = Date(timeIntervalSince1970: 1_000)
+        try await addList(store, account, "slist-b", at: base.addingTimeInterval(50))
+        try await addList(store, account, "slist-a", at: base)
+        let fake = FakeAccountTransport()
+        let worker = AccountSyncWorker(store: store, transport: fake, now: { base.addingTimeInterval(100) })
+        let result = await worker.run(account: account)
+        #expect(result.ending == .finished)
+        #expect(fake.sentLists.map(\.id) == ["slist-a", "slist-b"])
+        #expect(fake.sentLists.map(\.age) == [100, 50])
+        #expect(fake.sentLists.allSatisfy { $0.since.isEmpty })   // the request builder (not the worker) adds the fixed date
+        #expect(try await marked(store, account.owner).isEmpty)
+    }
+
+    @Test("one list the account refuses as too large stays marked and the others still go (red if the run stops at the first refusal)")
+    func oversizeListDoesNotStopTheRest() async throws {
+        let store = try OfflineStore(path: nil)
+        let account = try await store.openAccount(accountId: 7, signInMark: "m")
+        let base = Date(timeIntervalSince1970: 1_000)
+        try await addList(store, account, "slist-a", at: base)
+        try await addList(store, account, "slist-big", at: base.addingTimeInterval(1))
+        try await addList(store, account, "slist-c", at: base.addingTimeInterval(2))
+        let fake = FakeAccountTransport()
+        fake.refuseList = ("slist-big", 413)
+        let result = await AccountSyncWorker(store: store, transport: fake).run(account: account)
+        #expect(result.ending == .finished)
+        #expect(result.refusedLists.keys.sorted() == ["slist-big"])
+        #expect(try await marked(store, account.owner) == ["slist-big"])
+        #expect(fake.sentLists.map(\.id) == ["slist-a", "slist-big", "slist-c"])
+    }
+
+    @Test("a failed request stops the run, leaves marks and does not read")
+    func failureStops() async throws {
+        let store = try OfflineStore(path: nil)
+        let account = try await store.openAccount(accountId: 7, signInMark: "m")
+        try await addList(store, account, "slist-a")
+        let fake = FakeAccountTransport()
+        fake.refuseList = ("slist-a", 500)
+        let result = await AccountSyncWorker(store: store, transport: fake).run(account: account)
+        guard case .failed = result.ending else { Issue.record("expected failed, got \(result.ending)"); return }
+        #expect(try await marked(store, account.owner) == ["slist-a"])
+        #expect(fake.favoriteReads == 0)
+    }
+
+    @Test("a list removed here is sent as a removal and its row goes")
+    func removedListGoes() async throws {
+        let store = try OfflineStore(path: nil)
+        let account = try await store.openAccount(accountId: 7, signInMark: "m")
+        try await addList(store, account, "slist-a")
+        let fake = FakeAccountTransport()
+        let worker = AccountSyncWorker(store: store, transport: fake)
+        _ = await worker.run(account: account)
+        _ = try await store.editSetlist(owner: account.owner, setlistId: "slist-a") { _ in .remove }
+        let result = await worker.run(account: account)
+        #expect(result.ending == .finished)
+        #expect(try await store.savedSetlistRows(owner: account.owner).isEmpty)
+    }
+
+    @Test("a list edited again while its request is out is sent again and the newest edit is what the account ends with")
+    func editDuringListSend() async throws {
+        let store = try OfflineStore(path: nil)
+        let account = try await store.openAccount(accountId: 7, signInMark: "m")
+        try await addList(store, account, "slist-a")
+        let fake = FakeAccountTransport()
+        let edited = InnerResult()
+        fake.duringSend = { _ in
+            guard await !edited.done else { return }
+            await edited.markDone()
+            _ = try? await store.editSetlist(owner: account.owner, setlistId: "slist-a") { current in
+                guard var list = current else { return .unchanged }
+                list.name = "Newer"
+                return .save(list)
+            }
+        }
+        let worker = AccountSyncWorker(store: store, transport: fake)
+        _ = await worker.run(account: account)
+        #expect(try await marked(store, account.owner) == ["slist-a"])   // the first answer did not clear the newer edit
+        _ = await worker.run(account: account)
+        #expect(try await marked(store, account.owner).isEmpty)
+        #expect(try await store.savedSetlistRows(owner: account.owner).first?.setlist.name == "Newer")
     }
 }
 

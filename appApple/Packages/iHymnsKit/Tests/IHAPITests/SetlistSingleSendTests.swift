@@ -50,4 +50,15 @@ struct SetlistSingleSendTests {
         #expect(removal["since"] as? String == "2000-01-01 00:00:00")
         #expect((removal["setlists"] as? [Any])?.isEmpty == true)
     }
+
+    @Test("a conflict's resolution word is decoded, and is nil when the server sends none (#2300 S5)")
+    func resolutionDecoded() throws {
+        let body = #"""
+        { "setlists": [], "conflicts": [
+            { "id": "a", "reason": "newer_on_server", "resolution": "account" },
+            { "id": "b", "reason": "newer_on_server" } ] }
+        """#
+        let result = try APIClient.decodeSetlistSyncResult(from: Data(body.utf8))
+        #expect(result.conflicts.map(\.resolution) == ["account", nil])
+    }
 }

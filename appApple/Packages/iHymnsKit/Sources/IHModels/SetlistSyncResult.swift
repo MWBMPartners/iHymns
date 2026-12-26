@@ -50,11 +50,15 @@ public struct SetlistSyncConflict: Sendable, Hashable, Decodable {
     /// `SetlistTombstone.reason`.
     public let reason: String?
     public let serverUpdatedAt: String?
+    /// Which copy the account kept (#2300 R8): `"device"` (the sent copy was newer and was saved), `"account"` (the
+    /// account's copy stays and the sent copy is in Earlier versions), or absent (an older server).
+    public let resolution: String?
 
-    public init(id: String, reason: String? = nil, serverUpdatedAt: String? = nil) {
+    public init(id: String, reason: String? = nil, serverUpdatedAt: String? = nil, resolution: String? = nil) {
         self.id = id
         self.reason = reason
         self.serverUpdatedAt = serverUpdatedAt
+        self.resolution = resolution
     }
 }
 

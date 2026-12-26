@@ -34,14 +34,16 @@ extension Endpoint {
 
 extension APIClient {
     /// Sends one set list (see `Endpoint.setlistSend`).
-    public func sendSetlist(_ setlist: Setlist, accountUpdatedAt: String, ageSeconds: Int) async throws -> SetlistSyncResult {
+    public func sendSetlist(
+        _ setlist: Setlist, accountUpdatedAt: String, ageSeconds: Int, signedInAs: SignIn? = nil
+    ) async throws -> SetlistSyncResult {
         let endpoint = try Endpoint.setlistSend(setlist, accountUpdatedAt: accountUpdatedAt, ageSeconds: ageSeconds)
-        return try Self.decodeSetlistSyncResult(from: try await performOnce(endpoint))
+        return try Self.decodeSetlistSyncResult(from: try await performOnce(endpoint, signedInAs: signedInAs))
     }
 
     /// Removes one set list (see `Endpoint.setlistRemoval`).
-    public func removeSetlist(id: String, accountUpdatedAt: String) async throws -> SetlistSyncResult {
+    public func removeSetlist(id: String, accountUpdatedAt: String, signedInAs: SignIn? = nil) async throws -> SetlistSyncResult {
         let endpoint = try Endpoint.setlistRemoval(id: id, accountUpdatedAt: accountUpdatedAt)
-        return try Self.decodeSetlistSyncResult(from: try await performOnce(endpoint))
+        return try Self.decodeSetlistSyncResult(from: try await performOnce(endpoint, signedInAs: signedInAs))
     }
 }

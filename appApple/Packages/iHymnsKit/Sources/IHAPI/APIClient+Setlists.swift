@@ -24,8 +24,8 @@ extension APIClient {
     /// `?action=user_setlists` — every setlist the signed-in user owns.
     ///
     /// ELI5: "What are my setlists?"
-    public func userSetlists() async throws -> [Setlist] {
-        let data = try await performIdempotentGET(.userSetlists)
+    public func userSetlists(signedInAs: SignIn? = nil) async throws -> [Setlist] {
+        let data = try await performIdempotentGET(.userSetlists, signedInAs: signedInAs)
         return try Self.decodeSetlists(from: data)
     }
 

@@ -1,8 +1,8 @@
 // AccountSyncWorker.swift
 // IHFeatures
 //
-// ELI5: The one helper that sends the device's unsent favourites to the account, one request at a
-// time, then reads the account's full list. It never decides what is saved: it asks the store to apply each answer.
+// ELI5: The one helper that sends the device's unsent favourites and set lists to the account, one request at a
+// time, then reads the account's full lists. It never decides what is saved: it asks the store to apply each answer.
 //
 // DETAILED: #2300 plan rules R3 to R5 and R10. Nothing uses it yet (step S6 switches the screens over). Favourite
 // removals go one by one, additions in groups of at most 500, set lists one per request. A request made while the
@@ -14,11 +14,14 @@ import IHAPI
 import IHModels
 import IHPersistence
 
-/// The requests the worker makes. `APIClientAccountTransport` is the real one; tests use a pretend one.
+/// The six requests the worker makes. `APIClientAccountTransport` is the real one; tests use a pretend one.
 public protocol AccountSyncTransport: Sendable {
     func addFavorites(_ entries: [FavoriteEntry]) async throws -> FavoritesSyncOutcome
     func removeFavorite(_ songId: SongID) async throws
     func readFavorites() async throws -> [FavoriteEntry]
+    func sendSetlist(_ setlist: Setlist, accountUpdatedAt: String, ageSeconds: Int) async throws -> SetlistSyncResult
+    func removeSetlist(id: String, accountUpdatedAt: String) async throws -> SetlistSyncResult
+    func readSetlists() async throws -> [Setlist]
 }
 
 /// The real transport: every request is tied to the sign-in that was in place when it was made.
@@ -38,6 +41,16 @@ public struct APIClientAccountTransport: AccountSyncTransport {
     public func removeFavorite(_ songId: SongID) async throws { try await client.favoritesRemove(songId: songId, signedInAs: signIn) }
 
     public func readFavorites() async throws -> [FavoriteEntry] { try await client.favorites(signedInAs: signIn) }
+
+    public func sendSetlist(_ setlist: Setlist, accountUpdatedAt: String, ageSeconds: Int) async throws -> SetlistSyncResult {
+        try await client.sendSetlist(setlist, accountUpdatedAt: accountUpdatedAt, ageSeconds: ageSeconds, signedInAs: signIn)
+    }
+
+    public func removeSetlist(id: String, accountUpdatedAt: String) async throws -> SetlistSyncResult {
+        try await client.removeSetlist(id: id, accountUpdatedAt: accountUpdatedAt, signedInAs: signIn)
+    }
+
+    public func readSetlists() async throws -> [Setlist] { try await client.userSetlists(signedInAs: signIn) }
 }
 
 /// How one run ended.
@@ -103,13 +116,14 @@ public actor AccountSyncWorker {
     private struct Stop: Error { let ending: AccountSyncRunResult.Ending }
 
     private func once(_ account: AccountOnDevice) async -> AccountSyncRunResult {
-        let refused: [String: AccountRefusal] = [:]
+        var refused: [String: AccountRefusal] = [:]
         var latest: SavedItemsSnapshot?
         var paused = false
         do {
             // Sends. Saving paused stops them, but reading below still goes on.
             do {
                 try await sendFavorites(account, record: { latest = $0 })
+                try await sendSetlists(account, refused: &refused, record: { latest = $0 })
             } catch let stop as Stop where stop.ending == .paused {
                 paused = true
             }
@@ -166,11 +180,47 @@ public actor AccountSyncWorker {
         }
     }
 
+    // MARK: - Set lists (R4)
+
+    private func sendSetlists(
+        _ account: AccountOnDevice, refused: inout [String: AccountRefusal], record: (SavedItemsSnapshot) -> Void
+    ) async throws {
+        let marked = try await store.savedSetlistRows(owner: account.owner).filter(\.isMarked).sorted { $0.editedAt < $1.editedAt }
+        for row in marked {
+            let id = row.setlist.id
+            do {
+                if row.isRemoved {
+                    let result = try await transportCall {
+                        try await self.transport.removeSetlist(id: id, accountUpdatedAt: row.accountUpdatedAt)
+                    }
+                    let change = SentChange(itemId: id, changeId: row.changeId)
+                    try await settle(try await store.applySetlistRemovalAnswer(openId: account.openId, sent: change, result: result), record: record)
+                } else {
+                    let age = Int(max(0, now().timeIntervalSince(row.editedAt)))
+                    let result = try await transportCall {
+                        try await self.transport.sendSetlist(row.setlist, accountUpdatedAt: row.accountUpdatedAt, ageSeconds: age)
+                    }
+                    let sent = SentSetlist(setlist: row.setlist, changeId: row.changeId)
+                    try await settle(try await store.applySetlistSendAnswer(openId: account.openId, sent: sent, result: result, now: now()), record: record)
+                }
+            } catch let stop as Stop {
+                throw stop
+            } catch {
+                // One list the account refuses for its own reason (too large) does not stop the others.
+                let refusal = AccountRefusal(error)
+                guard refusal.status == 413 else { throw error }
+                refused[id] = refusal
+            }
+        }
+    }
+
     // MARK: - Reading (R7)
 
     private func read(_ account: AccountOnDevice, record: (SavedItemsSnapshot) -> Void) async throws {
         let favorites = try await transportCall { try await self.transport.readFavorites() }
         try await settle(try await store.applyFavoritesRead(openId: account.openId, account: favorites, now: now()), record: record)
+        let setlists = try await transportCall { try await self.transport.readSetlists() }
+        try await settle(try await store.applySetlistsRead(openId: account.openId, account: setlists, now: now()), record: record)
     }
 
     /// Runs one request, turning "not signed in" and "saving paused" into stops.
