@@ -22,8 +22,8 @@ extension APIClient {
     /// `?action=favorites` — every favourite the signed-in user has.
     ///
     /// ELI5: "What have I favourited?"
-    public func favorites() async throws -> [FavoriteEntry] {
-        let data = try await performIdempotentGET(.favorites)
+    public func favorites(signedInAs: SignIn? = nil) async throws -> [FavoriteEntry] {
+        let data = try await performIdempotentGET(.favorites, signedInAs: signedInAs)
         return try Self.decodeFavorites(from: data)
     }
 
@@ -40,9 +40,11 @@ extension APIClient {
 
     /// Same request as `favoritesSync(mode:favorites:)`, answering with the flags too, so a caller can tell a request
     /// that was saved from one the site only read (saving paused) or only partly took (over the request limit).
-    public func favoritesSyncOutcome(mode: FavoritesSyncMode, favorites: [FavoriteEntry]) async throws -> FavoritesSyncOutcome {
+    public func favoritesSyncOutcome(
+        mode: FavoritesSyncMode, favorites: [FavoriteEntry], signedInAs: SignIn? = nil
+    ) async throws -> FavoritesSyncOutcome {
         let endpoint = try Endpoint.favoritesSync(mode: mode, favorites: favorites)
-        let data = try await performOnce(endpoint)
+        let data = try await performOnce(endpoint, signedInAs: signedInAs)
         return try Self.decodeFavoritesOutcome(from: data)
     }
 
@@ -56,8 +58,8 @@ extension APIClient {
     /// other call in this file the result is discarded; a non-2xx status is
     /// still surfaced as a thrown `APIError` by `performOnce` exactly as
     /// everywhere else.
-    public func favoritesRemove(songId: SongID) async throws {
+    public func favoritesRemove(songId: SongID, signedInAs: SignIn? = nil) async throws {
         let endpoint = try Endpoint.favoritesRemove(songId: songId)
-        _ = try await performOnce(endpoint)
+        _ = try await performOnce(endpoint, signedInAs: signedInAs)
     }
 }
