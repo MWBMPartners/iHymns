@@ -63,6 +63,9 @@ extension AppRootViewModel {
     ///
     /// ELI5: "Try to save everything first. What could not be saved?"
     public func prepareSignOut() async -> UnsentChanges {
+        // A delete still inside its Undo time was already chosen by the person: carry it out now so it is sent
+        // and counted, never quietly dropped by the clear that follows (phase A5).
+        await commitPendingSetlistDeletes()
         guard appStatus?.profileSync == true, await isSignedInNow() else { return .none }
         await flushPendingFavoriteOps()
         await flushPendingSetlistOps()

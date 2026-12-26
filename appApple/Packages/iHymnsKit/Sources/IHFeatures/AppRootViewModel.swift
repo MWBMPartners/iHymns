@@ -193,17 +193,19 @@ public final class AppRootViewModel {
     /// ELI5: "What are my setlists?" — answered instantly, even offline.
     public internal(set) var setlists: [Setlist] = []
 
-    /// Whether `loadSetlistsIfNeeded()` has already populated `setlists`
-    /// from the local cache this app run — same one-shot-guard shape as
-    /// `hasLoadedFavoritesFromCache` above, for the identical reason.
+    /// Whether `loadSetlistsIfNeeded()` already filled `setlists` from the cache this run (same guard as favourites).
     @ObservationIgnored
     var hasLoadedSetlistsFromCache = false
 
-    /// Remembers the server's last `syncedAt` reading per user, for set-list
-    /// sync protocol 2 (`AppRootViewModel+Setlists.swift`). Injectable so a
-    /// test can pass a throwaway `UserDefaults` suite.
+    /// The server's last `syncedAt` per user (set-list sync protocol 2); injectable for tests.
     @ObservationIgnored
     let setlistSyncStateStore: SetlistSyncStateStore
+
+    /// A5 (`+SetlistUndo.swift`): per-list "changed here" notes, deletes inside their Undo time, the Undo length, its timers.
+    @ObservationIgnored let setlistEditStampStore: SetlistEditStampStore
+    public internal(set) var pendingSetlistDeletes: [PendingSetlistDelete] = []
+    @ObservationIgnored var setlistUndoWindow: Duration = .seconds(10)
+    @ObservationIgnored var setlistUndoTimers: [String: Task<Void, Never>] = [:]
 
     /// Owns the shared-settings sync (PR 3b, I4): see `AppRootViewModel+ProfileSync.swift`.
     @ObservationIgnored
@@ -354,6 +356,7 @@ public final class AppRootViewModel {
         nowSingingActivity: (any NowSingingActivityControlling)? = nil,
         spotlightIndexer: SpotlightIndexer = SpotlightIndexer(),
         setlistSyncStateStore: SetlistSyncStateStore = SetlistSyncStateStore(),
+        setlistEditStampStore: SetlistEditStampStore = SetlistEditStampStore(),
         profileSync: ProfileSyncCoordinator? = nil
     ) {
         self.sessionController = sessionController
@@ -369,6 +372,7 @@ public final class AppRootViewModel {
         self.nowSingingActivity = nowSingingActivity
         self.spotlightIndexer = spotlightIndexer
         self.setlistSyncStateStore = setlistSyncStateStore
+        self.setlistEditStampStore = setlistEditStampStore
         self.profileSync = profileSync ?? ProfileSyncCoordinator.live()
         observeSessionState()
         observeLiveSyncEvents()

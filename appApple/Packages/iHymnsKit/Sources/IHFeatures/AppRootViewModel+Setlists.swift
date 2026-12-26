@@ -43,7 +43,7 @@ extension AppRootViewModel {
     public func loadSetlistsIfNeeded() async {
         guard !hasLoadedSetlistsFromCache else { return }
         hasLoadedSetlistsFromCache = true
-        setlists = (try? await offlineStore.allSetlists()) ?? []
+        setlists = withoutHeldDeletes((try? await offlineStore.allSetlists()) ?? [])
     }
 
     /// Pulls the server's AUTHORITATIVE setlists list and reconciles the
@@ -62,7 +62,7 @@ extension AppRootViewModel {
         await flushPendingSetlistOps()
         guard let authoritative = try? await apiClient.userSetlists() else { return }
         try? await offlineStore.replaceSetlists(with: authoritative)
-        setlists = (try? await offlineStore.allSetlists()) ?? setlists
+        setlists = withoutHeldDeletes((try? await offlineStore.allSetlists()) ?? setlists)
     }
 
     /// Creates a new, empty setlist named `name` (a blank/whitespace-only
@@ -213,7 +213,8 @@ extension AppRootViewModel {
     /// queue again, so the end state is the same as before; only the order
     /// changed. An upsert needs no such thing (the setlist is in the payload),
     /// so it is still queued only when the push fails.
-    private func persistAndSync(touchedSetlistId: String, operation: PendingSetlistOperationKind) async {
+    func persistAndSync(touchedSetlistId: String, operation: PendingSetlistOperationKind) async {
+        if operation == .upsert { setlistEditStampStore.touch(touchedSetlistId) } else { setlistEditStampStore.forget(touchedSetlistId) }
         let snapshot = setlists.first { $0.id == touchedSetlistId }
         if operation == .upsert, let snapshot {
             try? await offlineStore.upsertSetlist(snapshot)
@@ -243,14 +244,21 @@ extension AppRootViewModel {
     ///
     /// - Returns: Whether the push succeeded.
     @discardableResult
-    private func pushCurrentSetlistsToServer() async -> Bool {
+    func pushCurrentSetlistsToServer() async -> Bool {
         guard await isSignedInNow() else { return false }
         let userId = currentUser?.id
         let since = userId.flatMap { setlistSyncStateStore.syncedAt(forUser: $0) }
         let deleted = (try? await offlineStore.pendingDeletedSetlistIds()) ?? []
-        guard let result = try? await apiClient.syncSetlists(setlists, mode: .replace, since: since, deleted: deleted) else {
+        // Phase A5: say how long ago each changed list was edited here, so the server keeps the newest change.
+        let sent = setlists
+        let ids = sent.map(\.id)
+        let stampsSent = setlistEditStampStore.snapshot()
+        let ages = setlistEditStampStore.ages(for: ids)
+        guard let result = try? await apiClient.syncSetlists(sent, mode: .replace, since: since, deleted: deleted, ages: ages) else {
             return false
         }
+        // The server now holds what was sent; a change made while the call was in flight keeps its note.
+        setlistEditStampStore.forget(ids, unchangedSince: stampsSent)
         await absorbSetlistSyncResult(result, userId: userId)
         return true
     }
@@ -274,7 +282,7 @@ extension AppRootViewModel {
         for tombstone in result.tombstones {
             try? await offlineStore.deleteSetlistLocally(tombstone.id)
         }
-        setlists = (try? await offlineStore.allSetlists()) ?? result.setlists
+        setlists = withoutHeldDeletes((try? await offlineStore.allSetlists()) ?? result.setlists)
         setlistConflicts = result.conflicts
         if let userId, let syncedAt = result.syncedAt {
             setlistSyncStateStore.record(syncedAt, forUser: userId)

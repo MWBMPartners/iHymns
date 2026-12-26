@@ -174,6 +174,9 @@ extension AppRootViewModel {
         if let userId = currentUser?.id { setlistSyncStateStore.clear(forUser: userId) }
         profileSync.forget(userId: currentUser?.id)
         setlistConflicts = []
+        cancelSetlistUndoTimers()
+        pendingSetlistDeletes = []
+        setlistEditStampStore.clearAll()
         currentUser = nil
         favorites = []
         hasLoadedFavoritesFromCache = false
