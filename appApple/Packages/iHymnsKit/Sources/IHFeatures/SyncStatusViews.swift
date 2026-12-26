@@ -106,6 +106,27 @@ public struct SavingPausedBanner: View {
     }
 }
 
+/// "3 items only on this device" with an "Add to My Account" button, for items made before signing in. Drawn only while
+/// signed in, with the account open, and when there is something to add. Pressing the button is a deliberate Add.
+public struct DeviceOnlyItemsSection: View {
+    let rootViewModel: AppRootViewModel
+
+    public init(rootViewModel: AppRootViewModel) {
+        self.rootViewModel = rootViewModel
+    }
+
+    public var body: some View {
+        let monitor = rootViewModel.syncMonitor
+        if monitor.deviceOnlyCount > 0, !monitor.isConnecting {
+            Section {
+                Text(MergeAskRules.deviceOnlyRowText(count: monitor.deviceOnlyCount))
+                Button(MergeAskRules.addLabel) { Task { await rootViewModel.addDeviceItemsToAccount() } }
+                    .accessibilityHint(MergeAskRules.deviceOnlyRowHint)
+            }
+        }
+    }
+}
+
 extension View {
     /// Asks "Add this device's items to your account?" whenever `syncMonitor.mergeQuestion` is open. Attach once, high up.
     public func mergeAskDialog(_ rootViewModel: AppRootViewModel) -> some View {

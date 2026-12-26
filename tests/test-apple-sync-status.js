@@ -113,7 +113,10 @@ function judgeQuestion(merge, viewsSrc) {
     const p = [];
     const answer = funcBody(merge, 'answerMergeQuestion');
     const moves = (merge.match(/moveDeviceItemsToAccount\(/g) || []).length;
-    if (moves !== 1 || !/guard choice == \.add,[^\n]*\n[\s\S]*moveDeviceItemsToAccount\(/.test(answer)) p.push('moving the device\'s items is not reachable only through the "add" answer');
+    // The one move lives in addDeviceItemsToAccount(); the question reaches it only after `guard choice == .add`, and the only other
+    // way in is the Account screen's own "Add to My Account" button (`AccountView`, a deliberate press).
+    if (moves !== 1 || !/func addDeviceItemsToAccount\(\)[\s\S]*moveDeviceItemsToAccount\(/.test(merge)) p.push('moving the device\'s items is not done in the one addDeviceItemsToAccount()');
+    if (!/guard choice == \.add else \{ return \}\s*\n\s*await addDeviceItemsToAccount\(\)/.test(answer)) p.push('the question reaches the move without checking for the "add" answer');
     const alertAt = viewsSrc.search(/content\.alert\(/);
     const buttons = (viewsSrc.slice(alertAt).match(/\bButton\(/g) || []).length;
     if (buttons !== 2) p.push('the question has ' + buttons + ' buttons, not 2');
@@ -162,7 +165,7 @@ check('self-test: a count that skips the profile outbox is caught', judgeOneQueu
 check('self-test: a count that counts every row (not only marked) is caught', judgeOneQueue(a6, mutate(vmStatus, /savedFavoriteRows\(owner: account\.owner\)\.filter\(\\\.isMarked\)/, 'savedFavoriteRows(owner: account.owner)')).length > 0);
 check('self-test: a read of an old waiting list is caught', judgeOneQueue(a6.concat([['X/SyncStatusX.swift', 'let x = try await offlineStore.pendingFavoriteOps()']]), vmStatus).length > 0);
 check('self-test: a call to an old write function is caught', judgeNoOldWrites(featureSrcAll.concat([['X.swift', 'try await offlineStore.' + oldStoreWriters[0] + '(x)']]), oldStoreWriters).length > 0);
-check('self-test: moving the device\'s items on any answer is caught', judgeQuestion(mutate(vmMerge, /guard choice == \.add, /, 'guard '), views).length > 0);
+check('self-test: moving the device\'s items on any answer is caught', judgeQuestion(mutate(vmMerge, /guard choice == \.add else \{ return \}\n/, ''), views).length > 0);
 check('self-test: closing the question as "add" is caught', judgeQuestion(vmMerge, mutate(views, /set: \{ if !\$0, monitor\.mergeQuestion != nil \{ rootViewModel\.submitMergeAnswer\(\.keepOnDevice\)/, 'set: { if !$0, monitor.mergeQuestion != nil { rootViewModel.submitMergeAnswer(.add)')).length > 0);
 check('self-test: a third button is caught', judgeQuestion(vmMerge, views.replace(/(\} message:)/, 'Button("Replace") { }\n$1')).length > 0);
 check('self-test: a worker that sends while paused is caught', jp({ sync: mutate(savedItemsSrc, /sending: !writesPausedNow/, 'sending: true') }).length > 0);

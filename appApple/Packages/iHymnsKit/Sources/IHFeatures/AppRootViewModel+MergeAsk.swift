@@ -6,10 +6,11 @@
 //
 // DETAILED: #2300 step S6. The older "hold everything until the question is answered" machinery is gone: items made
 // without an account are stored as the device's own, are never sent, and are never mixed into an account's items
-// (`OfflineStore.moveDeviceItemsToAccount` is the only way they join one). The question itself comes back in step S7;
-// until then nothing raises `mergeQuestion`. The two answers below are the plan's: "Add to My Account" moves the
-// device's items to the open account as unsent and sends them; "Keep Only on This Device" (or closing the question)
-// changes nothing.
+// (`OfflineStore.moveDeviceItemsToAccount` is the only way they join one). Step S7: a sign-in the person made by hand,
+// with items of the device's own, raises `mergeQuestion` once; a start-up sign-in never does. The two answers are the
+// plan's: "Add to My Account" moves the device's items to the open account as unsent and sends them; "Keep Only on This
+// Device" (or closing the question) changes nothing and sends nothing. The same Add is offered later by the Account
+// screen's "N items only on this device" row (`addDeviceItemsToAccount()`).
 import Foundation
 import IHModels
 import IHPersistence
@@ -21,6 +22,7 @@ extension AppRootViewModel {
         // #2280 — the kind of reader depends on who is signed in (a licence), so ask again now.
         await refreshContentScope()
         await refreshAccountState()
+        await askAboutDeviceItems(interactive: interactive)
         await syncAccount()
         // PR 3b (I4): the shared settings, when the site has the new account sync switched on. A no-op otherwise.
         await syncProfileSettings()
@@ -47,7 +49,25 @@ extension AppRootViewModel {
             monitor.answerRunning = false
         }
         monitor.mergeQuestion = nil
-        guard choice == .add, case .open(let account) = await refreshAccountState() else { return }
+        guard choice == .add else { return }
+        await addDeviceItemsToAccount()
+    }
+
+    /// Raises the question when a hand sign-in finds items kept only on this device. Nothing is held while it is open:
+    /// device-only items are separate rows and are never sent. A no-op unless an account is open.
+    func askAboutDeviceItems(interactive: Bool) async {
+        let monitor = syncMonitor
+        guard monitor.mergeQuestion == nil, case .open(let account) = monitor.accountState,
+              let counts = try? await offlineStore.deviceOnlyCounts(),
+              MergeAskRules.mustAsk(interactive: interactive, favorites: counts.favorites, setlists: counts.setlists)
+        else { return }
+        monitor.mergeQuestion = MergeQuestion(userId: account.accountId, favorites: counts.favorites, setlists: counts.setlists)
+    }
+
+    /// "Add to My Account": moves the items kept only on this device to the open account as unsent, then sends. An item
+    /// the account already has is not duplicated. A no-op unless an account is open.
+    public func addDeviceItemsToAccount() async {
+        guard case .open(let account) = await refreshAccountState() else { return }
         if let snapshot = try? await offlineStore.moveDeviceItemsToAccount(accountId: account.accountId) { show(snapshot) }
         await syncAccount()
     }

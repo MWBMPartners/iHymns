@@ -97,19 +97,19 @@ struct MergeAskRulesTests {
         #expect(MergeAskRules.message(favorites: 0, setlists: 0).isEmpty)
     }
 
-    @Test("When to ask: items that are not yet this person's, never when there are none or they are already theirs")
+    @Test("When to ask: only a hand sign-in, only when this device holds items of its own")
     func whenToAsk() {
-        func ask(owner: Int?, open: Int? = nil, interactive: Bool, fav: Int = 0, lists: Int = 1) -> Bool {
-            MergeAskRules.mustAsk(userId: 7, owner: owner, askOpenFor: open, interactive: interactive, favorites: fav, setlists: lists)
-        }
-        #expect(ask(owner: nil, interactive: true))                          // signed in just now with items nobody has claimed
-        #expect(ask(owner: nil, interactive: false) == false)                // a silent start-up sign-in: the person is already using the app
-        #expect(ask(owner: nil, open: 7, interactive: false))                // an unanswered question survives a restart
-        #expect(ask(owner: 7, interactive: true) == false)                   // already this person's
-        #expect(ask(owner: 7, open: 7, interactive: true) == false)
-        #expect(ask(owner: 3, interactive: false))                           // another person's items are never claimed silently
-        #expect(ask(owner: nil, interactive: true, fav: 0, lists: 0) == false)
-        #expect(ask(owner: nil, interactive: true, fav: 2, lists: 0))
+        #expect(MergeAskRules.mustAsk(interactive: true, favorites: 0, setlists: 1))
+        #expect(MergeAskRules.mustAsk(interactive: true, favorites: 2, setlists: 0))
+        #expect(MergeAskRules.mustAsk(interactive: false, favorites: 2, setlists: 1) == false)   // start-up sign-in never asks
+        #expect(MergeAskRules.mustAsk(interactive: true, favorites: 0, setlists: 0) == false)    // nothing to add
+    }
+
+    @Test("The Account row says how many items are only on this device")
+    func rowWording() {
+        #expect(MergeAskRules.deviceOnlyRowText(count: 1) == "1 item only on this device")
+        #expect(MergeAskRules.deviceOnlyRowText(count: 3) == "3 items only on this device")
+        #expect(MergeAskRules.deviceOnlyRowText(count: 0).isEmpty)
     }
 
     @Test("Neither choice is destructive: both buttons say so, and the words match the web's")

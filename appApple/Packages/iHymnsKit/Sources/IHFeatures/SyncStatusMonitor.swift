@@ -50,16 +50,19 @@ public enum MergeAskRules {
         return "This device has \(list) that \(total == 1 ? "isn't" : "aren't") in your account. Add \(total == 1 ? "it" : "them")?"
     }
 
-    /// Should this sign-in ask? Pure, so a test can run the whole table.
-    /// - `owner`: whose items the device holds (nil = made before anyone signed in).
-    /// - `askOpenFor`: the account a still-open question belongs to.
-    public static func mustAsk(userId: Int, owner: Int?, askOpenFor: Int?, interactive: Bool, favorites: Int, setlists: Int) -> Bool {
-        if favorites + setlists == 0 { return false }
-        if owner == userId { return false }
-        if askOpenFor == userId { return true }
-        // A silent start-up sign-in with items nobody has claimed is the person already using the app: no question.
-        return interactive || owner != nil
+    /// Should this sign-in ask? Pure, so a test can run the whole table. Only a sign-in the person made by hand asks, and
+    /// only when this device holds items of its own. A start-up sign-in never asks (the "N items only on this device" row
+    /// on the Account screen is there for later).
+    public static func mustAsk(interactive: Bool, favorites: Int, setlists: Int) -> Bool {
+        interactive && favorites + setlists > 0
     }
+
+    /// The row on the Account screen: "3 items only on this device" ('' when there are none).
+    public static func deviceOnlyRowText(count: Int) -> String {
+        count > 0 ? "\(count) \(count == 1 ? "item" : "items") only on this device" : ""
+    }
+
+    public static let deviceOnlyRowHint = "Adds the items kept only on this device to your account, next to what is already there."
 }
 
 @MainActor

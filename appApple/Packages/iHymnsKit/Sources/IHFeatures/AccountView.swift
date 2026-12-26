@@ -147,6 +147,8 @@ public struct AccountView: View {
                 SavingPausedBanner(rootViewModel: rootViewModel)
             }
 
+            DeviceOnlyItemsSection(rootViewModel: rootViewModel) // #2300 S7
+
             #if os(iOS) || os(macOS) || os(visionOS)
             if rootViewModel.offersProfileScreens {
                 Section {

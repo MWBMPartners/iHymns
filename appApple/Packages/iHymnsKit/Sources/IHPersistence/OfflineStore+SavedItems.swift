@@ -112,6 +112,15 @@ extension OfflineStore {
         }
     }
 
+    /// How many favourites and set lists are kept only on this device (for the question's wording).
+    public func deviceOnlyCounts() async throws -> (favorites: Int, setlists: Int) {
+        try await dbQueue.read { database in
+            let favorites = try SavedFavoriteRecord.filter(Column("owner") == SavedOwner.device.rawValue).fetchCount(database)
+            let setlists = try SavedSetlistRecord.filter(Column("owner") == SavedOwner.device.rawValue).fetchCount(database)
+            return (favorites, setlists)
+        }
+    }
+
     // MARK: - Add to My Account
 
     /// Moves the items kept only on this device to `accountId`, as unsent. An item the account already has is
