@@ -55,6 +55,8 @@ public struct AccountView: View {
     @State private var isPresentingEditProfile = false
     @State private var isPresentingChangePassword = false
     @State private var isPresentingProfilePicture = false
+    @State private var isPresentingDownloadData = false
+    @State private var isPresentingMyRequests = false
     @State private var isSigningOut = false
     @State private var errorMessage: String?
     @State private var deviceStatus: DeviceSignInStatus?
@@ -111,6 +113,13 @@ public struct AccountView: View {
             .sheet(isPresented: $isPresentingProfilePicture) {
                 ProfilePictureView(rootViewModel: rootViewModel)
             }
+            // #2300 A4: download my data, and my song requests.
+            .sheet(isPresented: $isPresentingDownloadData) {
+                DownloadMyDataView(rootViewModel: rootViewModel)
+            }
+            .sheet(isPresented: $isPresentingMyRequests) {
+                MyRequestsView(rootViewModel: rootViewModel)
+            }
             #endif
     }
 
@@ -142,6 +151,16 @@ public struct AccountView: View {
                     }
                 } header: {
                     Text("Your profile")
+                }
+            }
+            if rootViewModel.offersAccountData {
+                Section {
+                    Button("My Requests") { isPresentingMyRequests = true }
+                        .accessibilityHint("Opens the songs you asked us to add and what happened to each.")
+                    Button("Download My Data") { isPresentingDownloadData = true }
+                        .accessibilityHint("Opens a screen to fetch a file of everything we hold about you, then share or save it.")
+                } header: {
+                    Text("Your data")
                 }
             }
             #endif
