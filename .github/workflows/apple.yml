@@ -122,6 +122,7 @@ jobs:
           node tests/test-apple-session-controller-rules.js
           node tests/test-apple-sign-out-guard.js
           node tests/test-apple-sync-status.js
+          node tests/test-apple-devices-and-deletion.js
 
       - name: SwiftLint
         if: ${{ steps.xcode.outputs.ok == 'true' }}

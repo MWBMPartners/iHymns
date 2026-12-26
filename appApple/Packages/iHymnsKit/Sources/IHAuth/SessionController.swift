@@ -49,6 +49,7 @@
 import Foundation
 import IHAPI
 import IHLog
+import IHModels
 
 /// The current authentication state of the app.
 ///
@@ -104,6 +105,11 @@ public actor SessionController {
 
     /// Guards `restoreFromStorage`: one swap at a time inside the actor.
     var isRestoring = false
+
+    /// True when the sign-in this actor last completed by hand cancelled a waiting 30-day deletion (the server's
+    /// `deletion_cancelled`, #2300 W10). Read once with `takeSignInCancelledDeletion()` so the welcome-back
+    /// message is shown once.
+    var signInCancelledDeletion = false
 
     /// A revoked local copy still needs verified removal.
     public internal(set) var needsSavedSignInRemoval = false
@@ -183,6 +189,7 @@ public actor SessionController {
         // PR 3b (I2c): carry this install's details so the server gives this device its own row.
         let device = await currentDeviceDetails()
         let session = try await apiClient.authLogin(username: username, password: password, captchaToken: captchaToken, device: device)
+        signInCancelledDeletion = session.deletionCancelled
         // Private `userId:` overload (#1505) — this call site already
         // knows who just signed in, for the `.notice` transition log.
         try await signIn(token: session.token, userId: session.user.id)
@@ -206,6 +213,7 @@ public actor SessionController {
     public func signIn(email: String, code: String) async throws {
         let device = await currentDeviceDetails()
         let session = try await apiClient.authEmailLoginVerify(email: email, code: code, device: device)
+        signInCancelledDeletion = session.deletionCancelled
         // See `signIn(username:password:)`'s matching comment above.
         try await signIn(token: session.token, userId: session.user.id)
     }
@@ -338,7 +346,32 @@ public actor SessionController {
         guard case .signedIn = state else { throw APIError.unauthorized }
 
         try await apiClient.accountDelete(reauth: reauth)
+        await endSessionAfterAccountGone()
+    }
 
+    /// Deletes the account now, or asks for the 30-day deletion (`when`), proving it with `proof` (#2300 A7). Either
+    /// way the server has ended every sign-in of this account by the time it answers 200, so this device does the
+    /// same local teardown as a deletion: "signed out here" first, then the saved token, then the key copy.
+    ///
+    /// ELI5: "Delete it now, or in 30 days; once the server says yes, forget this sign-in."
+    ///
+    /// - Throws: Whatever `APIClient.accountDelete(proof:when:)` throws (wrap in `AccountRefusal`). Every failure
+    ///   leaves the sign-in untouched, exactly like the older method above.
+    public func deleteAccount(proof: AccountProof, when: AccountDeleteWhen) async throws -> AccountDeletionResult {
+        guard case .signedIn = state else { throw APIError.unauthorized }
+        let result = try await apiClient.accountDelete(proof: proof, when: when)
+        await endSessionAfterAccountGone()
+        return result
+    }
+
+    /// Reads, and forgets, whether the last hand sign-in cancelled a waiting deletion.
+    public func takeSignInCancelledDeletion() -> Bool {
+        defer { signInCancelledDeletion = false }
+        return signInCancelledDeletion
+    }
+
+    /// The local teardown shared by both deletion calls (the account is gone, or its sign-ins were all ended).
+    private func endSessionAfterAccountGone() async {
         // PR 3b: nothing of this account may sign back in here (flag first, then
         // the token, then the key). The shared item is left alone: the server
         // already deleted that token with the account. A leftover local copy

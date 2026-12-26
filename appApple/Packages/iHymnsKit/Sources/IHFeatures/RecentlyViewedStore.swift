@@ -124,6 +124,17 @@ public struct RecentlyViewedStore: @unchecked Sendable {
         defaults.set(data, forKey: key)
     }
 
+    /// Forgets one recorded song (#2300 A7: "remove from my history").
+    public func remove(songId: SongID) {
+        var existing = load()
+        let before = existing.count
+        existing.removeAll { $0.songId == songId }
+        guard existing.count != before else { return }
+        if existing.isEmpty { defaults.removeObject(forKey: key); return }
+        guard let data = try? JSONEncoder().encode(existing) else { return }
+        defaults.set(data, forKey: key)
+    }
+
     /// Forgets every recorded recently-viewed song.
     public func clear() {
         defaults.removeObject(forKey: key)

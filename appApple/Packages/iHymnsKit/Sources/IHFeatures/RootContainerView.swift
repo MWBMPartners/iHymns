@@ -247,6 +247,7 @@ public struct RootContainerView: View {
             .task { await RemoteLinkController.shared.prepare() }
             .remoteLinkPrompts()
             .mergeAskDialog(viewModel) // #2300 A6
+            .deletionCancelledNotice(viewModel) // #2300 A7
     }
     /// #2283 — on iPhone and iPad a link to one song opens it in the song side of the current list
     /// section (or Search if the current section is not a list), so the saved place, the layout and

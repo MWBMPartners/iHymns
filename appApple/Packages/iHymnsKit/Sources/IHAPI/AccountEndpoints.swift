@@ -155,6 +155,9 @@ extension Endpoint {
         return Endpoint(action: "song_history_remove", requiresAuth: true, httpMethod: "POST", httpBody: body, capturesAuthReasons: true)
     }
 
+    /// `song_history_clear`: take my name off every past view (the views stay as anonymous counts).
+    static let songHistoryClear = Endpoint(action: "song_history_clear", requiresAuth: true, httpMethod: "POST", capturesAuthReasons: true)
+
     static func songHistoryPause(paused: Bool) throws -> Endpoint {
         let body = try JSONEncoder().encode(PauseBody(paused: paused))
         return Endpoint(action: "song_history_pause", requiresAuth: true, httpMethod: "POST", httpBody: body, capturesAuthReasons: true)

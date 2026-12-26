@@ -47,6 +47,7 @@ extension AppRootViewModel {
     ///   same convention every other load path in this package uses.
     public func signIn(username: String, password: String, captchaToken: String? = nil) async throws {
         try await sessionController.signIn(username: username, password: password, captchaToken: captchaToken)
+        await noteWelcomeBackIfDeletionCancelled()
         await syncAfterSignIn(interactive: true)
     }
 
@@ -60,6 +61,7 @@ extension AppRootViewModel {
     ///   see that method's own doc comment.
     public func signIn(email: String, code: String) async throws {
         try await sessionController.signIn(email: email, code: code)
+        await noteWelcomeBackIfDeletionCancelled()
         await syncAfterSignIn(interactive: true)
     }
 

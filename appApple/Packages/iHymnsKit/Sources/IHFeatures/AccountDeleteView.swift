@@ -27,12 +27,24 @@
 //     `email` field for this screen to pre-fill from, so asking is the only
 //     option without a backend contract change, which is out of scope here.
 //
+// #2300 phase A7 UPDATE (the web's W10, decisions D-035 and D-049): where `app_status` says `accountDeletion` is true the
+// screen first offers "Delete in 30 days" (ticked first) and "Delete now". The 30-day choice keeps the account for 30
+// days; signing in again before the date cancels it; the date is stated plainly after the server says yes (UTC date with the
+// label, and "write the date down" when there is no email address). Where the server does not offer it, only the older
+// "Delete now" is shown and no `when` is sent, so an app older or newer than the server keeps working. Before anything is
+// asked of the server, waiting changes are sent and the rest asked about (the same question as sign-out, rule #54).
+// Refusals are worded from HTTP status plus reason word through `AccountDeletionRules` (409 `recent_account_help` is the
+// 7-day hold after a password reset or an email change; `graceOffered` is read from `app_status.accountDeletion`, which the
+// server computes with the same function). Proof is the password or the emailed code; there is no Sign in with Apple proof
+// because the app has no such sign-in (owner question in the handoff).
+//
 // Presented as a sheet from `AccountView`'s "Danger Zone" section. Every
 // failure renders via `APIError.accountDeleteUserFacingMessage`
 // (`APIError+UserFacing.swift`) — DISTINCT from `LoginView`'s
 // `userFacingMessage` because 401/429/409 need account-deletion-specific
 // wording (see that property's own doc comment).
 import IHAPI
+import IHModels
 import SwiftUI
 
 /// Which credential the user is proving their identity with — mirrors
@@ -54,7 +66,7 @@ private enum DeleteAccountEmailCodeStep {
 /// form, or the post-deletion confirmation.
 private enum DeleteAccountStep {
     case confirm
-    case succeeded
+    case succeeded(AccountDeletionResult, hasEmail: Bool)
 }
 
 /// The account-deletion screen: an irreversible-action warning, a
@@ -81,9 +93,22 @@ public struct AccountDeleteView: View {
     @State private var errorMessage: String?
     @State private var needsSavedSignInRemoval = false
 
+    // #2300 A7: which deletion, the question before it, and the unsent-changes question.
+    @State private var choice: AccountDeleteWhen
+    @State private var isConfirming = false
+    @State private var unsent: UnsentChanges?
+    @State private var unsentRetries = 0
+
     public init(rootViewModel: AppRootViewModel) {
         self.rootViewModel = rootViewModel
+        _choice = State(initialValue: AccountDeletionRules.defaultChoice(offersThirtyDay: rootViewModel.offersThirtyDayDeletion))
     }
+
+    /// The 30-day choice is shown only where the site offers it.
+    private var offersThirtyDay: Bool { rootViewModel.offersThirtyDayDeletion }
+
+    /// An account with no password can only prove itself with an emailed code.
+    private var passwordAvailable: Bool { rootViewModel.currentUser?.hasPassword != false }
 
     public var body: some View {
         NavigationStack {
@@ -91,11 +116,11 @@ public struct AccountDeleteView: View {
                 switch step {
                 case .confirm:
                     confirmForm
-                case .succeeded:
-                    succeededView
+                case .succeeded(let result, let hasEmail):
+                    succeededView(result, hasEmail: hasEmail)
                 }
             }
-            .navigationTitle("Delete Account")
+            .navigationTitle(AccountDeletionRules.screenTitle)
             .toolbar {
                 if case .confirm = step {
                     ToolbarItem(placement: .cancellationAction) {
@@ -104,6 +129,10 @@ public struct AccountDeleteView: View {
                 }
             }
             .disabled(isSubmitting)
+            .onAppear {
+                if email.isEmpty, let known = rootViewModel.currentUser?.email { email = known }
+                if !passwordAvailable { reauthMode = .emailCode }
+            }
         }
         // Prevents an accidental swipe-to-dismiss mid-submission from
         // leaving the caller uncertain whether the delete actually went
@@ -118,13 +147,34 @@ public struct AccountDeleteView: View {
     private var confirmForm: some View {
         Form {
             Section {
-                Label("This action is permanent and cannot be undone.", systemImage: "exclamationmark.triangle.fill")
+                Label("This action is permanent once it is carried out.", systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.red)
-                Text("Deleting your account permanently removes your profile, favourites, setlists, and every other piece of data associated with it.")
+                Text(AccountDeletionRules.warningLine)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
 
+            if offersThirtyDay {
+                Section {
+                    Picker("When to delete", selection: $choice) {
+                        Text(AccountDeletionRules.thirtyDayLabel).tag(AccountDeleteWhen.grace)
+                        Text(AccountDeletionRules.nowLabel).tag(AccountDeleteWhen.now)
+                    }
+                    .pickerStyle(.inline)
+                    .accessibilityHint("Delete in 30 days keeps your account for 30 days so you can change your mind. Delete now erases it straight away.")
+                    .onChange(of: choice) { _, _ in errorMessage = nil }
+                } footer: {
+                    Text(choice == .grace ? AccountDeletionRules.thirtyDayExplanation : AccountDeletionRules.nowExplanation)
+                }
+            } else {
+                Section {
+                    Text(AccountDeletionRules.nowExplanation)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if passwordAvailable {
             Section {
                 Picker("Re-authenticate with", selection: $reauthMode) {
                     ForEach(DeleteAccountReauthMode.allCases) { option in
@@ -144,6 +194,7 @@ public struct AccountDeleteView: View {
                 .accessibilityHint("Choose how to prove it is you before the account is deleted.")
                 .onChange(of: reauthMode) { _, _ in errorMessage = nil }
             }
+            }
 
             switch reauthMode {
             case .password:
@@ -161,6 +212,35 @@ public struct AccountDeleteView: View {
             }
         }
         .ihAnnounce(errorMessage)
+        .confirmationDialog(
+            AccountDeletionRules.confirmTitle(choice),
+            isPresented: $isConfirming,
+            titleVisibility: .visible
+        ) {
+            Button(choice == .grace ? AccountDeletionRules.thirtyDayLabel : AccountDeletionRules.nowLabel, role: .destructive) {
+                Task { await performDelete(discardUnsent: false) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(AccountDeletionRules.confirmMessage(choice))
+        }
+        .confirmationDialog(
+            "Some changes have not reached your account",
+            isPresented: Binding(get: { unsent != nil }, set: { if !$0 { unsent = nil } }),
+            titleVisibility: .visible,
+            presenting: unsent
+        ) { _ in
+            if unsentRetries < 3 {
+                Button("Try again") {
+                    unsentRetries += 1
+                    Task { await performDelete(discardUnsent: false) }
+                }
+            }
+            Button("Delete Anyway", role: .destructive) { Task { await performDelete(discardUnsent: true) } }
+            Button("Cancel", role: .cancel) { unsentRetries = 0 }
+        } message: { pending in
+            Text(AccountDeletionRules.unsentMessage(pending))
+        }
     }
 
     // MARK: - Password mode
@@ -169,21 +249,16 @@ public struct AccountDeleteView: View {
     private var passwordFields: some View {
         Section {
             SecureField("Current password", text: $password)
-                .onSubmit { Task { await deleteWithPassword() } }
         }
         Section {
             Button(role: .destructive) {
-                Task { await deleteWithPassword() }
+                isConfirming = true
             } label: {
-                submitLabel("Permanently Delete Account")
+                submitLabel(deleteButtonTitle)
             }
             .disabled(password.isEmpty)
-            .accessibilityHint(password.isEmpty ? "Enter your current password first." : "Deletes your account for good. This cannot be undone.")
+            .accessibilityHint(password.isEmpty ? "Enter your current password first." : deleteButtonHint)
         }
-    }
-
-    private func deleteWithPassword() async {
-        await performDelete(reauth: .password(password))
     }
 
     // MARK: - Email-code mode
@@ -220,15 +295,15 @@ public struct AccountDeleteView: View {
                     #if os(iOS) || os(visionOS)
                     .keyboardType(.numberPad)
                     #endif
-                    .onSubmit { Task { await deleteWithEmailCode() } }
             }
             Section {
                 Button(role: .destructive) {
-                    Task { await deleteWithEmailCode() }
+                    isConfirming = true
                 } label: {
-                    submitLabel("Permanently Delete Account")
+                    submitLabel(deleteButtonTitle)
                 }
                 .disabled(code.trimmingCharacters(in: .whitespaces).count != 6)
+                .accessibilityHint(deleteButtonHint)
 
                 Button("Use a Different Email") {
                     emailCodeStep = .requestCode
@@ -236,6 +311,7 @@ public struct AccountDeleteView: View {
                     errorMessage = nil
                     emailRequestConfirmation = nil
                 }
+                .accessibilityHint("Goes back so you can ask for a new code.")
             }
         }
     }
@@ -255,41 +331,62 @@ public struct AccountDeleteView: View {
         }
     }
 
-    private func deleteWithEmailCode() async {
-        await performDelete(reauth: .emailCode(code))
-    }
-
     // MARK: - Shared submit
 
-    /// Runs `rootViewModel.deleteAccount(reauth:)` and, on success, advances
-    /// to `.succeeded`. A failure leaves `step` at `.confirm` with
-    /// `errorMessage` set — `AppRootViewModel.deleteAccount(reauth:)`'s own
-    /// doc comment guarantees every failure case leaves local session state
-    /// untouched, so simply staying on this screen and letting the user
-    /// retry (a different credential, or the same one again) is always
-    /// correct.
-    private func performDelete(reauth: AccountDeleteReauth) async {
+    private var deleteButtonTitle: String {
+        choice == .grace ? AccountDeletionRules.thirtyDayLabel : "Delete Now"
+    }
+
+    private var deleteButtonHint: String {
+        choice == .grace
+            ? "Asks you to confirm, then schedules your account for deletion in 30 days. Signing in again before then cancels it."
+            : "Asks you to confirm, then deletes your account for good. This cannot be undone."
+    }
+
+    /// The proof the person typed: the password, or the emailed code.
+    private var proof: AccountProof {
+        reauthMode == .password ? .password(password) : .emailCode(code.trimmingCharacters(in: .whitespaces))
+    }
+
+    /// Runs `rootViewModel.deleteAccount(proof:when:discardUnsent:)` and, on success, shows what the server did. Waiting
+    /// changes are sent first and, if any cannot be, the person is asked (nothing has been asked of the server yet). A failure
+    /// leaves `step` at `.confirm` with `errorMessage` set: `AppRootViewModel.deleteAccount` leaves local state untouched
+    /// on every failure, so staying here and trying again is always correct.
+    private func performDelete(discardUnsent: Bool) async {
         errorMessage = nil
         isSubmitting = true
         defer { isSubmitting = false }
+        // Read before the deletion clears who is signed in.
+        let hasEmail = !(rootViewModel.currentUser?.email ?? "").isEmpty
         do {
-            try await rootViewModel.deleteAccount(reauth: reauth)
+            let result = try await rootViewModel.deleteAccount(proof: proof, when: choice, discardUnsent: discardUnsent)
             needsSavedSignInRemoval = await rootViewModel.needsSavedSignInRemoval()
-            step = .succeeded
-        } catch let error as APIError {
-            errorMessage = error.accountDeleteUserFacingMessage
+            step = .succeeded(result, hasEmail: hasEmail)
+        } catch let blocked as SignOutBlockedByUnsentChanges {
+            unsent = blocked.unsent
         } catch {
-            errorMessage = "Something went wrong deleting your account. Please try again."
+            let refusal = AccountRefusal(error)
+            errorMessage = AccountDeletionRules.failureMessage(refusal, graceOffered: offersThirtyDay)
+            // The 7-day hold refuses "Delete now" but allows the 30-day choice: move the person to it.
+            if refusal.matches(409, .recentAccountHelp), offersThirtyDay { choice = .grace }
         }
     }
 
     // MARK: - Succeeded
 
-    private var succeededView: some View {
+    @ViewBuilder
+    private func succeededView(_ result: AccountDeletionResult, hasEmail: Bool) -> some View {
         ContentUnavailableView {
-            Label("Account Deleted", systemImage: "checkmark.circle.fill")
+            Label(
+                result.scheduled ? AccountDeletionRules.scheduledTitle : AccountDeletionRules.deletedTitle,
+                systemImage: result.scheduled ? "calendar.badge.clock" : "checkmark.circle.fill"
+            )
         } description: {
-            Text("Your account has been deleted.")
+            if result.scheduled {
+                Text(AccountDeletionRules.scheduledMessage(dueAt: result.deletionDueAt, hasEmail: hasEmail))
+            } else {
+                Text(AccountDeletionRules.deletedLine)
+            }
             if needsSavedSignInRemoval {
                 Text("This device could not remove the old saved sign-in. You can retry removing it from Account.")
             }

@@ -50,12 +50,17 @@ struct HistoryPauseRow: View {
     @AppStorage("ihPauseHistory") private var paused = false
     @State private var message: String?
     @State private var isChanging = false
+    @State private var isPresentingHistory = false
 
     var body: some View {
         Section {
             Toggle("Pause history", isOn: Binding(get: { paused }, set: { change(to: $0) }))
                 .disabled(isChanging)
                 .accessibilityHint("While on, songs you open are not added to your Recently Viewed list. Songs already there stay.")
+            #if os(iOS) || os(macOS) || os(visionOS)
+            Button("Manage Viewing History") { isPresentingHistory = true }
+                .accessibilityHint("Opens your viewing history, where you can remove a song or clear the list.")
+            #endif
             if let message {
                 Text(message)
                     .font(.footnote)
@@ -68,6 +73,9 @@ struct HistoryPauseRow: View {
             Text("A song still counts your visit in its totals, but not your name.")
         }
         .ihAnnounce(message)
+        #if os(iOS) || os(macOS) || os(visionOS)
+        .sheet(isPresented: $isPresentingHistory) { ViewingHistoryView(rootViewModel: rootViewModel) }
+        #endif
     }
 
     private func change(to wanted: Bool) {

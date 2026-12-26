@@ -57,6 +57,7 @@ public struct AccountView: View {
     @State private var isPresentingProfilePicture = false
     @State private var isPresentingDownloadData = false
     @State private var isPresentingMyRequests = false
+    @State private var isPresentingDevices = false
     @State private var isSigningOut = false
     @State private var errorMessage: String?
     @State private var deviceStatus: DeviceSignInStatus?
@@ -120,6 +121,12 @@ public struct AccountView: View {
             .sheet(isPresented: $isPresentingMyRequests) {
                 MyRequestsView(rootViewModel: rootViewModel)
             }
+            // #2300 A7: the devices list (names, last seen, rename, sign out one device).
+            .sheet(isPresented: $isPresentingDevices, onDismiss: {
+                Task { deviceStatus = await rootViewModel.deviceSignInStatus() }
+            }) {
+                DevicesView(rootViewModel: rootViewModel)
+            }
             #endif
     }
 
@@ -153,6 +160,14 @@ public struct AccountView: View {
                     }
                 } header: {
                     Text("Your profile")
+                }
+            }
+            if rootViewModel.offersDevicesList {
+                Section {
+                    Button("Your Devices") { isPresentingDevices = true }
+                        .accessibilityHint("Opens the devices signed in to your account, where you can rename one or sign one out.")
+                } header: {
+                    Text("Devices")
                 }
             }
             if rootViewModel.offersAccountData {
@@ -197,7 +212,9 @@ public struct AccountView: View {
             // Out" — an irreversible, whole-account deletion must read as
             // categorically more serious than a harmless sign-out.
             Section {
-                Text("Deleting your account permanently removes your profile, favourites, setlists, and all associated data. This cannot be undone.")
+                Text(rootViewModel.offersThirtyDayDeletion
+                    ? "Deleting your account removes your profile, favourites, set lists and all associated data. You can delete now, or in 30 days; signing in again before then cancels it."
+                    : "Deleting your account permanently removes your profile, favourites, setlists, and all associated data. This cannot be undone.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 Button(role: .destructive) {

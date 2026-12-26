@@ -69,6 +69,8 @@ public final class SyncStatusMonitor {
     public internal(set) var refused = false
     public internal(set) var waiting = 0
     public internal(set) var mergeQuestion: MergeQuestion?
+    /// True right after a sign-in that cancelled a waiting 30-day deletion: the welcome-back message is showing (#2300 A7).
+    public internal(set) var deletionCancelledNotice = false
     /// True while a Retry / Check Again is running (the button shows it and is not pressed twice).
     public internal(set) var isRetrying = false
 

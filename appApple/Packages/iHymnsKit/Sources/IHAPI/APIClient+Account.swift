@@ -145,6 +145,13 @@ extension APIClient {
         return Self.decodeRemovedCount(from: data)
     }
 
+    /// Takes my name off every past view on every device. Returns how many views were unlinked.
+    @discardableResult
+    public func songHistoryClear() async throws -> Int {
+        let data = try await performOnce(.songHistoryClear)
+        return Self.decodeClearedCount(from: data)
+    }
+
     /// Pauses or resumes my viewing history. Returns the state the server holds.
     @discardableResult
     public func songHistoryPause(paused: Bool) async throws -> Bool {

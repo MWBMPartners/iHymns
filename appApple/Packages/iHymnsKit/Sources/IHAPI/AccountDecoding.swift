@@ -63,6 +63,11 @@ extension APIClient {
         return (try? JSONDecoder().decode(Envelope.self, from: data))?.removed ?? 0
     }
 
+    nonisolated static func decodeClearedCount(from data: Data) -> Int {
+        struct Envelope: Decodable { let cleared: Int? }
+        return (try? JSONDecoder().decode(Envelope.self, from: data))?.cleared ?? 0
+    }
+
     nonisolated static func decodePaused(from data: Data) -> Bool? {
         struct Envelope: Decodable { let paused: Bool? }
         return (try? JSONDecoder().decode(Envelope.self, from: data))?.paused
