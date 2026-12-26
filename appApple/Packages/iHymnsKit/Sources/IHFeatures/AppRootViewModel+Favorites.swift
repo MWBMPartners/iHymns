@@ -76,7 +76,9 @@ extension AppRootViewModel {
     /// it — a `.offline`/`.maintenance`/`.server` hiccup here must never
     /// blank out favourites the user can see perfectly well offline.
     public func refreshFavoritesFromServer() async {
-        guard await isSignedInNow() else { return }
+        guard await isSignedInNow(), syncMonitor.mergeQuestion == nil else { return }
+        // #2300 A6 — never replace the device's list over the top of a change that has not reached the account yet.
+        if let waiting = try? await offlineStore.pendingFavoriteOps(), !waiting.isEmpty { return }
         guard let entries = try? await apiClient.favorites() else { return }
         try? await offlineStore.replaceFavorites(with: entries)
         favorites = (try? await offlineStore.allFavorites()) ?? favorites
@@ -127,7 +129,7 @@ extension AppRootViewModel {
     /// skipped rather than crashing; it's inert dead weight, not a
     /// correctness hazard.
     public func flushPendingFavoriteOps() async {
-        guard await isSignedInNow() else { return }
+        guard await isSignedInNow(), !sendsAreHeld else { return }
         guard let ops = try? await offlineStore.pendingFavoriteOps() else { return }
 
         for pendingOp in ops {
@@ -141,9 +143,11 @@ extension AppRootViewModel {
                     try await apiClient.favoritesRemove(songId: songId)
                 }
                 try? await offlineStore.dequeuePendingFavoriteOp(songId: songId)
+                await noteSyncSuccess()
             } catch {
                 // Still failing — leave it queued for the NEXT flush
                 // attempt rather than losing the user's intent.
+                await noteSyncFailure(error)
                 continue
             }
         }
@@ -156,12 +160,20 @@ extension AppRootViewModel {
         favorites.removeAll { $0.songId == songId }
         try? await offlineStore.removeFavorite(songId)
 
+        // #2300 A6 — while sending is held (saving paused, or the merge question open) the change is only queued.
+        guard !sendsAreHeld else {
+            try? await offlineStore.enqueuePendingFavoriteOp(PendingFavoriteOp(songId: songId, operation: .remove, favorite: nil))
+            await refreshSyncStatus()
+            return
+        }
         do {
             try await apiClient.favoritesRemove(songId: songId)
             try? await offlineStore.dequeuePendingFavoriteOp(songId: songId)
+            await noteSyncSuccess()
         } catch {
             let pendingOp = PendingFavoriteOp(songId: songId, operation: .remove, favorite: nil)
             try? await offlineStore.enqueuePendingFavoriteOp(pendingOp)
+            await noteSyncFailure(error)
         }
     }
 
@@ -188,12 +200,19 @@ extension AppRootViewModel {
         favorites.insert(favorite, at: 0)
         try? await offlineStore.upsertFavorite(favorite)
 
+        guard !sendsAreHeld else {
+            try? await offlineStore.enqueuePendingFavoriteOp(PendingFavoriteOp(songId: songId, operation: .add, favorite: favorite))
+            await refreshSyncStatus()
+            return
+        }
         do {
             _ = try await apiClient.favoritesSync(mode: .merge, favorites: [favorite.asEntry])
             try? await offlineStore.dequeuePendingFavoriteOp(songId: songId)
+            await noteSyncSuccess()
         } catch {
             let pendingOp = PendingFavoriteOp(songId: songId, operation: .add, favorite: favorite)
             try? await offlineStore.enqueuePendingFavoriteOp(pendingOp)
+            await noteSyncFailure(error)
         }
     }
 }

@@ -58,8 +58,10 @@ extension AppRootViewModel {
     /// ELI5: "Ask the server for the real, complete setlists list — but
     /// first make sure it already knows about anything I changed offline."
     public func refreshSetlistsFromServer() async {
-        guard await isSignedInNow() else { return }
+        guard await isSignedInNow(), syncMonitor.mergeQuestion == nil else { return }
         await flushPendingSetlistOps()
+        // #2300 A6 — never replace the device's lists over the top of a change that has not reached the account yet.
+        if let waiting = try? await offlineStore.pendingSetlistOps(), !waiting.isEmpty { return }
         guard let authoritative = try? await apiClient.userSetlists() else { return }
         try? await offlineStore.replaceSetlists(with: authoritative)
         setlists = withoutHeldDeletes((try? await offlineStore.allSetlists()) ?? setlists)
@@ -191,7 +193,7 @@ extension AppRootViewModel {
     ///
     /// ELI5: "Tell the server about every setlist change I made offline."
     public func flushPendingSetlistOps() async {
-        guard await isSignedInNow() else { return }
+        guard await isSignedInNow(), !sendsAreHeld else { return }
         guard let ops = try? await offlineStore.pendingSetlistOps(), !ops.isEmpty else { return }
         await pushCurrentSetlistsToServer()
     }
@@ -231,6 +233,7 @@ extension AppRootViewModel {
         if !succeeded && operation != .delete {
             try? await offlineStore.enqueuePendingSetlistOp(pendingOp)
         }
+        if !succeeded { await refreshSyncStatus() }   // #2300 A6: the line counts the change that is now waiting
     }
 
     /// Attempts to push the device's CURRENT full `setlists` array to the
@@ -245,7 +248,7 @@ extension AppRootViewModel {
     /// - Returns: Whether the push succeeded.
     @discardableResult
     func pushCurrentSetlistsToServer() async -> Bool {
-        guard await isSignedInNow() else { return false }
+        guard await isSignedInNow(), !sendsAreHeld else { await refreshSyncStatus(); return false }
         let userId = currentUser?.id
         let since = userId.flatMap { setlistSyncStateStore.syncedAt(forUser: $0) }
         let deleted = (try? await offlineStore.pendingDeletedSetlistIds()) ?? []
@@ -254,12 +257,17 @@ extension AppRootViewModel {
         let ids = sent.map(\.id)
         let stampsSent = setlistEditStampStore.snapshot()
         let ages = setlistEditStampStore.ages(for: ids)
-        guard let result = try? await apiClient.syncSetlists(sent, mode: .replace, since: since, deleted: deleted, ages: ages) else {
+        let result: SetlistSyncResult
+        do {
+            result = try await apiClient.syncSetlists(sent, mode: .replace, since: since, deleted: deleted, ages: ages)
+        } catch {
+            await noteSyncFailure(error)
             return false
         }
         // The server now holds what was sent; a change made while the call was in flight keeps its note.
         setlistEditStampStore.forget(ids, unchangedSince: stampsSent)
         await absorbSetlistSyncResult(result, userId: userId)
+        await noteSyncSuccess()
         return true
     }
 

@@ -92,6 +92,11 @@ public struct SettingsView: View {
             storageSection
             activitySection
             privacySection
+            #if os(iOS) || os(macOS) || os(visionOS)
+            if rootViewModel.sessionState.isSignedIn, rootViewModel.offersProfileScreens {
+                HistoryPauseRow(rootViewModel: rootViewModel) // #2300 A6
+            }
+            #endif
             helpSection
             #if DEBUG
             developerSection
@@ -127,6 +132,11 @@ public struct SettingsView: View {
                 }
             }
             .accessibilityHint("Sign in or out, and manage your devices.")
+            // #2300 A6: has what I changed reached my account, and is saving paused?
+            if rootViewModel.sessionState.isSignedIn {
+                SyncStatusLineView(rootViewModel: rootViewModel)
+                SavingPausedBanner(rootViewModel: rootViewModel)
+            }
         }
     }
 

@@ -80,7 +80,8 @@ extension Endpoint {
         let body = try JSONEncoder().encode(
             SetlistsSyncRequestBody(mode: mode.rawValue, setlists: aged, since: since, deleted: deleted)
         )
-        return Endpoint(action: "user_setlists_sync", requiresAuth: true, httpMethod: "POST", httpBody: body)
+        // A6 (#2300): the reason word is kept so "saving is paused" (409 account_writes_off_here) is told apart from a fault.
+        return Endpoint(action: "user_setlists_sync", requiresAuth: true, httpMethod: "POST", httpBody: body, capturesRefusalReason: true)
     }
 
     /// `?action=setlist_share` — creates a NEW share (when `existingShareId`

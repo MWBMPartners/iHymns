@@ -210,6 +210,8 @@ public final class AppRootViewModel {
     /// Owns the shared-settings sync (PR 3b, I4): see `AppRootViewModel+ProfileSync.swift`.
     @ObservationIgnored
     let profileSync: ProfileSyncCoordinator
+    /// A6 (#2300): how the last send went, the waiting count, the open merge question (`+SyncStatus`, `+MergeAsk`).
+    public let syncMonitor = SyncStatusMonitor()
 
     /// Edits the server refused in the last set-list sync because the same
     /// setlist had changed on another device first (the server's copy is
@@ -384,10 +386,8 @@ public final class AppRootViewModel {
         liveObservationTask?.cancel()
     }
 
-    // WHERE THE BEHAVIOUR LIVES (each moved out of this file only to keep it
-    // under the repo's LOC-budget tripwire, `Scripts/loc-budget.sh`; a Swift
-    // extension cannot add stored properties, so every property those files
-    // use is declared above):
+    // WHERE THE BEHAVIOUR LIVES (moved out only to keep this file under the LOC-budget
+    // tripwire `Scripts/loc-budget.sh`; an extension cannot add stored properties, so they are above):
     //   - `cachedSongSummaries()`          -> `AppRootViewModel+Offline.swift`
     //   - `restoreSessionIfNeeded()`, `isSignedInNow()`, `observeSessionState()`,
     //     the sign-in/out entry points      -> `AppRootViewModel+Auth.swift`
@@ -396,4 +396,5 @@ public final class AppRootViewModel {
     //   - `loadCatalogue()`, `songDetail(id:)`, `songbooks()`, ... -> `AppRootViewModel+Catalog.swift`
     //   - `recordRecentlyViewed(_:)`        -> `AppRootViewModel+Activity.swift`
     //   - `loadAppStatus()`, `captchaRequired(for:)` -> `AppRootViewModel+Captcha.swift`
+    //   - sync status, merge question (A6)  -> `AppRootViewModel+SyncStatus.swift`, `+MergeAsk.swift`
 }

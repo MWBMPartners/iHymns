@@ -26,7 +26,7 @@ extension AppRootViewModel {
         try await sessionController.register(
             username: username, password: password, displayName: displayName, email: email, captchaToken: captchaToken
         )
-        await syncAfterSignIn()
+        await syncAfterSignIn(interactive: true)
     }
 
     /// Asks the server to email a reset link. The server always answers alike; the screen shows its own

@@ -246,6 +246,7 @@ public struct RootContainerView: View {
             // the questions "Show on TV" may ask.
             .task { await RemoteLinkController.shared.prepare() }
             .remoteLinkPrompts()
+            .mergeAskDialog(viewModel) // #2300 A6
     }
     /// #2283 — on iPhone and iPad a link to one song opens it in the song side of the current list
     /// section (or Search if the current section is not a list), so the saved place, the layout and

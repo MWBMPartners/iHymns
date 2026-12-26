@@ -1,0 +1,150 @@
+// AppRootViewModel+MergeAsk.swift
+// IHFeatures
+//
+// ELI5: When you sign in on a device that already holds set lists or favourites made before you signed in, the app asks
+// first: "Add them to your account?" It never copies them in, and never throws them away, without your answer.
+//
+// DETAILED: #2300 phase A6 (the web's W8, D-035 / D-036). Two answers, the web's: "Add to My Account" (the device's items
+// are sent next to what the account already holds, nothing removed) and "Keep Only on This Device" (the items are set
+// aside in `SetAsideStore`, read back to check, and only then removed from view; the account's own items are shown; the
+// set-aside items come back here when the person signs out). Closing the question means "keep only on this device": it
+// sends nothing and loses nothing. There is no destructive default. Until the question is answered NOTHING about saved
+// items is sent or replaced (`sendsAreHeld`), and an unanswered question survives a restart (`pendingAskUserId`).
+//
+// Decided in `MergeAskRules.mustAsk` (pure, tested as a table). A silent start-up sign-in with unclaimed items is the
+// person already using the app and does not ask; a sign-in the person just made does. "Add" never trusts the network:
+// each local item is queued first (the one offline queue, no second queue), so a failed send leaves it waiting, and the
+// account's list is only pulled in over the top once nothing of the device's is still waiting (see the guard in
+// `refreshSetlistsFromServer()` / `refreshFavoritesFromServer()`).
+import Foundation
+import IHModels
+import IHPersistence
+
+extension AppRootViewModel {
+    /// What a sign-in does after the person is known: asks first when the device holds items that are not yet this
+    /// person's, otherwise syncs as before and records that the device's items are theirs.
+    func syncAfterSignIn(interactive: Bool = false) async {
+        await refreshCurrentUser()
+        // #2280 — the kind of reader depends on who is signed in (a licence), so ask again now.
+        await refreshContentScope()
+        await loadFavoritesIfNeeded()
+        await loadSetlistsIfNeeded()
+        if let userId = currentUser?.id {
+            let monitor = syncMonitor
+            let ask = MergeAskRules.mustAsk(
+                userId: userId, owner: monitor.owner.ownerId, askOpenFor: monitor.owner.pendingAskUserId,
+                interactive: interactive, favorites: favorites.count, setlists: setlists.count
+            )
+            if ask {
+                monitor.owner.setPendingAsk(userId)
+                monitor.mergeQuestion = MergeQuestion(userId: userId, favorites: favorites.count, setlists: setlists.count)
+                // Settings are not saved items: they sync now. Saved items wait for the answer.
+                await syncProfileSettings()
+                await refreshSyncStatus()
+                return
+            }
+        } else if !favorites.isEmpty || !setlists.isEmpty {
+            // Who is signed in is not known (the profile read failed): do not guess whose items these are.
+            await noteSyncFailure(APIErrorPlaceholder.unknownOwner)
+            return
+        }
+        await finishSignInSync()
+        if let userId = currentUser?.id { syncMonitor.owner.setOwner(userId) }
+    }
+
+    /// Sends what the device queued, then pulls the account's lists, then syncs the shared settings.
+    func finishSignInSync() async {
+        await flushPendingFavoriteOps()
+        await refreshFavoritesFromServer()
+        // #181 setlists half — same flush-before-authoritative-pull ordering as favourites, for the identical reason.
+        await flushPendingSetlistOps()
+        await refreshSetlistsFromServer()
+        // PR 3b (I4): the shared settings, when the site has the new account sync switched on. A no-op otherwise.
+        await syncProfileSettings()
+        await refreshSyncStatus()
+    }
+
+    /// The person's answer (or the box being closed, which is `keepOnDevice`). Safe to call twice: the second call does nothing.
+    public func answerMergeQuestion(_ choice: MergeChoice) async {
+        guard let question = syncMonitor.mergeQuestion else { return }
+        switch choice {
+        case .add: await addDeviceItemsToAccount(question)
+        case .keepOnDevice: await keepDeviceItemsOnDevice(question)
+        }
+    }
+
+    /// "Add to My Account": queue every set list, make the items this person's, then send and pull. The favourites go in
+    /// one batch (or are queued one by one when sending is held or fails), so nothing is ever only in memory.
+    private func addDeviceItemsToAccount(_ question: MergeQuestion) async {
+        for list in setlists {
+            try? await offlineStore.enqueuePendingSetlistOp(PendingSetlistOp(setlistId: list.id, operation: .upsert, snapshot: list))
+        }
+        let toSend = favorites
+        syncMonitor.owner.setOwner(question.userId)
+        syncMonitor.owner.clearPendingAsk()
+        syncMonitor.mergeQuestion = nil
+        if !toSend.isEmpty {
+            var sent = false
+            if !sendsAreHeld {
+                do {
+                    _ = try await apiClient.favoritesSync(mode: .merge, favorites: toSend.map(\.asEntry))
+                    sent = true
+                    await noteSyncSuccess()
+                } catch {
+                    await noteSyncFailure(error)
+                }
+            }
+            if !sent {
+                for favourite in toSend {
+                    try? await offlineStore.enqueuePendingFavoriteOp(PendingFavoriteOp(songId: favourite.songId, operation: .add, favorite: favourite))
+                }
+            }
+        }
+        await finishSignInSync()
+    }
+
+    /// "Keep Only on This Device": set aside (and check it reads back) BEFORE anything is removed from view.
+    private func keepDeviceItemsOnDevice(_ question: MergeQuestion) async {
+        let items = SetAsideItems(setlists: setlists, favorites: favorites)
+        guard syncMonitor.setAside.add(items) else {
+            // Could not put them somewhere safe: change nothing, keep the question open, say there was a problem.
+            await noteSyncFailure(APIErrorPlaceholder.setAsideFailed)
+            return
+        }
+        try? await offlineStore.clearSetlists()
+        try? await offlineStore.clearAllPendingSetlistOps()
+        try? await offlineStore.clearFavorites()
+        setlistEditStampStore.clearAll()
+        setlists = []
+        favorites = []
+        syncMonitor.owner.setOwner(question.userId)
+        syncMonitor.owner.clearPendingAsk()
+        syncMonitor.mergeQuestion = nil
+        await finishSignInSync()
+    }
+
+    /// At sign-out (and account deletion): the items set aside come back as this device's own. Nothing is removed from
+    /// the box until every item is back in the offline store.
+    func restoreSetAsideItems() async {
+        let box = syncMonitor.setAside
+        let items = box.load()
+        syncMonitor.owner.clearAll()
+        guard !items.isEmpty else { return }
+        var allBack = true
+        for list in items.setlists {
+            do { try await offlineStore.upsertSetlist(list) } catch { allBack = false }
+        }
+        for favourite in items.favorites {
+            do { try await offlineStore.upsertFavorite(favourite) } catch { allBack = false }
+        }
+        setlists = items.setlists
+        favorites = items.favorites
+        if allBack { box.clear() }
+    }
+}
+
+/// Stand-in errors for the two cases that never reach the network, so they are told apart by KIND, not by a sentence.
+enum APIErrorPlaceholder: Error {
+    case unknownOwner
+    case setAsideFailed
+}

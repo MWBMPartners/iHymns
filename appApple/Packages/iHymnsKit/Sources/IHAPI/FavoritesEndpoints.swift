@@ -44,7 +44,7 @@ extension Endpoint {
     ///   documents — plain `String`/`Bool`/array fields, no dates).
     public static func favoritesSync(mode: FavoritesSyncMode, favorites: [FavoriteEntry]) throws -> Endpoint {
         let body = try JSONEncoder().encode(FavoritesSyncRequestBody(mode: mode.rawValue, favorites: favorites))
-        return Endpoint(action: "favorites_sync", requiresAuth: true, httpMethod: "POST", httpBody: body)
+        return Endpoint(action: "favorites_sync", requiresAuth: true, httpMethod: "POST", httpBody: body, capturesRefusalReason: true)
     }
 
     /// `?action=favorites_remove` — removes ONE song from the signed-in
@@ -53,7 +53,7 @@ extension Endpoint {
     /// - Throws: Only if `JSONEncoder` fails (see `favoritesSync` above).
     public static func favoritesRemove(songId: SongID) throws -> Endpoint {
         let body = try JSONEncoder().encode(FavoritesRemoveRequestBody(songId: songId.rawValue))
-        return Endpoint(action: "favorites_remove", requiresAuth: true, httpMethod: "POST", httpBody: body)
+        return Endpoint(action: "favorites_remove", requiresAuth: true, httpMethod: "POST", httpBody: body, capturesRefusalReason: true)
     }
 }
 

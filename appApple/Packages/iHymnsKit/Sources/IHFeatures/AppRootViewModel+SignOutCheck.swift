@@ -70,14 +70,9 @@ extension AppRootViewModel {
         await flushPendingFavoriteOps()
         await flushPendingSetlistOps()
         await syncProfileSettings()
-        // A queue that cannot be read is "unknown", not "zero": zero would let a sign-out wipe changes we never counted.
-        var couldNotCount = false
-        let favourites: Int
-        do { favourites = try await offlineStore.pendingFavoriteOps().count } catch { favourites = 0; couldNotCount = true }
-        let setlists: Int
-        do { setlists = try await offlineStore.pendingSetlistOps().count } catch { setlists = 0; couldNotCount = true }
-        let settings = currentUser.map { profileSync.pendingCount(userId: $0.id) } ?? 0
-        return UnsentChanges(favourites: favourites, setlists: setlists, settings: settings, couldNotCount: couldNotCount)
+        // The counting is `countUnsentChanges()` (`AppRootViewModel+SyncStatus.swift`), the one function the sync status
+        // line uses too. A queue that cannot be read is "unknown", not "zero" (`couldNotCount`).
+        return await countUnsentChanges()
     }
 
     /// Throws `SignOutBlockedByUnsentChanges` when there is unsent data and the caller did not say to discard it.

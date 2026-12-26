@@ -195,6 +195,7 @@ public struct TVRootView: View {
         .onChange(of: scenePhase) { _, newPhase in
             followCoordinator.setScenePhaseActive(newPhase == .active)
         }
+        .mergeAskDialog(viewModel) // #2300 A6
         .onOpenURL { url in
             // A Top Shelf tile (#2344) opens `ihymns://song/<id>`. The song goes through the same gated
             // fetch as every other press, so a song this reader may not see is refused, never shown.

@@ -47,7 +47,7 @@ extension AppRootViewModel {
     ///   same convention every other load path in this package uses.
     public func signIn(username: String, password: String, captchaToken: String? = nil) async throws {
         try await sessionController.signIn(username: username, password: password, captchaToken: captchaToken)
-        await syncAfterSignIn()
+        await syncAfterSignIn(interactive: true)
     }
 
     /// Signs in with an email + 6-digit code pair (from a prior
@@ -60,7 +60,7 @@ extension AppRootViewModel {
     ///   see that method's own doc comment.
     public func signIn(email: String, code: String) async throws {
         try await sessionController.signIn(email: email, code: code)
-        await syncAfterSignIn()
+        await syncAfterSignIn(interactive: true)
     }
 
     /// Requests a magic-link + 6-digit email login code for `email` — the
@@ -186,6 +186,8 @@ extension AppRootViewModel {
         try? await offlineStore.clearSetlists()
         // #2280 — a licensed reader's saved songs must not stay for whoever signs in next.
         await clearContentScopeAtSignOut()
+        // #2300 A6 — items the person chose to "Keep only on this device" come back as this device's own.
+        await restoreSetAsideItems()
     }
 
     /// Refreshes `currentUser` from `?action=auth_me` — `AccountView`'s
@@ -203,45 +205,8 @@ extension AppRootViewModel {
         currentUser = try? await apiClient.authMe()
     }
 
-    /// Runs after every successful sign-in (fresh username/password,
-    /// fresh email-code, OR a `restoreSessionIfNeeded()` that found a still
-    /// -valid Keychain token): refreshes the signed-in identity, loads the
-    /// LOCAL favourites cache (instant, offline-first), drains any queued
-    /// offline favourite actions, THEN pulls the server's authoritative
-    /// favourites list.
-    ///
-    /// ELI5: "Just signed in — go find out who I am, and make sure my
-    /// favourites are all caught up with the server."
-    ///
-    /// DETAILED: `flushPendingFavoriteOps()` runs BEFORE
-    /// `refreshFavoritesFromServer()` deliberately — the latter REPLACES the
-    /// local cache with the server's authoritative list
-    /// (`OfflineStore.replaceFavorites(with:)`), which would otherwise wipe
-    /// out a favourite the user toggled while offline moments ago but that
-    /// hasn't reached the server yet. Flushing first means, by the time the
-    /// authoritative pull happens, the server already agrees with whatever
-    /// was queued (or the flush itself failed — still offline — in which
-    /// case the SUBSEQUENT `refreshFavoritesFromServer()` fails too, for the
-    /// identical reason, and the local cache is correctly left untouched
-    /// either way).
-    func syncAfterSignIn() async {
-        await refreshCurrentUser()
-        // #2280 — the kind of reader depends on who is signed in (a licence), so ask again now.
-        await refreshContentScope()
-        await loadFavoritesIfNeeded()
-        await flushPendingFavoriteOps()
-        await refreshFavoritesFromServer()
-        // #181 setlists half — same flush-before-authoritative-pull ordering
-        // as the favourites sequence above, for the identical reason (a
-        // setlist edited moments ago offline must not be wiped by the
-        // server's still-stale authoritative list arriving first).
-        await loadSetlistsIfNeeded()
-        await flushPendingSetlistOps()
-        await refreshSetlistsFromServer()
-        // PR 3b (I4): the shared settings (theme, colour-vision mode, text size, ...),
-        // when the site has the new account sync switched on. A no-op otherwise.
-        await syncProfileSettings()
-    }
+    // `syncAfterSignIn(interactive:)` (what every sign-in runs, including the "ask before merging" question
+    // for items already on this device) lives in `AppRootViewModel+MergeAsk.swift` (#2300 phase A6).
 
     /// Re-hydrates sign-in state from the Keychain, but only once per app
     /// launch — safe to call from `RootContainerView`'s top-level `.task {}`

@@ -47,6 +47,7 @@ public struct FavoritesView: View {
                 await rootViewModel.loadFavoritesIfNeeded()
                 await rootViewModel.refreshFavoritesFromServer()
             }
+            .safeAreaInset(edge: .top) { SavingPausedBanner(rootViewModel: rootViewModel, padded: true) } // #2300 A6
     }
 
     @ViewBuilder

@@ -136,6 +136,8 @@ public struct AccountView: View {
         Form {
             Section {
                 identityRow
+                SyncStatusLineView(rootViewModel: rootViewModel)
+                SavingPausedBanner(rootViewModel: rootViewModel)
             }
 
             #if os(iOS) || os(macOS) || os(visionOS)

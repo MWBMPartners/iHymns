@@ -17,6 +17,7 @@
 // is the one hook that fires when SwiftUI's `@AppStorage` settings (text size,
 // show-chords) may have changed, which offer no write callback of their own.
 import Foundation
+import IHAPI
 import IHModels
 
 extension AppRootViewModel {
@@ -25,7 +26,14 @@ extension AppRootViewModel {
     /// ELI5: "Catch up my settings with my account."
     public func syncProfileSettings() async {
         guard await isSignedInNow(), appStatus?.profileSync == true, let userId = currentUser?.id else { return }
-        await profileSync.sync(userId: userId, apiClient: apiClient)
+        // #2300 A6: while saving is paused nothing is sent; the changes stay in the outbox and are counted.
+        if writesPausedNow { await refreshSyncStatus(); return }
+        switch await profileSync.sync(userId: userId, apiClient: apiClient) {
+        case .done: await noteSyncSuccess()
+        case .paused: syncMonitor.noteFailure(AccountPausedSignal.paused); await refreshSyncStatus()
+        case .failed: syncMonitor.failure = .other; await refreshSyncStatus()
+        case .off, .busy: await refreshSyncStatus()
+        }
     }
 
     /// Call when a shared setting changed on this device (or may have): syncs after a short pause.
@@ -40,6 +48,18 @@ extension AppRootViewModel {
     /// came to the front, catches the shared settings up.
     public func sceneBecameActive(_ isActive: Bool) {
         setLiveScenePhaseActive(isActive)
-        if isActive { profileSettingsChanged() }
+        if isActive {
+            profileSettingsChanged()
+            // #2300 A6: ask again whether saving is paused (at most every five minutes) and recount what is waiting.
+            Task { [weak self] in
+                await self?.pollSavingStatusIfStale()
+                await self?.refreshSyncStatus()
+            }
+        }
     }
+}
+
+/// The one refusal the shared-settings engine reports as an outcome (`.paused`), as an error `SyncFailureKind` reads.
+enum AccountPausedSignal {
+    static var paused: Error { APIError.server(status: 409, message: AccountReason.accountWritesOffHere.rawValue) }
 }

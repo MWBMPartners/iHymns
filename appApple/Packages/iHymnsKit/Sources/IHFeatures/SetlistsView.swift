@@ -108,6 +108,7 @@ public struct SetlistsView: View {
                 await rootViewModel.loadSetlistsIfNeeded()
                 await rootViewModel.refreshSetlistsFromServer()
             }
+            .safeAreaInset(edge: .top) { SavingPausedBanner(rootViewModel: rootViewModel, padded: true) } // #2300 A6
     }
 
     @ViewBuilder

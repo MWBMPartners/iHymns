@@ -60,7 +60,8 @@ enum ProfileSettingBindings {
         ProfileSettingBinding(id: "appearance.cvd", defaultsKey: "ihCvdMode", kind: .cvd),
         ProfileSettingBinding(id: "reading.textScale", defaultsKey: "ihLyricsTextScale", kind: .double),
         ProfileSettingBinding(id: "reading.showChords", defaultsKey: "ihLyricsShowChords", kind: .bool),
-        ProfileSettingBinding(id: "reading.dyslexia", defaultsKey: "ihDyslexiaReadingModeEnabled", kind: .bool)
+        ProfileSettingBinding(id: "reading.dyslexia", defaultsKey: "ihDyslexiaReadingModeEnabled", kind: .bool),
+        ProfileSettingBinding(id: "privacy.pauseHistory", defaultsKey: "ihPauseHistory", kind: .bool)
     ]
 
     static func binding(id: String) -> ProfileSettingBinding? {

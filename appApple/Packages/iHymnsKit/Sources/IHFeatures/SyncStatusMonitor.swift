@@ -1,0 +1,103 @@
+// SyncStatusMonitor.swift
+// IHFeatures
+//
+// ELI5: The small notebook that remembers how the last attempt to reach the account went, how many changes are still
+// waiting, and whether the "add this device's items to your account?" question is open.
+//
+// DETAILED: #2300 phase A6. `AppRootViewModel` holds ONE of these as a stored property (an extension cannot add one;
+// the file is at the repo's 400-line budget, so everything else about it lives in `+SyncStatus` and `+MergeAsk`). It
+// holds state only. It sends nothing and queues nothing: the one queue is the offline store's (set-list and favourite
+// operations) plus the shared-settings outbox, and `waiting` is only a COUNT of them, taken by
+// `AppRootViewModel.countUnsentChanges()`, the same count sign-out uses (rule #54). `refused` is the "saving is paused"
+// flag set by a refused write (409 plus `account_writes_off_here`); an `app_status` read that was started BEFORE the
+// latest refusal cannot clear it (`refusalSeq`), because it may be older than the refusal.
+import Foundation
+import IHModels
+
+/// The open question: "This device has 2 set lists that aren't in your account. Add them?"
+public struct MergeQuestion: Equatable, Sendable, Identifiable {
+    public let userId: Int
+    public let favorites: Int
+    public let setlists: Int
+    public var id: Int { userId }
+    public var message: String { MergeAskRules.message(favorites: favorites, setlists: setlists) }
+}
+
+/// The two answers. Closing the question counts as `keepOnDevice`: it sends nothing and loses nothing.
+public enum MergeChoice: Sendable, Equatable {
+    case add
+    case keepOnDevice
+}
+
+/// The words of the question (the web's, D-035 / D-036) and how it is decided. Pure.
+public enum MergeAskRules {
+    public static let title = "Add this device's items to your account?"
+    public static let detail = "If you keep them only on this device, they are not sent anywhere and they come back here when you sign out."
+    public static let addLabel = "Add to My Account"
+    public static let keepLabel = "Keep Only on This Device"
+    public static let addHint = "Sends this device's items to your account, next to what is already there. Nothing is removed."
+    public static let keepHint = "Sets this device's items aside. They are not sent anywhere and come back when you sign out."
+
+    /// "This device has 2 favourites and 1 set list that aren't in your account. Add them?" ('' when there is nothing).
+    public static func message(favorites: Int, setlists: Int) -> String {
+        var parts: [String] = []
+        if favorites > 0 { parts.append("\(favorites) \(favorites == 1 ? "favourite" : "favourites")") }
+        if setlists > 0 { parts.append("\(setlists) \(setlists == 1 ? "set list" : "set lists")") }
+        guard !parts.isEmpty else { return "" }
+        let total = favorites + setlists
+        let list = parts.count == 1 ? parts[0] : parts.dropLast().joined(separator: ", ") + " and " + parts[parts.count - 1]
+        return "This device has \(list) that \(total == 1 ? "isn't" : "aren't") in your account. Add \(total == 1 ? "it" : "them")?"
+    }
+
+    /// Should this sign-in ask? Pure, so a test can run the whole table.
+    /// - `owner`: whose items the device holds (nil = made before anyone signed in).
+    /// - `askOpenFor`: the account a still-open question belongs to.
+    public static func mustAsk(userId: Int, owner: Int?, askOpenFor: Int?, interactive: Bool, favorites: Int, setlists: Int) -> Bool {
+        if favorites + setlists == 0 { return false }
+        if owner == userId { return false }
+        if askOpenFor == userId { return true }
+        // A silent start-up sign-in with items nobody has claimed is the person already using the app: no question.
+        return interactive || owner != nil
+    }
+}
+
+@MainActor
+@Observable
+public final class SyncStatusMonitor {
+    public internal(set) var lastSuccessAt: Date?
+    public internal(set) var failure: SyncFailureKind?
+    public internal(set) var refused = false
+    public internal(set) var waiting = 0
+    public internal(set) var mergeQuestion: MergeQuestion?
+    /// True while a Retry / Check Again is running (the button shows it and is not pressed twice).
+    public internal(set) var isRetrying = false
+
+    @ObservationIgnored var refusalSeq = 0
+    @ObservationIgnored var lastStatusReadAt: Date?
+    @ObservationIgnored var owner = DataOwnerStore()
+    @ObservationIgnored var setAside = SetAsideStore()
+
+    public init() {}
+
+    func noteSuccess(now: Date = Date()) {
+        lastSuccessAt = now
+        failure = nil
+        refused = false
+    }
+
+    func noteFailure(_ error: Error) {
+        let kind = SyncFailureKind(error)
+        if kind == .paused {
+            refused = true
+            refusalSeq += 1
+        } else {
+            failure = kind
+        }
+    }
+
+    /// An `app_status` answer. Only an explicit true or false changes what is known; a missing flag changes nothing.
+    /// An answer asked before the latest refusal (`seqAtStart` differs) cannot clear that refusal.
+    func noteSavingAllowed(_ allowed: Bool?, seqAtStart: Int) {
+        if allowed == true, seqAtStart == refusalSeq { refused = false }
+    }
+}
