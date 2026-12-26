@@ -96,6 +96,16 @@ public final class SyncStatusMonitor {
     @ObservationIgnored var favoriteSeq: [SongID: Int] = [:]
     /// Never reset, so a number is never handed out twice.
     @ObservationIgnored private var favoriteSeqClock = 0
+    /// The latest change made to each set list, as a number that only goes up. A send reads these when it starts; when its
+    /// reply arrives, a list whose number moved on has a newer change waiting, so its queued entry stays and the account's
+    /// lists do not replace the device's.
+    @ObservationIgnored var setlistSeq: [String: Int] = [:]
+    /// Moves on with every set-list change and is never reset, so the same number is never handed out twice.
+    @ObservationIgnored private(set) var setlistSeqClock = 0
+    /// The set-list send that is running now (a chain of sends: only one request is out at a time).
+    @ObservationIgnored var setlistSendTask: Task<Bool, Never>?
+    /// True when a change was made while a send was running, so one more send follows.
+    @ObservationIgnored var setlistSendWanted = false
     @ObservationIgnored var lastStatusReadAt: Date?
     @ObservationIgnored var owner = DataOwnerStore()
     @ObservationIgnored var setAside = SetAsideStore()
@@ -120,10 +130,17 @@ public final class SyncStatusMonitor {
         return favoriteSeqClock
     }
 
+    /// Records a new change for the set list `id`.
+    func noteSetlistChange(_ id: String) {
+        setlistSeqClock += 1
+        setlistSeq[id] = setlistSeqClock
+    }
+
     /// Called when the device's per-person data is cleared.
     func startNewSession() {
         sessionNumber += 1
         favoriteSeq = [:]
+        setlistSeq = [:]
     }
 
     func setOwnerUnknown(_ unknown: Bool, interactive: Bool = false) {

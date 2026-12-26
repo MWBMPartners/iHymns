@@ -92,7 +92,7 @@ const bodyBuild = callArguments(endpoints, 'SetlistsSyncRequestBody');
 check('the endpoint hands `since` and `deleted` to the body', bodyBuild.length === 1 && /since\s*:\s*since/.test(bodyBuild[0].args) && /deleted\s*:\s*deleted/.test(bodyBuild[0].args), JSON.stringify(bodyBuild));
 
 /* ---- 4: where deleted comes from ---- */
-const setlistsVmFile = files.find((f) => f.endsWith('IHFeatures/AppRootViewModel+Setlists.swift'));
+const setlistsVmFile = files.find((f) => f.endsWith('IHFeatures/AppRootViewModel+SetlistSend.swift'));
 const setlistsVm = setlistsVmFile ? stripped.get(setlistsVmFile) : '';
 check('the view model builds `deleted` from the pending queue', /pendingDeletedSetlistIds\s*\(/.test(setlistsVm) && /deleted\s*:\s*deleted/.test(setlistsVm));
 check('the view model quotes the saved `syncedAt` as `since`', /syncedAt\s*\(\s*forUser/.test(setlistsVm) && /since\s*:\s*since/.test(setlistsVm));

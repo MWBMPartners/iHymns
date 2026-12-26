@@ -239,85 +239,11 @@ extension AppRootViewModel {
         // never pulled over a change that is not yet queued. A successful push removes the entry again.
         let pendingOp = PendingSetlistOp(setlistId: touchedSetlistId, operation: operation, snapshot: snapshot)
         try? await offlineStore.enqueuePendingSetlistOp(pendingOp)
+        // Noted after the entry is queued, so a send that began earlier can tell this change was not part of it.
+        syncMonitor.noteSetlistChange(touchedSetlistId)
 
         let succeeded = await pushCurrentSetlistsToServer()
         if !succeeded { await refreshSyncStatus() }   // #2300 A6: the line counts the change that is now waiting
-    }
-
-    /// Attempts to push the device's CURRENT full `setlists` array to the
-    /// server under `mode: .replace`, speaking set-list sync protocol 2
-    /// (#1661, #1675): it names the setlists deleted on purpose (`deleted`,
-    /// always sent, even when empty) and quotes the server's last `syncedAt`
-    /// reading (`since`). On success it absorbs the whole answer (see
-    /// `absorbSetlistSyncResult(_:userId:)`) and clears the ENTIRE pending
-    /// queue (this one call satisfies every row in it, per this file's
-    /// header). A no-op (returns `false`) while signed out.
-    ///
-    /// - Returns: Whether the push succeeded.
-    @discardableResult
-    func pushCurrentSetlistsToServer() async -> Bool {
-        guard await isSignedInNow() else { await refreshSyncStatus(); return false }
-        await resolveUnknownOwner()
-        guard !sendsAreHeld else { await refreshSyncStatus(); return false }
-        let userId = currentUser?.id
-        let since = userId.flatMap { setlistSyncStateStore.syncedAt(forUser: $0) }
-        let deleted = (try? await offlineStore.pendingDeletedSetlistIds()) ?? []
-        // Phase A5: say how long ago each changed list was edited here, so the server keeps the newest change.
-        let sent = setlists
-        let ids = sent.map(\.id)
-        let stampsSent = setlistEditStampStore.snapshot()
-        let ages = setlistEditStampStore.ages(for: ids)
-        let session = syncMonitor.sessionNumber
-        let result: SetlistSyncResult
-        do {
-            result = try await apiClient.syncSetlists(sent, mode: .replace, since: since, deleted: deleted, ages: ages)
-        } catch {
-            guard session == syncMonitor.sessionNumber else { return false }
-            await noteSyncFailure(error)
-            return false
-        }
-        // A reply for a person who is no longer signed in writes nothing and clears nothing.
-        guard session == syncMonitor.sessionNumber else { return false }
-        // The server now holds what was sent; a change made while the call was in flight keeps its note.
-        setlistEditStampStore.forget(ids, unchangedSince: stampsSent)
-        await absorbSetlistSyncResult(result, userId: userId)
-        await noteSyncSuccess()
-        return true
-    }
-
-    /// Takes in everything a successful sync answered with.
-    ///
-    /// ELI5: "The server answered — match our notebook to its list, forget
-    /// what was deleted elsewhere, note anything it refused, remember the time
-    /// stamp for next time, and clear the to-do queue."
-    ///
-    /// DETAILED: The server's `setlists` are authoritative, so the local cache
-    /// is replaced by them first. Each tombstoned id is then deleted locally
-    /// too; with a wholesale replace that is normally a no-op, but it keeps a
-    /// tombstoned setlist gone even if the replace ever stops being total.
-    /// `syncedAt` is stored only when the server gave one: a paused site
-    /// answers read-only with none, and the reading we already hold must
-    /// survive that. Conflicts are published for the screens; the refused
-    /// edit is already undone because the server's copy is in `setlists`.
-    private func absorbSetlistSyncResult(_ result: SetlistSyncResult, userId: Int?) async {
-        try? await offlineStore.replaceSetlists(with: result.setlists)
-        for tombstone in result.tombstones {
-            try? await offlineStore.deleteSetlistLocally(tombstone.id)
-        }
-        setlists = withoutHeldDeletes((try? await offlineStore.allSetlists()) ?? result.setlists)
-        setlistConflicts = result.conflicts
-        if let userId, let syncedAt = result.syncedAt {
-            setlistSyncStateStore.record(syncedAt, forUser: userId)
-        }
-        // A list still inside its Undo time was not part of what was sent: its queued change stays.
-        let held = Set(pendingSetlistDeletes.filter { !$0.isCommitting }.map(\.id))
-        if held.isEmpty {
-            try? await offlineStore.clearAllPendingSetlistOps()
-        } else if let ops = try? await offlineStore.pendingSetlistOps() {
-            for op in ops where !held.contains(op.setlistId) {
-                try? await offlineStore.dequeuePendingSetlistOp(setlistId: op.setlistId)
-            }
-        }
     }
 }
 

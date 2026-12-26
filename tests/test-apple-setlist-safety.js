@@ -68,7 +68,7 @@ function funcBody(code, name) {
 const safetyModel = strip(find('SetlistSafety.swift'), false);
 const vmSafety = strip(find('AppRootViewModel+SetlistSafety.swift'), false);
 const vmUndo = strip(find('AppRootViewModel+SetlistUndo.swift'), false);
-const vmSetlists = strip(find('AppRootViewModel+Setlists.swift'), false);
+const vmSetlists = strip(find('AppRootViewModel+Setlists.swift'), false) + '\n' + strip(find('AppRootViewModel+SetlistSend.swift'), false);
 const vmPrimary = strip(find('AppRootViewModel.swift'), false);
 const vmSignOut = strip(find('AppRootViewModel+SignOutCheck.swift'), false);
 const vmAuth = strip(find('AppRootViewModel+Auth.swift'), false);
