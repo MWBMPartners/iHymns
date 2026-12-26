@@ -223,6 +223,45 @@ function judgeHold(monitor, status, merge, auth, signOut, setlists, favourites) 
 }
 check('Saved items are held from sign-in until the decision, and sign-out treats an unknown owner as a question', judgeHold(monitorSrc, vmStatus, vmMerge, vmAuth, signOutSrc, setlistsSrc, favouritesSrc).length === 0, judgeHold(monitorSrc, vmStatus, vmMerge, vmAuth, signOutSrc, setlistsSrc, favouritesSrc).join('\n        '));
 
+/* ---------- 6c: a change is queued before anything can read who is signed in; the decision survives a restart ---------- */
+const storesSrc = strip(find('MergeAskStores.swift'));
+function judgeQueueFirstAndRestart(setlists, favourites, monitor, merge, auth, stores) {
+    const p = [];
+    const persist = funcBody(setlists, 'persistAndSync');
+    const queueAt = persist.search(/enqueuePendingSetlistOp\(/);
+    const pushAt = persist.search(/pushCurrentSetlistsToServer\(/);
+    if (queueAt < 0 || pushAt < 0 || queueAt > pushAt) p.push('a set-list change is not queued before the push reads who is signed in');
+    if (/if\s+operation\s*==\s*\.delete\s*\{[^}]*enqueuePendingSetlistOp/.test(persist)) p.push('the queueing is still only for deletes');
+    for (const fn of ['addFavoriteOptimistically', 'removeFavoriteOptimistically']) {
+        const body = funcBody(favourites, fn);
+        const q = body.search(/enqueuePendingFavoriteOp\(/);
+        const r = body.search(/resolveUnknownOwner\(\)/);
+        if (q < 0 || r < 0 || q > r) p.push(fn + ' does not queue the change before reading who is signed in');
+    }
+    if (!/isDeciding\s*&&\s*owner\.ownerId\s*==\s*nil/.test((monitor.match(/var deviceItemsUndecided[\s\S]*?\n    \}/) || [''])[0])) p.push('the sign-in hold with no agreed owner is not an undecided question at sign-out');
+    const reset = funcBody(auth, 'resetLocalUserState');
+    const loadAt = reset.search(/loadSetlistsIfNeeded\(\)/);
+    const aside = reset.search(/SetAsideItems\(setlists:/);
+    if (loadAt < 0 || aside < 0 || loadAt > aside) p.push('sign-out does not read the saved lists before setting them aside');
+    const hold = funcBody(merge, 'holdingDecision');
+    const owedAt = hold.search(/setDecisionOwed\(\)/);
+    const stepAt = hold.search(/try await step\(\)/);
+    if (owedAt < 0 || stepAt < 0 || owedAt > stepAt) p.push('a hand sign-in does not save the "decision still owed" note before it starts');
+    if (!/clearDecisionOwed\(\)/.test(funcBody(merge, 'decideAfterSignIn'))) p.push('the decision does not clear the "decision still owed" note');
+    const decide = funcBody(merge, 'decideAfterSignIn');
+    if (!/clearPendingAsk\(\)/.test(decide)) p.push('a decision that needs no question does not clear an old "question open" note');
+    const restore = funcBody(auth, 'restoreSessionIfNeeded');
+    if (!/syncAfterSignIn\(interactive:\s*syncMonitor\.owner\.decisionOwed\)/.test(restore)) p.push('a launch does not treat an owed decision as a hand sign-in');
+    const holdAt = restore.search(/isDeciding\s*=\s*true/);
+    const firstAwait = restore.indexOf('await');
+    if (holdAt < 0 || (firstAwait >= 0 && holdAt > firstAwait) || !/defer\s*\{\s*syncMonitor\.isDeciding\s*=\s*false/.test(restore)) p.push('the restore is not wrapped in the hold from its start');
+    if (!/ihDecisionOwedAfterSignIn/.test(stores) || !/var decisionOwed/.test(stores)) p.push('the "decision still owed" note is not kept on the device');
+    if (!/removeObject\(forKey:\s*owedKey\)[\s\S]*?\}\s*\}/.test((stores.match(/func clearAll\(\)[\s\S]*?\n    \}/) || [''])[0]) && !/owedKey/.test((stores.match(/func clearAll\(\)[\s\S]*?\n    \}/) || [''])[0])) p.push('sign-out does not forget the "decision still owed" note');
+    return p;
+}
+const qr = () => judgeQueueFirstAndRestart(setlistsSrc, favouritesSrc, monitorSrc, vmMerge, vmAuth, storesSrc);
+check('Changes are queued before the owner is read, and an owed decision survives a restart', qr().length === 0, qr().join('\n        '));
+
 /* ---------- 7: self-tests ---------- */
 check('self-test: a second queue type is caught', judgeOneQueue(a6.concat([['X/SyncStatusQueue.swift', 'struct SyncQueue {}']]), vmStatus).length > 0);
 check('self-test: a count that skips the profile outbox is caught', judgeOneQueue(a6, vmStatus.replace(/profileSync|outbox/gi, 'zzz')).length > 0);
@@ -244,6 +283,17 @@ check('self-test: dropping the hold check from the set-list refresh is caught', 
 check('self-test: dropping the set-aside step at sign-out is caught', judgeHold(monitorSrc, vmStatus, vmMerge, mutate(vmAuth, /if syncMonitor\.deviceItemsUndecided/, 'if syncMonitor.mergeQuestion != nil'), signOutSrc, setlistsSrc, favouritesSrc).length > 0);
 check('self-test: dropping the sign-in hold is caught', judgeHold(mutate(monitorSrc, /ownerUnknown \|\| isDeciding/, 'ownerUnknown'), vmStatus, vmMerge, vmAuth, signOutSrc, setlistsSrc, favouritesSrc).length > 0);
 check('self-test: starting the hold after the first await is caught', judgeHold(monitorSrc, vmStatus, mutate(vmMerge, /syncMonitor\.isDeciding = true[^\n]*\n(\s*)(await refreshCurrentUser)/, '$2\n$1syncMonitor.isDeciding = true'), vmAuth, signOutSrc, setlistsSrc, favouritesSrc).length > 0);
+
+check('self-test: queueing a set-list change after the push is caught', judgeQueueFirstAndRestart(mutate(setlistsSrc, /(try\? await offlineStore\.enqueuePendingSetlistOp\(pendingOp\)\n)([\s\S]*?)(let succeeded = await pushCurrentSetlistsToServer\(\))/, '$2$3\n        $1'), favouritesSrc, monitorSrc, vmMerge, vmAuth, storesSrc).length > 0);
+check('self-test: reading the owner before queueing a favourite add is caught', judgeQueueFirstAndRestart(setlistsSrc, mutate(favouritesSrc, /(try\? await offlineStore\.enqueuePendingFavoriteOp\(PendingFavoriteOp\(songId: songId, operation: \.add[^\n]*\n)(\s*await resolveUnknownOwner\(\)\n)/, '$2$1'), monitorSrc, vmMerge, vmAuth, storesSrc).length > 0);
+check('self-test: reading the owner before queueing a favourite removal is caught', judgeQueueFirstAndRestart(setlistsSrc, mutate(favouritesSrc, /(\s*try\? await offlineStore\.enqueuePendingFavoriteOp\(PendingFavoriteOp\(songId: songId, operation: \.remove[^\n]*\n)([\s\S]*?)(\s*await resolveUnknownOwner\(\)\n)/, '$2$3$1'), monitorSrc, vmMerge, vmAuth, storesSrc).length > 0);
+check('self-test: dropping the hold from the undecided test is caught', judgeQueueFirstAndRestart(setlistsSrc, favouritesSrc, mutate(monitorSrc, /\(isDeciding && owner\.ownerId == nil\)\s*\|\|\s*/, ''), vmMerge, vmAuth, storesSrc).length > 0);
+check('self-test: not reading the saved lists before setting them aside is caught', judgeQueueFirstAndRestart(setlistsSrc, favouritesSrc, monitorSrc, vmMerge, mutate(vmAuth, /await loadSetlistsIfNeeded\(\)\n(\s*let items)/, '$1'), storesSrc).length > 0);
+check('self-test: not saving the owed note at the start of a hand sign-in is caught', judgeQueueFirstAndRestart(setlistsSrc, favouritesSrc, monitorSrc, mutate(vmMerge, /syncMonitor\.owner\.setDecisionOwed\(\)/, 'noop()'), vmAuth, storesSrc).length > 0);
+check('self-test: an owed note that is never cleared is caught', judgeQueueFirstAndRestart(setlistsSrc, favouritesSrc, monitorSrc, vmMerge.replace(/monitor\.owner\.clearDecisionOwed\(\)[^\n]*\n/, '').replace(/syncMonitor\.owner\.clearDecisionOwed\(\)\n    \}/, '}'), vmAuth, storesSrc).length > 0);
+check('self-test: an old "question open" note left after a no-question decision is caught', judgeQueueFirstAndRestart(setlistsSrc, favouritesSrc, monitorSrc, mutate(vmMerge, /monitor\.owner\.clearPendingAsk\(\)\n/, ''), vmAuth, storesSrc).length > 0);
+check('self-test: a launch that ignores the owed note is caught', judgeQueueFirstAndRestart(setlistsSrc, favouritesSrc, monitorSrc, vmMerge, mutate(vmAuth, /syncAfterSignIn\(interactive: syncMonitor\.owner\.decisionOwed\)/, 'syncAfterSignIn()'), storesSrc).length > 0);
+check('self-test: a restore that starts the hold late is caught', judgeQueueFirstAndRestart(setlistsSrc, favouritesSrc, monitorSrc, vmMerge, mutate(vmAuth, /syncMonitor\.isDeciding = true\n\s*defer \{ syncMonitor\.isDeciding = false \}/, ''), storesSrc).length > 0);
 
 if (failures > 0) {
     console.log('\n' + failures + ' check(s) FAILED');

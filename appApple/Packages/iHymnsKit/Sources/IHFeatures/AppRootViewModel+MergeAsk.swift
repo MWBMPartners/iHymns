@@ -23,10 +23,16 @@ import IHPersistence
 extension AppRootViewModel {
     /// Runs a sign-in step with the "decision about the device's items" hold already on, so nothing is sent or replaced
     /// from the moment the account is signed in. If the step fails, the hold is released.
+    ///
+    /// A note is also saved on the device that a decision is still owed, so a launch after the app closed before the
+    /// decision was made treats the sign-in as one the person made (it asks, never decides silently).
     func holdingDecision(_ step: () async throws -> Void) async throws {
+        let alreadyOwed = syncMonitor.owner.decisionOwed
+        syncMonitor.owner.setDecisionOwed()
         syncMonitor.isDeciding = true
         do { try await step() } catch {
             syncMonitor.isDeciding = false
+            if !alreadyOwed { syncMonitor.owner.clearDecisionOwed() }
             throw error
         }
     }
@@ -57,12 +63,15 @@ extension AppRootViewModel {
             )
             if ask {
                 monitor.owner.setPendingAsk(userId)
+                monitor.owner.clearDecisionOwed()   // the open question is saved now, and it covers the restart
                 monitor.mergeQuestion = MergeQuestion(userId: userId, favorites: favorites.count, setlists: setlists.count)
                 // Settings are not saved items: they sync now. Saved items wait for the answer.
                 await syncProfileSettings()
                 await refreshSyncStatus()
                 return
             }
+            // No question is needed: an old saved "question open" note no longer applies.
+            monitor.owner.clearPendingAsk()
         } else if !favorites.isEmpty || !setlists.isEmpty {
             // Who is signed in is not known (the profile read failed): do not guess whose items these are.
             syncMonitor.setOwnerUnknown(true, interactive: interactive)
@@ -71,6 +80,7 @@ extension AppRootViewModel {
         }
         await finishSignInSync()
         if let userId = currentUser?.id { syncMonitor.owner.setOwner(userId) }
+        syncMonitor.owner.clearDecisionOwed()
     }
 
     /// Sends what the device queued, then pulls the account's lists, then syncs the shared settings.

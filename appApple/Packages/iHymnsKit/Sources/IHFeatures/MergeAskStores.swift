@@ -19,6 +19,7 @@ public struct DataOwnerStore: @unchecked Sendable {
     private let defaults: UserDefaults
     private let ownerKey = "ihDataOwnerUserId"
     private let askKey = "ihMergeAskPendingUserId"
+    private let owedKey = "ihDecisionOwedAfterSignIn"
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -38,10 +39,17 @@ public struct DataOwnerStore: @unchecked Sendable {
     public func setPendingAsk(_ userId: Int) { defaults.set(userId, forKey: askKey) }
     public func clearPendingAsk() { defaults.removeObject(forKey: askKey) }
 
-    /// Forgets both notes (sign-out).
+    /// True from the start of a sign-in the person made by hand until the decision about the device's items is made.
+    /// It is kept on the device so that a launch after the app closed in between treats the sign-in as a hand sign-in.
+    public var decisionOwed: Bool { defaults.bool(forKey: owedKey) }
+    public func setDecisionOwed() { defaults.set(true, forKey: owedKey) }
+    public func clearDecisionOwed() { defaults.removeObject(forKey: owedKey) }
+
+    /// Forgets all three notes (sign-out).
     public func clearAll() {
         defaults.removeObject(forKey: ownerKey)
         defaults.removeObject(forKey: askKey)
+        defaults.removeObject(forKey: owedKey)
     }
 }
 

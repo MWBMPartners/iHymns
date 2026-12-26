@@ -184,6 +184,9 @@ extension AppRootViewModel {
         // BEFORE anything is cleared; if that cannot be confirmed, the device's items are left where they are.
         var keptItems: SetAsideItems?
         if syncMonitor.deviceItemsUndecided {
+            // The saved lists may not have been read into the screen yet: read them first so they are set aside too.
+            await loadFavoritesIfNeeded()
+            await loadSetlistsIfNeeded()
             let items = SetAsideItems(setlists: setlists, favorites: favorites)
             if !syncMonitor.setAside.add(items) { keptItems = items }
         }
@@ -259,6 +262,9 @@ extension AppRootViewModel {
     public func restoreSessionIfNeeded() async {
         guard !hasAttemptedSessionRestore else { return }
         hasAttemptedSessionRestore = true
+        // Nothing about saved items is sent or replaced from the start of the restore until the decision is made.
+        syncMonitor.isDeciding = true
+        defer { syncMonitor.isDeciding = false }
         // #947/#340 native scaffold — the app's first `app_status` read,
         // piggy-backed on this method's own one-shot guard rather than a
         // second guard property (`AppRootViewModel+Captcha.swift`'s own
@@ -269,7 +275,8 @@ extension AppRootViewModel {
         // switched on (`false` when the read failed, which keeps every swap off).
         try? await sessionController.restoreFromStorage(deviceSignInEnabled: appStatus?.deviceSignin ?? false)
         if await isSignedInNow() {
-            await syncAfterSignIn()
+            // A sign-in the person made by hand that was not decided before the app closed is still a hand sign-in.
+            await syncAfterSignIn(interactive: syncMonitor.owner.decisionOwed)
         }
         // The mirror may lag the actor by a hop; bring it level BEFORE saying the restore is finished, so a
         // signed-in launch is never mistaken for a signed-out one by anything that waits for this flag.

@@ -100,7 +100,8 @@ public final class SyncStatusMonitor {
     /// True while the device's items have no decided owner: the question is open (or was open before a restart), or who
     /// is signed in is unknown and the items were never claimed. Sign-out sets these items aside and counts them.
     var deviceItemsUndecided: Bool {
-        mergeQuestion != nil || (ownerUnknown && owner.ownerId == nil) || owner.pendingAskUserId != nil
+        mergeQuestion != nil || (ownerUnknown && owner.ownerId == nil) || (isDeciding && owner.ownerId == nil)
+            || owner.pendingAskUserId != nil || owner.decisionOwed
     }
 
     func setOwnerUnknown(_ unknown: Bool, interactive: Bool = false) {

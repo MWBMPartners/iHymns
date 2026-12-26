@@ -44,6 +44,21 @@ struct AppRootViewModelSyncStatusTests {
         (request.url?.query ?? "").split(separator: "&").first { $0.hasPrefix("action=") }.map { String($0.dropFirst("action=".count)) } ?? ""
     }
 
+    private static func bodyData(of request: URLRequest) -> Data {
+        if let body = request.httpBody { return body }
+        guard let stream = request.httpBodyStream else { return Data() }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 65536)
+        while stream.hasBytesAvailable {
+            let read = stream.read(&buffer, maxLength: buffer.count)
+            if read <= 0 { break }
+            data.append(contentsOf: buffer[0..<read])
+        }
+        return data
+    }
+
     private static let pausedBody = Data(#"{"error":"Saving is paused.","reason":"account_writes_off_here"}"#.utf8)
 
     @MainActor
@@ -525,6 +540,206 @@ struct AppRootViewModelSyncStatusTests {
         }
     }
 
+    // MARK: An edit made while who is signed in is not yet known
+
+    /// A launch with no connection (the owner could not be read), then the connection returns. Returns the view model
+    /// with one saved set list of the device's own, the owner still unknown, and a transport that now answers.
+    @MainActor
+    private func offlineLaunchThenOnline(log: ActionLog) async throws -> AppRootViewModel {
+        let viewModel = try await makeViewModel(log: log, handler: Self.okEmpty)
+        viewModel.syncMonitor.owner.setOwner(7)
+        _ = try await localSetlist(viewModel, name: "Mine")
+        let online = MockURLProtocol.requestHandler
+        MockURLProtocol.requestHandler = { _ in throw URLError(.notConnectedToInternet) }
+        await viewModel.syncAfterSignIn()
+        #expect(viewModel.syncMonitor.ownerUnknown)
+        // The connection is back, and the account holds only the list it already had.
+        // The account keeps what it is sent: a sync answers with the lists it was given.
+        let account = AccountSetlists()
+        MockURLProtocol.requestHandler = { request in
+            let name = Self.action(of: request)
+            if name == "user_setlists" {
+                return (Self.response(status: 200), account.answer())
+            }
+            if name == "user_setlists_sync" {
+                log.add(name)
+                account.store(Self.bodyData(of: request))
+                return (Self.response(status: 200), account.answer())
+            }
+            // swiftlint:disable:next force_unwrapping
+            return try online!(request)
+        }
+        return viewModel
+    }
+
+    @Test("A set list made right after the connection returns is kept and reaches the account")
+    func newSetlistWhileOwnerUnknown() async throws {
+        try await MockTransportLock.shared.withLock { @MainActor () async throws in
+            defer { MockURLProtocol.requestHandler = nil }
+            let log = ActionLog()
+            let viewModel = try await offlineLaunchThenOnline(log: log)
+            let made = await viewModel.createSetlist(name: "New")
+            let waiting = try await viewModel.offlineStore.pendingSetlistOps()
+            #expect(viewModel.setlists.contains { $0.id == made.id } || waiting.contains { $0.setlistId == made.id })
+        }
+    }
+
+    @Test("A set list changed right after the connection returns keeps the change")
+    func changedSetlistWhileOwnerUnknown() async throws {
+        try await MockTransportLock.shared.withLock { @MainActor () async throws in
+            defer { MockURLProtocol.requestHandler = nil }
+            let log = ActionLog()
+            let viewModel = try await offlineLaunchThenOnline(log: log)
+            let id = try #require(viewModel.setlists.first?.id)
+            await viewModel.renameSetlist(id, to: "Renamed")
+            let waiting = try await viewModel.offlineStore.pendingSetlistOps()
+            #expect(viewModel.setlists.first { $0.id == id }?.name == "Renamed" || waiting.contains { $0.setlistId == id })
+        }
+    }
+
+    /// The account's side of favourites for the two tests below: it holds `before` until `changingAction` is called,
+    /// and `after` from then on.
+    private static func favouritesAccount(log: ActionLog, changingAction: String, before: [String], after: [String], then online: @escaping @Sendable (URLRequest) throws -> (HTTPURLResponse, Data)) -> @Sendable (URLRequest) throws -> (HTTPURLResponse, Data) {
+        { request in
+            let name = Self.action(of: request)
+            func list() -> Data {
+                let ids = log.count(changingAction) > 0 ? after : before
+                return Data(("{\"favorites\":[" + ids.map { "{\"id\":\"\($0)\",\"tags\":[]}" }.joined(separator: ",") + "]}").utf8)
+            }
+            switch name {
+            case "favorites": return (Self.response(status: 200), list())
+            case "favorites_sync", "favorites_remove":
+                log.add(name)
+                return (Self.response(status: 200), name == "favorites_sync" ? list() : Data(#"{"ok":true}"#.utf8))
+            default: return try online(request)
+            }
+        }
+    }
+
+    @Test("A favourite added right after the connection returns is kept")
+    func favouriteAddedWhileOwnerUnknown() async throws {
+        try await MockTransportLock.shared.withLock { @MainActor () async throws in
+            defer { MockURLProtocol.requestHandler = nil }
+            let log = ActionLog()
+            let viewModel = try await makeViewModel(log: log, handler: Self.okEmpty)
+            viewModel.syncMonitor.owner.setOwner(7)
+            _ = try await localSetlist(viewModel, name: "Mine")
+            let online = try #require(MockURLProtocol.requestHandler)
+            MockURLProtocol.requestHandler = { _ in throw URLError(.notConnectedToInternet) }
+            await viewModel.syncAfterSignIn()
+            #expect(viewModel.syncMonitor.ownerUnknown)
+            MockURLProtocol.requestHandler = Self.favouritesAccount(log: log, changingAction: "favorites_sync", before: [], after: ["MP-0001"], then: online)
+            let song = try #require(SongID(rawValue: "MP-0001"))
+            await viewModel.toggleFavorite(songId: song, title: "T", songbookAbbreviation: "MP", number: 1)
+            #expect(viewModel.isFavorite(song))
+        }
+    }
+
+    @Test("A favourite removed right after the connection returns stays removed")
+    func favouriteRemovedWhileOwnerUnknown() async throws {
+        try await MockTransportLock.shared.withLock { @MainActor () async throws in
+            defer { MockURLProtocol.requestHandler = nil }
+            let log = ActionLog()
+            let viewModel = try await makeViewModel(log: log, handler: Self.okEmpty)
+            viewModel.syncMonitor.owner.setOwner(7)
+            let song = try #require(SongID(rawValue: "MP-0002"))
+            try await viewModel.offlineStore.upsertFavorite(FavoriteSong(songId: song, title: "T", songbookAbbreviation: "MP", number: 2, tags: [], addedAt: Date()))
+            viewModel.hasLoadedFavoritesFromCache = false
+            await viewModel.loadFavoritesIfNeeded()
+            let online = try #require(MockURLProtocol.requestHandler)
+            MockURLProtocol.requestHandler = { _ in throw URLError(.notConnectedToInternet) }
+            await viewModel.syncAfterSignIn()
+            #expect(viewModel.syncMonitor.ownerUnknown)
+            MockURLProtocol.requestHandler = Self.favouritesAccount(log: log, changingAction: "favorites_remove", before: ["MP-0002"], after: [], then: online)
+            await viewModel.toggleFavorite(songId: song, title: "T", songbookAbbreviation: "MP", number: 2)
+            #expect(!viewModel.isFavorite(song))
+        }
+    }
+
+    // MARK: Signing out while the decision is being made
+
+    @Test("Signing out while the sign-in decision is being made asks first, or keeps the items")
+    func signOutDuringDecisionWithProfileSync() async throws {
+        try await MockTransportLock.shared.withLock { @MainActor () async throws in
+            defer { MockURLProtocol.requestHandler = nil }
+            let log = ActionLog()
+            let viewModel = try await makeViewModel(log: log, handler: Self.okEmpty)
+            let mine = try await localSetlist(viewModel, name: "Mine")
+            viewModel.appStatus = AppStatus(profileSync: true)
+            let online = MockURLProtocol.requestHandler
+            MockURLProtocol.requestHandler = { request in
+                if Self.action(of: request) == "auth_me" { Thread.sleep(forTimeInterval: 1.0) }
+                // swiftlint:disable:next force_unwrapping
+                return try online!(request)
+            }
+            async let sync: Void = viewModel.syncAfterSignIn(interactive: true)
+            try await Task.sleep(for: .milliseconds(100))
+            var asked = false
+            do { try await viewModel.signOut() } catch is SignOutBlockedByUnsentChanges { asked = true }
+            await sync
+            let stored = try await viewModel.offlineStore.allSetlists().map(\.id)
+            #expect(asked || stored == [mine.id])
+        }
+    }
+
+    @Test("Signing out during the decision, when the lists were not read yet, still keeps them")
+    func signOutDuringDecisionWithUnreadLists() async throws {
+        try await MockTransportLock.shared.withLock { @MainActor () async throws in
+            defer { MockURLProtocol.requestHandler = nil }
+            let log = ActionLog()
+            let viewModel = try await makeViewModel(log: log, handler: Self.okEmpty)
+            let list = Setlist(id: Setlist.makeId(), name: "Saved")
+            try await viewModel.offlineStore.upsertSetlist(list)   // on disk, not read into the screen yet
+            viewModel.syncMonitor.isDeciding = true
+            try await viewModel.signOut(discardUnsent: true)
+            let stored = try await viewModel.offlineStore.allSetlists().map(\.id)
+            #expect(stored == [list.id])
+            #expect(viewModel.setlists.map(\.id) == [list.id])
+        }
+    }
+
+    @Test("The sign-in decision counts as undecided items only while no owner is agreed")
+    @MainActor func decidingIsUndecidedWithoutOwner() {
+        let monitor = SyncStatusMonitor()
+        // swiftlint:disable:next force_unwrapping
+        monitor.owner = DataOwnerStore(defaults: UserDefaults(suiteName: "ih-deciding-\(UUID().uuidString)")!)
+        monitor.isDeciding = true
+        #expect(monitor.deviceItemsUndecided)
+        monitor.owner.setOwner(7)
+        #expect(!monitor.deviceItemsUndecided)
+    }
+
+    // MARK: A sign-in the person made, then the app closed before the decision
+
+    @Test("After a hand sign-in that did not finish deciding, the next launch asks instead of replacing")
+    func decisionOwedSurvivesRestart() async throws {
+        try await MockTransportLock.shared.withLock { @MainActor () async throws in
+            defer { MockURLProtocol.requestHandler = nil }
+            let log = ActionLog()
+            let viewModel = try await makeViewModel(log: log, handler: Self.okEmpty)
+            let mine = try await localSetlist(viewModel, name: "Mine")
+            try await viewModel.holdingDecision { }
+            // The app closes here: the next launch starts with no hold in memory.
+            viewModel.syncMonitor.isDeciding = false
+            await viewModel.restoreSessionIfNeeded()
+            #expect(viewModel.syncMonitor.mergeQuestion != nil)
+            #expect(viewModel.setlists.map(\.id) == [mine.id])
+        }
+    }
+
+    @Test("A decision that needs no question clears an old saved \"question open\" note")
+    func noQuestionClearsOldNote() async throws {
+        try await MockTransportLock.shared.withLock { @MainActor () async throws in
+            defer { MockURLProtocol.requestHandler = nil }
+            let log = ActionLog()
+            let viewModel = try await makeViewModel(log: log, handler: Self.okEmpty)
+            viewModel.syncMonitor.owner.setPendingAsk(7)
+            await viewModel.syncAfterSignIn()
+            #expect(viewModel.syncMonitor.owner.pendingAskUserId == nil)
+            #expect(!viewModel.syncMonitor.owner.decisionOwed)
+        }
+    }
+
     @Test("The set-aside box never replaces what is already in it")
     func setAsideJoins() {
         // swiftlint:disable:next force_unwrapping
@@ -537,6 +752,21 @@ struct AppRootViewModelSyncStatusTests {
         #expect(box.load().setlists.map(\.name) == ["First", "Second"])
         box.clear()
         #expect(box.load().isEmpty)
+    }
+}
+
+/// A stand-in for the account's set lists: it answers with the lists it was last given.
+private final class AccountSetlists: @unchecked Sendable {
+    private let lock = NSLock()
+    private var lists: [Any] = [["id": "mine-1", "name": "Mine", "songs": [Any]()] as [String: Any]]
+    func store(_ body: Data) {
+        guard let object = try? JSONSerialization.jsonObject(with: body) as? [String: Any], let sent = object["setlists"] as? [Any] else { return }
+        lock.lock(); lists = sent; lock.unlock()
+    }
+    func answer() -> Data {
+        lock.lock(); defer { lock.unlock() }
+        let object: [String: Any] = ["setlists": lists, "syncedAt": "2026-12-26 10:00:00"]
+        return (try? JSONSerialization.data(withJSONObject: object)) ?? Data()
     }
 }
 

@@ -210,15 +210,16 @@ extension AppRootViewModel {
     /// ELI5: "I just changed this setlist locally — save that, then tell the
     /// server everything about all my setlists (or remember to, later)."
     ///
-    /// DETAILED (set-list sync protocol 2, #1661): a DELETE is now queued
+    /// DETAILED (set-list sync protocol 2, #1661): every change is queued
     /// BEFORE the push, not only after a failure. Under protocol 2 the server
     /// deletes a setlist only when its id is named in the request's `deleted`
     /// list, and that list is read from this queue
     /// (`OfflineStore.pendingDeletedSetlistIds()`), so the row has to exist
     /// when the push builds its request. A successful push clears the whole
     /// queue again, so the end state is the same as before; only the order
-    /// changed. An upsert needs no such thing (the setlist is in the payload),
-    /// so it is still queued only when the push fails.
+    /// changed. An upsert is queued first too: the push reads who is signed in,
+    /// and the lists are never replaced from the account while a change is
+    /// queued, so a queued change is safe whatever that read decides.
     func persistAndSync(touchedSetlistId: String, operation: PendingSetlistOperationKind) async {
         if operation == .upsert { setlistEditStampStore.touch(touchedSetlistId) } else { setlistEditStampStore.forget(touchedSetlistId) }
         let snapshot = setlists.first { $0.id == touchedSetlistId }
@@ -228,15 +229,12 @@ extension AppRootViewModel {
             try? await offlineStore.deleteSetlistLocally(touchedSetlistId)
         }
 
+        // The change goes into the waiting queue BEFORE anything can read who is signed in, so the account's list is
+        // never pulled over a change that is not yet queued. A successful push removes the entry again.
         let pendingOp = PendingSetlistOp(setlistId: touchedSetlistId, operation: operation, snapshot: snapshot)
-        if operation == .delete {
-            try? await offlineStore.enqueuePendingSetlistOp(pendingOp)
-        }
+        try? await offlineStore.enqueuePendingSetlistOp(pendingOp)
 
         let succeeded = await pushCurrentSetlistsToServer()
-        if !succeeded && operation != .delete {
-            try? await offlineStore.enqueuePendingSetlistOp(pendingOp)
-        }
         if !succeeded { await refreshSyncStatus() }   // #2300 A6: the line counts the change that is now waiting
     }
 

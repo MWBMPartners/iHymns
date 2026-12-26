@@ -164,10 +164,12 @@ extension AppRootViewModel {
         favorites.removeAll { $0.songId == songId }
         try? await offlineStore.removeFavorite(songId)
 
-        // #2300 A6 — while sending is held (saving paused, or the merge question open) the change is only queued.
+        // The change is queued BEFORE anything can read who is signed in (that read can bring the account's list in,
+        // which is skipped while a change is queued). A successful send removes the entry again.
+        try? await offlineStore.enqueuePendingFavoriteOp(PendingFavoriteOp(songId: songId, operation: .remove, favorite: nil))
+        // #2300 A6 — while sending is held (saving paused, or the merge question open) the change only waits.
         await resolveUnknownOwner()
         guard !sendsAreHeld else {
-            try? await offlineStore.enqueuePendingFavoriteOp(PendingFavoriteOp(songId: songId, operation: .remove, favorite: nil))
             await refreshSyncStatus()
             return
         }
@@ -176,8 +178,6 @@ extension AppRootViewModel {
             try? await offlineStore.dequeuePendingFavoriteOp(songId: songId)
             await noteSyncSuccess()
         } catch {
-            let pendingOp = PendingFavoriteOp(songId: songId, operation: .remove, favorite: nil)
-            try? await offlineStore.enqueuePendingFavoriteOp(pendingOp)
             await noteSyncFailure(error)
         }
     }
@@ -205,9 +205,10 @@ extension AppRootViewModel {
         favorites.insert(favorite, at: 0)
         try? await offlineStore.upsertFavorite(favorite)
 
+        // Queued BEFORE anything can read who is signed in; a successful send removes the entry again.
+        try? await offlineStore.enqueuePendingFavoriteOp(PendingFavoriteOp(songId: songId, operation: .add, favorite: favorite))
         await resolveUnknownOwner()
         guard !sendsAreHeld else {
-            try? await offlineStore.enqueuePendingFavoriteOp(PendingFavoriteOp(songId: songId, operation: .add, favorite: favorite))
             await refreshSyncStatus()
             return
         }
@@ -216,8 +217,6 @@ extension AppRootViewModel {
             try? await offlineStore.dequeuePendingFavoriteOp(songId: songId)
             await noteSyncSuccess()
         } catch {
-            let pendingOp = PendingFavoriteOp(songId: songId, operation: .add, favorite: favorite)
-            try? await offlineStore.enqueuePendingFavoriteOp(pendingOp)
             await noteSyncFailure(error)
         }
     }
