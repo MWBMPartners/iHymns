@@ -8,17 +8,18 @@
 - Apple TV work for the programme (#2331): shelf Home, sign-in by code or phone, phone remote, keep-awake, VoiceOver and Larger Text, backdrops, Siri search. Logo direction D-053 (Doorway H) is recorded.
 - P0 Keychain safety work (#2317, #2318): details in the 24 December handoff and D-040. Use only `bash appApple/Scripts/swift-test-isolated.sh` for Swift tests.
 
-- **Apple accounts phase A1 (#2300):** API calls, model types, `AccountReason`, VoiceOver labels and the icon-button guard are built (no screens). Next: A2 to A7. Found: set-list duplicate has no server action (client-side, phase A5); the old `AccountDeleteReauth` has no Apple proof (use `AccountProof.apple`); data download is held in memory (up to 32 MiB); reading order is #2329 (untouched). NOT RUN: real-device VoiceOver, simulator runs, live server. IHFeaturesTests has unrelated TV projection failures (#2365).
+- **Apple accounts phase A1 (#2300):** API calls, model types, `AccountReason`, VoiceOver labels and the icon-button guard are built (no screens). Next: A3 to A7. Found: set-list duplicate has no server action (client-side, phase A5); the old `AccountDeleteReauth` has no Apple proof (use `AccountProof.apple`); data download is held in memory (up to 32 MiB); reading order is #2329 (untouched). NOT RUN: real-device VoiceOver, simulator runs, live server. IHFeaturesTests has unrelated TV projection failures (#2365).
+- **Apple accounts phase A2 (#2300):** Create account and Forgot password screens for iPhone, iPad, Mac and Vision (`CreateAccountView`, `ForgotPasswordView`, opened from `LoginView`, shown only when the server knows the account features). Joining goes through `SessionController.register` (rule #56); problems are worded from status plus reason word. The emailed link opens the website in the normal browser; no associated domain and no project-file change were made. Guard `tests/test-apple-account-forms.js`; Swift suite `AccountFormsTests` (8 pass). NOT RUN: Simulator or device runs, VoiceOver, a real email, a live server. Not reviewed by a second AI tool.
 
 ## In flight / not reviewed
 - Almost all of the above has **not been reviewed by a second AI tool** (Codex review owed, A6).
 - Public-domain gating (#2280), iPhone Duo (#2283), editor safety (#2286), Apple blockers and screenshots (#2275, #2278, #2282), local checks (#2272), Apple release flow (#2273), tags and releases (#2270): state and commits are in the 24 December handoff and the tracker.
-- **NOT RUN:** anything that needs a real MySQL (the daily deletion run, its claims and locks, the real-database tests); the Apple app's account screens (plan phases A1 to A7); real Apple TV, Watch, Siri and VoiceOver runs; a live daily call.
+- **NOT RUN:** anything that needs a real MySQL (the daily deletion run, its claims and locks, the real-database tests); the Apple app's account screens (plan phases A3 to A7 are not built; A1 and A2 are not run on a device); real Apple TV, Watch, Siri and VoiceOver runs; a live daily call.
 
 ## Next
 1. Run the real-database tests once against a real MySQL (they must pass before the deletion switch is turned on).
 2. Codex review of the accounts and Apple TV work, then one pull request to `alpha` when the owner asks (C10).
-3. Apple account screens A1 to A7, then Android (D1).
+3. Apple account screens A3 to A7, then Android (D1).
 4. Wiki pages (the local `iHymns.wiki/` folder does not exist on this machine): Accounts and sign-in, Settings, Set lists (Undo, Recently deleted, Earlier versions), Deleting an account, Public profile, Apple TV, API (`account_delete` `when`), and the permissions page (#1715).
 
 ## Waiting on the owner
