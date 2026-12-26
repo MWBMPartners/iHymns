@@ -68,10 +68,8 @@ extension AppRootViewModel {
     /// ELI5: "Ask the server for the real, complete favourites list, and
     /// make my local notebook match it exactly."
     ///
-    /// DETAILED: A no-op while signed out (nothing to sync — and calling it
-    /// anyway would trip `APIClient`'s "authenticated endpoint needs a
-    /// token" precondition, the same reasoning `SessionController.signOut()`
-    /// already documents for its own signed-out no-op). Best-effort on
+    /// DETAILED: A no-op while signed out (nothing to sync; a request that
+    /// needs a sign-in would only end with `APIError.notSignedIn`). Best-effort on
     /// failure: `favorites` is left exactly as the local cache already had
     /// it — a `.offline`/`.maintenance`/`.server` hiccup here must never
     /// blank out favourites the user can see perfectly well offline.
@@ -137,12 +135,12 @@ extension AppRootViewModel {
     /// skipped rather than crashing; it's inert dead weight, not a
     /// correctness hazard.
     public func flushPendingFavoriteOps() async {
+        let session = syncMonitor.sessionNumber
         guard await isSignedInNow() else { return }
         await resolveUnknownOwner()
-        guard !sendsAreHeld else { return }
-        // The sign-in and a copy of the change counters are noted BEFORE the queue is read: a song changed after
-        // that is left for the next flush, and nothing is sent once a different person is signed in.
-        let session = syncMonitor.sessionNumber
+        guard session == syncMonitor.sessionNumber, !sendsAreHeld else { return }
+        // A copy of the change counters is noted BEFORE the queue is read: a song changed after that is left for
+        // the next flush, and nothing is sent once a different person is signed in.
         let counters = syncMonitor.favoriteSeq
         guard let ops = try? await offlineStore.pendingFavoriteOps() else { return }
 
@@ -176,6 +174,8 @@ extension AppRootViewModel {
     /// mutation, then an immediate server attempt, falling back to the
     /// offline queue on failure.
     private func removeFavoriteOptimistically(_ songId: SongID) async {
+        // The sign-in is noted first: reading who is signed in below is itself a request to the account.
+        let session = syncMonitor.sessionNumber
         let seq = syncMonitor.nextFavoriteSeq(songId)
         favorites.removeAll { $0.songId == songId }
         try? await offlineStore.removeFavorite(songId)
@@ -185,11 +185,11 @@ extension AppRootViewModel {
         try? await offlineStore.enqueuePendingFavoriteOp(PendingFavoriteOp(songId: songId, operation: .remove, favorite: nil))
         // #2300 A6 — while sending is held (saving paused, or the merge question open) the change only waits.
         await resolveUnknownOwner()
+        guard session == syncMonitor.sessionNumber else { return }
         guard !sendsAreHeld else {
             await refreshSyncStatus()
             return
         }
-        let session = syncMonitor.sessionNumber
         do {
             try await apiClient.favoritesRemove(songId: songId)
             guard session == syncMonitor.sessionNumber else { return }
@@ -213,6 +213,8 @@ extension AppRootViewModel {
         songbookAbbreviation: String,
         number: Int?
     ) async {
+        // The sign-in is noted first: reading who is signed in below is itself a request to the account.
+        let session = syncMonitor.sessionNumber
         let seq = syncMonitor.nextFavoriteSeq(songId)
         let existingTags = favorites.first { $0.songId == songId }?.tags ?? []
         let favorite = FavoriteSong(
@@ -229,11 +231,11 @@ extension AppRootViewModel {
         // Queued BEFORE anything can read who is signed in; a successful send removes the entry again.
         try? await offlineStore.enqueuePendingFavoriteOp(PendingFavoriteOp(songId: songId, operation: .add, favorite: favorite))
         await resolveUnknownOwner()
+        guard session == syncMonitor.sessionNumber else { return }
         guard !sendsAreHeld else {
             await refreshSyncStatus()
             return
         }
-        let session = syncMonitor.sessionNumber
         do {
             _ = try await apiClient.favoritesSync(mode: .merge, favorites: [favorite.asEntry])
             guard session == syncMonitor.sessionNumber else { return }

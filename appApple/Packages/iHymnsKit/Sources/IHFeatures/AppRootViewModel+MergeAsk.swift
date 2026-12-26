@@ -131,37 +131,39 @@ extension AppRootViewModel {
         Task { await answerMergeQuestion(choice) }
     }
 
-    /// "Add to My Account": queue every set list, make the items this person's, then send and pull. The favourites go in
-    /// one batch (or are queued one by one when sending is held or fails), so nothing is ever only in memory.
+    /// "Add to My Account": queue every set list and every favourite, make the items this person's, then send and pull.
+    /// Everything is queued before anything is sent, so nothing is ever only in memory; a send removes only the
+    /// entries that were not changed since they were queued.
     private func addDeviceItemsToAccount(_ question: MergeQuestion) async {
+        let session = syncMonitor.sessionNumber
+        let toSend = favorites
+        // Everything is queued before anything is sent. A send removes a song's entry only if that song was not
+        // changed after the entries were written (its change number has not moved).
+        let counters = syncMonitor.favoriteSeq
         for list in setlists {
             try? await offlineStore.enqueuePendingSetlistOp(PendingSetlistOp(setlistId: list.id, operation: .upsert, snapshot: list))
         }
-        let toSend = favorites
-        let session = syncMonitor.sessionNumber
+        for favourite in toSend {
+            try? await offlineStore.enqueuePendingFavoriteOp(PendingFavoriteOp(songId: favourite.songId, operation: .add, favorite: favourite))
+        }
         syncMonitor.owner.setOwner(question.userId)
         syncMonitor.owner.clearPendingAsk()
         syncMonitor.mergeQuestion = nil
         syncMonitor.isAnswering = false   // the device's items are queued and the question is closed: sending may begin
-        if !toSend.isEmpty {
-            var sent = false
-            if !sendsAreHeld {
-                do {
-                    _ = try await apiClient.favoritesSync(mode: .merge, favorites: toSend.map(\.asEntry))
-                    guard session == syncMonitor.sessionNumber else { return }
-                    sent = true
-                    await noteSyncSuccess()
-                } catch {
-                    guard session == syncMonitor.sessionNumber else { return }
-                    await noteSyncFailure(error)
+        if !toSend.isEmpty, !sendsAreHeld {
+            do {
+                _ = try await apiClient.favoritesSync(mode: .merge, favorites: toSend.map(\.asEntry))
+                guard session == syncMonitor.sessionNumber else { return }
+                for favourite in toSend where syncMonitor.favoriteSeq[favourite.songId] == counters[favourite.songId] {
+                    try? await offlineStore.dequeuePendingFavoriteOp(songId: favourite.songId)
                 }
-            }
-            if !sent {
-                for favourite in toSend {
-                    try? await offlineStore.enqueuePendingFavoriteOp(PendingFavoriteOp(songId: favourite.songId, operation: .add, favorite: favourite))
-                }
+                await noteSyncSuccess()
+            } catch {
+                guard session == syncMonitor.sessionNumber else { return }
+                await noteSyncFailure(error)
             }
         }
+        guard session == syncMonitor.sessionNumber else { return }
         await finishSignInSync()
     }
 

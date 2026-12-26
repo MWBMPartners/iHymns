@@ -269,7 +269,7 @@ check('self-test: asking for photo-library permission is caught', judgeScreen(sc
 check('self-test: the view model reaching the session controller is caught', judgeViewModel(vmCode + '\nsessionController.signOut()', vmOthers).length > 0);
 check('self-test: changePassword not calling the API is caught', judgeViewModel(mutate(vmCode, /apiClient\.authChangePassword\(/, 'noop('), vmOthers).length > 0);
 check('self-test: a side-door authChangePassword call is caught', judgeViewModel(vmCode, [...vmOthers, ['X.swift', 'try await apiClient.authChangePassword(']]).length > 0);
-check('self-test: dropping the wrong-password / ended-sign-in split is caught', judgeViewModel(mutate(vmCode, /ChangePasswordFailure\.thisSignInEnded/, 'ChangePasswordFailure.other'), vmOthers).length > 0);
+check('self-test: dropping the wrong-password / ended-sign-in split is caught', judgeViewModel(mutate(vmCode, /ChangePasswordFailure\.thisSignInEnded/g, 'ChangePasswordFailure.other'), vmOthers).length > 0);
 check('self-test: a server that revokes the asking sign-in too is caught', !judgeServerKeeps(cp.replace(/apiTokenRevokeAllForUser\(\$db,\s*\$authUserId,\s*\$currentTokenHash,/, "apiTokenRevokeAllForUser($db, $authUserId, '',")));
 check('self-test: dropping the offersProfileScreens check is caught', judgeAccount(mutate(accountCode, /rootViewModel\.offersProfileScreens/g, 'true')).length > 0);
 check('self-test: presenting outside the platform gate is caught', judgeAccount(mutate(accountCode, /#if os\(iOS\) \|\| os\(macOS\) \|\| os\(visionOS\)/g, '#if true')).length > 0);

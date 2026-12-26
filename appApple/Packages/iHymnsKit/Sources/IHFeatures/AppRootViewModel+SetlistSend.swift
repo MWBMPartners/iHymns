@@ -57,8 +57,10 @@ extension AppRootViewModel {
         // Taken before anything is awaited: a change noted after this point is "newer" than this send.
         let sentSeqs = syncMonitor.setlistSeq
         let sentClock = syncMonitor.setlistSeqClock
+        let session = syncMonitor.sessionNumber
         guard await isSignedInNow() else { await refreshSyncStatus(); return false }
         await resolveUnknownOwner()
+        guard session == syncMonitor.sessionNumber else { return false }
         guard !sendsAreHeld else { await refreshSyncStatus(); return false }
         let userId = currentUser?.id
         let since = userId.flatMap { setlistSyncStateStore.syncedAt(forUser: $0) }
@@ -68,7 +70,6 @@ extension AppRootViewModel {
         let ids = sent.map(\.id)
         let stampsSent = setlistEditStampStore.snapshot()
         let ages = setlistEditStampStore.ages(for: ids)
-        let session = syncMonitor.sessionNumber
         let result: SetlistSyncResult
         do {
             result = try await apiClient.syncSetlists(sent, mode: .replace, since: since, deleted: deleted, ages: ages)

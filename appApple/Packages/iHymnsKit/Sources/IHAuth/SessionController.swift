@@ -259,10 +259,9 @@ public actor SessionController {
     ///
     /// A no-op (never calls the network at all) when already `.signedOut` —
     /// both because there is nothing to revoke or delete, and because
-    /// calling `authLogout()` with no bearer token set would trip
-    /// `APIClient.makeURLRequest`'s "an authenticated endpoint needs a
-    /// token" precondition, a programmer-error guard that a normal,
-    /// idempotent `signOut()` call should never be able to reach.
+    /// calling `authLogout()` with no bearer token set would only end
+    /// with `APIError.notSignedIn`, which a normal, idempotent `signOut()`
+    /// call should never need to produce.
     public func signOut() async throws {
         guard case .signedIn = state else { return }
 
@@ -331,9 +330,8 @@ public actor SessionController {
     ///
     /// Also unlike `signOut()`, this has no "already signed out, no-op"
     /// guard: calling this while `state` isn't `.signedIn` would otherwise
-    /// trip `APIClient.makeURLRequest`'s "an authenticated endpoint needs a
-    /// token" precondition (a programmer-error guard, same reasoning
-    /// `signOut()`'s own doc comment gives) — but a silent no-op here would
+    /// end with `APIError.notSignedIn` (same reasoning `signOut()`'s own doc
+    /// comment gives) — but a silent no-op here would
     /// be actively misleading (unlike sign-out, "delete my account" has no
     /// sensible idempotent-no-op reading when there's no account to
     /// delete), so this throws `.unauthorized` instead, which the caller

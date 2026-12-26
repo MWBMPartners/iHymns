@@ -53,9 +53,12 @@ extension AppRootViewModel {
     /// - Throws: `ChangePasswordFailure` for a bare 401, otherwise the API's own error (read it with
     ///   `AccountRefusal`).
     public func changePassword(current: String, new: String) async throws {
+        let session = syncMonitor.sessionNumber
         do {
             try await apiClient.authChangePassword(currentPassword: current, newPassword: new)
         } catch APIError.unauthorized {
+            // The follow-up question is only asked of the sign-in the first request was made under.
+            guard session == syncMonitor.sessionNumber else { throw ChangePasswordFailure.thisSignInEnded }
             do {
                 _ = try await apiClient.authMe()
                 throw ChangePasswordFailure.wrongCurrentPassword

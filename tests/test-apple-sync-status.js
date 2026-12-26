@@ -249,7 +249,10 @@ function judgeQueueFirstAndRestart(setlists, favourites, monitor, merge, auth, s
     if (owedAt < 0 || stepAt < 0 || owedAt > stepAt) p.push('a hand sign-in does not save the "decision still owed" note before it starts');
     for (const fn of ['removeFavoriteOptimistically', 'addFavoriteOptimistically']) {
         const body = funcBody(favourites, fn);
-        const firstLine = body.replace(/^\s*\{/, '').trim().split('\n')[0];
+        // The sign-in number is noted first (it must precede the first request); the change number is raised right after it.
+        const lines = body.replace(/^\s*\{/, '').trim().split('\n').map((l) => l.trim()).filter(Boolean);
+        if (/^let session = syncMonitor\.sessionNumber$/.test(lines[0] || '')) lines.shift();
+        const firstLine = lines[0] || '';
         if (!/let seq = syncMonitor\.nextFavoriteSeq\(songId\)/.test(firstLine)) p.push(fn + ' does not raise the song\'s change number as its first line');
         const c = body.indexOf('catch');
         if (c < 0 || /enqueuePendingFavoriteOp\(/.test(body.slice(c))) p.push(fn + ' queues the change again when the send fails');
@@ -340,7 +343,7 @@ check('self-test: the flush copying the change numbers after reading the queue i
 check('self-test: a flush that does not skip a song changed since the copy is caught', J(mutate(favouritesSrc, /\s*if syncMonitor\.favoriteSeq\[songId\] != seq \{ continue \}/, '')));
 check('self-test: a flush with no sign-in check before each send is caught', J(mutate(favouritesSrc, /(for pendingOp in ops \{\n)\s*guard session == syncMonitor\.sessionNumber else \{ return \}\n/, '$1')));
 check('self-test: a flush with no sign-in check after a send is caught', J(mutate(favouritesSrc, /\s*guard session == syncMonitor\.sessionNumber else \{ return \}\n(\s*if syncMonitor\.favoriteSeq\[songId\] == seq \{ try\? await offlineStore\.dequeuePendingFavoriteOp\(songId: songId\) \}\n\s*await noteSyncSuccess\(\)\n\s*\} catch \{)/, '\n$1')));
-check('self-test: not raising the change number first in the removal is caught', J(mutate(favouritesSrc, /(private func removeFavoriteOptimistically\(_ songId: SongID\) async \{\n)\s*let seq = syncMonitor\.nextFavoriteSeq\(songId\)\n/, '$1        let seq = 0\n')));
+check('self-test: not raising the change number first in the removal is caught', J(mutate(favouritesSrc, /(private func removeFavoriteOptimistically\(_ songId: SongID\) async \{\n\s*let session = syncMonitor\.sessionNumber\n)\s*let seq = syncMonitor\.nextFavoriteSeq\(songId\)\n/, '$1        let seq = 0\n')));
 check('self-test: not raising the change number first in the add is caught', J(mutate(favouritesSrc, /let seq = syncMonitor\.nextFavoriteSeq\(songId\)\n(\s*let existingTags)/, 'let seq = 0\n$1')));
 check('self-test: dropping the sign-in number check from the favourites refresh is caught', J(mutate(favouritesSrc, /guard session == syncMonitor\.sessionNumber else \{ return \}\n(\s*try\? await offlineStore\.replaceFavorites)/, '$1')));
 check('self-test: dropping the sign-in number check from the set-lists refresh is caught', J(null, mutate(setlistsSrc, /guard session == syncMonitor\.sessionNumber else \{ return \}\n(\s*try\? await offlineStore\.replaceSetlists)/, '$1')));
@@ -398,6 +401,91 @@ check('self-test: a set-list send without the check is caught', judgeSignInNumbe
 check('self-test: a new function that writes after a request with no check is caught', judgeSignInNumber(featureSources.concat([['AppRootViewModel+New.swift', 'extension AppRootViewModel { func pull() async { let r = try? await apiClient.favorites()\n favorites = r ?? [] } }']]), SIGNIN_NUMBER_ALLOWED).length > 0);
 check('self-test: an allow-list entry for a function that is checked is caught', judgeSignInNumber(featureSources, { ...SIGNIN_NUMBER_ALLOWED, 'AppRootViewModel+Favorites.swift:flushPendingFavoriteOps': 'x' }).length > 0);
 check('self-test: removing a listed reason makes its site fail', judgeSignInNumber(featureSources, Object.fromEntries(Object.entries(SIGNIN_NUMBER_ALLOWED).filter(([k]) => !k.endsWith('pollSavingStatus')))).length > 0);
+
+/* ---------- 9: a function that makes more than one request to the account checks the sign-in number between them ---------- */
+// Found from the source. The requests are the ones that go to the account (apiClient, sessionController, the
+// shared-settings run) plus the two helpers that are requests themselves (reading who is signed in). Two rules for any
+// function with two or more of them: (1) the sign-in number is noted BEFORE the first one, and (2) it is checked in the
+// text between each pair. Requests that are alternatives (separate `case` branches) are one request at a time.
+const ANY_REQUEST = /await\s+(?:[A-Za-z_.]*\.)?(?:apiClient|sessionController)\.(?!installIdIfAvailable)\w+\(|await\s+profileSync\.sync\(|await\s+(?:self\.)?(?:resolveUnknownOwner|refreshCurrentUser)\(/g;
+const MULTI_REQUEST_ALLOWED = {
+    'AppRootViewModel+Profile.swift:chooseAvatarService': 'the second call re-reads the current person for whoever is signed in then, and writes only for the sign-in it started under',
+    'AppRootViewModel+Profile.swift:uploadAvatarPhoto': 'the second call re-reads the current person for whoever is signed in then, and writes only for the sign-in it started under',
+    'AppRootViewModel+Profile.swift:removeAvatarPhoto': 'the second call re-reads the current person for whoever is signed in then, and writes only for the sign-in it started under',
+};
+function multiRequestSites(sources) {
+    const sites = [];
+    for (const [name, code] of sources) {
+        const re = /func\s+([A-Za-z0-9_]+)\s*[<(]/g;
+        let m;
+        while ((m = re.exec(code)) !== null) {
+            const open = code.indexOf('{', code.indexOf(')', m.index));
+            const blk = open < 0 ? null : braceBlock(code, open);
+            if (!blk) continue;
+            const hits = [...blk.text.matchAll(ANY_REQUEST)].map((x) => x.index);
+            if (hits.length < 2) continue;
+            const problems = [];
+            if (!/sessionNumber/.test(blk.text.slice(0, hits[0]))) problems.push('does not note the sign-in number before its first request');
+            for (let i = 0; i < hits.length - 1; i++) {
+                const between = blk.text.slice(hits[i], hits[i + 1]);
+                if (/\bcase\s+[^\n:]*:/.test(between)) continue;   // alternatives: only one of them runs
+                if (!/sessionNumber/.test(between)) problems.push('makes another request without checking the sign-in number after the one before it');
+            }
+            sites.push({ key: name + ':' + m[1], problems });
+        }
+    }
+    return sites;
+}
+function judgeMultiRequest(sources, allowed) {
+    const p = [];
+    const sites = multiRequestSites(sources);
+    if (sites.length < 8) p.push('found only ' + sites.length + ' multi-request functions; the finder is broken');
+    for (const s of sites) for (const why of s.problems) if (!allowed[s.key]) p.push(s.key + ' ' + why);
+    for (const key of Object.keys(allowed)) if (!sites.some((s) => s.key === key && s.problems.length > 0)) p.push('allow-list entry no longer needed or unknown: ' + key);
+    return p;
+}
+check('Every function that makes several requests to the account notes the sign-in number first and checks it between them', judgeMultiRequest(featureSources, MULTI_REQUEST_ALLOWED).length === 0, judgeMultiRequest(featureSources, MULTI_REQUEST_ALLOWED).join('\n        '));
+check('self-test: no check after reading who is signed in (heart add) is caught', judgeMultiRequest(mutateSource('AppRootViewModel+Favorites.swift', /(await resolveUnknownOwner\(\)\n)\s*guard session == syncMonitor\.sessionNumber else \{ return \}\n(\s*guard !sendsAreHeld else \{\n\s*await refreshSyncStatus\(\)\n\s*return\n\s*\}\n\s*do \{\n\s*_ = try await apiClient\.favoritesSync)/, '$1$2'), MULTI_REQUEST_ALLOWED).length > 0);
+check('self-test: no check after reading who is signed in (set-list send) is caught', judgeMultiRequest(mutateSource('AppRootViewModel+SetlistSend.swift', /(await resolveUnknownOwner\(\)\n)\s*guard session == syncMonitor\.sessionNumber else \{ return false \}\n/, '$1'), MULTI_REQUEST_ALLOWED).length > 0);
+check('self-test: noting the sign-in number after the first request is caught', judgeMultiRequest(mutateSource('AppRootViewModel+Favorites.swift', /(private func removeFavoriteOptimistically\(_ songId: SongID\) async \{\n)[^\n]*\n\s*let session = syncMonitor\.sessionNumber\n/, '$1'), MULTI_REQUEST_ALLOWED).length > 0);
+check('self-test: no check between the requests of a settings-style run is caught', judgeMultiRequest(featureSources.concat([['AppRootViewModel+New.swift', 'extension AppRootViewModel { func run() async { let session = syncMonitor.sessionNumber\n _ = try? await apiClient.favorites()\n _ = try? await apiClient.userSetlists() } }']]), MULTI_REQUEST_ALLOWED).length > 0);
+check('self-test: a checked pair of requests passes', judgeMultiRequest(featureSources.concat([['AppRootViewModel+New.swift', 'extension AppRootViewModel { func run() async { let session = syncMonitor.sessionNumber\n _ = try? await apiClient.favorites()\n guard session == syncMonitor.sessionNumber else { return }\n _ = try? await apiClient.userSetlists() } }']]), MULTI_REQUEST_ALLOWED).length === 0);
+check('self-test: an allow-list entry for a function that is checked is caught', judgeMultiRequest(featureSources, { ...MULTI_REQUEST_ALLOWED, 'AppRootViewModel+Favorites.swift:refreshFavoritesFromServer': 'x' }).length > 0);
+check('self-test: removing a listed reason makes its site fail', judgeMultiRequest(featureSources, Object.fromEntries(Object.entries(MULTI_REQUEST_ALLOWED).filter(([k]) => !k.endsWith('uploadAvatarPhoto')))).length > 0);
+
+/* ---------- 10: requests are tied to their sign-in inside the networking layer ---------- */
+const apiClientSrc = strip(find('APIClient.swift'));
+const netSrc = strip(find('APIClient+Networking.swift'));
+const engineSrc = strip(find('ProfileSyncEngine.swift'));
+const coordSrc = strip(find('ProfileSyncCoordinator.swift'));
+const endpointSrc = strip(find('ProfileSyncEndpoints.swift'));
+function judgeTied(api, net, engine, coord, endpoints) {
+    const p = [];
+    if (/\bprecondition\s*\(/.test(api)) p.push('APIClient still stops the app (precondition) instead of throwing');
+    const once = funcBody(net, 'performOnce');
+    if (!/throw APIError\.notSignedIn/.test(once) || !/expected\.token != bearerToken/.test(once)) p.push('performOnce does not refuse a missing or changed sign-in');
+    const get = funcBody(net, 'performIdempotentGET');
+    if (!/signedInAs:\s*startedWith/.test(get) || !/let startedWith = started \?\? currentSignIn\(\)/.test(get)) p.push('a retried read does not keep the sign-in it started with');
+    if (!/signedInAs:\s*signedInAs/.test(endpoints)) p.push('the settings endpoints do not pass the sign-in on');
+    // (`funcBody` stops at the first `)`, which here is inside the closure parameter, so slice from the declaration instead.)
+    const sync = coord.slice(coord.indexOf('func sync('), coord.indexOf('func schedule('));
+    if (!/currentSignIn\(\)/.test(sync) || !/profileSyncRead\(cursor: cursor, signedInAs: signIn\)/.test(sync) || !/profileSyncSend\(request, signedInAs: signIn\)/.test(sync)) p.push('a settings run does not use the sign-in it started with for every request');
+    if (!/guard stillCurrent\(\)/.test(sync)) p.push('the coordinator records an outcome for a person who is no longer signed in');
+    const run = funcBody(engine, 'sync');
+    if (!/ensureCurrent\(transport\)/.test(run) || !/if await transport\.isCurrent\(\) \{ stateStore\.save\(state, userId: userId\) \} else \{ return \.failed \}/.test(run)) p.push('the settings run does not stop or skip saving after the sign-in changed');
+    const pull = funcBody(engine, 'pull');
+    if (!/ensureCurrent\(transport\)[\s\S]*transport\.read\(from\)[\s\S]*ensureCurrent\(transport\)/.test(pull)) p.push('the read loop does not check the sign-in around each read');
+    const push = funcBody(engine, 'push');
+    if (!/ensureCurrent\(transport\)[\s\S]*transport\.send\(request\)[\s\S]*ensureCurrent\(transport\)/.test(push)) p.push('the send loop does not check the sign-in around each send');
+    return p;
+}
+check('Requests are tied to the sign-in they started with', judgeTied(apiClientSrc, netSrc, engineSrc, coordSrc, endpointSrc).length === 0, judgeTied(apiClientSrc, netSrc, engineSrc, coordSrc, endpointSrc).join('\n        '));
+check('self-test: a precondition in the client is caught', judgeTied(apiClientSrc + '\nfunc x() { precondition(true, "x") }', netSrc, engineSrc, coordSrc, endpointSrc).length > 0);
+check('self-test: a retry that uses the current sign-in is caught', judgeTied(apiClientSrc, mutate(netSrc, /signedInAs:\s*startedWith/, 'signedInAs: nil'), engineSrc, coordSrc, endpointSrc).length > 0);
+check('self-test: a request that does not refuse a changed sign-in is caught', judgeTied(apiClientSrc, mutate(netSrc, /expected\.token != bearerToken/, 'false'), engineSrc, coordSrc, endpointSrc).length > 0);
+check('self-test: a settings send without the sign-in is caught', judgeTied(apiClientSrc, netSrc, engineSrc, mutate(coordSrc, /profileSyncSend\(request, signedInAs: signIn\)/, 'profileSyncSend(request)'), endpointSrc).length > 0);
+check('self-test: no check around a send is caught', judgeTied(apiClientSrc, netSrc, mutate(engineSrc, /(reply = try await transport\.send\(request\)\n)\s*try await ensureCurrent\(transport\)\n/, '$1'), coordSrc, endpointSrc).length > 0);
+check('self-test: saving the notebook after sign-out is caught', judgeTied(apiClientSrc, netSrc, mutate(engineSrc, /if await transport\.isCurrent\(\) \{ stateStore\.save\(state, userId: userId\) \} else \{ return \.failed \}/, 'stateStore.save(state, userId: userId)'), coordSrc, endpointSrc).length > 0);
 
 if (failures > 0) {
     console.log('\n' + failures + ' check(s) FAILED');
