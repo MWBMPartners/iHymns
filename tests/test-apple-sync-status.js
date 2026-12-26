@@ -5,17 +5,21 @@
  * ELI5
  * ----
  * The app now says in plain words whether your changes are saved, stops sending while saving is paused, and asks
- * before mixing what is on this device with an account. The easy mistakes: a second hidden queue of changes; a
- * question whose "closed" or default answer sends or deletes something; a send path that ignores the pause; a
- * button with no spoken label; wording taken from the server's sentence. This guard reads the Swift source and
- * checks all of that, then breaks copies of the source to prove each check can fail.
+ * before mixing what is on this device with an account. The easy mistakes: a second hidden queue of changes; old
+ * queue, hold or change-number code creeping back; a second place that writes the saved items or applies an
+ * answer; a question whose "closed" or default answer sends or deletes something; a send path that ignores the
+ * pause; a button with no spoken label; wording taken from the server's sentence. This guard reads the Swift
+ * source and checks all of that, then breaks copies of the source to prove each check can fail.
  *
  * Detailed (rules #34, #35, #54)
  * ------------------------------
  * Files come from the tree (non-test app code); comments are stripped first.
- *   1. One queue: the A6 files (SyncStatus*, MergeAsk*, HistoryPause*) declare no queue/outbox type or store key
- *      and read no pending list themselves; the count goes through `countUnsentChanges`, which counts the three
- *      existing queues (favourite ops, set-list ops plus waiting deletes, profile outbox).
+ *   1. One count: the A6 files (SyncStatus*, MergeAsk*, HistoryPause*) declare no queue/outbox type or store key
+ *      and read no old waiting list; the count goes through `countUnsentChanges`, which counts marked saved items,
+ *      waiting deletes and the profile outbox. 1b: the old queue, hold, set-aside and change-number code is gone
+ *      (names found anywhere in app code fail), only the store's own extension files write the saved-item tables
+ *      and every delete or update there names an owner, answers are applied only by the worker, and the screen's
+ *      lists are assigned only by `show(_:)`.
  *   2. The question has no destructive default: in `decideAfterSignIn` the ask branch returns before any finish
  *      step; closing the alert answers "keep on device" and the alert has exactly two buttons; "keep" saves a
  *      copy (set-aside) before it clears anything and stops if that fails; "add" enqueues before it replaces.
@@ -26,7 +30,8 @@
  *      `AccountRefusal`.
  *   5. Labels: every Button and Toggle in the A6 views has `.accessibilityHint(`; no fixed font sizes and no
  *      one-line limits (Larger Text).
- *   6. Sign-out gives set-aside items back, and empties the box only when every one came back.
+ *   6. Sign-out closes the account on the device. Also: the "Not saved" label is drawn on the set-list row and the
+ *      detail screen, the "Connecting" line has its words, and the device-items hint says they are not sent anywhere.
  *   7. Self-tests: every rule is run on a broken copy and must report a problem.
  *
  * Usage: node tests/test-apple-sync-status.js
@@ -98,15 +103,75 @@ function judgeOneQueue(a6Sources, status) {
 }
 check('There is one count of unsent changes: marked saved items, waiting deletes and the profile outbox', judgeOneQueue(a6, vmStatus).length === 0, judgeOneQueue(a6, vmStatus).join('\n        '));
 
-/* ---------- 1b: nothing writes the old tables ---------- */
-const oldStoreWriters = [...new Set(['OfflineStore+Favorites.swift', 'OfflineStore+Setlists.swift'].flatMap((n) => [...strip(find(n)).matchAll(/func\s+((?:upsert|remove|replace|clear|enqueue|dequeue|delete)\w*)\s*\(/g)].map((m) => m[1])))];
-function judgeNoOldWrites(sources, names) {
+/* ---------- 1b: the old design is gone, and the saved items have one writer and one place that shows them ---------- */
+const OLD_NAMES = /\b(DataOwnerStore|SetAsideStore|SetAsideItems|SetlistSyncStateStore|SetlistEditStampStore|setlistConflicts|sendsAreHeld|favoriteSeq|setlistSeq|noteSetlistChange|setOwnerUnknown|enqueuePending(?:Favorite|Setlist)Op|dequeuePending(?:Favorite|Setlist)Op|pendingFavoriteOps|pendingSetlistOps|favoriteToReplay)\b/;
+const OLD_ROW_TYPES_ALLOWED = /\/(CachedFavorite|CachedSetlist|OfflineStore\+SavedItemsMigration)\.swift$/;
+const appSources = files.map((f) => [f, strip(f)]);
+function judgeOldGone(sources) {
     const p = [];
-    if (names.length < 8) p.push('found only ' + names.length + ' old write functions; the finder is broken');
-    for (const [f, code] of sources) for (const n of names) if (new RegExp('\\b(?:offlineStore|store)\\.' + n + '\\(').test(code)) p.push(f + ' calls ' + n);
+    if (sources.length < 100) p.push('found only ' + sources.length + ' source files; the finder is broken');
+    for (const [f, code] of sources) {
+        const m = code.match(OLD_NAMES);
+        if (m) p.push(f.split('/').pop() + ': still uses the old name ' + m[1]);
+        if (/\bPending(Favorite|Setlist)Op\b/.test(code) && !OLD_ROW_TYPES_ALLOWED.test(f)) p.push(f.split('/').pop() + ': uses an old waiting-list type outside the one-off copy');
+    }
     return p;
 }
-check('Nothing in the feature code writes the old favourite and set-list tables', judgeNoOldWrites(featureSrcAll, oldStoreWriters).length === 0, judgeNoOldWrites(featureSrcAll, oldStoreWriters).join('\n        '));
+check('The old queue, hold, set-aside and change-number code is gone', judgeOldGone(appSources).length === 0, judgeOldGone(appSources).join('\n        '));
+
+const ITEM_TABLE = /\bsaved_(favorite|setlist)\b/;
+const ITEM_TABLE_FILES = /\/(IHPersistence)\/(SavedItems|OfflineStore\+[A-Za-z]+)\.swift$/;
+function judgeItemTables(sources) {
+    const p = [];
+    let statements = 0;
+    for (const [f, raw] of sources) {
+        if (ITEM_TABLE.test(raw) && !ITEM_TABLE_FILES.test(f)) p.push(f.split('/').pop() + ': touches a saved-item table outside the store\'s own files');
+        for (const m of raw.matchAll(/(?:DELETE FROM|UPDATE)\s+saved_(?:favorite|setlist)\b[^"\n]*/g)) {
+            statements++;
+            if (!/\bowner\b/.test(m[0])) p.push(f.split('/').pop() + ': a delete or update that names no owner -> ' + m[0].slice(0, 80));
+        }
+    }
+    if (statements < 6) p.push('found only ' + statements + ' deletes or updates on the saved-item tables; the finder is broken');
+    return p;
+}
+const itemSources = files.map((f) => [f, stripSwift(read(f), { blankStrings: false })]);
+check('Only the store writes the saved-item tables, and every delete or update names an owner', judgeItemTables(itemSources).length === 0, judgeItemTables(itemSources).join('\n        '));
+
+const ANSWER_CALL = /\.apply(?:FavoriteAddAnswer|FavoriteRemovalAnswer|FavoritesRead|SetlistSendAnswer|SetlistRemovalAnswer|SetlistsRead)\(/;
+function judgeOneApplier(sources) {
+    const p = [];
+    let calls = 0;
+    for (const [f, code] of sources) {
+        const n = (code.match(new RegExp(ANSWER_CALL.source, 'g')) || []).length;
+        calls += n;
+        if (n > 0 && !/\/AccountSyncWorker\.swift$/.test(f) && !/\/IHPersistence\//.test(f)) p.push(f.split('/').pop() + ': applies an account answer outside the worker');
+    }
+    if (calls < 5) p.push('found only ' + calls + ' answer applications; the finder is broken');
+    return p;
+}
+check('Account answers are applied only by the one worker', judgeOneApplier(appSources).length === 0, judgeOneApplier(appSources).join('\n        '));
+
+function judgeOneShower(sources) {
+    const p = [];
+    let at = 0;
+    for (const [f, code] of sources) {
+        if (!/\/IHFeatures\/AppRootViewModel[^/]*\.swift$/.test(f)) continue;
+        const n = (code.match(/^\s*(?:favorites|setlists)\s*=[^=]/gm) || []).length;
+        if (n === 0) continue;
+        at += n;
+        if (!/AppRootViewModel\+SavedItems\.swift$/.test(f) && !/AppRootViewModel\.swift$/.test(f)) p.push(f.split('/').pop() + ': assigns the favourites or set lists shown, outside show(_:)');
+    }
+    if (at < 2) p.push('found no assignment of the shown lists; the finder is broken');
+    return p;
+}
+check('The favourites and set lists shown are assigned only by show(_:) (and its sign-out reset)', judgeOneShower(appSources).length === 0, judgeOneShower(appSources).join('\n        '));
+check('self-test: an old store name coming back is caught', judgeOldGone(appSources.concat([['X/Y.swift', 'let s = SetAsideStore()']])).length > 0);
+check('self-test: an old change-number name coming back is caught', judgeOldGone(appSources.concat([['X/Y.swift', 'var favoriteSeq = 0']])).length > 0);
+check('self-test: an old waiting-list type outside the one-off copy is caught', judgeOldGone(appSources.concat([['X/Y.swift', 'let o: PendingFavoriteOp? = nil']])).length > 0);
+check('self-test: a write to the saved-item table from the feature code is caught', judgeItemTables(itemSources.concat([['X/IHFeatures/Y.swift', 'sql: "DELETE FROM saved_favorite WHERE owner = ?"']])).length > 0);
+check('self-test: a delete that names no owner is caught', judgeItemTables(itemSources.concat([['X/IHPersistence/OfflineStore+Z.swift', 'sql: "DELETE FROM saved_setlist"']])).length > 0);
+check('self-test: an answer applied outside the worker is caught', judgeOneApplier(appSources.concat([['X/IHFeatures/Y.swift', 'try await store.applyFavoritesRead(openId: o, account: [])']])).length > 0);
+check('self-test: a second place that assigns the shown lists is caught', judgeOneShower(appSources.concat([['X/IHFeatures/AppRootViewModel+Q.swift', '    favorites = []\n']])).length > 0);
 
 /* ---------- 2: the question has no destructive default ---------- */
 function judgeQuestion(merge, viewsSrc) {
@@ -159,12 +224,36 @@ function judgeLeave(auth) {
 }
 check('Sign-out closes the account on the device', judgeLeave(vmAuth).length === 0, judgeLeave(vmAuth).join('\n        '));
 
+/* ---------- 6b: the labels the person reads: Connecting, Not saved, and what keeping device items means ---------- */
+const rulesSrc = strip(find('SyncStatusRules.swift'));
+const statusSrc = strip(find('SyncStatusMonitor.swift'));
+const listRowSrc = strip(find('SetlistsView.swift'));
+const listDetailSrc = strip(find('SetlistDetailView.swift'));
+function judgeLabelsShown(rules, monitorSrc, row, detail) {
+    const p = [];
+    if (!/connectingText\s*=\s*"Connecting to your account"/.test(rules)) p.push('the Connecting line has no words');
+    if (!/state:\s*\.connecting/.test(rules)) p.push('the status line has no connecting state');
+    if (!/notSavedLabel\s*=\s*"Not saved"/.test(rules)) p.push('the Not saved label has no words');
+    if (!/SyncStatusRules\.notSavedLabel/.test(row)) p.push('the set-list row does not draw the Not saved label');
+    if (!/SyncStatusRules\.notSavedLabel/.test(detail)) p.push('the set-list detail does not draw the Not saved label');
+    if (!/isNotSaved\(setlistId:/.test(row) || !/isNotSaved\(setlistId:/.test(detail)) p.push('the label is not tied to the refused list');
+    // Keeping items on the device means they are not sent anywhere; nothing may promise that they come back at sign-out.
+    if (!/not sent anywhere/.test(monitorSrc)) p.push('the device-items question does not say they are not sent anywhere');
+    if (/come back|returned to you|given back/i.test(monitorSrc)) p.push('the device-items wording promises a return at sign-out');
+    return p;
+}
+const jl = (o = {}) => judgeLabelsShown(o.rules || rulesSrc, o.monitor || statusSrc, o.row || listRowSrc, o.detail || listDetailSrc);
+check('Connecting and Not saved have their words and places, and the device-items wording is plain', jl().length === 0, jl().join('\n        '));
+check('self-test: a row that stops drawing the Not saved label is caught', jl({ row: listRowSrc.replace(/SyncStatusRules\.notSavedLabel/g, '"x"') }).length > 0);
+check('self-test: a detail screen that stops drawing the label is caught', jl({ detail: listDetailSrc.replace(/SyncStatusRules\.notSavedLabel/g, '"x"') }).length > 0);
+check('self-test: a missing Connecting state is caught', jl({ rules: rulesSrc.replace(/state:\s*\.connecting/g, 'state: .idle') }).length > 0);
+check('self-test: wording that promises items come back is caught', jl({ monitor: statusSrc + '\nlet x = "They come back when you sign out"' }).length > 0);
+
 /* ---------- 7: self-tests ---------- */
 check('self-test: a second queue type is caught', judgeOneQueue(a6.concat([['X/SyncStatusQueue.swift', 'struct SyncQueue {}']]), vmStatus).length > 0);
 check('self-test: a count that skips the profile outbox is caught', judgeOneQueue(a6, mutate(vmStatus, /profileSync\.pendingCount/, 'zzz')).length > 0);
 check('self-test: a count that counts every row (not only marked) is caught', judgeOneQueue(a6, mutate(vmStatus, /savedFavoriteRows\(owner: account\.owner\)\.filter\(\\\.isMarked\)/, 'savedFavoriteRows(owner: account.owner)')).length > 0);
 check('self-test: a read of an old waiting list is caught', judgeOneQueue(a6.concat([['X/SyncStatusX.swift', 'let x = try await offlineStore.pendingFavoriteOps()']]), vmStatus).length > 0);
-check('self-test: a call to an old write function is caught', judgeNoOldWrites(featureSrcAll.concat([['X.swift', 'try await offlineStore.' + oldStoreWriters[0] + '(x)']]), oldStoreWriters).length > 0);
 check('self-test: moving the device\'s items on any answer is caught', judgeQuestion(mutate(vmMerge, /guard choice == \.add else \{ return \}\n/, ''), views).length > 0);
 check('self-test: closing the question as "add" is caught', judgeQuestion(vmMerge, mutate(views, /set: \{ if !\$0, monitor\.mergeQuestion != nil \{ rootViewModel\.submitMergeAnswer\(\.keepOnDevice\)/, 'set: { if !$0, monitor.mergeQuestion != nil { rootViewModel.submitMergeAnswer(.add)')).length > 0);
 check('self-test: a third button is caught', judgeQuestion(vmMerge, views.replace(/(\} message:)/, 'Button("Replace") { }\n$1')).length > 0);
@@ -214,13 +303,13 @@ check('Every control has a hint, and Larger Text is not blocked', judgeLabels(vi
 // The sites are FOUND from the source: any function in IHFeatures that awaits a call to the account (apiClient,
 // sessionController, profileSync.sync) and afterwards writes to the device, queues, records a result or sends on.
 const REQUEST_AT = /await\s+(?:[A-Za-z_.]*\.)?(?:apiClient|sessionController)\.\w+\(|await\s+profileSync\.sync\(/;
-const WRITE_AFTER = /\b(?:currentUser|appStatus|favorites|setlists|captchaConfig|recentlyViewedSongs|sessionState)\s*=[^=]|offlineStore\.(?:upsert|replace|enqueue|dequeue|clear|delete|remove)\w*\(|recentlyViewedStore\.(?:remove|clear|record|add)\w*\(|setlistEditStampStore\.(?:forget|clearAll)\(|noteSync(?:Success|Failure)\(|syncMonitor\.(?:noteSuccess|noteFailure|owner|failure)|setlistSyncStateStore\.record\(|applyContentScope\(|resetLocalUserState\(/;
+const WRITE_AFTER = /\b(?:currentUser|appStatus|favorites|setlists|captchaConfig|recentlyViewedSongs|sessionState)\s*=[^=]|offlineStore\.(?:upsert|replace|enqueue|dequeue|clear|delete|remove)\w*\(|recentlyViewedStore\.(?:remove|clear|record|add)\w*\(|noteSync(?:Success|Failure)\(|syncMonitor\.(?:noteSuccess|noteFailure|failure)|applyContentScope\(|resetLocalUserState\(/;
 const SIGNIN_NUMBER_ALLOWED = {
     'AppRootViewModel+Auth.swift:signOut': 'the request ends the sign-in itself; clearing the device afterwards is the point',
     'AppRootViewModel+Auth.swift:deleteAccount': 'the request ends the account and its sign-in; clearing the device afterwards is the point',
     'AppRootViewModel+AccountDeletion.swift:deleteAccount': 'the request ends the account and its sign-in; clearing the device afterwards is the point',
     'AppRootViewModel+DeviceSignIn.swift:signOutEverywhere': 'the request ends this sign-in too; clearing the device afterwards is the point',
-    'AppRootViewModel+Auth.swift:restoreSessionIfNeeded': 'runs once at launch and makes the sign-in itself; nothing is sent or replaced until it has decided (isDeciding)',
+    'AppRootViewModel+Auth.swift:restoreSessionIfNeeded': 'runs once at launch and makes the sign-in itself; nothing is sent or replaced until the worker has opened the account',
     'AppRootViewModel+SyncStatus.swift:pollSavingStatus': 'reads a setting of the whole site, the same for every person; it writes no personal data',
 };
 function requestSites(sources) {

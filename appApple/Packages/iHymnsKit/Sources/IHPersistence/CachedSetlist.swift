@@ -1,11 +1,9 @@
 // CachedSetlist.swift
 // IHPersistence
 //
-// ELI5: The "shape" a setlist takes when it's stored in the on-device
-// offline database, plus the shape of one QUEUED change ("this setlist needs
-// upserting/deleting on the server") waiting to be told to the server once
-// the device is back online — the setlist half of #181's offline queue,
-// mirroring `CachedFavorite.swift`'s exact pattern for favourites.
+// ELI5: The shape of the OLD set-list tables (`setlist`, `setlist_pending_op`). Nothing writes them any more. They
+// are read once, by the one-off copy into the saved items (#2300 plan section 7), and then the tables are removed
+// (`OfflineStore+OldTables.swift`). The song and extras coding helpers are still used by the saved items.
 //
 // DETAILED: Same "adapter at the seam" reasoning as `CachedFavorite`/
 // `CachedSongSummary`: `IHModels` stays GRDB-dependency-free (strategy
@@ -134,13 +132,11 @@ struct CachedSetlist: Codable, FetchableRecord, PersistableRecord, Sendable, Equ
 /// still recorded per row (useful for tests/observability, and keeps this
 /// table symmetrical with `PendingFavoriteOp` per this task's "mirror the
 /// favourites offline-queue pattern" brief) even though replay doesn't
-/// branch on it. `public` — `IHFeatures.AppRootViewModel+Setlists.swift`
-/// constructs/reads these directly, same cross-module visibility reasoning
-/// `PendingFavoriteOp` documents.
-public struct PendingSetlistOp: Codable, FetchableRecord, PersistableRecord, Sendable, Equatable {
-    public static let databaseTableName = "setlist_pending_op"
+/// branch on it. Internal to this module: only the one-off copy reads it.
+struct PendingSetlistOp: Codable, FetchableRecord, PersistableRecord, Sendable, Equatable {
+    static let databaseTableName = "setlist_pending_op"
 
-    public var setlistId: String
+    var setlistId: String
     var operation: String
     var name: String
     var songsJson: String
@@ -149,7 +145,7 @@ public struct PendingSetlistOp: Codable, FetchableRecord, PersistableRecord, Sen
     var queuedAt: Date
     var extrasJson: String?
 
-    public init(setlistId: String, operation: PendingSetlistOperationKind, snapshot: Setlist?, queuedAt: Date = Date()) {
+    init(setlistId: String, operation: PendingSetlistOperationKind, snapshot: Setlist?, queuedAt: Date = Date()) {
         self.setlistId = setlistId
         self.operation = operation.rawValue
         self.name = snapshot?.name ?? ""
@@ -163,15 +159,15 @@ public struct PendingSetlistOp: Codable, FetchableRecord, PersistableRecord, Sen
     /// The typed form of `operation` — `nil` only for a value from a FUTURE
     /// app version's vocabulary this build doesn't know about yet (same
     /// defensive stance `PendingFavoriteOp.kind` documents).
-    public var kind: PendingSetlistOperationKind? {
+    var kind: PendingSetlistOperationKind? {
         PendingSetlistOperationKind(rawValue: operation)
     }
 }
 
 /// What a queued setlist change means — recorded for symmetry/observability
 /// even though replay itself is a single bulk push (see `PendingSetlistOp`'s
-/// header). `public` for the same cross-module reason `PendingSetlistOp` is.
-public enum PendingSetlistOperationKind: String, Sendable {
+/// header). Internal, like `PendingSetlistOp`.
+enum PendingSetlistOperationKind: String, Sendable {
     case upsert
     case delete
 }

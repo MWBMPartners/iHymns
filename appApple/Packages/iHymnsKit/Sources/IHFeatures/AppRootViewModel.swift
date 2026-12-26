@@ -197,12 +197,7 @@ public final class AppRootViewModel {
     @ObservationIgnored
     var hasLoadedSetlistsFromCache = false
 
-    /// The server's last `syncedAt` per user (set-list sync protocol 2); injectable for tests.
-    @ObservationIgnored
-    let setlistSyncStateStore: SetlistSyncStateStore
-
-    /// A5 (`+SetlistUndo.swift`): per-list "changed here" notes, deletes inside their Undo time, the Undo length, its timers.
-    @ObservationIgnored let setlistEditStampStore: SetlistEditStampStore
+    /// A5 (`+SetlistUndo.swift`): deletes inside their Undo time, the Undo length, its timers.
     public internal(set) var pendingSetlistDeletes: [PendingSetlistDelete] = []
     @ObservationIgnored var setlistUndoWindow: Duration = .seconds(10)
     @ObservationIgnored var setlistUndoTimers: [String: Task<Void, Never>] = [:]
@@ -212,11 +207,6 @@ public final class AppRootViewModel {
     let profileSync: ProfileSyncCoordinator
     /// A6 (#2300): how the last send went, the waiting count, the open merge question (`+SyncStatus`, `+MergeAsk`).
     public let syncMonitor = SyncStatusMonitor()
-
-    /// Edits the server refused in the last set-list sync because the same
-    /// setlist had changed on another device first (the server's copy is
-    /// already in `setlists`). Empty when nothing was refused.
-    public internal(set) var setlistConflicts: [SetlistSyncConflict] = []
 
     /// Whether `restoreSessionIfNeeded()` (`AppRootViewModel+Auth.swift`) has
     /// already run this app launch — same one-shot guard shape as
@@ -357,8 +347,6 @@ public final class AppRootViewModel {
         // unchanged; only `+Live.swift`'s `makeLive(environment:)` (iOS) passes a real one.
         nowSingingActivity: (any NowSingingActivityControlling)? = nil,
         spotlightIndexer: SpotlightIndexer = SpotlightIndexer(),
-        setlistSyncStateStore: SetlistSyncStateStore = SetlistSyncStateStore(),
-        setlistEditStampStore: SetlistEditStampStore = SetlistEditStampStore(),
         profileSync: ProfileSyncCoordinator? = nil
     ) {
         self.sessionController = sessionController
@@ -373,8 +361,6 @@ public final class AppRootViewModel {
         self.usageActivityStore = usageActivityStore
         self.nowSingingActivity = nowSingingActivity
         self.spotlightIndexer = spotlightIndexer
-        self.setlistSyncStateStore = setlistSyncStateStore
-        self.setlistEditStampStore = setlistEditStampStore
         self.profileSync = profileSync ?? ProfileSyncCoordinator.live()
         observeSessionState()
         observeLiveSyncEvents()

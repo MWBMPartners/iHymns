@@ -1,10 +1,9 @@
 // CachedFavorite.swift
 // IHPersistence
 //
-// ELI5: The "shape" a favourited song takes when it's stored in the
-// on-device offline database, plus the shape of one QUEUED action ("add
-// this" / "remove this") waiting to be told to the server once the device
-// is back online — the #181 favourites offline queue.
+// ELI5: The shape of the OLD favourites tables (`favorite`, `favorite_pending_op`). Nothing writes them any more.
+// They are read once, by the one-off copy into the saved items (#2300 plan section 7), and then the tables are
+// removed (`OfflineStore+OldTables.swift`). The tag-coding helpers are still used by the saved items.
 //
 // DETAILED: Mirrors `CachedSongSummary.swift`'s exact "adapter at the seam"
 // pattern (a GRDB-facing row type, separate from the `IHModels.FavoriteSong`
@@ -107,21 +106,10 @@ struct CachedFavorite: Codable, FetchableRecord, PersistableRecord, Sendable, Eq
 /// writes via `INSERT OR REPLACE` semantics (`PersistableRecord`'s default
 /// `save(_:)`), so a second toggle for the same song simply overwrites the
 /// first queued op rather than appending a second one.
-/// `public` (unlike `CachedFavorite` above, which never crosses a module
-/// boundary) — `IHFeatures.AppRootViewModel+Favorites.swift`'s
-/// `flushPendingFavoriteOps()` constructs/reads these directly, so this
-/// type (and the handful of members it actually touches: the custom
-/// `init`, `songId`, `kind`, `favoriteToReplay()`) must be visible outside
-/// this module. Every OTHER stored property stays `internal` — nothing
-/// outside `IHPersistence` needs `operation`/`title`/`songbookAbbreviation`/
-/// `number`/`tagsJson`/`createdAt` directly, and GRDB's `Codable`-derived
-/// `FetchableRecord`/`PersistableRecord` synthesis works fine against
-/// internal stored properties (synthesis happens within this module,
-/// regardless of individual property access levels).
-public struct PendingFavoriteOp: Codable, FetchableRecord, PersistableRecord, Sendable, Equatable {
-    public static let databaseTableName = "favorite_pending_op"
+struct PendingFavoriteOp: Codable, FetchableRecord, PersistableRecord, Sendable, Equatable {
+    static let databaseTableName = "favorite_pending_op"
 
-    public var songId: String
+    var songId: String
 
     /// `PendingFavoriteOperationKind.rawValue` — stored as `TEXT`, not an
     /// `INTEGER`/native enum column, matching this package's "open
@@ -139,7 +127,7 @@ public struct PendingFavoriteOp: Codable, FetchableRecord, PersistableRecord, Se
     var tagsJson: String
     var createdAt: Date
 
-    public init(songId: SongID, operation: PendingFavoriteOperationKind, favorite: FavoriteSong?, createdAt: Date = Date()) {
+    init(songId: SongID, operation: PendingFavoriteOperationKind, favorite: FavoriteSong?, createdAt: Date = Date()) {
         self.songId = songId.rawValue
         self.operation = operation.rawValue
         self.title = favorite?.title ?? ""
@@ -149,33 +137,18 @@ public struct PendingFavoriteOp: Codable, FetchableRecord, PersistableRecord, Se
         self.createdAt = createdAt
     }
 
-    /// Reconstructs the `FavoriteSong` this queued `.add` should replay with
-    /// — `nil` for a `.remove` (nothing to add) or a malformed `songId`.
-    public func favoriteToReplay() -> FavoriteSong? {
-        guard kind == .add, let parsedID = SongID(rawValue: songId) else { return nil }
-        return FavoriteSong(
-            songId: parsedID,
-            title: title,
-            songbookAbbreviation: songbookAbbreviation,
-            number: number,
-            tags: CachedFavorite.decodeTags(tagsJson),
-            addedAt: createdAt
-        )
-    }
-
     /// The typed form of `operation` — `nil` only if this row somehow holds
     /// a value from a FUTURE app version's vocabulary this build doesn't
     /// know about yet; callers treat that defensively as "nothing to do"
     /// rather than crashing (see `OfflineStore.flushPendingFavoriteOps` in
     /// the primary file, which skips — never force-unwraps — such a row).
-    public var kind: PendingFavoriteOperationKind? {
+    var kind: PendingFavoriteOperationKind? {
         PendingFavoriteOperationKind(rawValue: operation)
     }
 }
 
-/// What a queued favourite action means to replay. `public` for the same
-/// cross-module reason `PendingFavoriteOp` above is.
-public enum PendingFavoriteOperationKind: String, Sendable {
+/// What a queued favourite action meant. Internal, like `PendingFavoriteOp`.
+enum PendingFavoriteOperationKind: String, Sendable {
     case add
     case remove
 }

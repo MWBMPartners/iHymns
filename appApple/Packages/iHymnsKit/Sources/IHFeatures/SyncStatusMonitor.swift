@@ -4,10 +4,9 @@
 // ELI5: The small notebook that remembers how the last attempt to reach the account went, how many changes are still
 // waiting, and whether the "add this device's items to your account?" question is open.
 //
-// DETAILED: #2300 phase A6. `AppRootViewModel` holds ONE of these as a stored property (an extension cannot add one;
-// the file is at the repo's 400-line budget, so everything else about it lives in `+SyncStatus` and `+MergeAsk`). It
-// holds state only. It sends nothing and queues nothing: the one queue is the offline store's (set-list and favourite
-// operations) plus the shared-settings outbox, and `waiting` is only a COUNT of them, taken by
+// DETAILED: #2300 phase A6, simplified in S10. `AppRootViewModel` holds ONE of these as a stored property (an extension
+// cannot add one). It holds state only. It sends nothing and queues nothing: what is waiting is the number of marked
+// saved items plus the shared-settings outbox, and `waiting` is only a COUNT of them, taken by
 // `AppRootViewModel.countUnsentChanges()`, the same count sign-out uses (rule #54). `refused` is the "saving is paused"
 // flag set by a refused write (409 plus `account_writes_off_here`); an `app_status` read that was started BEFORE the
 // latest refusal cannot clear it (`refusalSeq`), because it may be older than the refusal.
@@ -83,36 +82,11 @@ public final class SyncStatusMonitor {
     /// The answer that was pressed first; any other answer arriving while it is being carried out is ignored.
     @ObservationIgnored var claimedChoice: MergeChoice?
     @ObservationIgnored var answerRunning = false
-    /// True while who is signed in could not be read at sign-in, so whose items the device holds is not known yet.
-    /// Nothing about saved items is sent or replaced until it is read and the decision made.
-    public internal(set) var ownerUnknown = false
-    /// True from the start of a sign-in until the decision about the device's items is made (it ends by itself in
-    /// `decideAfterSignIn` and at sign-out). Nothing is sent and nothing is replaced from the account meanwhile.
-    @ObservationIgnored var isDeciding = false
-    /// Whether the sign-in that left the owner unknown was one the person just made (decides whether to ask).
-    @ObservationIgnored var unknownOwnerWasInteractive = false
     @ObservationIgnored var refusalSeq = 0
     /// Raised each time the device's per-person data is cleared (sign-out, account deletion). A reply from the account
     /// that was asked for under an earlier number is not written to the device.
     @ObservationIgnored var sessionNumber = 0
-    /// The latest favourite change made for each song. A send only removes the song's queued entry if no later change
-    /// to that song has been made since the send began.
-    @ObservationIgnored var favoriteSeq: [SongID: Int] = [:]
-    /// Never reset, so a number is never handed out twice.
-    @ObservationIgnored private var favoriteSeqClock = 0
-    /// The latest change made to each set list, as a number that only goes up. A send reads these when it starts; when its
-    /// reply arrives, a list whose number moved on has a newer change waiting, so its queued entry stays and the account's
-    /// lists do not replace the device's.
-    @ObservationIgnored var setlistSeq: [String: Int] = [:]
-    /// Moves on with every set-list change and is never reset, so the same number is never handed out twice.
-    @ObservationIgnored private(set) var setlistSeqClock = 0
-    /// The set-list send that is running now (a chain of sends: only one request is out at a time).
-    @ObservationIgnored var setlistSendTask: Task<Bool, Never>?
-    /// True when a change was made while a send was running, so one more send follows.
-    @ObservationIgnored var setlistSendWanted = false
     @ObservationIgnored var lastStatusReadAt: Date?
-    @ObservationIgnored var owner = DataOwnerStore()
-    @ObservationIgnored var setAside = SetAsideStore()
 
     // MARK: Saved items (#2300 S6): the one place the screen's favourites and set lists come from.
     /// Which of the three states applies (plan section 2.3). Worked out by `AppRootViewModel.refreshAccountState()`.
@@ -134,40 +108,10 @@ public final class SyncStatusMonitor {
 
     public init() {}
 
-    /// True while the question is open or the owner is not known: saved items are neither sent nor replaced.
-    var decisionOpen: Bool { mergeQuestion != nil || ownerUnknown || isDeciding }
-
-    /// True while the device's items have no decided owner: the question is open (or was open before a restart), or who
-    /// is signed in is unknown and the items were never claimed. Sign-out sets these items aside and counts them.
-    var deviceItemsUndecided: Bool {
-        mergeQuestion != nil || (ownerUnknown && owner.ownerId == nil) || (isDeciding && owner.ownerId == nil)
-            || owner.pendingAskUserId != nil || owner.decisionOwed
-    }
-
-    /// Records a new favourite change for `songId` and returns its number.
-    @discardableResult
-    func nextFavoriteSeq(_ songId: SongID) -> Int {
-        favoriteSeqClock += 1
-        favoriteSeq[songId] = favoriteSeqClock
-        return favoriteSeqClock
-    }
-
-    /// Records a new change for the set list `id`.
-    func noteSetlistChange(_ id: String) {
-        setlistSeqClock += 1
-        setlistSeq[id] = setlistSeqClock
-    }
-
-    /// Called when the device's per-person data is cleared.
+    /// Called when the device's per-person data is cleared (sign-out, account deletion): an answer from the account that
+    /// was asked for under an earlier number is not written to the device.
     func startNewSession() {
         sessionNumber += 1
-        favoriteSeq = [:]
-        setlistSeq = [:]
-    }
-
-    func setOwnerUnknown(_ unknown: Bool, interactive: Bool = false) {
-        ownerUnknown = unknown
-        if unknown { unknownOwnerWasInteractive = interactive }
     }
 
     /// Clears the question (it belonged to the session that just ended).

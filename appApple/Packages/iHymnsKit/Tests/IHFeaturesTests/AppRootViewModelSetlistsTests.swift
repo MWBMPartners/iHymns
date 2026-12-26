@@ -87,10 +87,7 @@ struct AppRootViewModelSetlistsTests {
     }
 
     @MainActor
-    func makeViewModel(
-        setlistSyncStateStore: SetlistSyncStateStore = SetlistSyncStateStore(),
-        setlistEditStampStore: SetlistEditStampStore = SetlistEditStampStore()
-    ) throws -> AppRootViewModel {
+    func makeViewModel() throws -> AppRootViewModel {
         Self.fakeAccountLists.reset()
         let apiClient = APIClient(environment: .dev, session: MockURLProtocol.makeSession(), retryBaseDelaySeconds: 0.001)
         let sessionController = SessionController(tokenStore: InMemoryTokenStore(), apiClient: apiClient)
@@ -98,9 +95,7 @@ struct AppRootViewModelSetlistsTests {
             sessionController: sessionController,
             apiClient: apiClient,
             offlineStore: try OfflineStore(path: nil),
-            liveFollowEngine: LiveFollowEngine(apiClient: apiClient),
-            setlistSyncStateStore: setlistSyncStateStore,
-            setlistEditStampStore: setlistEditStampStore
+            liveFollowEngine: LiveFollowEngine(apiClient: apiClient)
         )
     }
 

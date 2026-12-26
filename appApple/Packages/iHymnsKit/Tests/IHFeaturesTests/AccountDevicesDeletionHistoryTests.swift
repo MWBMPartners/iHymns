@@ -159,7 +159,6 @@ struct AccountDevicesDeletionHistoryTests {
             offlineStore: try OfflineStore(path: nil),
             liveFollowEngine: LiveFollowEngine(apiClient: apiClient),
             recentlyViewedStore: RecentlyViewedStore(defaults: defaults),
-            setlistSyncStateStore: SetlistSyncStateStore(defaults: defaults),
             profileSync: ProfileSyncCoordinator(schema: try ProfileSchema.bundled(), defaults: defaults)
         )
         MockURLProtocol.requestHandler = { request in
@@ -248,8 +247,7 @@ struct AccountDevicesDeletionHistoryTests {
             let defaults = try #require(UserDefaults(suiteName: "ih-a7-\(UUID().uuidString)"))
             let viewModel = await AppRootViewModel(
                 sessionController: SessionController(tokenStore: MemoryStore(), apiClient: apiClient), apiClient: apiClient,
-                offlineStore: try OfflineStore(path: nil), liveFollowEngine: LiveFollowEngine(apiClient: apiClient),
-                setlistSyncStateStore: SetlistSyncStateStore(defaults: defaults)
+                offlineStore: try OfflineStore(path: nil), liveFollowEngine: LiveFollowEngine(apiClient: apiClient)
             )
             MockURLProtocol.requestHandler = { request in
                 switch Self.action(of: request) {

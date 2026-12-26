@@ -67,8 +67,7 @@ struct AppRootViewModelDeviceSignInTests {
             sessionController: controller,
             apiClient: apiClient,
             offlineStore: try OfflineStore(path: nil),
-            liveFollowEngine: LiveFollowEngine(apiClient: apiClient),
-            setlistSyncStateStore: SetlistSyncStateStore(defaults: UserDefaults(suiteName: "ih-device-vm-\(UUID().uuidString)") ?? .standard)
+            liveFollowEngine: LiveFollowEngine(apiClient: apiClient)
         )
         MockURLProtocol.requestHandler = { request in
             switch Self.action(of: request) {

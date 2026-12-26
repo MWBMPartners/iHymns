@@ -66,6 +66,8 @@ extension AppRootViewModel {
         let offlineStore = try! OfflineStore(
             path: offlineStorePath(), mediaCacheDirectory: mediaCacheDirectory(), legacyNotes: .readFromDefaults()
         )
+        // The older notes were only needed by the one-off copy; forget them once the older tables are gone (#2300 S10).
+        if offlineStore.oldSavedItemTablesRemoved { LegacySavedItemNotes.forgetFromDefaults() }
         let liveFollowEngine = LiveFollowEngine(apiClient: apiClient)
         // PR-10 (#1426, #1427) — the composition root stays the ONE real
         // wiring; an explicit instance here (rather than relying on

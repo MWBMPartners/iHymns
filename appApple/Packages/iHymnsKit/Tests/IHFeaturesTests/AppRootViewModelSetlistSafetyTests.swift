@@ -26,21 +26,13 @@ final class SetlistActionLog: @unchecked Sendable {
 }
 
 extension AppRootViewModelSetlistsTests {
-    private func throwawayStamps() -> SetlistEditStampStore {
-        // swiftlint:disable:next force_unwrapping
-        SetlistEditStampStore(defaults: UserDefaults(suiteName: "ih-setlist-stamps-\(UUID().uuidString)")!)
-    }
 
-    private func throwawayState() -> SetlistSyncStateStore {
-        // swiftlint:disable:next force_unwrapping
-        SetlistSyncStateStore(defaults: UserDefaults(suiteName: "ih-setlist-state-\(UUID().uuidString)")!)
-    }
 
     @Test("Delete hides the set list at once, sends nothing, and Undo puts it back in the same place")
     func undoBringsBackInPlace() async throws {
         try await MockTransportLock.shared.withLock { () async throws in
             defer { MockURLProtocol.requestHandler = nil }
-            let viewModel = try await makeViewModel(setlistSyncStateStore: throwawayState(), setlistEditStampStore: throwawayStamps())
+            let viewModel = try await makeViewModel()
             try await signIn(viewModel)
             MockURLProtocol.requestHandler = Self.offlineHandler
             let first = await viewModel.createSetlist(name: "First")
@@ -61,7 +53,7 @@ extension AppRootViewModelSetlistsTests {
     func undoSavesNothing() async throws {
         try await MockTransportLock.shared.withLock { () async throws in
             defer { MockURLProtocol.requestHandler = nil }
-            let viewModel = try await makeViewModel(setlistSyncStateStore: throwawayState(), setlistEditStampStore: throwawayStamps())
+            let viewModel = try await makeViewModel()
             try await signIn(viewModel)
             MockURLProtocol.requestHandler = Self.offlineHandler
             let made = await viewModel.createSetlist(name: "Keep me")
@@ -84,7 +76,7 @@ extension AppRootViewModelSetlistsTests {
     func syncKeepsHeldListsQueuedChange() async throws {
         try await MockTransportLock.shared.withLock { () async throws in
             defer { MockURLProtocol.requestHandler = nil }
-            let viewModel = try await makeViewModel(setlistSyncStateStore: throwawayState(), setlistEditStampStore: throwawayStamps())
+            let viewModel = try await makeViewModel()
             try await signIn(viewModel)
             MockURLProtocol.requestHandler = Self.offlineHandler
             let held = await viewModel.createSetlist(name: "Waiting")     // queued: offline
@@ -103,7 +95,7 @@ extension AppRootViewModelSetlistsTests {
     func undoRefusedWhileCommitting() async throws {
         try await MockTransportLock.shared.withLock { () async throws in
             defer { MockURLProtocol.requestHandler = nil }
-            let viewModel = try await makeViewModel(setlistSyncStateStore: throwawayState(), setlistEditStampStore: throwawayStamps())
+            let viewModel = try await makeViewModel()
             try await signIn(viewModel)
             MockURLProtocol.requestHandler = Self.offlineHandler
             let made = await viewModel.createSetlist(name: "Gone")
@@ -123,7 +115,7 @@ extension AppRootViewModelSetlistsTests {
     func undoTimeRunsOut() async throws {
         try await MockTransportLock.shared.withLock { () async throws in
             defer { MockURLProtocol.requestHandler = nil }
-            let viewModel = try await makeViewModel(setlistSyncStateStore: throwawayState(), setlistEditStampStore: throwawayStamps())
+            let viewModel = try await makeViewModel()
             try await signIn(viewModel)
             MockURLProtocol.requestHandler = Self.offlineHandler
             let made = await viewModel.createSetlist(name: "Doomed")
@@ -152,7 +144,7 @@ extension AppRootViewModelSetlistsTests {
     func signOutCommitsWaitingDeletes() async throws {
         try await MockTransportLock.shared.withLock { () async throws in
             defer { MockURLProtocol.requestHandler = nil }
-            let viewModel = try await makeViewModel(setlistSyncStateStore: throwawayState(), setlistEditStampStore: throwawayStamps())
+            let viewModel = try await makeViewModel()
             try await signIn(viewModel)
             MockURLProtocol.requestHandler = Self.offlineHandler
             let made = await viewModel.createSetlist(name: "Leaving")
@@ -167,7 +159,7 @@ extension AppRootViewModelSetlistsTests {
     func duplicateMakesNewList() async throws {
         try await MockTransportLock.shared.withLock { () async throws in
             defer { MockURLProtocol.requestHandler = nil }
-            let viewModel = try await makeViewModel(setlistSyncStateStore: throwawayState(), setlistEditStampStore: throwawayStamps())
+            let viewModel = try await makeViewModel()
             try await signIn(viewModel)
             MockURLProtocol.requestHandler = Self.offlineHandler
             let made = await viewModel.createSetlist(name: "Sunday")
@@ -189,7 +181,7 @@ extension AppRootViewModelSetlistsTests {
     func versionRestoreOrder() async throws {
         try await MockTransportLock.shared.withLock { () async throws in
             defer { MockURLProtocol.requestHandler = nil }
-            let viewModel = try await makeViewModel(setlistSyncStateStore: throwawayState(), setlistEditStampStore: throwawayStamps())
+            let viewModel = try await makeViewModel()
             try await signIn(viewModel)
             MockURLProtocol.requestHandler = Self.offlineHandler
             let made = await viewModel.createSetlist(name: "Mine")
@@ -225,7 +217,7 @@ extension AppRootViewModelSetlistsTests {
     func versionRestoreRefusedWhenCurrentNotSaved() async throws {
         try await MockTransportLock.shared.withLock { () async throws in
             defer { MockURLProtocol.requestHandler = nil }
-            let viewModel = try await makeViewModel(setlistSyncStateStore: throwawayState(), setlistEditStampStore: throwawayStamps())
+            let viewModel = try await makeViewModel()
             try await signIn(viewModel)
             MockURLProtocol.requestHandler = Self.offlineHandler
             let made = await viewModel.createSetlist(name: "Mine")

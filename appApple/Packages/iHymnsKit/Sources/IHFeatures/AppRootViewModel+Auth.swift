@@ -175,7 +175,6 @@ extension AppRootViewModel {
     func resetLocalUserState() async {
         syncMonitor.startNewSession()
         profileSync.forget(userId: currentUser?.id)
-        setlistConflicts = []
         cancelSetlistUndoTimers()
         pendingSetlistDeletes = []
         currentUser = nil

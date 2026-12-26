@@ -23,10 +23,6 @@ extension AppRootViewModel {
     /// True while the site has paused saving to accounts, from the last `app_status` read or a refused write.
     public var writesPausedNow: Bool { syncMonitor.refused || appStatus?.accountWrites == false }
 
-    /// True while NOTHING may be sent about saved items: saving is paused. A change made now is kept on the device,
-    /// marked, exactly as when offline.
-    public var sendsAreHeld: Bool { writesPausedNow }
-
     /// What the status line and banner should show right now.
     public func syncLine(now: Date = Date()) -> SyncLine {
         SyncStatusRules.derive(

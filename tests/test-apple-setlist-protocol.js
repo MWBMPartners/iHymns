@@ -27,6 +27,8 @@
  *   4. The one place a single list is sent or removed (`IHAPI/SetlistSingleSend.swift`) passes `since:` and `deleted:`.
  *   5. The answer's `tombstones`, `conflicts` and `syncedAt` are decoded and the one place an answer is applied reads them.
  *   6. The server reads `since` and `deleted` and answers `syncedAt`, `tombstones`, `conflicts`.
+ *   6b. There is ONE place that sends set lists (`IHAPI/SetlistSingleSend.swift`, called by the one worker) and it
+ *      always asks to merge, never to replace.
  *   7. Self-tests: a mutated copy of the real source is judged red by the same functions.
  *
  * Mutations tried when this was written (each turned it red, then was restored): removing `since:` from the
@@ -117,6 +119,30 @@ const slice = startAt > 0 && endAt > startAt ? api.slice(startAt, endAt) : '';
 check('located the server handler for user_setlists_sync', slice.length > 1000);
 check("the server reads $body['since'] and $body['deleted']", /\$body\['since'\]/.test(slice) && /\$body\['deleted'\]/.test(slice));
 check("the server answers 'syncedAt', 'tombstones' and 'conflicts'", ["'syncedAt'", "'tombstones'", "'conflicts'"].every((k) => slice.includes(k)));
+
+/* ---- 6b: one sender, always merge ---- */
+function judgeOneSender(sources) {
+    const p = [];
+    let senders = 0;
+    for (const [f, code] of sources) {
+        const calls = [...callArguments(code, 'setlistsSync'), ...callArguments(code, 'syncSetlists')];
+        if (calls.length === 0) continue;
+        const inApi = /\/IHAPI\//.test(f);
+        if (!inApi) { p.push(f.split('/').pop() + ': sends set lists outside the one sender'); continue; }
+        if (/SetlistSingleSend\.swift$/.test(f)) senders += calls.length;
+        const sender = /SetlistSingleSend\.swift$/.test(f);
+        for (const c of calls) {
+            if (/\bmode\s*:\s*\.replace\b/.test(c.args)) p.push(f.split('/').pop() + ': a set-list send asks to replace');
+            if (sender && !/\bmode\s*:\s*\.merge\b/.test(c.args)) p.push(f.split('/').pop() + ': the one sender does not ask to merge');
+        }
+    }
+    if (senders < 2) p.push('found ' + senders + ' calls in the one sender; the finder is broken');
+    return p;
+}
+const senderSources = [...stripped];
+check('Set lists are sent from one place only, and always as a merge', judgeOneSender(senderSources).length === 0, judgeOneSender(senderSources).join('\n        '));
+check('self-test: a send from a feature file is caught', judgeOneSender(senderSources.concat([['X/IHFeatures/Y.swift', 'try await api.syncSetlists([], mode: .merge, since: nil, deleted: [])']])).length > 0);
+check('self-test: a send that asks to replace is caught', judgeOneSender(senderSources.concat([['X/IHAPI/Z.swift', 'try await api.syncSetlists([], mode: .replace, since: nil, deleted: [])']])).length > 0);
 
 /* ---- 7: mutation self-tests on in-memory copies of the real source ---- */
 const apiFile = files.find((f) => f.endsWith('IHAPI/APIClient+Setlists.swift'));

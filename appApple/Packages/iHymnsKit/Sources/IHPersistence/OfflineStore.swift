@@ -126,6 +126,10 @@ public actor OfflineStore {
     /// The rising number for saved-item snapshots (#2300). Not stored in the database.
     let savedItemsClock = SavedItemsClock()
 
+    /// True when the older favourites and set-list tables are gone (every old row had a new one). While it is false the
+    /// older tables are still there and the app keeps the older notes the one-off copy needs (#2300 S10).
+    public nonisolated let oldSavedItemTablesRemoved: Bool
+
     /// Opens (creating if necessary) the offline database at `path`, or an
     /// ephemeral in-memory database when `path` is `nil` (used by unit
     /// tests and SwiftUI previews so nothing touches disk).
@@ -157,6 +161,8 @@ public actor OfflineStore {
         try FileManager.default.createDirectory(at: resolvedMediaCacheDirectory, withIntermediateDirectories: true)
         self.mediaCacheDirectory = resolvedMediaCacheDirectory
         try Self.makeMigrator(legacyNotes: legacyNotes).migrate(dbQueue)
+        // Only after the copy: the old tables go when every old row has a new one, otherwise they stay and it is tried again.
+        oldSavedItemTablesRemoved = (try? Self.removeOldSavedItemTablesIfCovered(dbQueue)) ?? false
     }
 
     /// Registers every schema migration this cache has ever had, in order.
@@ -354,14 +360,4 @@ public actor OfflineStore {
         }
         return rows.compactMap { $0.toSongSummary() }
     }
-
-    // Favourites (#181) — `allFavorites()`/`upsertFavorite(_:)`/
-    // `removeFavorite(_:)`/`replaceFavorites(with:)`/`clearFavorites()` +
-    // the offline queue (`enqueuePendingFavoriteOp(_:)`/`pendingFavoriteOps()`/
-    // `dequeuePendingFavoriteOp(songId:)`) live in
-    // `OfflineStore+Favorites.swift` — moved out (#1450) purely to keep
-    // THIS file under the repo's LOC-budget tripwire now that the `v6`
-    // migration has landed; a pure file move, not a behavioural edit, the
-    // same reasoning `OfflineStore+SavedSongs.swift`/`+MediaCache.swift`'s
-    // own earlier extractions already document.
 }

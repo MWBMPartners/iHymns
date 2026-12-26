@@ -29,6 +29,7 @@
  *      whenever `needsAsking` (something waiting OR unknown), not only when the total is above zero.
  *   5. `resetLocalUserState` leaves the open account (`leaveAccount(`), which removes that account's saved items,
  *      and the shared-settings notebook is forgotten there;
+ *   1b. every table in the migration that has a `changeId` (the unsent mark) has its own reader in that list;
  *   6. self-tests: an uncounted queue, a missing early return, a check placed after the sign-out, and a screen
  *      that bypasses the view model are each reported.
  *
@@ -74,6 +75,16 @@ function judge(src) {
     // 1. queues derived from the store
     const queues = [...new Set([...src.store.matchAll(/func\s+(saved[A-Za-z]*Rows)\s*\(/g)].map((m) => m[1]))];
     if (queues.length < 2) problems.push('expected at least 2 saved...Rows readers in the offline store, found ' + queues.length);
+    // Every table that carries the unsent mark (a `changeId` column) has a reader that the count uses.
+    const marked = [];
+    for (const m of (src.migration || '').matchAll(/create\(table:\s*"([a-z_]+)"\)\s*\{[\s\S]*?\n        \}/g)) {
+        if (/column\("changeId"/.test(m[0])) marked.push(m[1]);
+    }
+    if (marked.length < 2) problems.push('found only ' + marked.length + ' tables with an unsent mark in the migration; the finder is broken');
+    for (const table of marked) {
+        const reader = 'saved' + table.replace(/^saved_/, '').replace(/(^|_)([a-z])/g, (_, __, c) => c.toUpperCase()) + 'Rows';
+        if (!queues.includes(reader)) problems.push('the table ' + table + ' carries the unsent mark but has no ' + reader + ' reader that the count uses');
+    }
     const prepare = funcBody(src.check, 'prepareSignOut');
     if (prepare === null) return problems.concat('prepareSignOut() not found');
     // The counting lives in ONE function, `countUnsentChanges()`, that the sync status line uses too (#2300 A6, rule #35);
@@ -135,6 +146,7 @@ const sources = {
     store: storeFiles.map((f) => code.get(f)).join('\n'),
     vmAll: vmFiles.map((f) => code.get(f)).join('\n'),
     authVm: code.get(authFile),
+    migration: files.filter((f) => /OfflineStore\+SavedItemsMigration\.swift$/.test(f)).map((f) => stripSwift(read(f), { blankStrings: false })).join('\n'),
     all: code,
 };
 const real = judge(sources);
@@ -160,6 +172,7 @@ check('self-test: a screen that signs out through the controller is caught', (()
 check('self-test: a reset that does not leave the account is caught', judge(with_('authVm', (c) => mut(c, /offlineStore\.leaveAccount\(/, 'offlineStore.somethingElse('))).length > 0);
 check('self-test: a discard that skips the check by default is caught', judge(with_('check', (c) => mut(c, /guard !discardUnsent else \{ return \}/, 'guard false else { return }'))).length > 0);
 check('self-test: a new saved store nobody counts is caught', judge(with_('store', (s) => s + '\npublic func savedTagRows(owner: Int) async throws -> [Int] { [] }\n')).length > 0);
+check('self-test: a new table with an unsent mark and no reader is caught', judge(with_('migration', (m) => m + '\n        try database.create(table: "saved_tag") { table in\n            table.column("changeId", .text)\n        }\n')).length > 0);
 
 if (failures > 0) {
     console.log('\n' + failures + ' check(s) FAILED');

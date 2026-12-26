@@ -38,8 +38,6 @@ struct AccountSavedItemsSwitchoverTests {
         return AppRootViewModel(
             sessionController: SessionController(tokenStore: MemoryStore(), apiClient: apiClient),
             apiClient: apiClient, offlineStore: store, liveFollowEngine: LiveFollowEngine(apiClient: apiClient),
-            setlistSyncStateStore: SetlistSyncStateStore(defaults: defaults),
-            setlistEditStampStore: SetlistEditStampStore(defaults: defaults),
             profileSync: ProfileSyncCoordinator(schema: try ProfileSchema.bundled(), defaults: defaults)
         )
     }

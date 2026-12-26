@@ -25,7 +25,6 @@ struct AccountRequestSignInTests {
             defer { MockURLProtocol.requestHandler = nil }
             let seen = RequestLog()
             let viewModel = try await RequestHarness.makeViewModel()
-            viewModel.syncMonitor.owner.setOwner(7)
             viewModel.appStatus = AppStatus(profileSync: true)
             let online = try #require(MockURLProtocol.requestHandler)
             MockURLProtocol.requestHandler = { request in
@@ -54,7 +53,6 @@ struct AccountRequestSignInTests {
             defer { MockURLProtocol.requestHandler = nil }
             let attempts = RequestLog()
             let viewModel = try await RequestHarness.makeViewModel()
-            viewModel.syncMonitor.owner.setOwner(7)
             let online = try #require(MockURLProtocol.requestHandler)
             MockURLProtocol.requestHandler = { request in
                 if RequestHarness.action(of: request) == "favorites" {

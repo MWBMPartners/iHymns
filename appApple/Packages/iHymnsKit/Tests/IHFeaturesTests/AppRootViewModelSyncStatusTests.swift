@@ -72,8 +72,6 @@ struct AppRootViewModelSyncStatusTests {
             apiClient: apiClient,
             offlineStore: try OfflineStore(path: nil),
             liveFollowEngine: LiveFollowEngine(apiClient: apiClient),
-            setlistSyncStateStore: SetlistSyncStateStore(defaults: defaults),
-            setlistEditStampStore: SetlistEditStampStore(defaults: defaults),
             profileSync: ProfileSyncCoordinator(schema: try ProfileSchema.bundled(), defaults: defaults)
         )
         MockURLProtocol.requestHandler = { request in

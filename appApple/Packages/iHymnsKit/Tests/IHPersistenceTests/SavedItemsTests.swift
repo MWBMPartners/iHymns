@@ -125,7 +125,7 @@ struct SavedItemsTests {
         }
     }
 
-    @Test("every old row arrives, queued deletes become marked removed rows, old tables are untouched")
+    @Test("every old row arrives, queued deletes become marked removed rows, and the old tables are then removed")
     func everyOldRowArrives() async throws {
         let path = try oldDatabase(fillOld)
         defer { try? FileManager.default.removeItem(atPath: path) }
@@ -143,8 +143,47 @@ struct SavedItemsTests {
         let first = try #require(lists.first { $0.setlist.id == "slist-1" })
         #expect(first.editedAt == Date(timeIntervalSince1970: 55))
         #expect(first.accountUpdatedAt == "2026-01-01 00:00:00")
-        #expect(try await store.allFavorites().count == 2)
-        #expect(try await store.pendingSetlistOps().count == 2)
+        #expect(store.oldSavedItemTablesRemoved)
+        #expect(try oldTablesPresent(path).isEmpty)
+    }
+
+    @Test("an old row with no new row keeps every old table (red if the check is dropped)")
+    func uncoveredRowKeepsOldTables() async throws {
+        let path = try oldDatabase(fillOld)
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        // Bring the database to the copy step, then add an old row the copy never saw.
+        try addUncoveredOldRow(path)
+        let reopened = try OfflineStore(path: path)
+        #expect(!reopened.oldSavedItemTablesRemoved)
+        #expect(try oldTablesPresent(path).count == 4)
+    }
+
+    @Test("a covered old database loses the old tables on open, once")
+    func coveredRowsRemoveOldTables() async throws {
+        let path = try oldDatabase(fillOld)
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        let first = try OfflineStore(path: path)
+        #expect(first.oldSavedItemTablesRemoved)
+        let second = try OfflineStore(path: path)
+        #expect(second.oldSavedItemTablesRemoved)
+        #expect(try await second.savedFavoriteRows(owner: .account(5)).isEmpty)
+    }
+
+    private func addUncoveredOldRow(_ path: String) throws {
+        let queue = try DatabaseQueue(path: path)
+        try OfflineStore.makeMigrator().migrate(queue, upTo: "v9CreateSavedItems")
+        try queue.write { database in
+            try CachedFavorite(FavoriteSong(songId: SongID(rawValue: "MP-77")!, title: "Seventy", songbookAbbreviation: "MP", number: 77, tags: [], addedAt: Date(timeIntervalSince1970: 5))).insert(database)
+        }
+        try queue.close()
+    }
+
+    private func oldTablesPresent(_ path: String) throws -> [String] {
+        let queue = try DatabaseQueue(path: path)
+        defer { try? queue.close() }
+        return try queue.read { database in
+            try ["favorite", "favorite_pending_op", "setlist", "setlist_pending_op"].filter { try database.tableExists($0) }
+        }
     }
 
     @Test("with no recorded owner, or an open question, or set-aside items, rows become device rows and are not marked")
