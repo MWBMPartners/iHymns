@@ -81,6 +81,10 @@ public struct LoginView: View {
     @State private var isSubmitting = false
     @State private var errorMessage: String?
 
+    // #2300 A2: the "Create account" and "Forgot password" screens (iPhone, iPad, Mac and Vision only).
+    @State private var isPresentingCreateAccount = false
+    @State private var isPresentingForgotPassword = false
+
     /// The most recently solved CAPTCHA token, if the active form is gated
     /// — attached to the NEXT submit, then cleared (see this file's header
     /// "per-submit token acquisition" contract). `nil` on a dormant/
@@ -138,6 +142,18 @@ public struct LoginView: View {
                 }
             }
             .disabled(isSubmitting)
+            #if os(iOS) || os(macOS) || os(visionOS)
+            .task {
+                // An earlier read of the server's status may have failed (offline); try once more here.
+                if rootViewModel.appStatus == nil { await rootViewModel.loadAppStatus() }
+            }
+            .sheet(isPresented: $isPresentingCreateAccount) {
+                CreateAccountView(rootViewModel: rootViewModel) { dismiss() }
+            }
+            .sheet(isPresented: $isPresentingForgotPassword) {
+                ForgotPasswordView(rootViewModel: rootViewModel, prefill: username)
+            }
+            #endif
         }
     }
 
@@ -164,6 +180,14 @@ public struct LoginView: View {
             }
             .disabled(username.trimmingCharacters(in: .whitespaces).isEmpty || password.isEmpty)
             .accessibilityHint(username.trimmingCharacters(in: .whitespaces).isEmpty || password.isEmpty ? "Enter your username and password first." : "")
+            #if os(iOS) || os(macOS) || os(visionOS)
+            if rootViewModel.offersAccountScreens {
+                Button("Forgot password?") { isPresentingForgotPassword = true }
+                    .accessibilityHint("Opens a screen that emails you a link to choose a new password.")
+                Button("Create an account") { isPresentingCreateAccount = true }
+                    .accessibilityHint("Opens a screen to make a new iHymns account.")
+            }
+            #endif
         }
     }
 
