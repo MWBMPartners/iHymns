@@ -40,6 +40,10 @@ public struct SetlistDetailView: View {
     @State private var shareResult: ShareSetlistResult?
     @State private var isPreparingShare = false
     @State private var shareErrorMessage: String?
+    #if os(iOS) || os(macOS) || os(visionOS)
+    @State private var isPresentingVersions = false
+    @State private var duplicateNotice: String?
+    #endif
 
     public init(setlistId: String, rootViewModel: AppRootViewModel) {
         self.setlistId = setlistId
@@ -62,6 +66,12 @@ public struct SetlistDetailView: View {
                 SongPagerView(initialSongId: request.songId, context: request.context, rootViewModel: rootViewModel, setlistId: request.setlistId, slot: request.slot)
             }
             .toolbar { toolbarContent }
+            #if os(iOS) || os(macOS) || os(visionOS)
+            .sheet(isPresented: $isPresentingVersions) {
+                SetlistVersionsView(setlistId: setlistId, setlistName: setlist?.name ?? "Setlist", rootViewModel: rootViewModel).ihSheetScope()
+            }
+            .ihAnnounce(duplicateNotice)
+            #endif
             .sheet(isPresented: $isPresentingAddSongsSheet) {
                 addSongsSheet.ihSheetScope()
             }
@@ -258,6 +268,33 @@ public struct SetlistDetailView: View {
         ToolbarItem(placement: .primaryAction) {
             shareToolbarButton
         }
+
+        #if os(iOS) || os(macOS) || os(visionOS)
+        ToolbarItem(placement: .secondaryAction) {
+            Button {
+                Task {
+                    if let copy = await rootViewModel.duplicateSetlist(setlistId) {
+                        duplicateNotice = SetlistSafetyMessages.duplicated(copy.name)
+                    }
+                }
+            } label: {
+                Label("Duplicate", systemImage: "plus.square.on.square")
+            }
+            .disabled(setlist == nil)
+            .accessibilityHint("Makes a new set list with the same songs. Share links, helpers and schedules are not copied.")
+        }
+        if rootViewModel.offersSetlistHistory {
+            ToolbarItem(placement: .secondaryAction) {
+                Button {
+                    isPresentingVersions = true
+                } label: {
+                    Label("Earlier Versions", systemImage: "clock.arrow.circlepath")
+                }
+                .disabled(setlist == nil)
+                .accessibilityHint("Shows saved earlier copies of this set list, so you can go back to one.")
+            }
+        }
+        #endif
     }
 
     /// Only rendered on compact windows — the workbench's side pane already

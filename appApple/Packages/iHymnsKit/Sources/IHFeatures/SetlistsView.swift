@@ -34,6 +34,11 @@ public struct SetlistsView: View {
     @State private var renamingSetlist: Setlist?
     @State private var renameText = ""
 
+    #if os(iOS) || os(macOS) || os(visionOS)
+    @State private var isPresentingRecentlyDeleted = false
+    @State private var duplicateNotice: String?
+    #endif
+
     public init(rootViewModel: AppRootViewModel) {
         self.rootViewModel = rootViewModel
     }
@@ -46,7 +51,26 @@ public struct SetlistsView: View {
             .ihStandaloneDestination(for: Setlist.self) { setlist in
                 SetlistDetailView(setlistId: setlist.id, rootViewModel: rootViewModel)
             }
+            #if os(iOS) || os(macOS) || os(visionOS)
+            .safeAreaInset(edge: .bottom) { SetlistUndoBar(rootViewModel: rootViewModel) }
+            .sheet(isPresented: $isPresentingRecentlyDeleted) {
+                RecentlyDeletedSetlistsView(rootViewModel: rootViewModel).ihSheetScope()
+            }
+            .ihAnnounce(duplicateNotice)
+            #endif
             .toolbar {
+                #if os(iOS) || os(macOS) || os(visionOS)
+                if rootViewModel.offersSetlistHistory {
+                    ToolbarItem(placement: .secondaryAction) {
+                        Button {
+                            isPresentingRecentlyDeleted = true
+                        } label: {
+                            Label("Recently Deleted", systemImage: "trash.slash")
+                        }
+                        .accessibilityHint("Shows set lists you deleted in the last 30 days, so you can bring one back.")
+                    }
+                }
+                #endif
                 ToolbarItem(placement: .primaryAction) {
                     Button {
                         newSetlistName = ""
@@ -124,10 +148,11 @@ public struct SetlistsView: View {
                     renameText = setlist.name
                     renamingSetlist = setlist
                 }
-                .accessibilityAction(named: "Delete") { Task { await rootViewModel.deleteSetlist(setlist.id) } }
+                .accessibilityAction(named: "Duplicate") { duplicate(setlist) }
+                .accessibilityAction(named: "Delete") { rootViewModel.requestDeleteSetlist(setlist.id) }
                 .swipeActions(edge: .trailing) {
                     Button(role: .destructive) {
-                        Task { await rootViewModel.deleteSetlist(setlist.id) }
+                        rootViewModel.requestDeleteSetlist(setlist.id)
                     } label: {
                         Label("Delete", systemImage: "trash")
                     }
@@ -140,6 +165,20 @@ public struct SetlistsView: View {
                         Label("Rename", systemImage: "pencil")
                     }
                     .tint(.orange)
+                    Button {
+                        duplicate(setlist)
+                    } label: {
+                        Label("Duplicate", systemImage: "plus.square.on.square")
+                    }
+                    .tint(.indigo)
+                }
+                .contextMenu {
+                    Button { duplicate(setlist) } label: { Label("Duplicate", systemImage: "plus.square.on.square") }
+                    Button {
+                        renameText = setlist.name
+                        renamingSetlist = setlist
+                    } label: { Label("Rename", systemImage: "pencil") }
+                    Button(role: .destructive) { rootViewModel.requestDeleteSetlist(setlist.id) } label: { Label("Delete", systemImage: "trash") }
                 }
                 #endif
             }
@@ -149,6 +188,17 @@ public struct SetlistsView: View {
             // `FavoritesView`'s own `.refreshable` above).
             .refreshable { await rootViewModel.refreshSetlistsFromServer() }
         }
+    }
+
+    /// Makes a copy of `setlist` (a new id, a copied name, the songs only) and tells VoiceOver.
+    private func duplicate(_ setlist: Setlist) {
+        #if os(iOS) || os(macOS) || os(visionOS)
+        Task {
+            if let copy = await rootViewModel.duplicateSetlist(setlist.id) {
+                duplicateNotice = SetlistSafetyMessages.duplicated(copy.name)
+            }
+        }
+        #endif
     }
 
     /// One setlist's row: name + a small song-count caption, so the list
