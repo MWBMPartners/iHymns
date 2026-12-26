@@ -76,7 +76,9 @@ extension AppRootViewModel {
     /// it — a `.offline`/`.maintenance`/`.server` hiccup here must never
     /// blank out favourites the user can see perfectly well offline.
     public func refreshFavoritesFromServer() async {
-        guard await isSignedInNow(), !syncMonitor.decisionOpen, !syncMonitor.isAnswering else { return }
+        guard await isSignedInNow() else { return }
+        await resolveUnknownOwner()
+        guard !syncMonitor.decisionOpen, !syncMonitor.isAnswering else { return }
         // #2300 A6 — never replace the device's list over the top of a change that has not reached the account yet.
         if let waiting = try? await offlineStore.pendingFavoriteOps(), !waiting.isEmpty { return }
         guard let entries = try? await apiClient.favorites() else { return }
@@ -129,7 +131,9 @@ extension AppRootViewModel {
     /// skipped rather than crashing; it's inert dead weight, not a
     /// correctness hazard.
     public func flushPendingFavoriteOps() async {
-        guard await isSignedInNow(), !sendsAreHeld else { return }
+        guard await isSignedInNow() else { return }
+        await resolveUnknownOwner()
+        guard !sendsAreHeld else { return }
         guard let ops = try? await offlineStore.pendingFavoriteOps() else { return }
 
         for pendingOp in ops {
@@ -161,6 +165,7 @@ extension AppRootViewModel {
         try? await offlineStore.removeFavorite(songId)
 
         // #2300 A6 — while sending is held (saving paused, or the merge question open) the change is only queued.
+        await resolveUnknownOwner()
         guard !sendsAreHeld else {
             try? await offlineStore.enqueuePendingFavoriteOp(PendingFavoriteOp(songId: songId, operation: .remove, favorite: nil))
             await refreshSyncStatus()
@@ -200,6 +205,7 @@ extension AppRootViewModel {
         favorites.insert(favorite, at: 0)
         try? await offlineStore.upsertFavorite(favorite)
 
+        await resolveUnknownOwner()
         guard !sendsAreHeld else {
             try? await offlineStore.enqueuePendingFavoriteOp(PendingFavoriteOp(songId: songId, operation: .add, favorite: favorite))
             await refreshSyncStatus()

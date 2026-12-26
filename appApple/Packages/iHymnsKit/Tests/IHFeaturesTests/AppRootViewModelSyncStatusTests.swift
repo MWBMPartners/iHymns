@@ -436,6 +436,95 @@ struct AppRootViewModelSyncStatusTests {
         }
     }
 
+    @Test("Signing out while the owner is unknown asks, and keeps the device's items")
+    func signOutWhileOwnerUnknownKeepsItems() async throws {
+        try await MockTransportLock.shared.withLock { @MainActor () async throws in
+            defer { MockURLProtocol.requestHandler = nil }
+            let log = ActionLog()
+            let viewModel = try await makeViewModel(log: log, handler: Self.okEmpty)
+            let mine = try await localSetlist(viewModel, name: "Mine")
+            MockURLProtocol.requestHandler = { request in
+                let name = Self.action(of: request)
+                if name == "auth_me" { return (Self.response(status: 503), Data()) }
+                return (Self.response(status: 200), Data("{}".utf8))
+            }
+            await viewModel.syncAfterSignIn(interactive: true)
+            #expect(viewModel.syncMonitor.ownerUnknown)
+            viewModel.appStatus = AppStatus(profileSync: true)
+            let unsent = await viewModel.prepareSignOut()
+            #expect(unsent.needsAsking)
+            do {
+                try await viewModel.signOut()
+                Issue.record("sign-out did not ask")
+            } catch is SignOutBlockedByUnsentChanges {}
+            try await viewModel.signOut(discardUnsent: true)
+            #expect(viewModel.setlists.map(\.id) == [mine.id])
+            #expect(try await viewModel.offlineStore.allSetlists().map(\.id) == [mine.id])
+        }
+    }
+
+    @Test("After an offline start, coming to the front reads the owner and sends changes again")
+    func cameToFrontReleasesUnknownOwner() async throws {
+        try await MockTransportLock.shared.withLock { @MainActor () async throws in
+            defer { MockURLProtocol.requestHandler = nil }
+            let log = ActionLog()
+            let viewModel = try await makeViewModel(log: log, handler: Self.okEmpty)
+            viewModel.syncMonitor.owner.setOwner(7)
+            _ = try await localSetlist(viewModel, name: "Mine")
+            let ok = MockURLProtocol.requestHandler
+            MockURLProtocol.requestHandler = { _ in throw URLError(.notConnectedToInternet) }
+            await viewModel.syncAfterSignIn()
+            MockURLProtocol.requestHandler = ok
+            viewModel.sceneBecameActive(true)
+            try await Task.sleep(for: .milliseconds(300))
+            _ = await viewModel.createSetlist(name: "New")
+            await viewModel.refreshSetlistsFromServer()
+            await viewModel.flushPendingSetlistOps()
+            #expect(log.count("user_setlists_sync") > 0)
+            #expect(viewModel.sendsAreHeld == false)
+        }
+    }
+
+    @Test("A refresh while the sign-in decision is being made keeps the items of a waiting question")
+    func refreshDuringSignInKeepsItems() async throws {
+        try await MockTransportLock.shared.withLock { @MainActor () async throws in
+            defer { MockURLProtocol.requestHandler = nil }
+            let log = ActionLog()
+            let viewModel = try await makeViewModel(log: log, handler: Self.okEmpty)
+            let mine = try await localSetlist(viewModel, name: "Mine")
+            viewModel.syncMonitor.owner.setPendingAsk(7)
+            let ok = MockURLProtocol.requestHandler!
+            MockURLProtocol.requestHandler = { request in
+                if Self.action(of: request) == "auth_me" { Thread.sleep(forTimeInterval: 0.5) }
+                return try ok(request)
+            }
+            async let sync: Void = viewModel.syncAfterSignIn()
+            try await Task.sleep(for: .milliseconds(100))
+            await viewModel.refreshSetlistsFromServer()
+            await sync
+            #expect(viewModel.setlists.map(\.id) == [mine.id])
+            #expect(viewModel.syncMonitor.mergeQuestion != nil)
+        }
+    }
+
+    @Test("Retry stays offered after a retry that could not read the owner")
+    func retryStaysOffered() async throws {
+        try await MockTransportLock.shared.withLock { @MainActor () async throws in
+            defer { MockURLProtocol.requestHandler = nil }
+            let log = ActionLog()
+            let viewModel = try await makeViewModel(log: log, handler: Self.okEmpty)
+            viewModel.syncMonitor.owner.setOwner(7)
+            _ = try await localSetlist(viewModel, name: "Mine")
+            viewModel.sessionState = await viewModel.sessionController.state
+            MockURLProtocol.requestHandler = { _ in throw URLError(.notConnectedToInternet) }
+            await viewModel.syncAfterSignIn()
+            #expect(viewModel.syncLine().showsRetry)
+            await viewModel.retrySync()
+            #expect(viewModel.sendsAreHeld)
+            #expect(viewModel.syncLine().showsRetry)
+        }
+    }
+
     @Test("The set-aside box never replaces what is already in it")
     func setAsideJoins() {
         // swiftlint:disable:next force_unwrapping

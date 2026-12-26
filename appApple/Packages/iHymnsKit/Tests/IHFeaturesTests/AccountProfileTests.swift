@@ -136,6 +136,27 @@ struct AccountProfileTests {
         #expect(hasLocation(result.data) == false)
     }
 
+    @Test("see-through parts of a PNG become white in the JPEG copy")
+    func transparentPartsAreWhite() throws {
+        let size = 8
+        let context = try #require(CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0,
+                                             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.clear(CGRect(x: 0, y: 0, width: size, height: size))
+        let image = try #require(context.makeImage())
+        let out = NSMutableData()
+        let destination = try #require(CGImageDestinationCreateWithData(out, UTType.png.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, image, nil)
+        #expect(CGImageDestinationFinalize(destination))
+        let result = try AvatarPhotoPreparer.prepare(out as Data).get()
+        let source = try #require(CGImageSourceCreateWithData(result.data as CFData, nil))
+        let decoded = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        var pixel = [UInt8](repeating: 0, count: 4)
+        let probe = try #require(CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                           space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        probe.draw(decoded, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        #expect(pixel[0] > 240 && pixel[1] > 240 && pixel[2] > 240)
+    }
+
     @Test("another kind of picture is turned into a JPEG")
     func otherTypeBecomesJPEG() throws {
         let tiff = Self.imageData(.tiff)

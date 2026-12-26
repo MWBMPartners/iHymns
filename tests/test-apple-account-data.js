@@ -109,6 +109,9 @@ function judgeDownload(code) {
     if (!/ActivityShareSheet\(fileURL:[^)]*\)\s*\{\s*completed in[\s\S]{0,200}finish\(message:/.test(code)) problems.push('the share finish handler does not call finish(');
     const mac = code.slice(code.indexOf('#if os(macOS)\n        let panel'), code.indexOf('#else\n        isSharing'));
     if (!/NSSavePanel\(\)/.test(mac) || !/copyItem\(at:\s*prepared\.url/.test(mac)) problems.push('the Mac save panel does not copy the prepared file out');
+    // The app is sandboxed: only the chosen file is writable, so the temporary copy lives in the system's replacement folder.
+    if (!/\.itemReplacementDirectory[^)]*appropriateFor:\s*target/.test(mac) || !/removeItem\(at:\s*folder\)/.test(mac)) problems.push('the Mac save does not use a system replacement folder and remove it');
+    if (/deletingLastPathComponent\(\)\.appendingPathComponent/.test(mac)) problems.push('the Mac save writes a temporary file beside the chosen file');
     if ((mac.match(/finish\(message:/g) || []).length < 2) problems.push('the Mac panel does not finish on both success and cancel');
     if (!/\.onAppear\s*\{[^}]*AccountExportFile\.sweepStale\(\)[^}]*\}/.test(code)) problems.push('leftover files are not swept when the screen appears');
     if (/(?:@State|var|let)\s+(?:private\s+)?\w+\s*:\s*Data\??\b/.test(code)) problems.push('the screen stores raw Data');
@@ -225,6 +228,7 @@ check('self-test: leaving the screen without discarding is caught', judgeDownloa
 check('self-test: a share sheet that never finishes is caught', judgeDownload(mutate(dlCode, /completionWithItemsHandler\s*=\s*\{[^}]*\}/, 'completionWithItemsHandler = nil')).length > 0);
 check('self-test: a finish() that keeps the file is caught', judgeDownload(mutate(dlCode, /func finish\(message: String\) \{\s*discard\(\)/, 'func finish(message: String) {\n        keep()')).length > 0);
 check('self-test: a save panel cancel that keeps the file is caught', judgeDownload(mutate(dlCode, /\} else \{\s*finish\(message: AccountDataMessages\.cancelled\)\s*\}\s*#else/, '}\n        #else')).length > 0);
+check('self-test: a sibling temporary file is caught', judgeDownload(mutate(dlCode, /let folder = try FileManager\.default\.url\([^\n]*\n/, 'let folder = target.deletingLastPathComponent().appendingPathComponent("x")\n')).length > 0);
 check('self-test: a second remove call site is caught', judgeDownload(dlCode + '\nAccountExportFile.remove(prepared)').length > 0);
 check('self-test: dropping the sweep is caught', judgeDownload(mutate(dlCode, /\.onAppear\s*\{[^}]*AccountExportFile\.sweepStale\(\)[^}]*\}/, '.onAppear { }')).length > 0);
 check('self-test: storing the whole file in the screen is caught', judgeDownload(dlCode + '\n@State private var whole: Data?').length > 0);

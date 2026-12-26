@@ -55,6 +55,20 @@ enum AvatarPhotoPreparer {
         return head.contains("<svg") || (head.hasPrefix("<?xml") && head.contains("svg"))
     }
 
+    /// The picture drawn onto a white background, so see-through parts of a PNG or WebP come out white in the JPEG.
+    private static func onWhite(_ image: CGImage) -> CGImage? {
+        let space = CGColorSpaceCreateDeviceRGB()
+        guard let context = CGContext(
+            data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        ) else { return nil }
+        let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        context.fill(bounds)
+        context.draw(image, in: bounds)
+        return context.makeImage()
+    }
+
     /// A smaller JPEG copy (metadata such as location is not carried over).
     private static func transcodeToJPEG(_ data: Data) -> Data? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil), CGImageSourceGetCount(source) > 0 else { return nil }
@@ -63,7 +77,8 @@ enum AvatarPhotoPreparer {
             kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceThumbnailMaxPixelSize: maxSide,
         ]
-        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        guard let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
+              let image = onWhite(thumbnail) else { return nil }
         let out = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(out, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
         CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)

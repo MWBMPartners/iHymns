@@ -74,9 +74,17 @@ extension AppRootViewModel {
         // line uses too. A queue that cannot be read is "unknown", not "zero" (`couldNotCount`).
         let counted = await countUnsentChanges()
         // Items waiting on the "add this device's items?" question have not reached the account either.
-        guard let question = syncMonitor.mergeQuestion else { return counted }
+        if let question = syncMonitor.mergeQuestion {
+            return UnsentChanges(
+                favourites: counted.favourites + question.favorites, setlists: counted.setlists + question.setlists,
+                settings: counted.settings, couldNotCount: counted.couldNotCount
+            )
+        }
+        // Who is signed in is not known (or a question was left open): the device's own items count as unsent too,
+        // without counting a queued item twice.
+        guard syncMonitor.deviceItemsUndecided else { return counted }
         return UnsentChanges(
-            favourites: counted.favourites + question.favorites, setlists: counted.setlists + question.setlists,
+            favourites: max(counted.favourites, favorites.count), setlists: max(counted.setlists, setlists.count),
             settings: counted.settings, couldNotCount: counted.couldNotCount
         )
     }

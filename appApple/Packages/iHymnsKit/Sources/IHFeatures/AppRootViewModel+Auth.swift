@@ -46,7 +46,7 @@ extension AppRootViewModel {
     ///   these to user-facing copy via `APIError.userFacingMessage`, the
     ///   same convention every other load path in this package uses.
     public func signIn(username: String, password: String, captchaToken: String? = nil) async throws {
-        try await sessionController.signIn(username: username, password: password, captchaToken: captchaToken)
+        try await holdingDecision { try await sessionController.signIn(username: username, password: password, captchaToken: captchaToken) }
         await noteWelcomeBackIfDeletionCancelled()
         await syncAfterSignIn(interactive: true)
     }
@@ -60,7 +60,7 @@ extension AppRootViewModel {
     /// - Throws: Whatever `SessionController.signIn(email:code:)` throws —
     ///   see that method's own doc comment.
     public func signIn(email: String, code: String) async throws {
-        try await sessionController.signIn(email: email, code: code)
+        try await holdingDecision { try await sessionController.signIn(email: email, code: code) }
         await noteWelcomeBackIfDeletionCancelled()
         await syncAfterSignIn(interactive: true)
     }
@@ -183,11 +183,12 @@ extension AppRootViewModel {
         // The "add this device's items?" question belonged to this sign-in. Its items are set aside and read back
         // BEFORE anything is cleared; if that cannot be confirmed, the device's items are left where they are.
         var keptItems: SetAsideItems?
-        if syncMonitor.mergeQuestion != nil {
+        if syncMonitor.deviceItemsUndecided {
             let items = SetAsideItems(setlists: setlists, favorites: favorites)
             if !syncMonitor.setAside.add(items) { keptItems = items }
         }
         syncMonitor.closeQuestion()
+        syncMonitor.isDeciding = false
         syncMonitor.setOwnerUnknown(false)
         hasLoadedFavoritesFromCache = false
         hasLoadedSetlistsFromCache = false

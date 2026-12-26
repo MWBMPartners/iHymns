@@ -58,7 +58,9 @@ extension AppRootViewModel {
     /// ELI5: "Ask the server for the real, complete setlists list — but
     /// first make sure it already knows about anything I changed offline."
     public func refreshSetlistsFromServer() async {
-        guard await isSignedInNow(), !syncMonitor.decisionOpen, !syncMonitor.isAnswering else { return }
+        guard await isSignedInNow() else { return }
+        await resolveUnknownOwner()
+        guard !syncMonitor.decisionOpen, !syncMonitor.isAnswering else { return }
         await flushPendingSetlistOps()
         // #2300 A6 — never replace the device's lists over the top of a change that has not reached the account yet.
         if let waiting = try? await offlineStore.pendingSetlistOps(), !waiting.isEmpty { return }
@@ -193,7 +195,9 @@ extension AppRootViewModel {
     ///
     /// ELI5: "Tell the server about every setlist change I made offline."
     public func flushPendingSetlistOps() async {
-        guard await isSignedInNow(), !sendsAreHeld else { return }
+        guard await isSignedInNow() else { return }
+        await resolveUnknownOwner()
+        guard !sendsAreHeld else { return }
         guard let ops = try? await offlineStore.pendingSetlistOps(), !ops.isEmpty else { return }
         await pushCurrentSetlistsToServer()
     }
@@ -248,7 +252,9 @@ extension AppRootViewModel {
     /// - Returns: Whether the push succeeded.
     @discardableResult
     func pushCurrentSetlistsToServer() async -> Bool {
-        guard await isSignedInNow(), !sendsAreHeld else { await refreshSyncStatus(); return false }
+        guard await isSignedInNow() else { await refreshSyncStatus(); return false }
+        await resolveUnknownOwner()
+        guard !sendsAreHeld else { await refreshSyncStatus(); return false }
         let userId = currentUser?.id
         let since = userId.flatMap { setlistSyncStateStore.syncedAt(forUser: $0) }
         let deleted = (try? await offlineStore.pendingDeletedSetlistIds()) ?? []

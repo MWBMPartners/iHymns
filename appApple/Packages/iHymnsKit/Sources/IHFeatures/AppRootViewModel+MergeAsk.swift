@@ -21,9 +21,20 @@ import IHModels
 import IHPersistence
 
 extension AppRootViewModel {
+    /// Runs a sign-in step with the "decision about the device's items" hold already on, so nothing is sent or replaced
+    /// from the moment the account is signed in. If the step fails, the hold is released.
+    func holdingDecision(_ step: () async throws -> Void) async throws {
+        syncMonitor.isDeciding = true
+        do { try await step() } catch {
+            syncMonitor.isDeciding = false
+            throw error
+        }
+    }
+
     /// What a sign-in does after the person is known: asks first when the device holds items that are not yet this
     /// person's, otherwise syncs as before and records that the device's items are theirs.
     func syncAfterSignIn(interactive: Bool = false) async {
+        syncMonitor.isDeciding = true   // the hold starts before anything is awaited
         await refreshCurrentUser(resolvingUnknownOwner: false)
         // #2280 — the kind of reader depends on who is signed in (a licence), so ask again now.
         await refreshContentScope()
@@ -36,6 +47,7 @@ extension AppRootViewModel {
     /// items, everything about saved items is held (nothing sent, nothing replaced) until a later read of the profile
     /// succeeds and this runs again (`refreshCurrentUser()`, Retry).
     func decideAfterSignIn(interactive: Bool) async {
+        syncMonitor.isDeciding = false
         syncMonitor.setOwnerUnknown(false)
         if let userId = currentUser?.id {
             let monitor = syncMonitor
@@ -75,8 +87,12 @@ extension AppRootViewModel {
 
     /// The person's answer (or the box being closed, which is `keepOnDevice`). Safe to call twice: the second call does nothing.
     public func answerMergeQuestion(_ choice: MergeChoice) async {
-        guard let question = syncMonitor.mergeQuestion else { return }
         let monitor = syncMonitor
+        guard let question = monitor.mergeQuestion else {
+            monitor.claimedChoice = nil
+            monitor.isAnswering = false
+            return
+        }
         // The first answer pressed is the one carried out; the other cannot start while it runs.
         if let claimed = monitor.claimedChoice, claimed != choice || monitor.answerRunning { return }
         guard !monitor.answerRunning else { return }

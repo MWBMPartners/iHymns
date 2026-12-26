@@ -157,8 +157,11 @@ struct DownloadMyDataView: View {
         panel.canCreateDirectories = true
         if panel.runModal() == .OK, let target = panel.url {
             do {
-                // Copy beside the target under a temporary name first; the old file is only replaced once the copy is whole.
-                let temporary = target.deletingLastPathComponent().appendingPathComponent(".ihymns-save-\(UUID().uuidString).tmp")
+                // Copy into a temporary folder the system provides for this file first (the app can write only to the file
+                // that was chosen, not beside it); the old file is only replaced once the copy is whole.
+                let folder = try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: target, create: true)
+                let temporary = folder.appendingPathComponent(target.lastPathComponent)
+                defer { try? FileManager.default.removeItem(at: folder) }
                 do {
                     try FileManager.default.copyItem(at: prepared.url, to: temporary)
                     if FileManager.default.fileExists(atPath: target.path) {

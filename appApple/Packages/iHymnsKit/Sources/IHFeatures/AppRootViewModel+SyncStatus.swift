@@ -68,6 +68,11 @@ extension AppRootViewModel {
         await refreshSyncStatus()
     }
 
+    /// When who is signed in could not be read at sign-in, reads it again (which also makes the decision that was waiting).
+    func resolveUnknownOwner() async {
+        if syncMonitor.ownerUnknown { await refreshCurrentUser() }
+    }
+
     /// Asks the site whether saving is paused. A failed read changes nothing (an unknown is not a pause).
     public func pollSavingStatus() async {
         let seq = syncMonitor.refusalSeq
@@ -95,7 +100,8 @@ extension AppRootViewModel {
         syncMonitor.failure = nil
         await pollSavingStatus()
         // Who is signed in was not known at sign-in: read it again, which also makes the pending decision.
-        if syncMonitor.ownerUnknown { await refreshCurrentUser() }
+        await resolveUnknownOwner()
+        if syncMonitor.ownerUnknown { await noteSyncFailure(APIErrorPlaceholder.unknownOwner) }
         guard !sendsAreHeld else { await refreshSyncStatus(); return }
         await flushPendingFavoriteOps()
         await flushPendingSetlistOps()

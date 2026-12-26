@@ -82,6 +82,9 @@ public final class SyncStatusMonitor {
     /// True while who is signed in could not be read at sign-in, so whose items the device holds is not known yet.
     /// Nothing about saved items is sent or replaced until it is read and the decision made.
     public internal(set) var ownerUnknown = false
+    /// True from the start of a sign-in until the decision about the device's items is made (it ends by itself in
+    /// `decideAfterSignIn` and at sign-out). Nothing is sent and nothing is replaced from the account meanwhile.
+    @ObservationIgnored var isDeciding = false
     /// Whether the sign-in that left the owner unknown was one the person just made (decides whether to ask).
     @ObservationIgnored var unknownOwnerWasInteractive = false
     @ObservationIgnored var refusalSeq = 0
@@ -92,7 +95,13 @@ public final class SyncStatusMonitor {
     public init() {}
 
     /// True while the question is open or the owner is not known: saved items are neither sent nor replaced.
-    var decisionOpen: Bool { mergeQuestion != nil || ownerUnknown }
+    var decisionOpen: Bool { mergeQuestion != nil || ownerUnknown || isDeciding }
+
+    /// True while the device's items have no decided owner: the question is open (or was open before a restart), or who
+    /// is signed in is unknown and the items were never claimed. Sign-out sets these items aside and counts them.
+    var deviceItemsUndecided: Bool {
+        mergeQuestion != nil || (ownerUnknown && owner.ownerId == nil) || owner.pendingAskUserId != nil
+    }
 
     func setOwnerUnknown(_ unknown: Bool, interactive: Bool = false) {
         ownerUnknown = unknown
@@ -100,7 +109,11 @@ public final class SyncStatusMonitor {
     }
 
     /// Clears the question (it belonged to the session that just ended).
-    func closeQuestion() { mergeQuestion = nil }
+    func closeQuestion() {
+        mergeQuestion = nil
+        claimedChoice = nil
+        isAnswering = false
+    }
 
     func noteSuccess(now: Date = Date()) {
         lastSuccessAt = now

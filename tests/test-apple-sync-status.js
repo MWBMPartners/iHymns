@@ -195,6 +195,34 @@ function judgeRestore(auth, merge) {
 }
 check('Sign-out returns set-aside items and empties the box only when all came back', judgeRestore(vmAuth, vmMerge).length === 0, judgeRestore(vmAuth, vmMerge).join('\n        '));
 
+/* ---------- 6b: the hold on saved items, from sign-in until the decision is made ---------- */
+const monitorSrc = strip(find('SyncStatusMonitor.swift'));
+const signOutSrc = strip(find('AppRootViewModel+SignOutCheck.swift'));
+const setlistsSrc = strip(find('AppRootViewModel+Setlists.swift'));
+const favouritesSrc = strip(find('AppRootViewModel+Favorites.swift'));
+function judgeHold(monitor, status, merge, auth, signOut, setlists, favourites) {
+    const p = [];
+    const open = (monitor.match(/var decisionOpen[^\n]*/) || [''])[0];
+    if (!/ownerUnknown/.test(open)) p.push('decisionOpen does not include an unknown owner');
+    if (!/isDeciding/.test(open)) p.push('decisionOpen does not include the sign-in hold (isDeciding)');
+    if (!/isAnswering/.test((status.match(/var sendsAreHeld[^\n]*/) || [''])[0])) p.push('sendsAreHeld does not include isAnswering');
+    for (const [name, code, fn] of [['set lists', setlists, 'refreshSetlistsFromServer'], ['favourites', favourites, 'refreshFavoritesFromServer']]) {
+        if (!/decisionOpen/.test(funcBody(code, fn))) p.push('the ' + name + ' refresh does not check the hold');
+    }
+    const after = funcBody(merge, 'syncAfterSignIn');
+    const firstAwait = after.indexOf('await');
+    const setAt = after.search(/isDeciding\s*=\s*true/);
+    if (setAt < 0 || (firstAwait >= 0 && setAt > firstAwait)) p.push('syncAfterSignIn does not start the hold before its first await');
+    if (!/isDeciding\s*=\s*false/.test(funcBody(merge, 'decideAfterSignIn'))) p.push('the hold is not released when the decision is made');
+    if (!/isDeciding\s*=\s*false/.test(funcBody(auth, 'resetLocalUserState'))) p.push('sign-out does not release the hold');
+    if (!/ownerUnknown/.test((monitor.match(/var deviceItemsUndecided[\s\S]*?\n    \}/) || [''])[0])) p.push('an unknown owner is not an undecided question at sign-out');
+    if (!/deviceItemsUndecided/.test(funcBody(signOut, 'prepareSignOut'))) p.push('the sign-out check does not count undecided items');
+    if (!/if syncMonitor\.deviceItemsUndecided\s*\{[\s\S]*?setAside\.add\(/.test(funcBody(auth, 'resetLocalUserState'))) p.push('sign-out does not set undecided items aside');
+    if (!/noteSyncFailure\(APIErrorPlaceholder\.unknownOwner\)/.test(funcBody(status, 'retrySync'))) p.push('Retry does not stay offered while the owner is unknown');
+    return p;
+}
+check('Saved items are held from sign-in until the decision, and sign-out treats an unknown owner as a question', judgeHold(monitorSrc, vmStatus, vmMerge, vmAuth, signOutSrc, setlistsSrc, favouritesSrc).length === 0, judgeHold(monitorSrc, vmStatus, vmMerge, vmAuth, signOutSrc, setlistsSrc, favouritesSrc).join('\n        '));
+
 /* ---------- 7: self-tests ---------- */
 check('self-test: a second queue type is caught', judgeOneQueue(a6.concat([['X/SyncStatusQueue.swift', 'struct SyncQueue {}']]), vmStatus).length > 0);
 check('self-test: a count that skips the profile outbox is caught', judgeOneQueue(a6, vmStatus.replace(/profileSync|outbox/gi, 'zzz')).length > 0);
@@ -210,6 +238,12 @@ check('self-test: a control without a hint is caught', judgeLabels([['x', 'Butto
 check('self-test: a fixed font size is caught', judgeLabels([['x', 'Text("a").font(.system(size: 12))']]).length > 0);
 check('self-test: a sign-out that forgets the set-aside items is caught', judgeRestore(vmAuth.replace(/restoreSetAsideItems\(\)/g, 'noop()'), vmMerge).length > 0);
 check('self-test: a box emptied even when some did not come back is caught', judgeRestore(vmAuth, vmMerge.replace(/if\s+allBack\s*\{\s*box\.clear\(\)\s*\}/, 'box.clear()')).length > 0);
+check('self-test: dropping the unknown owner from the hold is caught', judgeHold(mutate(monitorSrc, /(var decisionOpen[^\n]*?)\s*\|\|\s*ownerUnknown/, '$1'), vmStatus, vmMerge, vmAuth, signOutSrc, setlistsSrc, favouritesSrc).length > 0);
+check('self-test: dropping isAnswering from the hold is caught', judgeHold(monitorSrc, mutate(vmStatus, /\s*\|\|\s*syncMonitor\.isAnswering(?=\s*\})/, ''), vmMerge, vmAuth, signOutSrc, setlistsSrc, favouritesSrc).length > 0);
+check('self-test: dropping the hold check from the set-list refresh is caught', judgeHold(monitorSrc, vmStatus, vmMerge, vmAuth, signOutSrc, mutate(setlistsSrc, /!syncMonitor\.decisionOpen,\s*/, ''), favouritesSrc).length > 0);
+check('self-test: dropping the set-aside step at sign-out is caught', judgeHold(monitorSrc, vmStatus, vmMerge, mutate(vmAuth, /if syncMonitor\.deviceItemsUndecided/, 'if syncMonitor.mergeQuestion != nil'), signOutSrc, setlistsSrc, favouritesSrc).length > 0);
+check('self-test: dropping the sign-in hold is caught', judgeHold(mutate(monitorSrc, /ownerUnknown \|\| isDeciding/, 'ownerUnknown'), vmStatus, vmMerge, vmAuth, signOutSrc, setlistsSrc, favouritesSrc).length > 0);
+check('self-test: starting the hold after the first await is caught', judgeHold(monitorSrc, vmStatus, mutate(vmMerge, /syncMonitor\.isDeciding = true[^\n]*\n(\s*)(await refreshCurrentUser)/, '$2\n$1syncMonitor.isDeciding = true'), vmAuth, signOutSrc, setlistsSrc, favouritesSrc).length > 0);
 
 if (failures > 0) {
     console.log('\n' + failures + ' check(s) FAILED');
