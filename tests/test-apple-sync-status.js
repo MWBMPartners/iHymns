@@ -249,6 +249,27 @@ check('self-test: a detail screen that stops drawing the label is caught', jl({ 
 check('self-test: a missing Connecting state is caught', jl({ rules: rulesSrc.replace(/state:\s*\.connecting/g, 'state: .idle') }).length > 0);
 check('self-test: wording that promises items come back is caught', jl({ monitor: statusSrc + '\nlet x = "They come back when you sign out"' }).length > 0);
 
+/* ---------- 6c: the privacy page's promise about held items matches the code ---------- */
+import fs from 'node:fs';
+import path from 'node:path';
+import { REPO } from './lib/swift-source.js';
+const holdSrc = strip(find('OfflineStore+AccountHold.swift'));
+const privacyHtml = fs.readFileSync(path.join(REPO, 'appWeb', 'public_html', 'includes', 'pages', 'privacy.php'), 'utf8');
+function judgePrivacyHold(hold, privacy) {
+    const p = [];
+    const days = (hold.match(/static let heldItemsDays\s*=\s*(\d+)/) || [])[1];
+    if (!days) return ['the number of days held items are kept was not found'];
+    const para = (privacy.match(/The iHymns apps for Apple devices\.[\s\S]*?<\/p>/) || [''])[0];
+    if (!para) return ['the privacy page has no paragraph for the Apple apps'];
+    if (!new RegExp('\\b' + days + ' days\\b').test(para)) p.push('the privacy page does not say ' + days + ' days');
+    if (!/asks first/.test(para)) p.push('the privacy page does not say sign-out asks first');
+    if (!/never sent anywhere/.test(para)) p.push('the privacy page does not say device-only items are never sent');
+    return p;
+}
+check('The privacy page matches the held-items rule (days, owner only, sign-out asks)', judgePrivacyHold(holdSrc, privacyHtml).length === 0, judgePrivacyHold(holdSrc, privacyHtml).join('\n        '));
+check('self-test: a changed number of days is caught', judgePrivacyHold(holdSrc.replace(/heldItemsDays\s*=\s*30/, 'heldItemsDays = 14'), privacyHtml).length > 0);
+check('self-test: a missing Apple paragraph is caught', judgePrivacyHold(holdSrc, privacyHtml.replace('The iHymns apps for Apple devices.', 'x')).length > 0);
+
 /* ---------- 7: self-tests ---------- */
 check('self-test: a second queue type is caught', judgeOneQueue(a6.concat([['X/SyncStatusQueue.swift', 'struct SyncQueue {}']]), vmStatus).length > 0);
 check('self-test: a count that skips the profile outbox is caught', judgeOneQueue(a6, mutate(vmStatus, /profileSync\.pendingCount/, 'zzz')).length > 0);

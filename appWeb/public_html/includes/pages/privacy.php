@@ -179,6 +179,13 @@ $appUrl = $app["Application"]["Website"]["URL"];
                 time). If you then sign out on purpose, that set-aside copy is deleted as well.
             </p>
             <p>
+                <strong>The iHymns apps for Apple devices.</strong> Signing out of an account always asks first if
+                anything has not reached your account yet. If the sign-in ended by itself and a different person then
+                signs in on the same device, the first person&rsquo;s unsent changes are kept out of sight on the
+                device for 30 days, are never shown to or sent for anyone else, come back if that person signs in again,
+                and are deleted after 30 days. Items you chose to keep only on the device are never sent anywhere.
+            </p>
+            <p>
                 <strong>Helping you back in.</strong> If your account has no email address, you can say that a church
                 you belong to may help you back in if you forget your password. You are asked once for each church, and you
                 can change your answer at any time in Settings, in Security and devices, under Who can help me back in. Nobody can make you
