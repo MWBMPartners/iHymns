@@ -57,8 +57,10 @@ for (const [what, re] of [
     ['the Spotlight index is emptied', /spotlightIndexer\.removeAll\(\)/], ['the song list is fetched again after a change', /decision == \.clear \{\s*await loadCatalogue\(\)/],
 ]) t(what, re.test(vm));
 t('launch applies the answer', /await applyContentScope\(status\?\.contentScope\)/.test(strip('IHFeatures/AppRootViewModel+Captcha.swift')));
+// The sign-in sync moved to AppRootViewModel+MergeAsk.swift in #2300 A6; it still refreshes the user, then the answer.
 const auth = strip('IHFeatures/AppRootViewModel+Auth.swift');
-t('after sign-in the answer is asked for again', /await refreshCurrentUser\(\)\s*await refreshContentScope\(\)/.test(auth));
+const signInSync = strip('IHFeatures/AppRootViewModel+MergeAsk.swift');
+t('after sign-in the answer is asked for again', /await refreshCurrentUser\(\)\s*(?:\/\/[^\n]*\s*)*await refreshContentScope\(\)/.test(signInSync));
 t('sign-out (and account deletion) empty a licensed reader\'s saved songs', /try\? await offlineStore\.clearSetlists\(\)\s*await clearContentScopeAtSignOut\(\)/.test(auth));
 
 console.log(failed === 0 ? '\nAll assertions passed.' : `\n${failed} FAILED`);

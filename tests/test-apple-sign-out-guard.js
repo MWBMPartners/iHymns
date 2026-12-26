@@ -74,21 +74,26 @@ function judge(src) {
     if (queues.length < 2) problems.push('expected at least 2 pending...Ops queues in the offline store, found ' + queues.length);
     const prepare = funcBody(src.check, 'prepareSignOut');
     if (prepare === null) return problems.concat('prepareSignOut() not found');
+    // The counting lives in ONE function, `countUnsentChanges()`, that the sync status line uses too (#2300 A6, rule #35);
+    // prepareSignOut() must call it (after flushing), and it must count every queue.
+    const counter = funcBody(src.vmAll, 'countUnsentChanges');
+    if (counter === null) return problems.concat('countUnsentChanges() not found');
     for (const q of queues) {
-        if (!new RegExp('\\b' + q + '\\s*\\(').test(prepare)) problems.push('prepareSignOut() does not count the "' + q + '" queue');
+        if (!new RegExp('\\b' + q + '\\s*\\(').test(counter)) problems.push('countUnsentChanges() does not count the "' + q + '" queue');
     }
+    const callAt = prepare.search(/\bcountUnsentChanges\s*\(/);
+    if (callAt < 0) problems.push('prepareSignOut() must count through countUnsentChanges(), the one counting function');
     // 2. early return, flush before count
     const earlyAt = prepare.search(/guard\s+appStatus\?\.profileSync\s*==\s*true[^\n]*else\s*\{\s*return\s*\.none\s*\}/);
     if (earlyAt < 0) problems.push('prepareSignOut() must return .none unless appStatus?.profileSync == true (and signed in)');
     const flushes = [...prepare.matchAll(/\b(flushPending[A-Za-z]*|syncProfileSettings)\s*\(/g)];
-    const firstCount = Math.min(...queues.map((q) => { const i = prepare.search(new RegExp('\\b' + q + '\\s*\\(')); return i < 0 ? Infinity : i; }));
     if (flushes.length < queues.length + 1) problems.push('prepareSignOut() must flush every queue and sync the shared settings (found ' + flushes.length + ' flush/sync calls)');
-    if (flushes.some((m) => m.index > firstCount)) problems.push('prepareSignOut() flushes after it has started counting');
+    if (callAt >= 0 && flushes.some((m) => m.index > callAt)) problems.push('prepareSignOut() flushes after it has started counting');
     // 2b. a queue that cannot be read is unknown, never zero
     for (const q of queues) {
-        if (new RegExp('try\\?\\s*await\\s+offlineStore\\.' + q + '\\b').test(prepare)) problems.push('prepareSignOut() counts "' + q + '" with try?, which turns an unreadable queue into 0');
+        if (new RegExp('try\\?\\s*await\\s+offlineStore\\.' + q + '\\b').test(counter)) problems.push('countUnsentChanges() counts "' + q + '" with try?, which turns an unreadable queue into 0');
     }
-    if ([...prepare.matchAll(/\bcouldNotCount\s*=\s*true\b/g)].length < queues.length) problems.push('prepareSignOut() must set couldNotCount for EVERY queue that cannot be read');
+    if ([...counter.matchAll(/\bcouldNotCount\s*=\s*true\b/g)].length < queues.length) problems.push('countUnsentChanges() must set couldNotCount for EVERY queue that cannot be read');
     // 3. the view model's sign-outs go through the check, before the controller
     for (const [name, controllerCall] of [['signOut', 'sessionController.signOut'], ['signOutEverywhere', 'sessionController.signOutEverywhere']]) {
         const body = funcBody(src.vmAll, name);
@@ -143,9 +148,9 @@ check('the sign-out check holds on the real source', real.length === 0, real.joi
 /* ---- self-tests ---- */
 const mut = (src, from, to) => { const out = src.replace(from, to); if (out === src) throw new Error('self-test mutation changed nothing: ' + from); return out; };
 const with_ = (key, fn) => ({ ...sources, [key]: fn(sources[key]) });
-check('self-test: an uncounted queue is caught', judge(with_('check', (c) => mut(c, /do \{ setlists = try await offlineStore\.pendingSetlistOps\(\)\.count \} catch \{ setlists = 0; couldNotCount = true \}/, 'let setlists = 0'))).length > 0);
-check('self-test: counting a queue with try? (unreadable = 0) is caught', judge(with_('check', (c) => mut(c, /do \{ favourites = try await offlineStore\.pendingFavoriteOps\(\)\.count \} catch \{ favourites = 0; couldNotCount = true \}/, 'favourites = (try? await offlineStore.pendingFavoriteOps().count) ?? 0'))).length > 0);
-check('self-test: an unreadable queue that does not set couldNotCount is caught', judge(with_('check', (c) => mut(c, /catch \{ setlists = 0; couldNotCount = true \}/, 'catch { setlists = 0 }'))).length > 0);
+check('self-test: an uncounted queue is caught', judge(with_('vmAll', (c) => mut(c, /do \{ setlistOps = try await offlineStore\.pendingSetlistOps\(\)\.count \} catch \{ setlistOps = 0; couldNotCount = true \}/, 'setlistOps = 0'))).length > 0);
+check('self-test: counting a queue with try? (unreadable = 0) is caught', judge(with_('vmAll', (c) => mut(c, /do \{ favourites = try await offlineStore\.pendingFavoriteOps\(\)\.count \} catch \{ favourites = 0; couldNotCount = true \}/, 'favourites = (try? await offlineStore.pendingFavoriteOps().count) ?? 0'))).length > 0);
+check('self-test: an unreadable queue that does not set couldNotCount is caught', judge(with_('vmAll', (c) => mut(c, /catch \{ setlistOps = 0; couldNotCount = true \}/, 'catch { setlistOps = 0 }'))).length > 0);
 check('self-test: asking only when the total is above zero is caught', judge(with_('check', (c) => mut(c, /if unsent\.needsAsking \{/, 'if unsent.total > 0 {'))).length > 0);
 check('self-test: a missing early return is caught', judge(with_('check', (c) => mut(c, /guard appStatus\?\.profileSync == true[^\n]*\n/, '\n'))).length > 0);
 check('self-test: a check placed after the controller call is caught', judge(with_('vmAll', (c) =>

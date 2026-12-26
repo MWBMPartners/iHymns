@@ -1,0 +1,218 @@
+/**
+ * tests/test-apple-sync-status.js - the Apple sync status line, paused banner and "add this device's items?"
+ * question keep their promises (accounts phase A6, #2300; rules #35, #54, #56, #60; D-036)
+ *
+ * ELI5
+ * ----
+ * The app now says in plain words whether your changes are saved, stops sending while saving is paused, and asks
+ * before mixing what is on this device with an account. The easy mistakes: a second hidden queue of changes; a
+ * question whose "closed" or default answer sends or deletes something; a send path that ignores the pause; a
+ * button with no spoken label; wording taken from the server's sentence. This guard reads the Swift source and
+ * checks all of that, then breaks copies of the source to prove each check can fail.
+ *
+ * Detailed (rules #34, #35, #54)
+ * ------------------------------
+ * Files come from the tree (non-test app code); comments are stripped first.
+ *   1. One queue: the A6 files (SyncStatus*, MergeAsk*, HistoryPause*) declare no queue/outbox type or store key
+ *      and read no pending list themselves; the count goes through `countUnsentChanges`, which counts the three
+ *      existing queues (favourite ops, set-list ops plus waiting deletes, profile outbox).
+ *   2. The question has no destructive default: in `syncAfterSignIn` the ask branch returns before any finish
+ *      step; closing the alert answers "keep on device" and the alert has exactly two buttons; "keep" saves a
+ *      copy (set-aside) before it clears anything and stops if that fails; "add" enqueues before it replaces.
+ *   3. Paused stops sends: every function that calls a send (favourites, set lists, profile settings) checks
+ *      `sendsAreHeld` / `writesPausedNow`; the pause is the explicit `accountWrites == false`; the three
+ *      endpoints carry `capturesRefusalReason`.
+ *   4. Words: no `localizedDescription` or server-sentence matching in the A6 files; the refusal comes from
+ *      `AccountRefusal`.
+ *   5. Labels: every Button and Toggle in the A6 views has `.accessibilityHint(`; no fixed font sizes and no
+ *      one-line limits (Larger Text).
+ *   6. Sign-out gives set-aside items back, and empties the box only when every one came back.
+ *   7. Self-tests: every rule is run on a broken copy and must report a problem.
+ *
+ * Usage: node tests/test-apple-sync-status.js
+ */
+import { appSwiftFiles, read, stripSwift, callArguments, braceBlock, selfTest } from './lib/swift-source.js';
+
+selfTest();
+
+let failures = 0;
+function check(name, cond, detail) {
+    if (cond) { console.log('  PASS  ' + name); return; }
+    failures++;
+    console.log('  FAIL  ' + name + (detail ? '\n        ' + String(detail).slice(0, 900) : ''));
+}
+
+const files = appSwiftFiles();
+const strip = (rel, blank = false) => stripSwift(read(rel), { blankStrings: blank });
+const mutate = (src, from, to) => { const out = src.replace(from, to); if (out === src) throw new Error('self-test mutation changed nothing: ' + from); return out; };
+const find = (name) => { const f = files.find((x) => x.endsWith('/' + name)); if (!f) throw new Error('missing ' + name); return f; };
+function funcBody(code, name) {
+    const at = code.search(new RegExp('func\\s+' + name + '\\s*[<(]'));
+    if (at < 0) return '';
+    const open = code.indexOf('{', code.indexOf(')', at));
+    const blk = open < 0 ? null : braceBlock(code, open);
+    return blk ? blk.text : '';
+}
+/** The body of the function that contains `index`. */
+function enclosingBody(code, index) {
+    let at = -1;
+    const re = /func\s+[A-Za-z0-9_]+\s*[<(]/g;
+    let m;
+    while ((m = re.exec(code)) !== null && m.index < index) at = m.index;
+    if (at < 0) return '';
+    const open = code.indexOf('{', code.indexOf(')', at));
+    const blk = open < 0 ? null : braceBlock(code, open);
+    return blk && index < blk.end ? blk.text : '';
+}
+
+const a6Files = files.filter((f) => /\/(SyncStatus|MergeAsk|HistoryPause)[A-Za-z]*\.swift$|AppRootViewModel\+(SyncStatus|MergeAsk)\.swift$|MergeAskStores\.swift$|HistoryPauseRow\.swift$/.test(f));
+if (a6Files.length < 6) throw new Error('expected the A6 files in the tree, found ' + a6Files.length);
+const a6 = a6Files.map((f) => [f, strip(f, false)]);
+const vmMerge = strip(find('AppRootViewModel+MergeAsk.swift'));
+const vmStatus = strip(find('AppRootViewModel+SyncStatus.swift'));
+const vmAuth = strip(find('AppRootViewModel+Auth.swift'));
+const views = strip(find('SyncStatusViews.swift'));
+const pauseRow = strip(find('HistoryPauseRow.swift'));
+const sendFiles = ['AppRootViewModel+Favorites.swift', 'AppRootViewModel+Setlists.swift', 'AppRootViewModel+ProfileSync.swift', 'AppRootViewModel+MergeAsk.swift'].map((n) => [n, strip(find(n))]);
+const endpoints = ['FavoritesEndpoints.swift', 'SetlistsEndpoints.swift'].map((n) => strip(find(n)));
+
+/* ---------- 1: one queue ---------- */
+function judgeOneQueue(a6Sources, status) {
+    const p = [];
+    for (const [f, code] of a6Sources) {
+        if (/\b(struct|class|enum|actor)\s+\w*(Queue|Outbox)\w*/.test(code)) p.push(f + ': declares a queue/outbox type');
+        if (/"[^"]*(Queue|Outbox|pendingOps)[^"]*"/i.test(code) && !/ProfileSync/.test(code)) p.push(f + ': names a queue store key');
+        if (!/countUnsentChanges/.test(f) && /pending(Favorite|Setlist)Ops\(/.test(code) && !/AppRootViewModel\+SyncStatus\.swift$/.test(f)) p.push(f + ': reads a pending list itself');
+    }
+    const count = funcBody(status, 'countUnsentChanges');
+    if (!/pendingFavoriteOps/.test(count)) p.push('countUnsentChanges does not count favourite ops');
+    if (!/pendingSetlistOps/.test(count) || !/pendingSetlistDeletes/.test(count)) p.push('countUnsentChanges does not count set-list ops and waiting deletes');
+    if (!/profileSync|outbox/i.test(count)) p.push('countUnsentChanges does not count the profile outbox');
+    if (!/countUnsentChanges\(/.test(funcBody(status, 'refreshSyncStatus'))) p.push('refreshSyncStatus does not use countUnsentChanges');
+    return p;
+}
+check('A6 adds no second queue, and the count uses the three existing ones', judgeOneQueue(a6, vmStatus).length === 0, judgeOneQueue(a6, vmStatus).join('\n        '));
+
+/* ---------- 2: the question has no destructive default ---------- */
+function judgeQuestion(merge, viewsSrc) {
+    const p = [];
+    const sync = funcBody(merge, 'syncAfterSignIn');
+    const askAt = sync.search(/if ask\s*\{/);
+    const finishAt = sync.search(/await finishSignInSync\(\)/);
+    if (askAt < 0 || finishAt < 0) p.push('syncAfterSignIn lost its ask branch or finish step');
+    else {
+        const open = sync.indexOf('{', askAt);
+        const blk = braceBlock(sync, open);
+        if (!blk || !/\breturn\b/.test(blk.text)) p.push('the ask branch does not return before finishing');
+        if (blk && /finishSignInSync|favoritesSync|syncSetlists|refresh(Favorites|Setlists)FromServer/.test(blk.text)) p.push('the ask branch sends or refreshes saved items');
+        if (askAt > finishAt) p.push('the finish step comes before the ask');
+    }
+    const keep = funcBody(merge, 'keepDeviceItemsOnDevice');
+    const firstClear = keep.search(/clear(Setlists|AllPendingSetlistOps|Favorites|All)\(/);
+    const added = keep.search(/setAside\.add\(/);
+    if (added < 0 || firstClear < 0 || added > firstClear) p.push('keep clears things before the copy is set aside');
+    if (!/guard\s+syncMonitor\.setAside\.add\([^)]*\)\s*else\s*\{[^}]*return/s.test(keep)) p.push('keep does not stop when the copy could not be set aside');
+    const add = funcBody(merge, 'addDeviceItemsToAccount');
+    const enq = add.search(/enqueue|upsert/i);
+    const repl = add.search(/replace(Setlists|Favorites)\(/);
+    if (enq < 0) p.push('add does not queue the set lists first');
+    if (repl >= 0 && enq > repl) p.push('add replaces before it queues');
+    const alertAt = viewsSrc.search(/content\.alert\(/);
+    const buttons = (viewsSrc.slice(alertAt).match(/\bButton\(/g) || []).length;
+    if (buttons !== 2) p.push('the question has ' + buttons + ' buttons, not 2');
+    const setter = (viewsSrc.slice(alertAt).match(/set:\s*\{[^\n]*\}/) || [''])[0];
+    if (!/answerMergeQuestion\(\.keepOnDevice\)/.test(setter) || /\.add\b/.test(setter)) p.push('closing the question does not mean keep on device');
+    const keepBtn = (viewsSrc.match(/Button\(MergeAskRules\.keepLabel[^\n]*/) || [''])[0];
+    if (!/\.keepOnDevice/.test(keepBtn) || !/role:\s*\.cancel/.test(keepBtn)) p.push('the keep button is not the cancel button');
+    return p;
+}
+check('The merge question never defaults to sending or deleting', judgeQuestion(vmMerge, views).length === 0, judgeQuestion(vmMerge, views).join('\n        '));
+
+/* ---------- 3: paused stops sends ---------- */
+function judgePaused(sources, status, eps) {
+    const p = [];
+    const calls = ['favoritesSync', 'favoritesRemove', 'syncSetlists', 'profileSync.sync'];
+    let seen = 0;
+    for (const [name, code] of sources) {
+        for (const c of calls) {
+            for (const hit of callArguments(code, c)) {
+                seen++;
+                const body = enclosingBody(code, hit.index);
+                if (!/sendsAreHeld|writesPausedNow/.test(body)) p.push(name + ': a function calling ' + c + ' does not check the pause');
+            }
+        }
+    }
+    if (seen < 5) p.push('only ' + seen + ' send calls found; the scan lost them');
+    if (!/accountWrites\s*==\s*false/.test(status)) p.push('the pause is not the explicit accountWrites == false');
+    if (!/sendsAreHeld[^\n]*mergeQuestion\s*!=\s*nil/.test(status)) p.push('an open question does not hold sends');
+    for (const ep of ['favorites_sync', 'favorites_remove', 'user_setlists_sync']) {
+        const code = eps.join('\n');
+        const at = code.indexOf('"' + ep + '"');
+        if (at < 0 || !/capturesRefusalReason:\s*true/.test(code.slice(at, at + 400))) p.push(ep + ' does not capture the refusal reason');
+    }
+    return p;
+}
+check('Every send path stops while saving is paused or the question is open', judgePaused(sendFiles, vmStatus, endpoints).length === 0, judgePaused(sendFiles, vmStatus, endpoints).join('\n        '));
+
+/* ---------- 4: words ---------- */
+function judgeWords(sources) {
+    const p = [];
+    for (const [f, code] of sources) {
+        if (/localizedDescription/.test(code)) p.push(f + ': shows a system/server sentence');
+        if (/\.contains\("[^"]*"\)/.test(code.replace(/\.contains\("(Hide|Show)/g, ''))) p.push(f + ': matches on a sentence');
+    }
+    if (!/AccountRefusal/.test(sources.map((s) => s[1]).join('\n'))) p.push('no A6 file reads the refusal through AccountRefusal');
+    return p;
+}
+check('Wording comes from status and reason words, never the server sentence', judgeWords(a6).length === 0, judgeWords(a6).join('\n        '));
+
+/* ---------- 5: labels, Larger Text ---------- */
+function judgeLabels(viewSources) {
+    const p = [];
+    for (const [f, code] of viewSources) {
+        const lines = code.split('\n');
+        lines.forEach((l, i) => {
+            if (/\b(Button|Toggle)\(/.test(l)) {
+                const near = lines.slice(i, i + 8).join('\n');
+                if (!/\.accessibilityHint\(/.test(near)) p.push(f + ' line ' + (i + 1) + ': a control has no hint');
+            }
+        });
+        if (/\.font\(\.system\(size:/.test(code)) p.push(f + ': a fixed font size');
+        if (/\.lineLimit\(1\)/.test(code)) p.push(f + ': a one-line limit');
+    }
+    return p;
+}
+const viewPair = [['SyncStatusViews.swift', views], ['HistoryPauseRow.swift', pauseRow]];
+check('Every control has a hint, and Larger Text is not blocked', judgeLabels(viewPair).length === 0, judgeLabels(viewPair).join('\n        '));
+
+/* ---------- 6: sign-out gives set-aside items back ---------- */
+function judgeRestore(auth, merge) {
+    const p = [];
+    if (!/restoreSetAsideItems\(\)/.test(funcBody(auth, 'resetLocalUserState'))) p.push('sign-out does not give set-aside items back');
+    const r = funcBody(merge, 'restoreSetAsideItems');
+    if (!/if\s+allBack\s*\{\s*box\.clear\(\)\s*\}/.test(r)) p.push('the box is not emptied only when everything came back');
+    return p;
+}
+check('Sign-out returns set-aside items and empties the box only when all came back', judgeRestore(vmAuth, vmMerge).length === 0, judgeRestore(vmAuth, vmMerge).join('\n        '));
+
+/* ---------- 7: self-tests ---------- */
+check('self-test: a second queue type is caught', judgeOneQueue(a6.concat([['X/SyncStatusQueue.swift', 'struct SyncQueue {}']]), vmStatus).length > 0);
+check('self-test: a count that skips the profile outbox is caught', judgeOneQueue(a6, vmStatus.replace(/profileSync|outbox/gi, 'zzz')).length > 0);
+check('self-test: an ask branch that does not return is caught', judgeQuestion(mutate(vmMerge, /(monitor\.mergeQuestion = MergeQuestion[\s\S]*?await refreshSyncStatus\(\)\n\s*)return/, '$1'), views).length > 0);
+check('self-test: closing the question as "add" is caught', judgeQuestion(vmMerge, mutate(views, /set: \{ if !\$0, monitor\.mergeQuestion != nil \{ Task \{ await rootViewModel\.answerMergeQuestion\(\.keepOnDevice\)/, 'set: { if !$0, monitor.mergeQuestion != nil { Task { await rootViewModel.answerMergeQuestion(.add)')).length > 0);
+check('self-test: a third button is caught', judgeQuestion(vmMerge, views.replace(/(\} message:)/, 'Button("Replace") { }\n$1')).length > 0);
+check('self-test: clearing before setting aside is caught', judgeQuestion(mutate(vmMerge, /(private func keepDeviceItemsOnDevice[^{]*\{)/, '$1 try? await offlineStore.clearSetlists()'), views).length > 0);
+check('self-test: a push that ignores the pause is caught', judgePaused(sendFiles.map(([n, c]) => [n, c.replace(/sendsAreHeld/g, 'true')]), vmStatus, endpoints).length > 0);
+check('self-test: a loosened pause test is caught', judgePaused(sendFiles, vmStatus.replace('accountWrites == false', 'accountWrites != true'), endpoints).length > 0);
+check('self-test: an endpoint that loses the reason is caught', judgePaused(sendFiles, vmStatus, endpoints.map((e) => e.replace(/capturesRefusalReason:\s*true/g, 'capturesRefusalReason: false'))).length > 0);
+check('self-test: a server sentence shown is caught', judgeWords(a6.concat([['X/SyncStatusViews.swift', 'Text(error.localizedDescription)']])).length > 0);
+check('self-test: a control without a hint is caught', judgeLabels([['x', 'Button("Go") { }\n.padding()\n.padding()\n.padding()\n.padding()\n.padding()\n.padding()\n.padding()\n.padding()\nText("y")']]).length > 0);
+check('self-test: a fixed font size is caught', judgeLabels([['x', 'Text("a").font(.system(size: 12))']]).length > 0);
+check('self-test: a sign-out that forgets the set-aside items is caught', judgeRestore(vmAuth.replace(/restoreSetAsideItems\(\)/g, 'noop()'), vmMerge).length > 0);
+check('self-test: a box emptied even when some did not come back is caught', judgeRestore(vmAuth, vmMerge.replace(/if\s+allBack\s*\{\s*box\.clear\(\)\s*\}/, 'box.clear()')).length > 0);
+
+if (failures > 0) {
+    console.log('\n' + failures + ' check(s) FAILED');
+    process.exit(1);
+}
+console.log('\nAll checks passed.');
