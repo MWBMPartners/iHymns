@@ -8,15 +8,14 @@
 // DETAILED: PR 3b step I5 (#2180), the Apple twin of the web's guarded sign-out
 // (rule #54 in `.claude/CLAUDE.md`). Signing out clears the personal data
 // cached here (`resetLocalUserState()`), so a change that never reached the
-// account would be lost for good. When the site has the new account sync on
-// (`app_status.profileSync`), `prepareSignOut()` first SENDS what is waiting
+// account would be lost for good. Always (decision D-061, B1: no longer tied to
+// the site's `app_status.profileSync` switch), `prepareSignOut()` first SENDS what is waiting
 // (favourite and set-list changes queued while offline, and the shared
 // settings), then COUNTS what is still unsent. If anything is left,
 // `signOut(discardUnsent:)` throws `SignOutBlockedByUnsentChanges` instead of
 // clearing, and the Account screen asks (Try again, up to three times, / Sign
 // out anyway / Cancel, which stays signed in). Only an explicit
-// `discardUnsent: true` skips the question, so no screen can forget to ask. With
-// the account sync off, nothing here runs and sign-out is exactly what it was.
+// `discardUnsent: true` skips the question, so no screen can forget to ask.
 // Every queue that exists is counted: `tests/test-apple-sign-out-guard.js`
 // derives the list of queues from the offline store and fails if a new one is
 // not counted here (a typed list of "what to count" is the thing that drifts).
@@ -58,15 +57,16 @@ public struct SignOutBlockedByUnsentChanges: Error, Equatable {
 }
 
 extension AppRootViewModel {
-    /// Sends what is waiting, then counts what is still unsent (a queue that cannot be read sets `couldNotCount`). `.none` when the account sync is
-    /// off here (the older sign-out then runs unchanged) or when signed out.
+    /// Sends what is waiting, then counts what is still unsent (a queue that cannot be read sets `couldNotCount`). `.none` only when signed out.
     ///
     /// ELI5: "Try to save everything first. What could not be saved?"
     public func prepareSignOut() async -> UnsentChanges {
         // A delete still inside its Undo time was already chosen by the person: carry it out now so it is sent
         // and counted, never quietly dropped by the clear that follows (phase A5).
         await commitPendingSetlistDeletes()
-        guard appStatus?.profileSync == true, await isSignedInNow() else { return .none }
+        // Decision D-061 (B1): signing out ALWAYS asks when anything is unsent, whether or not the site has the newer
+        // account sync switched on. Only "not signed in" has nothing to ask about.
+        guard await isSignedInNow() else { return .none }
         await syncAccount()
         await syncProfileSettings()
         // The counting is `countUnsentChanges()` (`AppRootViewModel+SyncStatus.swift`), the one function the sync status

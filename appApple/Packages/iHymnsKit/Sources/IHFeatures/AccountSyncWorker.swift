@@ -4,7 +4,7 @@
 // ELI5: The one helper that sends the device's unsent favourites and set lists to the account, one request at a
 // time, then reads the account's full lists. It never decides what is saved: it asks the store to apply each answer.
 //
-// DETAILED: #2300 plan rules R3 to R5 and R10. Nothing uses it yet (step S6 switches the screens over). Favourite
+// DETAILED: #2300 plan rules R3 to R5 and R10. Favourite
 // removals go one by one, additions in groups of at most 500, set lists one per request. A request made while the
 // worker is running means "go round once more". Every answer is applied by `OfflineStore.apply…Answer`, which checks
 // the account is still the open one. A refusal that belongs to one list (for example one that is too large) is
@@ -80,6 +80,7 @@ public actor AccountSyncWorker {
     private let transport: any AccountSyncTransport
     private let now: @Sendable () -> Date
     private let onSnapshot: @Sendable (SavedItemsSnapshot) async -> Void
+    private let held: @Sendable () async -> Set<String>
     private var running = false
     private var goAgain = false
 
@@ -87,12 +88,14 @@ public actor AccountSyncWorker {
         store: OfflineStore,
         transport: any AccountSyncTransport,
         now: @escaping @Sendable () -> Date = { Date() },
-        onSnapshot: @escaping @Sendable (SavedItemsSnapshot) async -> Void = { _ in }
+        onSnapshot: @escaping @Sendable (SavedItemsSnapshot) async -> Void = { _ in },
+        heldBack: @escaping @Sendable () async -> Set<String> = { [] }
     ) {
         self.store = store
         self.transport = transport
         self.now = now
         self.onSnapshot = onSnapshot
+        held = heldBack
     }
 
     /// Starts a run for `account`. While one is running this only asks it to go round once more. With
@@ -190,7 +193,10 @@ public actor AccountSyncWorker {
     private func sendSetlists(
         _ account: AccountOnDevice, refused: inout [String: AccountRefusal], record: (SavedItemsSnapshot) -> Void
     ) async throws {
-        let marked = try await store.savedSetlistRows(owner: account.owner).filter(\.isMarked).sorted { $0.editedAt < $1.editedAt }
+        // A set list hidden for its Undo time is not sent until the delete is carried out (the person may still undo it).
+        let heldBack = await held()
+        let marked = try await store.savedSetlistRows(owner: account.owner).filter { $0.isMarked && !heldBack.contains($0.setlist.id) }
+            .sorted { $0.editedAt < $1.editedAt }
         for row in marked {
             let id = row.setlist.id
             do {

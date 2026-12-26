@@ -207,6 +207,12 @@ $appUrl = $app["Application"]["Website"]["URL"];
                 ended after 30 days unused, does not sign itself back in: you sign in again on it yourself.
                 (Until this is switched on for the site, your Apple devices share one sign-in, as they always did.)
             </p>
+            <p>
+                <strong>Unsent changes in the Apple app.</strong> If your sign-in ends while some changes to your
+                favourites or set lists have not reached your account, the Apple app keeps those changes on that
+                device, out of sight and for your account only, for 30 days, and then deletes them. They come back if
+                you sign in again within that time.
+            </p>
 
             <h3 class="small fw-bold mt-3">2.3 Server Logs &amp; Security Data</h3>
             <p>To keep the service secure and available, our servers process a limited amount of technical data:</p>

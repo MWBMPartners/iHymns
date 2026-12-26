@@ -171,6 +171,20 @@ struct AccountSyncWorkerTests {
         #expect(try await store.savedFavoriteRows(owner: account.owner).map(\.favorite.songId.rawValue).contains("MP-5"))
     }
 
+    @Test("a set list that is held back (waiting out its Undo time) is not sent while the others are (red if the held ids are ignored)")
+    func heldBackListIsNotSent() async throws {
+        let store = try OfflineStore(path: nil)
+        let account = try await store.openAccount(accountId: 7, signInMark: "m")
+        try await addList(store, account, "slist-a", at: Date(timeIntervalSince1970: 10))
+        try await addList(store, account, "slist-b", at: Date(timeIntervalSince1970: 20))
+        let fake = FakeAccountTransport()
+        let worker = AccountSyncWorker(store: store, transport: fake, heldBack: { ["slist-a"] })
+        let result = await worker.run(account: account)
+        #expect(result.ending == .finished)
+        #expect(fake.sentLists.map(\.id) == ["slist-b"])
+        #expect(try await marked(store, account.owner) == ["slist-a"])
+    }
+
     @Test("when the caller says do not send, nothing is sent and reading still goes on (red if the flag is ignored)")
     func notSendingStillReads() async throws {
         let store = try OfflineStore(path: nil)

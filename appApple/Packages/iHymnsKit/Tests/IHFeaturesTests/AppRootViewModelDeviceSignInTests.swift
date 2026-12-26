@@ -94,7 +94,7 @@ struct AppRootViewModelDeviceSignInTests {
             #expect(await viewModel.currentUser?.id == 7)
             #expect(await viewModel.setlists.isEmpty == false)
 
-            try await viewModel.signOutEverywhere()
+            try await viewModel.signOutEverywhere(discardUnsent: true)   // always asks about unsent changes (D-061); this test is about clearing
 
             #expect(await viewModel.sessionController.state == .signedOut)
             #expect(await viewModel.currentUser == nil)
@@ -109,7 +109,7 @@ struct AppRootViewModelDeviceSignInTests {
             let viewModel = try await makeSignedInViewModel(everywhereStatus: 503)
             _ = await viewModel.createSetlist(name: "Sunday")
 
-            await #expect(throws: APIError.self) { try await viewModel.signOutEverywhere() }
+            await #expect(throws: APIError.self) { try await viewModel.signOutEverywhere(discardUnsent: true) }
 
             #expect(await viewModel.sessionController.state.isSignedIn)
             #expect(await viewModel.currentUser?.id == 7)

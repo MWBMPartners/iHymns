@@ -469,7 +469,7 @@ struct AppRootViewModelSyncStatusTests {
             }
             async let made = vm.createSetlist(name: "New")
             try await Task.sleep(for: .milliseconds(200))
-            try await vm.signOut()
+            try await vm.signOut(discardUnsent: true)   // sign-out always asks about unsent changes (D-061); this test is about the late reply
             #expect(vm.setlists.isEmpty)
             _ = await made
             #expect(vm.setlists.isEmpty)

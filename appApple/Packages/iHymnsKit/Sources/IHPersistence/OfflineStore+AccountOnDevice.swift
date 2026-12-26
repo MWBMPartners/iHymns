@@ -6,7 +6,7 @@
 //
 // DETAILED: #2300 plan section 2.2 and 2.3. `account_on_device` holds the account number, a fingerprint of the
 // sign-in (never the sign-in itself), a fresh `openId` for each opening, and `closedAt`. A unique index lets at
-// most one row have an empty `closedAt`. A closed row is kept so its items can be held for 30 days (step S8).
+// most one row have an empty `closedAt`. A closed row is kept so its items can be held for 30 days (step S8, `OfflineStore+AccountHold.swift`).
 import Foundation
 import GRDB
 
@@ -78,6 +78,10 @@ extension OfflineStore {
             let open = try AccountOnDeviceRecord.filter(Column("closedAt") == nil).fetchOne(database)
             if let open, open.accountId == accountId, open.signInMark == signInMark { return open.toAccount() }
             try database.execute(sql: "UPDATE account_on_device SET closedAt = ? WHERE closedAt IS NULL", arguments: [now])
+            // Someone else's confirmed items leave the device; their unsent ones are held, out of sight (step S8).
+            try Self.holdOtherAccounts(database, except: accountId, now: now)
+            // This account is open again, so any earlier hold on it has ended: its rows are its own again.
+            try database.execute(sql: "DELETE FROM account_on_device WHERE accountId = ? AND closedAt IS NOT NULL", arguments: [accountId])
             let record = AccountOnDeviceRecord(
                 openId: UUID().uuidString, accountId: accountId, signInMark: signInMark, openedAt: now, closedAt: nil
             )

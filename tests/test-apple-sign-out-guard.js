@@ -5,7 +5,7 @@
  * ELI5
  * ----
  * Signing out clears the favourites, set lists and settings kept on the device. If some change never reached the
- * account, that clearing would lose it for good. So (when the site has the new account sync on) the app first
+ * account, that clearing would lose it for good. So (always, whatever the site's switches say) the app first
  * tries to send everything waiting, counts what is still unsent, and refuses to clear until the person has been
  * asked. Three things quietly break this: a screen that signs out without going through the check; a new queue
  * of unsent changes that nobody remembered to count; and a sign-out that clears a store the check never looked at.
@@ -18,7 +18,8 @@
  * what a sign-out clears is `leaveAccount(`. Checks:
  *   1. every saved-item store the offline store has (`saved<Name>Rows(` in IHPersistence) has its marked rows counted in
  *      `countUnsentChanges()`, which `prepareSignOut()` calls;
- *   2. `prepareSignOut()` returns `.none` unless the account sync is on (`appStatus?.profileSync == true`) and
+ *   2. `prepareSignOut()` returns `.none` only when signed out (decision D-061, B1: it always asks, so it must NOT be tied to
+ *      the site's `appStatus?.profileSync` switch) and
  *      signed in, flushes each queue it counts, and syncs the shared settings, all before it counts;
  *   3. the view model's `signOut(` and `signOutEverywhere(` both call `ensureNothingUnsent(` BEFORE the session
  *      controller, and `ensureNothingUnsent` skips only for an explicit `discardUnsent` flag;
@@ -36,7 +37,7 @@
  *
  * Mutations tried when this was written (each turned it red, then was restored): removing the setlist count
  * from `prepareSignOut`; moving `ensureNothingUnsent` after the controller call in `signOut`; removing the
- * `profileSync == true` early return; calling `sessionController.signOut()` from a view.
+ * `isSignedInNow` early return; calling `sessionController.signOut()` from a view.
  *
  * Usage: node tests/test-apple-sign-out-guard.js
  */
@@ -85,8 +86,9 @@ function judge(src) {
     const callAt = prepare.search(/\bcountUnsentChanges\s*\(/);
     if (callAt < 0) problems.push('prepareSignOut() must count through countUnsentChanges(), the one counting function');
     // 2. early return, flush before count
-    const earlyAt = prepare.search(/guard\s+appStatus\?\.profileSync\s*==\s*true[^\n]*else\s*\{\s*return\s*\.none\s*\}/);
-    if (earlyAt < 0) problems.push('prepareSignOut() must return .none unless appStatus?.profileSync == true (and signed in)');
+    const earlyAt = prepare.search(/guard\s+await\s+isSignedInNow\(\)\s+else\s*\{\s*return\s*\.none\s*\}/);
+    if (earlyAt < 0) problems.push('prepareSignOut() must return .none only when not signed in (guard await isSignedInNow() else { return .none })');
+    if (/profileSync\s*==\s*true/.test(prepare.replace(/syncProfileSettings/g, ''))) problems.push('prepareSignOut() must not depend on the site\'s profileSync switch: sign-out always asks (D-061, B1)');
     const flushes = [...prepare.matchAll(/\b(syncAccount|syncProfileSettings)\s*\(/g)];
     if (flushes.length < 2) problems.push('prepareSignOut() must send what is waiting (syncAccount) and sync the shared settings (found ' + flushes.length + ' flush/sync calls)');
     if (callAt >= 0 && flushes.some((m) => m.index > callAt)) problems.push('prepareSignOut() flushes after it has started counting');
@@ -146,7 +148,8 @@ check('self-test: counting rows that are not only the marked ones is caught', ju
 check('self-test: counting a store with try? (unreadable = 0) is caught', judge(with_('vmAll', (c) => mut(c, /do \{ favourites = try await offlineStore\.savedFavoriteRows\(owner: account\.owner\)\.filter\(\\\.isMarked\)\.count \} catch \{ couldNotCount = true \}/, 'favourites = (try? await offlineStore.savedFavoriteRows(owner: account.owner).filter(\\.isMarked).count) ?? 0'))).length > 0);
 check('self-test: an unreadable store that does not set couldNotCount is caught', judge(with_('vmAll', (c) => mut(c, /catch \{ couldNotCount = true \}/, 'catch { }'))).length > 0);
 check('self-test: asking only when the total is above zero is caught', judge(with_('check', (c) => mut(c, /if unsent\.needsAsking \{/, 'if unsent.total > 0 {'))).length > 0);
-check('self-test: a missing early return is caught', judge(with_('check', (c) => mut(c, /guard appStatus\?\.profileSync == true[^\n]*\n/, '\n'))).length > 0);
+check('self-test: a missing early return is caught', judge(with_('check', (c) => mut(c, /guard await isSignedInNow\(\) else \{ return \.none \}\n/, '\n'))).length > 0);
+check('self-test: tying the question to the site switch is caught', judge(with_('check', (c) => mut(c, /guard await isSignedInNow\(\) else/, 'guard appStatus?.profileSync == true, await isSignedInNow() else'))).length > 0);
 check('self-test: a check placed after the controller call is caught', judge(with_('vmAll', (c) =>
     mut(mut(c, /try await ensureNothingUnsent\(discardUnsent: discardUnsent\)(\s*)do \{(\s*)try await sessionController\.signOut\(\)/, 'do {$2try await sessionController.signOut()'),
         /\n        await resetLocalUserState\(\)\n    \}/, '\n        try await ensureNothingUnsent(discardUnsent: discardUnsent)\n        await resetLocalUserState()\n    }'))).length > 0);

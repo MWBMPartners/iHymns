@@ -149,8 +149,11 @@ extension AppRootViewModel {
     ///   so `resetLocalUserState()` below only ever runs after a genuine
     ///   200.
     public func deleteAccount(reauth: AccountDeleteReauth) async throws {
+        let accountId = (try? await offlineStore.openAccount())?.accountId ?? currentUser?.id
         try await sessionController.deleteAccount(reauth: reauth)
         await resetLocalUserState()
+        // The deleted account leaves nothing behind here: its items, held or not, and its records (step S8).
+        if let accountId { try? await offlineStore.forgetAccount(accountId: accountId) }
     }
 
     /// Clears every piece of LOCAL, per-account state this device caches —
@@ -179,7 +182,8 @@ extension AppRootViewModel {
         // #2300 S6: the signed-out account is closed on this device and its items go with it. Items kept only on this
         // device are not that account's and stay. The screen then shows the device's own items.
         let monitor = syncMonitor
-        if case .open(let account) = monitor.accountState { _ = try? await offlineStore.leaveAccount(openId: account.openId) }
+        // The store says which account is open (not a copy kept here), so this works however the state was reached.
+        if let open = try? await offlineStore.openAccount() { _ = try? await offlineStore.leaveAccount(openId: open.openId) }
         monitor.closeQuestion()
         monitor.accountState = .noAccount
         monitor.worker = nil
@@ -331,7 +335,12 @@ extension AppRootViewModel {
                 guard let self, !Task.isCancelled else { break }
                 self.sessionState = state
                 // PR-10: force-end hosting on sign-out (no-op unless hosting).
-                if case .signedOut = state { Task { await self.liveFollowEngine.endHostingForSignOut() } }
+                if case .signedOut = state {
+                    Task { await self.liveFollowEngine.endHostingForSignOut() }
+                    // A sign-in that ended (it expired, or was ended elsewhere): the account's items are hidden here
+                    // and kept, and return when the same person signs in again (#2300 S8).
+                    Task { await self.refreshAccountState() }
+                }
             }
         }
     }

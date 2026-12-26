@@ -77,17 +77,17 @@ struct AppRootViewModelSignOutGuardTests {
         return (viewModel, created)
     }
 
-    @Test("With the account sync off, sign-out is exactly the older one: it does not ask and clears")
-    func syncOffIsUnchanged() async throws {
+    @Test("With the site's account sync switched off, sign-out still asks about unsent changes (decision D-061, B1)")
+    func syncOffStillAsks() async throws {
         try await MockTransportLock.shared.withLock { () async throws in
             defer { MockURLProtocol.requestHandler = nil }
             let logouts = LockedCounter()
             let (viewModel, _) = try await makeViewModelWithUnsentSetlist(accountSyncOn: false, log: logouts)
 
-            try await viewModel.signOut()
+            await #expect(throws: SignOutBlockedByUnsentChanges.self) { try await viewModel.signOut() }
 
-            #expect(logouts.current == 1)
-            #expect(await viewModel.setlists.isEmpty)
+            #expect(logouts.current == 0)
+            #expect(await viewModel.setlists.isEmpty == false)
         }
     }
 
@@ -165,12 +165,13 @@ struct AppRootViewModelSignOutGuardTests {
         }
     }
 
-    @Test("prepareSignOut says nothing is unsent while signed out, or with the account sync off")
-    func prepareIsQuietWhenNotApplicable() async throws {
+    @Test("prepareSignOut says nothing is unsent while signed out")
+    func prepareIsQuietWhenSignedOut() async throws {
         try await MockTransportLock.shared.withLock { () async throws in
             defer { MockURLProtocol.requestHandler = nil }
             let logouts = LockedCounter()
             let (viewModel, _) = try await makeViewModelWithUnsentSetlist(accountSyncOn: false, log: logouts)
+            try await viewModel.signOut(discardUnsent: true)
             #expect(await viewModel.prepareSignOut() == .none)
         }
     }

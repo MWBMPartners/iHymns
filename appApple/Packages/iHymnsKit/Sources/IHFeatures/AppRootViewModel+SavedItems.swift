@@ -43,6 +43,8 @@ extension AppRootViewModel {
     @discardableResult
     func refreshAccountState() async -> AccountSyncState {
         let monitor = syncMonitor
+        // Unsent changes held for an earlier person are deleted once they are 30 days old (#2300 S8).
+        _ = try? await offlineStore.expireHeldItems()
         var state = AccountSyncState.noAccount
         if case .signedIn(let token) = await sessionController.state {
             let mark = TokenFingerprint.sha256Hex(token)
@@ -100,6 +102,11 @@ extension AppRootViewModel {
         return true
     }
 
+    /// Ids of the set lists hidden for their Undo time (not those whose delete is already being carried out).
+    func heldForUndoSetlistIds() -> Set<String> {
+        Set(pendingSetlistDeletes.filter { !$0.isCommitting }.map(\.id))
+    }
+
     // MARK: - Sending (R3)
 
     /// Sends what is marked, then reads the account's lists. A no-op unless an account is open. While saving is paused
@@ -112,7 +119,10 @@ extension AppRootViewModel {
             let signIn = await apiClient.currentSignIn()
             monitor.worker = AccountSyncWorker(
                 store: offlineStore, transport: APIClientAccountTransport(client: apiClient, signIn: signIn),
-                onSnapshot: { [weak self] snapshot in await self?.show(snapshot) }
+                onSnapshot: { [weak self] snapshot in await self?.show(snapshot) },
+                // A set list still inside its Undo time is hidden, so it is not sent either. One whose delete is
+                // being carried out (`isCommitting`) is no longer held, so its removal goes.
+                heldBack: { [weak self] in await self?.heldForUndoSetlistIds() ?? [] }
             )
             monitor.workerOpenId = account.openId
         }
