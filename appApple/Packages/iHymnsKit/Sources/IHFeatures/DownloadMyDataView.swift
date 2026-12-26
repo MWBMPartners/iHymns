@@ -33,6 +33,10 @@ struct DownloadMyDataView: View {
     @State private var isSharing = false
     @State private var problem: String?
     @State private var notice: String?
+    /// The running fetch, kept so leaving the screen can stop it.
+    @State private var exportTask: Task<Void, Never>?
+    /// True once the screen has gone: a file that arrives after that is removed at once.
+    @State private var hasLeft = false
 
     var body: some View {
         NavigationStack {
@@ -56,7 +60,7 @@ struct DownloadMyDataView: View {
                 Section {
                     if prepared == nil {
                         Button {
-                            Task { await prepare() }
+                            exportTask = Task { await prepare() }
                         } label: {
                             HStack {
                                 Spacer()
@@ -98,8 +102,16 @@ struct DownloadMyDataView: View {
                 }
             }
             #endif
-            .onAppear { AccountExportFile.sweepStale() }
-            .onDisappear { discard() }
+            .onAppear {
+                hasLeft = false
+                AccountExportFile.sweepStale()
+            }
+            .onDisappear {
+                hasLeft = true
+                exportTask?.cancel()
+                exportTask = nil
+                discard()
+            }
         }
         .ihProfileSheetSize()
     }
@@ -120,6 +132,11 @@ struct DownloadMyDataView: View {
         defer { isBusy = false }
         do {
             let result = try await rootViewModel.prepareAccountExport()
+            // The screen went away while the file was being made: nothing may be left behind.
+            if hasLeft || Task.isCancelled {
+                AccountExportFile.remove(result)
+                return
+            }
             prepared = result
             notice = AccountDataMessages.ready
         } catch AccountExportError.tooLarge {
@@ -140,8 +157,19 @@ struct DownloadMyDataView: View {
         panel.canCreateDirectories = true
         if panel.runModal() == .OK, let target = panel.url {
             do {
-                if FileManager.default.fileExists(atPath: target.path) { try FileManager.default.removeItem(at: target) }
-                try FileManager.default.copyItem(at: prepared.url, to: target)
+                // Copy beside the target under a temporary name first; the old file is only replaced once the copy is whole.
+                let temporary = target.deletingLastPathComponent().appendingPathComponent(".ihymns-save-\(UUID().uuidString).tmp")
+                do {
+                    try FileManager.default.copyItem(at: prepared.url, to: temporary)
+                    if FileManager.default.fileExists(atPath: target.path) {
+                        _ = try FileManager.default.replaceItemAt(target, withItemAt: temporary)
+                    } else {
+                        try FileManager.default.moveItem(at: temporary, to: target)
+                    }
+                } catch {
+                    try? FileManager.default.removeItem(at: temporary)
+                    throw error
+                }
                 finish(message: AccountDataMessages.saved)
             } catch {
                 // Keep the temporary file so the person can choose another place; it is removed on Cancel or Done.

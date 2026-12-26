@@ -50,10 +50,72 @@ extension AppRootViewModelSetlistsTests {
             #expect(await viewModel.pendingSetlistDeletes.map(\.id) == [second.id])
             // Nothing is named as deleted yet.
             #expect(try await viewModel.offlineStore.pendingDeletedSetlistIds().isEmpty)
-            await MainActor.run { viewModel.undoDeleteSetlist(second.id) }
+            await viewModel.undoDeleteSetlist(second.id)
             #expect(await viewModel.setlists.map(\.id) == [second.id, first.id])
             #expect(await viewModel.pendingSetlistDeletes.isEmpty)
             #expect(try await viewModel.offlineStore.pendingDeletedSetlistIds().isEmpty)
+        }
+    }
+
+    @Test("Undo saves the restored list again, so it is on the device and queued while sending is held")
+    func undoSavesAgain() async throws {
+        try await MockTransportLock.shared.withLock { () async throws in
+            defer { MockURLProtocol.requestHandler = nil }
+            let viewModel = try await makeViewModel(setlistSyncStateStore: throwawayState(), setlistEditStampStore: throwawayStamps())
+            try await signIn(viewModel)
+            MockURLProtocol.requestHandler = Self.offlineHandler
+            let made = await viewModel.createSetlist(name: "Keep me")
+            // Something else clears the local copy and the queue while the delete is waiting.
+            await MainActor.run { viewModel.requestDeleteSetlist(made.id) }
+            try await viewModel.offlineStore.deleteSetlistLocally(made.id)
+            try await viewModel.offlineStore.clearAllPendingSetlistOps()
+            await viewModel.undoDeleteSetlist(made.id)
+            #expect(try await viewModel.offlineStore.allSetlists().map(\.id) == [made.id])
+            #expect(try await viewModel.offlineStore.pendingSetlistOps().map(\.setlistId) == [made.id])
+        }
+    }
+
+    @Test("A sync inside the Undo time does not drop a queued change for the waiting list")
+    func syncKeepsHeldListsQueuedChange() async throws {
+        try await MockTransportLock.shared.withLock { () async throws in
+            defer { MockURLProtocol.requestHandler = nil }
+            let viewModel = try await makeViewModel(setlistSyncStateStore: throwawayState(), setlistEditStampStore: throwawayStamps())
+            try await signIn(viewModel)
+            MockURLProtocol.requestHandler = Self.offlineHandler
+            let held = await viewModel.createSetlist(name: "Waiting")     // queued: offline
+            let other = await viewModel.createSetlist(name: "Other")
+            await MainActor.run { viewModel.requestDeleteSetlist(held.id) }
+            MockURLProtocol.requestHandler = { request in
+                Self.action(of: request) == "user_setlists_sync"
+                    ? (Self.response(status: 200), Data(#"{"setlists":[{"id":"\#(other.id)","name":"Other","songs":[]}],"syncedAt":"2026-12-26 10:00:00"}"#.utf8))
+                    : Self.offlineHandler(request)
+            }
+            _ = await viewModel.renameSetlist(other.id, to: "Other 2")      // a successful sync
+            let queued = try await viewModel.offlineStore.pendingSetlistOps().map(\.setlistId)
+            #expect(queued.contains(held.id))
+            MockURLProtocol.requestHandler = Self.offlineHandler
+            await viewModel.undoDeleteSetlist(held.id)
+            #expect(await viewModel.setlists.map(\.id).contains(held.id))
+        }
+    }
+
+    @Test("Once the delete is being carried out, Undo is refused and the list stays deleted")
+    func undoRefusedWhileCommitting() async throws {
+        try await MockTransportLock.shared.withLock { () async throws in
+            defer { MockURLProtocol.requestHandler = nil }
+            let viewModel = try await makeViewModel(setlistSyncStateStore: throwawayState(), setlistEditStampStore: throwawayStamps())
+            try await signIn(viewModel)
+            MockURLProtocol.requestHandler = Self.offlineHandler
+            let made = await viewModel.createSetlist(name: "Gone")
+            await MainActor.run { viewModel.requestDeleteSetlist(made.id) }
+            await MainActor.run { viewModel.pendingSetlistDeletes[0].isCommitting = true }   // the delete is under way
+            await viewModel.undoDeleteSetlist(made.id)                      // refused
+            #expect(await viewModel.setlists.isEmpty)
+            #expect(await viewModel.pendingSetlistDeletes.count == 1)
+            await viewModel.commitSetlistDelete(made.id)
+            #expect(await viewModel.setlists.isEmpty)
+            #expect(await viewModel.pendingSetlistDeletes.isEmpty)
+            #expect(try await viewModel.offlineStore.pendingDeletedSetlistIds() == [made.id])
         }
     }
 

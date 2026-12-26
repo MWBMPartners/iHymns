@@ -29,6 +29,8 @@ public enum AccountDeletionRules {
     // MARK: Words on the screen
 
     public static let screenTitle = "Delete Account"
+    /// Shown after "Send Code" is pressed (the app's own words, never the site's sentence).
+    public static func codeSentNotice(email: String) -> String { "If \(email) is the address on your account, a code is on its way." }
     public static let thirtyDayLabel = "Delete in 30 days"
     public static let nowLabel = "Delete now"
 

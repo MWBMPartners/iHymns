@@ -123,13 +123,13 @@ private struct MergeAskDialog: ViewModifier {
             isPresented: Binding(
                 get: { monitor.mergeQuestion != nil },
                 // Closed any other way than a button: the safe answer (nothing sent, nothing lost).
-                set: { if !$0, monitor.mergeQuestion != nil { Task { await rootViewModel.answerMergeQuestion(.keepOnDevice) } } }
+                set: { if !$0, monitor.mergeQuestion != nil { rootViewModel.submitMergeAnswer(.keepOnDevice) } }
             ),
             presenting: monitor.mergeQuestion
         ) { _ in
-            Button(MergeAskRules.addLabel) { Task { await rootViewModel.answerMergeQuestion(.add) } }
+            Button(MergeAskRules.addLabel) { rootViewModel.submitMergeAnswer(.add) }
                 .accessibilityHint(MergeAskRules.addHint)
-            Button(MergeAskRules.keepLabel, role: .cancel) { Task { await rootViewModel.answerMergeQuestion(.keepOnDevice) } }
+            Button(MergeAskRules.keepLabel, role: .cancel) { rootViewModel.submitMergeAnswer(.keepOnDevice) }
                 .accessibilityHint(MergeAskRules.keepHint)
         } message: { question in
             Text(question.message + "\n\n" + MergeAskRules.detail)

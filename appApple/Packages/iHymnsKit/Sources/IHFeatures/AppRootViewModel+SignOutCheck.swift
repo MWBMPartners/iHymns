@@ -72,7 +72,13 @@ extension AppRootViewModel {
         await syncProfileSettings()
         // The counting is `countUnsentChanges()` (`AppRootViewModel+SyncStatus.swift`), the one function the sync status
         // line uses too. A queue that cannot be read is "unknown", not "zero" (`couldNotCount`).
-        return await countUnsentChanges()
+        let counted = await countUnsentChanges()
+        // Items waiting on the "add this device's items?" question have not reached the account either.
+        guard let question = syncMonitor.mergeQuestion else { return counted }
+        return UnsentChanges(
+            favourites: counted.favourites + question.favorites, setlists: counted.setlists + question.setlists,
+            settings: counted.settings, couldNotCount: counted.couldNotCount
+        )
     }
 
     /// Throws `SignOutBlockedByUnsentChanges` when there is unsent data and the caller did not say to discard it.

@@ -58,7 +58,7 @@ extension AppRootViewModel {
     /// ELI5: "Ask the server for the real, complete setlists list — but
     /// first make sure it already knows about anything I changed offline."
     public func refreshSetlistsFromServer() async {
-        guard await isSignedInNow(), syncMonitor.mergeQuestion == nil else { return }
+        guard await isSignedInNow(), !syncMonitor.decisionOpen, !syncMonitor.isAnswering else { return }
         await flushPendingSetlistOps()
         // #2300 A6 — never replace the device's lists over the top of a change that has not reached the account yet.
         if let waiting = try? await offlineStore.pendingSetlistOps(), !waiting.isEmpty { return }
@@ -295,7 +295,15 @@ extension AppRootViewModel {
         if let userId, let syncedAt = result.syncedAt {
             setlistSyncStateStore.record(syncedAt, forUser: userId)
         }
-        try? await offlineStore.clearAllPendingSetlistOps()
+        // A list still inside its Undo time was not part of what was sent: its queued change stays.
+        let held = Set(pendingSetlistDeletes.filter { !$0.isCommitting }.map(\.id))
+        if held.isEmpty {
+            try? await offlineStore.clearAllPendingSetlistOps()
+        } else if let ops = try? await offlineStore.pendingSetlistOps() {
+            for op in ops where !held.contains(op.setlistId) {
+                try? await offlineStore.dequeuePendingSetlistOp(setlistId: op.setlistId)
+            }
+        }
     }
 }
 

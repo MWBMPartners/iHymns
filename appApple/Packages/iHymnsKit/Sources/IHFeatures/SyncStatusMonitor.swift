@@ -74,12 +74,33 @@ public final class SyncStatusMonitor {
     /// True while a Retry / Check Again is running (the button shows it and is not pressed twice).
     public internal(set) var isRetrying = false
 
+    /// True from the moment an answer to the question is pressed until the decision is complete (nothing is sent meanwhile).
+    @ObservationIgnored var isAnswering = false
+    /// The answer that was pressed first; any other answer arriving while it is being carried out is ignored.
+    @ObservationIgnored var claimedChoice: MergeChoice?
+    @ObservationIgnored var answerRunning = false
+    /// True while who is signed in could not be read at sign-in, so whose items the device holds is not known yet.
+    /// Nothing about saved items is sent or replaced until it is read and the decision made.
+    public internal(set) var ownerUnknown = false
+    /// Whether the sign-in that left the owner unknown was one the person just made (decides whether to ask).
+    @ObservationIgnored var unknownOwnerWasInteractive = false
     @ObservationIgnored var refusalSeq = 0
     @ObservationIgnored var lastStatusReadAt: Date?
     @ObservationIgnored var owner = DataOwnerStore()
     @ObservationIgnored var setAside = SetAsideStore()
 
     public init() {}
+
+    /// True while the question is open or the owner is not known: saved items are neither sent nor replaced.
+    var decisionOpen: Bool { mergeQuestion != nil || ownerUnknown }
+
+    func setOwnerUnknown(_ unknown: Bool, interactive: Bool = false) {
+        ownerUnknown = unknown
+        if unknown { unknownOwnerWasInteractive = interactive }
+    }
+
+    /// Clears the question (it belonged to the session that just ended).
+    func closeQuestion() { mergeQuestion = nil }
 
     func noteSuccess(now: Date = Date()) {
         lastSuccessAt = now

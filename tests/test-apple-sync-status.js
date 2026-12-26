@@ -16,7 +16,7 @@
  *   1. One queue: the A6 files (SyncStatus*, MergeAsk*, HistoryPause*) declare no queue/outbox type or store key
  *      and read no pending list themselves; the count goes through `countUnsentChanges`, which counts the three
  *      existing queues (favourite ops, set-list ops plus waiting deletes, profile outbox).
- *   2. The question has no destructive default: in `syncAfterSignIn` the ask branch returns before any finish
+ *   2. The question has no destructive default: in `decideAfterSignIn` the ask branch returns before any finish
  *      step; closing the alert answers "keep on device" and the alert has exactly two buttons; "keep" saves a
  *      copy (set-aside) before it clears anything and stops if that fails; "add" enqueues before it replaces.
  *   3. Paused stops sends: every function that calls a send (favourites, set lists, profile settings) checks
@@ -96,10 +96,10 @@ check('A6 adds no second queue, and the count uses the three existing ones', jud
 /* ---------- 2: the question has no destructive default ---------- */
 function judgeQuestion(merge, viewsSrc) {
     const p = [];
-    const sync = funcBody(merge, 'syncAfterSignIn');
+    const sync = funcBody(merge, 'decideAfterSignIn');
     const askAt = sync.search(/if ask\s*\{/);
     const finishAt = sync.search(/await finishSignInSync\(\)/);
-    if (askAt < 0 || finishAt < 0) p.push('syncAfterSignIn lost its ask branch or finish step');
+    if (askAt < 0 || finishAt < 0) p.push('decideAfterSignIn lost its ask branch or finish step');
     else {
         const open = sync.indexOf('{', askAt);
         const blk = braceBlock(sync, open);
@@ -121,7 +121,7 @@ function judgeQuestion(merge, viewsSrc) {
     const buttons = (viewsSrc.slice(alertAt).match(/\bButton\(/g) || []).length;
     if (buttons !== 2) p.push('the question has ' + buttons + ' buttons, not 2');
     const setter = (viewsSrc.slice(alertAt).match(/set:\s*\{[^\n]*\}/) || [''])[0];
-    if (!/answerMergeQuestion\(\.keepOnDevice\)/.test(setter) || /\.add\b/.test(setter)) p.push('closing the question does not mean keep on device');
+    if (!/submitMergeAnswer\(\.keepOnDevice\)/.test(setter) || /\.add\b/.test(setter)) p.push('closing the question does not mean keep on device');
     const keepBtn = (viewsSrc.match(/Button\(MergeAskRules\.keepLabel[^\n]*/) || [''])[0];
     if (!/\.keepOnDevice/.test(keepBtn) || !/role:\s*\.cancel/.test(keepBtn)) p.push('the keep button is not the cancel button');
     return p;
@@ -144,7 +144,7 @@ function judgePaused(sources, status, eps) {
     }
     if (seen < 5) p.push('only ' + seen + ' send calls found; the scan lost them');
     if (!/accountWrites\s*==\s*false/.test(status)) p.push('the pause is not the explicit accountWrites == false');
-    if (!/sendsAreHeld[^\n]*mergeQuestion\s*!=\s*nil/.test(status)) p.push('an open question does not hold sends');
+    if (!/sendsAreHeld[^\n]*decisionOpen/.test(status) || !/var decisionOpen[^\n]*mergeQuestion\s*!=\s*nil/.test(read('appApple/Packages/iHymnsKit/Sources/IHFeatures/SyncStatusMonitor.swift'))) p.push('an open question does not hold sends');
     for (const ep of ['favorites_sync', 'favorites_remove', 'user_setlists_sync']) {
         const code = eps.join('\n');
         const at = code.indexOf('"' + ep + '"');
@@ -199,7 +199,7 @@ check('Sign-out returns set-aside items and empties the box only when all came b
 check('self-test: a second queue type is caught', judgeOneQueue(a6.concat([['X/SyncStatusQueue.swift', 'struct SyncQueue {}']]), vmStatus).length > 0);
 check('self-test: a count that skips the profile outbox is caught', judgeOneQueue(a6, vmStatus.replace(/profileSync|outbox/gi, 'zzz')).length > 0);
 check('self-test: an ask branch that does not return is caught', judgeQuestion(mutate(vmMerge, /(monitor\.mergeQuestion = MergeQuestion[\s\S]*?await refreshSyncStatus\(\)\n\s*)return/, '$1'), views).length > 0);
-check('self-test: closing the question as "add" is caught', judgeQuestion(vmMerge, mutate(views, /set: \{ if !\$0, monitor\.mergeQuestion != nil \{ Task \{ await rootViewModel\.answerMergeQuestion\(\.keepOnDevice\)/, 'set: { if !$0, monitor.mergeQuestion != nil { Task { await rootViewModel.answerMergeQuestion(.add)')).length > 0);
+check('self-test: closing the question as "add" is caught', judgeQuestion(vmMerge, mutate(views, /set: \{ if !\$0, monitor\.mergeQuestion != nil \{ rootViewModel\.submitMergeAnswer\(\.keepOnDevice\)/, 'set: { if !$0, monitor.mergeQuestion != nil { rootViewModel.submitMergeAnswer(.add)')).length > 0);
 check('self-test: a third button is caught', judgeQuestion(vmMerge, views.replace(/(\} message:)/, 'Button("Replace") { }\n$1')).length > 0);
 check('self-test: clearing before setting aside is caught', judgeQuestion(mutate(vmMerge, /(private func keepDeviceItemsOnDevice[^{]*\{)/, '$1 try? await offlineStore.clearSetlists()'), views).length > 0);
 check('self-test: a push that ignores the pause is caught', judgePaused(sendFiles.map(([n, c]) => [n, c.replace(/sendsAreHeld/g, 'true')]), vmStatus, endpoints).length > 0);

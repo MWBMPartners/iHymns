@@ -97,8 +97,11 @@ function judgeDownload(code) {
     const dAt = code.indexOf('func discard()');
     const discardBody = dAt < 0 ? '' : code.slice(dAt, dAt + 260);
     if (!/AccountExportFile\.remove\(/.test(discardBody)) problems.push('discard() does not call AccountExportFile.remove');
-    if ((code.match(/AccountExportFile\.remove\(/g) || []).length !== 1) problems.push('AccountExportFile.remove must be reached from discard() only');
-    if (!/\.onDisappear\s*\{\s*discard\(\)\s*\}/.test(code)) problems.push('leaving the screen does not discard the file');
+    // discard() is the one way out for a file the screen holds; the only other call removes a file that arrived after the screen went.
+    if ((code.match(/AccountExportFile\.remove\(/g) || []).length !== 2) problems.push('AccountExportFile.remove must be reached from discard() and from the late-arrival check only');
+    if (!/if hasLeft \|\| Task\.isCancelled\s*\{\s*AccountExportFile\.remove\(result\)/.test(code)) problems.push('a file that arrives after the screen has gone is not removed');
+    if (!/exportTask\?\.cancel\(\)/.test(code)) problems.push('leaving the screen does not stop the fetch');
+    if (!/\.onDisappear\s*\{[^}]*\bdiscard\(\)[^}]*\}/.test(code)) problems.push('leaving the screen does not discard the file');
     const fAt = code.indexOf('func finish(');
     const fBody = fAt < 0 ? '' : code.slice(fAt, code.indexOf('func ', fAt + 10));
     if (!/discard\(\)/.test(fBody)) problems.push('finish() does not discard the file');
@@ -107,7 +110,7 @@ function judgeDownload(code) {
     const mac = code.slice(code.indexOf('#if os(macOS)\n        let panel'), code.indexOf('#else\n        isSharing'));
     if (!/NSSavePanel\(\)/.test(mac) || !/copyItem\(at:\s*prepared\.url/.test(mac)) problems.push('the Mac save panel does not copy the prepared file out');
     if ((mac.match(/finish\(message:/g) || []).length < 2) problems.push('the Mac panel does not finish on both success and cancel');
-    if (!/\.onAppear\s*\{\s*AccountExportFile\.sweepStale\(\)\s*\}/.test(code)) problems.push('leftover files are not swept when the screen appears');
+    if (!/\.onAppear\s*\{[^}]*AccountExportFile\.sweepStale\(\)[^}]*\}/.test(code)) problems.push('leftover files are not swept when the screen appears');
     if (/(?:@State|var|let)\s+(?:private\s+)?\w+\s*:\s*Data\??\b/.test(code)) problems.push('the screen stores raw Data');
     if (/accountExport\(|\.accountExport\b/.test(code)) problems.push('the screen calls the API itself instead of prepareAccountExport');
     return problems;
@@ -218,12 +221,12 @@ check('self-test: reading the error sentence is caught', judgeScreen(dlCode + '\
 check('self-test: opening the website is caught', judgeScreen(rqCode + '\n@Environment(\\.openURL) var openURL').length > 0);
 check('self-test: a Keychain call is caught', judgeScreen(rqCode + '\nlet q = SecItemAdd(x, nil)').length > 0);
 check('self-test: adding tvOS to the gate is caught', judgeScreen(mutate(dlCode, /os\(visionOS\)/, 'os(visionOS) || os(tvOS)')).length > 0);
-check('self-test: leaving the screen without discarding is caught', judgeDownload(mutate(dlCode, /\.onDisappear\s*\{\s*discard\(\)\s*\}/, '.onDisappear { }')).length > 0);
+check('self-test: leaving the screen without discarding is caught', judgeDownload(mutate(dlCode, /\.onDisappear\s*\{[^}]*\bdiscard\(\)[^}]*\}/, '.onDisappear { }')).length > 0);
 check('self-test: a share sheet that never finishes is caught', judgeDownload(mutate(dlCode, /completionWithItemsHandler\s*=\s*\{[^}]*\}/, 'completionWithItemsHandler = nil')).length > 0);
 check('self-test: a finish() that keeps the file is caught', judgeDownload(mutate(dlCode, /func finish\(message: String\) \{\s*discard\(\)/, 'func finish(message: String) {\n        keep()')).length > 0);
 check('self-test: a save panel cancel that keeps the file is caught', judgeDownload(mutate(dlCode, /\} else \{\s*finish\(message: AccountDataMessages\.cancelled\)\s*\}\s*#else/, '}\n        #else')).length > 0);
 check('self-test: a second remove call site is caught', judgeDownload(dlCode + '\nAccountExportFile.remove(prepared)').length > 0);
-check('self-test: dropping the sweep is caught', judgeDownload(mutate(dlCode, /\.onAppear\s*\{\s*AccountExportFile\.sweepStale\(\)\s*\}/, '.onAppear { }')).length > 0);
+check('self-test: dropping the sweep is caught', judgeDownload(mutate(dlCode, /\.onAppear\s*\{[^}]*AccountExportFile\.sweepStale\(\)[^}]*\}/, '.onAppear { }')).length > 0);
 check('self-test: storing the whole file in the screen is caught', judgeDownload(dlCode + '\n@State private var whole: Data?').length > 0);
 check('self-test: the screen calling the API itself is caught', judgeDownload(dlCode + '\ntry await client.accountExport()').length > 0);
 check('self-test: a changed app cap is caught', judgeCore(mutate(coreCode, '32 * 1024 * 1024', '64 * 1024 * 1024'), exportPhp).length > 0);

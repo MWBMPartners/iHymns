@@ -1,9 +1,8 @@
 // AvatarPhotoPreparer.swift
 // IHFeatures
 //
-// ELI5: Gets a chosen picture ready to send: checks it really is a picture the site accepts (JPEG, PNG or
-// WebP, up to 5 MB) and, when it is some other kind (a phone's HEIC photo, say) or too big, makes a smaller
-// JPEG copy of it first.
+// ELI5: Gets a chosen picture ready to send: checks it really is a picture the app can read and always
+// sends a new JPEG copy of it, so details hidden in the original (such as where it was taken) are not sent.
 //
 // DETAILED: #2300 phase A3, mirrors `userAvatarPhotoProcess()` in `includes/avatar.php` and the web picker
 // (`js/modules/avatar-crop.js`). The server still checks everything and redraws the picture as a 512 pixel
@@ -46,13 +45,8 @@ enum AvatarPhotoPreparer {
     static func prepare(_ data: Data) -> Result<Prepared, Failure> {
         guard !data.isEmpty else { return .failure(.empty) }
         if looksLikeSVG(data) { return .failure(.notAPicture) }
-        if let mime = acceptedMimeType(of: data), data.count <= maxBytes {
-            return .success(Prepared(data: data, mimeType: mime))
-        }
-        guard let copy = transcodeToJPEG(data) else {
-            // An accepted type we could not re-read is still too big to send as it is.
-            return .failure(acceptedMimeType(of: data) != nil ? .tooLarge : .notAPicture)
-        }
+        // Every picture is redrawn into a new JPEG, so nothing carried inside the original (location data, for one) is sent.
+        guard let copy = transcodeToJPEG(data) else { return .failure(.notAPicture) }
         return copy.count <= maxBytes ? .success(Prepared(data: copy, mimeType: "image/jpeg")) : .failure(.tooLarge)
     }
 

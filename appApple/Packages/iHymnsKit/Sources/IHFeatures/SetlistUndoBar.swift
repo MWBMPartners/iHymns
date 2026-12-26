@@ -13,12 +13,12 @@ struct SetlistUndoBar: View {
     let rootViewModel: AppRootViewModel
 
     var body: some View {
-        if let latest = rootViewModel.pendingSetlistDeletes.last {
+        if let latest = rootViewModel.pendingSetlistDeletes.last(where: { !$0.isCommitting }) {
             HStack(spacing: 12) {
                 Text(SetlistSafetyMessages.deleted(latest.setlist.name))
                     .lineLimit(2)
                 Spacer(minLength: 8)
-                Button("Undo") { rootViewModel.undoDeleteSetlist(latest.id) }
+                Button("Undo") { Task { await rootViewModel.undoDeleteSetlist(latest.id) } }
                     .buttonStyle(.borderedProminent)
                     .accessibilityLabel("Undo deleting \(latest.setlist.name)")
                     .accessibilityHint(SetlistSafetyMessages.undoHint)

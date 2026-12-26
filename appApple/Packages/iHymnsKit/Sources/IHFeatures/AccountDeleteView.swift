@@ -129,6 +129,10 @@ public struct AccountDeleteView: View {
                 }
             }
             .disabled(isSubmitting)
+            // The site's answer about 30-day deletion can arrive or change while this screen is open.
+            .onChange(of: offersThirtyDay) { _, offered in
+                choice = AccountDeletionRules.defaultChoice(offersThirtyDay: offered)
+            }
             .onAppear {
                 if email.isEmpty, let known = rootViewModel.currentUser?.email { email = known }
                 if !passwordAvailable { reauthMode = .emailCode }
@@ -321,8 +325,8 @@ public struct AccountDeleteView: View {
         isSubmitting = true
         defer { isSubmitting = false }
         do {
-            let message = try await rootViewModel.requestEmailLoginCode(email: email)
-            emailRequestConfirmation = message
+            _ = try await rootViewModel.requestEmailLoginCode(email: email)
+            emailRequestConfirmation = AccountDeletionRules.codeSentNotice(email: email)
             emailCodeStep = .enterCode(email: email)
         } catch let error as APIError {
             errorMessage = error.userFacingMessage

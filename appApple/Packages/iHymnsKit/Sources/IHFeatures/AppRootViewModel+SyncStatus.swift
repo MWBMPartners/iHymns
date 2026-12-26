@@ -24,7 +24,7 @@ extension AppRootViewModel {
 
     /// True while NOTHING may be sent about saved items: saving is paused, or the "add this device's items?" question is
     /// still open. A change made now is kept on the device in the same queue as being offline.
-    public var sendsAreHeld: Bool { writesPausedNow || syncMonitor.mergeQuestion != nil }
+    public var sendsAreHeld: Bool { writesPausedNow || syncMonitor.decisionOpen || syncMonitor.isAnswering }
 
     /// What the status line and banner should show right now.
     public func syncLine(now: Date = Date()) -> SyncLine {
@@ -94,6 +94,8 @@ extension AppRootViewModel {
         defer { syncMonitor.isRetrying = false }
         syncMonitor.failure = nil
         await pollSavingStatus()
+        // Who is signed in was not known at sign-in: read it again, which also makes the pending decision.
+        if syncMonitor.ownerUnknown { await refreshCurrentUser() }
         guard !sendsAreHeld else { await refreshSyncStatus(); return }
         await flushPendingFavoriteOps()
         await flushPendingSetlistOps()

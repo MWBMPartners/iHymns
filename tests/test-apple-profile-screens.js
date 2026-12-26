@@ -236,6 +236,23 @@ function judgeNameLimit(swiftCode, apiSrc) {
 }
 check('the display name limit equals the server\'s', judgeNameLimit(rulesCode, api).length === 0, judgeNameLimit(rulesCode, api).join('; '));
 
+/* ---------- 6b: the chosen picture is checked and always redrawn ---------- */
+const preparerFile = files.find((f) => f.endsWith('IHFeatures/AvatarPhotoPreparer.swift'));
+const preparerCode = strip(preparerFile, false);
+function judgePreparer(code) {
+    const problems = [];
+    const prep = code.slice(code.indexOf('static func prepare('));
+    // An SVG is refused before anything else is decided.
+    if (!/looksLikeSVG\(data\)\s*\{\s*return\s*\.failure\(\.notAPicture\)/.test(prep)) problems.push('an SVG is no longer refused with notAPicture');
+    if (!/head\.contains\("<svg"\)/.test(code)) problems.push('the SVG check no longer looks for "<svg"');
+    // Every accepted picture goes through the redraw; none is returned as it arrived.
+    if (!/transcodeToJPEG\(data\)/.test(prep)) problems.push('the picture is no longer redrawn');
+    if (/Prepared\(data:\s*data\b/.test(prep)) problems.push('the original bytes can be sent as they are');
+    if (!/maxBytes\s*=\s*5 \* 1024 \* 1024/.test(code) || !/copy\.count\s*<=\s*maxBytes/.test(prep)) problems.push('the 5 MB limit is gone');
+    return problems;
+}
+check('the chosen picture refuses SVG, is always redrawn, and keeps the 5 MB limit', judgePreparer(preparerCode).length === 0, judgePreparer(preparerCode).join('; '));
+
 /* ---------- 7: self-tests ---------- */
 const edit = byName('EditProfileView.swift');
 const pass = byName('ChangePasswordView.swift');
@@ -262,6 +279,8 @@ check('self-test: a changed outside-service address is caught', judgeServices(mu
 check('self-test: an outside host typed in another file is caught', judgeStray([...allCode, ['X.swift', 'let u = "https://' + hosts[0] + '/x"']]).length > 0);
 check('self-test: a privacy promise the page does not make is caught', judgePrivacy(messages + ' we also keep your photo for ever', privacy.replace('512 pixel square', '256 pixel square')).length > 0);
 check('self-test: a different name limit is caught', judgeNameLimit(rulesCode.replace('maxDisplayNameLength = 100', 'maxDisplayNameLength = 50'), api).length > 0);
+check('self-test: removing the SVG refusal is caught', judgePreparer(mutate(preparerCode, /if looksLikeSVG\(data\) \{ return \.failure\(\.notAPicture\) \}/, '')).length > 0);
+check('self-test: sending the original bytes again is caught', judgePreparer(mutate(preparerCode, /guard let copy = transcodeToJPEG\(data\)/, 'if data.count < 10 { return .success(Prepared(data: data, mimeType: "image/png")) }\n        guard let copy = transcodeToJPEG(data)')).length > 0);
 
 if (failures > 0) {
     console.log('\n' + failures + ' check(s) FAILED');

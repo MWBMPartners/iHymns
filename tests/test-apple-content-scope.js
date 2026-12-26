@@ -60,8 +60,8 @@ t('launch applies the answer', /await applyContentScope\(status\?\.contentScope\
 // The sign-in sync moved to AppRootViewModel+MergeAsk.swift in #2300 A6; it still refreshes the user, then the answer.
 const auth = strip('IHFeatures/AppRootViewModel+Auth.swift');
 const signInSync = strip('IHFeatures/AppRootViewModel+MergeAsk.swift');
-t('after sign-in the answer is asked for again', /await refreshCurrentUser\(\)\s*(?:\/\/[^\n]*\s*)*await refreshContentScope\(\)/.test(signInSync));
-t('sign-out (and account deletion) empty a licensed reader\'s saved songs', /try\? await offlineStore\.clearSetlists\(\)\s*await clearContentScopeAtSignOut\(\)/.test(auth));
+t('after sign-in the answer is asked for again', /await refreshCurrentUser\((?:resolvingUnknownOwner: false)?\)\s*(?:\/\/[^\n]*\s*)*await refreshContentScope\(\)/.test(signInSync));
+t('sign-out (and account deletion) empty a licensed reader\'s saved songs', /try\? await offlineStore\.clearSetlists\(\)\s*\}?\s*await clearContentScopeAtSignOut\(\)/.test(auth));
 
 console.log(failed === 0 ? '\nAll assertions passed.' : `\n${failed} FAILED`);
 process.exit(failed === 0 ? 0 : 1);

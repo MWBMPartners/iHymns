@@ -309,6 +309,133 @@ struct AppRootViewModelSyncStatusTests {
         }
     }
 
+    // MARK: Review follow-ups (S1 to S3)
+
+    @Test("Signing out while the question is open keeps the device's items and gives them back")
+    func signOutWithQuestionOpen() async throws {
+        try await MockTransportLock.shared.withLock { @MainActor () async throws in
+            defer { MockURLProtocol.requestHandler = nil }
+            let log = ActionLog()
+            let viewModel = try await makeViewModel(log: log, handler: Self.okEmpty)
+            let mine = try await localSetlist(viewModel, name: "Mine")
+            await viewModel.syncAfterSignIn(interactive: true)
+            #expect(viewModel.syncMonitor.mergeQuestion != nil)
+
+            try await viewModel.signOut(discardUnsent: true)
+
+            #expect(viewModel.setlists.map(\.id) == [mine.id])
+            #expect(try await viewModel.offlineStore.allSetlists().map(\.id) == [mine.id])
+            #expect(viewModel.syncMonitor.mergeQuestion == nil)
+            #expect(viewModel.syncMonitor.owner.pendingAskUserId == nil)
+            #expect(viewModel.syncMonitor.setAside.load().isEmpty)               // handed back, nothing left in the box
+        }
+    }
+
+    @Test("With the account sync on, items waiting on the open question make sign-out ask first")
+    func signOutAsksAboutOpenQuestionItems() async throws {
+        try await MockTransportLock.shared.withLock { @MainActor () async throws in
+            defer { MockURLProtocol.requestHandler = nil }
+            let log = ActionLog()
+            let viewModel = try await makeViewModel(log: log, handler: Self.okEmpty)
+            _ = try await localSetlist(viewModel, name: "Mine")
+            await viewModel.syncAfterSignIn(interactive: true)
+            viewModel.appStatus = AppStatus(profileSync: true)
+
+            let unsent = await viewModel.prepareSignOut()
+
+            #expect(unsent.setlists >= 1)
+            #expect(unsent.needsAsking)
+            await #expect(throws: SignOutBlockedByUnsentChanges.self) { try await viewModel.signOut() }
+            #expect(viewModel.setlists.count == 1)                               // nothing was cleared
+        }
+    }
+
+    @Test("Add to My Account pressed, then the box closing: Keep Only on This Device never runs")
+    func addIsNotFollowedByKeep() async throws {
+        try await MockTransportLock.shared.withLock { @MainActor () async throws in
+            defer { MockURLProtocol.requestHandler = nil }
+            let log = ActionLog()
+            let viewModel = try await makeViewModel(log: log, handler: Self.okEmpty)
+            let mine = try await localSetlist(viewModel, name: "Mine")
+            await viewModel.syncAfterSignIn(interactive: true)
+            MockURLProtocol.requestHandler = { request in
+                let name = Self.action(of: request)
+                log.add(name)
+                let list = #"{"id":"\#(mine.id)","name":"Mine","songs":[]}"#
+                let body = name == "user_setlists_sync" ? #"{"setlists":[\#(list)],"syncedAt":"2026-12-26 10:00:00"}"#
+                    : (name == "user_setlists" ? #"{"setlists":[\#(list)]}"# : "{}")
+                return (Self.response(status: 200), Data(body.utf8))
+            }
+
+            viewModel.submitMergeAnswer(.add)          // the button
+            #expect(viewModel.sendsAreHeld)            // held from the moment it is pressed
+            viewModel.submitMergeAnswer(.keepOnDevice) // the box closing afterwards
+            await viewModel.answerMergeQuestion(.keepOnDevice)
+            try await Task.sleep(for: .milliseconds(500))
+
+            #expect(viewModel.syncMonitor.setAside.load().isEmpty)
+            #expect(viewModel.setlists.map(\.id) == [mine.id])
+            #expect(log.count("user_setlists_sync") >= 1)
+            #expect(viewModel.syncMonitor.owner.ownerId == 7)
+        }
+    }
+
+    @Test("Overlapping answers: only the first one is carried out")
+    func overlappingAnswers() async throws {
+        try await MockTransportLock.shared.withLock { @MainActor () async throws in
+            defer { MockURLProtocol.requestHandler = nil }
+            let log = ActionLog()
+            let viewModel = try await makeViewModel(log: log, handler: Self.okEmpty)
+            _ = try await localSetlist(viewModel, name: "Mine")
+            await viewModel.syncAfterSignIn(interactive: true)
+            async let first: Void = viewModel.answerMergeQuestion(.keepOnDevice)
+            async let second: Void = viewModel.answerMergeQuestion(.add)
+            _ = await (first, second)
+            #expect(log.count("user_setlists_sync") == 0)                         // add did not run
+            #expect(viewModel.syncMonitor.setAside.load().setlists.count == 1)
+        }
+    }
+
+    @Test("When who is signed in cannot be read, nothing is sent or replaced; reading it later makes the decision")
+    func ownerUnknownHoldsThenDecides() async throws {
+        try await MockTransportLock.shared.withLock { @MainActor () async throws in
+            defer { MockURLProtocol.requestHandler = nil }
+            let log = ActionLog()
+            let viewModel = try await makeViewModel(log: log, handler: Self.okEmpty)
+            let mine = try await localSetlist(viewModel, name: "Mine")
+            MockURLProtocol.requestHandler = { request in
+                let name = Self.action(of: request)
+                log.add(name)
+                if name == "auth_me" { return (Self.response(status: 503), Data()) }
+                let list = #"{"id":"acct-1","name":"From account","songs":[]}"#
+                return (Self.response(status: 200), Data((name == "user_setlists" ? #"{"setlists":[\#(list)]}"# : "{}").utf8))
+            }
+
+            await viewModel.syncAfterSignIn(interactive: true)
+
+            #expect(viewModel.currentUser == nil)
+            #expect(viewModel.syncMonitor.ownerUnknown)
+            #expect(viewModel.sendsAreHeld)
+            await viewModel.refreshSetlistsFromServer()                           // no refresh may replace the lists
+            await viewModel.retrySync()
+            #expect(viewModel.setlists.map(\.id) == [mine.id])
+            #expect(log.count("user_setlists") == 0 && log.count("user_setlists_sync") == 0)
+
+            // The profile can be read now: the decision is made, and it asks.
+            MockURLProtocol.requestHandler = { request in
+                let name = Self.action(of: request)
+                log.add(name)
+                if name == "auth_me" { return (Self.response(status: 200), Data(#"{"user":{"id":7,"username":"j","display_name":"J","role":"user"}}"#.utf8)) }
+                return (Self.response(status: 200), Data("{}".utf8))
+            }
+            await viewModel.retrySync()
+
+            #expect(viewModel.syncMonitor.ownerUnknown == false)
+            #expect(viewModel.syncMonitor.mergeQuestion?.setlists == 1)
+            #expect(viewModel.setlists.map(\.id) == [mine.id])
+        }
+    }
+
     @Test("The set-aside box never replaces what is already in it")
     func setAsideJoins() {
         // swiftlint:disable:next force_unwrapping

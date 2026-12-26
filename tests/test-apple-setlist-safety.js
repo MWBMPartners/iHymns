@@ -134,7 +134,9 @@ function judgeUndo(undo, setlists, primary, signOut, auth, list) {
     if (!/Task\.sleep\(for:\s*window\)/.test(request)) problems.push('there is no wait before the real delete');
     if (!/commitSetlistDelete\(setlistId,\s*cancelTimer:\s*false\)/.test(request)) problems.push('the timer cancels itself (it would cancel its own request)');
     const undone = funcBody(undo, 'undoDeleteSetlist');
-    if (/apiClient|persistAndSync|syncSetlists/.test(undone)) problems.push('Undo talks to the server (nothing was sent, so nothing should be)');
+    if (/apiClient|syncSetlists|operation:\s*\.delete/.test(undone)) problems.push('Undo talks to the server itself or queues a delete (nothing was sent, so nothing should be)');
+    if (!/persistAndSync\(touchedSetlistId:\s*setlistId,\s*operation:\s*\.upsert\)/.test(undone)) problems.push('Undo does not save the restored list again');
+    if (!/!\$0\.isCommitting/.test(undone)) problems.push('Undo is not refused once the delete is being carried out');
     if (!/setlists\.insert\(held\.setlist,\s*at:/.test(undone)) problems.push('Undo does not put the set list back');
     if (!/withoutHeldDeletes\(/.test(setlists) || (setlists.match(/withoutHeldDeletes\(/g) || []).length < 3) problems.push('a refresh can show a set list that is waiting to be deleted');
     const prep = funcBody(signOut, 'prepareSignOut');

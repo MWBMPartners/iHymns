@@ -24,11 +24,19 @@ extension AppRootViewModel {
     /// What a sign-in does after the person is known: asks first when the device holds items that are not yet this
     /// person's, otherwise syncs as before and records that the device's items are theirs.
     func syncAfterSignIn(interactive: Bool = false) async {
-        await refreshCurrentUser()
+        await refreshCurrentUser(resolvingUnknownOwner: false)
         // #2280 — the kind of reader depends on who is signed in (a licence), so ask again now.
         await refreshContentScope()
         await loadFavoritesIfNeeded()
         await loadSetlistsIfNeeded()
+        await decideAfterSignIn(interactive: interactive)
+    }
+
+    /// The decision half of a sign-in, run once who is signed in is known. When it is not known and the device holds
+    /// items, everything about saved items is held (nothing sent, nothing replaced) until a later read of the profile
+    /// succeeds and this runs again (`refreshCurrentUser()`, Retry).
+    func decideAfterSignIn(interactive: Bool) async {
+        syncMonitor.setOwnerUnknown(false)
         if let userId = currentUser?.id {
             let monitor = syncMonitor
             let ask = MergeAskRules.mustAsk(
@@ -45,6 +53,7 @@ extension AppRootViewModel {
             }
         } else if !favorites.isEmpty || !setlists.isEmpty {
             // Who is signed in is not known (the profile read failed): do not guess whose items these are.
+            syncMonitor.setOwnerUnknown(true, interactive: interactive)
             await noteSyncFailure(APIErrorPlaceholder.unknownOwner)
             return
         }
@@ -67,10 +76,32 @@ extension AppRootViewModel {
     /// The person's answer (or the box being closed, which is `keepOnDevice`). Safe to call twice: the second call does nothing.
     public func answerMergeQuestion(_ choice: MergeChoice) async {
         guard let question = syncMonitor.mergeQuestion else { return }
+        let monitor = syncMonitor
+        // The first answer pressed is the one carried out; the other cannot start while it runs.
+        if let claimed = monitor.claimedChoice, claimed != choice || monitor.answerRunning { return }
+        guard !monitor.answerRunning else { return }
+        monitor.claimedChoice = choice
+        monitor.isAnswering = true
+        monitor.answerRunning = true
+        defer {
+            monitor.claimedChoice = nil
+            monitor.isAnswering = false
+            monitor.answerRunning = false
+        }
         switch choice {
         case .add: await addDeviceItemsToAccount(question)
         case .keepOnDevice: await keepDeviceItemsOnDevice(question)
         }
+    }
+
+    /// Claims the answer at once (before any waiting), then carries it out. The buttons call this, so closing the box
+    /// afterwards cannot start the other answer.
+    public func submitMergeAnswer(_ choice: MergeChoice) {
+        let monitor = syncMonitor
+        guard monitor.mergeQuestion != nil, monitor.claimedChoice == nil else { return }
+        monitor.claimedChoice = choice
+        monitor.isAnswering = true
+        Task { await answerMergeQuestion(choice) }
     }
 
     /// "Add to My Account": queue every set list, make the items this person's, then send and pull. The favourites go in
@@ -83,6 +114,7 @@ extension AppRootViewModel {
         syncMonitor.owner.setOwner(question.userId)
         syncMonitor.owner.clearPendingAsk()
         syncMonitor.mergeQuestion = nil
+        syncMonitor.isAnswering = false   // the device's items are queued and the question is closed: sending may begin
         if !toSend.isEmpty {
             var sent = false
             if !sendsAreHeld {
@@ -120,6 +152,7 @@ extension AppRootViewModel {
         syncMonitor.owner.setOwner(question.userId)
         syncMonitor.owner.clearPendingAsk()
         syncMonitor.mergeQuestion = nil
+        syncMonitor.isAnswering = false
         await finishSignInSync()
     }
 

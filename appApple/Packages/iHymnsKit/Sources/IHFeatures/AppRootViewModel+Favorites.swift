@@ -76,7 +76,7 @@ extension AppRootViewModel {
     /// it — a `.offline`/`.maintenance`/`.server` hiccup here must never
     /// blank out favourites the user can see perfectly well offline.
     public func refreshFavoritesFromServer() async {
-        guard await isSignedInNow(), syncMonitor.mergeQuestion == nil else { return }
+        guard await isSignedInNow(), !syncMonitor.decisionOpen, !syncMonitor.isAnswering else { return }
         // #2300 A6 — never replace the device's list over the top of a change that has not reached the account yet.
         if let waiting = try? await offlineStore.pendingFavoriteOps(), !waiting.isEmpty { return }
         guard let entries = try? await apiClient.favorites() else { return }

@@ -101,15 +101,39 @@ struct AccountProfileTests {
         return out as Data
     }
 
-    @Test("a JPEG and a PNG within 5 MB are sent as they are")
-    func acceptedTypesPass() throws {
+    @Test("a JPEG and a PNG are always sent as a new JPEG copy")
+    func acceptedTypesAreRedrawn() throws {
         for (type, mime) in [(UTType.jpeg, "image/jpeg"), (UTType.png, "image/png")] {
             let data = Self.imageData(type)
             #expect(AvatarPhotoPreparer.acceptedMimeType(of: data) == mime)
             let result = try AvatarPhotoPreparer.prepare(data).get()
-            #expect(result.data == data)
-            #expect(result.mimeType == mime)
+            #expect(result.data != data)
+            #expect(result.mimeType == "image/jpeg")
+            #expect(AvatarPhotoPreparer.acceptedMimeType(of: result.data) == "image/jpeg")
         }
+    }
+
+    @Test("location data in the chosen picture is not in what is sent")
+    func locationIsNotSent() throws {
+        let size = 8
+        let context = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        context.setFillColor(CGColor(red: 0.5, green: 0.1, blue: 0.2, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: size, height: size))
+        let out = NSMutableData()
+        let destination = CGImageDestinationCreateWithData(out, UTType.jpeg.identifier as CFString, 1, nil)!
+        let gps: [CFString: Any] = [kCGImagePropertyGPSLatitude: 51.5, kCGImagePropertyGPSLatitudeRef: "N",
+                                    kCGImagePropertyGPSLongitude: 0.12, kCGImagePropertyGPSLongitudeRef: "W"]
+        CGImageDestinationAddImage(destination, context.makeImage()!, [kCGImagePropertyGPSDictionary: gps] as CFDictionary)
+        #expect(CGImageDestinationFinalize(destination))
+        func hasLocation(_ data: Data) -> Bool {
+            guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+                  let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else { return false }
+            return props[kCGImagePropertyGPSDictionary] != nil
+        }
+        #expect(hasLocation(out as Data))                                       // the original really carries it
+        let result = try AvatarPhotoPreparer.prepare(out as Data).get()
+        #expect(hasLocation(result.data) == false)
     }
 
     @Test("another kind of picture is turned into a JPEG")
@@ -126,10 +150,10 @@ struct AccountProfileTests {
         #expect(AvatarPhotoPreparer.prepare(Data()) == .failure(.empty))
         #expect(AvatarPhotoPreparer.prepare(Data("<svg xmlns='http://www.w3.org/2000/svg'></svg>".utf8)) == .failure(.notAPicture))
         #expect(AvatarPhotoPreparer.prepare(Data("hello".utf8)) == .failure(.notAPicture))
-        // JPEG bytes at the start but too big and unreadable: it cannot be shrunk, so it is too large.
+        // JPEG bytes at the start but unreadable: it cannot be redrawn, so nothing is sent.
         var big = Data([0xFF, 0xD8, 0xFF, 0xE0])
         big.append(Data(repeating: 0, count: AvatarPhotoPreparer.maxBytes + 1))
-        #expect(AvatarPhotoPreparer.prepare(big) == .failure(.tooLarge))
+        #expect(AvatarPhotoPreparer.prepare(big) == .failure(.notAPicture))
     }
 
     // MARK: signed-in harness (as AccountFormsTests)

@@ -180,16 +180,32 @@ extension AppRootViewModel {
         pendingSetlistDeletes = []
         setlistEditStampStore.clearAll()
         currentUser = nil
-        favorites = []
+        // The "add this device's items?" question belonged to this sign-in. Its items are set aside and read back
+        // BEFORE anything is cleared; if that cannot be confirmed, the device's items are left where they are.
+        var keptItems: SetAsideItems?
+        if syncMonitor.mergeQuestion != nil {
+            let items = SetAsideItems(setlists: setlists, favorites: favorites)
+            if !syncMonitor.setAside.add(items) { keptItems = items }
+        }
+        syncMonitor.closeQuestion()
+        syncMonitor.setOwnerUnknown(false)
         hasLoadedFavoritesFromCache = false
-        try? await offlineStore.clearFavorites()
-        setlists = []
         hasLoadedSetlistsFromCache = false
-        try? await offlineStore.clearSetlists()
+        if keptItems == nil {
+            favorites = []
+            try? await offlineStore.clearFavorites()
+            setlists = []
+            try? await offlineStore.clearSetlists()
+        }
         // #2280 — a licensed reader's saved songs must not stay for whoever signs in next.
         await clearContentScopeAtSignOut()
         // #2300 A6 — items the person chose to "Keep only on this device" come back as this device's own.
         await restoreSetAsideItems()
+        if let kept = keptItems {
+            let joined = kept.adding(SetAsideItems(setlists: setlists, favorites: favorites))
+            setlists = joined.setlists
+            favorites = joined.favorites
+        }
     }
 
     /// Refreshes `currentUser` from `?action=auth_me` — `AccountView`'s
@@ -203,8 +219,14 @@ extension AppRootViewModel {
     /// previously-known identity just because THIS particular refresh
     /// attempt couldn't reach the server; `AccountView` already shows
     /// whatever it has.
-    public func refreshCurrentUser() async {
+    ///
+    /// When the sign-in could not read who is signed in (so whose items the device holds was not known), a successful
+    /// read here makes the decision that was waiting. `syncAfterSignIn` passes `false` because it makes it itself.
+    public func refreshCurrentUser(resolvingUnknownOwner: Bool = true) async {
         currentUser = try? await apiClient.authMe()
+        if resolvingUnknownOwner, currentUser != nil, syncMonitor.ownerUnknown {
+            await decideAfterSignIn(interactive: syncMonitor.unknownOwnerWasInteractive)
+        }
     }
 
     // `syncAfterSignIn(interactive:)` (what every sign-in runs, including the "ask before merging" question
