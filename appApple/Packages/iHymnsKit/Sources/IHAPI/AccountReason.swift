@@ -104,7 +104,7 @@ public struct AccountRefusal: Sendable, Equatable {
             self.init(status: 503, reason: nil)
         case .captchaRequired:
             self.init(status: 403, reason: .captchaRequired)
-        case .offline, .decoding:
+        case .offline, .decoding, .notSignedIn:
             self.init(status: nil, reason: nil)
         }
     }

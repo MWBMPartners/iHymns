@@ -29,7 +29,9 @@ extension AppRootViewModel {
         // #2300 A6: while saving is paused nothing is sent; the changes stay in the outbox and are counted.
         if writesPausedNow { await refreshSyncStatus(); return }
         let session = syncMonitor.sessionNumber
-        let outcome = await profileSync.sync(userId: userId, apiClient: apiClient)
+        let outcome = await profileSync.sync(userId: userId, apiClient: apiClient, stillCurrent: { [weak self] in
+            self?.syncMonitor.sessionNumber == session
+        })
         // The outcome of a send made for a person who is no longer signed in is not recorded.
         guard session == syncMonitor.sessionNumber else { return }
         switch outcome {

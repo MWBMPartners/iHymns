@@ -61,6 +61,9 @@ enum ProfileSyncOutcome: Sendable, Equatable {
 struct ProfileSyncTransport: Sendable {
     let read: @Sendable (Int) async throws -> ProfileSyncReply
     let send: @Sendable (ProfileSyncRequest) async throws -> ProfileSyncReply
+    /// Whether the person this run started for is still the one signed in. Asked between requests and
+    /// before anything is written; when it says no, the run stops and keeps nothing.
+    var isCurrent: @Sendable () async -> Bool = { true }
 }
 
 actor ProfileSyncEngine {
@@ -110,22 +113,30 @@ actor ProfileSyncEngine {
         var changedLocal = false
         do {
             try await pull(&state, transport, &changedLocal)
+            try await ensureCurrent(transport)
             scanLocalChanges(&state)
             stateStore.save(state, userId: userId)
             try await push(&state, userId: userId, transport, &changedLocal)
+            try await ensureCurrent(transport)
             stateStore.save(state, userId: userId)
             return .done(changedLocal: changedLocal)
         } catch let error as APIError {
-            stateStore.save(state, userId: userId)
+            // After sign-out (or a different person signing in) the notebook is not written again.
+            if await transport.isCurrent() { stateStore.save(state, userId: userId) } else { return .failed }
             if case .server(let status, let message) = error, status == 409 {
                 if message == ProfileSyncReason.paused.rawValue { return .paused }
                 if message == ProfileSyncReason.disabled.rawValue || message == ProfileSyncReason.notReady.rawValue { return .off }
             }
             return .failed
         } catch {
-            stateStore.save(state, userId: userId)
+            if await transport.isCurrent() { stateStore.save(state, userId: userId) }
             return .failed
         }
+    }
+
+    /// Stops the run (nothing more is requested, applied or saved) when the sign-in it started with is gone.
+    private func ensureCurrent(_ transport: ProfileSyncTransport) async throws {
+        guard await transport.isCurrent() else { throw APIError.notSignedIn }
     }
 
     // MARK: - Reading
@@ -135,7 +146,9 @@ actor ProfileSyncEngine {
         var from = needFull ? 0 : state.cursor
         var seen = Set<String>()
         for _ in 0..<Self.maxPages {
+            try await ensureCurrent(transport)
             let reply = try await transport.read(from)
+            try await ensureCurrent(transport)
             for change in reply.changes { seen.insert(change.section + "." + change.key) }
             if apply(reply, &state) { changedLocal = true }
             saveCursor(reply, &state)
@@ -227,8 +240,10 @@ actor ProfileSyncEngine {
                 changes: batch.map(\.change)
             )
             let reply: ProfileSyncReply
+            try await ensureCurrent(transport)
             do {
                 reply = try await transport.send(request)
+                try await ensureCurrent(transport)
             } catch APIError.server(let status, _) where status == 413 {
                 // Too big for one request: send half as many. A single change the server will never take is dropped.
                 if batch.count <= 1 {

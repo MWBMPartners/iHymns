@@ -121,6 +121,20 @@ public actor APIClient {
         bearerToken = token
     }
 
+    /// Which sign-in a request belongs to. Two values are equal only when they come from the same
+    /// sign-in token (or both from no sign-in).
+    ///
+    /// ELI5: "A tag saying who was signed in when this started."
+    public struct SignIn: Sendable, Equatable {
+        let token: String?
+    }
+
+    /// The sign-in that is in place now. A group of requests that must all belong to one person
+    /// takes this once at the start and passes it to each request.
+    public func currentSignIn() -> SignIn {
+        SignIn(token: bearerToken)
+    }
+
     /// Sets/clears the Service Mode presence token this client attaches as a
     /// Cookie header (PR-10, #1427; spec §3.5/§4.3) — called by
     /// `ServiceModeEngine` on join/leave/end. `nil` = "no active presence,"
@@ -150,12 +164,10 @@ public actor APIClient {
     ///
     /// - Parameters:
     ///   - endpoint: What to call.
-    ///   - bearerToken: The current session token, if any. Required
-    ///     (non-nil) when `endpoint.requiresAuth` is `true`; callers
-    ///     failing that precondition is a programmer error caught by the
-    ///     `precondition` below rather than surfaced as an `APIError`
-    ///     (an authenticated call attempted with no token is a bug in the
-    ///     calling code, not an expected runtime condition).
+    ///   - bearerToken: The current session token, if any. It is attached for
+    ///     endpoints that need or accept a sign-in. This function only builds
+    ///     the request; the sending path (`performOnce`) refuses to send an
+    ///     endpoint that needs a sign-in when none is in place.
     ///   - presenceToken: The active Service Mode presence token, if any
     ///     (PR-10, #1427; spec §4.3/D-6). DEFAULTED to `nil`, so every
     ///     pre-PR-10 call site builds a byte-identical request. When
@@ -173,11 +185,6 @@ public actor APIClient {
         bearerToken: String? = nil,
         presenceToken: String? = nil
     ) -> URLRequest {
-        precondition(
-            !endpoint.requiresAuth || bearerToken != nil,
-            "Endpoint '\(endpoint.action)' requires auth but no bearer token was supplied."
-        )
-
         var components = URLComponents(url: environment.baseURL, resolvingAgainstBaseURL: false)
         components?.path = "/api"
         var queryItems = [URLQueryItem(name: "action", value: endpoint.action)]

@@ -90,6 +90,12 @@ public enum APIError: Error, Sendable, Equatable {
     ///
     /// ELI5: "Prove you're human before I'll let this one through."
     case captchaRequired
+
+    /// The request needs a sign-in and none is in place, or the person who was signed in when the
+    /// request started is no longer the one signed in. Nothing is sent.
+    ///
+    /// ELI5: "Nobody is signed in for this, so it stops here."
+    case notSignedIn
 }
 
 // MARK: - #1505 logging-safe descriptors
@@ -117,6 +123,7 @@ extension APIError {
         case .server: return "server"
         case .decoding: return "decoding"
         case .captchaRequired: return "captchaRequired"
+        case .notSignedIn: return "notSignedIn"
         }
     }
 
@@ -128,7 +135,7 @@ extension APIError {
     /// a bare integer, never the response body it came with.
     var httpStatusForLogging: Int? {
         switch self {
-        case .offline, .decoding:
+        case .offline, .decoding, .notSignedIn:
             return nil
         case .maintenance:
             return 503

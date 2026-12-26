@@ -45,6 +45,8 @@ extension APIError {
             // machine code/reason, but the human WORDING is always this
             // app's own, matching every other case in this switch).
             "Please complete the verification challenge and try again."
+        case .notSignedIn:
+            "Please sign in to continue."
         }
     }
 

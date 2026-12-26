@@ -61,11 +61,14 @@ extension APIClient {
     /// are worth another attempt; `.unauthorized` and `.decoding` never are
     /// (retrying either can't possibly succeed — the token is bad, or the
     /// payload is wrong shape).
-    func performIdempotentGET(_ endpoint: Endpoint) async throws -> Data {
+    func performIdempotentGET(_ endpoint: Endpoint, signedInAs started: SignIn? = nil) async throws -> Data {
+        // Every attempt belongs to the sign-in the request started with; if that changed while waiting
+        // between attempts, the next attempt stops with `.notSignedIn` instead of sending.
+        let startedWith = started ?? currentSignIn()
         var attempt = 1
         while true {
             do {
-                return try await performOnce(endpoint)
+                return try await performOnce(endpoint, signedInAs: startedWith)
             } catch let error as APIError {
                 guard attempt < maxAttempts, Self.isRetryable(error) else {
                     // Only log "giving up" when the retry BUDGET (not just
@@ -113,7 +116,14 @@ extension APIClient {
     /// NAME (not its associated values — see `APIError.caseName`'s own doc
     /// comment for why), the HTTP status, and the duration. `request.url`
     /// (which DOES include the query string) is never logged.
-    func performOnce(_ endpoint: Endpoint) async throws -> Data {
+    func performOnce(_ endpoint: Endpoint, signedInAs expected: SignIn? = nil) async throws -> Data {
+        // An endpoint that needs (or accepts) a sign-in is only sent for the sign-in in place when the
+        // request started. No sign-in, or a different one: nothing is sent.
+        let tokenToSend = endpoint.requiresAuth || endpoint.optionalAuth ? bearerToken : nil
+        if endpoint.requiresAuth || endpoint.optionalAuth, let expected, expected.token != bearerToken {
+            throw APIError.notSignedIn
+        }
+        if endpoint.requiresAuth, tokenToSend == nil { throw APIError.notSignedIn }
         let signpostID = IHLog.signposter.makeSignpostID()
         let interval = IHLog.signposter.beginInterval(
             "api.request",
@@ -128,7 +138,7 @@ extension APIClient {
             let request = Self.makeURLRequest(
                 for: endpoint,
                 in: environment,
-                bearerToken: endpoint.requiresAuth || endpoint.optionalAuth ? bearerToken : nil,
+                bearerToken: tokenToSend,
                 presenceToken: servicePresenceToken
             )
 
@@ -284,7 +294,7 @@ extension APIClient {
             return true
         case .server(let status, _):
             return (500...599).contains(status)
-        case .unauthorized, .accountLocked, .decoding, .captchaRequired:
+        case .unauthorized, .accountLocked, .decoding, .captchaRequired, .notSignedIn:
             return false
         }
     }

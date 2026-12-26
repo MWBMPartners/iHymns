@@ -52,14 +52,21 @@ public final class ProfileSyncCoordinator {
     }
 
     /// Runs one sync for `userId` through `apiClient`. Does nothing when inert or switched off.
+    ///
+    /// Every request in the run belongs to the sign-in in place when it started, and the run stops (and
+    /// records nothing) as soon as `stillCurrent` says the person is no longer the one signed in.
     @discardableResult
-    func sync(userId: Int, apiClient: APIClient) async -> ProfileSyncOutcome {
+    func sync(userId: Int, apiClient: APIClient, stillCurrent: @escaping @MainActor @Sendable () -> Bool = { true }) async -> ProfileSyncOutcome {
         guard let engine, !switchedOff else { return .off }
+        let signIn = await apiClient.currentSignIn()
         let transport = ProfileSyncTransport(
-            read: { cursor in try await apiClient.profileSyncRead(cursor: cursor) },
-            send: { request in try await apiClient.profileSyncSend(request) }
+            read: { cursor in try await apiClient.profileSyncRead(cursor: cursor, signedInAs: signIn) },
+            send: { request in try await apiClient.profileSyncSend(request, signedInAs: signIn) },
+            isCurrent: { await stillCurrent() }
         )
         let outcome = await engine.sync(userId: userId, transport: transport)
+        // A run for a person who is no longer signed in changes nothing here (not the "switched off" memory either).
+        guard stillCurrent() else { return .failed }
         switch outcome {
         case .off:
             switchedOff = true

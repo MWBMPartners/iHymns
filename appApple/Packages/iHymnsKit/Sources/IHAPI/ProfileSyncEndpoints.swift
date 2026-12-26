@@ -232,16 +232,16 @@ extension APIClient {
     ///
     /// - Throws: `.server(status: 409, message: "profile_sync_disabled" | "profile_sync_not_ready")`
     ///   when this site does not use it (the caller does nothing), and the usual transport cases.
-    public func profileSyncRead(cursor: Int) async throws -> ProfileSyncReply {
-        let data = try await performIdempotentGET(.profileSyncRead(cursor: cursor))
+    public func profileSyncRead(cursor: Int, signedInAs: SignIn? = nil) async throws -> ProfileSyncReply {
+        let data = try await performIdempotentGET(.profileSyncRead(cursor: cursor), signedInAs: signedInAs)
         return try Self.decodeProfileSyncReply(from: data)
     }
 
     /// Sends `request`'s changes and reads in the same reply. A POST, so never retried automatically.
     ///
     /// ELI5: "Here is what I changed. Tell me what changed elsewhere."
-    public func profileSyncSend(_ request: ProfileSyncRequest) async throws -> ProfileSyncReply {
-        let data = try await performOnce(try Endpoint.profileSyncSend(request))
+    public func profileSyncSend(_ request: ProfileSyncRequest, signedInAs: SignIn? = nil) async throws -> ProfileSyncReply {
+        let data = try await performOnce(try Endpoint.profileSyncSend(request), signedInAs: signedInAs)
         return try Self.decodeProfileSyncReply(from: data)
     }
 
