@@ -76,6 +76,9 @@ extension OfflineStore {
             table.column("accountUpdatedAt", .text).notNull().defaults(to: "")
             table.primaryKey(["owner", "setlistId"])
         }
+        // Written once by the copy: whose old rows the old tables hold (empty when they were the device's own).
+        try database.create(table: "legacy_copy_note") { table in table.column("ownerId", .integer) }
+        try database.execute(sql: "INSERT INTO legacy_copy_note (ownerId) VALUES (?)", arguments: [legacy.ownerId.flatMap { legacy.hasUnansweredAsk ? nil : $0 }])
         try copyOldSavedItems(database, legacy: legacy)
     }
 
@@ -136,15 +139,22 @@ extension OfflineStore {
         let now = Date()
         for favorite in legacy.setAsideFavorites {
             let record = SavedFavoriteRecord(owner: .device, favorite: favorite, isRemoved: false, changeId: "", editedAt: now)
-            if try SavedFavoriteRecord.fetchOne(database, key: ["owner": SavedOwner.device.rawValue, "songId": record.songId]) == nil {
+            if var existing = try SavedFavoriteRecord.fetchOne(database, key: ["owner": SavedOwner.device.rawValue, "songId": record.songId]) {
+                // Already kept on the device: keep the set-aside tags too.
+                let merged = mergedTags(existing.tagsJson, record.tagsJson)
+                if merged != existing.tagsJson { existing.tagsJson = merged; try existing.update(database) }
+            } else {
                 try record.insert(database)
             }
         }
         for setlist in legacy.setAsideSetlists {
             let record = SavedSetlistRecord(owner: .device, setlist: setlist, isRemoved: false, changeId: "", editedAt: now, accountUpdatedAt: "")
-            if try SavedSetlistRecord.fetchOne(database, key: ["owner": SavedOwner.device.rawValue, "setlistId": record.setlistId]) == nil {
-                try record.insert(database)
-            }
+            guard let existing = try SavedSetlistRecord.fetchOne(database, key: ["owner": SavedOwner.device.rawValue, "setlistId": record.setlistId])
+            else { try record.insert(database); continue }
+            if sameListContent(existing, record) { continue }
+            // Same id, different content: kept as a second list, never dropped.
+            let copy = Setlist(id: Setlist.makeId(), name: "\(setlist.name) (from this device)", songs: setlist.songs, extras: relocatedExtras(setlist.extras))
+            try SavedSetlistRecord(owner: .device, setlist: copy, isRemoved: false, changeId: "", editedAt: now, accountUpdatedAt: "").insert(database)
         }
     }
 }

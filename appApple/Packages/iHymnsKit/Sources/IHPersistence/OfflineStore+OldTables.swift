@@ -27,11 +27,12 @@ extension OfflineStore {
                 """) ?? 0
         }
         if try database.tableExists("favorite_pending_op") {
-            // An add is covered by any new row for the song. A removal is covered unless a live (not removed) row is still there.
+            // An add is covered by any new row for the song. A removal is covered unless a live (not removed) row of an account is
+            // still there: a removal made for the device itself deleted its row, so a device row never blocks the check.
             missing += try Int.fetchOne(database, sql: """
                 SELECT COUNT(*) FROM favorite_pending_op p WHERE
                   (p.operation = 'add' AND NOT EXISTS (SELECT 1 FROM saved_favorite s WHERE s.songId = p.songId))
-                  OR (p.operation <> 'add' AND EXISTS (SELECT 1 FROM saved_favorite s WHERE s.songId = p.songId AND s.isRemoved = 0))
+                  OR (p.operation <> 'add' AND EXISTS (SELECT 1 FROM saved_favorite s WHERE s.songId = p.songId AND s.isRemoved = 0 AND s.owner <> 'device'))
                 """) ?? 0
         }
         if try database.tableExists("setlist") {
@@ -44,7 +45,7 @@ extension OfflineStore {
             missing += try Int.fetchOne(database, sql: """
                 SELECT COUNT(*) FROM setlist_pending_op p WHERE
                   (p.operation = 'upsert' AND NOT EXISTS (SELECT 1 FROM saved_setlist s WHERE s.setlistId = p.setlistId))
-                  OR (p.operation <> 'upsert' AND EXISTS (SELECT 1 FROM saved_setlist s WHERE s.setlistId = p.setlistId AND s.isRemoved = 0))
+                  OR (p.operation <> 'upsert' AND EXISTS (SELECT 1 FROM saved_setlist s WHERE s.setlistId = p.setlistId AND s.isRemoved = 0 AND s.owner <> 'device'))
                 """) ?? 0
         }
         return missing
@@ -60,5 +61,19 @@ extension OfflineStore {
             for table in present { try database.drop(table: table) }
             return true
         }
+    }
+
+    /// Whether any of the four old tables is still there.
+    public func oldSavedItemTablesPresent() async throws -> Bool {
+        try await dbQueue.read { database in try Self.oldSavedItemTables.contains { try database.tableExists($0) } }
+    }
+
+    /// Removes the old tables when `accountId` is the person whose old rows they hold (recorded once inside the copy
+    /// migration). Runs inside the caller's transaction. Does nothing for any other account or when nothing was recorded.
+    static func removeOldSavedItemData(_ database: Database, ownedBy accountId: Int) throws {
+        guard try database.tableExists("legacy_copy_note"),
+              try Int.fetchOne(database, sql: "SELECT ownerId FROM legacy_copy_note LIMIT 1") == accountId else { return }
+        for table in oldSavedItemTables where try database.tableExists(table) { try database.drop(table: table) }
+        try database.execute(sql: "UPDATE legacy_copy_note SET ownerId = NULL")
     }
 }

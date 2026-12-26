@@ -123,9 +123,11 @@ extension OfflineStore {
 
     // MARK: - Add to My Account
 
-    /// Moves the items kept only on this device to `accountId`, as unsent. An item the account already has is
-    /// not duplicated: the device copy is dropped. An account row that is waiting to be removed is replaced by
-    /// the device copy, because the person chose to add it.
+    /// Moves the items kept only on this device to `accountId`, as unsent. A device item the account already has with the
+    /// same content is not duplicated. A favourite the account already has keeps the device's tags too (merged). A set
+    /// list with the same id but different content stays as a new unsent list named "<name> (from this device)", so it is
+    /// never dropped silently. An account row that is waiting to be removed is replaced by the device copy, because the
+    /// person chose to add it.
     public func moveDeviceItemsToAccount(accountId: Int, now: Date = Date()) async throws -> SavedItemsSnapshot {
         let clock = savedItemsClock
         let target = SavedOwner.account(accountId)
@@ -133,7 +135,17 @@ extension OfflineStore {
             for var device in try SavedFavoriteRecord.filter(Column("owner") == SavedOwner.device.rawValue).fetchAll(database) {
                 let existing = try SavedFavoriteRecord.fetchOne(database, key: ["owner": target.rawValue, "songId": device.songId])
                 try device.delete(database)
-                if let existing, !existing.isRemoved { continue }
+                if var existing, !existing.isRemoved {
+                    // The account has it: keep the device's tags too. Only a real change is marked.
+                    let merged = Self.mergedTags(existing.tagsJson, device.tagsJson)
+                    if merged != existing.tagsJson {
+                        existing.tagsJson = merged
+                        existing.changeId = Self.newChangeId(for: target)
+                        existing.editedAt = now
+                        try existing.update(database)
+                    }
+                    continue
+                }
                 device.owner = target.rawValue
                 device.changeId = Self.newChangeId(for: target)
                 try device.save(database)
@@ -141,7 +153,17 @@ extension OfflineStore {
             for var device in try SavedSetlistRecord.filter(Column("owner") == SavedOwner.device.rawValue).fetchAll(database) {
                 let existing = try SavedSetlistRecord.fetchOne(database, key: ["owner": target.rawValue, "setlistId": device.setlistId])
                 try device.delete(database)
-                if let existing, !existing.isRemoved { continue }
+                if let existing, !existing.isRemoved {
+                    if Self.sameListContent(existing, device) { continue }
+                    // Same id, different content: the device's version stays, as a new unsent list.
+                    var copy = device.toSetlist()
+                    copy = Setlist(id: Setlist.makeId(), name: "\(device.name) (from this device)", songs: copy.songs, extras: Self.relocatedExtras(copy.extras))
+                    try SavedSetlistRecord(
+                        owner: target, setlist: copy, isRemoved: false, changeId: Self.newChangeId(for: target),
+                        editedAt: device.editedAt, accountUpdatedAt: ""
+                    ).insert(database)
+                    continue
+                }
                 device.owner = target.rawValue
                 device.changeId = Self.newChangeId(for: target)
                 device.accountUpdatedAt = existing?.accountUpdatedAt ?? ""
@@ -149,6 +171,18 @@ extension OfflineStore {
             }
             return try Self.snapshot(database, owner: target, number: clock.next())
         }
+    }
+
+    /// The tags of `base` followed by any tag of `extra` that `base` lacks, in the stored text form.
+    static func mergedTags(_ base: String, _ extra: String) -> String {
+        let baseTags = CachedFavorite.decodeTags(base)
+        let added = CachedFavorite.decodeTags(extra).filter { !baseTags.contains($0) }
+        return added.isEmpty ? base : CachedFavorite.encodeTags(baseTags + added)
+    }
+
+    /// Whether two stored set lists hold the same name and songs.
+    static func sameListContent(_ a: SavedSetlistRecord, _ b: SavedSetlistRecord) -> Bool {
+        a.name == b.name && a.toSetlist().songs == b.toSetlist().songs
     }
 
     // MARK: - Internals

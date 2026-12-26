@@ -136,10 +136,19 @@ extension OfflineStore {
         }
     }
 
+    /// Fields that belong to the original list itself (its expiry, share links and collaborators) and so are not carried
+    /// onto a new list made from its content.
+    static let ownExtraKeys: Set<String> = ["expiresAt", "shareId", "shareToken", "shares", "shareLinks", "collaborators", "editors"]
+
+    /// `extras` without the fields in `ownExtraKeys`.
+    static func relocatedExtras(_ extras: [String: JSONValue]) -> [String: JSONValue] {
+        extras.filter { !ownExtraKeys.contains($0.key) }
+    }
+
     /// A new marked row holding `row`'s content under a new id, named `name`.
     private static func newListRecord(owner: SavedOwner, from row: SavedSetlistRecord, name: String, now: Date) -> SavedSetlistRecord {
         var list = row.toSetlist()
-        list = Setlist(id: Setlist.makeId(), name: name, songs: list.songs, createdAt: nil, updatedAt: nil, extras: list.extras)
+        list = Setlist(id: Setlist.makeId(), name: name, songs: list.songs, createdAt: nil, updatedAt: nil, extras: relocatedExtras(list.extras))
         return SavedSetlistRecord(
             owner: owner, setlist: list, isRemoved: false, changeId: newChangeId(for: owner), editedAt: row.editedAt, accountUpdatedAt: ""
         )

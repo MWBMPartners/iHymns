@@ -69,6 +69,7 @@ extension OfflineStore {
             try database.execute(sql: "DELETE FROM saved_favorite WHERE owner = ?", arguments: [owner])
             try database.execute(sql: "DELETE FROM saved_setlist WHERE owner = ?", arguments: [owner])
             try database.execute(sql: "DELETE FROM account_on_device WHERE accountId = ?", arguments: [accountId])
+            try Self.removeOldSavedItemData(database, ownedBy: accountId)
         }
     }
 }
