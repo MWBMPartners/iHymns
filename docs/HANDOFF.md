@@ -4,9 +4,10 @@
 
 
 ## PICK UP HERE (updated 2026-12-26; usage limit resets 15:00)
-- **State:** Apple accounts sync is being REPLACED with a simpler design (D-060, D-061, #2300): `docs/plans/apple-accounts-simple-sync-2300.md`. **Done: S1 (store and copy of old rows, `9b1ce5c8`), S2 (single set-list request builder, `7ebfba12`), S3 (account record and states, `c322a75c`).** They add code beside the old code; nothing uses them yet and the old sync still runs. Deviation: the account record is migration v10, not part of v9. Old tables stay until S10.
+- **State:** Apple accounts sync is being REPLACED with a simpler design (D-060, D-061, #2300): `docs/plans/apple-accounts-simple-sync-2300.md`. **Done: S1 (`9b1ce5c8`), S2 (`7ebfba12`), S3 (`c322a75c`), S4 worker for favourites (`97e04a80`), S5 per-list set-list sends and the answer table (`6e518844`).** They add code beside the old code; nothing uses them yet and the old sync still runs. Old tables stay until S10.
+- **OPEN, needs the owner (blocks the S8 hold only):** items the old code set aside in its box for another account's owner must move into the owner-only 30-day hold (D-061 A1). The old box records no owner, so the v9/v10 copy still makes plain `device` rows from it. Settling it needs one new stored fact (plan section 7, correction).
 - **Decided (D-061):** A1 hold an earlier person's unsent changes 30 days, owner only; B1 sign-out always asks. Both affect S8; the privacy page needs one sentence (S11).
-- **Next:** S4 and S5 (the worker: favourites, then set lists), then S6-S11, then Opus review, Codex review (named-file prompts, max 3 rounds), hand checks. Build with Sonnet, plan and review with Opus.
+- **Next:** S6 (switch over), S7 (the ask), S8 (leaving), then S9-S11, then Opus review, Codex review (named-file prompts, max 3 rounds), hand checks. Build with Sonnet, plan and review with Opus.
 - **Run Codex as:** from the repo, `codex exec -s read-only --effort high -c 'approval_policy="never"' -o <file> "<prompt naming specific files to read with cat/sed>" < /dev/null`.
 - **Then:** Codex review of profile, sign-out, deletion, devices, networking files; tracker issue for remaining lows; WHATS-NEW entry for Apple accounts; M1, S3 Apple TV; store pictures only after brand done (D-043).
 - Keep `iHymnsWatch.xcscheme` change out of commits. Push only with explicit refspec to `chore/llm-rules-v3.8.0`.
