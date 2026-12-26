@@ -15,3 +15,5 @@
 **Supersedes:** Nothing.
 
 **Related:** the earlier decision to keep working without waiting for Codex (D-008) still stands alongside this one.
+
+**Superseded in part by:** D-059 (only the second-tool review answer; the pull-down answer stands).

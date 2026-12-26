@@ -102,3 +102,4 @@ machine-detectable:
 | [D-056](056-store-name-ihymns-digital-christian-songbook.md) | 2026-12-25 | Store name stays iHymns with subtitle "Digital Christian Songbook"; Hymn Board logo goes ahead after free likeness checks | In force (#2298) |
 | [D-057](057-hymn-board-kit-approved-brand-cover.md) | 2026-12-25 | Hymn Board kit approved as the base for icons and opening; opening cover stays the exact brand burgundy (board gets a light rim) | In force (#2298, #2275) |
 | [D-058](058-burgundy-launch-screen-and-voiceover-skip.md) | 2026-12-25 | Burgundy launch screen on iPhone, iPad and Vision; the opening is skipped when VoiceOver is running (my reading of the owner's accessibility principles) | In force (#2298, #2275) |
+| [D-059](059-second-tool-review-go-ahead.md) | 2026-12-26 | Second-tool (Codex) review may go ahead when ready; I choose the moment, Apple accounts first | In force (#2300) |
