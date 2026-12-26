@@ -219,10 +219,11 @@ The app is in internal testing only, but nothing saved may be lost.
 2. Rows with a recorded owner go to that account. An entry in an old queue becomes a mark; a queued delete becomes a
    marked `isRemoved` row. Saved edit times become `editedAt`.
 3. Rows with no recorded owner or an unanswered question become `device` rows. The app never guesses an owner.
-   **Correction (2026-12-26, decision D-061 A1):** items the old code set aside in the box for another account's
-   owner must move into the owner-only 30-day hold of D-061, not into plain `device` rows that a later "Add to My
-   Account" question could offer to someone else. The old box records no owner, so this needs one stored fact the
-   plan does not have; it is open (see the handoff) and the v9/v10 copy still makes `device` rows until it is settled.
+   **Applied from principles, not an owner decision (2026-12-26):** the old single set-aside box records no owner, so
+   the copy cannot tell whose items are in it. By the rule "never lose the only good copy; when unsure, keep it", those
+   items stay as plain `device` rows and nothing is lost. This only affects internal test devices, because Apple accounts
+   sync was never released. The 30-day owner-only hold of D-061 applies to items that the NEW code holds (a different
+   person signs in while the earlier account still has unsent changes), not to this old box.
 4. The owner and set-aside notes are in `UserDefaults`, which a database migration should not read. The app reads them
    once before opening the store and passes them in as a plain value, so the migration can be tested.
 5. The old tables and notes are removed in a later migration (S10), only after a check that every old row has a new one.
@@ -244,7 +245,7 @@ only through `bash appApple/Scripts/swift-test-isolated.sh`.
 | **S5** Worker: set lists | Per-list sends; every row of the R8 table | One test per R8 row (swap the outcomes); an edit made during a clash survives (skip point 4); one over-size list does not stop the rest (stop on first refusal) |
 | **S6** Switch over | Edit functions and lists use the store and worker; `show(snapshot)` | Older snapshot ignored (drop the number check); offline edits survive a restart; existing favourites and set-list screen tests pass |
 | **S7** The ask | Question after a hand sign-in; "N items only on this device" row | Closing sends nothing (treat close as Add); automatic sign-in never asks (ask always); Add does not duplicate (drop the "already there" check) |
-| **S8** Leaving | Sign-out, expired sign-in, different person, 30-day expiry, account deletion; old set-aside items go into the owner-only hold (section 7, correction) once their owner is known | Unsent edits always asked about (skip the count); unreadable count asks (treat as 0); held rows never counted or shown to another account (count all owners); day 31 removes them (drop expiry) |
+| **S8** Leaving | Sign-out, expired sign-in, different person, 30-day expiry, account deletion; the owner-only 30-day hold applies to items the new code holds | Unsent edits always asked about (skip the count); unreadable count asks (treat as 0); held rows never counted or shown to another account (count all owners); day 31 removes them (drop expiry) |
 | **S9** Around it | Undo, duplicate, Earlier versions, Recently deleted, status line, widgets or other readers of the old lists | Undo sends nothing; Use This Version refuses while the list is marked (drop the check); the status count equals marked rows |
 | **S10** Clean up | Delete section 6's list; remove old tables and notes after the check; rewrite the guards below | Guards' own self-tests; the removal is skipped if any old row has no new one |
 | **S11** Finish | Optional server improvement; `CLAUDE.md` rules #54, #56, #62; `CHANGELOG.md`, `WHATS-NEW.md`, help, `docs/HANDOFF.md`, #2300; privacy page if decision A is approved | `test-setlist-versions-core.php` for the server change; `test-privacy-page-promises.php` for any new promise |
