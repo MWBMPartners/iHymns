@@ -56,6 +56,9 @@ extension AppRootViewModel {
         syncMonitor.isDeciding = false
         syncMonitor.setOwnerUnknown(false)
         if let userId = currentUser?.id {
+            // Changes still waiting were made while another account was in use here. They belong to that account,
+            // so they are not sent under this one.
+            if let owner = syncMonitor.owner.ownerId, owner != userId { await dropWaitingChangesOfAnotherAccount() }
             let monitor = syncMonitor
             let ask = MergeAskRules.mustAsk(
                 userId: userId, owner: monitor.owner.ownerId, askOpenFor: monitor.owner.pendingAskUserId,
@@ -82,6 +85,16 @@ extension AppRootViewModel {
         if let userId = currentUser?.id { syncMonitor.owner.setOwner(userId) }
         syncMonitor.owner.clearDecisionOwed()
         await finishSignInSync()
+    }
+
+    /// Removes the waiting favourite and set-list changes (and the waiting set-list deletes). Used only when the
+    /// account now signed in is not the one the device's items were last agreed with.
+    private func dropWaitingChangesOfAnotherAccount() async {
+        try? await offlineStore.clearPendingFavoriteOps()
+        try? await offlineStore.clearAllPendingSetlistOps()
+        cancelSetlistUndoTimers()
+        pendingSetlistDeletes = []
+        await refreshSyncStatus()
     }
 
     /// Sends what the device queued, then pulls the account's lists, then syncs the shared settings.
@@ -152,12 +165,14 @@ extension AppRootViewModel {
         syncMonitor.isAnswering = false   // the device's items are queued and the question is closed: sending may begin
         if !toSend.isEmpty, !sendsAreHeld {
             do {
-                _ = try await apiClient.favoritesSync(mode: .merge, favorites: toSend.map(\.asEntry))
-                guard session == syncMonitor.sessionNumber else { return }
-                for favourite in toSend where syncMonitor.favoriteSeq[favourite.songId] == counters[favourite.songId] {
-                    try? await offlineStore.dequeuePendingFavoriteOp(songId: favourite.songId)
+                // Groups of at most the number one request carries; only entries the account saved leave the queue.
+                let saved = try await sendFavoriteAdds(toSend, session: session) { taken in
+                    for favourite in taken where self.syncMonitor.favoriteSeq[favourite.songId] == counters[favourite.songId] {
+                        try? await self.offlineStore.dequeuePendingFavoriteOp(songId: favourite.songId)
+                    }
                 }
-                await noteSyncSuccess()
+                guard session == syncMonitor.sessionNumber else { return }
+                if saved { await noteSyncSuccess() } else { await refreshSyncStatus() }
             } catch {
                 guard session == syncMonitor.sessionNumber else { return }
                 await noteSyncFailure(error)
@@ -175,9 +190,16 @@ extension AppRootViewModel {
             await noteSyncFailure(APIErrorPlaceholder.setAsideFailed)
             return
         }
-        try? await offlineStore.clearSetlists()
-        try? await offlineStore.clearAllPendingSetlistOps()
-        try? await offlineStore.clearFavorites()
+        // Ownership is assigned only once the account-visible state is really cleared.
+        do {
+            try await offlineStore.clearAllPendingSetlistOps()
+            try await offlineStore.clearPendingFavoriteOps()
+            try await offlineStore.clearSetlists()
+            try await offlineStore.clearFavorites()
+        } catch {
+            await noteSyncFailure(APIErrorPlaceholder.setAsideFailed)
+            return
+        }
         setlistEditStampStore.clearAll()
         setlists = []
         favorites = []

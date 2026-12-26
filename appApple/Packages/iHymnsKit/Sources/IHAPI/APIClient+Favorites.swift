@@ -38,6 +38,14 @@ extension APIClient {
         return try Self.decodeFavorites(from: data)
     }
 
+    /// Same request as `favoritesSync(mode:favorites:)`, answering with the flags too, so a caller can tell a request
+    /// that was saved from one the site only read (saving paused) or only partly took (over the request limit).
+    public func favoritesSyncOutcome(mode: FavoritesSyncMode, favorites: [FavoriteEntry]) async throws -> FavoritesSyncOutcome {
+        let endpoint = try Endpoint.favoritesSync(mode: mode, favorites: favorites)
+        let data = try await performOnce(endpoint)
+        return try Self.decodeFavoritesOutcome(from: data)
+    }
+
     /// `?action=favorites_remove` — removes one song from the signed-in
     /// user's favourites.
     ///

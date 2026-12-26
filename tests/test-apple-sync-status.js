@@ -131,7 +131,7 @@ check('The merge question never defaults to sending or deleting', judgeQuestion(
 /* ---------- 3: paused stops sends ---------- */
 function judgePaused(sources, status, eps) {
     const p = [];
-    const calls = ['favoritesSync', 'favoritesRemove', 'syncSetlists', 'profileSync.sync'];
+    const calls = ['favoritesSyncOutcome', 'favoritesRemove', 'syncSetlists', 'profileSync.sync'];
     let seen = 0;
     for (const [name, code] of sources) {
         for (const c of calls) {
@@ -256,8 +256,8 @@ function judgeQueueFirstAndRestart(setlists, favourites, monitor, merge, auth, s
         if (!/let seq = syncMonitor\.nextFavoriteSeq\(songId\)/.test(firstLine)) p.push(fn + ' does not raise the song\'s change number as its first line');
         const c = body.indexOf('catch');
         if (c < 0 || /enqueuePendingFavoriteOp\(/.test(body.slice(c))) p.push(fn + ' queues the change again when the send fails');
-        if (/dequeuePendingFavoriteOp\(/.test(body.replace(/if syncMonitor\.favoriteSeq\[songId\] == seq \{ try\? await offlineStore\.dequeuePendingFavoriteOp\(songId: songId\) \}/g, ''))) p.push(fn + ' removes the queued entry without checking the change number');
-        if (!/if syncMonitor\.favoriteSeq\[songId\] == seq \{ try\? await offlineStore\.dequeuePendingFavoriteOp/.test(body)) p.push(fn + ' has no guarded removal of the queued entry');
+        if (/dequeuePendingFavoriteOp\(/.test(body.replace(/if (?:self\.)?syncMonitor\.favoriteSeq\[songId\] == seq \{ try\? await (?:self\.)?offlineStore\.dequeuePendingFavoriteOp\(songId: songId\) \}/g, ''))) p.push(fn + ' removes the queued entry without checking the change number');
+        if (!/if (?:self\.)?syncMonitor\.favoriteSeq\[songId\] == seq \{ try\? await (?:self\.)?offlineStore\.dequeuePendingFavoriteOp/.test(body)) p.push(fn + ' has no guarded removal of the queued entry');
     }
     const flush = funcBody(favourites, 'flushPendingFavoriteOps');
     const copyAt = flush.search(/let counters = syncMonitor\.favoriteSeq/);
@@ -274,7 +274,7 @@ function judgeQueueFirstAndRestart(setlists, favourites, monitor, merge, auth, s
     const afterSend = flush.slice(sendAt);
     if (!/guard session == syncMonitor\.sessionNumber else \{ return \}[\s\S]*?dequeuePendingFavoriteOp/.test(afterSend)) p.push('the flush does not check the sign-in number after a send before removing the entry');
     if (/enqueuePendingFavoriteOp\(/.test(flush.slice(flush.indexOf('catch')))) p.push('the flush queues the change again when the send fails');
-    if (/dequeuePendingFavoriteOp\(/.test(flush.replace(/if syncMonitor\.favoriteSeq\[songId\] == seq \{ try\? await offlineStore\.dequeuePendingFavoriteOp\(songId: songId\) \}/g, ''))) p.push('the flush removes the queued entry without checking the change number');
+    if (/dequeuePendingFavoriteOp\(/.test(flush.replace(/if (?:self\.)?syncMonitor\.favoriteSeq\[songId\] == seq \{ try\? await (?:self\.)?offlineStore\.dequeuePendingFavoriteOp\(songId: songId\) \}/g, ''))) p.push('the flush removes the queued entry without checking the change number');
     for (const [src, fn, fetch, write] of [[favourites, 'refreshFavoritesFromServer', 'apiClient\\.favorites\\(\\)', 'replaceFavorites'], [setlists, 'refreshSetlistsFromServer', 'apiClient\\.userSetlists\\(\\)', 'replaceSetlists']]) {
         const body = funcBody(src, fn);
         const noteAt = body.search(/let session = syncMonitor\.sessionNumber/);
@@ -336,13 +336,13 @@ check('self-test: not saving the owed note at the start of a hand sign-in is cau
 const J = (fav, set, mon, au) => judgeQueueFirstAndRestart(set || setlistsSrc, fav || favouritesSrc, mon || monitorSrc, vmMerge, au || vmAuth, storesSrc).length > 0;
 check('self-test: queueing again in the favourite removal catch is caught', J(mutate(favouritesSrc, /(private func removeFavoriteOptimistically[\s\S]*?catch \{\n)/, '$1            try? await offlineStore.enqueuePendingFavoriteOp(PendingFavoriteOp(songId: songId, operation: .remove, favorite: nil))\n')));
 check('self-test: queueing again in the favourite add catch is caught', J(mutate(favouritesSrc, /(private func addFavoriteOptimistically[\s\S]*?catch \{\n)/, '$1            try? await offlineStore.enqueuePendingFavoriteOp(PendingFavoriteOp(songId: songId, operation: .add, favorite: favorite))\n')));
-check('self-test: an unguarded removal after the favourite removal send is caught', J(mutate(favouritesSrc, /(private func removeFavoriteOptimistically[\s\S]*?)if syncMonitor\.favoriteSeq\[songId\] == seq \{ (try\? await offlineStore\.dequeuePendingFavoriteOp\(songId: songId\)) \}/, '$1$2')));
-check('self-test: an unguarded removal after the favourite add send is caught', J(mutate(favouritesSrc, /(private func addFavoriteOptimistically[\s\S]*?)if syncMonitor\.favoriteSeq\[songId\] == seq \{ (try\? await offlineStore\.dequeuePendingFavoriteOp\(songId: songId\)) \}/, '$1$2')));
-check('self-test: an unguarded removal in the flush is caught', J(mutate(favouritesSrc, /(func flushPendingFavoriteOps[\s\S]*?)if syncMonitor\.favoriteSeq\[songId\] == seq \{ (try\? await offlineStore\.dequeuePendingFavoriteOp\(songId: songId\)) \}/, '$1$2')));
+check('self-test: an unguarded removal after the favourite removal send is caught', J(mutate(favouritesSrc, /(private func removeFavoriteOptimistically[\s\S]*?)if (?:self\.)?syncMonitor\.favoriteSeq\[songId\] == seq \{ (try\? await (?:self\.)?offlineStore\.dequeuePendingFavoriteOp\(songId: songId\)) \}/, '$1$2')));
+check('self-test: an unguarded removal after the favourite add send is caught', J(mutate(favouritesSrc, /(private func addFavoriteOptimistically[\s\S]*?)if (?:self\.)?syncMonitor\.favoriteSeq\[songId\] == seq \{ (try\? await (?:self\.)?offlineStore\.dequeuePendingFavoriteOp\(songId: songId\)) \}/, '$1$2')));
+check('self-test: an unguarded removal in the flush is caught', J(mutate(favouritesSrc, /(func flushPendingFavoriteOps[\s\S]*?)if (?:self\.)?syncMonitor\.favoriteSeq\[songId\] == seq \{ (try\? await (?:self\.)?offlineStore\.dequeuePendingFavoriteOp\(songId: songId\)) \}/, '$1$2')));
 check('self-test: the flush copying the change numbers after reading the queue is caught', J(mutate(favouritesSrc, /(\s*let counters = syncMonitor\.favoriteSeq\n)(\s*guard let ops = try\? await offlineStore\.pendingFavoriteOps\(\) else \{ return \})/, '$2$1')));
 check('self-test: a flush that does not skip a song changed since the copy is caught', J(mutate(favouritesSrc, /\s*if syncMonitor\.favoriteSeq\[songId\] != seq \{ continue \}/, '')));
 check('self-test: a flush with no sign-in check before each send is caught', J(mutate(favouritesSrc, /(for pendingOp in ops \{\n)\s*guard session == syncMonitor\.sessionNumber else \{ return \}\n/, '$1')));
-check('self-test: a flush with no sign-in check after a send is caught', J(mutate(favouritesSrc, /\s*guard session == syncMonitor\.sessionNumber else \{ return \}\n(\s*if syncMonitor\.favoriteSeq\[songId\] == seq \{ try\? await offlineStore\.dequeuePendingFavoriteOp\(songId: songId\) \}\n\s*await noteSyncSuccess\(\)\n\s*\} catch \{)/, '\n$1')));
+check('self-test: a flush with no sign-in check after a send is caught', J(mutate(favouritesSrc, /(try await apiClient\.favoritesRemove\(songId: songId\)\n)\s*guard session == syncMonitor\.sessionNumber else \{ return \}\n/, '$1')));
 check('self-test: not raising the change number first in the removal is caught', J(mutate(favouritesSrc, /(private func removeFavoriteOptimistically\(_ songId: SongID\) async \{\n\s*let session = syncMonitor\.sessionNumber\n)\s*let seq = syncMonitor\.nextFavoriteSeq\(songId\)\n/, '$1        let seq = 0\n')));
 check('self-test: not raising the change number first in the add is caught', J(mutate(favouritesSrc, /let seq = syncMonitor\.nextFavoriteSeq\(songId\)\n(\s*let existingTags)/, 'let seq = 0\n$1')));
 check('self-test: dropping the sign-in number check from the favourites refresh is caught', J(mutate(favouritesSrc, /guard session == syncMonitor\.sessionNumber else \{ return \}\n(\s*try\? await offlineStore\.replaceFavorites)/, '$1')));
@@ -407,8 +407,9 @@ check('self-test: removing a listed reason makes its site fail', judgeSignInNumb
 // shared-settings run) plus the two helpers that are requests themselves (reading who is signed in). Two rules for any
 // function with two or more of them: (1) the sign-in number is noted BEFORE the first one, and (2) it is checked in the
 // text between each pair. Requests that are alternatives (separate `case` branches) are one request at a time.
-const ANY_REQUEST = /await\s+(?:[A-Za-z_.]*\.)?(?:apiClient|sessionController)\.(?!installIdIfAvailable)\w+\(|await\s+profileSync\.sync\(|await\s+(?:self\.)?(?:resolveUnknownOwner|refreshCurrentUser)\(/g;
+const ANY_REQUEST = /await\s+(?:[A-Za-z_.]*\.)?(?:apiClient|sessionController)\.(?!installIdIfAvailable)\w+\(|await\s+profileSync\.sync\(|await\s+(?:self\.)?(?:resolveUnknownOwner|refreshCurrentUser|sendFavoriteAdds)\(/g;
 const MULTI_REQUEST_ALLOWED = {
+    'AppRootViewModel+Setlists.swift:refreshSetlistsFromServer': 'the two reads are alternatives (a plain read, or the first read that also brings back the account\'s clock reading): only one runs',
     'AppRootViewModel+Profile.swift:chooseAvatarService': 'the second call re-reads the current person for whoever is signed in then, and writes only for the sign-in it started under',
     'AppRootViewModel+Profile.swift:uploadAvatarPhoto': 'the second call re-reads the current person for whoever is signed in then, and writes only for the sign-in it started under',
     'AppRootViewModel+Profile.swift:removeAvatarPhoto': 'the second call re-reads the current person for whoever is signed in then, and writes only for the sign-in it started under',
@@ -445,7 +446,7 @@ function judgeMultiRequest(sources, allowed) {
     return p;
 }
 check('Every function that makes several requests to the account notes the sign-in number first and checks it between them', judgeMultiRequest(featureSources, MULTI_REQUEST_ALLOWED).length === 0, judgeMultiRequest(featureSources, MULTI_REQUEST_ALLOWED).join('\n        '));
-check('self-test: no check after reading who is signed in (heart add) is caught', judgeMultiRequest(mutateSource('AppRootViewModel+Favorites.swift', /(await resolveUnknownOwner\(\)\n)\s*guard session == syncMonitor\.sessionNumber else \{ return \}\n(\s*guard !sendsAreHeld else \{\n\s*await refreshSyncStatus\(\)\n\s*return\n\s*\}\n\s*do \{\n\s*_ = try await apiClient\.favoritesSync)/, '$1$2'), MULTI_REQUEST_ALLOWED).length > 0);
+check('self-test: no check after reading who is signed in (heart add) is caught', judgeMultiRequest(mutateSource('AppRootViewModel+Favorites.swift', /(await resolveUnknownOwner\(\)\n)\s*guard session == syncMonitor\.sessionNumber else \{ return \}\n(\s*guard !sendsAreHeld else \{\n\s*await refreshSyncStatus\(\)\n\s*return\n\s*\}\n\s*do \{\n\s*let saved = try await sendFavoriteAdds)/, '$1$2'), MULTI_REQUEST_ALLOWED).length > 0);
 check('self-test: no check after reading who is signed in (set-list send) is caught', judgeMultiRequest(mutateSource('AppRootViewModel+SetlistSend.swift', /(await resolveUnknownOwner\(\)\n)\s*guard session == syncMonitor\.sessionNumber else \{ return false \}\n/, '$1'), MULTI_REQUEST_ALLOWED).length > 0);
 check('self-test: noting the sign-in number after the first request is caught', judgeMultiRequest(mutateSource('AppRootViewModel+Favorites.swift', /(private func removeFavoriteOptimistically\(_ songId: SongID\) async \{\n)[^\n]*\n\s*let session = syncMonitor\.sessionNumber\n/, '$1'), MULTI_REQUEST_ALLOWED).length > 0);
 check('self-test: no check between the requests of a settings-style run is caught', judgeMultiRequest(featureSources.concat([['AppRootViewModel+New.swift', 'extension AppRootViewModel { func run() async { let session = syncMonitor.sessionNumber\n _ = try? await apiClient.favorites()\n _ = try? await apiClient.userSetlists() } }']]), MULTI_REQUEST_ALLOWED).length > 0);
@@ -486,6 +487,70 @@ check('self-test: a request that does not refuse a changed sign-in is caught', j
 check('self-test: a settings send without the sign-in is caught', judgeTied(apiClientSrc, netSrc, engineSrc, mutate(coordSrc, /profileSyncSend\(request, signedInAs: signIn\)/, 'profileSyncSend(request)'), endpointSrc).length > 0);
 check('self-test: no check around a send is caught', judgeTied(apiClientSrc, netSrc, mutate(engineSrc, /(reply = try await transport\.send\(request\)\n)\s*try await ensureCurrent\(transport\)\n/, '$1'), coordSrc, endpointSrc).length > 0);
 check('self-test: saving the notebook after sign-out is caught', judgeTied(apiClientSrc, netSrc, mutate(engineSrc, /if await transport\.isCurrent\(\) \{ stateStore\.save\(state, userId: userId\) \} else \{ return \.failed \}/, 'stateStore.save(state, userId: userId)'), coordSrc, endpointSrc).length > 0);
+
+/* ---------- 11: waiting changes follow the account that made them; reads and sends are only counted when the account took them ---------- */
+const sendSrc = strip(find('AppRootViewModel+SetlistSend.swift'));
+const favDecodeSrc = strip(find('FavoritesDecoding.swift'));
+function judgeAccountRules(favs, merge, auth, setlists, send, decode) {
+    const p = [];
+    // (1) changes still waiting from another account are dropped before the question is decided
+    const decide = funcBody(merge, 'decideAfterSignIn');
+    const dropAt = decide.search(/owner != userId \{ await dropWaitingChangesOfAnotherAccount\(\) \}/);
+    const askAt = decide.search(/MergeAskRules\.mustAsk\(/);
+    if (dropAt < 0 || askAt < 0 || dropAt > askAt) p.push('waiting changes from another account are not dropped before the sign-in is decided');
+    const drop = funcBody(merge, 'dropWaitingChangesOfAnotherAccount');
+    if (!/clearPendingFavoriteOps\(\)/.test(drop) || !/clearAllPendingSetlistOps\(\)/.test(drop)) p.push('the drop does not clear both waiting queues');
+    // (2) a device that holds an account's favourites shows none of them while signed out
+    const load = funcBody(favs, 'loadFavoritesIfNeeded');
+    const loadFull = favs.slice(favs.indexOf('func loadFavoritesIfNeeded(includingAccountData'));
+    if (!/includingAccountData/.test(loadFull) || !/owner\.ownerId != nil/.test(loadFull) || !/isSignedInNow\(\)/.test(loadFull.slice(0, 600))) p.push('the favourites read does not hide an account\'s favourites while signed out');
+    if (!/restoreSessionIfNeeded/.test(auth) || !/!sessionState\.isSignedIn,\s*syncMonitor\.owner\.ownerId != nil/.test(funcBody(auth, 'restoreSessionIfNeeded'))) p.push('a rejected saved sign-in does not clear the favourites shown');
+    if (!/loadFavoritesIfNeeded\(includingAccountData:\s*true\)/.test(funcBody(auth, 'resetLocalUserState'))) p.push('sign-out does not read the favourites in full before setting them aside');
+    // (3) the first read after signing in records the account's clock reading
+    const refresh = funcBody(setlists, 'refreshSetlistsFromServer');
+    if (!/syncSetlists\(\[\],\s*mode:\s*\.merge/.test(refresh) || !/setlistSyncStateStore\.record\(readingToKeep/.test(refresh)) p.push('the first read after signing in does not record the account\'s clock reading');
+    // (4) a list edited here and deleted elsewhere is kept as a new list
+    const absorb = send.slice(send.indexOf('func absorbSetlistSyncResult'), send.indexOf('func keepEditedCopies'));
+    if (!/editedIds\.contains\(tombstone\.id\)/.test(absorb) || !/Setlist\.makeId\(\)/.test(absorb) || !/keepEditedCopies\(kept\)/.test(absorb)) p.push('an edited list deleted elsewhere is dropped');
+    // (5) a request finishing after a newer change to the same song sends the latest state again
+    const resends = (favs.match(/await resendFavoriteIfSuperseded\(/g) || []).length;
+    if (resends < 3) p.push('only ' + resends + ' send paths re-send a superseded favourite');
+    // (6) + (7) additions go through the one helper: groups of at most the limit, read-only answers are not a save
+    if (/apiClient\.favoritesSync\(/.test(favs + merge)) p.push('a favourites send does not go through the grouped helper');
+    const helper = funcBody(favs, 'sendFavoriteAdds');
+    if (!/FavoritesSyncOutcome\.requestLimit/.test(helper) || !/min\(start \+ limit/.test(helper)) p.push('favourites are not sent in groups of at most the limit');
+    const roAt = helper.search(/outcome\.readOnly/);
+    const savedAt = helper.search(/await onSaved\(/);
+    if (roAt < 0 || savedAt < 0 || roAt > savedAt || !/notePaused\(\)/.test(helper)) p.push('a read-only answer is treated as saved');
+    if (!/truncated/.test(helper)) p.push('a truncated answer is treated as fully saved');
+    if (!/readOnly: envelope\.readOnly \?\? false/.test(decode.replace(/\s+/g, ' ').replace(/readOnly:\s*envelope\.readOnly \?\? false/, 'readOnly: envelope.readOnly ?? false')) || !/truncated: envelope\.truncated \?\? false/.test(decode.replace(/\s+/g, ' '))) p.push('the reply flags are not read');
+    if (!/sendFavoriteAdds\(toSend/.test(funcBody(merge, 'addDeviceItemsToAccount'))) p.push('"Add to My Account" does not send in groups');
+    // (8) "Keep Only on This Device": ownership is assigned only after the clears worked
+    const keep = funcBody(merge, 'keepDeviceItemsOnDevice');
+    const catchAt = keep.search(/\}\s*catch\s*\{/);
+    const ownerAt = keep.search(/owner\.setOwner\(/);
+    const finishAt = keep.search(/finishSignInSync\(\)/);
+    if (catchAt < 0 || !/return/.test(keep.slice(catchAt, catchAt + 200)) || ownerAt < catchAt || finishAt < catchAt) p.push('"Keep Only on This Device" assigns ownership or sends even when clearing failed');
+    if (/try\?\s*await offlineStore\.clear/.test(keep)) p.push('"Keep Only on This Device" ignores a failed clear');
+    if (!/clearPendingFavoriteOps\(\)/.test(keep)) p.push('"Keep Only on This Device" leaves waiting favourites queued');
+    void load;
+    return p;
+}
+const jar = (o = {}) => judgeAccountRules(o.favs || favouritesSrc, o.merge || vmMerge, o.auth || vmAuth, o.setlists || setlistsSrc, o.send || sendSrc, o.decode || favDecodeSrc);
+check('Waiting changes follow their account; read-only and over-limit answers are not counted as saved', jar().length === 0, jar().join('\n        '));
+check('self-test: not dropping another account\'s waiting changes is caught', jar({ merge: mutate(vmMerge, /if let owner = syncMonitor\.owner\.ownerId, owner != userId \{ await dropWaitingChangesOfAnotherAccount\(\) \}/, '') }).length > 0);
+check('self-test: dropping only one queue is caught', jar({ merge: mutate(vmMerge, /try\? await offlineStore\.clearPendingFavoriteOps\(\)\n/, '') }).length > 0);
+check('self-test: showing an account\'s favourites while signed out is caught', jar({ favs: mutate(favouritesSrc, /syncMonitor\.owner\.ownerId != nil, /, '') }).length > 0);
+check('self-test: a rejected saved sign-in that keeps the favourites is caught', jar({ auth: mutate(vmAuth, /if !sessionState\.isSignedIn, syncMonitor\.owner\.ownerId != nil \{/, 'if false {') }).length > 0);
+check('self-test: not recording the clock reading is caught', jar({ setlists: mutate(setlistsSrc, /setlistSyncStateStore\.record\(readingToKeep, forUser: userId\)/, 'noop()') }).length > 0);
+check('self-test: dropping an edited list deleted elsewhere is caught', jar({ send: mutate(sendSrc, /editedIds\.contains\(tombstone\.id\)/, 'false') }).length > 0);
+check('self-test: no re-send after a superseded request is caught', jar({ favs: favouritesSrc.replace(/await resendFavoriteIfSuperseded\(songId, sentAt: seq, session: session\)/, '') }).length > 0);
+check('self-test: sending all favourites in one request is caught', jar({ favs: mutate(favouritesSrc, /min\(start \+ limit, items\.count\)/, 'items.count') }).length > 0);
+check('self-test: treating a read-only answer as saved is caught', jar({ favs: mutate(favouritesSrc, /if outcome\.readOnly \{/, 'if false {') }).length > 0);
+check('self-test: a direct favourites send is caught', jar({ merge: vmMerge + '\nfunc x() async { _ = try? await apiClient.favoritesSync(mode: .merge, favorites: []) }' }).length > 0);
+check('self-test: ignoring a failed clear in "Keep Only on This Device" is caught', jar({ merge: mutate(vmMerge, /try await offlineStore\.clearFavorites\(\)/, 'try? await offlineStore.clearFavorites()') }).length > 0);
+check('self-test: assigning ownership before the clears is caught', jar({ merge: mutate(vmMerge, /(private func keepDeviceItemsOnDevice[^{]*\{)/, '$1 syncMonitor.owner.setOwner(question.userId)') }).length > 0);
+check('self-test: leaving waiting favourites queued when keeping on the device is caught', jar({ merge: mutate(vmMerge, /\s*try await offlineStore\.clearPendingFavoriteOps\(\)\n(\s*try await offlineStore\.clearSetlists)/, '\n$1') }).length > 0);
 
 if (failures > 0) {
     console.log('\n' + failures + ' check(s) FAILED');

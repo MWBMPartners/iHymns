@@ -56,7 +56,18 @@ extension AppRootViewModel {
     ///
     /// ELI5: "What have I favourited?" — read from the device.
     public func loadFavoritesIfNeeded() async {
+        await loadFavoritesIfNeeded(includingAccountData: false)
+    }
+
+    /// Once the sign-in check at launch is finished, a device that holds an account's favourites but is not signed in
+    /// shows none of them (they stay saved on the device for that person's next sign-in). `includingAccountData` is
+    /// for the sign-out step that sets the device's items aside, which must read them whoever they belong to.
+    func loadFavoritesIfNeeded(includingAccountData: Bool) async {
         guard !hasLoadedFavoritesFromCache else { return }
+        if !includingAccountData, hasFinishedSessionRestore, syncMonitor.owner.ownerId != nil, !(await isSignedInNow()) {
+            favorites = []
+            return
+        }
         hasLoadedFavoritesFromCache = true
         favorites = (try? await offlineStore.allFavorites()) ?? []
     }
@@ -153,13 +164,18 @@ extension AppRootViewModel {
                 switch kind {
                 case .add:
                     let favorite = pendingOp.favoriteToReplay() ?? FavoriteSong(songId: songId)
-                    _ = try await apiClient.favoritesSync(mode: .merge, favorites: [favorite.asEntry])
+                    let saved = try await sendFavoriteAdds([favorite], session: session) { _ in
+                        if self.syncMonitor.favoriteSeq[songId] == seq { try? await self.offlineStore.dequeuePendingFavoriteOp(songId: songId) }
+                    }
+                    guard saved else { await refreshSyncStatus(); continue }
                 case .remove:
                     try await apiClient.favoritesRemove(songId: songId)
+                    guard session == syncMonitor.sessionNumber else { return }
+                    if syncMonitor.favoriteSeq[songId] == seq { try? await offlineStore.dequeuePendingFavoriteOp(songId: songId) }
                 }
                 guard session == syncMonitor.sessionNumber else { return }
-                if syncMonitor.favoriteSeq[songId] == seq { try? await offlineStore.dequeuePendingFavoriteOp(songId: songId) }
                 await noteSyncSuccess()
+                await resendFavoriteIfSuperseded(songId, sentAt: seq, session: session)
             } catch {
                 // Still failing — leave it queued for the NEXT flush
                 // attempt rather than losing the user's intent.
@@ -195,6 +211,7 @@ extension AppRootViewModel {
             guard session == syncMonitor.sessionNumber else { return }
             if syncMonitor.favoriteSeq[songId] == seq { try? await offlineStore.dequeuePendingFavoriteOp(songId: songId) }
             await noteSyncSuccess()
+            await resendFavoriteIfSuperseded(songId, sentAt: seq, session: session)
         } catch {
             // A failed send leaves the queued entry in place.
             guard session == syncMonitor.sessionNumber else { return }
@@ -237,13 +254,56 @@ extension AppRootViewModel {
             return
         }
         do {
-            _ = try await apiClient.favoritesSync(mode: .merge, favorites: [favorite.asEntry])
+            let saved = try await sendFavoriteAdds([favorite], session: session) { _ in
+                if self.syncMonitor.favoriteSeq[songId] == seq { try? await self.offlineStore.dequeuePendingFavoriteOp(songId: songId) }
+            }
             guard session == syncMonitor.sessionNumber else { return }
-            if syncMonitor.favoriteSeq[songId] == seq { try? await offlineStore.dequeuePendingFavoriteOp(songId: songId) }
+            guard saved else { await refreshSyncStatus(); return }
             await noteSyncSuccess()
+            await resendFavoriteIfSuperseded(songId, sentAt: seq, session: session)
         } catch {
             guard session == syncMonitor.sessionNumber else { return }
             await noteSyncFailure(error)
         }
+    }
+
+    /// Sends additions in groups of at most the number one request carries. `onSaved` is told which entries the
+    /// account actually saved, group by group, so only those leave the waiting queue. Returns false when it stopped
+    /// early: the site only read the request (saving is paused, which is noted) or the sign-in changed. A failed
+    /// request throws, leaving the unsaved entries where they are.
+    func sendFavoriteAdds(_ items: [FavoriteSong], session: Int, onSaved: ([FavoriteSong]) async -> Void) async throws -> Bool {
+        guard !sendsAreHeld else { return false }
+        let limit = FavoritesSyncOutcome.requestLimit
+        var start = 0
+        while start < items.count {
+            let group = Array(items[start..<min(start + limit, items.count)])
+            let outcome = try await apiClient.favoritesSyncOutcome(mode: .merge, favorites: group.map(\.asEntry))
+            guard session == syncMonitor.sessionNumber else { return false }
+            if outcome.readOnly {
+                syncMonitor.notePaused()
+                return false
+            }
+            let taken = outcome.truncated ? Array(group.prefix(limit)) : group
+            await onSaved(taken)
+            if taken.count < group.count { return false }
+            start += group.count
+        }
+        return true
+    }
+
+    /// When a request for `songId` completes after a newer change to the same song was already sent and finished, the
+    /// account may now hold the older state. The latest state is sent again. A newer change that is still waiting is
+    /// left to its own send.
+    private func resendFavoriteIfSuperseded(_ songId: SongID, sentAt seq: Int?, session: Int) async {
+        guard session == syncMonitor.sessionNumber, syncMonitor.favoriteSeq[songId] != seq else { return }
+        if let waiting = try? await offlineStore.pendingFavoriteOps(), waiting.contains(where: { $0.songId == songId.rawValue }) { return }
+        let latest: PendingFavoriteOp
+        if let current = favorites.first(where: { $0.songId == songId }) {
+            latest = PendingFavoriteOp(songId: songId, operation: .add, favorite: current)
+        } else {
+            latest = PendingFavoriteOp(songId: songId, operation: .remove, favorite: nil)
+        }
+        try? await offlineStore.enqueuePendingFavoriteOp(latest)
+        await flushPendingFavoriteOps()
     }
 }

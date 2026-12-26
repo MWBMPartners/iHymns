@@ -186,7 +186,7 @@ extension AppRootViewModel {
         var keptItems: SetAsideItems?
         if syncMonitor.deviceItemsUndecided {
             // The saved lists may not have been read into the screen yet: read them first so they are set aside too.
-            await loadFavoritesIfNeeded()
+            await loadFavoritesIfNeeded(includingAccountData: true)
             await loadSetlistsIfNeeded()
             let items = SetAsideItems(setlists: setlists, favorites: favorites)
             if !syncMonitor.setAside.add(items) { keptItems = items }
@@ -287,6 +287,12 @@ extension AppRootViewModel {
         // signed-in launch is never mistaken for a signed-out one by anything that waits for this flag.
         sessionState = await sessionController.state
         hasFinishedSessionRestore = true
+        // A saved sign-in that was not accepted: the account's favourites already read from the device are no longer
+        // shown (they stay saved on the device and are read again when that person signs in).
+        if !sessionState.isSignedIn, syncMonitor.owner.ownerId != nil {
+            favorites = []
+            hasLoadedFavoritesFromCache = false
+        }
     }
 
     /// Queries the AUTHORITATIVE sign-in state directly from

@@ -171,6 +171,12 @@ public final class SyncStatusMonitor {
         }
     }
 
+    /// The site answered a send without saving it (saving is paused there): same effect as a refused write.
+    func notePaused() {
+        refused = true
+        refusalSeq += 1
+    }
+
     /// An `app_status` answer. Only an explicit true or false changes what is known; a missing flag changes nothing.
     /// An answer asked before the latest refusal (`seqAtStart` differs) cannot clear that refusal.
     func noteSavingAllowed(_ allowed: Bool?, seqAtStart: Int) {

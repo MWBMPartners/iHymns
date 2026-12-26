@@ -130,6 +130,13 @@ extension OfflineStore {
         }
     }
 
+    /// Removes every queued favourite action (the saved favourites themselves are not touched).
+    public func clearPendingFavoriteOps() async throws {
+        _ = try await dbQueue.write { database in
+            try PendingFavoriteOp.deleteAll(database)
+        }
+    }
+
     /// Removes one queued action once it has been successfully replayed
     /// against the server.
     public func dequeuePendingFavoriteOp(songId: SongID) async throws {

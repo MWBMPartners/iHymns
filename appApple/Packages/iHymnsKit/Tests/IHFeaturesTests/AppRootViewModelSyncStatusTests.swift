@@ -79,7 +79,13 @@ struct AppRootViewModelSyncStatusTests {
         viewModel.syncMonitor.setAside = SetAsideStore(defaults: defaults)
         MockURLProtocol.requestHandler = { request in
             let name = Self.action(of: request)
-            log.add(name)
+            // The first read of the account's lists after signing in is a send that carries nothing: logged apart.
+            var logged = name
+            if name == "user_setlists_sync", let object = try? JSONSerialization.jsonObject(with: Self.bodyData(of: request)) as? [String: Any],
+               (object["setlists"] as? [Any])?.isEmpty == true, (object["deleted"] as? [Any])?.isEmpty != false {
+                logged = "user_setlists_read"
+            }
+            log.add(logged)
             if name == "auth_me" { return (Self.response(status: 200), Data(#"{"user":{"id":7,"username":"j","display_name":"J","role":"user"}}"#.utf8)) }
             let (status, body) = handler(name)
             return (Self.response(status: status), body)
@@ -285,7 +291,9 @@ struct AppRootViewModelSyncStatusTests {
             defer { MockURLProtocol.requestHandler = nil }
             let log = ActionLog()
             let viewModel = try await makeViewModel(log: log) { name in
-                name == "user_setlists" ? (200, Data(#"{"setlists":[{"id":"acct-1","name":"From account","songs":[]}]}"#.utf8)) : Self.okEmpty(name)
+                name == "user_setlists" || name == "user_setlists_sync"
+                    ? (200, Data(#"{"setlists":[{"id":"acct-1","name":"From account","songs":[]}],"syncedAt":"2026-12-26 10:00:00"}"#.utf8))
+                    : Self.okEmpty(name)
             }
             let mine = try await localSetlist(viewModel, name: "Mine")
             await viewModel.syncAfterSignIn(interactive: true)
