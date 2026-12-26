@@ -123,6 +123,9 @@ public actor OfflineStore {
     /// same type/module.
     let mediaCacheDirectory: URL
 
+    /// The rising number for saved-item snapshots (#2300). Not stored in the database.
+    let savedItemsClock = SavedItemsClock()
+
     /// Opens (creating if necessary) the offline database at `path`, or an
     /// ephemeral in-memory database when `path` is `nil` (used by unit
     /// tests and SwiftUI previews so nothing touches disk).
@@ -141,7 +144,7 @@ public actor OfflineStore {
     ///     cache. Created eagerly (`withIntermediateDirectories: true`) so
     ///     every later `OfflineStore+MediaCache.swift` write can assume it
     ///     already exists.
-    public init(path: String? = nil, mediaCacheDirectory: URL? = nil) throws {
+    public init(path: String? = nil, mediaCacheDirectory: URL? = nil, legacyNotes: LegacySavedItemNotes = .none) throws {
         if let path {
             dbQueue = try DatabaseQueue(path: path)
         } else {
@@ -153,7 +156,7 @@ public actor OfflineStore {
             )
         try FileManager.default.createDirectory(at: resolvedMediaCacheDirectory, withIntermediateDirectories: true)
         self.mediaCacheDirectory = resolvedMediaCacheDirectory
-        try Self.makeMigrator().migrate(dbQueue)
+        try Self.makeMigrator(legacyNotes: legacyNotes).migrate(dbQueue)
     }
 
     /// Registers every schema migration this cache has ever had, in order.
@@ -169,7 +172,7 @@ public actor OfflineStore {
     /// favourites/pending-sync-queue tables land alongside the real offline
     /// -save feature in Phase 1 (strategy §3.4, "#187 offline —
     /// GRDB+FTS5 + bulk download + staleness").
-    private static func makeMigrator() -> DatabaseMigrator {
+    static func makeMigrator(legacyNotes: LegacySavedItemNotes = .none) -> DatabaseMigrator {
         var migrator = DatabaseMigrator()
 
         migrator.registerMigration("v1CreateSongSummary") { database in
@@ -241,6 +244,10 @@ public actor OfflineStore {
         migrator.registerMigration("v8AddSetlistExtras") { database in
             try database.alter(table: "setlist") { $0.add(column: "extrasJson", .text) }
             try database.alter(table: "setlist_pending_op") { $0.add(column: "extrasJson", .text) }
+        }
+
+        migrator.registerMigration(Self.savedItemsMigrationName) { database in
+            try Self.createSavedItemTables(database, legacy: legacyNotes)
         }
 
         return migrator
