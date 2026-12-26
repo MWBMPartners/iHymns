@@ -250,6 +250,8 @@ public actor OfflineStore {
             try Self.createSavedItemTables(database, legacy: legacyNotes)
         }
 
+        migrator.registerMigration("v10CreateAccountOnDevice", migrate: Self.createAccountOnDeviceTable)
+
         return migrator
     }
 
