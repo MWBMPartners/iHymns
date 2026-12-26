@@ -5,8 +5,10 @@
 
 ## PICK UP HERE (updated 2026-12-26)
 - **Just built (round-3 fixes S1-S3 of Apple accounts A1-A7, #2300):** every set-list and favourite edit is queued before anything reads the owner; a saved "decision still owed" note (in `DataOwnerStore`) survives a restart and makes the next launch ask; the start-up restore runs inside the hold; sign-out during the sign-in check treats the items as undecided and reads the saved lists first. Tests: `AppRootViewModelSyncStatusTests` (29 pass), guard `tests/test-apple-sync-status.js`. See the changelog's first unreleased entry for the commit.
-- **Next:** one extra Opus re-check (owner approved, 2026-12-26) of ONLY the S1-S3 fix. If not clean, STOP and ask the owner (A6.5).
+- **Round-4 fixes just built (#2300):** a failed favourite send queues the change again (add and remove); the sign-in decision records the owner and clears the owed note BEFORE the first sync. Tests: two new regression tests in `AppRootViewModelSyncStatusTests` plus guard self-tests in `tests/test-apple-sync-status.js`.
+- **Next:** final small Opus check of ONLY these lines. If not clean, STOP and ask the owner (A6.5).
 - **Then:** tracker issue for remaining lows (LoginView server sentence, `refreshCurrentUser()` blanks user on failure, `prepareSignOut` count too high with question open, Apple TV deletes with no Undo, others); WHATS-NEW entry for Apple accounts set; Codex review (owner said "Not yet"; ask again at a boundary); M1, S3 Apple TV items; store pictures only after brand done (D-043).
+- **Tracker issue to file after the check (remaining lows):** prepareSignOut counts 0 if lists not yet read; decisionOwed ignores an agreed owner; restore defer can briefly release a hand sign-in's hold; list refresh checks the queue before, not after, its network call; a successful set-list send clears the whole queue; reconnect-edit tests pass if the item is on screen OR queued; flaky `AppRootViewModelContentScopeTests.swift:115`; also flaky `overlappingAnswers` (SyncStatus suite, depends on async-let start order).
 - Keep `iHymnsWatch.xcscheme` change out of commits. Push only with explicit refspec to `chore/llm-rules-v3.8.0`.
 
 ## Done

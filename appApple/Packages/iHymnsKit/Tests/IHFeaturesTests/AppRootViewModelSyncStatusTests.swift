@@ -740,6 +740,53 @@ struct AppRootViewModelSyncStatusTests {
         }
     }
 
+    @Test("A quick add then remove whose removal fails leaves the removal queued")
+    func quickAddThenFailedRemoveStaysQueued() async throws {
+        try await MockTransportLock.shared.withLock { @MainActor () async throws in
+            defer { MockURLProtocol.requestHandler = nil }
+            let log = ActionLog()
+            let viewModel = try await makeViewModel(log: log, handler: Self.okEmpty)
+            viewModel.syncMonitor.owner.setOwner(7)
+            let online = try #require(MockURLProtocol.requestHandler)
+            MockURLProtocol.requestHandler = { request in
+                let n = Self.action(of: request)
+                if n == "favorites_sync" { Thread.sleep(forTimeInterval: 0.4); return (Self.response(status: 200), Data(#"{"favorites":[]}"#.utf8)) }
+                if n == "favorites_remove" { Thread.sleep(forTimeInterval: 1.0); return (Self.response(status: 500), Data(#"{"error":"x"}"#.utf8)) }
+                return try online(request)
+            }
+            let song = try #require(SongID(rawValue: "MP-0001"))
+            async let a: Void = viewModel.toggleFavorite(songId: song, title: "T", songbookAbbreviation: "MP", number: 1)
+            try await Task.sleep(for: .milliseconds(100))
+            async let b: Void = viewModel.toggleFavorite(songId: song, title: "T", songbookAbbreviation: "MP", number: 1)
+            _ = await (a, b)
+            let ops = try await viewModel.offlineStore.pendingFavoriteOps()
+            #expect(ops.count == 1, "queue: \(ops.count) failure: \(String(describing: viewModel.syncMonitor.failure))")
+        }
+    }
+
+    @Test("Signing out while the account's lists are being pulled leaves none of the account's items")
+    func signOutDuringPullLeavesNothing() async throws {
+        try await MockTransportLock.shared.withLock { @MainActor () async throws in
+            defer { MockURLProtocol.requestHandler = nil }
+            let log = ActionLog()
+            let viewModel = try await makeViewModel(log: log, handler: Self.okEmpty)
+            let online = try #require(MockURLProtocol.requestHandler)
+            MockURLProtocol.requestHandler = { request in
+                let n = Self.action(of: request)
+                if n == "favorites" { return (Self.response(status: 200), Data(#"{"favorites":[{"id":"MP-0009","tags":[]}]}"#.utf8)) }
+                if n == "user_setlists" { Thread.sleep(forTimeInterval: 1.0) }
+                return try online(request)
+            }
+            try await viewModel.holdingDecision { }
+            async let sync: Void = viewModel.syncAfterSignIn(interactive: true)
+            try await Task.sleep(for: .milliseconds(500))
+            try await viewModel.signOut()
+            await sync
+            let left = try await viewModel.offlineStore.allFavorites()
+            #expect(left.isEmpty, "left \(left.count)")
+        }
+    }
+
     @Test("The set-aside box never replaces what is already in it")
     func setAsideJoins() {
         // swiftlint:disable:next force_unwrapping

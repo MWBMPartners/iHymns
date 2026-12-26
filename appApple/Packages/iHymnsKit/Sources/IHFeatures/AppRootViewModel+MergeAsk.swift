@@ -78,9 +78,10 @@ extension AppRootViewModel {
             await noteSyncFailure(APIErrorPlaceholder.unknownOwner)
             return
         }
-        await finishSignInSync()
+        // Recorded before the sync starts, so a sign-out during the sync still knows whose items these are.
         if let userId = currentUser?.id { syncMonitor.owner.setOwner(userId) }
         syncMonitor.owner.clearDecisionOwed()
+        await finishSignInSync()
     }
 
     /// Sends what the device queued, then pulls the account's lists, then syncs the shared settings.

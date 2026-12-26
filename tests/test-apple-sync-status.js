@@ -247,6 +247,15 @@ function judgeQueueFirstAndRestart(setlists, favourites, monitor, merge, auth, s
     const owedAt = hold.search(/setDecisionOwed\(\)/);
     const stepAt = hold.search(/try await step\(\)/);
     if (owedAt < 0 || stepAt < 0 || owedAt > stepAt) p.push('a hand sign-in does not save the "decision still owed" note before it starts');
+    for (const [fn, op] of [['removeFavoriteOptimistically', 'remove'], ['addFavoriteOptimistically', 'add']]) {
+        const body = funcBody(favourites, fn);
+        const c = body.indexOf('catch');
+        if (c < 0 || !new RegExp('enqueuePendingFavoriteOp\\(PendingFavoriteOp\\(songId: songId, operation: \\.' + op).test(body.slice(c))) p.push(fn + ' does not queue the change again when the send fails');
+    }
+    const decideBody = funcBody(merge, 'decideAfterSignIn');
+    const ownerAt = decideBody.search(/owner\.setOwner\(userId\)/);
+    const finishAt = decideBody.search(/await finishSignInSync\(\)/);
+    if (ownerAt < 0 || finishAt < 0 || ownerAt > finishAt) p.push('the owner is not recorded before the sign-in sync starts');
     if (!/clearDecisionOwed\(\)/.test(funcBody(merge, 'decideAfterSignIn'))) p.push('the decision does not clear the "decision still owed" note');
     const decide = funcBody(merge, 'decideAfterSignIn');
     if (!/clearPendingAsk\(\)/.test(decide)) p.push('a decision that needs no question does not clear an old "question open" note');
@@ -290,7 +299,10 @@ check('self-test: reading the owner before queueing a favourite removal is caugh
 check('self-test: dropping the hold from the undecided test is caught', judgeQueueFirstAndRestart(setlistsSrc, favouritesSrc, mutate(monitorSrc, /\(isDeciding && owner\.ownerId == nil\)\s*\|\|\s*/, ''), vmMerge, vmAuth, storesSrc).length > 0);
 check('self-test: not reading the saved lists before setting them aside is caught', judgeQueueFirstAndRestart(setlistsSrc, favouritesSrc, monitorSrc, vmMerge, mutate(vmAuth, /await loadSetlistsIfNeeded\(\)\n(\s*let items)/, '$1'), storesSrc).length > 0);
 check('self-test: not saving the owed note at the start of a hand sign-in is caught', judgeQueueFirstAndRestart(setlistsSrc, favouritesSrc, monitorSrc, mutate(vmMerge, /syncMonitor\.owner\.setDecisionOwed\(\)/, 'noop()'), vmAuth, storesSrc).length > 0);
-check('self-test: an owed note that is never cleared is caught', judgeQueueFirstAndRestart(setlistsSrc, favouritesSrc, monitorSrc, vmMerge.replace(/monitor\.owner\.clearDecisionOwed\(\)[^\n]*\n/, '').replace(/syncMonitor\.owner\.clearDecisionOwed\(\)\n    \}/, '}'), vmAuth, storesSrc).length > 0);
+check('self-test: dropping the queue-again line from the favourite removal catch is caught', judgeQueueFirstAndRestart(setlistsSrc, mutate(favouritesSrc, /(catch \{[^}]*?)try\? await offlineStore\.enqueuePendingFavoriteOp\(PendingFavoriteOp\(songId: songId, operation: \.remove[^\n]*\n/, '$1'), monitorSrc, vmMerge, vmAuth, storesSrc).length > 0);
+check('self-test: dropping the queue-again line from the favourite add catch is caught', judgeQueueFirstAndRestart(setlistsSrc, mutate(favouritesSrc, /(catch \{[^}]*?)try\? await offlineStore\.enqueuePendingFavoriteOp\(PendingFavoriteOp\(songId: songId, operation: \.add[^\n]*\n/, '$1'), monitorSrc, vmMerge, vmAuth, storesSrc).length > 0);
+check('self-test: recording the owner after the sign-in sync is caught', judgeQueueFirstAndRestart(setlistsSrc, favouritesSrc, monitorSrc, mutate(vmMerge, /(\s*\/\/ Recorded[^\n]*\n)?(\s*if let userId = currentUser\?\.id \{ syncMonitor\.owner\.setOwner\(userId\) \}\n\s*syncMonitor\.owner\.clearDecisionOwed\(\)\n)(\s*await finishSignInSync\(\)\n)/, '$3$2'), vmAuth, storesSrc).length > 0);
+check('self-test: an owed note that is never cleared is caught', judgeQueueFirstAndRestart(setlistsSrc, favouritesSrc, monitorSrc, vmMerge.replace(/monitor\.owner\.clearDecisionOwed\(\)[^\n]*\n/, '').replace(/syncMonitor\.owner\.clearDecisionOwed\(\)\n/, ''), vmAuth, storesSrc).length > 0);
 check('self-test: an old "question open" note left after a no-question decision is caught', judgeQueueFirstAndRestart(setlistsSrc, favouritesSrc, monitorSrc, mutate(vmMerge, /monitor\.owner\.clearPendingAsk\(\)\n/, ''), vmAuth, storesSrc).length > 0);
 check('self-test: a launch that ignores the owed note is caught', judgeQueueFirstAndRestart(setlistsSrc, favouritesSrc, monitorSrc, vmMerge, mutate(vmAuth, /syncAfterSignIn\(interactive: syncMonitor\.owner\.decisionOwed\)/, 'syncAfterSignIn()'), storesSrc).length > 0);
 check('self-test: a restore that starts the hold late is caught', judgeQueueFirstAndRestart(setlistsSrc, favouritesSrc, monitorSrc, vmMerge, mutate(vmAuth, /syncMonitor\.isDeciding = true\n\s*defer \{ syncMonitor\.isDeciding = false \}/, ''), storesSrc).length > 0);

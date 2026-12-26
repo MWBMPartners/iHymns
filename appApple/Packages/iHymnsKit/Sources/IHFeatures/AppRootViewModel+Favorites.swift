@@ -178,6 +178,8 @@ extension AppRootViewModel {
             try? await offlineStore.dequeuePendingFavoriteOp(songId: songId)
             await noteSyncSuccess()
         } catch {
+            // The send failed: the change stays queued (a quicker change to the same song may have removed its entry).
+            try? await offlineStore.enqueuePendingFavoriteOp(PendingFavoriteOp(songId: songId, operation: .remove, favorite: nil))
             await noteSyncFailure(error)
         }
     }
@@ -217,6 +219,7 @@ extension AppRootViewModel {
             try? await offlineStore.dequeuePendingFavoriteOp(songId: songId)
             await noteSyncSuccess()
         } catch {
+            try? await offlineStore.enqueuePendingFavoriteOp(PendingFavoriteOp(songId: songId, operation: .add, favorite: favorite))
             await noteSyncFailure(error)
         }
     }
