@@ -88,6 +88,14 @@ public final class SyncStatusMonitor {
     /// Whether the sign-in that left the owner unknown was one the person just made (decides whether to ask).
     @ObservationIgnored var unknownOwnerWasInteractive = false
     @ObservationIgnored var refusalSeq = 0
+    /// Raised each time the device's per-person data is cleared (sign-out, account deletion). A reply from the account
+    /// that was asked for under an earlier number is not written to the device.
+    @ObservationIgnored var sessionNumber = 0
+    /// The latest favourite change made for each song. A send only removes the song's queued entry if no later change
+    /// to that song has been made since the send began.
+    @ObservationIgnored var favoriteSeq: [SongID: Int] = [:]
+    /// Never reset, so a number is never handed out twice.
+    @ObservationIgnored private var favoriteSeqClock = 0
     @ObservationIgnored var lastStatusReadAt: Date?
     @ObservationIgnored var owner = DataOwnerStore()
     @ObservationIgnored var setAside = SetAsideStore()
@@ -102,6 +110,20 @@ public final class SyncStatusMonitor {
     var deviceItemsUndecided: Bool {
         mergeQuestion != nil || (ownerUnknown && owner.ownerId == nil) || (isDeciding && owner.ownerId == nil)
             || owner.pendingAskUserId != nil || owner.decisionOwed
+    }
+
+    /// Records a new favourite change for `songId` and returns its number.
+    @discardableResult
+    func nextFavoriteSeq(_ songId: SongID) -> Int {
+        favoriteSeqClock += 1
+        favoriteSeq[songId] = favoriteSeqClock
+        return favoriteSeqClock
+    }
+
+    /// Called when the device's per-person data is cleared.
+    func startNewSession() {
+        sessionNumber += 1
+        favoriteSeq = [:]
     }
 
     func setOwnerUnknown(_ unknown: Bool, interactive: Bool = false) {

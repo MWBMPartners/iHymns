@@ -787,6 +787,144 @@ struct AppRootViewModelSyncStatusTests {
         }
     }
 
+    // MARK: Quick repeated taps, and replies that arrive after sign-out
+
+    @Test("Heart on then off, with the first request stalled and failing, ends not favourited with nothing queued")
+    func heartOnThenOffStalledFirst() async throws {
+        try await MockTransportLock.shared.withLock { @MainActor () async throws in
+            defer { MockURLProtocol.requestHandler = nil }
+            let log = ActionLog()
+            let viewModel = try await makeViewModel(log: log, handler: Self.okEmpty)
+            viewModel.syncMonitor.owner.setOwner(7)
+            let online = try #require(MockURLProtocol.requestHandler)
+            MockURLProtocol.requestHandler = { request in
+                if Self.action(of: request) == "favorites_sync" {
+                    Thread.sleep(forTimeInterval: 0.5)
+                    return (Self.response(status: 500), Data(#"{"error":"x"}"#.utf8))
+                }
+                return try online(request)
+            }
+            let song = try #require(SongID(rawValue: "MP-0001"))
+            async let first: Void = viewModel.toggleFavorite(songId: song, title: "T", songbookAbbreviation: "MP", number: 1)
+            try await Task.sleep(for: .milliseconds(100))
+            async let second: Void = viewModel.toggleFavorite(songId: song, title: "T", songbookAbbreviation: "MP", number: 1)
+            _ = await (first, second)
+            #expect(!viewModel.isFavorite(song))
+            let ops = try await viewModel.offlineStore.pendingFavoriteOps()
+            #expect(ops.isEmpty, "queued: \(ops.map(\.songId))")
+        }
+    }
+
+    @Test("Heart off then on, with the first request stalled and failing, ends favourited with nothing queued")
+    func heartOffThenOnStalledFirst() async throws {
+        try await MockTransportLock.shared.withLock { @MainActor () async throws in
+            defer { MockURLProtocol.requestHandler = nil }
+            let log = ActionLog()
+            let viewModel = try await makeViewModel(log: log, handler: Self.okEmpty)
+            viewModel.syncMonitor.owner.setOwner(7)
+            let song = try #require(SongID(rawValue: "MP-0002"))
+            try await viewModel.offlineStore.upsertFavorite(FavoriteSong(songId: song, title: "T", songbookAbbreviation: "MP", number: 2, tags: [], addedAt: Date()))
+            viewModel.hasLoadedFavoritesFromCache = false
+            await viewModel.loadFavoritesIfNeeded()
+            let online = try #require(MockURLProtocol.requestHandler)
+            MockURLProtocol.requestHandler = { request in
+                if Self.action(of: request) == "favorites_remove" {
+                    Thread.sleep(forTimeInterval: 0.5)
+                    return (Self.response(status: 500), Data(#"{"error":"x"}"#.utf8))
+                }
+                if Self.action(of: request) == "favorites_sync" { return (Self.response(status: 200), Data(#"{"favorites":[]}"#.utf8)) }
+                return try online(request)
+            }
+            async let first: Void = viewModel.toggleFavorite(songId: song, title: "T", songbookAbbreviation: "MP", number: 2)
+            try await Task.sleep(for: .milliseconds(100))
+            async let second: Void = viewModel.toggleFavorite(songId: song, title: "T", songbookAbbreviation: "MP", number: 2)
+            _ = await (first, second)
+            #expect(viewModel.isFavorite(song))
+            let ops = try await viewModel.offlineStore.pendingFavoriteOps()
+            #expect(ops.isEmpty, "queued: \(ops.map(\.songId))")
+        }
+    }
+
+    @Test("Signing out while a favourite request is in flight leaves nothing queued, and the next sign-in sends nothing of it")
+    func signOutDuringFavouriteSend() async throws {
+        try await MockTransportLock.shared.withLock { @MainActor () async throws in
+            defer { MockURLProtocol.requestHandler = nil }
+            let log = ActionLog()
+            let viewModel = try await makeViewModel(log: log, handler: Self.okEmpty)
+            viewModel.syncMonitor.owner.setOwner(7)
+            let online = try #require(MockURLProtocol.requestHandler)
+            MockURLProtocol.requestHandler = { request in
+                if Self.action(of: request) == "favorites_sync" {
+                    Thread.sleep(forTimeInterval: 0.6)
+                    return (Self.response(status: 500), Data(#"{"error":"x"}"#.utf8))
+                }
+                return try online(request)
+            }
+            let song = try #require(SongID(rawValue: "MP-0003"))
+            async let toggle: Void = viewModel.toggleFavorite(songId: song, title: "T", songbookAbbreviation: "MP", number: 3)
+            try await Task.sleep(for: .milliseconds(150))
+            try await viewModel.signOut(discardUnsent: true)
+            await toggle
+            #expect(try await viewModel.offlineStore.pendingFavoriteOps().isEmpty)
+
+            let sendsBefore = log.count("favorites_sync") + log.count("favorites_remove")
+            MockURLProtocol.requestHandler = online
+            try await viewModel.sessionController.signIn(token: "t2")
+            await viewModel.refreshCurrentUser()
+            await viewModel.syncAfterSignIn()
+            await viewModel.flushPendingFavoriteOps()
+            #expect(log.count("favorites_sync") + log.count("favorites_remove") == sendsBefore)
+        }
+    }
+
+    @Test("A favourites reply that arrives after sign-out is not written")
+    func lateFavouritesReplyNotWritten() async throws {
+        try await MockTransportLock.shared.withLock { @MainActor () async throws in
+            defer { MockURLProtocol.requestHandler = nil }
+            let log = ActionLog()
+            let viewModel = try await makeViewModel(log: log, handler: Self.okEmpty)
+            viewModel.syncMonitor.owner.setOwner(7)
+            let online = try #require(MockURLProtocol.requestHandler)
+            MockURLProtocol.requestHandler = { request in
+                if Self.action(of: request) == "favorites" {
+                    Thread.sleep(forTimeInterval: 0.8)
+                    return (Self.response(status: 200), Data(#"{"favorites":[{"id":"MP-0009","tags":[]}]}"#.utf8))
+                }
+                return try online(request)
+            }
+            async let refresh: Void = viewModel.refreshFavoritesFromServer()
+            try await Task.sleep(for: .milliseconds(200))
+            try await viewModel.signOut(discardUnsent: true)
+            await refresh
+            #expect(try await viewModel.offlineStore.allFavorites().isEmpty)
+            #expect(viewModel.favorites.isEmpty)
+        }
+    }
+
+    @Test("A set-lists reply that arrives after sign-out is not written")
+    func lateSetlistsReplyNotWritten() async throws {
+        try await MockTransportLock.shared.withLock { @MainActor () async throws in
+            defer { MockURLProtocol.requestHandler = nil }
+            let log = ActionLog()
+            let viewModel = try await makeViewModel(log: log, handler: Self.okEmpty)
+            viewModel.syncMonitor.owner.setOwner(7)
+            let online = try #require(MockURLProtocol.requestHandler)
+            MockURLProtocol.requestHandler = { request in
+                if Self.action(of: request) == "user_setlists" {
+                    Thread.sleep(forTimeInterval: 0.8)
+                    return (Self.response(status: 200), Data(#"{"setlists":[{"id":"acct-1","name":"Account","songs":[]}],"syncedAt":"2026-12-26 10:00:00"}"#.utf8))
+                }
+                return try online(request)
+            }
+            async let refresh: Void = viewModel.refreshSetlistsFromServer()
+            try await Task.sleep(for: .milliseconds(200))
+            try await viewModel.signOut(discardUnsent: true)
+            await refresh
+            #expect(try await viewModel.offlineStore.allSetlists().isEmpty)
+            #expect(viewModel.setlists.isEmpty)
+        }
+    }
+
     @Test("The set-aside box never replaces what is already in it")
     func setAsideJoins() {
         // swiftlint:disable:next force_unwrapping

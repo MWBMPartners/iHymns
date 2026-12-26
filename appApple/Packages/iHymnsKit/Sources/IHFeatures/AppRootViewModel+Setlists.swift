@@ -58,13 +58,17 @@ extension AppRootViewModel {
     /// ELI5: "Ask the server for the real, complete setlists list — but
     /// first make sure it already knows about anything I changed offline."
     public func refreshSetlistsFromServer() async {
+        let session = syncMonitor.sessionNumber
         guard await isSignedInNow() else { return }
         await resolveUnknownOwner()
         guard !syncMonitor.decisionOpen, !syncMonitor.isAnswering else { return }
         await flushPendingSetlistOps()
         // #2300 A6 — never replace the device's lists over the top of a change that has not reached the account yet.
         if let waiting = try? await offlineStore.pendingSetlistOps(), !waiting.isEmpty { return }
+        guard session == syncMonitor.sessionNumber else { return }
         guard let authoritative = try? await apiClient.userSetlists() else { return }
+        // A reply that arrives after the device's data was cleared is not written.
+        guard session == syncMonitor.sessionNumber else { return }
         try? await offlineStore.replaceSetlists(with: authoritative)
         setlists = withoutHeldDeletes((try? await offlineStore.allSetlists()) ?? setlists)
     }

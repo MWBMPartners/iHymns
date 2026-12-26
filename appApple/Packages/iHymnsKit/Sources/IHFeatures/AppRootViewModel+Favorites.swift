@@ -76,12 +76,16 @@ extension AppRootViewModel {
     /// it — a `.offline`/`.maintenance`/`.server` hiccup here must never
     /// blank out favourites the user can see perfectly well offline.
     public func refreshFavoritesFromServer() async {
+        let session = syncMonitor.sessionNumber
         guard await isSignedInNow() else { return }
         await resolveUnknownOwner()
         guard !syncMonitor.decisionOpen, !syncMonitor.isAnswering else { return }
         // #2300 A6 — never replace the device's list over the top of a change that has not reached the account yet.
         if let waiting = try? await offlineStore.pendingFavoriteOps(), !waiting.isEmpty { return }
+        guard session == syncMonitor.sessionNumber else { return }
         guard let entries = try? await apiClient.favorites() else { return }
+        // A reply that arrives after the device's data was cleared is not written.
+        guard session == syncMonitor.sessionNumber else { return }
         try? await offlineStore.replaceFavorites(with: entries)
         favorites = (try? await offlineStore.allFavorites()) ?? favorites
     }
@@ -138,6 +142,7 @@ extension AppRootViewModel {
 
         for pendingOp in ops {
             guard let songId = SongID(rawValue: pendingOp.songId), let kind = pendingOp.kind else { continue }
+            let seq = syncMonitor.favoriteSeq[songId]
             do {
                 switch kind {
                 case .add:
@@ -146,7 +151,7 @@ extension AppRootViewModel {
                 case .remove:
                     try await apiClient.favoritesRemove(songId: songId)
                 }
-                try? await offlineStore.dequeuePendingFavoriteOp(songId: songId)
+                if syncMonitor.favoriteSeq[songId] == seq { try? await offlineStore.dequeuePendingFavoriteOp(songId: songId) }
                 await noteSyncSuccess()
             } catch {
                 // Still failing — leave it queued for the NEXT flush
@@ -161,6 +166,7 @@ extension AppRootViewModel {
     /// mutation, then an immediate server attempt, falling back to the
     /// offline queue on failure.
     private func removeFavoriteOptimistically(_ songId: SongID) async {
+        let seq = syncMonitor.nextFavoriteSeq(songId)
         favorites.removeAll { $0.songId == songId }
         try? await offlineStore.removeFavorite(songId)
 
@@ -175,11 +181,10 @@ extension AppRootViewModel {
         }
         do {
             try await apiClient.favoritesRemove(songId: songId)
-            try? await offlineStore.dequeuePendingFavoriteOp(songId: songId)
+            if syncMonitor.favoriteSeq[songId] == seq { try? await offlineStore.dequeuePendingFavoriteOp(songId: songId) }
             await noteSyncSuccess()
         } catch {
-            // The send failed: the change stays queued (a quicker change to the same song may have removed its entry).
-            try? await offlineStore.enqueuePendingFavoriteOp(PendingFavoriteOp(songId: songId, operation: .remove, favorite: nil))
+            // A failed send leaves the queued entry in place.
             await noteSyncFailure(error)
         }
     }
@@ -195,6 +200,7 @@ extension AppRootViewModel {
         songbookAbbreviation: String,
         number: Int?
     ) async {
+        let seq = syncMonitor.nextFavoriteSeq(songId)
         let existingTags = favorites.first { $0.songId == songId }?.tags ?? []
         let favorite = FavoriteSong(
             songId: songId,
@@ -216,10 +222,9 @@ extension AppRootViewModel {
         }
         do {
             _ = try await apiClient.favoritesSync(mode: .merge, favorites: [favorite.asEntry])
-            try? await offlineStore.dequeuePendingFavoriteOp(songId: songId)
+            if syncMonitor.favoriteSeq[songId] == seq { try? await offlineStore.dequeuePendingFavoriteOp(songId: songId) }
             await noteSyncSuccess()
         } catch {
-            try? await offlineStore.enqueuePendingFavoriteOp(PendingFavoriteOp(songId: songId, operation: .add, favorite: favorite))
             await noteSyncFailure(error)
         }
     }

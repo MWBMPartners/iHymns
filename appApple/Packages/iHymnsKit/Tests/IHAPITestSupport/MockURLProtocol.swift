@@ -55,6 +55,13 @@ public final class MockURLProtocol: URLProtocol {
             client?.urlProtocol(self, didFailWithError: URLError(.unknown))
             return
         }
+        // Each request is answered on its own background thread, so one slow answer never holds up another request.
+        nonisolated(unsafe) let me = self
+        let pending = request
+        DispatchQueue.global().async { me.answer(handler, pending) }
+    }
+
+    private func answer(_ handler: @Sendable (URLRequest) throws -> (HTTPURLResponse, Data), _ request: URLRequest) {
         do {
             let (response, data) = try handler(request)
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)

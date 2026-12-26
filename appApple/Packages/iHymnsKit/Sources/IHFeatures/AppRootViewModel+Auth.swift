@@ -170,6 +170,7 @@ extension AppRootViewModel {
     /// re-reads the now-empty cache rather than silently no-op'ing on its
     /// stale "already loaded" guard.
     func resetLocalUserState() async {
+        syncMonitor.startNewSession()
         // Set-list sync protocol 2 (#1661): forget this person's "last synced"
         // reading BEFORE `currentUser` is cleared (it is the key), so the next
         // account that signs in starts from a clean first sync.

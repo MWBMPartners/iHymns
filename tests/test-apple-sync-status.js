@@ -247,11 +247,32 @@ function judgeQueueFirstAndRestart(setlists, favourites, monitor, merge, auth, s
     const owedAt = hold.search(/setDecisionOwed\(\)/);
     const stepAt = hold.search(/try await step\(\)/);
     if (owedAt < 0 || stepAt < 0 || owedAt > stepAt) p.push('a hand sign-in does not save the "decision still owed" note before it starts');
-    for (const [fn, op] of [['removeFavoriteOptimistically', 'remove'], ['addFavoriteOptimistically', 'add']]) {
+    for (const fn of ['removeFavoriteOptimistically', 'addFavoriteOptimistically']) {
         const body = funcBody(favourites, fn);
+        const firstLine = body.replace(/^\s*\{/, '').trim().split('\n')[0];
+        if (!/let seq = syncMonitor\.nextFavoriteSeq\(songId\)/.test(firstLine)) p.push(fn + ' does not raise the song\'s change number as its first line');
         const c = body.indexOf('catch');
-        if (c < 0 || !new RegExp('enqueuePendingFavoriteOp\\(PendingFavoriteOp\\(songId: songId, operation: \\.' + op).test(body.slice(c))) p.push(fn + ' does not queue the change again when the send fails');
+        if (c < 0 || /enqueuePendingFavoriteOp\(/.test(body.slice(c))) p.push(fn + ' queues the change again when the send fails');
+        if (/dequeuePendingFavoriteOp\(/.test(body.replace(/if syncMonitor\.favoriteSeq\[songId\] == seq \{ try\? await offlineStore\.dequeuePendingFavoriteOp\(songId: songId\) \}/g, ''))) p.push(fn + ' removes the queued entry without checking the change number');
+        if (!/if syncMonitor\.favoriteSeq\[songId\] == seq \{ try\? await offlineStore\.dequeuePendingFavoriteOp/.test(body)) p.push(fn + ' has no guarded removal of the queued entry');
     }
+    const flush = funcBody(favourites, 'flushPendingFavoriteOps');
+    const seqAt = flush.search(/let seq = syncMonitor\.favoriteSeq\[songId\]/);
+    const sendAt = flush.search(/try await apiClient\.favorites/);
+    if (seqAt < 0 || sendAt < 0 || seqAt > sendAt) p.push('the flush does not read the change number before sending');
+    if (/enqueuePendingFavoriteOp\(/.test(flush.slice(flush.indexOf('catch')))) p.push('the flush queues the change again when the send fails');
+    if (/dequeuePendingFavoriteOp\(/.test(flush.replace(/if syncMonitor\.favoriteSeq\[songId\] == seq \{ try\? await offlineStore\.dequeuePendingFavoriteOp\(songId: songId\) \}/g, ''))) p.push('the flush removes the queued entry without checking the change number');
+    for (const [src, fn, fetch, write] of [[favourites, 'refreshFavoritesFromServer', 'apiClient\\.favorites\\(\\)', 'replaceFavorites'], [setlists, 'refreshSetlistsFromServer', 'apiClient\\.userSetlists\\(\\)', 'replaceSetlists']]) {
+        const body = funcBody(src, fn);
+        const noteAt = body.search(/let session = syncMonitor\.sessionNumber/);
+        const fetchAt = body.search(new RegExp(fetch));
+        const writeAt = body.search(new RegExp(write));
+        const checks = [...body.matchAll(/guard session == syncMonitor\.sessionNumber else \{ return \}/g)].map((m) => m.index);
+        if (noteAt < 0 || fetchAt < 0 || noteAt > fetchAt) p.push(fn + ' does not note the sign-in number before asking the account');
+        if (!checks.some((i) => i > fetchAt && i < writeAt)) p.push(fn + ' writes a reply without checking the sign-in number');
+    }
+    if (!/syncMonitor\.startNewSession\(\)/.test(funcBody(auth, 'resetLocalUserState'))) p.push('clearing the device\'s data does not raise the sign-in number');
+    if (!/sessionNumber \+= 1/.test(monitor) || !/favoriteSeq = \[:\]/.test(monitor)) p.push('the sign-in number or the change numbers are not reset when the data is cleared');
     const decideBody = funcBody(merge, 'decideAfterSignIn');
     const ownerAt = decideBody.search(/owner\.setOwner\(userId\)/);
     const finishAt = decideBody.search(/await finishSignInSync\(\)/);
@@ -299,8 +320,20 @@ check('self-test: reading the owner before queueing a favourite removal is caugh
 check('self-test: dropping the hold from the undecided test is caught', judgeQueueFirstAndRestart(setlistsSrc, favouritesSrc, mutate(monitorSrc, /\(isDeciding && owner\.ownerId == nil\)\s*\|\|\s*/, ''), vmMerge, vmAuth, storesSrc).length > 0);
 check('self-test: not reading the saved lists before setting them aside is caught', judgeQueueFirstAndRestart(setlistsSrc, favouritesSrc, monitorSrc, vmMerge, mutate(vmAuth, /await loadSetlistsIfNeeded\(\)\n(\s*let items)/, '$1'), storesSrc).length > 0);
 check('self-test: not saving the owed note at the start of a hand sign-in is caught', judgeQueueFirstAndRestart(setlistsSrc, favouritesSrc, monitorSrc, mutate(vmMerge, /syncMonitor\.owner\.setDecisionOwed\(\)/, 'noop()'), vmAuth, storesSrc).length > 0);
-check('self-test: dropping the queue-again line from the favourite removal catch is caught', judgeQueueFirstAndRestart(setlistsSrc, mutate(favouritesSrc, /(catch \{[^}]*?)try\? await offlineStore\.enqueuePendingFavoriteOp\(PendingFavoriteOp\(songId: songId, operation: \.remove[^\n]*\n/, '$1'), monitorSrc, vmMerge, vmAuth, storesSrc).length > 0);
-check('self-test: dropping the queue-again line from the favourite add catch is caught', judgeQueueFirstAndRestart(setlistsSrc, mutate(favouritesSrc, /(catch \{[^}]*?)try\? await offlineStore\.enqueuePendingFavoriteOp\(PendingFavoriteOp\(songId: songId, operation: \.add[^\n]*\n/, '$1'), monitorSrc, vmMerge, vmAuth, storesSrc).length > 0);
+const J = (fav, set, mon, au) => judgeQueueFirstAndRestart(set || setlistsSrc, fav || favouritesSrc, mon || monitorSrc, vmMerge, au || vmAuth, storesSrc).length > 0;
+check('self-test: queueing again in the favourite removal catch is caught', J(mutate(favouritesSrc, /(private func removeFavoriteOptimistically[\s\S]*?catch \{\n)/, '$1            try? await offlineStore.enqueuePendingFavoriteOp(PendingFavoriteOp(songId: songId, operation: .remove, favorite: nil))\n')));
+check('self-test: queueing again in the favourite add catch is caught', J(mutate(favouritesSrc, /(private func addFavoriteOptimistically[\s\S]*?catch \{\n)/, '$1            try? await offlineStore.enqueuePendingFavoriteOp(PendingFavoriteOp(songId: songId, operation: .add, favorite: favorite))\n')));
+check('self-test: an unguarded removal after the favourite removal send is caught', J(mutate(favouritesSrc, /(private func removeFavoriteOptimistically[\s\S]*?)if syncMonitor\.favoriteSeq\[songId\] == seq \{ (try\? await offlineStore\.dequeuePendingFavoriteOp\(songId: songId\)) \}/, '$1$2')));
+check('self-test: an unguarded removal after the favourite add send is caught', J(mutate(favouritesSrc, /(private func addFavoriteOptimistically[\s\S]*?)if syncMonitor\.favoriteSeq\[songId\] == seq \{ (try\? await offlineStore\.dequeuePendingFavoriteOp\(songId: songId\)) \}/, '$1$2')));
+check('self-test: an unguarded removal in the flush is caught', J(mutate(favouritesSrc, /(func flushPendingFavoriteOps[\s\S]*?)if syncMonitor\.favoriteSeq\[songId\] == seq \{ (try\? await offlineStore\.dequeuePendingFavoriteOp\(songId: songId\)) \}/, '$1$2')));
+check('self-test: the flush reading the change number after the send is caught', J(mutate(favouritesSrc, /(\s*let seq = syncMonitor\.favoriteSeq\[songId\]\n)(\s*do \{[\s\S]*?)(\n\s*if syncMonitor\.favoriteSeq\[songId\] == seq)/, '$2$1$3')));
+check('self-test: not raising the change number first in the removal is caught', J(mutate(favouritesSrc, /(private func removeFavoriteOptimistically\(_ songId: SongID\) async \{\n)\s*let seq = syncMonitor\.nextFavoriteSeq\(songId\)\n/, '$1        let seq = 0\n')));
+check('self-test: not raising the change number first in the add is caught', J(mutate(favouritesSrc, /let seq = syncMonitor\.nextFavoriteSeq\(songId\)\n(\s*let existingTags)/, 'let seq = 0\n$1')));
+check('self-test: dropping the sign-in number check from the favourites refresh is caught', J(mutate(favouritesSrc, /guard session == syncMonitor\.sessionNumber else \{ return \}\n(\s*try\? await offlineStore\.replaceFavorites)/, '$1')));
+check('self-test: dropping the sign-in number check from the set-lists refresh is caught', J(null, mutate(setlistsSrc, /guard session == syncMonitor\.sessionNumber else \{ return \}\n(\s*try\? await offlineStore\.replaceSetlists)/, '$1')));
+check('self-test: not noting the sign-in number in the favourites refresh is caught', J(mutate(favouritesSrc, /let session = syncMonitor\.sessionNumber\n/, '')));
+check('self-test: not noting the sign-in number in the set-lists refresh is caught', J(null, mutate(setlistsSrc, /let session = syncMonitor\.sessionNumber\n/, '')));
+check('self-test: a clear that does not raise the sign-in number is caught', J(null, null, null, mutate(vmAuth, /syncMonitor\.startNewSession\(\)\n/, '')));
 check('self-test: recording the owner after the sign-in sync is caught', judgeQueueFirstAndRestart(setlistsSrc, favouritesSrc, monitorSrc, mutate(vmMerge, /(\s*\/\/ Recorded[^\n]*\n)?(\s*if let userId = currentUser\?\.id \{ syncMonitor\.owner\.setOwner\(userId\) \}\n\s*syncMonitor\.owner\.clearDecisionOwed\(\)\n)(\s*await finishSignInSync\(\)\n)/, '$3$2'), vmAuth, storesSrc).length > 0);
 check('self-test: an owed note that is never cleared is caught', judgeQueueFirstAndRestart(setlistsSrc, favouritesSrc, monitorSrc, vmMerge.replace(/monitor\.owner\.clearDecisionOwed\(\)[^\n]*\n/, '').replace(/syncMonitor\.owner\.clearDecisionOwed\(\)\n/, ''), vmAuth, storesSrc).length > 0);
 check('self-test: an old "question open" note left after a no-question decision is caught', judgeQueueFirstAndRestart(setlistsSrc, favouritesSrc, monitorSrc, mutate(vmMerge, /monitor\.owner\.clearPendingAsk\(\)\n/, ''), vmAuth, storesSrc).length > 0);
