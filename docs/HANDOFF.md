@@ -13,15 +13,17 @@
 
 - **Apple accounts phase A3 (#2300):** Edit profile, Change password and Profile picture screens for iPhone, iPad, Mac and Vision, opened from Account ("Your profile"). A password change keeps THIS device's sign-in (the view model never touches the session controller; a bare 401 is told apart by asking `auth_me`). Picture choices come from `AvatarServiceList` (twin of `userAvatarServices()`, guarded); photos use the system picker, so no permission text or project-file change. Guard `tests/test-apple-profile-screens.js`; Swift suite `AccountProfileTests` (14 pass); builds for macOS, iOS, visionOS, tvOS, watchOS passed. Not offered: the Apple proof for an email change (no Sign in with Apple in the app); an emailed code asked while a CAPTCHA is demanded says to use the password. NOT RUN: Simulator or device runs, VoiceOver, PhotosPicker on a real library, a live server. Not reviewed by a second AI tool.
 
+- **Apple accounts phase A4 (#2300):** Download my data and My requests for iPhone, iPad, Mac and Vision, opened from Account ("Your data"). The download goes through `AccountExportFile` (32 MiB cap, own temporary folder, removed on every way out, "truncated" said plainly) and the system share sheet (Mac: save panel); My requests shows status, the curators' message, the unread dot and "Open Song" (only when `canOpenSong`; opens in the app through `pendingDeepLink`). Guard `tests/test-apple-account-data.js`; Swift suite `AccountDataTests` (9 pass). NOT RUN: Simulator or device runs, a real share sheet or save panel, VoiceOver, a live server. Not reviewed by a second AI tool.
+
 ## In flight / not reviewed
 - Almost all of the above has **not been reviewed by a second AI tool** (Codex review owed, A6).
 - Public-domain gating (#2280), iPhone Duo (#2283), editor safety (#2286), Apple blockers and screenshots (#2275, #2278, #2282), local checks (#2272), Apple release flow (#2273), tags and releases (#2270): state and commits are in the 24 December handoff and the tracker.
-- **NOT RUN:** anything that needs a real MySQL (the daily deletion run, its claims and locks, the real-database tests); the Apple app's account screens (plan phases A4 to A7 are not built; A1 to A3 are not run on a device); real Apple TV, Watch, Siri and VoiceOver runs; a live daily call.
+- **NOT RUN:** anything that needs a real MySQL (the daily deletion run, its claims and locks, the real-database tests); the Apple app's account screens (plan phases A5 to A7 are not built; A1 to A4 are not run on a device); real Apple TV, Watch, Siri and VoiceOver runs; a live daily call.
 
 ## Next
 1. Run the real-database tests once against a real MySQL (they must pass before the deletion switch is turned on).
 2. Codex review of the accounts and Apple TV work, then one pull request to `alpha` when the owner asks (C10).
-3. Apple account screens A4 to A7, then Android (D1).
+3. Apple account screens A5 to A7, then Android (D1).
 4. Wiki pages (the local `iHymns.wiki/` folder does not exist on this machine): Accounts and sign-in, Settings, Set lists (Undo, Recently deleted, Earlier versions), Deleting an account, Public profile, Apple TV, API (`account_delete` `when`), and the permissions page (#1715).
 
 ## Waiting on the owner
