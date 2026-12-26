@@ -211,6 +211,13 @@ public struct SetlistsView: View {
             Text(songCountText(for: setlist))
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            if rootViewModel.isNotSaved(setlistId: setlist.id) {
+                Label(SyncStatusRules.notSavedLabel, systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityHint(SyncStatusRules.notSavedReason)
+            }
         }
         .accessibilityElement(children: .combine)
     }

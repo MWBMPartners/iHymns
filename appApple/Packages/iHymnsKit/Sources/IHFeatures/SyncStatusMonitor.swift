@@ -33,11 +33,11 @@ public enum MergeChoice: Sendable, Equatable {
 /// The words of the question (the web's, D-035 / D-036) and how it is decided. Pure.
 public enum MergeAskRules {
     public static let title = "Add this device's items to your account?"
-    public static let detail = "If you keep them only on this device, they are not sent anywhere and they come back here when you sign out."
+    public static let detail = "If you keep them only on this device, they are not sent anywhere. They stay on this device, and you can add them to your account later from the Account screen."
     public static let addLabel = "Add to My Account"
     public static let keepLabel = "Keep Only on This Device"
     public static let addHint = "Sends this device's items to your account, next to what is already there. Nothing is removed."
-    public static let keepHint = "Sets this device's items aside. They are not sent anywhere and come back when you sign out."
+    public static let keepHint = "Keeps this device's items only on this device. They are not sent anywhere. You can add them later from the Account screen."
 
     /// "This device has 2 favourites and 1 set list that aren't in your account. Add them?" ('' when there is nothing).
     public static func message(favorites: Int, setlists: Int) -> String {
@@ -123,6 +123,9 @@ public final class SyncStatusMonitor {
     @ObservationIgnored var savedNumber = 0
     /// How many items are kept only on this device (for the "N items only on this device" row, step S7).
     public internal(set) var deviceOnlyCount = 0
+    /// Set lists the account refused for their own reason on the latest complete worker run, by id. Rebuilt from every
+    /// complete run, never stored: the next run finds out again (plan section 4, "Not saved").
+    public internal(set) var notSavedSetlists: Set<String> = []
     /// True while the person is signed in but the account number is not known yet. Nothing can be edited or sent.
     public internal(set) var isConnecting = false
     /// The one worker for the open account, and the opening it belongs to.

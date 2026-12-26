@@ -21,6 +21,8 @@ public enum SyncLineState: String, Sendable, Equatable {
     /// Nobody is signed in, so nothing is shown.
     case hidden
     case offline
+    /// Signed in, but the account number is not known yet, so nothing can be edited or sent (plan section 2.3).
+    case connecting
     case problem
     case waiting
     case synced
@@ -64,6 +66,11 @@ public enum SyncStatusRules {
     public static let pausedResumeHint = "It starts again by itself when saving is switched back on."
     public static let checkAgainLabel = "Check Again"
     public static let retryLabel = "Retry"
+    /// Shown while the sign-in is known but the account number is not yet.
+    public static let connectingText = "Connecting to your account"
+    /// The label on a set list the account refused for its own reason (for example too large). It stays on the device, marked.
+    public static let notSavedLabel = "Not saved"
+    public static let notSavedReason = "This set list is too large for your account, so it is kept only on this device. Remove some songs to save it."
 
     /// "just now", "2 min ago", "3 hours ago", "2 days ago". A negative or missing time reads "just now".
     public static func formatAgo(_ seconds: TimeInterval) -> String {
@@ -79,6 +86,7 @@ public enum SyncStatusRules {
     /// Works out the line. Only an explicit `writesPaused == true` shows the banner.
     public static func derive(
         signedIn: Bool,
+        connecting: Bool = false,
         failure: SyncFailureKind?,
         writesPaused: Bool,
         waiting: Int,
@@ -88,6 +96,10 @@ public enum SyncStatusRules {
         let count = max(0, waiting)
         guard signedIn else { return SyncLine(state: .hidden, text: "", showsRetry: false, bannerText: nil, waiting: 0) }
         let banner = writesPaused ? pausedBanner : nil
+        // The account number is not known yet: nothing can be edited or sent, so no count and no "synced" is shown.
+        if connecting {
+            return SyncLine(state: .connecting, text: connectingText, showsRetry: true, bannerText: banner, waiting: 0)
+        }
         switch failure {
         case .offline?:
             return SyncLine(state: .offline, text: "Offline", showsRetry: true, bannerText: banner, waiting: count)

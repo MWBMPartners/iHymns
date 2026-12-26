@@ -61,6 +61,7 @@ public struct SyncStatusLineView: View {
         switch state {
         case .hidden, .idle: return "arrow.triangle.2.circlepath"
         case .offline: return "wifi.slash"
+        case .connecting: return "arrow.triangle.2.circlepath"
         case .problem: return "exclamationmark.triangle"
         case .waiting: return "clock"
         case .synced: return "checkmark.circle"

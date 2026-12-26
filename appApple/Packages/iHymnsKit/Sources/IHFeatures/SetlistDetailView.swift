@@ -156,6 +156,12 @@ public struct SetlistDetailView: View {
             // freshness every other read in this screen already relies on.
             let context = SongNavigationContext(songIds: setlist.songs.map(\.songId))
             List {
+                if rootViewModel.isNotSaved(setlistId: setlist.id) {
+                    Label(SyncStatusRules.notSavedReason, systemImage: "exclamationmark.triangle")
+                        .font(.footnote)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityLabel("\(SyncStatusRules.notSavedLabel). \(SyncStatusRules.notSavedReason)")
+                }
                 // Indexed by `.offset` (not `SetlistSongEntry.id`/`songId`)
                 // so a legacy/cross-device setlist that happens to contain
                 // the same song twice never trips SwiftUI's "duplicate

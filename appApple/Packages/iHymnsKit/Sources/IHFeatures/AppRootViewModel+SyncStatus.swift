@@ -30,7 +30,7 @@ extension AppRootViewModel {
     /// What the status line and banner should show right now.
     public func syncLine(now: Date = Date()) -> SyncLine {
         SyncStatusRules.derive(
-            signedIn: sessionState.isSignedIn, failure: syncMonitor.failure, writesPaused: writesPausedNow,
+            signedIn: sessionState.isSignedIn, connecting: syncMonitor.isConnecting, failure: syncMonitor.failure, writesPaused: writesPausedNow,
             waiting: syncMonitor.waiting, lastSuccessAt: syncMonitor.lastSuccessAt, now: now
         )
     }

@@ -112,11 +112,14 @@ struct MergeAskRulesTests {
         #expect(MergeAskRules.deviceOnlyRowText(count: 0).isEmpty)
     }
 
-    @Test("Neither choice is destructive: both buttons say so, and the words match the web's")
+    @Test("Neither choice is destructive: both buttons say so, and the hints do not promise a return at sign-out")
     func choices() {
         #expect(MergeAskRules.addLabel == "Add to My Account")
         #expect(MergeAskRules.keepLabel == "Keep Only on This Device")
         #expect(MergeAskRules.addHint.contains("Nothing is removed"))
-        #expect(MergeAskRules.keepHint.contains("come back when you sign out"))
+        #expect(MergeAskRules.keepHint.contains("only on this device"))
+        // Items kept only on this device never leave it, so no wording may promise they "come back" at sign-out.
+        #expect(!MergeAskRules.keepHint.contains("come back") && !MergeAskRules.detail.contains("come back"))
+        #expect(MergeAskRules.detail.contains("not sent anywhere"))
     }
 }

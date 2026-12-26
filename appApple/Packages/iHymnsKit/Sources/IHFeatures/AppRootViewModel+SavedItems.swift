@@ -60,10 +60,11 @@ extension AppRootViewModel {
         monitor.accountState = state
         monitor.isConnecting = state == .connecting
         if case .open(let account) = state {
-            if monitor.workerOpenId != account.openId { monitor.worker = nil; monitor.workerOpenId = nil }
+            if monitor.workerOpenId != account.openId { monitor.worker = nil; monitor.workerOpenId = nil; monitor.notSavedSetlists = [] }
         } else {
             monitor.worker = nil
             monitor.workerOpenId = nil
+            monitor.notSavedSetlists = []
         }
         let owner = state.editOwner
         if owner != monitor.savedOwner || !hasLoadedFavoritesFromCache && !hasLoadedSetlistsFromCache {
@@ -102,6 +103,9 @@ extension AppRootViewModel {
         return true
     }
 
+    /// Whether the account refused this set list on the latest run, so the screen shows "Not saved".
+    public func isNotSaved(setlistId: String) -> Bool { syncMonitor.notSavedSetlists.contains(setlistId) }
+
     /// Ids of the set lists hidden for their Undo time (not those whose delete is already being carried out).
     func heldForUndoSetlistIds() -> Set<String> {
         Set(pendingSetlistDeletes.filter { !$0.isCommitting }.map(\.id))
@@ -129,6 +133,8 @@ extension AppRootViewModel {
         guard let worker = monitor.worker else { return nil }
         let result = await worker.run(account: account, sending: !writesPausedNow)
         guard monitor.workerOpenId == account.openId else { return result }
+        // A complete run has looked at every set list, so what it refused is the whole "Not saved" picture.
+        if result.ending == .finished || result.ending == .paused { monitor.notSavedSetlists = Set(result.refusedLists.keys) }
         switch result.ending {
         case .finished: monitor.noteSuccess()
         case .paused: monitor.notePaused()
