@@ -22,6 +22,7 @@ public enum AccountReason: String, Sendable, CaseIterable {
     // Profile and password
     case reauthRequired = "reauth_required"
     case wrongPassword = "wrong_password"
+    case wrongEmailCode = "wrong_email_code"
     case emailInUse = "email_in_use"
     case invalidEmail = "invalid_email"
     case lastSignInMethod = "last_sign_in_method"

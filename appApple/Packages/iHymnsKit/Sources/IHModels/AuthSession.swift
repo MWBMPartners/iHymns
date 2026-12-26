@@ -95,10 +95,21 @@ public struct AuthUser: Sendable, Hashable, Codable, Identifiable {
     /// False until the link sent to the current address has been opened; `nil` when the server did not say.
     public let emailVerified: Bool?
 
+    /// #2300 A3: the address of the stored profile picture (a path on the site), present only while the
+    /// choice is "upload" and a photo exists. An "upload" choice with no address means the photo was taken
+    /// down (by an administrator) or never finished, and the person shows as their initials.
+    public let avatarPhotoUrl: String?
+
+    /// #2300 A3: whether the account has a password at all (`auth_me` sends it). `nil` when the server did
+    /// not say. An account made only through Apple has none, so the "password" proof is not offered.
+    public let hasPassword: Bool?
+
     public init(
         id: Int, username: String, displayName: String, role: String, avatarService: String? = nil,
-        email: String? = nil, emailVerified: Bool? = nil
+        email: String? = nil, emailVerified: Bool? = nil, avatarPhotoUrl: String? = nil, hasPassword: Bool? = nil
     ) {
+        self.avatarPhotoUrl = avatarPhotoUrl
+        self.hasPassword = hasPassword
         self.email = email
         self.emailVerified = emailVerified
         self.id = id
@@ -116,5 +127,7 @@ public struct AuthUser: Sendable, Hashable, Codable, Identifiable {
         case avatarService = "avatar_service"
         case email
         case emailVerified = "email_verified"
+        case avatarPhotoUrl = "avatar_photo_url"
+        case hasPassword = "has_password"
     }
 }

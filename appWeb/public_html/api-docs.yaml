@@ -5669,7 +5669,7 @@ paths:
         saved as not confirmed (`email_verified` false) until the link emailed to it is opened,
         waiting confirm / reset / sign-in-code links are cancelled, and the old address is told.
         Leaving `email` out leaves the address alone. Failures carry a machine `reason`
-        (`reauth_required` 401, `wrong_password` 401, `email_in_use` 409, `invalid_email` 400,
+        (`reauth_required` 401, `wrong_password` 401, `wrong_email_code` 401 (a wrong or expired emailed code), `email_in_use` 409, `invalid_email` 400,
         `last_sign_in_method` 409, `rate_limited` 429): branch on the status plus `reason`.
       security:
         - bearerAuth: []
