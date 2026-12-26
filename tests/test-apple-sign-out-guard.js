@@ -14,9 +14,10 @@
  * Detailed (rule #34, #35)
  * ------------------------
  * Files are found from the tree and comments removed. Nothing is a typed list of queues: the list of "unsent
- * change" queues is DERIVED from the offline store (every `func pending...Ops()`), and the list of things a
- * sign-out clears is derived from its `clear...` calls. Checks:
- *   1. every queue the offline store has (`pending<Name>Ops()` in IHPersistence) is counted in `prepareSignOut()`;
+ * change" stores is DERIVED from the offline store (every `func saved<Name>Rows(`, whose rows carry the unsent mark), and
+ * what a sign-out clears is `leaveAccount(`. Checks:
+ *   1. every saved-item store the offline store has (`saved<Name>Rows(` in IHPersistence) has its marked rows counted in
+ *      `countUnsentChanges()`, which `prepareSignOut()` calls;
  *   2. `prepareSignOut()` returns `.none` unless the account sync is on (`appStatus?.profileSync == true`) and
  *      signed in, flushes each queue it counts, and syncs the shared settings, all before it counts;
  *   3. the view model's `signOut(` and `signOutEverywhere(` both call `ensureNothingUnsent(` BEFORE the session
@@ -25,8 +26,8 @@
  *      A queue that cannot be READ is "unknown", never "zero": no queue count may use `try?` (which turns a
  *      failure into 0), `prepareSignOut()` must record `couldNotCount`, and `ensureNothingUnsent` must ask
  *      whenever `needsAsking` (something waiting OR unknown), not only when the total is above zero.
- *   5. every offline-store `clear...()` for personal data (favourites, set lists) that `resetLocalUserState`
- *      calls is one of the stores whose queue is counted, and the shared-settings notebook is forgotten there;
+ *   5. `resetLocalUserState` leaves the open account (`leaveAccount(`), which removes that account's saved items,
+ *      and the shared-settings notebook is forgotten there;
  *   6. self-tests: an uncounted queue, a missing early return, a check placed after the sign-out, and a screen
  *      that bypasses the view model are each reported.
  *
@@ -70,8 +71,8 @@ function funcBody(src, name) {
 function judge(src) {
     const problems = [];
     // 1. queues derived from the store
-    const queues = [...src.store.matchAll(/func\s+(pending[A-Za-z]*Ops)\s*\(/g)].map((m) => m[1]);
-    if (queues.length < 2) problems.push('expected at least 2 pending...Ops queues in the offline store, found ' + queues.length);
+    const queues = [...new Set([...src.store.matchAll(/func\s+(saved[A-Za-z]*Rows)\s*\(/g)].map((m) => m[1]))];
+    if (queues.length < 2) problems.push('expected at least 2 saved...Rows readers in the offline store, found ' + queues.length);
     const prepare = funcBody(src.check, 'prepareSignOut');
     if (prepare === null) return problems.concat('prepareSignOut() not found');
     // The counting lives in ONE function, `countUnsentChanges()`, that the sync status line uses too (#2300 A6, rule #35);
@@ -79,15 +80,15 @@ function judge(src) {
     const counter = funcBody(src.vmAll, 'countUnsentChanges');
     if (counter === null) return problems.concat('countUnsentChanges() not found');
     for (const q of queues) {
-        if (!new RegExp('\\b' + q + '\\s*\\(').test(counter)) problems.push('countUnsentChanges() does not count the "' + q + '" queue');
+        if (!new RegExp('\\b' + q + '\\s*\\([^)]*\\)\\s*\\.filter\\(\\\\\\.isMarked\\)').test(counter)) problems.push('countUnsentChanges() does not count the marked rows of "' + q + '"');
     }
     const callAt = prepare.search(/\bcountUnsentChanges\s*\(/);
     if (callAt < 0) problems.push('prepareSignOut() must count through countUnsentChanges(), the one counting function');
     // 2. early return, flush before count
     const earlyAt = prepare.search(/guard\s+appStatus\?\.profileSync\s*==\s*true[^\n]*else\s*\{\s*return\s*\.none\s*\}/);
     if (earlyAt < 0) problems.push('prepareSignOut() must return .none unless appStatus?.profileSync == true (and signed in)');
-    const flushes = [...prepare.matchAll(/\b(flushPending[A-Za-z]*|syncProfileSettings)\s*\(/g)];
-    if (flushes.length < queues.length + 1) problems.push('prepareSignOut() must flush every queue and sync the shared settings (found ' + flushes.length + ' flush/sync calls)');
+    const flushes = [...prepare.matchAll(/\b(syncAccount|syncProfileSettings)\s*\(/g)];
+    if (flushes.length < 2) problems.push('prepareSignOut() must send what is waiting (syncAccount) and sync the shared settings (found ' + flushes.length + ' flush/sync calls)');
     if (callAt >= 0 && flushes.some((m) => m.index > callAt)) problems.push('prepareSignOut() flushes after it has started counting');
     // 2b. a queue that cannot be read is unknown, never zero
     for (const q of queues) {
@@ -115,15 +116,7 @@ function judge(src) {
     const reset = funcBody(src.authVm, 'resetLocalUserState');
     if (reset === null) problems.push('resetLocalUserState() not found');
     else {
-        const clears = [...reset.matchAll(/offlineStore\.(clear[A-Za-z]*)\s*\(/g)].map((m) => m[1]);
-        const countedStores = queues.map((q) => q.replace(/^pending/, '').replace(/Ops$/, ''));   // Favorite, Setlist
-        for (const c of clears) {
-            const noun = c.replace(/^clear/, '').replace(/s$/, '');                              // Favorites -> Favorite
-            if (!countedStores.includes(noun)) problems.push('resetLocalUserState() clears "' + c + '" but no pending queue for it is counted');
-        }
-        for (const n of countedStores) {
-            if (!clears.some((c) => c.replace(/^clear/, '').replace(/s$/, '') === n)) problems.push('a queue for "' + n + '" is counted but resetLocalUserState() does not clear that store');
-        }
+        if (!/offlineStore\.leaveAccount\s*\(/.test(reset)) problems.push('resetLocalUserState() must leave the open account (offlineStore.leaveAccount), which removes its saved items');
         if (!/profileSync\.forget\s*\(/.test(reset)) problems.push('resetLocalUserState() must forget the shared-settings notebook (profileSync.forget)');
     }
     return problems;
@@ -148,9 +141,10 @@ check('the sign-out check holds on the real source', real.length === 0, real.joi
 /* ---- self-tests ---- */
 const mut = (src, from, to) => { const out = src.replace(from, to); if (out === src) throw new Error('self-test mutation changed nothing: ' + from); return out; };
 const with_ = (key, fn) => ({ ...sources, [key]: fn(sources[key]) });
-check('self-test: an uncounted queue is caught', judge(with_('vmAll', (c) => mut(c, /do \{ setlistOps = try await offlineStore\.pendingSetlistOps\(\)\.count \} catch \{ setlistOps = 0; couldNotCount = true \}/, 'setlistOps = 0'))).length > 0);
-check('self-test: counting a queue with try? (unreadable = 0) is caught', judge(with_('vmAll', (c) => mut(c, /do \{ favourites = try await offlineStore\.pendingFavoriteOps\(\)\.count \} catch \{ favourites = 0; couldNotCount = true \}/, 'favourites = (try? await offlineStore.pendingFavoriteOps().count) ?? 0'))).length > 0);
-check('self-test: an unreadable queue that does not set couldNotCount is caught', judge(with_('vmAll', (c) => mut(c, /catch \{ setlistOps = 0; couldNotCount = true \}/, 'catch { setlistOps = 0 }'))).length > 0);
+check('self-test: an uncounted store is caught', judge(with_('vmAll', (c) => mut(c, /do \{ lists = try await offlineStore\.savedSetlistRows\(owner: account\.owner\)\.filter\(\\\.isMarked\)\.count \} catch \{ couldNotCount = true \}/, 'lists = 0'))).length > 0);
+check('self-test: counting rows that are not only the marked ones is caught', judge(with_('vmAll', (c) => mut(c, /savedFavoriteRows\(owner: account\.owner\)\.filter\(\\\.isMarked\)\.count/, 'savedFavoriteRows(owner: account.owner).count'))).length > 0);
+check('self-test: counting a store with try? (unreadable = 0) is caught', judge(with_('vmAll', (c) => mut(c, /do \{ favourites = try await offlineStore\.savedFavoriteRows\(owner: account\.owner\)\.filter\(\\\.isMarked\)\.count \} catch \{ couldNotCount = true \}/, 'favourites = (try? await offlineStore.savedFavoriteRows(owner: account.owner).filter(\\.isMarked).count) ?? 0'))).length > 0);
+check('self-test: an unreadable store that does not set couldNotCount is caught', judge(with_('vmAll', (c) => mut(c, /catch \{ couldNotCount = true \}/, 'catch { }'))).length > 0);
 check('self-test: asking only when the total is above zero is caught', judge(with_('check', (c) => mut(c, /if unsent\.needsAsking \{/, 'if unsent.total > 0 {'))).length > 0);
 check('self-test: a missing early return is caught', judge(with_('check', (c) => mut(c, /guard appStatus\?\.profileSync == true[^\n]*\n/, '\n'))).length > 0);
 check('self-test: a check placed after the controller call is caught', judge(with_('vmAll', (c) =>
@@ -160,9 +154,9 @@ check('self-test: a screen that signs out through the controller is caught', (()
     const all = new Map(code); all.set('IHFeatures/SomeView.swift', 'func tapped() async { try? await viewModel.sessionController.signOut() }');
     return judge({ ...sources, all }).length > 0;
 })());
-check('self-test: a store cleared but never counted is caught', judge(with_('authVm', (c) => mut(c, /try\? await offlineStore\.clearSetlists\(\)/, 'try? await offlineStore.clearSetlists()\n        try? await offlineStore.clearSavedSongs()'))).length > 0);
+check('self-test: a reset that does not leave the account is caught', judge(with_('authVm', (c) => mut(c, /offlineStore\.leaveAccount\(/, 'offlineStore.somethingElse('))).length > 0);
 check('self-test: a discard that skips the check by default is caught', judge(with_('check', (c) => mut(c, /guard !discardUnsent else \{ return \}/, 'guard false else { return }'))).length > 0);
-check('self-test: a new queue nobody counts is caught', judge(with_('store', (s) => s + '\npublic func pendingTagOps() async throws -> [Int] { [] }\n')).length > 0);
+check('self-test: a new saved store nobody counts is caught', judge(with_('store', (s) => s + '\npublic func savedTagRows(owner: Int) async throws -> [Int] { [] }\n')).length > 0);
 
 if (failures > 0) {
     console.log('\n' + failures + ' check(s) FAILED');

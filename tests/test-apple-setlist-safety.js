@@ -68,7 +68,8 @@ function funcBody(code, name) {
 const safetyModel = strip(find('SetlistSafety.swift'), false);
 const vmSafety = strip(find('AppRootViewModel+SetlistSafety.swift'), false);
 const vmUndo = strip(find('AppRootViewModel+SetlistUndo.swift'), false);
-const vmSetlists = strip(find('AppRootViewModel+Setlists.swift'), false) + '\n' + strip(find('AppRootViewModel+SetlistSend.swift'), false);
+const vmSetlists = strip(find('AppRootViewModel+Setlists.swift'), false) + '\n' + strip(find('AppRootViewModel+SavedItems.swift'), false);
+const workerSrc = strip(find('AccountSyncWorker.swift'), false);
 const vmPrimary = strip(find('AppRootViewModel.swift'), false);
 const vmSignOut = strip(find('AppRootViewModel+SignOutCheck.swift'), false);
 const vmAuth = strip(find('AppRootViewModel+Auth.swift'), false);
@@ -94,24 +95,24 @@ function judgeDuplicate(model, vm) {
     if (!/songs:\s*songs/.test(body)) problems.push('the copy does not carry the songs');
     const d = funcBody(vm, 'duplicateSetlist');
     if (!/\.duplicate\(existingNames:/.test(d)) problems.push('duplicateSetlist does not use Setlist.duplicate');
-    if (!/persistAndSync\(touchedSetlistId:\s*copy\.id,\s*operation:\s*\.upsert\)/.test(d)) problems.push('the copy is not saved through the one outbox (persistAndSync)');
+    if (!/saveSetlistAsGiven\(copy\)/.test(d)) problems.push('the copy is not saved through the one store edit (saveSetlistAsGiven)');
     if (/Setlist\(/.test(d)) problems.push('duplicateSetlist builds a set list itself');
     return problems;
 }
-check('Duplicate copies a name and songs only, with a new id, through the one outbox', judgeDuplicate(safetyModel, vmSafety).length === 0, judgeDuplicate(safetyModel, vmSafety).join('\n        '));
+check('Duplicate copies a name and songs only, with a new id, through the one store edit', judgeDuplicate(safetyModel, vmSafety).length === 0, judgeDuplicate(safetyModel, vmSafety).join('\n        '));
 
 /* ---------- 2: restore saves the current state first ---------- */
 function judgeRestore(vm, allApp) {
     const problems = [];
     const body = funcBody(vm, 'useSetlistVersion');
     if (!body) return ['useSetlistVersion is missing'];
-    const push = body.search(/pushCurrentSetlistsToServer\(\)/);
+    const push = body.search(/await syncAccount\(\)/);
     const restore = body.search(/setlistVersionRestore\(/);
     if (push < 0) problems.push('the current state is not sent before restoring');
     if (restore < 0) problems.push('the restore call is missing');
     if (push >= 0 && restore >= 0 && push > restore) problems.push('the restore happens BEFORE the current state is saved');
-    if (!/guard\s+await\s+pushCurrentSetlistsToServer\(\)\s+else\s*\{\s*throw\s+SetlistVersionRestoreFailure\.currentCopyNotSaved/.test(body)) problems.push('a failed save does not stop the restore');
-    if (!/flushPendingSetlistOps\(\)/.test(body)) problems.push('waiting changes are not sent first');
+    const guardAt = body.search(/guard\s+await\s+setlistHasNoMark\(setlistId\)\s+else\s*\{\s*throw\s+SetlistVersionRestoreFailure\.currentCopyNotSaved\s*\}/);
+    if (guardAt < 0 || (restore >= 0 && guardAt > restore)) problems.push('a list the account has not confirmed does not stop the restore');
     if (!/refreshSetlistsFromServer\(\)/.test(body)) problems.push('the answer is not pulled back afterwards');
     const callers = allApp.filter(([, code]) => /\.setlistVersionRestore\(/.test(code)).map(([f]) => path.basename(f));
     if (callers.length !== 1 || callers[0] !== 'AppRootViewModel+SetlistSafety.swift') problems.push('setlistVersionRestore is called from: ' + callers.join(', '));
@@ -128,17 +129,17 @@ function judgeUndo(undo, setlists, primary, signOut, auth, list) {
     const sec = /setlistUndoWindow:\s*Duration\s*=\s*\.seconds\((\d+)\)/.exec(primary);
     if (!m || !sec || Number(m[1]) !== Number(sec[1]) * 1000) problems.push('the Undo time differs from the website (' + (m && m[1]) + ' ms vs ' + (sec && sec[1]) + ' s)');
     const real = funcBody(undo, 'commitSetlistDelete');
-    if (!/persistAndSync\(touchedSetlistId:\s*setlistId,\s*operation:\s*\.delete\)/.test(real)) problems.push('the real delete does not go through the one outbox');
+    if (!/removeStoredSetlist\(setlistId\)/.test(real)) problems.push('the real delete does not go through the one store edit (removeStoredSetlist)');
     const request = funcBody(undo, 'requestDeleteSetlist');
-    if (/persistAndSync|deleteSetlist\(|syncSetlists|apiClient/.test(request)) problems.push('requesting a delete sends or deletes at once');
+    if (/removeStoredSetlist|deleteSetlist\(|syncAccount|apiClient/.test(request)) problems.push('requesting a delete sends or deletes at once');
     if (!/Task\.sleep\(for:\s*window\)/.test(request)) problems.push('there is no wait before the real delete');
     if (!/commitSetlistDelete\(setlistId,\s*cancelTimer:\s*false\)/.test(request)) problems.push('the timer cancels itself (it would cancel its own request)');
     const undone = funcBody(undo, 'undoDeleteSetlist');
-    if (/apiClient|syncSetlists|operation:\s*\.delete/.test(undone)) problems.push('Undo talks to the server itself or queues a delete (nothing was sent, so nothing should be)');
-    if (!/persistAndSync\(touchedSetlistId:\s*setlistId,\s*operation:\s*\.upsert\)/.test(undone)) problems.push('Undo does not save the restored list again');
+    if (/apiClient|syncAccount|removeStoredSetlist|saveSetlistAsGiven/.test(undone)) problems.push('Undo talks to the server or changes the store itself (the list was never taken out, so nothing needs saving)');
     if (!/!\$0\.isCommitting/.test(undone)) problems.push('Undo is not refused once the delete is being carried out');
     if (!/setlists\.insert\(held\.setlist,\s*at:/.test(undone)) problems.push('Undo does not put the set list back');
-    if (!/withoutHeldDeletes\(/.test(setlists) || (setlists.match(/withoutHeldDeletes\(/g) || []).length < 3) problems.push('a refresh can show a set list that is waiting to be deleted');
+    if (!/setlists\s*=\s*withoutHeldDeletes\(/.test(setlists)) problems.push('the one place that shows set lists does not hide the ones waiting to be deleted');
+    if ([...setlists.matchAll(/(?<![.\w])setlists\s*=(?!=)\s*(?!\s|withoutHeldDeletes\(|\[\])/g)].length > 0) problems.push('set lists are put on screen somewhere other than show(_:)');
     const prep = funcBody(signOut, 'prepareSignOut');
     const commitAt = prep.search(/commitPendingSetlistDeletes\(\)/);
     const guardAt = prep.search(/guard\s+appStatus/);
@@ -150,29 +151,22 @@ function judgeUndo(undo, setlists, primary, signOut, auth, list) {
     if ((nonTv.match(/requestDeleteSetlist\(/g) || []).length < 3) problems.push('swipe, VoiceOver action and menu do not all use requestDeleteSetlist');
     return problems;
 }
-check('Delete waits ten seconds for Undo and is carried out through the one outbox', judgeUndo(vmUndo, vmSetlists, vmPrimary, vmSignOut, vmAuth, listView).length === 0, judgeUndo(vmUndo, vmSetlists, vmPrimary, vmSignOut, vmAuth, listView).join('\n        '));
+check('Delete waits ten seconds for Undo and is carried out through the one store edit', judgeUndo(vmUndo, vmSetlists, vmPrimary, vmSignOut, vmAuth, listView).length === 0, judgeUndo(vmUndo, vmSetlists, vmPrimary, vmSignOut, vmAuth, listView).join('\n        '));
 
 /* ---------- 4: sync keeps protocol 2 and sends ages ---------- */
-function judgeAges(setlists, model, endpointSrc, php) {
+function judgeAges(worker, model, endpointSrc, php) {
     const problems = [];
-    // The one real send, plus the first read after signing in, which is a send that carries no lists (`[]`).
-    const all = callArguments(setlists, 'syncSetlists');
-    const calls = all.filter((c) => !/^\s*\[\]\s*,/.test(c.args));
-    if (calls.length !== 1) problems.push('expected one set-list sync call, found ' + calls.length);
-    // Two: the first read in the refresh, and the read made before a person's first send.
-    if (all.length - calls.length > 2) problems.push('more than two sync calls that carry no lists');
-    for (const c of calls) {
-        if (!/\bages:/.test(c.args)) problems.push('the sync call does not pass ages:');
-        if (!/\bsince:/.test(c.args) || !/\bdeleted:/.test(c.args)) problems.push('the sync call lost since: or deleted:');
-    }
+    // Each list is sent on its own, with the age of its last edit; the age is never negative.
+    const sends = callArguments(worker, 'sendSetlist').filter((c) => /^\s*row\.setlist\b/.test(c.args) && /ageSeconds\s*:\s*age\b/.test(c.args));
+    if (sends.length < 1) problems.push('the worker does not pass ageSeconds when it sends a list');
+    if (!/let\s+age\s*=\s*Int\(max\(0,\s*now\(\)\.timeIntervalSince\(row\.editedAt\)\)\)/.test(worker)) problems.push('the age is not worked out from the row\'s own edit time and held at zero or more');
     if (!/ageSeconds/.test(model) || !/max\(0,/.test(model)) problems.push('AgedSetlist does not write a never-negative ageSeconds');
     if (!/AgedSetlist\(setlist:\s*\$0,\s*ageSeconds:\s*ages\[\$0\.id\]\)/.test(endpointSrc)) problems.push('the endpoint does not attach each list\'s age');
     if (!/ageSeconds/.test(php)) problems.push('the server no longer reads ageSeconds');
-    if (!/forget\(ids(?:\.filter\s*\{[^}]*\})?,\s*unchangedSince:/.test(setlists)) problems.push('notes are not cleared after a successful sync');
     return problems;
 }
 const apiPhp = web('api.php');
-check('The sync sends ageSeconds with since and deleted, and forgets notes once sent', judgeAges(vmSetlists, safetyModel, endpoints, apiPhp).length === 0, judgeAges(vmSetlists, safetyModel, endpoints, apiPhp).join('\n        '));
+check('Each list is sent with the age of its last edit', judgeAges(workerSrc, safetyModel, endpoints, apiPhp).length === 0, judgeAges(workerSrc, safetyModel, endpoints, apiPhp).join('\n        '));
 
 /* ---------- 5: no destructive step without a question; every control labelled ---------- */
 function judgeConfirm(deleted, versions) {
@@ -289,21 +283,22 @@ check('The new screens are gated to iOS, macOS and visionOS and never open the w
 check('self-test: a copy that keeps the original\'s extras is caught', judgeDuplicate(mutate(safetyModel, /extras:\s*\[:\]\s*\n\s*\)\n\s*\}/, 'extras: extras\n        )\n    }'), vmSafety).length > 0);
 check('self-test: a copy that keeps the old id is caught', judgeDuplicate(mutate(safetyModel, /id:\s*Setlist\.makeId\(\)/, 'id: id'), vmSafety).length > 0);
 check('self-test: a copy that names a share link is caught', judgeDuplicate(mutate(safetyModel, /songs:\s*songs,/, 'songs: songs, // shareId\n            shareId: shareId,'), vmSafety).length > 0);
-check('self-test: a copy that is not saved through the outbox is caught', judgeDuplicate(safetyModel, mutate(vmSafety, /persistAndSync\(touchedSetlistId:\s*copy\.id,\s*operation:\s*\.upsert\)/, 'noop()')).length > 0);
-check('self-test: restoring before saving is caught', judgeRestore(mutate(vmSafety, /guard await pushCurrentSetlistsToServer\(\) else \{ throw SetlistVersionRestoreFailure\.currentCopyNotSaved \}\n(\s*\/\/[^\n]*\n)*\s*try await apiClient\.setlistVersionRestore\(setlistId: setlistId, versionId: versionId\)/, 'try await apiClient.setlistVersionRestore(setlistId: setlistId, versionId: versionId)\n        guard await pushCurrentSetlistsToServer() else { throw SetlistVersionRestoreFailure.currentCopyNotSaved }'), allApp).length > 0);
-check('self-test: ignoring a failed save is caught', judgeRestore(mutate(vmSafety, /guard await pushCurrentSetlistsToServer\(\) else \{ throw SetlistVersionRestoreFailure\.currentCopyNotSaved \}/, '_ = await pushCurrentSetlistsToServer()'), allApp).length > 0);
+check('self-test: a copy that is not saved through the outbox is caught', judgeDuplicate(safetyModel, mutate(vmSafety, /saveSetlistAsGiven\(copy\)/, 'noop()')).length > 0);
+check('self-test: restoring before saving is caught', judgeRestore(mutate(mutate(vmSafety, /await syncAccount\(\)\n/, '\n'), /try await apiClient\.setlistVersionRestore\(setlistId: setlistId, versionId: versionId\)/, 'try await apiClient.setlistVersionRestore(setlistId: setlistId, versionId: versionId)\n        await syncAccount()'), allApp).length > 0);
+check('self-test: ignoring a failed save is caught', judgeRestore(mutate(vmSafety, /guard await setlistHasNoMark\(setlistId\) else \{ throw SetlistVersionRestoreFailure\.currentCopyNotSaved \}/, ''), allApp).length > 0);
 check('self-test: a second restore call site is caught', judgeRestore(vmSafety, allApp.concat([['X/Other.swift', 'try await apiClient.setlistVersionRestore(setlistId: a, versionId: 1)']])).length > 0);
 check('self-test: a different Undo time is caught', judgeUndo(vmUndo, vmSetlists, mutate(vmPrimary, /\.seconds\(10\)/, '.seconds(3)'), vmSignOut, vmAuth, listView).length > 0);
-check('self-test: sending at once on delete is caught', judgeUndo(mutate(vmUndo, /(func requestDeleteSetlist[^{]*\{)/, '$1 Task { await persistAndSync(touchedSetlistId: setlistId, operation: .delete) }'), vmSetlists, vmPrimary, vmSignOut, vmAuth, listView).length > 0);
+check('self-test: sending at once on delete is caught', judgeUndo(mutate(vmUndo, /(func requestDeleteSetlist[^{]*\{)/, '$1 Task { await removeStoredSetlist(setlistId) }'), vmSetlists, vmPrimary, vmSignOut, vmAuth, listView).length > 0);
 check('self-test: a timer that cancels itself is caught', judgeUndo(mutate(vmUndo, /cancelTimer:\s*false/, 'cancelTimer: true'), vmSetlists, vmPrimary, vmSignOut, vmAuth, listView).length > 0);
 check('self-test: Undo that talks to the server is caught', judgeUndo(mutate(vmUndo, /(func undoDeleteSetlist[^{]*\{)/, '$1 Task { _ = try? await apiClient.userSetlists() }'), vmSetlists, vmPrimary, vmSignOut, vmAuth, listView).length > 0);
 check('self-test: a refresh that can show a waiting delete is caught', judgeUndo(vmUndo, vmSetlists.replace(/withoutHeldDeletes\(/g, 'identity('), vmPrimary, vmSignOut, vmAuth, listView).length > 0);
+check('self-test: set lists put on screen outside show(_:) are caught', judgeUndo(vmUndo, vmSetlists + '\nfunc x() { setlists = other }', vmPrimary, vmSignOut, vmAuth, listView).length > 0);
 check('self-test: sign-out that does not commit waiting deletes is caught', judgeUndo(vmUndo, vmSetlists, vmPrimary, mutate(vmSignOut, /commitPendingSetlistDeletes\(\)/, 'noop()'), vmAuth, listView).length > 0);
 check('self-test: a screen that deletes at once is caught', judgeUndo(vmUndo, vmSetlists, vmPrimary, vmSignOut, vmAuth, mutate(listView, /rootViewModel\.requestDeleteSetlist\(setlist\.id\)\n(\s+)\} label: \{\n\s+Label\("Delete", systemImage: "trash"\)\n\s+\}\n\s+\}\n\s+\.swipeActions\(edge: \.leading\)/, 'Task { await rootViewModel.deleteSetlist(setlist.id) }\n$1} label: {\n Label("Delete", systemImage: "trash")\n }\n }\n .swipeActions(edge: .leading)')).length > 0);
-check('self-test: a sync that drops ages is caught', judgeAges(mutate(vmSetlists, /, ages: ages\)/, ')'), safetyModel, endpoints, apiPhp).length > 0);
-check('self-test: a negative age is caught', judgeAges(vmSetlists, mutate(safetyModel, /max\(0,\s*\$0\)/, '$0'), endpoints, apiPhp).length > 0);
-check('self-test: a server that stops reading ageSeconds is caught', judgeAges(vmSetlists, safetyModel, endpoints, apiPhp.replace(/ageSeconds/g, 'agex')).length > 0);
-check('self-test: notes never forgotten is caught', judgeAges(mutate(vmSetlists, /forget\(ids(?:\.filter\s*\{[^}]*\})?,\s*unchangedSince:/, 'noop(ids, since:'), safetyModel, endpoints, apiPhp).length > 0);
+check('self-test: a sync that drops ages is caught', judgeAges(mutate(workerSrc, /, ageSeconds: age\)/, ')'), safetyModel, endpoints, apiPhp).length > 0);
+check('self-test: a negative age is caught', judgeAges(workerSrc, mutate(safetyModel, /max\(0,\s*\$0\)/, '$0'), endpoints, apiPhp).length > 0);
+check('self-test: a server that stops reading ageSeconds is caught', judgeAges(workerSrc, safetyModel, endpoints, apiPhp.replace(/ageSeconds/g, 'agex')).length > 0);
+check('self-test: an age that can go negative is caught', judgeAges(mutate(workerSrc, /Int\(max\(0,\s*now\(\)\.timeIntervalSince\(row\.editedAt\)\)\)/, 'Int(now().timeIntervalSince(row.editedAt))'), safetyModel, endpoints, apiPhp).length > 0);
 check('self-test: Delete for good without the question is caught', judgeConfirm(mutate(deletedView, /confirmingForGood = list/, 'Task { await deleteForGood(list) }'), versionsView).length > 0);
 check('self-test: a second path to Delete for good is caught', judgeConfirm(deletedView + '\nButton("x") { Task { await deleteForGood(list) } }', versionsView).length > 0);
 check('self-test: Use this version without the question is caught', judgeConfirm(deletedView, versionsView + '\nButton("x") { Task { await use(version) } }').length > 0);

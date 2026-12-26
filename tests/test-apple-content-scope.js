@@ -61,7 +61,7 @@ t('launch applies the answer', /await applyContentScope\(status\?\.contentScope\
 const auth = strip('IHFeatures/AppRootViewModel+Auth.swift');
 const signInSync = strip('IHFeatures/AppRootViewModel+MergeAsk.swift');
 t('after sign-in the answer is asked for again', /await refreshCurrentUser\((?:resolvingUnknownOwner: false)?\)\s*(?:\/\/[^\n]*\s*)*await refreshContentScope\(\)/.test(signInSync));
-t('sign-out (and account deletion) empty a licensed reader\'s saved songs', /try\? await offlineStore\.clearSetlists\(\)\s*\}?\s*await clearContentScopeAtSignOut\(\)/.test(auth));
+t('sign-out (and account deletion) empty a licensed reader\'s saved songs', /leaveAccount\(openId:[\s\S]{0,900}?await refreshAccountState\(\)\s*(?:\/\/[^\n]*\s*)*await clearContentScopeAtSignOut\(\)/.test(auth));
 
 console.log(failed === 0 ? '\nAll assertions passed.' : `\n${failed} FAILED`);
 process.exit(failed === 0 ? 0 : 1);
