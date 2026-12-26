@@ -48,30 +48,35 @@ extension AppRootViewModelSetlistsTests {
             await MainActor.run { viewModel.requestDeleteSetlist(second.id) }
             #expect(await viewModel.setlists.map(\.id) == [first.id])
             #expect(await viewModel.pendingSetlistDeletes.map(\.id) == [second.id])
-            // Nothing is named as deleted yet.
-            #expect(try await viewModel.offlineStore.pendingDeletedSetlistIds().isEmpty)
+            // Nothing is marked as removed yet.
+            #expect(await viewModel.markedSetlistRows().allSatisfy { !$0.removed })
             await viewModel.undoDeleteSetlist(second.id)
             #expect(await viewModel.setlists.map(\.id) == [second.id, first.id])
             #expect(await viewModel.pendingSetlistDeletes.isEmpty)
-            #expect(try await viewModel.offlineStore.pendingDeletedSetlistIds().isEmpty)
+            #expect(await viewModel.markedSetlistRows().allSatisfy { !$0.removed })
         }
     }
 
-    @Test("Undo saves the restored list again, so it is on the device and queued while sending is held")
-    func undoSavesAgain() async throws {
+    @Test("Undo brings the list back without anything being saved or sent: it was never taken out of the store")
+    func undoSavesNothing() async throws {
         try await MockTransportLock.shared.withLock { () async throws in
             defer { MockURLProtocol.requestHandler = nil }
             let viewModel = try await makeViewModel(setlistSyncStateStore: throwawayState(), setlistEditStampStore: throwawayStamps())
             try await signIn(viewModel)
             MockURLProtocol.requestHandler = Self.offlineHandler
             let made = await viewModel.createSetlist(name: "Keep me")
-            // Something else clears the local copy and the queue while the delete is waiting.
+            let before = await viewModel.markedSetlistRows().map(\.id)
+            let sends = SetlistActionLog()
+            MockURLProtocol.requestHandler = { request in
+                sends.add(Self.action(of: request) ?? "")
+                return Self.offlineHandler(request)
+            }
             await MainActor.run { viewModel.requestDeleteSetlist(made.id) }
-            try await viewModel.offlineStore.deleteSetlistLocally(made.id)
-            try await viewModel.offlineStore.clearAllPendingSetlistOps()
             await viewModel.undoDeleteSetlist(made.id)
-            #expect(try await viewModel.offlineStore.allSetlists().map(\.id) == [made.id])
-            #expect(try await viewModel.offlineStore.pendingSetlistOps().map(\.setlistId) == [made.id])
+            #expect(await viewModel.setlists.map(\.id) == [made.id])
+            #expect(await viewModel.storedSetlists().map(\.id) == [made.id])
+            #expect(await viewModel.markedSetlistRows().map(\.id) == before)
+            #expect(!sends.all.contains("user_setlists_sync"))
         }
     }
 
@@ -85,14 +90,9 @@ extension AppRootViewModelSetlistsTests {
             let held = await viewModel.createSetlist(name: "Waiting")     // queued: offline
             let other = await viewModel.createSetlist(name: "Other")
             await MainActor.run { viewModel.requestDeleteSetlist(held.id) }
-            MockURLProtocol.requestHandler = { request in
-                Self.action(of: request) == "user_setlists_sync"
-                    ? (Self.response(status: 200), Data(#"{"setlists":[{"id":"\#(other.id)","name":"Other","songs":[]}],"syncedAt":"2026-12-26 10:00:00"}"#.utf8))
-                    : Self.offlineHandler(request)
-            }
+            MockURLProtocol.requestHandler = { request in Self.echoingSetlistsSend(request) ?? Self.offlineHandler(request) }
             _ = await viewModel.renameSetlist(other.id, to: "Other 2")      // a successful sync
-            let queued = try await viewModel.offlineStore.pendingSetlistOps().map(\.setlistId)
-            #expect(queued.contains(held.id))
+            #expect(await viewModel.storedSetlists().map(\.id).contains(held.id))
             MockURLProtocol.requestHandler = Self.offlineHandler
             await viewModel.undoDeleteSetlist(held.id)
             #expect(await viewModel.setlists.map(\.id).contains(held.id))
@@ -115,7 +115,7 @@ extension AppRootViewModelSetlistsTests {
             await viewModel.commitSetlistDelete(made.id)
             #expect(await viewModel.setlists.isEmpty)
             #expect(await viewModel.pendingSetlistDeletes.isEmpty)
-            #expect(try await viewModel.offlineStore.pendingDeletedSetlistIds() == [made.id])
+            #expect(await viewModel.markedSetlistRows().filter(\.removed).map(\.id) == [made.id])
         }
     }
 
@@ -143,7 +143,7 @@ extension AppRootViewModelSetlistsTests {
             MockURLProtocol.requestHandler = Self.offlineHandler
             try await Task.sleep(for: .milliseconds(900))
             #expect(await viewModel.pendingSetlistDeletes.isEmpty)
-            #expect(try await viewModel.offlineStore.pendingDeletedSetlistIds() == [made.id])
+            #expect(await viewModel.markedSetlistRows().filter(\.removed).map(\.id) == [made.id])
             #expect(await viewModel.setlists.isEmpty)
         }
     }
@@ -159,7 +159,7 @@ extension AppRootViewModelSetlistsTests {
             await MainActor.run { viewModel.requestDeleteSetlist(made.id) }
             _ = await viewModel.prepareSignOut()
             #expect(await viewModel.pendingSetlistDeletes.isEmpty)
-            #expect(try await viewModel.offlineStore.pendingDeletedSetlistIds() == [made.id])
+            #expect(await viewModel.markedSetlistRows().filter(\.removed).map(\.id) == [made.id])
         }
     }
 
@@ -185,27 +185,6 @@ extension AppRootViewModelSetlistsTests {
         }
     }
 
-    @Test("A local edit leaves a note that is kept while offline and forgotten after a successful sync")
-    func editNoteLifecycle() async throws {
-        try await MockTransportLock.shared.withLock { () async throws in
-            defer { MockURLProtocol.requestHandler = nil }
-            let stamps = throwawayStamps()
-            let viewModel = try await makeViewModel(setlistSyncStateStore: throwawayState(), setlistEditStampStore: stamps)
-            try await signIn(viewModel)
-            MockURLProtocol.requestHandler = Self.offlineHandler
-            let made = await viewModel.createSetlist(name: "Edited")
-            #expect(stamps.stamp(for: made.id) != nil)
-            MockURLProtocol.requestHandler = { request in
-                if Self.action(of: request) == "user_setlists_sync" {
-                    return (Self.response(status: 200), Data(#"{"setlists":[{"id":"\#(made.id)","name":"Edited","songs":[]}],"syncedAt":"2026-12-26 10:00:00"}"#.utf8))
-                }
-                return (Self.response(status: 200), Data("{}".utf8))
-            }
-            await viewModel.flushPendingSetlistOps()
-            #expect(stamps.stamp(for: made.id) == nil)
-        }
-    }
-
     @Test("Use this version saves the current copy FIRST, then restores, then pulls")
     func versionRestoreOrder() async throws {
         try await MockTransportLock.shared.withLock { () async throws in
@@ -221,6 +200,8 @@ extension AppRootViewModelSetlistsTests {
                 switch action {
                 case "user_setlists_sync":
                     return (Self.response(status: 200), Data(#"{"setlists":[{"id":"\#(made.id)","name":"Mine","songs":[]}],"syncedAt":"2026-12-26 10:00:00"}"#.utf8))
+                case "favorites":
+                    return (Self.response(status: 200), Data(#"{"favorites":[]}"#.utf8))
                 case "setlist_version_restore":
                     return (Self.response(status: 200), Data(#"{"ok":true,"setlist":{"id":"\#(made.id)","name":"Old","songs":[]}}"#.utf8))
                 case "user_setlists":

@@ -13,6 +13,7 @@
 // latest refusal cannot clear it (`refusalSeq`), because it may be older than the refusal.
 import Foundation
 import IHModels
+import IHPersistence
 
 /// The open question: "This device has 2 set lists that aren't in your account. Add them?"
 public struct MergeQuestion: Equatable, Sendable, Identifiable {
@@ -109,6 +110,21 @@ public final class SyncStatusMonitor {
     @ObservationIgnored var lastStatusReadAt: Date?
     @ObservationIgnored var owner = DataOwnerStore()
     @ObservationIgnored var setAside = SetAsideStore()
+
+    // MARK: Saved items (#2300 S6): the one place the screen's favourites and set lists come from.
+    /// Which of the three states applies (plan section 2.3). Worked out by `AppRootViewModel.refreshAccountState()`.
+    @ObservationIgnored var accountState: AccountSyncState = .noAccount
+    /// Whose items the screen shows now. `nil` while connecting (nothing is shown).
+    @ObservationIgnored var savedOwner: SavedOwner?
+    /// The number of the newest snapshot shown. `show(_:)` ignores an older one.
+    @ObservationIgnored var savedNumber = 0
+    /// How many items are kept only on this device (for the "N items only on this device" row, step S7).
+    public internal(set) var deviceOnlyCount = 0
+    /// True while the person is signed in but the account number is not known yet. Nothing can be edited or sent.
+    public internal(set) var isConnecting = false
+    /// The one worker for the open account, and the opening it belongs to.
+    @ObservationIgnored var worker: AccountSyncWorker?
+    @ObservationIgnored var workerOpenId: String?
 
     public init() {}
 

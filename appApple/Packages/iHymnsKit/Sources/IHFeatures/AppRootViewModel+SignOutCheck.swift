@@ -67,26 +67,11 @@ extension AppRootViewModel {
         // and counted, never quietly dropped by the clear that follows (phase A5).
         await commitPendingSetlistDeletes()
         guard appStatus?.profileSync == true, await isSignedInNow() else { return .none }
-        await flushPendingFavoriteOps()
-        await flushPendingSetlistOps()
+        await syncAccount()
         await syncProfileSettings()
         // The counting is `countUnsentChanges()` (`AppRootViewModel+SyncStatus.swift`), the one function the sync status
         // line uses too. A queue that cannot be read is "unknown", not "zero" (`couldNotCount`).
-        let counted = await countUnsentChanges()
-        // Items waiting on the "add this device's items?" question have not reached the account either.
-        if let question = syncMonitor.mergeQuestion {
-            return UnsentChanges(
-                favourites: counted.favourites + question.favorites, setlists: counted.setlists + question.setlists,
-                settings: counted.settings, couldNotCount: counted.couldNotCount
-            )
-        }
-        // Who is signed in is not known (or a question was left open): the device's own items count as unsent too,
-        // without counting a queued item twice.
-        guard syncMonitor.deviceItemsUndecided else { return counted }
-        return UnsentChanges(
-            favourites: max(counted.favourites, favorites.count), setlists: max(counted.setlists, setlists.count),
-            settings: counted.settings, couldNotCount: counted.couldNotCount
-        )
+        return await countUnsentChanges()
     }
 
     /// Throws `SignOutBlockedByUnsentChanges` when there is unsent data and the caller did not say to discard it.

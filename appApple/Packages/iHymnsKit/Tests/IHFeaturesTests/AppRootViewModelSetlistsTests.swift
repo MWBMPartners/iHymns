@@ -47,6 +47,20 @@ import IHAPITestSupport
 @testable import IHModels
 @testable import IHPersistence
 
+extension AppRootViewModel {
+    /// The set lists stored for whoever is being edited now (open account, or the device when signed out), not counting removed ones.
+    func storedSetlists() async -> [Setlist] {
+        guard let owner = await refreshAccountState().editOwner else { return [] }
+        return ((try? await offlineStore.savedSetlistRows(owner: owner)) ?? []).filter { !$0.isRemoved }.map(\.setlist)
+    }
+
+    /// Rows of the open account that have not reached the account yet: (list id, is a removal).
+    func markedSetlistRows() async -> [(id: String, removed: Bool)] {
+        guard let owner = await refreshAccountState().editOwner else { return [] }
+        return ((try? await offlineStore.savedSetlistRows(owner: owner)) ?? []).filter(\.isMarked).map { ($0.setlist.id, $0.isRemoved) }
+    }
+}
+
 @Suite("AppRootViewModel setlists (#181)", .serialized)
 struct AppRootViewModelSetlistsTests {
 
@@ -77,6 +91,7 @@ struct AppRootViewModelSetlistsTests {
         setlistSyncStateStore: SetlistSyncStateStore = SetlistSyncStateStore(),
         setlistEditStampStore: SetlistEditStampStore = SetlistEditStampStore()
     ) throws -> AppRootViewModel {
+        Self.fakeAccountLists.reset()
         let apiClient = APIClient(environment: .dev, session: MockURLProtocol.makeSession(), retryBaseDelaySeconds: 0.001)
         let sessionController = SessionController(tokenStore: InMemoryTokenStore(), apiClient: apiClient)
         return AppRootViewModel(
@@ -116,12 +131,46 @@ struct AppRootViewModelSetlistsTests {
             case "favorites":
                 return (Self.response(status: 200), Data(#"{"favorites":[]}"#.utf8))
             case "user_setlists":
-                return (Self.response(status: 200), Data(#"{"setlists":[]}"#.utf8))
+                return Self.echoingSetlistsSend(request) ?? (Self.response(status: 200), Data(#"{"setlists":[]}"#.utf8))
             default:
                 return (Self.response(status: 200), Data("{}".utf8))
             }
         }
         try await viewModel.signIn(username: "jane", password: "hunter2")
+    }
+
+    /// The account's lists as the pretend server holds them. Reset by `makeViewModel()`.
+    final class FakeAccountLists: @unchecked Sendable {
+        private let lock = NSLock()
+        private var order: [String] = []
+        private var lists: [String: [String: Any]] = [:]
+        func reset() { lock.lock(); order = []; lists = [:]; lock.unlock() }
+        fileprivate func apply(sent: [[String: Any]], deleted: [String]) {
+            lock.lock(); defer { lock.unlock() }
+            for item in sent { if let id = item["id"] as? String { if lists[id] == nil { order.append(id) }; lists[id] = item } }
+            for id in deleted { lists[id] = nil; order.removeAll { $0 == id } }
+        }
+        var all: [[String: Any]] { lock.lock(); defer { lock.unlock() }; return order.compactMap { lists[$0] } }
+    }
+    static let fakeAccountLists = FakeAccountLists()
+
+    /// Answers a set-list request the way an account that keeps everything it is given does: a send is kept and echoed
+    /// (a removal is named in `tombstones`), and a read returns what is kept.
+    static func echoingSetlistsSend(_ request: URLRequest) -> (HTTPURLResponse, Data)? {
+        let name = action(of: request)
+        if name == "user_setlists" {
+            let data = (try? JSONSerialization.data(withJSONObject: ["setlists": fakeAccountLists.all])) ?? Data()
+            return (response(status: 200), data)
+        }
+        guard name == "user_setlists_sync" else { return nil }
+        let object = (try? JSONSerialization.jsonObject(with: RequestHarness.bodyData(of: request))) as? [String: Any]
+        let deleted = (object?["deleted"] as? [Any] ?? []).compactMap { $0 as? String }
+        fakeAccountLists.apply(sent: object?["setlists"] as? [[String: Any]] ?? [], deleted: deleted)
+        let reply: [String: Any] = [
+            "setlists": fakeAccountLists.all, "syncedAt": "2026-12-26 10:00:00",
+            "tombstones": deleted.map { ["id": $0, "reason": "user"] }
+        ]
+        return (response(status: 200), (try? JSONSerialization.data(withJSONObject: reply)) ?? Data())
     }
 
     /// A `requestHandler` that fails EVERY `user_setlists_sync` attempt with
@@ -149,27 +198,20 @@ struct AppRootViewModelSetlistsTests {
             try await signIn(viewModel) { request, action in
                 guard action == "user_setlists_sync" else { return nil }
                 seenSync.set(request)
-                return (Self.response(status: 200), Data(#"{"setlists":[{"id":"slist-echoed","name":"Sunday Service","songs":[]}],"syncedAt":"2026-12-26 10:00:00"}"#.utf8))
+                return Self.echoingSetlistsSend(request)
             }
 
             let created = await viewModel.createSetlist(name: "Sunday Service")
 
-            // The optimistic local create is real: a fresh, `slist-`
-            // -prefixed id (per `Setlist.makeId()`) with the right name —
-            // true regardless of what the server ends up echoing back.
             #expect(created.name == "Sunday Service")
             #expect(created.id.hasPrefix("slist-"))
-
-            // A POST sync was genuinely attempted.
             #expect(seenSync.current?.httpMethod == "POST")
             #expect(seenSync.current?.url?.query?.contains("action=user_setlists_sync") == true)
 
-            // A successful sync's AUTHORITATIVE response is what `setlists`/
-            // the on-disk cache settle to afterwards.
-            #expect(await viewModel.setlists.map(\.id) == ["slist-echoed"])
-            let cached = try await viewModel.offlineStore.allSetlists()
-            #expect(cached.map(\.id) == ["slist-echoed"])
-            #expect(try await viewModel.offlineStore.pendingSetlistOps().isEmpty)
+            // The account kept it, so it is on screen and on the device, and nothing is marked as waiting.
+            #expect(await viewModel.setlists.map(\.id) == [created.id])
+            #expect(await viewModel.storedSetlists().map(\.id) == [created.id])
+            #expect(await viewModel.markedSetlistRows().isEmpty)
         }
     }
 
@@ -200,7 +242,7 @@ struct AppRootViewModelSetlistsTests {
             await viewModel.renameSetlist(setlist.id, to: "Renamed")
 
             #expect(await viewModel.setlists.first { $0.id == setlist.id }?.name == "Renamed")
-            let cached = try await viewModel.offlineStore.allSetlists()
+            let cached = await viewModel.storedSetlists()
             #expect(cached.first { $0.id == setlist.id }?.name == "Renamed")
         }
     }
@@ -232,12 +274,11 @@ struct AppRootViewModelSetlistsTests {
             await viewModel.deleteSetlist(setlist.id)
 
             #expect(await viewModel.setlists.contains { $0.id == setlist.id } == false)
-            #expect(try await viewModel.offlineStore.allSetlists().isEmpty)
-            // Queued to tell the server once reachable — `.delete`, not
-            // `.upsert` (see `PendingSetlistOp`'s own header on why the
-            // KIND is still recorded even though replay is a bulk push).
-            let pending = try await viewModel.offlineStore.pendingSetlistOps()
-            #expect(pending.first?.kind == .delete)
+            #expect(await viewModel.storedSetlists().isEmpty)
+            // Kept as a marked removal, to tell the account once it can be reached.
+            let marked = await viewModel.markedSetlistRows()
+            #expect(marked.map(\.id) == [setlist.id])
+            #expect(marked.first?.removed == true)
         }
     }
 
@@ -261,7 +302,7 @@ struct AppRootViewModelSetlistsTests {
             await viewModel.addSong(entry, to: setlist.id)
             #expect(await viewModel.setlists.first { $0.id == setlist.id }?.songs.count == 1)
 
-            let cached = try await viewModel.offlineStore.allSetlists()
+            let cached = await viewModel.storedSetlists()
             #expect(cached.first { $0.id == setlist.id }?.songs.map(\.songId) == [entry.songId])
         }
     }
@@ -286,7 +327,7 @@ struct AppRootViewModelSetlistsTests {
             await viewModel.removeSong(songId: songId, from: setlist.id)
 
             #expect(await viewModel.setlists.first { $0.id == setlist.id }?.songs.map(\.songId) == [otherSongId])
-            let cached = try await viewModel.offlineStore.allSetlists()
+            let cached = await viewModel.storedSetlists()
             #expect(cached.first { $0.id == setlist.id }?.songs.map(\.songId) == [otherSongId])
         }
     }
@@ -323,13 +364,13 @@ struct AppRootViewModelSetlistsTests {
             // SAME `OfflineStore` instance reflects the reordered array,
             // even though the server was unreachable for every one of these
             // calls.
-            let cached = try await viewModel.offlineStore.allSetlists()
+            let cached = await viewModel.storedSetlists()
             #expect(cached.first { $0.id == setlist.id }?.songs.map(\.songId) == [second, third, first])
 
             // And it's queued to tell the server once reachable.
-            let pending = try await viewModel.offlineStore.pendingSetlistOps()
-            #expect(pending.map(\.setlistId) == [setlist.id])
-            #expect(pending.first?.kind == .upsert)
+            let marked = await viewModel.markedSetlistRows()
+            #expect(marked.map(\.id) == [setlist.id])
+            #expect(marked.first?.removed == false)
         }
     }
 }

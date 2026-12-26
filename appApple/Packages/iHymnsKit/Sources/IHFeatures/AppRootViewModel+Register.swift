@@ -23,11 +23,9 @@ extension AppRootViewModel {
     public func register(
         username: String, password: String, displayName: String?, email: String, captchaToken: String? = nil
     ) async throws {
-        try await holdingDecision {
-            try await sessionController.register(
-                username: username, password: password, displayName: displayName, email: email, captchaToken: captchaToken
-            )
-        }
+        try await sessionController.register(
+            username: username, password: password, displayName: displayName, email: email, captchaToken: captchaToken
+        )
         await syncAfterSignIn(interactive: true)
     }
 

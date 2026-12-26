@@ -97,8 +97,6 @@ enum RequestHarness {
             setlistEditStampStore: SetlistEditStampStore(defaults: defaults),
             profileSync: ProfileSyncCoordinator(schema: try ProfileSchema.bundled(), defaults: defaults)
         )
-        viewModel.syncMonitor.owner = DataOwnerStore(defaults: defaults)
-        viewModel.syncMonitor.setAside = SetAsideStore(defaults: defaults)
         MockURLProtocol.requestHandler = { request in
             let name = action(of: request)
             if name == "auth_me" { return (response(status: 200), Data(#"{"user":{"id":7,"username":"j","display_name":"J","role":"user"}}"#.utf8)) }
@@ -107,6 +105,7 @@ enum RequestHarness {
         }
         try await viewModel.sessionController.signIn(token: "t")
         await viewModel.refreshCurrentUser()
+        await viewModel.refreshAccountState()
         return viewModel
     }
 
@@ -114,9 +113,7 @@ enum RequestHarness {
     @MainActor
     static func localSetlist(_ viewModel: AppRootViewModel, name: String = "Sunday") async throws -> Setlist {
         let list = Setlist(id: Setlist.makeId(), name: name)
-        try await viewModel.offlineStore.upsertSetlist(list)
-        viewModel.hasLoadedSetlistsFromCache = false
-        await viewModel.loadSetlistsIfNeeded()
+        await viewModel.saveSetlistAsGiven(list)
         return list
     }
 }

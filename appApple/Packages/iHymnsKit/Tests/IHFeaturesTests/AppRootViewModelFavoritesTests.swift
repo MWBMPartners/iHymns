@@ -105,35 +105,56 @@ struct AppRootViewModelFavoritesTests {
         try await viewModel.signIn(username: "jane", password: "hunter2")
     }
 
+    /// A pretend favourites list on the account: it keeps what it is sent and answers a read with what it holds.
+    private final class FavouriteServer: @unchecked Sendable {
+        private let lock = NSLock()
+        private var ids: [String: [String]] = [:]
+        var tags: [String: [String]] = [:]
+        var failSends = false
+        func set(_ list: [String]) { lock.lock(); ids = Dictionary(uniqueKeysWithValues: list.map { ($0, []) }); lock.unlock() }
+        func route(_ request: URLRequest, _ action: String?) -> (HTTPURLResponse, Data)? {
+            lock.lock(); defer { lock.unlock() }
+            func body() -> [String: Any] { (try? JSONSerialization.jsonObject(with: RequestHarness.bodyData(of: request))) as? [String: Any] ?? [:] }
+            func reply() -> Data {
+                let list = ids.keys.sorted().map { ["id": $0, "tags": tags[$0] ?? []] as [String: Any] }
+                return (try? JSONSerialization.data(withJSONObject: ["favorites": list, "truncated": false])) ?? Data()
+            }
+            switch action {
+            case "favorites_sync":
+                if failSends { return (Self.response(status: 503), Data()) }
+                for item in body()["favorites"] as? [[String: Any]] ?? [] { if let id = item["id"] as? String { ids[id] = [] } }
+                return (Self.response(status: 200), reply())
+            case "favorites_remove":
+                if failSends { return (Self.response(status: 503), Data()) }
+                let text = String(decoding: RequestHarness.bodyData(of: request), as: UTF8.self)
+                for id in Array(ids.keys) where text.contains(id) { ids[id] = nil }
+                return (Self.response(status: 200), Data(#"{"ok":true}"#.utf8))
+            case "favorites":
+                return (Self.response(status: 200), reply())
+            default:
+                return nil
+            }
+        }
+        private static func response(status: Int) -> HTTPURLResponse { AppRootViewModelFavoritesTests.response(status: status) }
+    }
+
     @Test("toggleFavorite (add) is optimistic, persists to disk, and syncs to the server")
     func toggleFavoriteAddsAndSyncs() async throws {
         try await MockTransportLock.shared.withLock { () async throws in
             defer { MockURLProtocol.requestHandler = nil }
             let viewModel = try await makeViewModel()
-            let seenSync = LockedBox<URLRequest>()
-
-            try await signIn(viewModel) { request, action in
-                guard action == "favorites_sync" else { return nil }
-                seenSync.set(request)
-                return (Self.response(status: 200), Data(#"{"favorites":[{"id":"MP-1008","tags":[]}]}"#.utf8))
-            }
-
+            let server = FavouriteServer()
+            try await signIn(viewModel) { request, action in server.route(request, action) }
             let songId = try #require(SongID(rawValue: "MP-1008"))
             await viewModel.toggleFavorite(songId: songId, title: "Amazing Grace", songbookAbbreviation: "MP", number: 1008)
 
             #expect(await viewModel.isFavorite(songId) == true)
             #expect(await viewModel.favorites.first?.title == "Amazing Grace")
-            #expect(seenSync.current?.httpMethod == "POST")
-
-            // Persisted to the on-disk cache too, not just the in-memory
-            // mirror — offline-first survives a "relaunch" (a fresh read
-            // through the SAME OfflineStore instance, simulating the next
-            // launch's `loadFavoritesIfNeeded()`).
-            let cached = try await viewModel.offlineStore.allFavorites()
-            #expect(cached.map(\.songId) == [songId])
-
-            // Nothing left queued — the sync succeeded first try.
-            #expect(try await viewModel.offlineStore.pendingFavoriteOps().isEmpty)
+            let account = try #require(try await viewModel.offlineStore.openAccount())
+            let rows = try await viewModel.offlineStore.savedFavoriteRows(owner: account.owner)
+            #expect(rows.map(\.favorite.songId) == [songId])
+            // The account took it, so nothing is marked as waiting any more.
+            #expect(rows.allSatisfy { !$0.isMarked })
         }
     }
 
@@ -142,125 +163,89 @@ struct AppRootViewModelFavoritesTests {
         try await MockTransportLock.shared.withLock { () async throws in
             defer { MockURLProtocol.requestHandler = nil }
             let viewModel = try await makeViewModel()
-            let songId = try #require(SongID(rawValue: "MP-1008"))
-
-            // Seed: add it first, through the real add path.
-            try await signIn(viewModel) { _, action in
-                guard action == "favorites_sync" else { return nil }
-                return (Self.response(status: 200), Data(#"{"favorites":[{"id":"MP-1008","tags":[]}]}"#.utf8))
+            let server = FavouriteServer()
+            let seenRemove = LockedBox<URLRequest>()
+            try await signIn(viewModel) { request, action in
+                if action == "favorites_remove" { seenRemove.set(request) }
+                return server.route(request, action)
             }
+            let songId = try #require(SongID(rawValue: "MP-1008"))
             await viewModel.toggleFavorite(songId: songId, title: "Amazing Grace", songbookAbbreviation: "MP", number: 1008)
             #expect(await viewModel.isFavorite(songId) == true)
-
-            // Now remove it.
-            let seenRemove = LockedBox<URLRequest>()
-            MockURLProtocol.requestHandler = { request in
-                if Self.action(of: request) == "favorites_remove" {
-                    seenRemove.set(request)
-                    return (Self.response(status: 200), Data(#"{"ok":true}"#.utf8))
-                }
-                return (Self.response(status: 200), Data("{}".utf8))
-            }
             await viewModel.toggleFavorite(songId: songId, title: "Amazing Grace", songbookAbbreviation: "MP", number: 1008)
 
             #expect(await viewModel.isFavorite(songId) == false)
             #expect(seenRemove.current?.url?.query?.contains("action=favorites_remove") == true)
-            #expect(try await viewModel.offlineStore.allFavorites().isEmpty)
+            let account = try #require(try await viewModel.offlineStore.openAccount())
+            #expect(try await viewModel.offlineStore.savedFavoriteRows(owner: account.owner).isEmpty)
         }
     }
 
-    @Test("toggleFavorite queues a PendingFavoriteOp when the immediate sync fails, and flushPendingFavoriteOps replays it once reachable")
-    func toggleFavoriteQueuesOnFailureThenFlushes() async throws {
+    @Test("A favourite added while the account cannot be reached stays marked on the device, and a later run sends it")
+    func toggleFavoriteStaysMarkedThenFlushes() async throws {
         try await MockTransportLock.shared.withLock { () async throws in
             defer { MockURLProtocol.requestHandler = nil }
             let viewModel = try await makeViewModel()
+            let server = FavouriteServer()
+            server.failSends = true
+            try await signIn(viewModel) { request, action in server.route(request, action) }
             let songId = try #require(SongID(rawValue: "MP-1008"))
-
-            // First: favourite it while "offline" — favorites_sync 503s.
-            try await signIn(viewModel) { _, action in
-                guard action == "favorites_sync" else { return nil }
-                return (Self.response(status: 503), Data())
-            }
             await viewModel.toggleFavorite(songId: songId, title: "Amazing Grace", songbookAbbreviation: "MP", number: 1008)
 
-            // The UI-visible state already reflects the favourite — this IS
-            // the "works instantly even offline" contract.
+            // Works instantly even offline.
             #expect(await viewModel.isFavorite(songId) == true)
-            let queuedBeforeFlush = try await viewModel.offlineStore.pendingFavoriteOps()
-            #expect(queuedBeforeFlush.count == 1)
-            #expect(queuedBeforeFlush.first?.kind == .add)
+            let account = try #require(try await viewModel.offlineStore.openAccount())
+            #expect(try await viewModel.offlineStore.savedFavoriteRows(owner: account.owner).filter(\.isMarked).count == 1)
 
-            // Now "come back online" — favorites_sync succeeds — and flush.
-            let seenFlushRequest = LockedBox<URLRequest>()
-            MockURLProtocol.requestHandler = { request in
-                let action = Self.action(of: request)
-                if action == "favorites_sync" {
-                    seenFlushRequest.set(request)
-                    return (Self.response(status: 200), Data(#"{"favorites":[{"id":"MP-1008","tags":[]}]}"#.utf8))
-                }
-                return (Self.response(status: 200), Data("{}".utf8))
-            }
+            server.failSends = false
             await viewModel.flushPendingFavoriteOps()
-
-            #expect(seenFlushRequest.current != nil)
-            #expect(try await viewModel.offlineStore.pendingFavoriteOps().isEmpty)
+            #expect(try await viewModel.offlineStore.savedFavoriteRows(owner: account.owner).filter(\.isMarked).isEmpty)
             #expect(await viewModel.isFavorite(songId) == true)
         }
     }
 
-    @Test("refreshFavoritesFromServer reconciles the local cache to the server's authoritative list")
+    @Test("refreshFavoritesFromServer shows the account's list: a song it dropped goes, a tag it set arrives")
     func refreshFavoritesFromServerReconciles() async throws {
         try await MockTransportLock.shared.withLock { () async throws in
             defer { MockURLProtocol.requestHandler = nil }
             let viewModel = try await makeViewModel()
+            let server = FavouriteServer()
             let kept = try #require(SongID(rawValue: "MP-1008"))
             let dropped = try #require(SongID(rawValue: "MP-2000"))
-
-            try await signIn(viewModel) { _, action in
-                guard action == "favorites_sync" else { return nil }
-                return (Self.response(status: 200), Data(#"{"favorites":[{"id":"MP-1008","tags":[]},{"id":"MP-2000","tags":[]}]}"#.utf8))
-            }
+            try await signIn(viewModel) { request, action in server.route(request, action) }
             await viewModel.toggleFavorite(songId: kept, title: "Kept Song", songbookAbbreviation: "MP", number: 1008)
             await viewModel.toggleFavorite(songId: dropped, title: "Dropped Song", songbookAbbreviation: "MP", number: 2000)
             #expect(await viewModel.favorites.count == 2)
 
-            // The server's authoritative pull no longer has `dropped`, and
-            // has picked up a server-set tag for `kept`.
-            MockURLProtocol.requestHandler = { request in
-                if Self.action(of: request) == "favorites" {
-                    return (Self.response(status: 200), Data(#"{"favorites":[{"id":"MP-1008","tags":["Easter"]}]}"#.utf8))
-                }
-                return (Self.response(status: 200), Data("{}".utf8))
-            }
+            server.set(["MP-1008"])
+            server.tags["MP-1008"] = ["Easter"]
             await viewModel.refreshFavoritesFromServer()
 
             let favorites = await viewModel.favorites
             #expect(favorites.map(\.songId) == [kept])
-            #expect(favorites.first?.title == "Kept Song") // preserved, not clobbered
-            #expect(favorites.first?.tags == ["Easter"]) // updated from the server
+            #expect(favorites.first?.tags == ["Easter"])
         }
     }
 
-    @Test("signOut forgets every locally-cached favourite and clears the pending queue")
+    @Test("Signing out takes the account's favourites off the screen and off the device")
     func signOutClearsLocalFavorites() async throws {
         try await MockTransportLock.shared.withLock { () async throws in
             defer { MockURLProtocol.requestHandler = nil }
             let viewModel = try await makeViewModel()
+            let server = FavouriteServer()
+            try await signIn(viewModel) { request, action in server.route(request, action) }
             let songId = try #require(SongID(rawValue: "MP-1008"))
-
-            try await signIn(viewModel) { _, action in
-                guard action == "favorites_sync" else { return nil }
-                return (Self.response(status: 200), Data(#"{"favorites":[{"id":"MP-1008","tags":[]}]}"#.utf8))
-            }
             await viewModel.toggleFavorite(songId: songId, title: "Amazing Grace", songbookAbbreviation: "MP", number: 1008)
             #expect(await viewModel.favorites.isEmpty == false)
+            let account = try #require(try await viewModel.offlineStore.openAccount())
 
             MockURLProtocol.requestHandler = { _ in (Self.response(status: 200), Data()) } // auth_logout
             try await viewModel.signOut()
 
             #expect(await viewModel.favorites.isEmpty)
             #expect(await viewModel.currentUser == nil)
-            #expect(try await viewModel.offlineStore.allFavorites().isEmpty)
+            #expect(try await viewModel.offlineStore.savedFavoriteRows(owner: account.owner).isEmpty)
+            #expect(try await viewModel.offlineStore.openAccount() == nil)
         }
     }
 
@@ -276,26 +261,24 @@ struct AppRootViewModelFavoritesTests {
         }
     }
 
-    @Test("loadFavoritesIfNeeded only reads the local cache once")
+    @Test("loadFavoritesIfNeeded only reads the local store once")
     func loadFavoritesIfNeededOnlyOnce() async throws {
         try await MockTransportLock.shared.withLock {
             let viewModel = try await makeViewModel()
             let songId = try #require(SongID(rawValue: "MP-1008"))
-            try await viewModel.offlineStore.upsertFavorite(
-                FavoriteSong(songId: songId, title: "Seeded", songbookAbbreviation: "MP", number: 1008)
-            )
+            _ = try await viewModel.offlineStore.editFavorite(owner: .device, songId: songId) { _ in
+                .save(FavoriteSong(songId: songId, title: "Seeded", songbookAbbreviation: "MP", number: 1008))
+            }
 
             await viewModel.loadFavoritesIfNeeded()
             #expect(await viewModel.favorites.count == 1)
 
-            // A second cached favourite lands in the store directly
-            // (bypassing the view model) — if `loadFavoritesIfNeeded()`
-            // incorrectly re-read every time, this second call WOULD pick
-            // it up; the one-shot guard means it must NOT.
+            // A second favourite lands in the store directly (bypassing the view model). The one-shot guard
+            // means a second call must NOT pick it up.
             let secondSongId = try #require(SongID(rawValue: "MP-2000"))
-            try await viewModel.offlineStore.upsertFavorite(
-                FavoriteSong(songId: secondSongId, title: "Added After", songbookAbbreviation: "MP", number: 2000)
-            )
+            _ = try await viewModel.offlineStore.editFavorite(owner: .device, songId: secondSongId) { _ in
+                .save(FavoriteSong(songId: secondSongId, title: "Added After", songbookAbbreviation: "MP", number: 2000))
+            }
             await viewModel.loadFavoritesIfNeeded()
             #expect(await viewModel.favorites.count == 1)
         }

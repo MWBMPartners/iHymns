@@ -8,8 +8,8 @@
 // DETAILED: #2300 phase A5, the Apple twin of the web's `deferAccountDelete` (W7, D-036). The hidden list stays
 // in the local cache and is removed from `setlists` only (`withoutHeldDeletes`), so a refresh from the server
 // during the ten seconds cannot bring it back on screen. Undo puts the held copy back at its old place and
-// cancels the timer; it sends nothing, because nothing was ever sent. The real delete is the one
-// `persistAndSync(.delete)` has always done, so protocol 2's `deleted` list names it. If the app is closed in
+// cancels the timer; it sends nothing, because nothing was ever sent. The real delete marks the stored
+// set list as removed (`removeStoredSetlist`) and the worker sends it. If the app is closed in
 // the ten seconds the set list simply stays (the safe side: the last good copy is never lost). Signing out
 // carries every waiting delete out first (`commitPendingSetlistDeletes()` is called by `prepareSignOut()`), so
 // a delete the person already chose is counted and sent, never quietly dropped.
@@ -59,9 +59,8 @@ extension AppRootViewModel {
         let held = pendingSetlistDeletes.remove(at: position)
         setlistUndoTimers.removeValue(forKey: setlistId)?.cancel()
         guard !setlists.contains(where: { $0.id == setlistId }) else { return }
+        // The stored set list was never changed while it was hidden, so Undo shows it again and saves nothing.
         setlists.insert(held.setlist, at: min(held.index, setlists.count))
-        // Save the restored list again, so it is on the device and, once sending is allowed, in the account.
-        await persistAndSync(touchedSetlistId: setlistId, operation: .upsert)
     }
 
     /// Carries one waiting delete out for real (its time ran out, or the person is signing out).
@@ -74,7 +73,7 @@ extension AppRootViewModel {
         let timer = setlistUndoTimers.removeValue(forKey: setlistId)
         if cancelTimer { timer?.cancel() }
         // The set list stays "held" while the delete runs, so a refresh in between cannot show it again.
-        await persistAndSync(touchedSetlistId: setlistId, operation: .delete)
+        await removeStoredSetlist(setlistId)
         pendingSetlistDeletes.removeAll { $0.id == setlistId }
     }
 

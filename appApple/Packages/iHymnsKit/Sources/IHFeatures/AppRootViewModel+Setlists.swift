@@ -1,175 +1,99 @@
 // AppRootViewModel+Setlists.swift
 // IHFeatures
 //
-// ELI5: Everything about "what are my setlists, and how do I create/rename/
-// delete one, add or remove or reorder its songs, and share it" — the #181
-// setlists half, reached through `AppRootViewModel` exactly like every
-// other engine operation (mirrors `AppRootViewModel+Favorites.swift`'s own
-// shape, but see the header there vs. here for the one load-bearing
-// difference explained below).
+// ELI5: Everything about "what are my set lists, and how do I create, rename or delete one, add, remove or reorder its
+// songs, and share it", reached through `AppRootViewModel` like every other engine operation.
 //
-// DETAILED: `setlists` (declared in the primary file — extensions can't add
-// stored properties) is the OFFLINE-FIRST source of truth every screen
-// reads, populated from `IHPersistence.OfflineStore`'s local cache FIRST
-// (`loadSetlistsIfNeeded()`), refined afterwards by a best-effort server
-// sync — the exact same shape `favorites` already uses.
-//
-// WHERE THIS FILE DIVERGES FROM FAVOURITES: favourites has a dedicated
-// per-song `favorites_sync` (merge) / `favorites_remove` endpoint pair, so
-// `toggleFavorite` can sync ONE song's change in isolation. Setlists have NO
-// such per-item endpoint — the real API (`user_setlists_sync`) only accepts
-// a BULK array. A deletion is stated in that same request: since set-list
-// sync protocol 2 (#1661) the request carries a `deleted` list of ids, and a
-// setlist that is merely missing from the array no longer means "deleted".
-// So EVERY mutation below funnels through the shared
-// `pushCurrentSetlistsToServer()`/`persistAndSync(touchedSetlistId:operation:)`
-// pair: apply the optimistic local edit to `setlists`, persist it, then
-// attempt to push the device's WHOLE current `setlists` array (which already
-// reflects every applied local edit, queued or not) plus the queued deletes —
-// on success that one call satisfies every previously-queued change too, not
-// just this one, so the ENTIRE pending queue clears in one shot rather than
-// row-by-row (see `CachedSetlist.swift`'s `PendingSetlistOp` header for the
-// full reasoning).
+// DETAILED: #2300 step S6. `setlists` is shown by `show(_:)` (`AppRootViewModel+SavedItems.swift`) and nothing else
+// sets it. Every change below is one edit applied to the STORED set list (rule R1), so quick edits in a row all land;
+// it is on disk before any request is made. With an account open the edit is marked and `AccountSyncWorker` sends it,
+// one set list per request. With no one signed in the edit is kept as the device's own and never sent. The names that
+// older screens call (`flushPendingSetlistOps`, `refreshSetlistsFromServer`) stay; each one is now "run the worker once".
 import Foundation
 import IHAPI
 import IHModels
 import IHPersistence
 
 extension AppRootViewModel {
-    /// Loads `setlists` from the local offline cache, but only once per app
-    /// run — same one-shot-guard shape as `loadFavoritesIfNeeded()`.
+    /// Shows the saved set lists from the device, once per app run.
     ///
-    /// ELI5: "What are my setlists?" — read from the device.
+    /// ELI5: "What are my set lists?" Read from the device.
     public func loadSetlistsIfNeeded() async {
         guard !hasLoadedSetlistsFromCache else { return }
         hasLoadedSetlistsFromCache = true
-        setlists = withoutHeldDeletes((try? await offlineStore.allSetlists()) ?? [])
+        await refreshAccountState()
     }
 
-    /// Pulls the server's AUTHORITATIVE setlists list and reconciles the
-    /// local cache to match it — a no-op while signed out. Flushes any
-    /// still-queued offline edits FIRST (unlike `refreshFavoritesFromServer()`,
-    /// which doesn't need to — favourites' merge-only sync can never
-    /// destroy a pending local add/remove, but a setlist GET pull here
-    /// genuinely COULD stomp on a not-yet-synced local edit if this ran
-    /// without flushing first, since there is no merge equivalent for an
-    /// arbitrary setlist-content change).
+    /// Sends what is waiting and reads the account's set lists. A no-op unless an account is open.
     ///
-    /// ELI5: "Ask the server for the real, complete setlists list — but
-    /// first make sure it already knows about anything I changed offline."
+    /// ELI5: "Make the device and the account agree."
     public func refreshSetlistsFromServer() async {
-        let session = syncMonitor.sessionNumber
-        guard await isSignedInNow() else { return }
-        await resolveUnknownOwner()
-        guard !syncMonitor.decisionOpen, !syncMonitor.isAnswering else { return }
-        await flushPendingSetlistOps()
-        // #2300 A6 — never replace the device's lists over the top of a change that has not reached the account yet.
-        if let waiting = try? await offlineStore.pendingSetlistOps(), !waiting.isEmpty { return }
-        guard session == syncMonitor.sessionNumber else { return }
-        // With no recorded reading of the account's clock for this person (a first read after signing in), the read is
-        // made as a send that carries nothing, which brings the lists and the reading back together, so the first
-        // real send can quote it and the account keeps newer edits made elsewhere.
-        let userId = currentUser?.id
-        let hasReading = userId.flatMap { setlistSyncStateStore.syncedAt(forUser: $0) } != nil
-        var readingToKeep: String?
-        let authoritative: [Setlist]
-        if hasReading || userId == nil || writesPausedNow {
-            guard let plain = try? await apiClient.userSetlists() else { return }
-            authoritative = plain
-        } else {
-            guard let read = try? await apiClient.syncSetlists([], mode: .merge, since: nil, deleted: [], ages: [:]) else { return }
-            authoritative = read.setlists
-            readingToKeep = read.syncedAt
-        }
-        // A change made while the request was out is not replaced; a reply that arrives after the device's data was
-        // cleared is not written.
-        if let waiting = try? await offlineStore.pendingSetlistOps(), !waiting.isEmpty { return }
-        guard session == syncMonitor.sessionNumber else { return }
-        try? await offlineStore.replaceSetlists(with: authoritative)
-        setlists = withoutHeldDeletes((try? await offlineStore.allSetlists()) ?? setlists)
-        if let userId, let readingToKeep { setlistSyncStateStore.record(readingToKeep, forUser: userId) }
+        await syncAccount()
     }
 
-    /// Creates a new, empty setlist named `name` (a blank/whitespace-only
-    /// name falls back to `"Untitled"`, matching `api.php`'s own
-    /// `user_setlists_sync` server-side default), inserts it at the front of
-    /// `setlists`, and syncs.
+    /// Creates a new, empty set list named `name` (a blank name becomes "Untitled", as the server does) at the front of
+    /// `setlists`. If nothing can be edited yet (the account number is not known), the returned set list is not saved.
     ///
-    /// ELI5: "Start a new setlist."
-    ///
-    /// - Returns: The newly-created `Setlist` — callers that immediately
-    ///   want to add a song to it (`AddToSetlistSheet`'s "New Setlist" row)
-    ///   use the returned `id` rather than re-deriving it.
+    /// ELI5: "Start a new set list."
     @discardableResult
     public func createSetlist(name: String) async -> Setlist {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let setlist = Setlist(id: Setlist.makeId(), name: trimmed.isEmpty ? "Untitled" : trimmed)
-        setlists.insert(setlist, at: 0)
-        await persistAndSync(touchedSetlistId: setlist.id, operation: .upsert)
+        await applySetlistEdit(setlist.id) { _ in .save(setlist) }
         return setlist
     }
 
-    /// Renames `setlistId` to `newName` — a no-op if the setlist isn't
-    /// locally known, or if `newName` is blank/whitespace-only (renaming to
-    /// nothing makes no sense; `SetlistsView`'s rename UI should itself
-    /// disable its confirm action on an empty field, this is the defensive
-    /// backstop).
+    /// Renames `setlistId`. A no-op if it is not known or `newName` is blank.
     ///
-    /// ELI5: "Give this setlist a new name."
+    /// ELI5: "Give this set list a new name."
     public func renameSetlist(_ setlistId: String, to newName: String) async {
-        guard let index = setlists.firstIndex(where: { $0.id == setlistId }) else { return }
         let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        setlists[index].name = trimmed
-        await persistAndSync(touchedSetlistId: setlistId, operation: .upsert)
+        await applySetlistEdit(setlistId) { current in
+            guard var list = current else { return .unchanged }
+            list.name = trimmed
+            return .save(list)
+        }
     }
 
-    /// Deletes `setlistId` — a no-op if it isn't locally known.
+    /// Deletes `setlistId`. A no-op if it is not known.
     ///
-    /// ELI5: "Get rid of this setlist."
+    /// ELI5: "Get rid of this set list."
     public func deleteSetlist(_ setlistId: String) async {
-        guard setlists.contains(where: { $0.id == setlistId }) else { return }
-        setlists.removeAll { $0.id == setlistId }
-        await persistAndSync(touchedSetlistId: setlistId, operation: .delete)
+        await applySetlistEdit(setlistId) { current in current == nil ? .unchanged : .remove }
     }
 
-    /// Adds `entry` to `setlistId`, at the end — a no-op if the setlist
-    /// isn't locally known, or if the song is already IN that setlist (no
-    /// duplicate entries; `AddToSetlistSheet`'s checkmark already signals
-    /// this to the user before they'd even tap it, this is the defensive
-    /// backstop).
+    /// Adds `entry` to the end of `setlistId`. A no-op if the set list is not known or already holds that song.
     ///
-    /// ELI5: "Add this song to that setlist." — `SongDetailToolbar`'s "Add
-    /// to Setlist" affordance and `SetlistCatalogueBrowserView`'s tap-to-add
-    /// both call this.
+    /// ELI5: "Add this song to that set list."
     public func addSong(_ entry: SetlistSongEntry, to setlistId: String) async {
-        guard let index = setlists.firstIndex(where: { $0.id == setlistId }) else { return }
-        guard !setlists[index].contains(entry.songId) else { return }
-        setlists[index].songs.append(entry)
-        await persistAndSync(touchedSetlistId: setlistId, operation: .upsert)
+        await applySetlistEdit(setlistId) { current in
+            guard var list = current, !list.contains(entry.songId) else { return .unchanged }
+            list.songs.append(entry)
+            return .save(list)
+        }
     }
 
-    /// Removes every song matching `songId` from `setlistId` — a no-op if
-    /// the setlist isn't locally known or the song isn't in it.
+    /// Removes every song matching `songId` from `setlistId`. A no-op if the set list or song is not there.
     ///
-    /// ELI5: "Take this song out of that setlist." — `SetlistDetailView`'s
-    /// swipe-to-remove calls this.
+    /// ELI5: "Take this song out of that set list."
     public func removeSong(songId: SongID, from setlistId: String) async {
-        guard let index = setlists.firstIndex(where: { $0.id == setlistId }) else { return }
-        setlists[index].songs.removeAll { $0.songId == songId }
-        await persistAndSync(touchedSetlistId: setlistId, operation: .upsert)
+        await applySetlistEdit(setlistId) { current in
+            guard var list = current, list.contains(songId) else { return .unchanged }
+            list.songs.removeAll { $0.songId == songId }
+            return .save(list)
+        }
     }
 
-    /// Reorders `setlistId`'s songs — `SetlistDetailView`'s `List.onMove`
-    /// handler calls this directly with the offsets/destination SwiftUI
-    /// hands it, so this signature mirrors `Array.move(fromOffsets:toOffset:)`
-    /// exactly rather than translating to some other shape first.
+    /// Reorders `setlistId`'s songs; the signature mirrors `Array.move(fromOffsets:toOffset:)` so `List.onMove` calls it directly.
     ///
-    /// ELI5: "Drag this song to a new spot in the setlist."
+    /// ELI5: "Drag this song to a new spot in the set list."
     public func moveSongs(in setlistId: String, fromOffsets: IndexSet, toOffset: Int) async {
-        guard let index = setlists.firstIndex(where: { $0.id == setlistId }) else { return }
-        setlists[index].songs.move(fromOffsets: fromOffsets, toOffset: toOffset)
-        await persistAndSync(touchedSetlistId: setlistId, operation: .upsert)
+        await applySetlistEdit(setlistId) { current in
+            guard var list = current else { return .unchanged }
+            list.songs.move(fromOffsets: fromOffsets, toOffset: toOffset)
+            return .save(list)
+        }
     }
 
     /// Publishes (or refreshes, if `existingShareId` is supplied) a public
@@ -207,58 +131,19 @@ extension AppRootViewModel {
         try await apiClient.sharedSetlist(shareId: shareId)
     }
 
-    /// Drains the entire `setlist_pending_op` queue, if there's anything in
-    /// it — a no-op while signed out. Unlike
-    /// `flushPendingFavoriteOps()` (which replays each queued row against
-    /// its own dedicated endpoint), this just delegates to
-    /// `pushCurrentSetlistsToServer()`: one successful bulk `.replace` call
-    /// satisfies every queued row at once (see this file's header).
-    ///
-    /// ELI5: "Tell the server about every setlist change I made offline."
+    /// Sends every marked set list. Kept under its old name for callers; it is one run of the worker.
     public func flushPendingSetlistOps() async {
-        guard await isSignedInNow() else { return }
-        await resolveUnknownOwner()
-        guard !sendsAreHeld else { return }
-        guard let ops = try? await offlineStore.pendingSetlistOps(), !ops.isEmpty else { return }
-        await pushCurrentSetlistsToServer()
+        await syncAccount()
     }
 
-    /// Shared tail of every mutation method above: persists `setlistId`'s
-    /// new local state (or its removal), then attempts to push the FULL
-    /// current `setlists` array to the server — queuing a `PendingSetlistOp`
-    /// for just this setlist if that push fails (offline, maintenance, ...).
-    ///
-    /// ELI5: "I just changed this setlist locally — save that, then tell the
-    /// server everything about all my setlists (or remember to, later)."
-    ///
-    /// DETAILED (set-list sync protocol 2, #1661): every change is queued
-    /// BEFORE the push, not only after a failure. Under protocol 2 the server
-    /// deletes a setlist only when its id is named in the request's `deleted`
-    /// list, and that list is read from this queue
-    /// (`OfflineStore.pendingDeletedSetlistIds()`), so the row has to exist
-    /// when the push builds its request. A successful push clears the whole
-    /// queue again, so the end state is the same as before; only the order
-    /// changed. An upsert is queued first too: the push reads who is signed in,
-    /// and the lists are never replaced from the account while a change is
-    /// queued, so a queued change is safe whatever that read decides.
-    func persistAndSync(touchedSetlistId: String, operation: PendingSetlistOperationKind) async {
-        if operation == .upsert { setlistEditStampStore.touch(touchedSetlistId) } else { setlistEditStampStore.forget(touchedSetlistId) }
-        let snapshot = setlists.first { $0.id == touchedSetlistId }
-        if operation == .upsert, let snapshot {
-            try? await offlineStore.upsertSetlist(snapshot)
-        } else {
-            try? await offlineStore.deleteSetlistLocally(touchedSetlistId)
-        }
+    /// Saves `setlist` exactly as given (used by Undo and Duplicate, which hold a complete set list).
+    func saveSetlistAsGiven(_ setlist: Setlist) async {
+        await applySetlistEdit(setlist.id) { _ in .save(setlist) }
+    }
 
-        // The change goes into the waiting queue BEFORE anything can read who is signed in, so the account's list is
-        // never pulled over a change that is not yet queued. A successful push removes the entry again.
-        let pendingOp = PendingSetlistOp(setlistId: touchedSetlistId, operation: operation, snapshot: snapshot)
-        try? await offlineStore.enqueuePendingSetlistOp(pendingOp)
-        // Noted after the entry is queued, so a send that began earlier can tell this change was not part of it.
-        syncMonitor.noteSetlistChange(touchedSetlistId)
-
-        let succeeded = await pushCurrentSetlistsToServer()
-        if !succeeded { await refreshSyncStatus() }   // #2300 A6: the line counts the change that is now waiting
+    /// Removes the stored set list `setlistId` (the Undo time ran out, or a delete is being carried out).
+    func removeStoredSetlist(_ setlistId: String) async {
+        await applySetlistEdit(setlistId) { current in current == nil ? .unchanged : .remove }
     }
 }
 

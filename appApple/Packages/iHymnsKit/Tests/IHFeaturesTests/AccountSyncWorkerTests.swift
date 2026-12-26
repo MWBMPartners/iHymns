@@ -171,6 +171,20 @@ struct AccountSyncWorkerTests {
         #expect(try await store.savedFavoriteRows(owner: account.owner).map(\.favorite.songId.rawValue).contains("MP-5"))
     }
 
+    @Test("when the caller says do not send, nothing is sent and reading still goes on (red if the flag is ignored)")
+    func notSendingStillReads() async throws {
+        let store = try OfflineStore(path: nil)
+        let account = try await store.openAccount(accountId: 7, signInMark: "m")
+        try await addFavorites(store, account, ["MP-1"])
+        try await addList(store, account, "slist-a")
+        let fake = FakeAccountTransport()
+        fake.holdFavorite("MP-5")
+        let result = await AccountSyncWorker(store: store, transport: fake).run(account: account, sending: false)
+        #expect(result.ending == .paused)
+        #expect(Set(try await marked(store, account.owner)) == ["MP-1", "slist-a"])
+        #expect(fake.favoriteReads == 1)
+    }
+
     @Test("a request made while the worker runs makes it go round once more, and does not start a second run")
     func goesRoundOnceMore() async throws {
         let store = try OfflineStore(path: nil)

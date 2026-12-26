@@ -107,7 +107,7 @@ struct AppRootViewModelAccountDeleteTests {
             let songId = try #require(SongID(rawValue: "MP-1008"))
 
             try await signIn(viewModel) { _, action in
-                guard action == "favorites_sync" else { return nil }
+                guard action == "favorites_sync" || action == "favorites" else { return nil }
                 return (Self.response(status: 200), Data(#"{"favorites":[{"id":"MP-1008","tags":[]}]}"#.utf8))
             }
             await viewModel.toggleFavorite(songId: songId, title: "Amazing Grace", songbookAbbreviation: "MP", number: 1008)
@@ -124,7 +124,7 @@ struct AppRootViewModelAccountDeleteTests {
             #expect(await viewModel.sessionState == .signedOut)
             #expect(await viewModel.currentUser == nil)
             #expect(await viewModel.favorites.isEmpty)
-            #expect(try await viewModel.offlineStore.allFavorites().isEmpty)
+            #expect(try await viewModel.offlineStore.openAccount() == nil)
             #expect(await viewModel.setlists.isEmpty)
         }
     }
@@ -137,7 +137,7 @@ struct AppRootViewModelAccountDeleteTests {
             let songId = try #require(SongID(rawValue: "MP-1008"))
 
             try await signIn(viewModel) { _, action in
-                guard action == "favorites_sync" else { return nil }
+                guard action == "favorites_sync" || action == "favorites" else { return nil }
                 return (Self.response(status: 200), Data(#"{"favorites":[{"id":"MP-1008","tags":[]}]}"#.utf8))
             }
             await viewModel.toggleFavorite(songId: songId, title: "Amazing Grace", songbookAbbreviation: "MP", number: 1008)

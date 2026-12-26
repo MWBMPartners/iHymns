@@ -4,10 +4,11 @@
 // ELI5: Answers "has what I changed reached my account?" for the status line and the paused banner, and lets a
 // person press Retry or Check Again.
 //
-// DETAILED: #2300 phase A6 (the web's W5). There is NO second queue here. Waiting changes are the ones the app already
-// keeps: set-list and favourite operations in the offline store, deletes still inside their Undo time, and the
-// shared-settings outbox. `countUnsentChanges()` counts those and nothing else, and sign-out's `prepareSignOut()` uses
-// the very same function, so a queue sign-out asks about is a queue the line counts (rule #54, rule #35).
+// DETAILED: #2300 phase A6 (the web's W5), rebuilt in step S6. There is NO second queue here. A waiting change is a
+// saved item whose mark is not empty (favourites and set lists of the open account), plus deletes still inside their
+// Undo time and the shared-settings outbox. `countUnsentChanges()` counts those and nothing else, and sign-out's
+// `prepareSignOut()` uses the very same function, so a queue sign-out asks about is a queue the line counts
+// (rule #54, rule #35).
 //
 // Saving is paused when `app_status.accountWrites == false` (the site-wide brake) or a write was refused with 409 plus
 // the reason word `account_writes_off_here`. While paused NOTHING is sent: every send path checks `writesPausedNow`,
@@ -22,9 +23,9 @@ extension AppRootViewModel {
     /// True while the site has paused saving to accounts, from the last `app_status` read or a refused write.
     public var writesPausedNow: Bool { syncMonitor.refused || appStatus?.accountWrites == false }
 
-    /// True while NOTHING may be sent about saved items: saving is paused, or the "add this device's items?" question is
-    /// still open. A change made now is kept on the device in the same queue as being offline.
-    public var sendsAreHeld: Bool { writesPausedNow || syncMonitor.decisionOpen || syncMonitor.isAnswering }
+    /// True while NOTHING may be sent about saved items: saving is paused. A change made now is kept on the device,
+    /// marked, exactly as when offline.
+    public var sendsAreHeld: Bool { writesPausedNow }
 
     /// What the status line and banner should show right now.
     public func syncLine(now: Date = Date()) -> SyncLine {
@@ -40,13 +41,15 @@ extension AppRootViewModel {
     /// ELI5: "Count what is still waiting, without sending anything."
     public func countUnsentChanges() async -> UnsentChanges {
         var couldNotCount = false
-        let favourites: Int
-        do { favourites = try await offlineStore.pendingFavoriteOps().count } catch { favourites = 0; couldNotCount = true }
-        let setlistOps: Int
-        do { setlistOps = try await offlineStore.pendingSetlistOps().count } catch { setlistOps = 0; couldNotCount = true }
+        var favourites = 0
+        var lists = 0
+        if case .open(let account) = await refreshAccountState() {
+            do { favourites = try await offlineStore.savedFavoriteRows(owner: account.owner).filter(\.isMarked).count } catch { couldNotCount = true }
+            do { lists = try await offlineStore.savedSetlistRows(owner: account.owner).filter(\.isMarked).count } catch { couldNotCount = true }
+        }
         let settings = currentUser.map { profileSync.pendingCount(userId: $0.id) } ?? 0
         return UnsentChanges(
-            favourites: favourites, setlists: setlistOps + pendingSetlistDeletes.count, settings: settings, couldNotCount: couldNotCount
+            favourites: favourites, setlists: lists + pendingSetlistDeletes.count, settings: settings, couldNotCount: couldNotCount
         )
     }
 
@@ -66,11 +69,6 @@ extension AppRootViewModel {
     func noteSyncFailure(_ error: Error) async {
         syncMonitor.noteFailure(error)
         await refreshSyncStatus()
-    }
-
-    /// When who is signed in could not be read at sign-in, reads it again (which also makes the decision that was waiting).
-    func resolveUnknownOwner() async {
-        if syncMonitor.ownerUnknown { await refreshCurrentUser() }
     }
 
     /// Asks the site whether saving is paused. A failed read changes nothing (an unknown is not a pause).
@@ -99,12 +97,10 @@ extension AppRootViewModel {
         defer { syncMonitor.isRetrying = false }
         syncMonitor.failure = nil
         await pollSavingStatus()
-        // Who is signed in was not known at sign-in: read it again, which also makes the pending decision.
-        await resolveUnknownOwner()
-        if syncMonitor.ownerUnknown { await noteSyncFailure(APIErrorPlaceholder.unknownOwner) }
-        guard !sendsAreHeld else { await refreshSyncStatus(); return }
-        await flushPendingFavoriteOps()
-        await flushPendingSetlistOps()
+        // A sign-in whose account number was not known is looked at again here (it may be known by now).
+        if case .connecting = await refreshAccountState() { await refreshCurrentUser() }
+        // Saving paused: the worker still reads the account's lists, but sends nothing.
+        await syncAccount()
         await syncProfileSettings()
         await refreshSyncStatus()
     }

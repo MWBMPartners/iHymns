@@ -58,8 +58,9 @@ extension AppRootViewModel {
             profileSettingsChanged()
             // #2300 A6: ask again whether saving is paused (at most every five minutes) and recount what is waiting.
             Task { [weak self] in
-                if await self?.isSignedInNow() == true { await self?.resolveUnknownOwner() }
                 await self?.pollSavingStatusIfStale()
+                // Returning to the front is one of the times the worker runs (rule R3).
+                await self?.syncAccount()
                 await self?.refreshSyncStatus()
             }
         }

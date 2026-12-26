@@ -95,8 +95,9 @@ public actor AccountSyncWorker {
         self.onSnapshot = onSnapshot
     }
 
-    /// Starts a run for `account`. While one is running this only asks it to go round once more.
-    public func run(account: AccountOnDevice) async -> AccountSyncRunResult {
+    /// Starts a run for `account`. While one is running this only asks it to go round once more. With
+    /// `sending: false` (saving is paused on the site) nothing is sent, but the account's lists are still read.
+    public func run(account: AccountOnDevice, sending: Bool = true) async -> AccountSyncRunResult {
         if running {
             goAgain = true
             return AccountSyncRunResult(ending: .alreadyRunning, snapshot: nil, refusedLists: [:])
@@ -106,7 +107,7 @@ public actor AccountSyncWorker {
         var result: AccountSyncRunResult
         repeat {
             goAgain = false
-            result = await once(account)
+            result = await once(account, sending: sending)
         } while goAgain && result.ending == .finished
         return result
     }
@@ -115,16 +116,20 @@ public actor AccountSyncWorker {
 
     private struct Stop: Error { let ending: AccountSyncRunResult.Ending }
 
-    private func once(_ account: AccountOnDevice) async -> AccountSyncRunResult {
+    private func once(_ account: AccountOnDevice, sending: Bool) async -> AccountSyncRunResult {
         var refused: [String: AccountRefusal] = [:]
         var latest: SavedItemsSnapshot?
         var paused = false
         do {
             // Sends. Saving paused stops them, but reading below still goes on.
-            do {
-                try await sendFavorites(account, record: { latest = $0 })
-                try await sendSetlists(account, refused: &refused, record: { latest = $0 })
-            } catch let stop as Stop where stop.ending == .paused {
+            if sending {
+                do {
+                    try await sendFavorites(account, record: { latest = $0 })
+                    try await sendSetlists(account, refused: &refused, record: { latest = $0 })
+                } catch let stop as Stop where stop.ending == .paused {
+                    paused = true
+                }
+            } else {
                 paused = true
             }
             try await read(account, record: { latest = $0 })

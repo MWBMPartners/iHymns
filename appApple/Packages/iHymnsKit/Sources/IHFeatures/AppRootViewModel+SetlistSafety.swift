@@ -5,7 +5,7 @@
 // away for good), and look at earlier saved versions of a set list (and put one back).
 //
 // DETAILED: #2300 phase A5 (rules #35, #54 to #56, #62). Everything here goes through the existing
-// `apiClient` and the one set-list outbox (`persistAndSync` / `pushCurrentSetlistsToServer`); there is no
+// `apiClient` and the one saved-items store and worker (`applySetlistEdit` / `syncAccount`); there is no
 // second queue.
 //  - Duplicate is made on the device: a NEW id, a copied name, the songs, and nothing else (see
 //    `Setlist.duplicate(existingNames:)`). It is saved and synced like any new set list.
@@ -38,8 +38,7 @@ extension AppRootViewModel {
     public func duplicateSetlist(_ setlistId: String) async -> Setlist? {
         guard let original = setlists.first(where: { $0.id == setlistId }) else { return nil }
         let copy = original.duplicate(existingNames: setlists.map(\.name))
-        setlists.insert(copy, at: 0)
-        await persistAndSync(touchedSetlistId: copy.id, operation: .upsert)
+        await saveSetlistAsGiven(copy)
         return copy
     }
 
@@ -74,14 +73,21 @@ extension AppRootViewModel {
     /// the restore does not happen. Afterwards this device's copy is replaced by the account's.
     public func useSetlistVersion(setlistId: String, versionId: Int) async throws {
         let session = syncMonitor.sessionNumber
-        // 1. Send anything still waiting, so the account holds exactly what this device shows now.
-        await flushPendingSetlistOps()
-        guard await pushCurrentSetlistsToServer() else { throw SetlistVersionRestoreFailure.currentCopyNotSaved }
+        // 1. Send anything still waiting, so the account holds exactly what this device shows now. A set list that
+        //    still has a mark after that is not confirmed by the account, so nothing is restored (rule #62).
+        await syncAccount()
+        guard await setlistHasNoMark(setlistId) else { throw SetlistVersionRestoreFailure.currentCopyNotSaved }
         // 2. The server saves that current copy as an earlier version, then writes the chosen one.
         try await apiClient.setlistVersionRestore(setlistId: setlistId, versionId: versionId)
         guard session == syncMonitor.sessionNumber else { return }
-        // 3. Take the account's answer; this device's note about its own edit no longer applies.
-        setlistEditStampStore.forget(setlistId)
+        // 3. Take the account's answer: the set list has no mark, so the read replaces it.
         await refreshSetlistsFromServer()
+    }
+
+    /// True when the account has this device's version of the set list (it is not marked), or the device has none.
+    private func setlistHasNoMark(_ setlistId: String) async -> Bool {
+        guard case .open(let account) = syncMonitor.accountState else { return false }
+        guard let rows = try? await offlineStore.savedSetlistRows(owner: account.owner) else { return false }
+        return rows.first { $0.setlist.id == setlistId }?.isMarked != true
     }
 }

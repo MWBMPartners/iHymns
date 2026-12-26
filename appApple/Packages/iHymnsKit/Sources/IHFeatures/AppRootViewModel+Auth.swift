@@ -46,7 +46,7 @@ extension AppRootViewModel {
     ///   these to user-facing copy via `APIError.userFacingMessage`, the
     ///   same convention every other load path in this package uses.
     public func signIn(username: String, password: String, captchaToken: String? = nil) async throws {
-        try await holdingDecision { try await sessionController.signIn(username: username, password: password, captchaToken: captchaToken) }
+        try await sessionController.signIn(username: username, password: password, captchaToken: captchaToken)
         await noteWelcomeBackIfDeletionCancelled()
         await syncAfterSignIn(interactive: true)
     }
@@ -60,7 +60,7 @@ extension AppRootViewModel {
     /// - Throws: Whatever `SessionController.signIn(email:code:)` throws —
     ///   see that method's own doc comment.
     public func signIn(email: String, code: String) async throws {
-        try await holdingDecision { try await sessionController.signIn(email: email, code: code) }
+        try await sessionController.signIn(email: email, code: code)
         await noteWelcomeBackIfDeletionCancelled()
         await syncAfterSignIn(interactive: true)
     }
@@ -171,46 +171,25 @@ extension AppRootViewModel {
     /// stale "already loaded" guard.
     func resetLocalUserState() async {
         syncMonitor.startNewSession()
-        // Set-list sync protocol 2 (#1661): forget this person's "last synced"
-        // reading BEFORE `currentUser` is cleared (it is the key), so the next
-        // account that signs in starts from a clean first sync.
-        if let userId = currentUser?.id { setlistSyncStateStore.clear(forUser: userId) }
         profileSync.forget(userId: currentUser?.id)
         setlistConflicts = []
         cancelSetlistUndoTimers()
         pendingSetlistDeletes = []
-        setlistEditStampStore.clearAll()
         currentUser = nil
-        // The "add this device's items?" question belonged to this sign-in. Its items are set aside and read back
-        // BEFORE anything is cleared; if that cannot be confirmed, the device's items are left where they are.
-        var keptItems: SetAsideItems?
-        if syncMonitor.deviceItemsUndecided {
-            // The saved lists may not have been read into the screen yet: read them first so they are set aside too.
-            await loadFavoritesIfNeeded(includingAccountData: true)
-            await loadSetlistsIfNeeded()
-            let items = SetAsideItems(setlists: setlists, favorites: favorites)
-            if !syncMonitor.setAside.add(items) { keptItems = items }
-        }
-        syncMonitor.closeQuestion()
-        syncMonitor.isDeciding = false
-        syncMonitor.setOwnerUnknown(false)
+        // #2300 S6: the signed-out account is closed on this device and its items go with it. Items kept only on this
+        // device are not that account's and stay. The screen then shows the device's own items.
+        let monitor = syncMonitor
+        if case .open(let account) = monitor.accountState { _ = try? await offlineStore.leaveAccount(openId: account.openId) }
+        monitor.closeQuestion()
+        monitor.accountState = .noAccount
+        monitor.worker = nil
+        monitor.workerOpenId = nil
+        monitor.savedOwner = nil
         hasLoadedFavoritesFromCache = false
         hasLoadedSetlistsFromCache = false
-        if keptItems == nil {
-            favorites = []
-            try? await offlineStore.clearFavorites()
-            setlists = []
-            try? await offlineStore.clearSetlists()
-        }
+        await refreshAccountState()
         // #2280 — a licensed reader's saved songs must not stay for whoever signs in next.
         await clearContentScopeAtSignOut()
-        // #2300 A6 — items the person chose to "Keep only on this device" come back as this device's own.
-        await restoreSetAsideItems()
-        if let kept = keptItems {
-            let joined = kept.adding(SetAsideItems(setlists: setlists, favorites: favorites))
-            setlists = joined.setlists
-            favorites = joined.favorites
-        }
     }
 
     /// Refreshes `currentUser` from `?action=auth_me` — `AccountView`'s
@@ -227,15 +206,12 @@ extension AppRootViewModel {
     ///
     /// When the sign-in could not read who is signed in (so whose items the device holds was not known), a successful
     /// read here makes the decision that was waiting. `syncAfterSignIn` passes `false` because it makes it itself.
-    public func refreshCurrentUser(resolvingUnknownOwner: Bool = true) async {
+    public func refreshCurrentUser() async {
         let session = syncMonitor.sessionNumber
         let user = try? await apiClient.authMe()
         // A reply that arrives after the device's data was cleared is not written.
         guard session == syncMonitor.sessionNumber else { return }
         currentUser = user
-        if resolvingUnknownOwner, currentUser != nil, syncMonitor.ownerUnknown {
-            await decideAfterSignIn(interactive: syncMonitor.unknownOwnerWasInteractive)
-        }
     }
 
     // `syncAfterSignIn(interactive:)` (what every sign-in runs, including the "ask before merging" question
@@ -267,9 +243,6 @@ extension AppRootViewModel {
     public func restoreSessionIfNeeded() async {
         guard !hasAttemptedSessionRestore else { return }
         hasAttemptedSessionRestore = true
-        // Nothing about saved items is sent or replaced from the start of the restore until the decision is made.
-        syncMonitor.isDeciding = true
-        defer { syncMonitor.isDeciding = false }
         // #947/#340 native scaffold — the app's first `app_status` read,
         // piggy-backed on this method's own one-shot guard rather than a
         // second guard property (`AppRootViewModel+Captcha.swift`'s own
@@ -280,8 +253,7 @@ extension AppRootViewModel {
         // switched on (`false` when the read failed, which keeps every swap off).
         try? await sessionController.restoreFromStorage(deviceSignInEnabled: appStatus?.deviceSignin ?? false)
         if await isSignedInNow() {
-            // A sign-in the person made by hand that was not decided before the app closed is still a hand sign-in.
-            await syncAfterSignIn(interactive: syncMonitor.owner.decisionOwed)
+            await syncAfterSignIn(interactive: false)
         }
         // The mirror may lag the actor by a hop; bring it level BEFORE saying the restore is finished, so a
         // signed-in launch is never mistaken for a signed-out one by anything that waits for this flag.
@@ -289,10 +261,7 @@ extension AppRootViewModel {
         hasFinishedSessionRestore = true
         // A saved sign-in that was not accepted: the account's favourites already read from the device are no longer
         // shown (they stay saved on the device and are read again when that person signs in).
-        if !sessionState.isSignedIn, syncMonitor.owner.ownerId != nil {
-            favorites = []
-            hasLoadedFavoritesFromCache = false
-        }
+        if !sessionState.isSignedIn { await refreshAccountState() }
     }
 
     /// Queries the AUTHORITATIVE sign-in state directly from

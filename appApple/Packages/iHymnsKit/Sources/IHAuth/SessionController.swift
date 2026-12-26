@@ -121,6 +121,10 @@ public actor SessionController {
     /// concurrency, strategy §1.3).
     public private(set) var state: SessionState = .signedOut
 
+    /// The account number that came back with the sign-in, when it did (#2300 S6). `nil` while signed out or when
+    /// the sign-in was a bare token with no account attached; the app then asks the account who is signed in.
+    public private(set) var signedInUserId: Int?
+
     /// The continuation side of `stateUpdates`, used internally to publish
     /// every transition.
     private let continuation: AsyncStream<SessionState>.Continuation
@@ -411,6 +415,7 @@ public actor SessionController {
     func setState(_ newState: SessionState, userId: Int? = nil) {
         let wasSignedIn = state.isSignedIn
         state = newState
+        signedInUserId = newState.isSignedIn ? userId : nil
         continuation.yield(newState)
 
         guard wasSignedIn != newState.isSignedIn else { return }

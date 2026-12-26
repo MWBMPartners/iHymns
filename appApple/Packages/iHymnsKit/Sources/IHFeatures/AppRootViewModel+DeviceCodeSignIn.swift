@@ -27,7 +27,7 @@ extension AppRootViewModel {
 
     /// Hands the approved sign-in to the one sign-in path, then catches up.
     func completeDeviceCodeSignIn(_ session: AuthSession) async throws {
-        try await holdingDecision { try await sessionController.signIn(session: session) }
+        try await sessionController.signIn(session: session)
         await syncAfterSignIn(interactive: true)
     }
 }

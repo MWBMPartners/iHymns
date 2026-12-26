@@ -22,222 +22,126 @@ import IHAPITestSupport
 
 extension AppRootViewModelSetlistsTests {
 
-    // MARK: - Offline queue
+    // MARK: - Waiting changes
 
-    @Test("A mutation queues a PendingSetlistOp when the immediate sync fails, and flushPendingSetlistOps replays it once reachable")
-    func mutationQueuesOnFailureThenFlushes() async throws {
+    @Test("A change made while the account cannot be reached stays marked on the device, and a later run sends it")
+    func mutationStaysMarkedThenFlushes() async throws {
         try await MockTransportLock.shared.withLock { () async throws in
             defer { MockURLProtocol.requestHandler = nil }
             let viewModel = try await makeViewModel()
 
-            // First: sign in successfully, THEN go "offline" for the create.
             try await signIn(viewModel)
-            MockURLProtocol.requestHandler = { request in
-                if Self.action(of: request) == "user_setlists_sync" {
-                    return (Self.response(status: 503), Data())
-                }
-                return (Self.response(status: 200), Data("{}".utf8))
-            }
-            let created = await viewModel.createSetlist(name: "Made Offline")
-
-            // The UI-visible state already reflects the new setlist — this
-            // IS the "works instantly even offline" contract, same as
-            // favourites.
-            #expect(await viewModel.setlists.contains { $0.id == created.id })
-            let queuedBeforeFlush = try await viewModel.offlineStore.pendingSetlistOps()
-            #expect(queuedBeforeFlush.count == 1)
-            #expect(queuedBeforeFlush.first?.kind == .upsert)
-            #expect(queuedBeforeFlush.first?.setlistId == created.id)
-
-            // Now "come back online" and flush.
-            let seenFlushRequest = SetlistsLockedBox<URLRequest>()
-            MockURLProtocol.requestHandler = { request in
-                if Self.action(of: request) == "user_setlists_sync" {
-                    seenFlushRequest.set(request)
-                    return (Self.response(status: 200), Data(#"{"setlists":[{"id":"\#(created.id)","name":"Made Offline","songs":[]}],"syncedAt":"2026-12-26 10:00:00"}"#.utf8))
-                }
-                return (Self.response(status: 200), Data("{}".utf8))
-            }
-            await viewModel.flushPendingSetlistOps()
-
-            #expect(seenFlushRequest.current != nil)
-            #expect(try await viewModel.offlineStore.pendingSetlistOps().isEmpty)
-            #expect(await viewModel.setlists.contains { $0.id == created.id })
-        }
-    }
-
-    @Test("flushPendingSetlistOps is a no-op when the queue is empty — never issues a needless sync call")
-    func flushIsNoOpWhenQueueEmpty() async throws {
-        try await MockTransportLock.shared.withLock { () async throws in
-            defer { MockURLProtocol.requestHandler = nil }
-            let viewModel = try await makeViewModel()
-            try await signIn(viewModel)
-
-            let callCount = LockedCounter()
-            MockURLProtocol.requestHandler = { request in
-                if Self.action(of: request) == "user_setlists_sync" { callCount.increment() }
-                return (Self.response(status: 200), Data("{}".utf8))
-            }
-            await viewModel.flushPendingSetlistOps()
-
-            #expect(callCount.current == 0)
-        }
-    }
-
-    @Test("createSetlist is a no-op while signed out")
-    func createSetlistNoOpWhileSignedOut() async throws {
-        try await MockTransportLock.shared.withLock { () async throws in
-            let viewModel = try await makeViewModel()
-            // `requestHandler` deliberately left `nil` — a signed-out create
-            // must never even attempt a network call.
-            let created = await viewModel.createSetlist(name: "Should Not Sync")
-            #expect(await viewModel.setlists.map(\.id) == [created.id])
-            // Queued locally for whenever the user does sign in — matches
-            // `pushCurrentSetlistsToServer()`'s "no-op while signed out"
-            // contract (it returns `false`, so `persistAndSync` queues it).
-            let queued = try await viewModel.offlineStore.pendingSetlistOps()
-            #expect(queued.map(\.setlistId) == [created.id])
-        }
-    }
-
-    // MARK: - Sync protocol 2 (#1661, #1675)
-
-    /// A throwaway store so a test never reads or writes the real `.standard` defaults.
-    private func throwawayStateStore() -> SetlistSyncStateStore {
-        let suite = "ih-setlist-sync-tests-\(UUID().uuidString)"
-        // swiftlint:disable:next force_unwrapping
-        return SetlistSyncStateStore(defaults: UserDefaults(suiteName: suite)!)
-    }
-
-    @Test("A delete is queued as a deleted id BEFORE the push, so the request can name it, and a successful push clears it")
-    func deleteIsQueuedBeforePushAndClearedOnSuccess() async throws {
-        try await MockTransportLock.shared.withLock { () async throws in
-            defer { MockURLProtocol.requestHandler = nil }
-            let viewModel = try await makeViewModel(setlistSyncStateStore: throwawayStateStore())
-            try await signIn(viewModel)
-
-            // Offline: the delete stays queued and is the id the next sync names.
             MockURLProtocol.requestHandler = { request in
                 if Self.action(of: request) == "user_setlists_sync" { return (Self.response(status: 503), Data()) }
                 return (Self.response(status: 200), Data("{}".utf8))
             }
-            let created = await viewModel.createSetlist(name: "Doomed")
-            await viewModel.deleteSetlist(created.id)
-            let actual1 = try await viewModel.offlineStore.pendingDeletedSetlistIds()
-            #expect(actual1 == [created.id])
+            let created = await viewModel.createSetlist(name: "Made Offline")
 
-            // Back online: one successful push empties the whole queue, deletes included.
+            // Works instantly even offline: it is on screen and saved on the device, marked as not yet sent.
+            #expect(await viewModel.setlists.contains { $0.id == created.id })
+            let marked = await viewModel.markedSetlistRows()
+            #expect(marked.map(\.id) == [created.id])
+            #expect(marked.first?.removed == false)
+
+            let seenFlushRequest = SetlistsLockedBox<URLRequest>()
             MockURLProtocol.requestHandler = { request in
-                if Self.action(of: request) == "user_setlists_sync" {
-                    return (Self.response(status: 200), Data(#"{"setlists":[],"syncedAt":"2026-11-24 09:30:00","tombstones":[],"conflicts":[]}"#.utf8))
-                }
-                return (Self.response(status: 200), Data("{}".utf8))
+                if Self.action(of: request) == "user_setlists_sync" { seenFlushRequest.set(request) }
+                return Self.echoingSetlistsSend(request) ?? (Self.response(status: 200), Data(#"{"favorites":[]}"#.utf8))
             }
             await viewModel.flushPendingSetlistOps()
-            let actual2 = try await viewModel.offlineStore.pendingDeletedSetlistIds().isEmpty
-            #expect(actual2)
-            let actual3 = try await viewModel.offlineStore.pendingSetlistOps().isEmpty
-            #expect(actual3)
+
+            #expect(seenFlushRequest.current != nil)
+            #expect(await viewModel.markedSetlistRows().isEmpty)
+            #expect(await viewModel.setlists.contains { $0.id == created.id })
         }
     }
 
-    @Test("A successful sync remembers syncedAt for this user, and keeps the old reading when the server sends none")
-    func syncRemembersSyncedAtPerUser() async throws {
+    @Test("With nothing marked, a run sends no list")
+    func flushSendsNothingWhenNothingMarked() async throws {
         try await MockTransportLock.shared.withLock { () async throws in
             defer { MockURLProtocol.requestHandler = nil }
-            let store = throwawayStateStore()
-            let viewModel = try await makeViewModel(setlistSyncStateStore: store)
+            let viewModel = try await makeViewModel()
             try await signIn(viewModel)
-            #expect(await viewModel.currentUser?.id == 1)
 
+            let sentLists = LockedCounter()
             MockURLProtocol.requestHandler = { request in
-                if Self.action(of: request) == "user_setlists_sync" {
-                    return (Self.response(status: 200), Data(#"{"setlists":[],"syncedAt":"2026-11-24 10:00:00"}"#.utf8))
-                }
-                return (Self.response(status: 200), Data("{}".utf8))
+                if Self.action(of: request) == "user_setlists_sync",
+                   let object = try? JSONSerialization.jsonObject(with: RequestHarness.bodyData(of: request)) as? [String: Any],
+                   (object["setlists"] as? [Any])?.isEmpty == false { sentLists.increment() }
+                return (Self.response(status: 200), Data(#"{"setlists":[]}"#.utf8))
             }
-            _ = await viewModel.createSetlist(name: "One")
-            #expect(store.syncedAt(forUser: 1) == "2026-11-24 10:00:00")
-            #expect(store.syncedAt(forUser: 2) == nil)
+            await viewModel.flushPendingSetlistOps()
 
-            // A paused site answers read-only with syncedAt null: the reading we hold must survive.
-            MockURLProtocol.requestHandler = { request in
-                if Self.action(of: request) == "user_setlists_sync" {
-                    return (Self.response(status: 200), Data(#"{"setlists":[],"syncedAt":null}"#.utf8))
-                }
-                return (Self.response(status: 200), Data("{}".utf8))
-            }
-            _ = await viewModel.createSetlist(name: "Two")
-            #expect(store.syncedAt(forUser: 1) == "2026-11-24 10:00:00")
+            #expect(sentLists.current == 0)
         }
     }
 
-    @Test("Tombstoned setlists are dropped locally and conflicts are published")
-    func syncAbsorbsTombstonesAndConflicts() async throws {
+    @Test("createSetlist while signed out saves the list on the device and sends nothing")
+    func createSetlistWhileSignedOutStaysOnDevice() async throws {
         try await MockTransportLock.shared.withLock { () async throws in
-            defer { MockURLProtocol.requestHandler = nil }
-            let viewModel = try await makeViewModel(setlistSyncStateStore: throwawayStateStore())
-            try await signIn(viewModel)
-
-            MockURLProtocol.requestHandler = { request in
-                if Self.action(of: request) == "user_setlists_sync" {
-                    return (Self.response(status: 200), Data(#"""
-                    {"setlists":[{"id":"slist-kept","name":"Kept","songs":[]}],
-                     "syncedAt":"2026-11-24 10:05:00",
-                     "tombstones":[{"id":"slist-elsewhere","deletedAt":"2026-11-24 10:00:00","reason":"user"}],
-                     "conflicts":[{"id":"slist-kept","reason":"newer_on_server","serverUpdatedAt":"2026-11-24 10:04:59"}]}
-                    """#.utf8))
-                }
-                return (Self.response(status: 200), Data("{}".utf8))
-            }
-            _ = await viewModel.createSetlist(name: "Anything")
-
-            #expect(await viewModel.setlists.map(\.id) == ["slist-kept"])
-            #expect(await viewModel.setlistConflicts.map(\.id) == ["slist-kept"])
+            let viewModel = try await makeViewModel()
+            // `requestHandler` deliberately left `nil`: a signed-out create must never attempt a network call.
+            let created = await viewModel.createSetlist(name: "Stays Here")
+            #expect(await viewModel.setlists.map(\.id) == [created.id])
+            let rows = try await viewModel.offlineStore.savedSetlistRows(owner: .device)
+            #expect(rows.map(\.setlist.id) == [created.id])
+            #expect(rows.allSatisfy { !$0.isMarked })
         }
     }
 
-    @Test("signOut forgets the saved syncedAt for that user")
-    func signOutClearsSyncedAt() async throws {
+    // MARK: - Removal
+
+    @Test("A list removed while the account cannot be reached stays as a marked removal, and a later run sends it")
+    func deleteStaysMarkedThenFlushes() async throws {
         try await MockTransportLock.shared.withLock { () async throws in
             defer { MockURLProtocol.requestHandler = nil }
-            let store = throwawayStateStore()
-            let viewModel = try await makeViewModel(setlistSyncStateStore: store)
-            try await signIn(viewModel)
-            store.record("2026-11-24 10:00:00", forUser: 1)
+            let viewModel = try await makeViewModel()
+            try await signIn(viewModel) { request, _ in Self.echoingSetlistsSend(request) }
+            let created = await viewModel.createSetlist(name: "Doomed")
+            #expect(await viewModel.markedSetlistRows().isEmpty)
 
-            MockURLProtocol.requestHandler = { _ in (Self.response(status: 200), Data()) }
-            try await viewModel.signOut()
+            MockURLProtocol.requestHandler = { request in
+                if Self.action(of: request) == "user_setlists_sync" { return (Self.response(status: 503), Data()) }
+                return (Self.response(status: 200), Data("{}".utf8))
+            }
+            await viewModel.deleteSetlist(created.id)
+            await viewModel.commitSetlistDelete(created.id)
+            let marked = await viewModel.markedSetlistRows()
+            #expect(marked.map(\.id) == [created.id])
+            #expect(marked.first?.removed == true)
 
-            #expect(store.syncedAt(forUser: 1) == nil)
+            MockURLProtocol.requestHandler = { request in
+                Self.echoingSetlistsSend(request) ?? (Self.response(status: 200), Data(#"{"favorites":[]}"#.utf8))
+            }
+            await viewModel.flushPendingSetlistOps()
+            #expect(await viewModel.markedSetlistRows().isEmpty)
+            #expect(await viewModel.storedSetlists().isEmpty)
         }
     }
 
     // MARK: - Sign-out
 
-    @Test("signOut forgets every locally-cached setlist and clears the pending queue")
+    @Test("signOut forgets every locally-cached setlist of the account")
     func signOutClearsLocalSetlists() async throws {
         try await MockTransportLock.shared.withLock { () async throws in
             defer { MockURLProtocol.requestHandler = nil }
             let viewModel = try await makeViewModel()
-            try await signIn(viewModel) { _, action in
-                guard action == "user_setlists_sync" else { return nil }
-                return (Self.response(status: 200), Data(#"{"setlists":[{"id":"slist-1","name":"Test","songs":[]}]}"#.utf8))
-            }
+            try await signIn(viewModel) { request, _ in Self.echoingSetlistsSend(request) }
             _ = await viewModel.createSetlist(name: "Test")
             #expect(await viewModel.setlists.isEmpty == false)
+            let account = try #require(try await viewModel.offlineStore.openAccount())
 
             MockURLProtocol.requestHandler = { _ in (Self.response(status: 200), Data()) } // auth_logout
             try await viewModel.signOut()
 
             #expect(await viewModel.setlists.isEmpty)
-            #expect(try await viewModel.offlineStore.allSetlists().isEmpty)
+            #expect(try await viewModel.offlineStore.savedSetlistRows(owner: account.owner).isEmpty)
         }
     }
 
     // MARK: - Refresh / merge
 
-    @Test("refreshSetlistsFromServer reconciles the local cache to the server's authoritative list")
+    @Test("refreshSetlistsFromServer shows the account's lists and saves them on the device")
     func refreshSetlistsFromServerReconciles() async throws {
         try await MockTransportLock.shared.withLock { () async throws in
             defer { MockURLProtocol.requestHandler = nil }
@@ -245,15 +149,19 @@ extension AppRootViewModelSetlistsTests {
             try await signIn(viewModel)
 
             MockURLProtocol.requestHandler = { request in
-                if Self.action(of: request) == "user_setlists" || Self.action(of: request) == "user_setlists_sync" {
+                switch Self.action(of: request) {
+                case "user_setlists":
                     return (Self.response(status: 200), Data(#"{"setlists":[{"id":"slist-remote","name":"From Another Device","songs":[]}]}"#.utf8))
+                case "favorites":
+                    return (Self.response(status: 200), Data(#"{"favorites":[]}"#.utf8))
+                default:
+                    return (Self.response(status: 200), Data(#"{"setlists":[]}"#.utf8))
                 }
-                return (Self.response(status: 200), Data("{}".utf8))
             }
             await viewModel.refreshSetlistsFromServer()
 
             #expect(await viewModel.setlists.map(\.id) == ["slist-remote"])
-            #expect(try await viewModel.offlineStore.allSetlists().map(\.id) == ["slist-remote"])
+            #expect(await viewModel.storedSetlists().map(\.id) == ["slist-remote"])
         }
     }
 
