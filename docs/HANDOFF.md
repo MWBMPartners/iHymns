@@ -15,15 +15,17 @@
 
 - **Apple accounts phase A4 (#2300):** Download my data and My requests for iPhone, iPad, Mac and Vision, opened from Account ("Your data"). The download goes through `AccountExportFile` (32 MiB cap, own temporary folder, removed on every way out, "truncated" said plainly) and the system share sheet (Mac: save panel); My requests shows status, the curators' message, the unread dot and "Open Song" (only when `canOpenSong`; opens in the app through `pendingDeepLink`). Guard `tests/test-apple-account-data.js`; Swift suite `AccountDataTests` (9 pass). NOT RUN: Simulator or device runs, a real share sheet or save panel, VoiceOver, a live server. Not reviewed by a second AI tool.
 
+- **Apple accounts phase A5 (#2300):** set lists on iPhone, iPad, Mac and Vision gain Duplicate (on the device: new id, "Copy of NAME", songs only), a ten-second Undo bar after a delete (nothing sent until it runs out; sign-out sends waiting deletes first), Recently Deleted (Preview, Restore, Delete for Good with a question) and Earlier Versions (Preview, Use This Version with a question; the current state is sent to the account FIRST and the restore is refused if that fails, rule #62). Sync still sends `deleted` and `since`, and now `ageSeconds` per changed list. Guard `tests/test-apple-setlist-safety.js`; Swift: `SetlistAgeSecondsTests`, `SetlistDuplicateTests` and eight tests in `AppRootViewModelSetlistsTests`. NOT RUN: Simulator or device runs, VoiceOver, a live server. Not reviewed by a second AI tool. Found: the web duplicate (#2291) is not built, so the copy-name rule here ("Copy of NAME", then 2, 3) is Apple's own until the web matches; there is no "clear all songs" on Apple set lists, so Undo covers deleting a set list only.
+
 ## In flight / not reviewed
 - Almost all of the above has **not been reviewed by a second AI tool** (Codex review owed, A6).
 - Public-domain gating (#2280), iPhone Duo (#2283), editor safety (#2286), Apple blockers and screenshots (#2275, #2278, #2282), local checks (#2272), Apple release flow (#2273), tags and releases (#2270): state and commits are in the 24 December handoff and the tracker.
-- **NOT RUN:** anything that needs a real MySQL (the daily deletion run, its claims and locks, the real-database tests); the Apple app's account screens (plan phases A5 to A7 are not built; A1 to A4 are not run on a device); real Apple TV, Watch, Siri and VoiceOver runs; a live daily call.
+- **NOT RUN:** anything that needs a real MySQL (the daily deletion run, its claims and locks, the real-database tests); the Apple app's account screens (plan phases A6 and A7 are not built; A1 to A5 are not run on a device); real Apple TV, Watch, Siri and VoiceOver runs; a live daily call.
 
 ## Next
 1. Run the real-database tests once against a real MySQL (they must pass before the deletion switch is turned on).
 2. Codex review of the accounts and Apple TV work, then one pull request to `alpha` when the owner asks (C10).
-3. Apple account screens A5 to A7, then Android (D1).
+3. Apple account screens A6 to A7, then Android (D1).
 4. Wiki pages (the local `iHymns.wiki/` folder does not exist on this machine): Accounts and sign-in, Settings, Set lists (Undo, Recently deleted, Earlier versions), Deleting an account, Public profile, Apple TV, API (`account_delete` `when`), and the permissions page (#1715).
 
 ## Waiting on the owner
