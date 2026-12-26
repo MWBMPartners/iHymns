@@ -61,6 +61,10 @@ extension Endpoint {
     /// out entirely, never sent as `null`), which is the old protocol-1
     /// request — kept only so a test can build one; the app itself always
     /// passes both (`tests/test-apple-setlist-protocol.js` checks that).
+    /// `ages` maps a set list id to "changed on this device N seconds ago"
+    /// (`ageSeconds`, phase A5): the server uses it to keep whichever change
+    /// is really newest on a clash. A set list with no entry is sent with no
+    /// age, and the server then keeps its own copy, as before.
     ///
     /// - Throws: Only if `JSONEncoder` itself fails (same practically
     ///   -unreachable case `Endpoint.favoritesSync(mode:favorites:)`
@@ -69,10 +73,12 @@ extension Endpoint {
         mode: SetlistSyncMode,
         setlists: [Setlist],
         since: String? = nil,
-        deleted: [String]? = nil
+        deleted: [String]? = nil,
+        ages: [String: Int] = [:]
     ) throws -> Endpoint {
+        let aged = setlists.map { AgedSetlist(setlist: $0, ageSeconds: ages[$0.id]) }
         let body = try JSONEncoder().encode(
-            SetlistsSyncRequestBody(mode: mode.rawValue, setlists: setlists, since: since, deleted: deleted)
+            SetlistsSyncRequestBody(mode: mode.rawValue, setlists: aged, since: since, deleted: deleted)
         )
         return Endpoint(action: "user_setlists_sync", requiresAuth: true, httpMethod: "POST", httpBody: body)
     }
@@ -150,7 +156,7 @@ public enum SetlistSyncMode: String, Sendable {
 /// protocol 2" (`userSyncExplicitProtocol()` in `api.php`).
 private struct SetlistsSyncRequestBody: Encodable {
     let mode: String
-    let setlists: [Setlist]
+    let setlists: [AgedSetlist]
     let since: String?
     let deleted: [String]?
 }

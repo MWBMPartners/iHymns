@@ -48,9 +48,10 @@ extension APIClient {
         _ setlists: [Setlist],
         mode: SetlistSyncMode,
         since: String?,
-        deleted: [String]?
+        deleted: [String]?,
+        ages: [String: Int] = [:]
     ) async throws -> SetlistSyncResult {
-        let endpoint = try Endpoint.setlistsSync(mode: mode, setlists: setlists, since: since, deleted: deleted)
+        let endpoint = try Endpoint.setlistsSync(mode: mode, setlists: setlists, since: since, deleted: deleted, ages: ages)
         let data = try await performOnce(endpoint)
         return try Self.decodeSetlistSyncResult(from: data)
     }
