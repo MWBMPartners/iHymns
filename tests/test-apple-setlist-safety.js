@@ -159,7 +159,8 @@ function judgeAges(setlists, model, endpointSrc, php) {
     const all = callArguments(setlists, 'syncSetlists');
     const calls = all.filter((c) => !/^\s*\[\]\s*,/.test(c.args));
     if (calls.length !== 1) problems.push('expected one set-list sync call, found ' + calls.length);
-    if (all.length - calls.length > 1) problems.push('more than one sync call that carries no lists');
+    // Two: the first read in the refresh, and the read made before a person's first send.
+    if (all.length - calls.length > 2) problems.push('more than two sync calls that carry no lists');
     for (const c of calls) {
         if (!/\bages:/.test(c.args)) problems.push('the sync call does not pass ages:');
         if (!/\bsince:/.test(c.args) || !/\bdeleted:/.test(c.args)) problems.push('the sync call lost since: or deleted:');
@@ -167,7 +168,7 @@ function judgeAges(setlists, model, endpointSrc, php) {
     if (!/ageSeconds/.test(model) || !/max\(0,/.test(model)) problems.push('AgedSetlist does not write a never-negative ageSeconds');
     if (!/AgedSetlist\(setlist:\s*\$0,\s*ageSeconds:\s*ages\[\$0\.id\]\)/.test(endpointSrc)) problems.push('the endpoint does not attach each list\'s age');
     if (!/ageSeconds/.test(php)) problems.push('the server no longer reads ageSeconds');
-    if (!/forget\(ids,\s*unchangedSince:/.test(setlists)) problems.push('notes are not cleared after a successful sync');
+    if (!/forget\(ids(?:\.filter\s*\{[^}]*\})?,\s*unchangedSince:/.test(setlists)) problems.push('notes are not cleared after a successful sync');
     return problems;
 }
 const apiPhp = web('api.php');
@@ -302,7 +303,7 @@ check('self-test: a screen that deletes at once is caught', judgeUndo(vmUndo, vm
 check('self-test: a sync that drops ages is caught', judgeAges(mutate(vmSetlists, /, ages: ages\)/, ')'), safetyModel, endpoints, apiPhp).length > 0);
 check('self-test: a negative age is caught', judgeAges(vmSetlists, mutate(safetyModel, /max\(0,\s*\$0\)/, '$0'), endpoints, apiPhp).length > 0);
 check('self-test: a server that stops reading ageSeconds is caught', judgeAges(vmSetlists, safetyModel, endpoints, apiPhp.replace(/ageSeconds/g, 'agex')).length > 0);
-check('self-test: notes never forgotten is caught', judgeAges(mutate(vmSetlists, /forget\(ids,\s*unchangedSince:/, 'noop(ids, since:'), safetyModel, endpoints, apiPhp).length > 0);
+check('self-test: notes never forgotten is caught', judgeAges(mutate(vmSetlists, /forget\(ids(?:\.filter\s*\{[^}]*\})?,\s*unchangedSince:/, 'noop(ids, since:'), safetyModel, endpoints, apiPhp).length > 0);
 check('self-test: Delete for good without the question is caught', judgeConfirm(mutate(deletedView, /confirmingForGood = list/, 'Task { await deleteForGood(list) }'), versionsView).length > 0);
 check('self-test: a second path to Delete for good is caught', judgeConfirm(deletedView + '\nButton("x") { Task { await deleteForGood(list) } }', versionsView).length > 0);
 check('self-test: Use this version without the question is caught', judgeConfirm(deletedView, versionsView + '\nButton("x") { Task { await use(version) } }').length > 0);

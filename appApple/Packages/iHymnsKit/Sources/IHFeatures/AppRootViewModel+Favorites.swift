@@ -164,8 +164,8 @@ extension AppRootViewModel {
                 switch kind {
                 case .add:
                     let favorite = pendingOp.favoriteToReplay() ?? FavoriteSong(songId: songId)
-                    let saved = try await sendFavoriteAdds([favorite], session: session) { _ in
-                        if self.syncMonitor.favoriteSeq[songId] == seq { try? await self.offlineStore.dequeuePendingFavoriteOp(songId: songId) }
+                    let saved = try await sendFavoriteAdds([favorite], session: session) { taken in
+                        if taken.contains(where: { $0.songId == songId }), self.syncMonitor.favoriteSeq[songId] == seq { try? await self.offlineStore.dequeuePendingFavoriteOp(songId: songId) }
                     }
                     guard saved else { await refreshSyncStatus(); continue }
                 case .remove:
@@ -254,8 +254,8 @@ extension AppRootViewModel {
             return
         }
         do {
-            let saved = try await sendFavoriteAdds([favorite], session: session) { _ in
-                if self.syncMonitor.favoriteSeq[songId] == seq { try? await self.offlineStore.dequeuePendingFavoriteOp(songId: songId) }
+            let saved = try await sendFavoriteAdds([favorite], session: session) { taken in
+                if taken.contains(where: { $0.songId == songId }), self.syncMonitor.favoriteSeq[songId] == seq { try? await self.offlineStore.dequeuePendingFavoriteOp(songId: songId) }
             }
             guard session == syncMonitor.sessionNumber else { return }
             guard saved else { await refreshSyncStatus(); return }
@@ -268,33 +268,49 @@ extension AppRootViewModel {
     }
 
     /// Sends additions in groups of at most the number one request carries. `onSaved` is told which entries the
-    /// account actually saved, group by group, so only those leave the waiting queue. Returns false when it stopped
-    /// early: the site only read the request (saving is paused, which is noted) or the sign-in changed. A failed
-    /// request throws, leaving the unsaved entries where they are.
-    func sendFavoriteAdds(_ items: [FavoriteSong], session: Int, onSaved: ([FavoriteSong]) async -> Void) async throws -> Bool {
-        guard !sendsAreHeld else { return false }
+    /// account actually returned as saved, group by group, so only those leave the waiting queue; an entry the account
+    /// did not return stays waiting. The sign-in is checked before every group, not only after it. When `counters` is
+    /// given, an entry changed since those numbers were noted is left out (its own change is sent separately), and an
+    /// entry changed while its group was out is sent again with its latest state. Returns false when it stopped early or
+    /// something was not saved: the site only read the request (saving is paused, which is noted), the sign-in changed,
+    /// or the account did not return an entry. A failed request throws, leaving the unsaved entries where they are.
+    func sendFavoriteAdds(
+        _ items: [FavoriteSong], session: Int, counters: [SongID: Int]? = nil, onSaved: ([FavoriteSong]) async -> Void
+    ) async throws -> Bool {
         let limit = FavoritesSyncOutcome.requestLimit
         var start = 0
+        var everythingSaved = true
         while start < items.count {
-            let group = Array(items[start..<min(start + limit, items.count)])
+            guard session == syncMonitor.sessionNumber, !sendsAreHeld else { return false }
+            let slice = Array(items[start..<min(start + limit, items.count)])
+            start += slice.count
+            let group = counters.map { noted in slice.filter { syncMonitor.favoriteSeq[$0.songId] == noted[$0.songId] } } ?? slice
+            if group.isEmpty { continue }
             let outcome = try await apiClient.favoritesSyncOutcome(mode: .merge, favorites: group.map(\.asEntry))
             guard session == syncMonitor.sessionNumber else { return false }
             if outcome.readOnly {
                 syncMonitor.notePaused()
                 return false
             }
-            let taken = outcome.truncated ? Array(group.prefix(limit)) : group
+            let returned = Set(outcome.favorites.map(\.songId))
+            let taken = group.filter { returned.contains($0.songId) }
             await onSaved(taken)
-            if taken.count < group.count { return false }
-            start += group.count
+            guard session == syncMonitor.sessionNumber else { return false }
+            if let counters {
+                for favourite in taken where syncMonitor.favoriteSeq[favourite.songId] != counters[favourite.songId] {
+                    await resendFavoriteIfSuperseded(favourite.songId, sentAt: counters[favourite.songId], session: session)
+                }
+            }
+            if outcome.truncated || taken.count < group.count { everythingSaved = false }
+            if outcome.truncated { return false }
         }
-        return true
+        return everythingSaved
     }
 
     /// When a request for `songId` completes after a newer change to the same song was already sent and finished, the
     /// account may now hold the older state. The latest state is sent again. A newer change that is still waiting is
     /// left to its own send.
-    private func resendFavoriteIfSuperseded(_ songId: SongID, sentAt seq: Int?, session: Int) async {
+    func resendFavoriteIfSuperseded(_ songId: SongID, sentAt seq: Int?, session: Int) async {
         guard session == syncMonitor.sessionNumber, syncMonitor.favoriteSeq[songId] != seq else { return }
         if let waiting = try? await offlineStore.pendingFavoriteOps(), waiting.contains(where: { $0.songId == songId.rawValue }) { return }
         let latest: PendingFavoriteOp

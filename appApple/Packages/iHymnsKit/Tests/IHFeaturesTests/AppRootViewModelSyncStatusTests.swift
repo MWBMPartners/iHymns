@@ -840,7 +840,7 @@ struct AppRootViewModelSyncStatusTests {
                     Thread.sleep(forTimeInterval: 0.5)
                     return (Self.response(status: 500), Data(#"{"error":"x"}"#.utf8))
                 }
-                if Self.action(of: request) == "favorites_sync" { return (Self.response(status: 200), Data(#"{"favorites":[]}"#.utf8)) }
+                if Self.action(of: request) == "favorites_sync" { return (Self.response(status: 200), Data(#"{"favorites":[{"id":"MP-0002","tags":[]}]}"#.utf8)) }
                 return try online(request)
             }
             async let first: Void = viewModel.toggleFavorite(songId: song, title: "T", songbookAbbreviation: "MP", number: 2)

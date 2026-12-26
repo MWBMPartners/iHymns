@@ -218,7 +218,7 @@ struct AppRootViewModelFavoritesTests {
 
             try await signIn(viewModel) { _, action in
                 guard action == "favorites_sync" else { return nil }
-                return (Self.response(status: 200), Data(#"{"favorites":[]}"#.utf8))
+                return (Self.response(status: 200), Data(#"{"favorites":[{"id":"MP-1008","tags":[]},{"id":"MP-2000","tags":[]}]}"#.utf8))
             }
             await viewModel.toggleFavorite(songId: kept, title: "Kept Song", songbookAbbreviation: "MP", number: 1008)
             await viewModel.toggleFavorite(songId: dropped, title: "Dropped Song", songbookAbbreviation: "MP", number: 2000)

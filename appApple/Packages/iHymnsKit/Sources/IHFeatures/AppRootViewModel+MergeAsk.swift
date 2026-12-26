@@ -56,9 +56,14 @@ extension AppRootViewModel {
         syncMonitor.isDeciding = false
         syncMonitor.setOwnerUnknown(false)
         if let userId = currentUser?.id {
-            // Changes still waiting were made while another account was in use here. They belong to that account,
-            // so they are not sent under this one.
-            if let owner = syncMonitor.owner.ownerId, owner != userId { await dropWaitingChangesOfAnotherAccount() }
+            // Items and changes still waiting were made while another account was in use here. They belong to that
+            // account: they are set aside (kept on the device), and nothing of them is sent under this one. If that
+            // cannot be done, everything stays held and the sign-in tries again on Retry.
+            if let owner = syncMonitor.owner.ownerId, owner != userId, !(await setAsideItemsOfAnotherAccount()) {
+                syncMonitor.setOwnerUnknown(true, interactive: interactive)
+                await noteSyncFailure(APIErrorPlaceholder.setAsideFailed)
+                return
+            }
             let monitor = syncMonitor
             let ask = MergeAskRules.mustAsk(
                 userId: userId, owner: monitor.owner.ownerId, askOpenFor: monitor.owner.pendingAskUserId,
@@ -75,8 +80,8 @@ extension AppRootViewModel {
             }
             // No question is needed: an old saved "question open" note no longer applies.
             monitor.owner.clearPendingAsk()
-        } else if !favorites.isEmpty || !setlists.isEmpty {
-            // Who is signed in is not known (the profile read failed): do not guess whose items these are.
+        } else if await deviceHoldsItemsOrWaitingChanges() {
+            // Who is signed in is not known (the profile read failed): do not guess whose items or changes these are.
             syncMonitor.setOwnerUnknown(true, interactive: interactive)
             await noteSyncFailure(APIErrorPlaceholder.unknownOwner)
             return
@@ -87,14 +92,42 @@ extension AppRootViewModel {
         await finishSignInSync()
     }
 
-    /// Removes the waiting favourite and set-list changes (and the waiting set-list deletes). Used only when the
-    /// account now signed in is not the one the device's items were last agreed with.
-    private func dropWaitingChangesOfAnotherAccount() async {
-        try? await offlineStore.clearPendingFavoriteOps()
-        try? await offlineStore.clearAllPendingSetlistOps()
+    /// True when the device holds saved items, or changes that have not been sent. A queue that cannot be read counts
+    /// as holding something (unknown is never "nothing").
+    private func deviceHoldsItemsOrWaitingChanges() async -> Bool {
+        if !favorites.isEmpty || !setlists.isEmpty || !pendingSetlistDeletes.isEmpty { return true }
+        guard let storedFavorites = try? await offlineStore.allFavorites(), let storedSetlists = try? await offlineStore.allSetlists(),
+              let favouriteOps = try? await offlineStore.pendingFavoriteOps(), let setlistOps = try? await offlineStore.pendingSetlistOps()
+        else { return true }
+        return !storedFavorites.isEmpty || !storedSetlists.isEmpty || !favouriteOps.isEmpty || !setlistOps.isEmpty
+    }
+
+    /// Used only when the account now signed in is not the one the device's items were last agreed with. The saved
+    /// favourites and set lists are put in the safe-keeping box (and read back) first; only then are they and every
+    /// waiting change removed from the device's working copy. Any step that fails stops the rest and returns false,
+    /// leaving what was not yet removed in place.
+    private func setAsideItemsOfAnotherAccount() async -> Bool {
+        let storedFavorites: [FavoriteSong]
+        let storedSetlists: [Setlist]
+        do {
+            storedFavorites = try await offlineStore.allFavorites()
+            storedSetlists = try await offlineStore.allSetlists()
+        } catch { return false }
+        let items = SetAsideItems(setlists: storedSetlists, favorites: storedFavorites)
+        if !items.isEmpty, !syncMonitor.setAside.add(items) { return false }
+        do {
+            try await offlineStore.clearAllPendingSetlistOps()
+            try await offlineStore.clearPendingFavoriteOps()
+            try await offlineStore.clearSetlists()
+            try await offlineStore.clearFavorites()
+        } catch { return false }
+        setlistEditStampStore.clearAll()
         cancelSetlistUndoTimers()
         pendingSetlistDeletes = []
+        setlists = []
+        favorites = []
         await refreshSyncStatus()
+        return true
     }
 
     /// Sends what the device queued, then pulls the account's lists, then syncs the shared settings.
@@ -166,7 +199,7 @@ extension AppRootViewModel {
         if !toSend.isEmpty, !sendsAreHeld {
             do {
                 // Groups of at most the number one request carries; only entries the account saved leave the queue.
-                let saved = try await sendFavoriteAdds(toSend, session: session) { taken in
+                let saved = try await sendFavoriteAdds(toSend, session: session, counters: counters) { taken in
                     for favourite in taken where self.syncMonitor.favoriteSeq[favourite.songId] == counters[favourite.songId] {
                         try? await self.offlineStore.dequeuePendingFavoriteOp(songId: favourite.songId)
                     }

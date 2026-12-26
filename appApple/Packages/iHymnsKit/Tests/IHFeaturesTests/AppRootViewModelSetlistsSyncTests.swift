@@ -54,7 +54,7 @@ extension AppRootViewModelSetlistsTests {
             MockURLProtocol.requestHandler = { request in
                 if Self.action(of: request) == "user_setlists_sync" {
                     seenFlushRequest.set(request)
-                    return (Self.response(status: 200), Data(#"{"setlists":[{"id":"\#(created.id)","name":"Made Offline","songs":[]}]}"#.utf8))
+                    return (Self.response(status: 200), Data(#"{"setlists":[{"id":"\#(created.id)","name":"Made Offline","songs":[]}],"syncedAt":"2026-12-26 10:00:00"}"#.utf8))
                 }
                 return (Self.response(status: 200), Data("{}".utf8))
             }

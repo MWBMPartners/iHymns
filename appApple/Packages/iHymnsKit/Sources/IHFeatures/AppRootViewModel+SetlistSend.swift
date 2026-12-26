@@ -63,7 +63,12 @@ extension AppRootViewModel {
         guard session == syncMonitor.sessionNumber else { return false }
         guard !sendsAreHeld else { await refreshSyncStatus(); return false }
         let userId = currentUser?.id
-        let since = userId.flatMap { setlistSyncStateStore.syncedAt(forUser: $0) }
+        var since = userId.flatMap { setlistSyncStateStore.syncedAt(forUser: $0) }
+        // Without a recorded reading of the account's clock the lists are never sent: the account is read first.
+        if since == nil, let userId {
+            guard let reading = await readAccountBeforeFirstSend(userId: userId, session: session) else { return false }
+            since = reading
+        }
         let deleted = (try? await offlineStore.pendingDeletedSetlistIds()) ?? []
         // Phase A5: say how long ago each changed list was edited here, so the server keeps the newest change.
         let sent = setlists
@@ -80,8 +85,10 @@ extension AppRootViewModel {
         }
         // A reply for a person who is no longer signed in writes nothing and clears nothing.
         guard session == syncMonitor.sessionNumber else { return false }
-        // The server now holds what was sent; a change made while the call was in flight keeps its note.
-        setlistEditStampStore.forget(ids, unchangedSince: stampsSent)
+        // The server now holds what was sent; a change made while the call was in flight keeps its note. A list the
+        // account reports as deleted keeps its note until its recovery copy is stored (see `absorbSetlistSyncResult`).
+        let reportedDeleted = Set(result.tombstones.map(\.id))
+        setlistEditStampStore.forget(ids.filter { !reportedDeleted.contains($0) }, unchangedSince: stampsSent)
         await absorbSetlistSyncResult(
             result, userId: userId, sentSeqs: sentSeqs, sentClock: sentClock, sent: sent, editedIds: Set(ages.keys)
         )
@@ -103,42 +110,98 @@ extension AppRootViewModel {
     private func absorbSetlistSyncResult(
         _ result: SetlistSyncResult, userId: Int?, sentSeqs: [String: Int], sentClock: Int, sent: [Setlist], editedIds: Set<String>
     ) async {
-        if syncMonitor.setlistSeqClock == sentClock {
-            try? await offlineStore.replaceSetlists(with: result.setlists)
-            var kept: [Setlist] = []
-            for tombstone in result.tombstones {
+        let canReplace = syncMonitor.setlistSeqClock == sentClock
+        let reportedDeleted = Set(result.tombstones.map(\.id))
+        // A list edited here that the account reports as deleted is kept as a new list. Its copy is stored, queued and
+        // shown BEFORE the original is removed, whether or not another change landed meanwhile, and its id comes from
+        // the original's, so repeating this step after an interruption writes the same copy again.
+        var recovered: [Setlist] = []
+        var recoveredOriginals: Set<String> = []
+        for tombstone in result.tombstones where editedIds.contains(tombstone.id) {
+            guard let source = setlists.first(where: { $0.id == tombstone.id }) ?? sent.first(where: { $0.id == tombstone.id }) else { continue }
+            let copy = Setlist(id: Self.recoveryCopyId(for: source.id), name: source.name, songs: source.songs, extras: source.extras)
+            do {
+                try await offlineStore.upsertSetlist(copy)
+                try await offlineStore.enqueuePendingSetlistOp(PendingSetlistOp(setlistId: copy.id, operation: .upsert, snapshot: copy))
+            } catch { continue }   // the original, its note and its queued entry all stay for the next send
+            setlistEditStampStore.touch(copy.id)
+            syncMonitor.noteSetlistChange(copy.id)
+            setlists.removeAll { $0.id == copy.id }
+            setlists.insert(copy, at: 0)
+            recovered.append(copy)
+            recoveredOriginals.insert(source.id)
+        }
+        if !recovered.isEmpty { syncMonitor.setlistSendWanted = true }
+        let clockAfterRecovery = syncMonitor.setlistSeqClock
+        if canReplace {
+            // An edited list whose copy could not be stored stays where it is.
+            let keptOriginals = sent.filter { editedIds.contains($0.id) && reportedDeleted.contains($0.id) && !recoveredOriginals.contains($0.id) }
+            try? await offlineStore.replaceSetlists(with: result.setlists + recovered + keptOriginals)
+            for tombstone in result.tombstones where !keptOriginals.contains(where: { $0.id == tombstone.id }) {
                 try? await offlineStore.deleteSetlistLocally(tombstone.id)
-                // A list edited here that was deleted elsewhere is not dropped: the edited copy is kept as a new list.
-                if editedIds.contains(tombstone.id), let edited = sent.first(where: { $0.id == tombstone.id }) {
-                    kept.append(Setlist(id: Setlist.makeId(), name: edited.name, songs: edited.songs, extras: edited.extras))
-                }
             }
-            if syncMonitor.setlistSeqClock == sentClock {
+            if syncMonitor.setlistSeqClock == clockAfterRecovery {
                 setlists = withoutHeldDeletes((try? await offlineStore.allSetlists()) ?? result.setlists)
                 setlistConflicts = result.conflicts
                 if let userId, let syncedAt = result.syncedAt {
                     setlistSyncStateStore.record(syncedAt, forUser: userId)
                 }
-                await keepEditedCopies(kept)
             } else {
                 // A change landed while the store was being written: keep the device's lists and write them back.
                 for list in setlists { try? await offlineStore.upsertSetlist(list) }
             }
+        } else {
+            for id in recoveredOriginals {
+                try? await offlineStore.deleteSetlistLocally(id)
+                setlists.removeAll { $0.id == id }
+            }
+        }
+        for id in recoveredOriginals {
+            try? await offlineStore.dequeuePendingSetlistOp(setlistId: id)
+            setlistEditStampStore.forget(id)
         }
         await dequeueSentSetlistOps(sentSeqs: sentSeqs)
     }
 
-    /// Saves each kept copy as a new list on the device and queues it, so the next send carries it to the account.
-    private func keepEditedCopies(_ copies: [Setlist]) async {
-        guard !copies.isEmpty else { return }
-        for copy in copies {
-            setlists.insert(copy, at: 0)
-            try? await offlineStore.upsertSetlist(copy)
-            setlistEditStampStore.touch(copy.id)
-            try? await offlineStore.enqueuePendingSetlistOp(PendingSetlistOp(setlistId: copy.id, operation: .upsert, snapshot: copy))
-            syncMonitor.noteSetlistChange(copy.id)
+    /// The id of the kept copy of a list that was edited here and deleted elsewhere.
+    static func recoveryCopyId(for id: String) -> String { id + "-kept" }
+
+    /// Reads the account's lists and clock reading before a person's first send, so the send can say what it last saw.
+    /// Lists with no waiting change take the account's version (or go, when the account reports them deleted); lists
+    /// with a waiting change stay as they are. Returns the reading, or nil when it could not be taken (nothing sent).
+    private func readAccountBeforeFirstSend(userId: Int, session: Int) async -> String? {
+        let clockBefore = syncMonitor.setlistSeqClock
+        let read: SetlistSyncResult
+        do {
+            read = try await apiClient.syncSetlists([], mode: .merge, since: nil, deleted: [], ages: [:])
+        } catch {
+            guard session == syncMonitor.sessionNumber else { return nil }
+            await noteSyncFailure(error)
+            return nil
         }
-        syncMonitor.setlistSendWanted = true
+        guard session == syncMonitor.sessionNumber, let reading = read.syncedAt else { return nil }
+        // A change made while the request was out: nothing is applied now; the chain sends again with the newer state.
+        guard syncMonitor.setlistSeqClock == clockBefore else { syncMonitor.setlistSendWanted = true; return nil }
+        var waiting = Set((try? await offlineStore.pendingSetlistOps())?.map(\.setlistId) ?? [])
+        waiting.formUnion(setlistEditStampStore.snapshot().keys)
+        let gone = Set(read.tombstones.map(\.id))
+        let accountLists = Dictionary(read.setlists.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var merged: [Setlist] = []
+        for list in setlists {
+            if waiting.contains(list.id) {
+                merged.append(list)
+            } else if let theirs = accountLists[list.id] {
+                merged.append(theirs)
+            } else if !gone.contains(list.id) {
+                merged.append(list)
+            }
+        }
+        for theirs in read.setlists where !merged.contains(where: { $0.id == theirs.id }) { merged.append(theirs) }
+        guard syncMonitor.setlistSeqClock == clockBefore else { syncMonitor.setlistSendWanted = true; return nil }
+        try? await offlineStore.replaceSetlists(with: merged)
+        setlists = withoutHeldDeletes(merged)
+        setlistSyncStateStore.record(reading, forUser: userId)
+        return reading
     }
 
     /// Removes the waiting entries that were part of the send, and only those: a list whose number moved on since the

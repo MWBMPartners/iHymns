@@ -149,7 +149,7 @@ struct AppRootViewModelSetlistsTests {
             try await signIn(viewModel) { request, action in
                 guard action == "user_setlists_sync" else { return nil }
                 seenSync.set(request)
-                return (Self.response(status: 200), Data(#"{"setlists":[{"id":"slist-echoed","name":"Sunday Service","songs":[]}]}"#.utf8))
+                return (Self.response(status: 200), Data(#"{"setlists":[{"id":"slist-echoed","name":"Sunday Service","songs":[]}],"syncedAt":"2026-12-26 10:00:00"}"#.utf8))
             }
 
             let created = await viewModel.createSetlist(name: "Sunday Service")
