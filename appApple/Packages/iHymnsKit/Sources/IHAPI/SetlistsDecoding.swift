@@ -54,6 +54,7 @@ extension APIClient {
             let syncedAt: String?
             let tombstones: [SetlistTombstone]?
             let conflicts: [SetlistSyncConflict]?
+            let readOnly: Bool?
         }
         do {
             let envelope = try JSONDecoder().decode(Envelope.self, from: data)
@@ -61,7 +62,8 @@ extension APIClient {
                 setlists: envelope.setlists,
                 syncedAt: envelope.syncedAt,
                 tombstones: envelope.tombstones ?? [],
-                conflicts: envelope.conflicts ?? []
+                conflicts: envelope.conflicts ?? [],
+                readOnly: envelope.readOnly ?? false
             )
         } catch {
             throw APIError.decoding

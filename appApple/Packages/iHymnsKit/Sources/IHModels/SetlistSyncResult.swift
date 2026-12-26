@@ -73,13 +73,17 @@ public struct SetlistSyncResult: Sendable, Equatable {
     public let tombstones: [SetlistTombstone]
     /// Edits the server refused (see `SetlistSyncConflict`).
     public let conflicts: [SetlistSyncConflict]
+    /// True when the site has saving to accounts paused: the answer is a read, and nothing was saved (#2300 R10).
+    public let readOnly: Bool
 
     public init(
         setlists: [Setlist],
         syncedAt: String? = nil,
         tombstones: [SetlistTombstone] = [],
-        conflicts: [SetlistSyncConflict] = []
+        conflicts: [SetlistSyncConflict] = [],
+        readOnly: Bool = false
     ) {
+        self.readOnly = readOnly
         self.setlists = setlists
         self.syncedAt = syncedAt
         self.tombstones = tombstones
