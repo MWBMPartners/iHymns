@@ -138,6 +138,7 @@ extension AppRootViewModel {
             try? await offlineStore.enqueuePendingSetlistOp(PendingSetlistOp(setlistId: list.id, operation: .upsert, snapshot: list))
         }
         let toSend = favorites
+        let session = syncMonitor.sessionNumber
         syncMonitor.owner.setOwner(question.userId)
         syncMonitor.owner.clearPendingAsk()
         syncMonitor.mergeQuestion = nil
@@ -147,9 +148,11 @@ extension AppRootViewModel {
             if !sendsAreHeld {
                 do {
                     _ = try await apiClient.favoritesSync(mode: .merge, favorites: toSend.map(\.asEntry))
+                    guard session == syncMonitor.sessionNumber else { return }
                     sent = true
                     await noteSyncSuccess()
                 } catch {
+                    guard session == syncMonitor.sessionNumber else { return }
                     await noteSyncFailure(error)
                 }
             }

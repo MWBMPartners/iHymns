@@ -21,28 +21,32 @@ extension AppRootViewModel {
 
     /// Takes one song off the person's history on every device. Returns nil when it worked, otherwise the sentence to show.
     func removeFromHistory(_ songId: SongID) async -> String? {
+        let session = syncMonitor.sessionNumber
         do {
             _ = try await apiClient.songHistoryRemove(songId: songId)
+            guard session == syncMonitor.sessionNumber else { return nil }
             recentlyViewedStore.remove(songId: songId)
             recentlyViewedSongs = recentlyViewedStore.load()
             await noteSyncSuccess()
             return nil
         } catch {
-            await noteSyncFailure(error)
+            if session == syncMonitor.sessionNumber { await noteSyncFailure(error) }
             return HistoryControlsMessages.removeFailure(AccountRefusal(error))
         }
     }
 
     /// Clears the person's whole history on every device. Returns nil when it worked, otherwise the sentence to show.
     func clearViewingHistory() async -> String? {
+        let session = syncMonitor.sessionNumber
         do {
             _ = try await apiClient.songHistoryClear()
+            guard session == syncMonitor.sessionNumber else { return nil }
             recentlyViewedStore.clear()
             recentlyViewedSongs = recentlyViewedStore.load()
             await noteSyncSuccess()
             return nil
         } catch {
-            await noteSyncFailure(error)
+            if session == syncMonitor.sessionNumber { await noteSyncFailure(error) }
             return HistoryControlsMessages.clearFailure(AccountRefusal(error))
         }
     }

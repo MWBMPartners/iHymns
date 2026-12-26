@@ -228,7 +228,11 @@ extension AppRootViewModel {
     /// When the sign-in could not read who is signed in (so whose items the device holds was not known), a successful
     /// read here makes the decision that was waiting. `syncAfterSignIn` passes `false` because it makes it itself.
     public func refreshCurrentUser(resolvingUnknownOwner: Bool = true) async {
-        currentUser = try? await apiClient.authMe()
+        let session = syncMonitor.sessionNumber
+        let user = try? await apiClient.authMe()
+        // A reply that arrives after the device's data was cleared is not written.
+        guard session == syncMonitor.sessionNumber else { return }
+        currentUser = user
         if resolvingUnknownOwner, currentUser != nil, syncMonitor.ownerUnknown {
             await decideAfterSignIn(interactive: syncMonitor.unknownOwnerWasInteractive)
         }

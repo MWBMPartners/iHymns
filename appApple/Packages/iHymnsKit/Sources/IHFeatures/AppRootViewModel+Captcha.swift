@@ -43,7 +43,9 @@ extension AppRootViewModel {
         CaptchaChallengeRegistry.register(TurnstileCaptchaProvider())
         // PR 3b: keep the whole answer, not just `captcha`, because the site's
         // `deviceSignin` / `profileSync` switches come from the same read.
+        let session = syncMonitor.sessionNumber
         let status = try? await apiClient.appStatus()
+        guard session == syncMonitor.sessionNumber else { return }
         appStatus = status
         captchaConfig = status?.captcha
         // #2280 — the public-domain rule's kind of reader: empty what was saved for the other kind.

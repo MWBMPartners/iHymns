@@ -84,7 +84,9 @@ extension AppRootViewModel {
         if let waiting = try? await offlineStore.pendingFavoriteOps(), !waiting.isEmpty { return }
         guard session == syncMonitor.sessionNumber else { return }
         guard let entries = try? await apiClient.favorites() else { return }
-        // A reply that arrives after the device's data was cleared is not written.
+        // A change made while the request was out is not replaced; a reply that arrives after the device's data was
+        // cleared is not written.
+        if let waiting = try? await offlineStore.pendingFavoriteOps(), !waiting.isEmpty { return }
         guard session == syncMonitor.sessionNumber else { return }
         try? await offlineStore.replaceFavorites(with: entries)
         favorites = (try? await offlineStore.allFavorites()) ?? favorites
@@ -138,11 +140,17 @@ extension AppRootViewModel {
         guard await isSignedInNow() else { return }
         await resolveUnknownOwner()
         guard !sendsAreHeld else { return }
+        // The sign-in and a copy of the change counters are noted BEFORE the queue is read: a song changed after
+        // that is left for the next flush, and nothing is sent once a different person is signed in.
+        let session = syncMonitor.sessionNumber
+        let counters = syncMonitor.favoriteSeq
         guard let ops = try? await offlineStore.pendingFavoriteOps() else { return }
 
         for pendingOp in ops {
+            guard session == syncMonitor.sessionNumber else { return }
             guard let songId = SongID(rawValue: pendingOp.songId), let kind = pendingOp.kind else { continue }
-            let seq = syncMonitor.favoriteSeq[songId]
+            let seq = counters[songId]
+            if syncMonitor.favoriteSeq[songId] != seq { continue }
             do {
                 switch kind {
                 case .add:
@@ -151,11 +159,13 @@ extension AppRootViewModel {
                 case .remove:
                     try await apiClient.favoritesRemove(songId: songId)
                 }
+                guard session == syncMonitor.sessionNumber else { return }
                 if syncMonitor.favoriteSeq[songId] == seq { try? await offlineStore.dequeuePendingFavoriteOp(songId: songId) }
                 await noteSyncSuccess()
             } catch {
                 // Still failing — leave it queued for the NEXT flush
                 // attempt rather than losing the user's intent.
+                guard session == syncMonitor.sessionNumber else { return }
                 await noteSyncFailure(error)
                 continue
             }
@@ -179,12 +189,15 @@ extension AppRootViewModel {
             await refreshSyncStatus()
             return
         }
+        let session = syncMonitor.sessionNumber
         do {
             try await apiClient.favoritesRemove(songId: songId)
+            guard session == syncMonitor.sessionNumber else { return }
             if syncMonitor.favoriteSeq[songId] == seq { try? await offlineStore.dequeuePendingFavoriteOp(songId: songId) }
             await noteSyncSuccess()
         } catch {
             // A failed send leaves the queued entry in place.
+            guard session == syncMonitor.sessionNumber else { return }
             await noteSyncFailure(error)
         }
     }
@@ -220,11 +233,14 @@ extension AppRootViewModel {
             await refreshSyncStatus()
             return
         }
+        let session = syncMonitor.sessionNumber
         do {
             _ = try await apiClient.favoritesSync(mode: .merge, favorites: [favorite.asEntry])
+            guard session == syncMonitor.sessionNumber else { return }
             if syncMonitor.favoriteSeq[songId] == seq { try? await offlineStore.dequeuePendingFavoriteOp(songId: songId) }
             await noteSyncSuccess()
         } catch {
+            guard session == syncMonitor.sessionNumber else { return }
             await noteSyncFailure(error)
         }
     }

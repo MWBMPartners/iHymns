@@ -257,9 +257,19 @@ function judgeQueueFirstAndRestart(setlists, favourites, monitor, merge, auth, s
         if (!/if syncMonitor\.favoriteSeq\[songId\] == seq \{ try\? await offlineStore\.dequeuePendingFavoriteOp/.test(body)) p.push(fn + ' has no guarded removal of the queued entry');
     }
     const flush = funcBody(favourites, 'flushPendingFavoriteOps');
-    const seqAt = flush.search(/let seq = syncMonitor\.favoriteSeq\[songId\]/);
+    const copyAt = flush.search(/let counters = syncMonitor\.favoriteSeq/);
+    const readQueueAt = flush.search(/offlineStore\.pendingFavoriteOps\(\)/);
+    const seqAt = flush.search(/let seq = counters\[songId\]/);
     const sendAt = flush.search(/try await apiClient\.favorites/);
-    if (seqAt < 0 || sendAt < 0 || seqAt > sendAt) p.push('the flush does not read the change number before sending');
+    const flushSessionAt = flush.search(/let session = syncMonitor\.sessionNumber/);
+    if (copyAt < 0 || readQueueAt < 0 || copyAt > readQueueAt) p.push('the flush does not copy the change numbers before reading the queue');
+    if (flushSessionAt < 0 || flushSessionAt > readQueueAt) p.push('the flush does not note the sign-in number before reading the queue');
+    if (seqAt < 0 || sendAt < 0 || seqAt > sendAt || !/favoriteSeq\[songId\] != seq \{ continue \}/.test(flush)) p.push('the flush does not skip a song changed since the copy');
+    const loopAt = flush.search(/for pendingOp in ops/);
+    const beforeSend = flush.slice(loopAt, sendAt);
+    if (!/guard session == syncMonitor\.sessionNumber else \{ return \}/.test(beforeSend)) p.push('the flush does not check the sign-in number before each send');
+    const afterSend = flush.slice(sendAt);
+    if (!/guard session == syncMonitor\.sessionNumber else \{ return \}[\s\S]*?dequeuePendingFavoriteOp/.test(afterSend)) p.push('the flush does not check the sign-in number after a send before removing the entry');
     if (/enqueuePendingFavoriteOp\(/.test(flush.slice(flush.indexOf('catch')))) p.push('the flush queues the change again when the send fails');
     if (/dequeuePendingFavoriteOp\(/.test(flush.replace(/if syncMonitor\.favoriteSeq\[songId\] == seq \{ try\? await offlineStore\.dequeuePendingFavoriteOp\(songId: songId\) \}/g, ''))) p.push('the flush removes the queued entry without checking the change number');
     for (const [src, fn, fetch, write] of [[favourites, 'refreshFavoritesFromServer', 'apiClient\\.favorites\\(\\)', 'replaceFavorites'], [setlists, 'refreshSetlistsFromServer', 'apiClient\\.userSetlists\\(\\)', 'replaceSetlists']]) {
@@ -326,7 +336,10 @@ check('self-test: queueing again in the favourite add catch is caught', J(mutate
 check('self-test: an unguarded removal after the favourite removal send is caught', J(mutate(favouritesSrc, /(private func removeFavoriteOptimistically[\s\S]*?)if syncMonitor\.favoriteSeq\[songId\] == seq \{ (try\? await offlineStore\.dequeuePendingFavoriteOp\(songId: songId\)) \}/, '$1$2')));
 check('self-test: an unguarded removal after the favourite add send is caught', J(mutate(favouritesSrc, /(private func addFavoriteOptimistically[\s\S]*?)if syncMonitor\.favoriteSeq\[songId\] == seq \{ (try\? await offlineStore\.dequeuePendingFavoriteOp\(songId: songId\)) \}/, '$1$2')));
 check('self-test: an unguarded removal in the flush is caught', J(mutate(favouritesSrc, /(func flushPendingFavoriteOps[\s\S]*?)if syncMonitor\.favoriteSeq\[songId\] == seq \{ (try\? await offlineStore\.dequeuePendingFavoriteOp\(songId: songId\)) \}/, '$1$2')));
-check('self-test: the flush reading the change number after the send is caught', J(mutate(favouritesSrc, /(\s*let seq = syncMonitor\.favoriteSeq\[songId\]\n)(\s*do \{[\s\S]*?)(\n\s*if syncMonitor\.favoriteSeq\[songId\] == seq)/, '$2$1$3')));
+check('self-test: the flush copying the change numbers after reading the queue is caught', J(mutate(favouritesSrc, /(\s*let counters = syncMonitor\.favoriteSeq\n)(\s*guard let ops = try\? await offlineStore\.pendingFavoriteOps\(\) else \{ return \})/, '$2$1')));
+check('self-test: a flush that does not skip a song changed since the copy is caught', J(mutate(favouritesSrc, /\s*if syncMonitor\.favoriteSeq\[songId\] != seq \{ continue \}/, '')));
+check('self-test: a flush with no sign-in check before each send is caught', J(mutate(favouritesSrc, /(for pendingOp in ops \{\n)\s*guard session == syncMonitor\.sessionNumber else \{ return \}\n/, '$1')));
+check('self-test: a flush with no sign-in check after a send is caught', J(mutate(favouritesSrc, /\s*guard session == syncMonitor\.sessionNumber else \{ return \}\n(\s*if syncMonitor\.favoriteSeq\[songId\] == seq \{ try\? await offlineStore\.dequeuePendingFavoriteOp\(songId: songId\) \}\n\s*await noteSyncSuccess\(\)\n\s*\} catch \{)/, '\n$1')));
 check('self-test: not raising the change number first in the removal is caught', J(mutate(favouritesSrc, /(private func removeFavoriteOptimistically\(_ songId: SongID\) async \{\n)\s*let seq = syncMonitor\.nextFavoriteSeq\(songId\)\n/, '$1        let seq = 0\n')));
 check('self-test: not raising the change number first in the add is caught', J(mutate(favouritesSrc, /let seq = syncMonitor\.nextFavoriteSeq\(songId\)\n(\s*let existingTags)/, 'let seq = 0\n$1')));
 check('self-test: dropping the sign-in number check from the favourites refresh is caught', J(mutate(favouritesSrc, /guard session == syncMonitor\.sessionNumber else \{ return \}\n(\s*try\? await offlineStore\.replaceFavorites)/, '$1')));
@@ -339,6 +352,52 @@ check('self-test: an owed note that is never cleared is caught', judgeQueueFirst
 check('self-test: an old "question open" note left after a no-question decision is caught', judgeQueueFirstAndRestart(setlistsSrc, favouritesSrc, monitorSrc, mutate(vmMerge, /monitor\.owner\.clearPendingAsk\(\)\n/, ''), vmAuth, storesSrc).length > 0);
 check('self-test: a launch that ignores the owed note is caught', judgeQueueFirstAndRestart(setlistsSrc, favouritesSrc, monitorSrc, vmMerge, mutate(vmAuth, /syncAfterSignIn\(interactive: syncMonitor\.owner\.decisionOwed\)/, 'syncAfterSignIn()'), storesSrc).length > 0);
 check('self-test: a restore that starts the hold late is caught', judgeQueueFirstAndRestart(setlistsSrc, favouritesSrc, monitorSrc, vmMerge, mutate(vmAuth, /syncMonitor\.isDeciding = true\n\s*defer \{ syncMonitor\.isDeciding = false \}/, ''), storesSrc).length > 0);
+
+/* ---------- 8: every request to the account that is followed by a write checks the sign-in number ---------- */
+// The sites are FOUND from the source: any function in IHFeatures that awaits a call to the account (apiClient,
+// sessionController, profileSync.sync) and afterwards writes to the device, queues, records a result or sends on.
+const REQUEST_AT = /await\s+(?:[A-Za-z_.]*\.)?(?:apiClient|sessionController)\.\w+\(|await\s+profileSync\.sync\(/;
+const WRITE_AFTER = /\b(?:currentUser|appStatus|favorites|setlists|captchaConfig|recentlyViewedSongs|sessionState)\s*=[^=]|offlineStore\.(?:upsert|replace|enqueue|dequeue|clear|delete|remove)\w*\(|recentlyViewedStore\.(?:remove|clear|record|add)\w*\(|setlistEditStampStore\.(?:forget|clearAll)\(|noteSync(?:Success|Failure)\(|syncMonitor\.(?:noteSuccess|noteFailure|owner|failure)|setlistSyncStateStore\.record\(|applyContentScope\(|resetLocalUserState\(/;
+const SIGNIN_NUMBER_ALLOWED = {
+    'AppRootViewModel+Auth.swift:signOut': 'the request ends the sign-in itself; clearing the device afterwards is the point',
+    'AppRootViewModel+Auth.swift:deleteAccount': 'the request ends the account and its sign-in; clearing the device afterwards is the point',
+    'AppRootViewModel+AccountDeletion.swift:deleteAccount': 'the request ends the account and its sign-in; clearing the device afterwards is the point',
+    'AppRootViewModel+DeviceSignIn.swift:signOutEverywhere': 'the request ends this sign-in too; clearing the device afterwards is the point',
+    'AppRootViewModel+Auth.swift:restoreSessionIfNeeded': 'runs once at launch and makes the sign-in itself; nothing is sent or replaced until it has decided (isDeciding)',
+    'AppRootViewModel+SyncStatus.swift:pollSavingStatus': 'reads a setting of the whole site, the same for every person; it writes no personal data',
+};
+function requestSites(sources) {
+    const sites = [];
+    for (const [name, code] of sources) {
+        const re = /func\s+([A-Za-z0-9_]+)\s*[<(]/g;
+        let m;
+        while ((m = re.exec(code)) !== null) {
+            const open = code.indexOf('{', code.indexOf(')', m.index));
+            const blk = open < 0 ? null : braceBlock(code, open);
+            if (!blk) continue;
+            const at = blk.text.search(REQUEST_AT);
+            if (at < 0 || !WRITE_AFTER.test(blk.text.slice(at))) continue;
+            sites.push({ key: name + ':' + m[1], checked: /sessionNumber/.test(blk.text.slice(at)) });
+        }
+    }
+    return sites;
+}
+function judgeSignInNumber(sources, allowed) {
+    const p = [];
+    const sites = requestSites(sources);
+    if (sites.length < 15) p.push('found only ' + sites.length + ' request sites; the finder is broken');
+    for (const s of sites) if (!s.checked && !allowed[s.key]) p.push(s.key + ' writes after a request to the account without checking the sign-in number');
+    for (const key of Object.keys(allowed)) if (!sites.some((s) => s.key === key && !s.checked)) p.push('allow-list entry no longer needed or unknown: ' + key);
+    return p;
+}
+const featureSources = files.filter((f) => /\/IHFeatures\/[^/]+\.swift$/.test(f)).map((f) => [f.split('/').pop(), strip(f)]);
+check('Every request to the account that is followed by a write checks the sign-in number (or is listed with a reason)', judgeSignInNumber(featureSources, SIGNIN_NUMBER_ALLOWED).length === 0, judgeSignInNumber(featureSources, SIGNIN_NUMBER_ALLOWED).join('\n        '));
+const mutateSource = (file, from, to) => featureSources.map(([n, c]) => (n === file ? [n, mutate(c, from, to)] : [n, c]));
+check('self-test: a refresh of the current person without the check is caught', judgeSignInNumber(mutateSource('AppRootViewModel+Auth.swift', /guard session == syncMonitor\.sessionNumber else \{ return \}\n\s*currentUser = user/, 'currentUser = user'), SIGNIN_NUMBER_ALLOWED).length > 0);
+check('self-test: a set-list send without the check is caught', judgeSignInNumber(featureSources.map(([n, c]) => (n === 'AppRootViewModel+Setlists.swift' ? [n, c.replace(/sessionNumber/g, 'sessionNumberX').replace(/sessionNumberX/g, 'other')] : [n, c])), SIGNIN_NUMBER_ALLOWED).length > 0);
+check('self-test: a new function that writes after a request with no check is caught', judgeSignInNumber(featureSources.concat([['AppRootViewModel+New.swift', 'extension AppRootViewModel { func pull() async { let r = try? await apiClient.favorites()\n favorites = r ?? [] } }']]), SIGNIN_NUMBER_ALLOWED).length > 0);
+check('self-test: an allow-list entry for a function that is checked is caught', judgeSignInNumber(featureSources, { ...SIGNIN_NUMBER_ALLOWED, 'AppRootViewModel+Favorites.swift:flushPendingFavoriteOps': 'x' }).length > 0);
+check('self-test: removing a listed reason makes its site fail', judgeSignInNumber(featureSources, Object.fromEntries(Object.entries(SIGNIN_NUMBER_ALLOWED).filter(([k]) => !k.endsWith('pollSavingStatus')))).length > 0);
 
 if (failures > 0) {
     console.log('\n' + failures + ' check(s) FAILED');

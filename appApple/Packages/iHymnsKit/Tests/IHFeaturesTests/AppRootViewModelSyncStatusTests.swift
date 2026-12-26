@@ -925,6 +925,150 @@ struct AppRootViewModelSyncStatusTests {
         }
     }
 
+    @MainActor private func queue(_ vm: AppRootViewModel, _ id: String, _ kind: PendingFavoriteOperationKind) async throws -> SongID {
+        let song = try #require(SongID(rawValue: id))
+        let fav = FavoriteSong(songId: song, title: "T", songbookAbbreviation: "MP", number: 1, tags: [], addedAt: Date())
+        try await vm.offlineStore.enqueuePendingFavoriteOp(PendingFavoriteOp(songId: song, operation: kind, favorite: kind == .add ? fav : nil))
+        return song
+    }
+
+    @Test("A heart tapped while a waiting change is being sent is never undone by that older change", arguments: [200, 500])
+    func tapDuringFlush(addStatus: Int) async throws {
+        try await MockTransportLock.shared.withLock { @MainActor () async throws in
+            defer { MockURLProtocol.requestHandler = nil }
+            let log = ActionLog(); let bodies = ActionLog()
+            let vm = try await makeViewModel(log: log, handler: Self.okEmpty)
+            vm.syncMonitor.owner.setOwner(7)
+            _ = try await queue(vm, "MP-0001", .remove)
+            try await Task.sleep(for: .milliseconds(20))
+            let x = try await queue(vm, "MP-0002", .remove)
+            MockURLProtocol.requestHandler = { request in
+                let a = Self.action(of: request); let b = String(decoding: Self.bodyData(of: request), as: UTF8.self)
+                bodies.add(a + b)
+                if a == "favorites_remove", b.contains("MP-0001") { Thread.sleep(forTimeInterval: 0.8) }
+                if a == "favorites_sync" { return (Self.response(status: addStatus), Data(#"{"favorites":[]}"#.utf8)) }
+                return (Self.response(status: 200), Data(#"{"ok":true}"#.utf8))
+            }
+            async let flush: Void = vm.flushPendingFavoriteOps()
+            try await Task.sleep(for: .milliseconds(150))
+            await vm.toggleFavorite(songId: x, title: "T", songbookAbbreviation: "MP", number: 2)
+            await flush
+            let q = try await vm.offlineStore.pendingFavoriteOps().map { "\($0.songId) \($0.operation)" }
+            #expect(!(bodies.all.last ?? "").contains("favorites_remove"))
+        }
+    }
+
+    @Test("A set-list send whose reply arrives after sign-out writes and clears nothing")
+    func lateSetlistSendReply() async throws {
+        try await MockTransportLock.shared.withLock { @MainActor () async throws in
+            defer { MockURLProtocol.requestHandler = nil }
+            let log = ActionLog()
+            let vm = try await makeViewModel(log: log, handler: Self.okEmpty)
+            vm.syncMonitor.owner.setOwner(7)
+            let online = try #require(MockURLProtocol.requestHandler)
+            MockURLProtocol.requestHandler = { request in
+                if Self.action(of: request) == "user_setlists_sync" {
+                    Thread.sleep(forTimeInterval: 0.8)
+                    return (Self.response(status: 200), Data(#"{"setlists":[{"id":"acct-1","name":"Private","songs":[]}],"syncedAt":"2026-12-26 10:00:00"}"#.utf8))
+                }
+                return try online(request)
+            }
+            async let made = vm.createSetlist(name: "New")
+            try await Task.sleep(for: .milliseconds(200))
+            try await vm.signOut()
+            #expect(vm.setlists.isEmpty)
+            _ = await made
+            let disk = try await vm.offlineStore.allSetlists().map(\.name)
+            #expect(vm.setlists.isEmpty); #expect(disk.isEmpty)
+        }
+    }
+
+    @Test("Waiting favourites are not sent under the next person's sign-in")
+    func flushStopsAfterSignOut() async throws {
+        try await MockTransportLock.shared.withLock { @MainActor () async throws in
+            defer { MockURLProtocol.requestHandler = nil }
+            let log = ActionLog(); let seen = ActionLog()
+            let vm = try await makeViewModel(log: log, handler: Self.okEmpty)
+            vm.syncMonitor.owner.setOwner(7)
+            _ = try await queue(vm, "MP-0001", .add)
+            try await Task.sleep(for: .milliseconds(20))
+            _ = try await queue(vm, "MP-0002", .add)
+            let online = try #require(MockURLProtocol.requestHandler)
+            MockURLProtocol.requestHandler = { request in
+                if Self.action(of: request) == "favorites_sync" {
+                    let b = String(decoding: Self.bodyData(of: request), as: UTF8.self)
+                    seen.add((request.value(forHTTPHeaderField: "Authorization") ?? "-") + " " + (b.contains("MP-0002") ? "MP-0002" : "MP-0001"))
+                    if b.contains("MP-0001") { Thread.sleep(forTimeInterval: 1) }
+                    return (Self.response(status: 200), Data(#"{"favorites":[]}"#.utf8))
+                }
+                return try online(request)
+            }
+            async let flush: Void = vm.flushPendingFavoriteOps()
+            try await Task.sleep(for: .milliseconds(200))
+            try await vm.signOut(discardUnsent: true)
+            try await vm.sessionController.signIn(token: "SECOND")
+            await flush
+            #expect(!seen.all.contains { $0.contains("SECOND") })
+        }
+    }
+
+    @Test("A set list made while a refresh is waiting for its reply is kept")
+    func setlistMadeDuringRefresh() async throws {
+        try await MockTransportLock.shared.withLock { @MainActor () async throws in
+            defer { MockURLProtocol.requestHandler = nil }
+            let log = ActionLog()
+            let vm = try await makeViewModel(log: log, handler: Self.okEmpty)
+            vm.syncMonitor.owner.setOwner(7)
+            let online = try #require(MockURLProtocol.requestHandler)
+            MockURLProtocol.requestHandler = { request in
+                let a = Self.action(of: request)
+                if a == "user_setlists" { Thread.sleep(forTimeInterval: 0.8); return try online(request) }
+                if a == "user_setlists_sync" { return (Self.response(status: 500), Data(#"{"error":"x"}"#.utf8)) }
+                return try online(request)
+            }
+            async let refresh: Void = vm.refreshSetlistsFromServer()
+            try await Task.sleep(for: .milliseconds(200))
+            _ = await vm.createSetlist(name: "Mine")
+            await refresh
+            let sentBody = ActionLog()
+            MockURLProtocol.requestHandler = { request in
+                if Self.action(of: request) == "user_setlists_sync" { sentBody.add(String(decoding: Self.bodyData(of: request), as: UTF8.self)) }
+                return try online(request)
+            }
+            await vm.flushPendingSetlistOps()
+            #expect(sentBody.all.contains { $0.contains("Mine") })
+        }
+    }
+
+    @Test("Add to My Account: a reply after sign-out does not queue the items again")
+    func addToAccountReplyAfterSignOut() async throws {
+        try await MockTransportLock.shared.withLock { @MainActor () async throws in
+            defer { MockURLProtocol.requestHandler = nil }
+            let log = ActionLog()
+            let vm = try await makeViewModel(log: log, handler: Self.okEmpty)
+            let song = try #require(SongID(rawValue: "MP-0003"))
+            let fav = FavoriteSong(songId: song, title: "T", songbookAbbreviation: "MP", number: 3, tags: [], addedAt: Date())
+            try await vm.offlineStore.upsertFavorite(fav)
+            vm.hasLoadedFavoritesFromCache = false
+            await vm.loadFavoritesIfNeeded()
+            await vm.syncAfterSignIn(interactive: true)
+            #expect(vm.syncMonitor.mergeQuestion != nil)
+            let online = try #require(MockURLProtocol.requestHandler)
+            MockURLProtocol.requestHandler = { request in
+                if Self.action(of: request) == "favorites_sync" {
+                    Thread.sleep(forTimeInterval: 0.8)
+                    return (Self.response(status: 500), Data(#"{"error":"x"}"#.utf8))
+                }
+                return try online(request)
+            }
+            vm.submitMergeAnswer(.add)
+            try await Task.sleep(for: .milliseconds(250))
+            try await vm.signOut(discardUnsent: true)
+            try await Task.sleep(for: .milliseconds(900))
+            #expect(try await vm.offlineStore.pendingFavoriteOps().isEmpty)
+        }
+    }
+
     @Test("The set-aside box never replaces what is already in it")
     func setAsideJoins() {
         // swiftlint:disable:next force_unwrapping

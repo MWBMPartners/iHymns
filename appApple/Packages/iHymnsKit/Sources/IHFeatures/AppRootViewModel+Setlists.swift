@@ -67,7 +67,9 @@ extension AppRootViewModel {
         if let waiting = try? await offlineStore.pendingSetlistOps(), !waiting.isEmpty { return }
         guard session == syncMonitor.sessionNumber else { return }
         guard let authoritative = try? await apiClient.userSetlists() else { return }
-        // A reply that arrives after the device's data was cleared is not written.
+        // A change made while the request was out is not replaced; a reply that arrives after the device's data was
+        // cleared is not written.
+        if let waiting = try? await offlineStore.pendingSetlistOps(), !waiting.isEmpty { return }
         guard session == syncMonitor.sessionNumber else { return }
         try? await offlineStore.replaceSetlists(with: authoritative)
         setlists = withoutHeldDeletes((try? await offlineStore.allSetlists()) ?? setlists)
@@ -265,13 +267,17 @@ extension AppRootViewModel {
         let ids = sent.map(\.id)
         let stampsSent = setlistEditStampStore.snapshot()
         let ages = setlistEditStampStore.ages(for: ids)
+        let session = syncMonitor.sessionNumber
         let result: SetlistSyncResult
         do {
             result = try await apiClient.syncSetlists(sent, mode: .replace, since: since, deleted: deleted, ages: ages)
         } catch {
+            guard session == syncMonitor.sessionNumber else { return false }
             await noteSyncFailure(error)
             return false
         }
+        // A reply for a person who is no longer signed in writes nothing and clears nothing.
+        guard session == syncMonitor.sessionNumber else { return false }
         // The server now holds what was sent; a change made while the call was in flight keeps its note.
         setlistEditStampStore.forget(ids, unchangedSince: stampsSent)
         await absorbSetlistSyncResult(result, userId: userId)

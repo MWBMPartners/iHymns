@@ -31,8 +31,9 @@ extension AppRootViewModel {
     /// On success the app's idea of who is signed in is replaced with what the server now holds.
     @discardableResult
     public func saveProfile(displayName: String, email: String?, proof: AccountProof?) async throws -> AuthUser {
+        let session = syncMonitor.sessionNumber
         let user = try await apiClient.authUpdateProfile(displayName: displayName, email: email, proof: proof)
-        currentUser = Self.merged(user, keepingFrom: currentUser)
+        if session == syncMonitor.sessionNumber { currentUser = Self.merged(user, keepingFrom: currentUser) }
         return user
     }
 

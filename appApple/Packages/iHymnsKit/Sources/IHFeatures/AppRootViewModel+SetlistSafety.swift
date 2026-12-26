@@ -73,11 +73,13 @@ extension AppRootViewModel {
     /// Puts an earlier version back. The current state is saved to the account first; if that cannot be done
     /// the restore does not happen. Afterwards this device's copy is replaced by the account's.
     public func useSetlistVersion(setlistId: String, versionId: Int) async throws {
+        let session = syncMonitor.sessionNumber
         // 1. Send anything still waiting, so the account holds exactly what this device shows now.
         await flushPendingSetlistOps()
         guard await pushCurrentSetlistsToServer() else { throw SetlistVersionRestoreFailure.currentCopyNotSaved }
         // 2. The server saves that current copy as an earlier version, then writes the chosen one.
         try await apiClient.setlistVersionRestore(setlistId: setlistId, versionId: versionId)
+        guard session == syncMonitor.sessionNumber else { return }
         // 3. Take the account's answer; this device's note about its own edit no longer applies.
         setlistEditStampStore.forget(setlistId)
         await refreshSetlistsFromServer()

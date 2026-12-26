@@ -17,12 +17,13 @@ import SwiftUI
 extension AppRootViewModel {
     /// Pauses or resumes the person's viewing history. Returns nil when the account took it, otherwise the sentence to show.
     public func setHistoryPaused(_ paused: Bool) async -> String? {
+        let session = syncMonitor.sessionNumber
         do {
             _ = try await apiClient.songHistoryPause(paused: paused)
-            await noteSyncSuccess()
+            if session == syncMonitor.sessionNumber { await noteSyncSuccess() }
             return nil
         } catch {
-            await noteSyncFailure(error)
+            if session == syncMonitor.sessionNumber { await noteSyncFailure(error) }
             return HistoryPauseMessages.failure(AccountRefusal(error))
         }
     }

@@ -28,7 +28,11 @@ extension AppRootViewModel {
         guard await isSignedInNow(), appStatus?.profileSync == true, let userId = currentUser?.id else { return }
         // #2300 A6: while saving is paused nothing is sent; the changes stay in the outbox and are counted.
         if writesPausedNow { await refreshSyncStatus(); return }
-        switch await profileSync.sync(userId: userId, apiClient: apiClient) {
+        let session = syncMonitor.sessionNumber
+        let outcome = await profileSync.sync(userId: userId, apiClient: apiClient)
+        // The outcome of a send made for a person who is no longer signed in is not recorded.
+        guard session == syncMonitor.sessionNumber else { return }
+        switch outcome {
         case .done: await noteSyncSuccess()
         case .paused: syncMonitor.noteFailure(AccountPausedSignal.paused); await refreshSyncStatus()
         case .failed: syncMonitor.failure = .other; await refreshSyncStatus()

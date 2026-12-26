@@ -62,7 +62,9 @@ extension AppRootViewModel {
     /// Re-reads `app_status` (now with the sign-in attached, if any) and applies the answer. Called
     /// after a sign-in, because the answer depends on who is asking.
     func refreshContentScope() async {
+        let session = syncMonitor.sessionNumber
         guard let status = try? await apiClient.appStatus() else { return }
+        guard session == syncMonitor.sessionNumber else { return }
         appStatus = status
         await applyContentScope(status.contentScope)
         // S1 (#2333): the TV may be showing a "sign in" notice for a song; tell it to try again.
