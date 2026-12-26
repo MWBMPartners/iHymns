@@ -52,6 +52,9 @@ public struct AccountView: View {
 
     @State private var isPresentingLogin = false
     @State private var isPresentingDeleteAccount = false
+    @State private var isPresentingEditProfile = false
+    @State private var isPresentingChangePassword = false
+    @State private var isPresentingProfilePicture = false
     @State private var isSigningOut = false
     @State private var errorMessage: String?
     @State private var deviceStatus: DeviceSignInStatus?
@@ -94,6 +97,21 @@ public struct AccountView: View {
             .sheet(isPresented: $isPresentingDeleteAccount) {
                 AccountDeleteView(rootViewModel: rootViewModel)
             }
+            // #2300 A3: the profile screens (iPhone, iPad, Mac and Vision only; TV and Watch have no typing screens).
+            #if os(iOS) || os(macOS) || os(visionOS)
+            .sheet(isPresented: $isPresentingEditProfile) {
+                EditProfileView(rootViewModel: rootViewModel)
+            }
+            .sheet(isPresented: $isPresentingChangePassword, onDismiss: {
+                // A password change cancels automatic sign-in on the server, so read the device status again.
+                Task { deviceStatus = await rootViewModel.deviceSignInStatus() }
+            }) {
+                ChangePasswordView(rootViewModel: rootViewModel)
+            }
+            .sheet(isPresented: $isPresentingProfilePicture) {
+                ProfilePictureView(rootViewModel: rootViewModel)
+            }
+            #endif
     }
 
     @ViewBuilder
@@ -110,6 +128,23 @@ public struct AccountView: View {
             Section {
                 identityRow
             }
+
+            #if os(iOS) || os(macOS) || os(visionOS)
+            if rootViewModel.offersProfileScreens {
+                Section {
+                    Button("Edit Profile") { isPresentingEditProfile = true }
+                        .accessibilityHint("Opens a screen to change your display name and email address.")
+                    Button("Profile Picture") { isPresentingProfilePicture = true }
+                        .accessibilityHint("Opens a screen to choose your initials, a photo or an outside picture service.")
+                    if rootViewModel.currentUser?.hasPassword != false {
+                        Button("Change Password") { isPresentingChangePassword = true }
+                            .accessibilityHint("Opens a screen to change your password. Your other devices are signed out; this one stays signed in.")
+                    }
+                } header: {
+                    Text("Your profile")
+                }
+            }
+            #endif
 
             if let errorMessage {
                 Section {
