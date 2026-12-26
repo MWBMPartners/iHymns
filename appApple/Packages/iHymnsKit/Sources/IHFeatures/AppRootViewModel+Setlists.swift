@@ -66,13 +66,28 @@ extension AppRootViewModel {
         // #2300 A6 — never replace the device's lists over the top of a change that has not reached the account yet.
         if let waiting = try? await offlineStore.pendingSetlistOps(), !waiting.isEmpty { return }
         guard session == syncMonitor.sessionNumber else { return }
-        guard let authoritative = try? await apiClient.userSetlists() else { return }
+        // With no recorded reading of the account's clock for this person (a first read after signing in), the read is
+        // made as a send that carries nothing, which brings the lists and the reading back together, so the first
+        // real send can quote it and the account keeps newer edits made elsewhere.
+        let userId = currentUser?.id
+        let hasReading = userId.flatMap { setlistSyncStateStore.syncedAt(forUser: $0) } != nil
+        var readingToKeep: String?
+        let authoritative: [Setlist]
+        if hasReading || userId == nil || writesPausedNow {
+            guard let plain = try? await apiClient.userSetlists() else { return }
+            authoritative = plain
+        } else {
+            guard let read = try? await apiClient.syncSetlists([], mode: .merge, since: nil, deleted: [], ages: [:]) else { return }
+            authoritative = read.setlists
+            readingToKeep = read.syncedAt
+        }
         // A change made while the request was out is not replaced; a reply that arrives after the device's data was
         // cleared is not written.
         if let waiting = try? await offlineStore.pendingSetlistOps(), !waiting.isEmpty { return }
         guard session == syncMonitor.sessionNumber else { return }
         try? await offlineStore.replaceSetlists(with: authoritative)
         setlists = withoutHeldDeletes((try? await offlineStore.allSetlists()) ?? setlists)
+        if let userId, let readingToKeep { setlistSyncStateStore.record(readingToKeep, forUser: userId) }
     }
 
     /// Creates a new, empty setlist named `name` (a blank/whitespace-only

@@ -155,8 +155,11 @@ check('Delete waits ten seconds for Undo and is carried out through the one outb
 /* ---------- 4: sync keeps protocol 2 and sends ages ---------- */
 function judgeAges(setlists, model, endpointSrc, php) {
     const problems = [];
-    const calls = callArguments(setlists, 'syncSetlists');
+    // The one real send, plus the first read after signing in, which is a send that carries no lists (`[]`).
+    const all = callArguments(setlists, 'syncSetlists');
+    const calls = all.filter((c) => !/^\s*\[\]\s*,/.test(c.args));
     if (calls.length !== 1) problems.push('expected one set-list sync call, found ' + calls.length);
+    if (all.length - calls.length > 1) problems.push('more than one sync call that carries no lists');
     for (const c of calls) {
         if (!/\bages:/.test(c.args)) problems.push('the sync call does not pass ages:');
         if (!/\bsince:/.test(c.args) || !/\bdeleted:/.test(c.args)) problems.push('the sync call lost since: or deleted:');

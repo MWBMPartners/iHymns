@@ -82,7 +82,9 @@ extension AppRootViewModel {
         guard session == syncMonitor.sessionNumber else { return false }
         // The server now holds what was sent; a change made while the call was in flight keeps its note.
         setlistEditStampStore.forget(ids, unchangedSince: stampsSent)
-        await absorbSetlistSyncResult(result, userId: userId, sentSeqs: sentSeqs, sentClock: sentClock)
+        await absorbSetlistSyncResult(
+            result, userId: userId, sentSeqs: sentSeqs, sentClock: sentClock, sent: sent, editedIds: Set(ages.keys)
+        )
         await noteSyncSuccess()
         return true
     }
@@ -98,11 +100,18 @@ extension AppRootViewModel {
     /// deleted locally too. `syncedAt` is stored only when the server gave one and the answer was written.
     /// Conflicts are published for the screens; the refused edit is already undone because the server's copy is in
     /// `setlists`.
-    private func absorbSetlistSyncResult(_ result: SetlistSyncResult, userId: Int?, sentSeqs: [String: Int], sentClock: Int) async {
+    private func absorbSetlistSyncResult(
+        _ result: SetlistSyncResult, userId: Int?, sentSeqs: [String: Int], sentClock: Int, sent: [Setlist], editedIds: Set<String>
+    ) async {
         if syncMonitor.setlistSeqClock == sentClock {
             try? await offlineStore.replaceSetlists(with: result.setlists)
+            var kept: [Setlist] = []
             for tombstone in result.tombstones {
                 try? await offlineStore.deleteSetlistLocally(tombstone.id)
+                // A list edited here that was deleted elsewhere is not dropped: the edited copy is kept as a new list.
+                if editedIds.contains(tombstone.id), let edited = sent.first(where: { $0.id == tombstone.id }) {
+                    kept.append(Setlist(id: Setlist.makeId(), name: edited.name, songs: edited.songs, extras: edited.extras))
+                }
             }
             if syncMonitor.setlistSeqClock == sentClock {
                 setlists = withoutHeldDeletes((try? await offlineStore.allSetlists()) ?? result.setlists)
@@ -110,12 +119,26 @@ extension AppRootViewModel {
                 if let userId, let syncedAt = result.syncedAt {
                     setlistSyncStateStore.record(syncedAt, forUser: userId)
                 }
+                await keepEditedCopies(kept)
             } else {
                 // A change landed while the store was being written: keep the device's lists and write them back.
                 for list in setlists { try? await offlineStore.upsertSetlist(list) }
             }
         }
         await dequeueSentSetlistOps(sentSeqs: sentSeqs)
+    }
+
+    /// Saves each kept copy as a new list on the device and queues it, so the next send carries it to the account.
+    private func keepEditedCopies(_ copies: [Setlist]) async {
+        guard !copies.isEmpty else { return }
+        for copy in copies {
+            setlists.insert(copy, at: 0)
+            try? await offlineStore.upsertSetlist(copy)
+            setlistEditStampStore.touch(copy.id)
+            try? await offlineStore.enqueuePendingSetlistOp(PendingSetlistOp(setlistId: copy.id, operation: .upsert, snapshot: copy))
+            syncMonitor.noteSetlistChange(copy.id)
+        }
+        syncMonitor.setlistSendWanted = true
     }
 
     /// Removes the waiting entries that were part of the send, and only those: a list whose number moved on since the
