@@ -24,18 +24,23 @@ extension AppRootViewModel {
     /// Syncs the shared settings now, if allowed. Never throws and never blocks the screen.
     ///
     /// ELI5: "Catch up my settings with my account."
-    public func syncProfileSettings() async {
-        guard await isSignedInNow(), appStatus?.profileSync == true, let userId = currentUser?.id else { return }
+    public func syncProfileSettings() async { _ = await runProfileSettingsSync() }
+
+    /// One settings run, returning how it ended (nil when it was not allowed to start). Sign-out uses the outcome to
+    /// wait for a run that is already going.
+    @discardableResult
+    func runProfileSettingsSync() async -> ProfileSyncOutcome? {
+        guard await isSignedInNow(), appStatus?.profileSync == true, let userId = currentUser?.id else { return nil }
         // D-065 rule B: the display settings go to this person before anything else, even when saving is paused.
         profileSync.takeOver(userId: userId)
         // #2300 A6: while saving is paused nothing is sent; the changes stay in the outbox and are counted.
-        if writesPausedNow { await refreshSyncStatus(); return }
+        if writesPausedNow { await refreshSyncStatus(); return nil }
         let session = syncMonitor.sessionNumber
         let outcome = await profileSync.sync(userId: userId, apiClient: apiClient, stillCurrent: { [weak self] in
             self?.syncMonitor.sessionNumber == session
         })
         // The outcome of a send made for a person who is no longer signed in is not recorded.
-        guard session == syncMonitor.sessionNumber else { return }
+        guard session == syncMonitor.sessionNumber else { return nil }
         switch outcome {
         case .done: await noteSyncSuccess()
         case .paused: syncMonitor.noteFailure(AccountPausedSignal.paused); await refreshSyncStatus()
@@ -44,6 +49,7 @@ extension AppRootViewModel {
         // A run that was already going may be for the person before: try again for this one, a moment later.
         case .busy: profileSync.schedule { [weak self] in await self?.syncProfileSettings() }; await refreshSyncStatus()
         }
+        return outcome
     }
 
     /// Gives the device's display settings to the person now known, when they were someone else's. Does nothing unless

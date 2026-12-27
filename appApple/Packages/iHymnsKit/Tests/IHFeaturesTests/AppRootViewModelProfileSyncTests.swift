@@ -210,6 +210,41 @@ struct AppRootViewModelProfileSyncTests {
         }
     }
 
+    @Test("T4: the settings engine is held mid-read, a setting changes, sign-out is asked for: it waits for the engine, sends the change, and signs out without a question (red if the wait is removed)")
+    func signOutWaitsForTheSettingsEngine() async throws {
+        try await MockTransportLock.shared.withLock { () async throws in
+            defer { MockURLProtocol.requestHandler = nil }
+            let counter = LockedCounter()
+            let bodies = LockedLog()
+            MockURLProtocol.requestHandler = { request in
+                switch Self.action(of: request) {
+                case "auth_me":
+                    return (Self.response(status: 200), Data(#"{"user":{"id":7,"username":"j","display_name":"J","role":"user"}}"#.utf8))
+                case "profile_sync":
+                    bodies.add(String(decoding: RequestHarness.bodyData(of: request), as: UTF8.self))
+                    if counter.increment() == 1 { Thread.sleep(forTimeInterval: 0.8) }     // the first run holds the engine mid-read
+                    return (Self.response(status: 200), Data(#"{"cursor":0}"#.utf8))
+                default:
+                    return (Self.response(status: 200), Data("{}".utf8))
+                }
+            }
+            let suite = "ih-profile-vm-t4-\(UUID().uuidString)"
+            // swiftlint:disable:next force_unwrapping
+            let defaults = UserDefaults(suiteName: suite)!
+            let viewModel = try await makeViewModel(suite: suite)
+            try await signInAndLoadUser(viewModel)
+            await MainActor.run { viewModel.appStatus = AppStatus(profileSync: true) }
+            let first = Task { await viewModel.syncProfileSettings() }
+            try await Task.sleep(for: .milliseconds(250))                   // the engine is inside its read
+            defaults.set("dark", forKey: "ihAppearanceTheme")               // a change made now, not yet in any queue
+            let unsent = await viewModel.prepareSignOut()
+            await first.value
+            #expect(bodies.all.contains { $0.contains("dark") })
+            #expect(unsent.settings == 0)
+            #expect(!unsent.needsAsking)
+        }
+    }
+
     @Test("T5: a new settings change is counted and asked about when saving is paused, when offline, and when the person is not known (red if the count goes back to the queue alone, or to the current person)")
     func newChangeIsCountedWhateverTheState() async throws {
         try await MockTransportLock.shared.withLock { () async throws in

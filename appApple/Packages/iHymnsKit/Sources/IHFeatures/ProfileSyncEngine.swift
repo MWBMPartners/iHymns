@@ -98,6 +98,7 @@ actor ProfileSyncEngine {
     private let stateStore: ProfileSyncStateStore
     private let appVersion: String?
     private var running = false
+    private var idleWaiters: [CheckedContinuation<Void, Never>] = []
     private var batchLimit = ProfileSyncEngine.maxChangesPerRequest
 
     init(
@@ -118,7 +119,12 @@ actor ProfileSyncEngine {
     func sync(userId: Int, transport: ProfileSyncTransport) async -> ProfileSyncOutcome {
         guard !running else { return .busy }
         running = true
-        defer { running = false }
+        defer {
+            running = false
+            let waiting = idleWaiters
+            idleWaiters = []
+            for waiter in waiting { waiter.resume() }
+        }
 
         var state = stateStore.load(userId: userId)
         do {
@@ -146,6 +152,11 @@ actor ProfileSyncEngine {
             _ = await transport.land([], state)
             return .failed
         }
+    }
+
+    /// Returns once no run is going (sign-out waits here so a change made during a run is sent before it counts).
+    func waitUntilIdle() async {
+        while running { await withCheckedContinuation { idleWaiters.append($0) } }
     }
 
     /// Lands `writes` and `state`. A refusal ends the run.

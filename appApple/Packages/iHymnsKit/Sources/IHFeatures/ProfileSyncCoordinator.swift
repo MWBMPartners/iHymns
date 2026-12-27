@@ -146,6 +146,9 @@ public final class ProfileSyncCoordinator {
         }
     }
 
+    /// Returns once the settings engine is idle.
+    func waitUntilIdle() async { await engine?.waitUntilIdle() }
+
     /// Runs `action` after a short pause, replacing any pause already waiting.
     func schedule(_ action: @escaping @MainActor () async -> Void) {
         debounce?.cancel()

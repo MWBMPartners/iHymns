@@ -100,7 +100,11 @@ function judge(src) {
     const earlyAt = prepare.search(/guard\s+await\s+isSignedInNow\(\)\s+else\s*\{\s*return\s*\.none\s*\}/);
     if (earlyAt < 0) problems.push('prepareSignOut() must return .none only when not signed in (guard await isSignedInNow() else { return .none })');
     if (/profileSync\s*==\s*true/.test(prepare.replace(/syncProfileSettings/g, ''))) problems.push('prepareSignOut() must not depend on the site\'s profileSync switch: sign-out always asks (D-061, B1)');
-    const flushes = [...prepare.matchAll(/\b(syncAccount|syncProfileSettings)\s*\(/g)];
+    const flushes = [...prepare.matchAll(/\b(syncAccount|syncProfileSettings|runProfileSettingsSync)\s*\(/g)];
+    // The settings engine may be busy with an earlier run: sign-out waits for it to be idle (then runs again) before it counts.
+    const idleAt = prepare.search(/\bprofileSync\.waitUntilIdle\s*\(/);
+    if (idleAt < 0 || (callAt >= 0 && idleAt > callAt)) problems.push('prepareSignOut() must wait for the settings engine to be idle before it counts');
+    if (!/==\s*\.busy/.test(prepare)) problems.push('prepareSignOut() must run the settings sync again while it reports busy');
     if (flushes.length < 2) problems.push('prepareSignOut() must send what is waiting (syncAccount) and sync the shared settings (found ' + flushes.length + ' flush/sync calls)');
     if (callAt >= 0 && flushes.some((m) => m.index > callAt)) problems.push('prepareSignOut() flushes after it has started counting');
     // 2b. a queue that cannot be read is unknown, never zero
@@ -164,6 +168,7 @@ check('self-test: counting rows that are not only the marked ones is caught', ju
 check('self-test: counting a store with try? (unreadable = 0) is caught', judge(with_('vmAll', (c) => mut(c, /do \{ favourites = try await offlineStore\.savedFavoriteRows\(owner: account\.owner\)\.filter\(\\\.isMarked\)\.count \} catch \{ couldNotCount = true \}/, 'favourites = (try? await offlineStore.savedFavoriteRows(owner: account.owner).filter(\\.isMarked).count) ?? 0'))).length > 0);
 check('self-test: an unreadable store that does not set couldNotCount is caught', judge(with_('vmAll', (c) => mut(c, /catch \{ couldNotCount = true \}/, 'catch { }'))).length > 0);
 check('self-test: asking only when the total is above zero is caught', judge(with_('check', (c) => mut(c, /if unsent\.needsAsking \{/, 'if unsent.total > 0 {'))).length > 0);
+check('self-test: no wait for the settings engine is caught', judge(with_('check', (c) => mut(c, /await profileSync\.waitUntilIdle\(\)/, 'await noteIt()'))).length > 0);
 check('self-test: a missing early return is caught', judge(with_('check', (c) => mut(c, /guard await isSignedInNow\(\) else \{ return \.none \}\n/, '\n'))).length > 0);
 check('self-test: tying the question to the site switch is caught', judge(with_('check', (c) => mut(c, /guard await isSignedInNow\(\) else/, 'guard appStatus?.profileSync == true, await isSignedInNow() else'))).length > 0);
 check('self-test: a check placed after the controller call is caught', judge(with_('vmAll', (c) =>

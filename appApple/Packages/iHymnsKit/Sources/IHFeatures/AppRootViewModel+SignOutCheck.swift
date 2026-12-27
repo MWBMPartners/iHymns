@@ -74,7 +74,13 @@ extension AppRootViewModel {
             await syncMonitor.worker?.waitUntilIdle()
             await syncAccount()
         }
-        await syncProfileSettings()
+        // A settings run that is already going is waited for (at most three times) and then a fresh one goes, so a change made
+        // while it was running is sent before the count. The count itself compares the device with the notebook, so a
+        // change that could not be sent (busy, paused, offline, failed) is still counted and asked about.
+        for _ in 0..<3 {
+            guard await runProfileSettingsSync() == .busy else { break }
+            await profileSync.waitUntilIdle()
+        }
         // The counting is `countUnsentChanges()` (`AppRootViewModel+SyncStatus.swift`), the one function the sync status
         // line uses too. A queue that cannot be read is "unknown", not "zero" (`couldNotCount`).
         return await countUnsentChanges()

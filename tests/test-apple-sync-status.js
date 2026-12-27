@@ -200,7 +200,7 @@ function judgePaused(sync, worker, profileVm, status, eps) {
     const once = worker.slice(worker.indexOf('func once('));
     const sendAt = once.search(/\bif sending\b/);
     if (sendAt < 0 || (once.slice(sendAt).search(/send(Setlists?|Favorite)|\.send\(/) < 0)) p.push('the worker does not guard its sends with `sending`');
-    if (!/sendsAreHeld|writesPausedNow/.test(funcBody(profileVm, 'syncProfileSettings'))) p.push('the shared-settings run does not check the pause');
+    if (!/sendsAreHeld|writesPausedNow/.test(funcBody(profileVm, 'runProfileSettingsSync'))) p.push('the shared-settings run does not check the pause');
     if (!/accountWrites\s*==\s*false/.test(status)) p.push('the pause is not the explicit accountWrites == false');
     for (const ep of ['favorites_sync', 'favorites_remove', 'user_setlists_sync']) {
         const code = eps.join('\n');

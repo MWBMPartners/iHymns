@@ -99,7 +99,7 @@ const checks = {
         return [!/local\.write|stateStore\.save|setHolder/.test(s.engine) && /holder\(\) == \.held\(userId\)/.test(land) && /stillCurrent\(\)/.test(land) && !/\bawait\b/.test(land) && land.indexOf('holder()') < land.indexOf('local.write'), land.slice(0, 300)];
     },
     'the settings go to the signed-in person before the paused check, and only the settings sync files record who they belong to': (s) => {
-        const b = body(s.profileVm, 'syncProfileSettings');
+        const b = body(s.profileVm, 'runProfileSettingsSync');
         return [b.indexOf('takeOver(userId:') > 0 && b.indexOf('takeOver(userId:') < b.indexOf('writesPausedNow') && !/setHolder/.test(s.outside), b.slice(0, 300)];
     },
     'what was agreed is never read as "everything": a failed read agrees nothing, and later settings changes are kept': (s) => {
