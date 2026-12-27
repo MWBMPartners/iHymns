@@ -157,8 +157,7 @@ extension AppRootViewModel {
         // The account no longer accepts this sign-in (HTTP 401): this device is signed out, and the account's items are
         // hidden and kept, as when a sign-in runs out (plan section 4).
         if case .failed(let refusal) = result.ending, refusal.status == 401, let runToken {
-            await sessionController.endRejectedSignIn(ifStill: runToken)
-            await refreshAccountState()
+            await endRejectedSignIn(ifStill: runToken)
             return result
         }
         guard monitor.workerOpenId == account.openId else { return result }

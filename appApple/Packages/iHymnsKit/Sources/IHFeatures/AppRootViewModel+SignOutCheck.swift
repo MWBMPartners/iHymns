@@ -87,14 +87,27 @@ extension AppRootViewModel {
     }
 }
 
+/// What the person agreed to give up by choosing "Sign out anyway", fixed before the sign-out request is made.
+/// A change made after that is not in it, so the clear-out keeps it.
+struct SignOutAgreement: Sendable, Equatable {
+    /// Marks of the waiting favourites and set lists. Empty when nothing was agreed or the marks could not be read, so
+    /// a failed read never clears anything.
+    let marks: Set<String>
+    /// Set lists whose delete was still inside its Undo time.
+    let deleteIds: Set<String>
+    /// The highest queue number of the waiting settings changes.
+    let settingsNumber: Int
+}
+
 extension AppRootViewModel {
-    /// The marks of the waiting changes the person has agreed to give up by choosing "Sign out anyway", read now, before
-    /// the sign-out request is made. A change made after this is not in the set, so the clear-out keeps it. Without the
-    /// choice nothing was agreed, so the set is empty and every waiting change is kept. Nil (everything goes) only when
-    /// the person chose to discard and the marks could not be read.
-    func marksAgreedToDiscard(discardUnsent: Bool) async -> Set<String>? {
-        guard discardUnsent else { return [] }
-        guard let open = try? await offlineStore.openAccount() else { return [] }
-        return try? await offlineStore.unsentChangeMarks(owner: open.owner)
+    /// Reads what the person agreed to give up, now, before the sign-out request is made. Without the choice nothing was
+    /// agreed, so every waiting change is kept. When the marks cannot be read nothing is agreed either: unknown never
+    /// means "everything goes".
+    func marksAgreedToDiscard(discardUnsent: Bool) async -> SignOutAgreement {
+        guard discardUnsent else { return SignOutAgreement(marks: [], deleteIds: [], settingsNumber: 0) }
+        var marks = Set<String>()
+        if let open = try? await offlineStore.openAccount(), let read = try? await offlineStore.unsentChangeMarks(owner: open.owner) { marks = read }
+        let settings = currentUser.map { profileSync.highestPendingNumber(userId: $0.id) } ?? 0
+        return SignOutAgreement(marks: marks, deleteIds: Set(pendingSetlistDeletes.map(\.id)), settingsNumber: settings)
     }
 }

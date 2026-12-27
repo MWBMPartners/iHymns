@@ -4878,13 +4878,16 @@ if ($action !== null) {
                             $refusedCopyKept = false;
                             if ($versionsReady) {
                                 try {
-                                    setlistVersionsSave($db, $userId, $setlistId, [
+                                    /* A false answer means an identical copy (same
+                                       words, plan and expiry) was saved moments ago,
+                                       which counts as kept; any other failure throws. */
+                                    $refusedSaved = setlistVersionsSave($db, $userId, $setlistId, [
                                         'name'      => $name,
                                         'songsJson' => $songsJson,
                                         'slotsJson' => $planStatement ? $planJson : null,
                                         'expiresAt' => $expiryStated ? $expiresAt : null,
                                     ], 'refused', 'owner', null);
-                                    $refusedCopyKept = true;
+                                    $refusedCopyKept = $refusedSaved === true || setlistVersionsReady($db);
                                 } catch (\Throwable $e) {
                                     if (songRelocateIsTransactionFatal($e)) { throw $e; }
                                     error_log('[user_setlists_sync] could not save the refused copy: ' . $e->getMessage());

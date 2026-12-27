@@ -315,6 +315,7 @@ if (!function_exists('setlistVersionsSave')) {
         /* The newest saved copy, for the two skip rules. */
         $stmt = $db->prepare(
             'SELECT Reason, ChangedByKind, ChangedByUserId, SavedAt, Name, SongsJson,
+                    SlotsJson, SetlistExpiresAt,
                     (SavedAt > UTC_TIMESTAMP() - INTERVAL ? SECOND) AS InBurst
                FROM tblUserSetlistVersions
               WHERE UserId = ? AND SetlistId = ?
@@ -329,6 +330,8 @@ if (!function_exists('setlistVersionsSave')) {
         if ($newest !== null) {
             $sameContent = (string)$newest['Name'] === $name
                 && (string)$newest['SongsJson'] === $songsJson
+                && ($newest['SlotsJson'] === null ? null : (string)$newest['SlotsJson']) === $slotsJson
+                && ($newest['SetlistExpiresAt'] === null ? null : substr((string)$newest['SetlistExpiresAt'], 0, 19)) === $expiresAt
                 && (string)$newest['Reason'] === $reason;
             $samePerson = (string)$newest['ChangedByKind'] === $changedByKind
                 && ((int)($newest['ChangedByUserId'] ?? 0) ?: null) === $changedByUserId;

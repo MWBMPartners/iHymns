@@ -183,12 +183,17 @@ extension AppRootViewModel {
     /// re-reads the now-empty cache rather than silently no-op'ing on its
     /// stale "already loaded" guard.
     ///
-    /// `discarding` is nil when everything of the leaving account goes. When it is a set, only the waiting changes whose
-    /// marks are in it go; any other waiting change (made after the person chose) is kept out of sight for 30 days.
-    func resetLocalUserState(discarding: Set<String>? = nil) async {
+    /// `discarding` is nil when everything of the leaving account goes. When it is given, only the waiting changes the
+    /// person agreed to give up go (favourites and set lists by mark, settings by queue number, Undo-time deletes by
+    /// id); any change made after the person chose is kept (settings in their notebook, the rest out of sight for 30
+    /// days).
+    func resetLocalUserState(discarding agreed: SignOutAgreement? = nil) async {
         syncMonitor.startNewSession()
-        profileSync.forget(userId: currentUser?.id)
+        profileSync.forget(userId: currentUser?.id, keepingChangesAfter: agreed?.settingsNumber)
         cancelSetlistUndoTimers()
+        // A delete chosen while the sign-out request was on its way was not part of what was agreed: it is stored as a
+        // waiting change of its own account, so it is kept like any other.
+        let lateDeletes = agreed.map { agreed in pendingSetlistDeletes.filter { !agreed.deleteIds.contains($0.id) && !$0.isCommitting } } ?? []
         pendingSetlistDeletes = []
         currentUser = nil
         // #2300 S6: the signed-out account is closed on this device and its items go with it. Items kept only on this
@@ -198,7 +203,10 @@ extension AppRootViewModel {
         if let open = try? await offlineStore.openAccount() {
             var leaving = false
             if case .open(let known) = monitor.accountState, known.openId == open.openId { leaving = true }
-            await closeOnDevice(open, leaving: leaving, discarding: discarding)
+            for late in lateDeletes where leaving {
+                _ = try? await offlineStore.editSetlist(owner: open.owner, setlistId: late.id) { current in current == nil ? .unchanged : .remove }
+            }
+            await closeOnDevice(open, leaving: leaving, discarding: agreed?.marks)
         }
         // Items of a person whose account number was not known yet (no record on this device) go too.
         _ = try? await offlineStore.clearItemsWithoutRecord()
@@ -228,18 +236,30 @@ extension AppRootViewModel {
             }
         } catch {
             IHLog.auth.error("account: could not clear the account's items on this device; its record is closed so they are removed within 30 days")
-            _ = try? await offlineStore.closeAccount(openId: open.openId)
+            await closeRecordWithRetries(openId: open.openId)
         }
+    }
+
+    /// Closes an account record, trying again a few times, so the 30-day clear-out can remove what is left. A failure
+    /// after the last try is logged.
+    private func closeRecordWithRetries(openId: String) async {
+        for attempt in 0..<3 {
+            if (try? await offlineStore.closeAccount(openId: openId)) != nil { return }
+            if attempt < 2 { try? await Task.sleep(for: .milliseconds(150)) }
+        }
+        IHLog.auth.error("account: could not close the account record on this device")
     }
 
     /// Forgets a deleted account on this device. If that fails, the record is closed so the 30-day clear-out removes the
     /// items, and the failure is logged.
     func forgetDeletedAccount(_ accountId: Int) async {
-        do { try await offlineStore.forgetAccount(accountId: accountId) } catch {
-            IHLog.auth.error("account: could not remove the deleted account's items from this device; they are removed within 30 days")
-            if let open = try? await offlineStore.openAccount(), open.accountId == accountId {
-                _ = try? await offlineStore.closeAccount(openId: open.openId)
-            }
+        for attempt in 0..<3 {
+            if (try? await offlineStore.forgetAccount(accountId: accountId)) != nil { return }
+            if attempt < 2 { try? await Task.sleep(for: .milliseconds(150)) }
+        }
+        IHLog.auth.error("account: could not remove the deleted account's items from this device; they are removed within 30 days")
+        if let open = try? await offlineStore.openAccount(), open.accountId == accountId {
+            await closeRecordWithRetries(openId: open.openId)
         }
     }
 
@@ -259,9 +279,14 @@ extension AppRootViewModel {
     /// read here makes the decision that was waiting. `syncAfterSignIn` passes `false` because it makes it itself.
     public func refreshCurrentUser() async {
         let session = syncMonitor.sessionNumber
-        let user = try? await apiClient.authMe()
+        let token = await currentSignInToken()
+        var user: AuthUser?
+        var rejected = false
+        do { user = try await apiClient.authMe() } catch let error as APIError where error == .unauthorized { rejected = true } catch {}
         // A reply that arrives after the device's data was cleared is not written.
         guard session == syncMonitor.sessionNumber else { return }
+        // The account no longer accepts this sign-in: this device is signed out, so a sign-in that was "connecting" ends.
+        if rejected, let token { await endRejectedSignIn(ifStill: token); return }
         currentUser = user
     }
 

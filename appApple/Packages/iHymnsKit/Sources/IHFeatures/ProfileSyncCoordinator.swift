@@ -95,9 +95,21 @@ public final class ProfileSyncCoordinator {
     }
 
     /// Forgets the "switched off" memory and `userId`'s notebook (sign-out).
-    func forget(userId: Int?) {
+    ///
+    /// `keepingChangesAfter` is the highest queue number the person agreed to give up (`highestPendingNumber`). A change
+    /// queued after it is kept in the notebook; nil clears everything.
+    func forget(userId: Int?, keepingChangesAfter agreed: Int? = nil) {
         debounce?.cancel()
         switchedOff = false
-        if let userId { stateStore.clear(userId: userId) }
+        guard let userId else { return }
+        guard let agreed else { stateStore.clear(userId: userId); return }
+        var state = stateStore.load(userId: userId)
+        state.outbox = state.outbox.filter { $0.value.seq > agreed }
+        if state.outbox.isEmpty { stateStore.clear(userId: userId) } else { stateStore.save(state, userId: userId) }
+    }
+
+    /// The highest queue number among the changes waiting for `userId` (0 when none wait).
+    func highestPendingNumber(userId: Int) -> Int {
+        stateStore.load(userId: userId).outbox.values.map(\.seq).max() ?? 0
     }
 }

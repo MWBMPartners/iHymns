@@ -14,6 +14,7 @@
 // carries every waiting delete out first (`commitPendingSetlistDeletes()` is called by `prepareSignOut()`), so
 // a delete the person already chose is counted and sent, never quietly dropped.
 import Foundation
+import IHPersistence
 import IHModels
 
 /// A set list that was just deleted and can still be brought back.
@@ -22,6 +23,8 @@ public struct PendingSetlistDelete: Sendable, Equatable, Identifiable {
     public let setlist: Setlist
     /// Where it sat in the list, so Undo puts it back in the same place.
     public let index: Int
+    /// Whose set list it was when the delete was chosen. A delete that comes due for anyone else is dropped.
+    let owner: SavedOwner?
     /// True once the delete is being carried out: Undo is no longer offered and is refused.
     public internal(set) var isCommitting = false
 }
@@ -40,7 +43,7 @@ extension AppRootViewModel {
     public func requestDeleteSetlist(_ setlistId: String) {
         guard let index = setlists.firstIndex(where: { $0.id == setlistId }),
               !pendingSetlistDeletes.contains(where: { $0.id == setlistId }) else { return }
-        let held = PendingSetlistDelete(setlist: setlists[index], index: index)
+        let held = PendingSetlistDelete(setlist: setlists[index], index: index, owner: syncMonitor.savedOwner)
         setlists.remove(at: index)
         pendingSetlistDeletes.append(held)
         let window = setlistUndoWindow
@@ -69,6 +72,12 @@ extension AppRootViewModel {
     func commitSetlistDelete(_ setlistId: String, cancelTimer: Bool = true) async {
         guard let position = pendingSetlistDeletes.firstIndex(where: { $0.id == setlistId }) else { return }
         // From here Undo is not offered or accepted: the delete is being carried out.
+        // A delete chosen under one person never touches another's lists: if the owner on screen changed, it is dropped.
+        guard pendingSetlistDeletes[position].owner == syncMonitor.savedOwner else {
+            pendingSetlistDeletes.remove(at: position)
+            setlistUndoTimers.removeValue(forKey: setlistId)?.cancel()
+            return
+        }
         pendingSetlistDeletes[position].isCommitting = true
         let timer = setlistUndoTimers.removeValue(forKey: setlistId)
         if cancelTimer { timer?.cancel() }
