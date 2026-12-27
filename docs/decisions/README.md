@@ -143,3 +143,4 @@ machine-detectable:
 | [D-097](097-visitors-get-only-what-the-licences-cover.md) | 2026-12-27 | Visitors get only what the church's licences cover, for location and the code | In force, not yet built (#2386) |
 | [D-098](098-location-reaches-the-app-store-in-a-later-update.md) | 2026-12-27 | Location access: website first, Apple app update after first App Store approval | In force, not yet built (#2386) |
 | [D-099](099-first-start-notice-on-every-app.md) | 2026-12-27 | Every app shows the website's first-start notice (worship aid; CCLI licence and/or physical songbooks), from one shared source | In force, not yet built (#2389) |
+| [D-100](100-codex-review-only-at-the-end-of-the-queue.md) | 2026-12-27 | Codex reviews run once at the end of all queued tasks, not after each work item | In force |
