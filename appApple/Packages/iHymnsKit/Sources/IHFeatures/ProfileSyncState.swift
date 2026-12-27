@@ -83,6 +83,16 @@ struct ProfileSyncStateStore: @unchecked Sendable {
         defaults.set(data, forKey: keyPrefix + String(userId))
     }
 
+    /// Whose settings the device's display settings were last synced for. Several people can share one device, and the
+    /// display settings are the device's, so this says whose they are right now.
+    func deviceOwner() -> Int? {
+        defaults.object(forKey: keyPrefix + "deviceOwner") as? Int
+    }
+
+    func setDeviceOwner(_ userId: Int) {
+        defaults.set(userId, forKey: keyPrefix + "deviceOwner")
+    }
+
     /// Forgets everything for `userId` (sign-out).
     func clear(userId: Int) {
         defaults.removeObject(forKey: keyPrefix + String(userId))

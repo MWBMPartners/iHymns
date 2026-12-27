@@ -111,6 +111,9 @@ actor ProfileSyncEngine {
 
         var state = stateStore.load(userId: userId)
         var changedLocal = false
+        // The device's display settings are shared, so before anything is compared they are put back to this person's
+        // own state when someone else was the last to sync them here.
+        putBackOwnChoicesIfPersonChanged(state, userId: userId)
         do {
             try await pull(&state, transport, &changedLocal)
             try await ensureCurrent(transport)
@@ -131,6 +134,23 @@ actor ProfileSyncEngine {
         } catch {
             if await transport.isCurrent() { stateStore.save(state, userId: userId) }
             return .failed
+        }
+    }
+
+    /// When the last person whose settings were synced on this device is someone else, writes this person's own state to
+    /// the device: a change they kept waiting wins, else the value last agreed with their account, else "not set". So
+    /// another person's values are never taken for this person's changes, never sent to this person's account, and never
+    /// replace a change this person kept. The first person ever (nobody recorded yet) changes nothing.
+    private func putBackOwnChoicesIfPersonChanged(_ state: ProfileSyncState, userId: Int) {
+        defer { stateStore.setDeviceOwner(userId) }
+        guard let previous = stateStore.deviceOwner(), previous != userId else { return }
+        for binding in bindings {
+            guard let entry = schema.entry(id: binding.id), entry.sync == "profile_sync", entry.scope == "account" else { continue }
+            if let queued = state.outbox[binding.id] {
+                local.write(queued.operation == "set" ? queued.value : nil, to: binding)
+            } else {
+                local.write(state.baseline[binding.id]?.value, to: binding)
+            }
         }
     }
 

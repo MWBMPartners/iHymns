@@ -194,20 +194,34 @@ extension AppRootViewModel {
         // A delete chosen while the sign-out request was on its way was not part of what was agreed: it is stored as a
         // waiting change of its own account, so it is kept like any other.
         let lateDeletes = agreed.map { agreed in pendingSetlistDeletes.filter { !agreed.deleteIds.contains($0.id) && !$0.isCommitting } } ?? []
-        pendingSetlistDeletes = []
+        // Cleared only once each is saved as a waiting change (or does not belong to the leaving account). One that
+        // cannot be saved stays, hidden and not offered for Undo, and is dropped later if another person is on screen.
+        var unsavedDeletes = lateDeletes
+        pendingSetlistDeletes = pendingSetlistDeletes.filter { held in lateDeletes.contains(where: { $0.id == held.id }) }
+        for index in pendingSetlistDeletes.indices { pendingSetlistDeletes[index].isCommitting = true }
         currentUser = nil
         // #2300 S6: the signed-out account is closed on this device and its items go with it. Items kept only on this
         // device are not that account's and stay. The screen then shows the device's own items.
         let monitor = syncMonitor
         // The store says which account is open (not a copy kept here), so this works however the state was reached.
-        if let open = try? await offlineStore.openAccount() {
-            var leaving = false
-            if case .open(let known) = monitor.accountState, known.openId == open.openId { leaving = true }
-            for late in lateDeletes where leaving && late.owner == open.owner {
-                _ = try? await offlineStore.editSetlist(owner: open.owner, setlistId: late.id) { current in current == nil ? .unchanged : .remove }
+        do {
+            if let open = try await offlineStore.openAccount() {
+                var leaving = false
+                if case .open(let known) = monitor.accountState, known.openId == open.openId { leaving = true }
+                for late in lateDeletes {
+                    guard leaving, late.owner == open.owner else { unsavedDeletes.removeAll { $0.id == late.id }; continue }
+                    if (try? await offlineStore.editSetlist(owner: open.owner, setlistId: late.id) { current in current == nil ? .unchanged : .remove }) != nil {
+                        unsavedDeletes.removeAll { $0.id == late.id }
+                    }
+                }
+                await closeOnDevice(open, leaving: leaving, discarding: agreed?.marks)
+            } else {
+                unsavedDeletes = []
             }
-            await closeOnDevice(open, leaving: leaving, discarding: agreed?.marks)
+        } catch {
+            IHLog.auth.error("account: could not read which account is open, so the waiting deletes are kept")
         }
+        pendingSetlistDeletes = pendingSetlistDeletes.filter { held in unsavedDeletes.contains(where: { $0.id == held.id }) }
         // Items of a person whose account number was not known yet (no record on this device) go too.
         _ = try? await offlineStore.clearItemsWithoutRecord()
         await forgetLegacyNotesIfOldTablesGone()
