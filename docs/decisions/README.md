@@ -115,3 +115,5 @@ machine-detectable:
 | [D-069](069-apple-sign-in-confirms-a-known-email.md) | 2026-12-27 | Sign in with Apple confirms a known unconfirmed address (only if Apple says it is confirmed); old sign-ins and password of that account are ended | In force, not yet built (#2371) |
 | [D-070](070-large-screen-home-fills-the-screen.md) | 2026-12-27 | Home fills the whole screen on iPad, Mac, Vision and open foldable iPhone | In force, not yet built (#2376) |
 | [D-071](071-tv-next-set-list-with-own-tv-switch.md) | 2026-12-27 | Apple TV Home shows the next set list only when "This is my own TV" is on | In force, not yet built (#2376) |
+| [D-072](072-songbook-description-shown-to-everyone.md) | 2026-12-27 | Songbook description shown to everyone; the details sheet names no songs a reader cannot see | In force, not yet built (#2377) |
+| [D-073](073-songbook-description-language-follows-the-app.md) | 2026-12-27 | Songbook description follows the app's language, English fallback | In force, not yet built (#2377) |
