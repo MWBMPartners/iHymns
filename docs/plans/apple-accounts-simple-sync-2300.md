@@ -153,7 +153,7 @@ reading goes on, and the worker sends again when saving is allowed.
 `includes/setlist_versions.php`: merge mode, per-request `since`, `ageSeconds`, `deleted`, `tombstones`, `conflicts`
 and `readOnly` all exist.
 
-**One small server improvement, recommended but not required (step S11):** send `resolution: account` only when the
+**One small server improvement, now built (second-tool review round 1, commit d10699fb; no PHP test yet because this Mac has no MySQL):** send `resolution: account` only when the
 refused copy really was stored in Earlier versions. Without it, leave `resolution` out, and R8 makes the device keep
 its own copy.
 
