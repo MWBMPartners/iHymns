@@ -89,8 +89,22 @@ extension AppRootViewModel {
     /// ELI5: "Undo."
     public func undoDeleteSetlist(_ setlistId: String) async {
         guard let entry = pendingSetlistDeletes.first(where: { $0.id == setlistId }), let receipt = entry.receipt else { return }
-        // The timer stops first; the entry goes last, so the worker cannot send in between.
+        // The timer stops first; the entry goes last, so the worker cannot send in between. The restore runs in a task
+        // kept under its own key, so sign-out can wait for an Undo that is still saving before it ends the offers.
         setlistUndoTimers.removeValue(forKey: setlistId)?.cancel()
+        let key = Self.undoSaveKey(setlistId)
+        let task = Task { [weak self] in
+            await self?.carryOutUndo(setlistId, receipt: receipt)
+            self?.setlistDeleteSaves.removeValue(forKey: key)
+        }
+        setlistDeleteSaves[key] = task
+        await task.value
+    }
+
+    /// The key an Undo that is saving is kept under (next to the saves of deletes, which use the plain list id).
+    static func undoSaveKey(_ setlistId: String) -> String { setlistId + "#undo" }
+
+    private func carryOutUndo(_ setlistId: String, receipt: SetlistRemovalReceipt) async {
         do {
             if let snapshot = try await offlineStore.restoreSetlist(receipt) { show(snapshot) }
             pendingSetlistDeletes.removeAll { $0.id == setlistId }
@@ -108,8 +122,11 @@ extension AppRootViewModel {
         pendingSetlistDeletes = []
     }
 
-    /// Waits for any delete that is still being saved.
+    /// Waits, in a loop until none is left, for every delete or Undo that is still being saved. The caller then ends the
+    /// offers with no `await` in between, so no save can start in the gap.
     func waitForSetlistDeleteSaves() async {
-        for task in Array(setlistDeleteSaves.values) { await task.value }
+        while !setlistDeleteSaves.isEmpty {
+            for task in Array(setlistDeleteSaves.values) { await task.value }
+        }
     }
 }

@@ -142,7 +142,10 @@ function judgeUndo(undo, setlists, primary, signOut, auth, list) {
     if (!/finishUndoOffer\(/.test(timer)) problems.push('the timer does not end the offer');
     if (!/pendingSetlistDeletes\.removeAll/.test(finish) || !/syncAccount\(\)/.test(finish) || /removeStoredSetlist|removeSetlistForUndo|restoreSetlist/.test(finish)) problems.push('the end of the ten seconds does more than remove the entry and send');
     if (/syncAccount\(\)/.test(undo.replace(finish, ''))) problems.push('something other than the timer\'s end asks the worker to send');
-    const undone = funcBody(undo, 'undoDeleteSetlist');
+    const undone = funcBody(undo, 'undoDeleteSetlist') + '\n' + funcBody(undo, 'carryOutUndo');
+    // An Undo that is saving is kept in setlistDeleteSaves under its own key, so sign-out can wait for it.
+    if (!/setlistDeleteSaves\[key\]\s*=\s*task/.test(funcBody(undo, 'undoDeleteSetlist'))) problems.push('an Undo that is saving is not kept where sign-out can wait for it');
+    if (!/while\s+!setlistDeleteSaves\.isEmpty/.test(funcBody(undo, 'waitForSetlistDeleteSaves'))) problems.push('sign-out waits for saves once instead of until none is left');
     if (/apiClient|syncAccount|removeStoredSetlist|saveSetlistAsGiven|removeSetlistForUndo/.test(undone)) problems.push('Undo talks to the server or saves an edit of its own');
     if (!/restoreSetlist\(/.test(undone)) problems.push('Undo does not put the saved row back through the receipt');
     const cancelAt = undone.search(/\.cancel\(\)/); const restoreAt = undone.search(/restoreSetlist\(/); const removeAt = undone.lastIndexOf('pendingSetlistDeletes.removeAll');
@@ -302,6 +305,8 @@ check('self-test: an end of the ten seconds that does not send is caught', judge
 check('self-test: Undo that talks to the server is caught', judgeUndo(mutate(vmUndo, /(func undoDeleteSetlist[^{]*\{)/, '$1 Task { _ = try? await apiClient.userSetlists() }'), vmSetlists, vmPrimary, vmSignOut, vmAuth, listView).length > 0);
 check('self-test: Undo that does not use the receipt is caught', judgeUndo(mutate(vmUndo, /restoreSetlist\(receipt\)/, 'restoreOther(receipt)'), vmSetlists, vmPrimary, vmSignOut, vmAuth, listView).length > 0);
 
+check('self-test: an Undo not kept for sign-out to wait for is caught', judgeUndo(mutate(vmUndo, /setlistDeleteSaves\[key\] = task/, '_ = key'), vmSetlists, vmPrimary, vmSignOut, vmAuth, listView).length > 0);
+check('self-test: a single wait for saves is caught', judgeUndo(mutate(vmUndo, /while !setlistDeleteSaves\.isEmpty/, 'if !setlistDeleteSaves.isEmpty'), vmSetlists, vmPrimary, vmSignOut, vmAuth, listView).length > 0);
 check('self-test: the old hiding by id coming back is caught', judgeUndo(vmUndo, vmSetlists + '\nfunc x() { setlists = withoutHeldDeletes(snapshot.setlists) }', vmPrimary, vmSignOut, vmAuth, listView).length > 0);
 check('self-test: set lists put on screen outside show(_:) are caught', judgeUndo(vmUndo, vmSetlists + '\nfunc x() { setlists = other }', vmPrimary, vmSignOut, vmAuth, listView).length > 0);
 check('self-test: sign-out that does not end the offers is caught', judgeUndo(vmUndo, vmSetlists, vmPrimary, mutate(vmSignOut, /endSetlistUndoOffers\(\)/, 'noop()'), vmAuth, listView).length > 0);

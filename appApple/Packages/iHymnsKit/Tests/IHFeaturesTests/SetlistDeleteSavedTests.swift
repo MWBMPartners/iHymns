@@ -158,20 +158,54 @@ struct SetlistDeleteSavedTests {
         }
     }
 
-    @Test("A6: a run inside the ten seconds does not send the removal; one after it does (red if the entry is added after the save or never removed)")
+    @Test("A6 (T10): the entry exists straight after the tap, runs started during the save send nothing, then the timer ends by itself and exactly one removal goes (red if the entry is added after the save or never removed)")
     func holdUntilTimeEnds() async throws {
         try await MockTransportLock.shared.withLock { @MainActor () async throws in
             defer { MockURLProtocol.requestHandler = nil }
             let log = RequestLog()
             let viewModel = try await offlineViewModel(log: log)
+            viewModel.setlistUndoWindow = .milliseconds(600)
+            let list = await viewModel.createSetlist(name: "Sunday")
+            let before = log.count("user_setlists_sync")
+            let saving = viewModel.requestDeleteSetlist(list.id)
+            // No await yet: the entry must already exist, so the worker holds this id back from the first moment.
+            #expect(viewModel.pendingSetlistDeletes.map(\.id) == [list.id])
+            #expect(viewModel.heldForUndoSetlistIds() == [list.id])
+            await viewModel.syncAccount()          // a run started DURING the save
+            await saving?.value
+            await viewModel.syncAccount()          // and one after it, still inside the offer
+            #expect(log.count("user_setlists_sync") == before)
+            // The timer ends by itself and sends the removal once.
+            for _ in 0..<40 where log.count("user_setlists_sync") == before { try await Task.sleep(for: .milliseconds(100)) }
+            #expect(log.count("user_setlists_sync") == before + 1)
+            #expect(viewModel.pendingSetlistDeletes.isEmpty)
+        }
+    }
+
+    @Test("A9 (T9): sign-out begun while an Undo is still saving waits for it: the list is back and no removal is sent (red if sign-out does not wait for the Undo)")
+    func signOutWaitsForUndo() async throws {
+        try await MockTransportLock.shared.withLock { @MainActor () async throws in
+            defer { MockURLProtocol.requestHandler = nil }
+            let log = RequestLog()
+            let viewModel = try await offlineViewModel(log: log)
+            let bodies = RequestLog()
+            MockURLProtocol.requestHandler = { request in
+                let name = RequestHarness.action(of: request)
+                if name == "user_setlists_sync" { bodies.add(String(decoding: RequestHarness.bodyData(of: request), as: UTF8.self)) }
+                let (status, body) = name == "favorites_sync" || name == "user_setlists_sync" || name == "favorites_remove" ? (503, Data()) : RequestHarness.okEmpty(name)
+                return (RequestHarness.response(status: status), body)
+            }
             let list = await viewModel.createSetlist(name: "Sunday")
             await viewModel.requestDeleteSetlist(list.id)?.value
-            let before = log.count("user_setlists_sync")
-            await viewModel.syncAccount()
-            #expect(log.count("user_setlists_sync") == before)
-            viewModel.endSetlistUndoOffers()
-            await viewModel.syncAccount()
-            #expect(log.count("user_setlists_sync") > before)
+            let undoing = Task { @MainActor in await viewModel.undoDeleteSetlist(list.id) }
+            await Task.yield()
+            // The Undo is now saving. It must be tracked, so sign-out can wait for it.
+            #expect(viewModel.setlistDeleteSaves.keys.contains(list.id + "#undo"))
+            _ = await viewModel.prepareSignOut()
+            await undoing.value
+            let row = try #require(try await viewModel.offlineStore.savedSetlistRows(owner: .account(7)).first)
+            #expect(row.isRemoved == false)
+            #expect(!bodies.all.contains { $0.contains("deleted\":[\"\(list.id)\"") })
         }
     }
 

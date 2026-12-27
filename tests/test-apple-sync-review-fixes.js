@@ -49,6 +49,7 @@ const sources = () => ({
     rejected: swift('SessionController+Rejected.swift'),
     rejectedVm: swift('AppRootViewModel+Rejected.swift'),
     undo: swift('AppRootViewModel+SetlistUndo.swift'),
+    worker: swift('AccountSyncWorker.swift'),
     signout: swift('AppRootViewModel+SignOutCheck.swift'),
     coordinator: swift('ProfileSyncCoordinator.swift'),
     engine: swift('ProfileSyncEngine.swift'),
@@ -105,6 +106,11 @@ const checks = {
         const r = body(s.auth, 'resetLocalUserState');
         return [/-> SignOutAgreement \{/.test(s.signout) && !/-> SignOutAgreement\? \{/.test(s.signout) && !/deleteIds|pendingSetlistDeletes/.test(b) && /highestPendingNumber/.test(b)
             && /keepingChangesAfter:\s*agreed\?\.settingsNumber/.test(r) && /discarding:\s*agreed\?\.marks/.test(r) && /keepingChangesAfter/.test(s.coordinator), b + r.slice(0, 200)];
+    },
+    'the set-list worker reads the rows first, then just before each send checks the held list and that a removal still stands': (s) => {
+        const b = body(s.worker, 'sendSetlists');
+        const rows = b.indexOf('savedSetlistRows'); const held = b.indexOf('await held()'); const still = b.indexOf('isStillRemoved'); const send = b.indexOf('transport.removeSetlist');
+        return [rows >= 0 && rows < held && held < still && still < send, b.slice(0, 300)];
     },
     'a 401 from the account ends the sign-in on this device': (s) => {
         const b = body(s.saved, 'syncAccount');
@@ -181,6 +187,7 @@ for (const [name, fn] of Object.entries(checks)) {
 // Self-test: one change per check; each must turn its own check red.
 const damage = {
     'the server says "account" only after the refused copy was stored': (s) => ({ ...s, api: s.api.replace('if ($refusedCopyKept) { $clashEntry', 'if (true) { $clashEntry') }),
+    'the set-list worker reads the rows first, then just before each send checks the held list and that a removal still stands': (s) => ({ ...s, worker: s.worker.replace('try await !store.isStillRemoved', 'false && try await !store.isStillRemoved').replace('await held().contains(id)', 'false') }),
     'a 401 from the account ends the sign-in on this device': (s) => ({ ...s, saved: s.saved.replace('endRejectedSignIn(ifStill:', 'noteIt(ifStill:') }),
     'the rejected sign-in is ended only if it is still the current one, with "signed out here" saved first': (s) => ({ ...s, rejected: s.rejected.replace('current == token', 'true') }),
     'there is no wait between looking for a worker and making it': (s) => ({ ...s, saved: s.saved.replace('if monitor.worker == nil || monitor.workerOpenId != account.openId {\n                monitor.worker = Account', 'let again = await apiClient.currentSignIn()\n                monitor.worker = Account') }),

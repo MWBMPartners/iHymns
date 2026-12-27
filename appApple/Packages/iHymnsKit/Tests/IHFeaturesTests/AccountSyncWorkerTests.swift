@@ -13,6 +13,13 @@ import Testing
 @testable import IHModels
 @testable import IHPersistence
 
+/// Says "yes" the first time it is asked and "no" after.
+final class AskedOnce: @unchecked Sendable {
+    private let lock = NSLock()
+    private var done = false
+    func first() -> Bool { lock.withLock { defer { done = true }; return !done } }
+}
+
 /// A pretend account.
 final class FakeAccountTransport: AccountSyncTransport, @unchecked Sendable {
     private let lock = NSLock()
@@ -21,6 +28,7 @@ final class FakeAccountTransport: AccountSyncTransport, @unchecked Sendable {
     private var listsOnAccount: [String: Setlist] = [:]
     private(set) var addGroupSizes: [Int] = []
     private(set) var removedFavorites: [String] = []
+    private(set) var removedLists: [String] = []
     private(set) var sentLists: [(id: String, since: String, age: Int)] = []
     private(set) var favoriteReads = 0
     var limit = FavoritesSyncOutcome.requestLimit
@@ -61,7 +69,7 @@ final class FakeAccountTransport: AccountSyncTransport, @unchecked Sendable {
     }
 
     func removeSetlist(id: String, accountUpdatedAt: String) async throws -> SetlistSyncResult {
-        locked { listsOnAccount[id] = nil }
+        locked { removedLists.append(id); listsOnAccount[id] = nil }
         return SetlistSyncResult(setlists: allLists(), syncedAt: "2026-12-26 10:00:00")
     }
 
@@ -183,6 +191,45 @@ struct AccountSyncWorkerTests {
         #expect(result.ending == .finished)
         #expect(fake.sentLists.map(\.id) == ["slist-b"])
         #expect(try await marked(store, account.owner) == ["slist-a"])
+    }
+
+    @Test("T7: a delete saved after the rows were read is not sent, even though the held list (read later) is empty (red if the held list is read before the rows)")
+    func deleteSavedBetweenReadsIsNotSent() async throws {
+        let store = try OfflineStore(path: nil)
+        let account = try await store.openAccount(accountId: 7, signInMark: "m")
+        try await addList(store, account, "slist-x", at: Date(timeIntervalSince1970: 10))
+        try await addList(store, account, "slist-y", at: Date(timeIntervalSince1970: 20))
+        _ = try await store.editSetlist(owner: account.owner, setlistId: "slist-y") { _ in .remove }
+        let fake = FakeAccountTransport()
+        let owner = account.owner
+        // The held closure saves a delete of X at the moment it is asked, and answers with the earlier (empty) list.
+        let asked = AskedOnce()
+        let worker = AccountSyncWorker(store: store, transport: fake, heldBack: {
+            if asked.first() { _ = try? await store.removeSetlistForUndo(owner: owner, setlistId: "slist-x") }
+            return []
+        })
+        let result = await worker.run(account: account)
+        #expect(result.ending == .finished)
+        #expect(fake.removedLists == ["slist-y"])
+        #expect(try await marked(store, account.owner).contains("slist-x"))
+    }
+
+    @Test("T8: a removal whose Undo finishes just before it would be sent is not sent (red if the still-removed check is dropped or runs before the held check)")
+    func undoFinishingBeforeSendIsNotSent() async throws {
+        let store = try OfflineStore(path: nil)
+        let account = try await store.openAccount(accountId: 7, signInMark: "m")
+        try await addList(store, account, "slist-x")
+        let removal = try await store.removeSetlistForUndo(owner: account.owner, setlistId: "slist-x")
+        let receipt = try #require(removal.receipt)
+        let fake = FakeAccountTransport()
+        let worker = AccountSyncWorker(store: store, transport: fake, heldBack: {
+            _ = try? await store.restoreSetlist(receipt)
+            return []
+        })
+        let result = await worker.run(account: account)
+        #expect(result.ending == .finished)
+        #expect(fake.removedLists.isEmpty)
+        #expect(try await store.savedSetlistRows(owner: account.owner).first?.isRemoved == false)
     }
 
     @Test("when the caller says do not send, nothing is sent and reading still goes on (red if the flag is ignored)")

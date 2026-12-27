@@ -204,12 +204,16 @@ public actor AccountSyncWorker {
     private func sendSetlists(
         _ account: AccountOnDevice, refused: inout [String: AccountRefusal], record: (SavedItemsSnapshot) -> Void
     ) async throws {
-        // A set list hidden for its Undo time is not sent until the delete is carried out (the person may still undo it).
-        let heldBack = await held()
-        let marked = try await store.savedSetlistRows(owner: account.owner).filter { $0.isMarked && !heldBack.contains($0.setlist.id) }
+        // Rows first, then (just before each removal is sent) the held list and whether the removal still stands.
+        // A removal in the rows is either held (its Undo offer is open), or its offer is over: undone, which the
+        // still-removed check sees, or final. A new delete of the same list has a new mark.
+        let marked = try await store.savedSetlistRows(owner: account.owner).filter(\.isMarked)
             .sorted { $0.editedAt < $1.editedAt }
         for row in marked {
             let id = row.setlist.id
+            if await held().contains(id) { continue }
+            if row.isRemoved,
+               try await !store.isStillRemoved(owner: account.owner, setlistId: id, changeId: row.changeId) { continue }
             do {
                 if row.isRemoved {
                     let result = try await transportCall {

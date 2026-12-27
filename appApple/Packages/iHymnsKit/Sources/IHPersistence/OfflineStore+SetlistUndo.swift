@@ -68,4 +68,14 @@ extension OfflineStore {
             return try Self.snapshot(database, owner: receipt.owner, number: clock.next())
         }
     }
+
+    /// Read-only: is this set list still removed with exactly this mark? The worker asks just before it sends a
+    /// removal, so an Undo that finished a moment ago is seen and the removal is not sent.
+    public func isStillRemoved(owner: SavedOwner, setlistId: String, changeId: String) async throws -> Bool {
+        try await dbQueue.read { database in
+            let key = ["owner": owner.rawValue, "setlistId": setlistId]
+            guard let stored = try SavedSetlistRecord.fetchOne(database, key: key) else { return false }
+            return stored.isRemoved && stored.changeId == changeId
+        }
+    }
 }
