@@ -95,6 +95,38 @@ struct ProfileSyncEngineTests {
         #expect(harness.store.load(userId: 1).cursor == 5)
     }
 
+    @Test("when another person synced the device last, this person's kept change wins and the other person's value is never sent (red if the device is not put back)")
+    func keptChangeWinsAfterAnotherPerson() async throws {
+        let harness = try makeHarness()
+        var state = ProfileSyncState()
+        state.claimed = true
+        state.baseline["appearance.theme"] = ProfileBaselineEntry(value: .string("dark"))
+        state.outbox["appearance.theme"] = ProfileOutboxItem(operation: "set", value: .string("light"), seq: 1)
+        state.seq = 1
+        harness.store.save(state, userId: 1)
+        harness.store.setDeviceOwner(2)                                   // the second person synced the device last
+        harness.defaults.set("system", forKey: "ihAppearanceTheme")       // and left their own value on it
+
+        _ = await harness.engine.sync(userId: 1, transport: harness.server.transport)
+
+        let sent = harness.server.sends.flatMap(\.changes).filter { $0.section == "appearance" && $0.key == "theme" }
+        #expect(sent.map(\.value) == [.string("light")])
+        #expect(harness.defaults.string(forKey: "ihAppearanceTheme") == "light")
+        #expect(harness.store.deviceOwner() == 1)
+    }
+
+    @Test("when another person synced the device last, their values are not claimed or sent for this person (red if the device is not put back)")
+    func otherPersonsValuesAreNotClaimed() async throws {
+        let harness = try makeHarness()
+        harness.store.setDeviceOwner(2)
+        harness.defaults.set("deuteranopia", forKey: "ihCvdMode")        // left by the other person; claimable if it were this person's
+
+        _ = await harness.engine.sync(userId: 1, transport: harness.server.transport)
+
+        #expect(harness.server.sends.flatMap(\.changes).isEmpty)
+        #expect(harness.defaults.string(forKey: "ihCvdMode") == nil)
+    }
+
     @Test("First sync claims a device value the account never heard of, but only where the entry allows claiming")
     func claimOnlyWhereAllowed() async throws {
         let harness = try makeHarness()

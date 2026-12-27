@@ -127,6 +127,7 @@ struct AccountSyncReviewRound2Tests {
             await viewModel.resetLocalUserState(discarding: agreed)
             let rows = try await viewModel.offlineStore.savedSetlistRows(owner: .account(7))
             #expect(rows.count == 1 && rows[0].isRemoved && rows[0].isMarked)
+            #expect(viewModel.pendingSetlistDeletes.isEmpty)
         }
     }
 
@@ -145,6 +146,22 @@ struct AccountSyncReviewRound2Tests {
             #expect(agreed.marks.isEmpty)
             #expect(agreed.deleteIds.isEmpty)
             #expect(agreed.settingsNumber == SignOutAgreement.keepAllSettings)
+        }
+    }
+
+    @Test("a waiting delete is cleared only once it is saved as a waiting change; when the store cannot be read it stays (red if it is cleared first)")
+    func deleteStaysUntilSaved() async throws {
+        try await MockTransportLock.shared.withLock { @MainActor () async throws in
+            defer { MockURLProtocol.requestHandler = nil }
+            let viewModel = try await offlineViewModel()
+            let list = await viewModel.createSetlist(name: "Sunday")
+            viewModel.requestDeleteSetlist(list.id)
+            try await viewModel.offlineStore.closeDatabaseForTesting()
+            let agreed = await viewModel.marksAgreedToDiscard(discardUnsent: true)
+            await viewModel.resetLocalUserState(discarding: agreed)
+            #expect(viewModel.pendingSetlistDeletes.map(\.id) == [list.id])
+            #expect(viewModel.pendingSetlistDeletes.allSatisfy { $0.isCommitting })     // hidden, and no Undo is offered for it
+            #expect(viewModel.setlists.contains { $0.id == list.id } == false)
         }
     }
 

@@ -51,6 +51,7 @@ const sources = () => ({
     undo: swift('AppRootViewModel+SetlistUndo.swift'),
     signout: swift('AppRootViewModel+SignOutCheck.swift'),
     coordinator: swift('ProfileSyncCoordinator.swift'),
+    engine: swift('ProfileSyncEngine.swift'),
     versions: stripPhp(read('appWeb/public_html/includes/setlist_versions.php')),
 });
 
@@ -93,6 +94,16 @@ const checks = {
         const chk = e.indexOf('owner != expectingOwner');
         const ed = e.indexOf('offlineStore.editSetlist');
         return [ref >= 0 && chk > ref && ed > chk && /expectingOwner:\s*chosenUnder/.test(u) && /late\.owner == open\.owner/.test(r), e + u];
+    },
+    'a waiting delete is cleared only after it is saved; an unreadable store keeps it': (s) => {
+        const r = body(s.auth, 'resetLocalUserState');
+        const c = r.indexOf('catch');
+        return [/var unsavedDeletes/.test(r) && c > 0 && !/unsavedDeletes = \[\]/.test(r.slice(c, c + 200)) && /unsavedDeletes\.contains/.test(r) && /\.isCommitting = true/.test(r), r.slice(0, 300)];
+    },
+    'display settings shared by several people are put back to the own state of the person when another person synced them last': (s) => {
+        const b = body(s.engine, 'sync');
+        const f = body(s.engine, 'putBackOwnChoicesIfPersonChanged');
+        return [b.indexOf('putBackOwnChoicesIfPersonChanged(') > 0 && b.indexOf('putBackOwnChoicesIfPersonChanged(') < b.indexOf('pull(') && /deviceOwner\(\)/.test(f) && /state\.outbox\[binding\.id\]/.test(f) && /state\.baseline\[binding\.id\]/.test(f) && /setDeviceOwner\(userId\)/.test(f), b + f];
     },
     'what was agreed is never read as "everything": a failed read agrees nothing, and later deletes and settings are kept': (s) => {
         const b = body(s.signout, 'marksAgreedToDiscard');
@@ -188,6 +199,8 @@ const damage = {
     'what was agreed is never read as "everything": a failed read agrees nothing, and later deletes and settings are kept': (s) => ({ ...s, auth: s.auth.replace('keepingChangesAfter: agreed?.settingsNumber', 'keepingChangesAfter: nil') }),
     'a store that cannot be read agrees nothing at all, not even waiting deletes or settings': (s) => ({ ...s, signout: s.signout.replace('return keepEverything', 'return SignOutAgreement(marks: [], deleteIds: [], settingsNumber: 0)') }),
     'a due delete checks its owner after the refresh, just before the edit, and a late delete uses the captured owner': (s) => ({ ...s, saved: s.saved.replace('owner != expectingOwner', 'false') }),
+    'a waiting delete is cleared only after it is saved; an unreadable store keeps it': (s) => ({ ...s, auth: s.auth.replace('IHLog.auth.error("', 'unsavedDeletes = []; IHLog.auth.error("') }),
+    'display settings shared by several people are put back to the own state of the person when another person synced them last': (s) => ({ ...s, engine: s.engine.replace('putBackOwnChoicesIfPersonChanged(state, userId: userId)\n        do', 'do') }),
     'a failed clear-out after account deletion is not ignored': (s) => ({ ...s, deletion: s.deletion + '\n try? await offlineStore.forgetAccount(accountId: 1)' }),
     'the clear-out of leaving never swallows an error without closing the record': (s) => ({ ...s, auth: s.auth.replace(/closeRecordWithRetries\(openId:/g, 'closeIt(openId:') }),
     'two stored lists are the same only when their extras match too': (s) => ({ ...s, items: s.items.replace('relocatedExtras(first.extras) == relocatedExtras(second.extras)', 'true') }),
