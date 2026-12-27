@@ -169,6 +169,12 @@ try {
     chk('device B (edited 2 h ago) LOSES against the hour-old account copy', $won2 === false);
     chk('…and its refused copy is saved (reason refused) so nothing is lost',
         setlistVersionsSave($db, 1, 'sl-a', ['name' => 'Device copy', 'songsJson' => $mkSongs('Refused words')], 'refused', 'owner', null) === true);
+    chk('the same words with a different service plan are a different copy and are saved',
+        setlistVersionsSave($db, 1, 'sl-a', ['name' => 'Device copy', 'songsJson' => $mkSongs('Refused words'), 'slotsJson' => '[{"slot":"opening"}]'], 'refused', 'owner', null) === true);
+    chk('the same words with a different expiry are a different copy and are saved',
+        setlistVersionsSave($db, 1, 'sl-a', ['name' => 'Device copy', 'songsJson' => $mkSongs('Refused words'), 'slotsJson' => '[{"slot":"opening"}]', 'expiresAt' => '2031-01-01 00:00:00'], 'refused', 'owner', null) === true);
+    chk('an identical copy sent again straight away is not saved twice',
+        setlistVersionsSave($db, 1, 'sl-a', ['name' => 'Device copy', 'songsJson' => $mkSongs('Refused words'), 'slotsJson' => '[{"slot":"opening"}]', 'expiresAt' => '2031-01-01 00:00:00'], 'refused', 'owner', null) === false);
     $reasons = array_column(setlistVersionsList($db, 1, 'sl-a'), 'reason');
     chk('both outcomes are on the shelf', in_array('refused', $reasons, true) && in_array('overwritten', $reasons, true));
 

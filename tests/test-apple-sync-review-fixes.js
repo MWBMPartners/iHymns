@@ -47,16 +47,44 @@ const sources = () => ({
     leave: swiftKeep('OfflineStore+AccountLeave.swift'),
     items: swift('OfflineStore+SavedItems.swift'),
     rejected: swift('SessionController+Rejected.swift'),
+    rejectedVm: swift('AppRootViewModel+Rejected.swift'),
+    undo: swift('AppRootViewModel+SetlistUndo.swift'),
+    signout: swift('AppRootViewModel+SignOutCheck.swift'),
+    coordinator: swift('ProfileSyncCoordinator.swift'),
+    versions: stripPhp(read('appWeb/public_html/includes/setlist_versions.php')),
 });
 
 /** Each check returns [ok, detail]. */
 const checks = {
     'the server says "account" only after the refused copy was stored': (s) => {
         const i = s.api.indexOf("'refused', 'owner', null);");
-        const set = s.api.indexOf('$refusedCopyKept = true;');
+        const set = s.api.indexOf('$refusedCopyKept = $refusedSaved === true || setlistVersionsReady($db);');
         const use = s.api.indexOf("if ($refusedCopyKept) { $clashEntry['resolution'] = 'account'; }");
         const bare = (s.api.match(/\$clashEntry\['resolution'\] = 'account'/g) || []).length;
-        return [i > 0 && set > i && use > set && bare === 1, 'order or count wrong'];
+        const result = /\$refusedSaved\s*=\s*setlistVersionsSave\(/.test(s.api);
+        return [result && i > 0 && set > i && use > set && bare === 1, 'order or count wrong'];
+    },
+    'two saved copies are the same only when words, plan and expiry all match': (s) => {
+        const i = s.versions.indexOf('function setlistVersionsSave('); const b = s.versions.slice(i, s.versions.indexOf('setlistVersionsPrune($db', i));
+        return [/\$newest\['SlotsJson'\]/.test(b) && /\$newest\['SetlistExpiresAt'\]/.test(b) && /=== \$slotsJson/.test(b) && /=== \$expiresAt/.test(b), b.slice(0, 300)];
+    },
+    'a 401 to the lookup of who is signed in ends the sign-in like any other 401': (s) => {
+        const b = body(s.auth, 'refreshCurrentUser');
+        return [/\.unauthorized/.test(b) && /endRejectedSignIn\(ifStill:/.test(b), b];
+    },
+    'a rejected sign-in clears the waiting deletes and the licensed content as a sign-out does': (s) => {
+        const b = body(s.rejectedVm, 'endRejectedSignIn');
+        return [/cancelSetlistUndoTimers\(\)/.test(b) && /pendingSetlistDeletes = \[\]/.test(b) && /clearContentScopeAtSignOut\(\)/.test(b) && /refreshAccountState\(\)/.test(b) && /sessionNumber/.test(b), b];
+    },
+    'a delete that comes due is carried out only for the person it was chosen under': (s) => {
+        const b = body(s.undo, 'commitSetlistDelete');
+        return [/\.owner == syncMonitor\.savedOwner/.test(b) && b.indexOf('.owner ==') < b.indexOf('isCommitting = true'), b];
+    },
+    'what was agreed is never read as "everything": a failed read agrees nothing, and later deletes and settings are kept': (s) => {
+        const b = body(s.signout, 'marksAgreedToDiscard');
+        const r = body(s.auth, 'resetLocalUserState');
+        return [/-> SignOutAgreement \{/.test(s.signout) && !/-> SignOutAgreement\? \{/.test(s.signout) && /pendingSetlistDeletes/.test(b) && /highestPendingNumber/.test(b)
+            && /keepingChangesAfter:\s*agreed\?\.settingsNumber/.test(r) && /deleteIds\.contains/.test(r) && /discarding:\s*agreed\?\.marks/.test(r) && /keepingChangesAfter/.test(s.coordinator), b + r.slice(0, 200)];
     },
     'a 401 from the account ends the sign-in on this device': (s) => {
         const b = body(s.saved, 'syncAccount');
@@ -101,11 +129,12 @@ const checks = {
     'a failed clear-out after account deletion is not ignored': (s) => {
         const all = s.auth + s.deletion;
         const forget = body(s.auth, 'forgetDeletedAccount');
-        return [!/try\?\s+await offlineStore\.forgetAccount/.test(all) && /closeAccount\(openId:/.test(forget) && /IHLog\.auth\.error/.test(forget), forget.slice(0, 200)];
+        const closer = body(s.auth, 'closeRecordWithRetries');
+        return [!/(?<!\()try\?\s+await offlineStore\.forgetAccount/.test(all) && /for attempt in 0\.\.</.test(forget) && /closeRecordWithRetries\(/.test(forget) && /for attempt in 0\.\.</.test(closer) && /closeAccount\(openId:/.test(closer) && /IHLog\.auth\.error/.test(forget), forget.slice(0, 200)];
     },
     'the clear-out of leaving never swallows an error without closing the record': (s) => {
         const c = body(s.auth, 'closeOnDevice');
-        return [/catch/.test(c) && /closeAccount\(openId:/.test(c) && /IHLog\.auth\.error/.test(c), c.slice(0, 200)];
+        return [/catch/.test(c) && /closeRecordWithRetries\(openId:/.test(c) && /IHLog\.auth\.error/.test(c), c.slice(0, 200)];
     },
     'two stored lists are the same only when their extras match too': (s) => {
         const b = body(s.items, 'sameListContent');
@@ -138,8 +167,13 @@ const damage = {
     'an unknown sign-in is looked up before the run is given up': (s) => ({ ...s, saved: s.saved.replace('refreshCurrentUser()', 'refreshCurrent()') }),
     'leaving only deletes the account that is really leaving; another open account is held': (s) => ({ ...s, auth: s.auth.replace('leaving ? (discarding ?? []) : []', '(discarding ?? [])') }),
     'sign-out and sign-out everywhere fix what was agreed before the request and use it when clearing': (s) => ({ ...s, auth: s.auth.replace('resetLocalUserState(discarding: agreed)', 'resetLocalUserState()') }),
+    'two saved copies are the same only when words, plan and expiry all match': (s) => ({ ...s, versions: s.versions.replace("$newest['SlotsJson']", "$newest['Name']").replace("$newest['SlotsJson']", "$newest['Name']") }),
+    'a 401 to the lookup of who is signed in ends the sign-in like any other 401': (s) => ({ ...s, auth: s.auth.replace('.unauthorized', '.offline') }),
+    'a rejected sign-in clears the waiting deletes and the licensed content as a sign-out does': (s) => ({ ...s, rejectedVm: s.rejectedVm.replace('cancelSetlistUndoTimers()', 'noteIt()') }),
+    'a delete that comes due is carried out only for the person it was chosen under': (s) => ({ ...s, undo: s.undo.replace('.owner == syncMonitor.savedOwner', '.owner == .device') }),
+    'what was agreed is never read as "everything": a failed read agrees nothing, and later deletes and settings are kept': (s) => ({ ...s, auth: s.auth.replace('keepingChangesAfter: agreed?.settingsNumber', 'keepingChangesAfter: nil') }),
     'a failed clear-out after account deletion is not ignored': (s) => ({ ...s, deletion: s.deletion + '\n try? await offlineStore.forgetAccount(accountId: 1)' }),
-    'the clear-out of leaving never swallows an error without closing the record': (s) => ({ ...s, auth: s.auth.replace(/closeAccount\(openId:/g, 'closeIt(openId:') }),
+    'the clear-out of leaving never swallows an error without closing the record': (s) => ({ ...s, auth: s.auth.replace(/closeRecordWithRetries\(openId:/g, 'closeIt(openId:') }),
     'two stored lists are the same only when their extras match too': (s) => ({ ...s, items: s.items.replace('relocatedExtras(first.extras) == relocatedExtras(second.extras)', 'true') }),
     'a move is checked against the list as it is now': (s) => ({ ...s, setlists: s.setlists.replace('< songs.count', '< 1000') }),
     'items of an account with a record (open or held) are never counted for someone else': (s) => ({ ...s, leave: s.leave.replace('FROM account_on_device"', 'FROM account_on_device WHERE closedAt IS NOT NULL"') }),

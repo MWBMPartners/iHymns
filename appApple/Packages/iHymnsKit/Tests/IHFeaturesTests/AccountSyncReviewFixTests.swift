@@ -105,7 +105,7 @@ struct AccountSyncReviewFixTests {
             let viewModel = try await offlineViewModel()
             await viewModel.toggleFavorite(songId: try song("MP-1"), title: "One", songbookAbbreviation: "MP", number: 1)
             let agreed = await viewModel.marksAgreedToDiscard(discardUnsent: false)
-            #expect(agreed == [])
+            #expect(agreed.marks.isEmpty)
             await viewModel.resetLocalUserState(discarding: agreed)
             #expect(try await viewModel.offlineStore.savedFavoriteRows(owner: .account(7)).count == 1)
         }
