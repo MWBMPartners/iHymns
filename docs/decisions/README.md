@@ -126,3 +126,5 @@ machine-detectable:
 | [D-080](080-iphone-song-buttons.md) | 2026-12-27 | iPhone song buttons: Aa, Favourite, Add to set list, Show on TV; rest under "..." | In force, not yet built (#2382) |
 | [D-081](081-automatic-offline-words-for-favourites-and-set-lists.md) | 2026-12-27 | Favourites and set-list songs saved offline automatically, words only, with a switch | In force, not yet built (#2382) |
 | [D-082](082-shake-to-shuffle.md) | 2026-12-27 | Shake to Shuffle: off by default, any song the person may see, respects their language filter | In force, not yet built (#2385) |
+| [D-083](083-location-unlocks-songs-inside-a-church-boundary.md) | 2026-12-27 | Location can unlock a church's licensed songs inside its boundary, when the church opts in | In force, not yet built (#2386) |
+| [D-084](084-church-opening-times-rules.md) | 2026-12-27 | Open whenever inside by default; optional "only at service times" with recurring times and exceptions; WebMS-Intra link | In force, not yet built (#2386) |
