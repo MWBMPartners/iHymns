@@ -107,3 +107,4 @@ machine-detectable:
 | [D-061](061-unsent-changes-held-30-days-and-signout-always-asks.md) | 2026-12-26 | Earlier person's unsent changes held 30 days, owner only; sign-out always asks when something is unsent | In force (#2300) |
 | [D-062](062-apple-development-team-in-shared-settings.md) | 2026-12-27 | Apple development team and automatic signing set in the shared build settings so Xcode can build to the owner's devices | In force (#2300) |
 | [D-063](063-one-more-second-tool-review-round-account-sync.md) | 2026-12-27 | One more (fourth) second-tool review round for the Apple account sync, limited to two named problems | In force (#2300) |
+| [D-064](064-fifth-second-tool-review-round-signout.md) | 2026-12-27 | Fifth second-tool review round, limited to the two remaining sign-out gaps | In force (#2300) |
