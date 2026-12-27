@@ -4875,6 +4875,7 @@ if ($action !== null) {
                                saved too (reason 'refused') so the person can
                                still get it back — best-effort, because nothing
                                is being replaced here for a failure to endanger. */
+                            $refusedCopyKept = false;
                             if ($versionsReady) {
                                 try {
                                     setlistVersionsSave($db, $userId, $setlistId, [
@@ -4883,17 +4884,18 @@ if ($action !== null) {
                                         'slotsJson' => $planStatement ? $planJson : null,
                                         'expiresAt' => $expiryStated ? $expiresAt : null,
                                     ], 'refused', 'owner', null);
+                                    $refusedCopyKept = true;
                                 } catch (\Throwable $e) {
                                     if (songRelocateIsTransactionFatal($e)) { throw $e; }
                                     error_log('[user_setlists_sync] could not save the refused copy: ' . $e->getMessage());
                                 }
                                 /* `resolution` is ADDITIVE (rule #35 / the
-                                   cap:null precedent): only emitted when this
-                                   install can actually keep earlier versions,
+                                   cap:null precedent): only emitted when the
+                                   refused copy was really stored in Earlier versions,
                                    so an old client, or a new client against an
                                    un-migrated install, sees exactly the pre-W6
                                    entry shape. */
-                                $clashEntry['resolution'] = 'account';
+                                if ($refusedCopyKept) { $clashEntry['resolution'] = 'account'; }
                             }
                         }
                         $conflicts[] = $clashEntry;

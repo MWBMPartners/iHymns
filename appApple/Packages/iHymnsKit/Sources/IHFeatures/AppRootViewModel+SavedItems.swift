@@ -111,27 +111,56 @@ extension AppRootViewModel {
         Set(pendingSetlistDeletes.filter { !$0.isCommitting }.map(\.id))
     }
 
+    /// The token of the sign-in in place now, or nil when signed out.
+    func currentSignInToken() async -> String? {
+        if case .signedIn(let token) = await sessionController.state { return token }
+        return nil
+    }
+
     // MARK: - Sending (R3)
 
     /// Sends what is marked, then reads the account's lists. A no-op unless an account is open. While saving is paused
     /// on the site nothing is sent but the lists are still read.
     @discardableResult
     func syncAccount() async -> AccountSyncRunResult? {
-        guard case .open(let account) = await refreshAccountState() else { return nil }
         let monitor = syncMonitor
+        let session = monitor.sessionNumber
+        var state = await refreshAccountState()
+        // A sign-in whose account number is not known yet: ask who is signed in (`auth_me`), then look again.
+        if case .connecting = state {
+            await refreshCurrentUser()
+            guard session == monitor.sessionNumber else { return nil }
+            state = await refreshAccountState()
+        }
+        guard case .open(let account) = state else { return nil }
         if monitor.worker == nil || monitor.workerOpenId != account.openId {
             let signIn = await apiClient.currentSignIn()
-            monitor.worker = AccountSyncWorker(
-                store: offlineStore, transport: APIClientAccountTransport(client: apiClient, signIn: signIn),
-                onSnapshot: { [weak self] snapshot in await self?.show(snapshot) },
-                // A set list still inside its Undo time is hidden, so it is not sent either. One whose delete is
-                // being carried out (`isCommitting`) is no longer held, so its removal goes.
-                heldBack: { [weak self] in await self?.heldForUndoSetlistIds() ?? [] }
-            )
-            monitor.workerOpenId = account.openId
+            guard session == monitor.sessionNumber else { return nil }
+            // Another call may have made the worker while this one waited: look again, and make it with no wait between
+            // the look and the making, so there is only ever one worker for an opened account.
+            if monitor.worker == nil || monitor.workerOpenId != account.openId {
+                monitor.worker = AccountSyncWorker(
+                    store: offlineStore, transport: APIClientAccountTransport(client: apiClient, signIn: signIn),
+                    onSnapshot: { [weak self] snapshot in await self?.show(snapshot) },
+                    // A set list still inside its Undo time is hidden, so it is not sent either. One whose delete is
+                    // being carried out (`isCommitting`) is no longer held, so its removal goes.
+                    heldBack: { [weak self] in await self?.heldForUndoSetlistIds() ?? [] }
+                )
+                monitor.workerOpenId = account.openId
+                monitor.workersMade += 1
+            }
         }
         guard let worker = monitor.worker else { return nil }
+        let runToken = await currentSignInToken()
         let result = await worker.run(account: account, sending: !writesPausedNow)
+        guard session == monitor.sessionNumber else { return result }
+        // The account no longer accepts this sign-in (HTTP 401): this device is signed out, and the account's items are
+        // hidden and kept, as when a sign-in runs out (plan section 4).
+        if case .failed(let refusal) = result.ending, refusal.status == 401, let runToken {
+            await sessionController.endRejectedSignIn(ifStill: runToken)
+            await refreshAccountState()
+            return result
+        }
         guard monitor.workerOpenId == account.openId else { return result }
         // A complete run has looked at every set list, so what it refused is the whole "Not saved" picture.
         if result.ending == .finished || result.ending == .paused { monitor.notSavedSetlists = Set(result.refusedLists.keys) }

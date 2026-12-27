@@ -86,3 +86,15 @@ extension AppRootViewModel {
         if unsent.needsAsking { throw SignOutBlockedByUnsentChanges(unsent: unsent) }
     }
 }
+
+extension AppRootViewModel {
+    /// The marks of the waiting changes the person has agreed to give up by choosing "Sign out anyway", read now, before
+    /// the sign-out request is made. A change made after this is not in the set, so the clear-out keeps it. Without the
+    /// choice nothing was agreed, so the set is empty and every waiting change is kept. Nil (everything goes) only when
+    /// the person chose to discard and the marks could not be read.
+    func marksAgreedToDiscard(discardUnsent: Bool) async -> Set<String>? {
+        guard discardUnsent else { return [] }
+        guard let open = try? await offlineStore.openAccount() else { return [] }
+        return try? await offlineStore.unsentChangeMarks(owner: open.owner)
+    }
+}

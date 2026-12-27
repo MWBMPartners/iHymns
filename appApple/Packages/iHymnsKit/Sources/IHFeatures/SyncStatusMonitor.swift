@@ -105,6 +105,8 @@ public final class SyncStatusMonitor {
     /// The one worker for the open account, and the opening it belongs to.
     @ObservationIgnored var worker: AccountSyncWorker?
     @ObservationIgnored var workerOpenId: String?
+    /// How many workers have been made this run of the app (read by tests: one opened account has one worker).
+    @ObservationIgnored var workersMade = 0
 
     public init() {}
 

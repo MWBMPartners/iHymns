@@ -35,7 +35,7 @@ extension AppRootViewModel {
         // Only a real deletion removes the account's rows and record from this device. A 30-day deletion can still be
         // cancelled by signing in again, so its record stays.
         if result.deleted, let accountId {
-            try? await offlineStore.forgetAccount(accountId: accountId)
+            await forgetDeletedAccount(accountId)
             await forgetLegacyNotesIfOldTablesGone()
         }
         return result

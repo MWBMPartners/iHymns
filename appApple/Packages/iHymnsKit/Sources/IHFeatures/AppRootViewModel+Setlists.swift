@@ -90,10 +90,21 @@ extension AppRootViewModel {
     /// ELI5: "Drag this song to a new spot in the set list."
     public func moveSongs(in setlistId: String, fromOffsets: IndexSet, toOffset: Int) async {
         await applySetlistEdit(setlistId) { current in
-            guard var list = current else { return .unchanged }
-            list.songs.move(fromOffsets: fromOffsets, toOffset: toOffset)
+            guard var list = current, let moved = Self.movedSongs(list.songs, fromOffsets: fromOffsets, toOffset: toOffset) else {
+                return .unchanged
+            }
+            list.songs = moved
             return .save(list)
         }
+    }
+
+    /// The songs after a move, or nil when the move does not fit the list as it is now (a position that is not in the
+    /// list). A drop position past either end is moved to the nearest end.
+    nonisolated static func movedSongs(_ songs: [SetlistSongEntry], fromOffsets: IndexSet, toOffset: Int) -> [SetlistSongEntry]? {
+        guard !fromOffsets.isEmpty, fromOffsets.allSatisfy({ $0 >= 0 && $0 < songs.count }) else { return nil }
+        var result = songs
+        result.move(fromOffsets: fromOffsets, toOffset: min(max(toOffset, 0), songs.count))
+        return result
     }
 
     /// Publishes (or refreshes, if `existingShareId` is supplied) a public

@@ -23,6 +23,7 @@
 import Foundation
 import IHAPI
 import IHAuth
+import IHLog
 import IHModels
 import IHPersistence
 
@@ -110,15 +111,17 @@ extension AppRootViewModel {
     public func signOut(discardUnsent: Bool = false) async throws {
         TopShelfClearing.clearNow() // H2 (#2344): the banner goes before the sign-out completes
         try await ensureNothingUnsent(discardUnsent: discardUnsent)
+        // What the person agreed to give up is fixed now; a change made while the request below is on its way is kept.
+        let agreed = await marksAgreedToDiscard(discardUnsent: discardUnsent)
         do {
             try await sessionController.signOut()
         } catch SessionControllerError.signedOutButTokenNotRemoved {
             // This device IS signed out (the controller finished everything else), so the cached
             // account data must still be cleared; then tell the caller exactly what happened.
-            await resetLocalUserState()
+            await resetLocalUserState(discarding: agreed)
             throw SessionControllerError.signedOutButTokenNotRemoved
         }
-        await resetLocalUserState()
+        await resetLocalUserState(discarding: agreed)
     }
 
     /// Whether the account screen can retry removing a revoked saved sign-in.
@@ -154,7 +157,7 @@ extension AppRootViewModel {
         try await sessionController.deleteAccount(reauth: reauth)
         await resetLocalUserState()
         // The deleted account leaves nothing behind here: its items, held or not, and its records (step S8).
-        if let accountId { try? await offlineStore.forgetAccount(accountId: accountId) }
+        if let accountId { await forgetDeletedAccount(accountId) }
         await forgetLegacyNotesIfOldTablesGone()
     }
 
@@ -179,7 +182,10 @@ extension AppRootViewModel {
     /// `loadSetlistsIfNeeded()` call (the next sign-in's `syncAfterSignIn()`)
     /// re-reads the now-empty cache rather than silently no-op'ing on its
     /// stale "already loaded" guard.
-    func resetLocalUserState() async {
+    ///
+    /// `discarding` is nil when everything of the leaving account goes. When it is a set, only the waiting changes whose
+    /// marks are in it go; any other waiting change (made after the person chose) is kept out of sight for 30 days.
+    func resetLocalUserState(discarding: Set<String>? = nil) async {
         syncMonitor.startNewSession()
         profileSync.forget(userId: currentUser?.id)
         cancelSetlistUndoTimers()
@@ -189,7 +195,11 @@ extension AppRootViewModel {
         // device are not that account's and stay. The screen then shows the device's own items.
         let monitor = syncMonitor
         // The store says which account is open (not a copy kept here), so this works however the state was reached.
-        if let open = try? await offlineStore.openAccount() { _ = try? await offlineStore.leaveAccount(openId: open.openId) }
+        if let open = try? await offlineStore.openAccount() {
+            var leaving = false
+            if case .open(let known) = monitor.accountState, known.openId == open.openId { leaving = true }
+            await closeOnDevice(open, leaving: leaving, discarding: discarding)
+        }
         // Items of a person whose account number was not known yet (no record on this device) go too.
         _ = try? await offlineStore.clearItemsWithoutRecord()
         await forgetLegacyNotesIfOldTablesGone()
@@ -203,6 +213,34 @@ extension AppRootViewModel {
         await refreshAccountState()
         // #2280 — a licensed reader's saved songs must not stay for whoever signs in next.
         await clearContentScopeAtSignOut()
+    }
+
+    /// Closes the open account's record. When it is the account that is leaving, its items go (or, with `discarding`, only
+    /// the changes the person agreed to give up). When the open account is not known to be the one leaving, its confirmed
+    /// items go and its waiting changes are kept out of sight for 30 days. If the clearing fails the record is still
+    /// closed, so the 30-day clear-out removes the rest, and the failure is logged.
+    private func closeOnDevice(_ open: AccountOnDevice, leaving: Bool, discarding: Set<String>?) async {
+        do {
+            if leaving, discarding == nil {
+                _ = try await offlineStore.leaveAccount(openId: open.openId)
+            } else {
+                _ = try await offlineStore.leaveAccountKeepingUnsent(openId: open.openId, discarding: leaving ? (discarding ?? []) : [])
+            }
+        } catch {
+            IHLog.auth.error("account: could not clear the account's items on this device; its record is closed so they are removed within 30 days")
+            _ = try? await offlineStore.closeAccount(openId: open.openId)
+        }
+    }
+
+    /// Forgets a deleted account on this device. If that fails, the record is closed so the 30-day clear-out removes the
+    /// items, and the failure is logged.
+    func forgetDeletedAccount(_ accountId: Int) async {
+        do { try await offlineStore.forgetAccount(accountId: accountId) } catch {
+            IHLog.auth.error("account: could not remove the deleted account's items from this device; they are removed within 30 days")
+            if let open = try? await offlineStore.openAccount(), open.accountId == accountId {
+                _ = try? await offlineStore.closeAccount(openId: open.openId)
+            }
+        }
     }
 
     /// Refreshes `currentUser` from `?action=auth_me` — `AccountView`'s

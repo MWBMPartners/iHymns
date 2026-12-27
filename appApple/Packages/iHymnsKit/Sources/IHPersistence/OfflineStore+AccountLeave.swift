@@ -27,11 +27,43 @@ extension OfflineStore {
         }
     }
 
-    /// Unsent items of accounts this device has no hold on: no earlier person's record shows them as held. While the open
-    /// account's number is not known they belong to the person who is signed in, so sign-out counts them.
+    /// Closes the open account named by `openId`, removes what the account already has, and keeps what never reached
+    /// it, out of sight, for 30 days (`OfflineStore+AccountHold.swift`). A waiting change whose mark is in `discarding`
+    /// is the person's own "sign out anyway" and goes too; any other waiting change stays. Returns whether it did anything.
+    @discardableResult
+    public func leaveAccountKeepingUnsent(openId: String, discarding: Set<String> = [], now: Date = Date()) async throws -> Bool {
+        try await dbQueue.write { database in
+            guard let open = try AccountOnDeviceRecord.filter(Column("openId") == openId && Column("closedAt") == nil).fetchOne(database)
+            else { return false }
+            let owner = SavedOwner.account(open.accountId).rawValue
+            try database.execute(sql: "UPDATE account_on_device SET closedAt = ? WHERE openId = ?", arguments: [now, openId])
+            for table in ["saved_favorite", "saved_setlist"] {
+                try database.execute(sql: "DELETE FROM \(table) WHERE owner = ? AND changeId = ''", arguments: [owner])
+                for mark in discarding {
+                    try database.execute(sql: "DELETE FROM \(table) WHERE owner = ? AND changeId = ?", arguments: [owner, mark])
+                }
+            }
+            let remaining = try Int.fetchOne(database, sql: "SELECT (SELECT COUNT(*) FROM saved_favorite WHERE owner = ?) + (SELECT COUNT(*) FROM saved_setlist WHERE owner = ?)", arguments: [owner, owner]) ?? 0
+            if remaining == 0 { try Self.removeOldSavedItemData(database, ownedBy: open.accountId) }
+            return true
+        }
+    }
+
+    /// The marks of every waiting change of `owner` (favourites and set lists).
+    public func unsentChangeMarks(owner: SavedOwner) async throws -> Set<String> {
+        try await dbQueue.read { database in
+            let favorites = try String.fetchAll(database, sql: "SELECT changeId FROM saved_favorite WHERE owner = ? AND changeId <> ''", arguments: [owner.rawValue])
+            let lists = try String.fetchAll(database, sql: "SELECT changeId FROM saved_setlist WHERE owner = ? AND changeId <> ''", arguments: [owner.rawValue])
+            return Set(favorites + lists)
+        }
+    }
+
+    /// Unsent items of accounts this device has no record of at all (neither open nor held). While the open sign-in's
+    /// account number is not known they belong to the person who is signed in, so sign-out counts them. Items of an
+    /// account that has a record are that account's, and are never counted for anyone else.
     public func unsentCountOfUnheldAccounts() async throws -> (favorites: Int, setlists: Int) {
         try await dbQueue.read { database in
-            let held = "SELECT CAST(accountId AS TEXT) FROM account_on_device WHERE closedAt IS NOT NULL"
+            let held = "SELECT CAST(accountId AS TEXT) FROM account_on_device"
             let favorites = try Int.fetchOne(database, sql: "SELECT COUNT(*) FROM saved_favorite WHERE owner <> 'device' AND changeId <> '' AND owner NOT IN (\(held))") ?? 0
             let setlists = try Int.fetchOne(database, sql: "SELECT COUNT(*) FROM saved_setlist WHERE owner <> 'device' AND changeId <> '' AND owner NOT IN (\(held))") ?? 0
             return (favorites, setlists)

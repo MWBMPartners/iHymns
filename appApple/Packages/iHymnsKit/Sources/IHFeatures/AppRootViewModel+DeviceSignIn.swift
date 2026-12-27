@@ -43,14 +43,15 @@ extension AppRootViewModel {
     public func signOutEverywhere(discardUnsent: Bool = false) async throws {
         TopShelfClearing.clearNow() // H2 (#2344): the banner goes before the sign-out completes
         try await ensureNothingUnsent(discardUnsent: discardUnsent)
+        let agreed = await marksAgreedToDiscard(discardUnsent: discardUnsent)
         do {
             try await sessionController.signOutEverywhere()
         } catch SessionControllerError.signedOutButTokenNotRemoved {
             // Signed out everywhere, this device included: clear the cached data, then say what happened.
-            await resetLocalUserState()
+            await resetLocalUserState(discarding: agreed)
             throw SessionControllerError.signedOutButTokenNotRemoved
         }
-        await resetLocalUserState()
+        await resetLocalUserState(discarding: agreed)
     }
 
     /// Turns "sign in automatically on my other Apple devices" on or off.

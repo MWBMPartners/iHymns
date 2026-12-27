@@ -180,9 +180,13 @@ extension OfflineStore {
         return added.isEmpty ? base : CachedFavorite.encodeTags(baseTags + added)
     }
 
-    /// Whether two stored set lists hold the same name and songs.
+    /// Whether two stored set lists hold the same name, songs and extra fields (such as the service plan). Fields that
+    /// belong to one list alone (its expiry, share links and collaborators) are left out of the comparison.
     static func sameListContent(_ a: SavedSetlistRecord, _ b: SavedSetlistRecord) -> Bool {
-        a.name == b.name && a.toSetlist().songs == b.toSetlist().songs
+        let first = a.toSetlist()
+        let second = b.toSetlist()
+        return first.name == second.name && first.songs == second.songs
+            && relocatedExtras(first.extras) == relocatedExtras(second.extras)
     }
 
     // MARK: - Internals
