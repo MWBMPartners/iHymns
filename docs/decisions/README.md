@@ -129,3 +129,8 @@ machine-detectable:
 | [D-083](083-location-unlocks-songs-inside-a-church-boundary.md) | 2026-12-27 | Location can unlock a church's licensed songs inside its boundary, when the church opts in | In force, not yet built (#2386) |
 | [D-084](084-church-opening-times-rules.md) | 2026-12-27 | Open whenever inside by default; optional "only at service times" with recurring times and exceptions; WebMS-Intra link | In force, not yet built (#2386) |
 | [D-085](085-shuffle-as-a-selectable-tab-and-button.md) | 2026-12-27 | Shuffle can be chosen as a tab or a button in the native apps (not a default tab) | In force, not yet built (#2385) |
+| [D-086](086-first-run-keeps-the-four-page-tour.md) | 2026-12-27 | New people see today's four-page tour, corrected | In force, not yet built (#2382) |
+| [D-087](087-widgets-order.md) | 2026-12-27 | Widgets: Song of the Day, then Next set list, then a Next verse control | In force, not yet built (#2382) |
+| [D-088](088-website-song-tools-for-the-apple-apps.md) | 2026-12-27 | All six website song tools come to the Apple apps (first three first) | In force, not yet built (#2382) |
+| [D-089](089-two-column-words-as-a-choice.md) | 2026-12-27 | Two columns of words as a choice in the Aa panel on wide screens | In force, not yet built (#2382) |
+| [D-090](090-whats-new-screens-and-per-app-change-logs.md) | 2026-12-27 | What's New screens for native apps, driven by a change log per app | In force, not yet built (#2388) |
