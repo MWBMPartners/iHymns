@@ -184,6 +184,8 @@ $appUrl = $app["Application"]["Website"]["URL"];
                 signs in on the same device, the first person&rsquo;s unsent changes are kept out of sight on the
                 device for 30 days, are never shown to or sent for anyone else, come back if that person signs in again,
                 and are deleted after 30 days. Items you chose to keep only on the device are never sent anywhere.
+                Your display settings stay on the device when you sign out. Where your settings are kept in your account,
+                they are replaced by the next person&rsquo;s own settings when someone else signs in.
             </p>
             <p>
                 <strong>Helping you back in.</strong> If your account has no email address, you can say that a church

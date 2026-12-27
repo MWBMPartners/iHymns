@@ -256,4 +256,6 @@ chk('the page says a person with no email gets no reminder', stripos($text, 'if 
 chk('the page names the two choices exactly as Settings does', stripos($text, 'Delete in 30 days') !== false && stripos($text, 'Delete now') !== false && str_contains($settings, '<strong>Delete in 30 days</strong>') && str_contains($settings, '<strong>Delete now</strong>'));
 chk('the page says "Delete now" waits 7 days after a change: the real hold', ACCOUNT_DELETION_HOLD_DAYS === 7 && RESET_HELP_MARKER_DAYS === 7 && stripos($text, '7 days after your password was reset or your email address was changed') !== false);
 
+chk('the page says display settings stay on the device at sign-out and are replaced by the next person\'s own settings, and the app has that take-over', stripos(str_replace("\u{2019}", "'", $text), 'Your display settings stay on the device when you sign out. Where your settings are kept in your account, they are replaced by the next person\'s own settings when someone else signs in.') !== false && str_contains((string)file_get_contents($repo . '/appApple/Packages/iHymnsKit/Sources/IHFeatures/ProfileSyncCoordinator.swift'), 'func takeOver(userId:'));
+
 exit($fail === 0 ? 0 : 1);
