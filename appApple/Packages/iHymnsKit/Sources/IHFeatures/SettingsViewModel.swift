@@ -49,13 +49,13 @@ public final class SettingsViewModel {
     /// `.preferredColorScheme(theme.colorScheme)` from this at the app
     /// root, so every screen re-themes the instant this changes.
     public var theme: IHAppearanceTheme {
-        didSet { store.theme = theme }
+        didSet { if !isReloading { store.theme = theme } }
     }
 
     /// The active colour-vision-deficiency accommodation mode (storage-only
     /// for #182 — see `IHCVDMode`'s own header for what's deferred).
     public var cvdMode: IHCVDMode {
-        didSet { store.cvdMode = cvdMode }
+        didSet { if !isReloading { store.cvdMode = cvdMode } }
     }
 
     /// Whether the user has opted in to the first-party analytics ping —
@@ -72,7 +72,7 @@ public final class SettingsViewModel {
     /// `IHLyricTypography`, injected at `RootContainerView` via
     /// `\.ihReadingMode`) is what #1412 layers on top of this persisted bit.
     public var dyslexiaReadingModeEnabled: Bool {
-        didSet { store.dyslexiaReadingModeEnabled = dyslexiaReadingModeEnabled }
+        didSet { if !isReloading { store.dyslexiaReadingModeEnabled = dyslexiaReadingModeEnabled } }
     }
 
     /// Whether swiping sideways changes song while paging through a set list (#2305, D-038: starts on).
@@ -100,9 +100,18 @@ public final class SettingsViewModel {
     @ObservationIgnored
     nonisolated(unsafe) private var appliedObserver: (any NSObjectProtocol)?
 
+    /// True while `reloadFromStore()` copies the stored values onto this object, so the `didSet` observers do not
+    /// write them back. A setting that is "not set" in the store reads as a default ("system", "none", "off"); saving
+    /// that default back would turn "not set" into the person's own choice, and it would then be sent to the account
+    /// (#2300, D-065 rule B).
+    @ObservationIgnored
+    private var isReloading = false
+
     /// Re-reads every setting from the store. Called when the shared-settings sync
-    /// changed a value underneath this view model (`didSet` re-saves the same value, harmlessly).
+    /// changed a value underneath this view model. It never saves anything.
     public func reloadFromStore() {
+        isReloading = true
+        defer { isReloading = false }
         theme = store.theme
         cvdMode = store.cvdMode
         dyslexiaReadingModeEnabled = store.dyslexiaReadingModeEnabled

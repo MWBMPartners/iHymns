@@ -87,4 +87,17 @@ struct SettingsViewModelTests {
         #expect(APIEnvironment.defaultForBuild == .prod)
         #endif
     }
+
+    @Test("B7: reloading with settings that are not set leaves the stored keys absent (red if the observers save during a reload)")
+    func reloadDoesNotSave() {
+        let suite = "ihtest.settingsvm.reload.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        let viewModel = SettingsViewModel(store: IHSettingsStore(defaults: defaults))
+        #expect(defaults.persistentDomain(forName: suite)?.isEmpty ?? true)
+        viewModel.reloadFromStore()
+        #expect(defaults.persistentDomain(forName: suite)?.isEmpty ?? true)
+        // A change made on the screen is still saved, so the reload flag does not stick.
+        viewModel.theme = .dark
+        #expect(IHSettingsStore(defaults: defaults).theme == .dark)
+    }
 }
