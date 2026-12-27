@@ -152,7 +152,7 @@ extension AppRootViewModel {
         await applySetlistEdit(setlist.id) { _ in .save(setlist) }
     }
 
-    /// Removes the stored set list `setlistId` (the Undo time ran out, or a delete is being carried out).
+    /// Removes the stored set list `setlistId` (the Apple TV delete path; on other devices a delete is saved when tapped).
     func removeStoredSetlist(_ setlistId: String) async {
         await applySetlistEdit(setlistId) { current in current == nil ? .unchanged : .remove }
     }

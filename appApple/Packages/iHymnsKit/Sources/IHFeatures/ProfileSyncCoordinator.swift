@@ -144,8 +144,8 @@ public final class ProfileSyncCoordinator {
         debounce?.cancel()
         switchedOff = false
         guard let userId else { return }
-        // Display settings used while no sync ran stay with this person: nobody else may claim them as their own.
-        if stateStore.deviceOwner() == nil { stateStore.setDeviceOwner(userId) }
+        // Display settings on the device always belong to the person who last left: nobody else may claim them as their own.
+        stateStore.setDeviceOwner(userId)
         guard let agreed else { stateStore.clear(userId: userId); return }
         var state = stateStore.load(userId: userId)
         state.outbox = state.outbox.filter { $0.value.seq > agreed }

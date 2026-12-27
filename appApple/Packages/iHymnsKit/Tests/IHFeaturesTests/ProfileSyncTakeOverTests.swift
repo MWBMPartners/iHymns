@@ -147,6 +147,17 @@ struct ProfileSyncTakeOverTests {
         #expect(harness.defaults.object(forKey: "ihCvdMode") == nil)
     }
 
+    @Test("B9: person 1 signs out, person 2 changes settings and signs out, sync is switched on, person 1 signs in: person 2's values are not claimed for person 1 (red if only the first person to sign out is recorded)")
+    func everySignOutRecordsTheLeaver() async throws {
+        let harness = try ProfileHarness()
+        harness.coordinator.forget(userId: 1)                                  // 1: person 1 signs out
+        harness.defaults.set("deuteranopia", forKey: "ihCvdMode")             // 2: person 2 changes a setting...
+        harness.coordinator.forget(userId: 2)                                  // ...and signs out
+        await harness.sync(userId: 1)                                          // 3: sync on, person 1 signs in
+        #expect(harness.server.sends.flatMap(\.changes).isEmpty)
+        #expect(harness.defaults.object(forKey: "ihCvdMode") == nil)
+    }
+
     @Test("a person already recorded changes nothing, and the first person recorded claims as before")
     func firstPersonUnchanged() async throws {
         let harness = try ProfileHarness()
