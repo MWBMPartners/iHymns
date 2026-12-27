@@ -10,6 +10,8 @@
 
 **Where:** #2376, plan `docs/plans/apple-home-review-2376.md` (step 6).
 
-**Supersedes:** Nothing. It narrows D-043's omission of the set list; D-045 (personal things off the TV by default) still holds.
+**Supersedes:** Nothing.
+
+**Note:** this narrows D-043's omission of the set list; D-045 (personal things stay off the TV by default) still holds.
 
 **Related:** D-030, D-043, D-045.

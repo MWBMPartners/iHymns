@@ -10,6 +10,8 @@
 
 **Where:** #2376, plan `docs/plans/apple-home-review-2376.md` (step 5).
 
-**Supersedes:** Nothing. It changes D-022 ("list beside the words") for Home only.
+**Supersedes:** Nothing.
+
+**Note:** this changes D-022 ("list beside the words") for Home only; D-022 still holds for every other tab.
 
 **Related:** D-022, D-030.
