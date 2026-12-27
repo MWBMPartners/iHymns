@@ -110,3 +110,4 @@ machine-detectable:
 | [D-064](064-fifth-second-tool-review-round-signout.md) | 2026-12-27 | Fifth second-tool review round, limited to the two remaining sign-out gaps | In force (#2300) |
 | [D-065](065-simplify-signout-edge-cases.md) | 2026-12-27 | Simplify the two remaining Apple sign-out edge cases instead of a sixth patch round | In force (#2300) |
 | [D-066](066-sign-in-with-email-or-username.md) | 2026-12-27 | Sign in with a confirmed email address or a username; shared addresses refused | In force, not yet built (#2367) |
+| [D-067](067-one-email-address-per-account.md) | 2026-12-27 | One email address belongs to at most one account, enforced by the database; no automatic changes to existing data | In force, not yet built (#2370) |
