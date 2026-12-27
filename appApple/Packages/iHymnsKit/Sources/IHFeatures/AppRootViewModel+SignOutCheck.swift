@@ -94,10 +94,9 @@ struct SignOutAgreement: Sendable, Equatable {
     /// Marks of the waiting favourites and set lists. Empty when nothing was agreed or the marks could not be read, so
     /// a failed read never clears anything.
     let marks: Set<String>
-    /// The highest queue number of the waiting settings changes.
-    let settingsNumber: Int
-    /// A queue number below every real one: keeps every waiting settings change.
-    static let keepAllSettings = -1
+    /// The waiting settings changes the person agreed to give up, matched by setting, action and value. Empty means
+    /// nothing was agreed.
+    let settings: [ProfileAgreedChange]
 }
 
 extension AppRootViewModel {
@@ -105,17 +104,16 @@ extension AppRootViewModel {
     /// agreed, so every waiting change is kept. When the marks cannot be read nothing is agreed either: unknown never
     /// means "everything goes".
     func marksAgreedToDiscard(discardUnsent: Bool) async -> SignOutAgreement {
-        guard discardUnsent else { return SignOutAgreement(marks: [], settingsNumber: 0) }
+        guard discardUnsent else { return SignOutAgreement(marks: [], settings: []) }
         var marks = Set<String>()
-        // The waiting changes cannot be read, so nothing at all is agreed: no mark, no waiting delete and no settings
-        // change (a queue number below every real one keeps all of them).
-        let keepEverything = SignOutAgreement(marks: [], settingsNumber: SignOutAgreement.keepAllSettings)
+        // The waiting changes cannot be read, so nothing at all is agreed: no mark, no waiting delete and no settings change.
+        let keepEverything = SignOutAgreement(marks: [], settings: [])
         do {
             if let open = try await offlineStore.openAccount() { marks = try await offlineStore.unsentChangeMarks(owner: open.owner) }
         } catch {
             return keepEverything
         }
-        let settings = currentUser.map { profileSync.highestPendingNumber(userId: $0.id) } ?? 0
-        return SignOutAgreement(marks: marks, settingsNumber: settings)
+        let settings = profileSync.unsentChanges(userId: currentUser?.id, scanDevice: appStatus?.profileSync != false)
+        return SignOutAgreement(marks: marks, settings: settings)
     }
 }

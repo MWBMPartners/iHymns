@@ -185,11 +185,11 @@ extension AppRootViewModel {
     ///
     /// `discarding` is nil when everything of the leaving account goes. When it is given, only the waiting changes the
     /// person agreed to give up go (favourites and set lists by mark, which includes a set list delete, and settings by
-    /// queue number); any change made after the person chose is kept (settings in their notebook, the rest out of sight for 30
+    /// setting, action and value); any change made after the person chose is kept (settings in their notebook, the rest out of sight for 30
     /// days).
     func resetLocalUserState(discarding agreed: SignOutAgreement? = nil) async {
         syncMonitor.startNewSession()
-        profileSync.forget(userId: currentUser?.id, keepingChangesAfter: agreed?.settingsNumber)
+        profileSync.forget(userId: currentUser?.id, discarding: agreed?.settings)
         endSetlistUndoOffers()
         currentUser = nil
         // #2300 S6: the signed-out account is closed on this device and its items go with it. Items kept only on this

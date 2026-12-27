@@ -64,7 +64,7 @@ struct ProfileSyncTakeOverTests {
         transport.isCurrent = {
             // The fourth question is the one right before the send: hold the run there.
             if calls.next() == 4 { await gate.wait() }
-            return store.deviceOwner() == 1
+            return store.holder() == .held(1)
         }
         let engine = harness.engine
         let finalTransport = transport
@@ -110,12 +110,13 @@ struct ProfileSyncTakeOverTests {
         first.outbox["appearance.theme"] = ProfileOutboxItem(operation: "set", value: .string("light"), seq: 1)
         first.outbox["appearance.cvd"] = ProfileOutboxItem(operation: "delete", value: nil, seq: 2)
         harness.store.save(first, userId: 1)
-        harness.store.setDeviceOwner(1)
+        harness.store.setHolder(.held(1))
         harness.defaults.set("light", forKey: "ihAppearanceTheme")
 
         await harness.sync(userId: 2)                                          // person 2 visits
         #expect(harness.defaults.object(forKey: "ihAppearanceTheme") == nil)
-        #expect(harness.store.load(userId: 1) == first)                        // person 1's notebook was not opened or changed
+        #expect(harness.store.load(userId: 1).outbox == first.outbox)          // person 1's waiting changes were not touched
+        #expect(harness.store.load(userId: 1).baseline["appearance.theme"] == first.baseline["appearance.theme"])
 
         await harness.sync(userId: 1)                                          // person 1 returns
         let sent = harness.server.sends.flatMap(\.changes)
@@ -123,15 +124,16 @@ struct ProfileSyncTakeOverTests {
         #expect(sent.contains { $0.key == "cvd" && $0.operation == .delete })
     }
 
-    @Test("B5: person 2 is new: person 1's colour-vision mode is not kept, claimed or sent (red if claimed is left false after a take-over)")
+    @Test("B5: person 2 is new: person 1's colour-vision mode is not kept or sent, and a full read is made (red if the device value is kept or sent for the new person)")
     func newPersonClaimsNothing() async throws {
         let harness = try ProfileHarness()
-        harness.store.setDeviceOwner(1)
+        harness.store.setHolder(.held(1))
         harness.defaults.set("deuteranopia", forKey: "ihCvdMode")
         harness.coordinator.takeOver(userId: 2)
-        #expect(harness.store.load(userId: 2).claimed)
-        #expect(harness.store.load(userId: 2).cursor == 0)
+        #expect(harness.store.holder() == .held(2))
+        #expect(harness.defaults.object(forKey: "ihCvdMode") == nil)
         await harness.sync(userId: 2)
+        #expect(harness.server.reads == [0])
         #expect(harness.server.sends.flatMap(\.changes).isEmpty)
         #expect(harness.defaults.object(forKey: "ihCvdMode") == nil)
     }
@@ -140,7 +142,7 @@ struct ProfileSyncTakeOverTests {
     func signOutRecordsTheOwner() async throws {
         let harness = try ProfileHarness()
         harness.defaults.set("deuteranopia", forKey: "ihCvdMode")             // used while settings sync was off
-        #expect(harness.store.deviceOwner() == nil)
+        #expect(harness.store.holder() == .unknown)
         harness.coordinator.forget(userId: 1)
         await harness.sync(userId: 2)
         #expect(harness.server.sends.flatMap(\.changes).isEmpty)
@@ -158,12 +160,13 @@ struct ProfileSyncTakeOverTests {
         #expect(harness.defaults.object(forKey: "ihCvdMode") == nil)
     }
 
-    @Test("a person already recorded changes nothing, and the first person recorded claims as before")
+    @Test("row 1: nobody ever recorded and a value set: the first person keeps it on the device and nothing is sent (red if the first sign-in claims)")
     func firstPersonUnchanged() async throws {
         let harness = try ProfileHarness()
-        harness.defaults.set("deuteranopia", forKey: "ihCvdMode")             // claimable, nobody recorded
+        harness.defaults.set("deuteranopia", forKey: "ihCvdMode")             // nobody recorded
         await harness.sync(userId: 1)
-        #expect(harness.server.sends.flatMap(\.changes).map(\.key) == ["cvd"])
+        #expect(harness.server.sends.flatMap(\.changes).isEmpty)
+        #expect(harness.store.holder() == .held(1))
         harness.coordinator.takeOver(userId: 1)                                // again: nothing happens
         #expect(harness.defaults.string(forKey: "ihCvdMode") == "deuteranopia")
     }

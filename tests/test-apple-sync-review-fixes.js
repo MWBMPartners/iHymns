@@ -54,6 +54,7 @@ const sources = () => ({
     coordinator: swift('ProfileSyncCoordinator.swift'),
     engine: swift('ProfileSyncEngine.swift'),
     profileVm: swift('AppRootViewModel+ProfileSync.swift'),
+    featuresAll: files.filter((f) => /IHFeatures\//.test(f) && !/\/Tests\//.test(f)).map((f) => stripSwift(read(f), { blankStrings: true })).join('\n'),
     outside: files.filter((f) => /\.swift$/.test(f) && !/\/Tests\//.test(f) && !/ProfileSync[A-Za-z]*\.swift$/.test(f)).map((f) => stripSwift(read(f), { blankStrings: true })).join('\n'),
     versions: stripPhp(read('appWeb/public_html/includes/setlist_versions.php')),
 });
@@ -87,7 +88,7 @@ const checks = {
     'a store that cannot be read agrees nothing at all, not even settings': (s) => {
         const b = body(s.signout, 'marksAgreedToDiscard');
         const c = b.indexOf('catch');
-        return [c > 0 && /return keepEverything/.test(b.slice(c)) && /keepAllSettings/.test(b) && !/deleteIds/.test(b), b];
+        return [c > 0 && /return keepEverything/.test(b.slice(c)) && /settings:\s*\[\]/.test(b) && !/deleteIds|keepAllSettings/.test(b), b];
     },
     'leaving never keeps its own list of waiting deletes: a delete is already a marked row': (s) => {
         const r = body(s.auth, 'resetLocalUserState');
@@ -95,22 +96,35 @@ const checks = {
     },
     'the engine only reads this device and loads the notebook: every write goes through landing, which checks the owner and the sign-in and never waits': (s) => {
         const land = body(s.coordinator, 'land');
-        return [!/local\.write|stateStore\.save|setDeviceOwner/.test(s.engine) && /deviceOwner\(\) == userId/.test(land) && /stillCurrent\(\)/.test(land) && !/\bawait\b/.test(land) && land.indexOf('deviceOwner()') < land.indexOf('local.write'), land.slice(0, 300)];
+        return [!/local\.write|stateStore\.save|setHolder/.test(s.engine) && /holder\(\) == \.held\(userId\)/.test(land) && /stillCurrent\(\)/.test(land) && !/\bawait\b/.test(land) && land.indexOf('holder()') < land.indexOf('local.write'), land.slice(0, 300)];
     },
     'the settings go to the signed-in person before the paused check, and only the settings sync files record who they belong to': (s) => {
         const b = body(s.profileVm, 'syncProfileSettings');
-        return [b.indexOf('takeOver(userId:') > 0 && b.indexOf('takeOver(userId:') < b.indexOf('writesPausedNow') && !/setDeviceOwner/.test(s.outside), b.slice(0, 300)];
+        return [b.indexOf('takeOver(userId:') > 0 && b.indexOf('takeOver(userId:') < b.indexOf('writesPausedNow') && !/setHolder/.test(s.outside), b.slice(0, 300)];
     },
     'what was agreed is never read as "everything": a failed read agrees nothing, and later settings changes are kept': (s) => {
         const b = body(s.signout, 'marksAgreedToDiscard');
         const r = body(s.auth, 'resetLocalUserState');
-        return [/-> SignOutAgreement \{/.test(s.signout) && !/-> SignOutAgreement\? \{/.test(s.signout) && !/deleteIds|pendingSetlistDeletes/.test(b) && /highestPendingNumber/.test(b)
-            && /keepingChangesAfter:\s*agreed\?\.settingsNumber/.test(r) && /discarding:\s*agreed\?\.marks/.test(r) && /keepingChangesAfter/.test(s.coordinator), b + r.slice(0, 200)];
+        return [/-> SignOutAgreement \{/.test(s.signout) && !/-> SignOutAgreement\? \{/.test(s.signout) && !/deleteIds|pendingSetlistDeletes/.test(b) && /unsentChanges\(/.test(b) && !/highestPendingNumber|settingsNumber/.test(b + r)
+            && /discarding:\s*agreed\?\.settings/.test(r) && /discarding:\s*agreed\?\.marks/.test(r) && /discarding agreed/.test(s.coordinator), b + r.slice(0, 200)];
     },
     'the set-list worker reads the rows first, then just before each send checks the held list and that a removal still stands': (s) => {
         const b = body(s.worker, 'sendSetlists');
         const rows = b.indexOf('savedSetlistRows'); const held = b.indexOf('await held()'); const still = b.indexOf('isStillRemoved'); const send = b.indexOf('transport.removeSetlist');
         return [rows >= 0 && rows < held && held < still && still < send, b.slice(0, 300)];
+    },
+    'the person leaves the display settings by every route: the one place that sees nobody signed in, and the rejected sign-in, before the person is forgotten': (s) => {
+        const refresh = body(s.saved, 'refreshAccountState');
+        const ended = body(s.rejectedVm, 'endRejectedSignIn');
+        const leaveAt = ended.indexOf('profileSync.leave(');
+        return [/\.noAccount[\s\S]{0,160}hasFinishedSessionRestore[\s\S]{0,120}profileSync\.leave\(userId:\s*currentUser\?\.id\)/.test(refresh) && leaveAt > 0 && leaveAt < ended.indexOf('currentUser = nil'), refresh.slice(0, 200) + ended];
+    },
+    'the holder is one stored value, leaving notes the holder\'s own changes first and never waits, and forgetting leaves first': (s) => {
+        const leave = body(s.coordinator, 'leave');
+        const forget = body(s.coordinator, 'forget');
+        const take = body(s.coordinator, 'takeOver');
+        const noted = leave.indexOf('noteDeviceChanges'); const left = leave.indexOf('.left(');
+        return [noted > 0 && left > noted && !/\bawait\b/.test(leave + take) && forget.indexOf('leave(userId:') > 0 && forget.indexOf('leave(userId:') < forget.indexOf('clear(') && /holder\(\) == \.held\(userId\)/.test(body(s.coordinator, 'land')) && !/claimed\s*=\s*true|cursor\s*=\s*0/.test(take) && !/isClaimable/.test(s.featuresAll), leave + forget];
     },
     'a 401 from the account ends the sign-in on this device': (s) => {
         const b = body(s.saved, 'syncAccount');
@@ -188,6 +202,8 @@ for (const [name, fn] of Object.entries(checks)) {
 const damage = {
     'the server says "account" only after the refused copy was stored': (s) => ({ ...s, api: s.api.replace('if ($refusedCopyKept) { $clashEntry', 'if (true) { $clashEntry') }),
     'the set-list worker reads the rows first, then just before each send checks the held list and that a removal still stands': (s) => ({ ...s, worker: s.worker.replace('try await !store.isStillRemoved', 'false && try await !store.isStillRemoved').replace('await held().contains(id)', 'false') }),
+    'the person leaves the display settings by every route: the one place that sees nobody signed in, and the rejected sign-in, before the person is forgotten': (s) => ({ ...s, rejectedVm: s.rejectedVm.replace('profileSync.leave(userId: currentUser?.id)', '') }),
+    'the holder is one stored value, leaving notes the holder\'s own changes first and never waits, and forgetting leaves first': (s) => ({ ...s, coordinator: s.coordinator.replace('stateStore.setHolder(.left(holder))', 'stateStore.setHolder(.held(holder)); stateStore.setHolder(.left(holder))').replace('state.noteDeviceChanges(schema: schema, bindings: ProfileSettingBindings.all, local: local)\n                stateStore.save(state, userId: holder)', 'stateStore.save(state, userId: holder)') }),
     'a 401 from the account ends the sign-in on this device': (s) => ({ ...s, saved: s.saved.replace('endRejectedSignIn(ifStill:', 'noteIt(ifStill:') }),
     'the rejected sign-in is ended only if it is still the current one, with "signed out here" saved first': (s) => ({ ...s, rejected: s.rejected.replace('current == token', 'true') }),
     'there is no wait between looking for a worker and making it': (s) => ({ ...s, saved: s.saved.replace('if monitor.worker == nil || monitor.workerOpenId != account.openId {\n                monitor.worker = Account', 'let again = await apiClient.currentSignIn()\n                monitor.worker = Account') }),
@@ -198,10 +214,10 @@ const damage = {
     'a 401 to the lookup of who is signed in ends the sign-in like any other 401': (s) => ({ ...s, auth: s.auth.replace('.unauthorized', '.offline') }),
     'a rejected sign-in clears the licensed content as a sign-out does, and the owner change ends the Undo offers': (s) => ({ ...s, saved: s.saved.replace('endSetlistUndoOffers()', 'noteIt()') }),
     'a tapped delete is saved for the person it was tapped under, checked after the refresh and before the store is touched': (s) => ({ ...s, undo: s.undo.replace('editOwner == owner', 'true') }),
-    'what was agreed is never read as "everything": a failed read agrees nothing, and later settings changes are kept': (s) => ({ ...s, auth: s.auth.replace('keepingChangesAfter: agreed?.settingsNumber', 'keepingChangesAfter: nil') }),
-    'a store that cannot be read agrees nothing at all, not even settings': (s) => ({ ...s, signout: s.signout.replace('return keepEverything', 'return SignOutAgreement(marks: [], settingsNumber: 0)') }),
+    'what was agreed is never read as "everything": a failed read agrees nothing, and later settings changes are kept': (s) => ({ ...s, auth: s.auth.replace('discarding: agreed?.settings', 'discarding: nil') }),
+    'a store that cannot be read agrees nothing at all, not even settings': (s) => ({ ...s, signout: s.signout.replace('return keepEverything', 'return SignOutAgreement(marks: [], settings: [])') }),
     'leaving never keeps its own list of waiting deletes: a delete is already a marked row': (s) => ({ ...s, auth: s.auth.replace('endSetlistUndoOffers()', 'pendingSetlistDeletes = []') }),
-    'the engine only reads this device and loads the notebook: every write goes through landing, which checks the owner and the sign-in and never waits': (s) => ({ ...s, coordinator: s.coordinator.replace('stateStore.deviceOwner() == userId, ', '') }),
+    'the engine only reads this device and loads the notebook: every write goes through landing, which checks the owner and the sign-in and never waits': (s) => ({ ...s, coordinator: s.coordinator.replace('stateStore.holder() == .held(userId), ', '') }),
     'the settings go to the signed-in person before the paused check, and only the settings sync files record who they belong to': (s) => ({ ...s, profileVm: s.profileVm.replace('        profileSync.takeOver(userId: userId)\n', '').replace('let session = syncMonitor.sessionNumber', 'profileSync.takeOver(userId: userId); let session = syncMonitor.sessionNumber') }),
     'a failed clear-out after account deletion is not ignored': (s) => ({ ...s, deletion: s.deletion + '\n try? await offlineStore.forgetAccount(accountId: 1)' }),
     'the clear-out of leaving never swallows an error without closing the record': (s) => ({ ...s, auth: s.auth.replace(/closeRecordWithRetries\(openId:/g, 'closeIt(openId:') }),

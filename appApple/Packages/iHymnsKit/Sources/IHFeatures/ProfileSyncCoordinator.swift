@@ -78,10 +78,10 @@ public final class ProfileSyncCoordinator {
 
     /// The ONE place the device's display settings and a person's notebook are written by a sync run (D-065 rule B).
     /// One uninterrupted step on the main thread (nothing is awaited inside): it writes nothing, and returns false, unless
-    /// the settings on this device are still `userId`'s and the sign-in is still the one the run started with. Tells the
+    /// the settings on this device are held by `userId` and the sign-in is still the one the run started with. Tells the
     /// screens when a setting really changed.
     func land(_ writes: [ProfileWrite], _ state: ProfileSyncState, userId: Int, stillCurrent: @MainActor () -> Bool) -> Bool {
-        guard stateStore.deviceOwner() == userId, stillCurrent() else { return false }
+        guard stateStore.holder() == .held(userId), stillCurrent() else { return false }
         var changed = false
         for write in writes {
             if local.read(write.binding) != write.value { changed = true }
@@ -92,32 +92,58 @@ public final class ProfileSyncCoordinator {
         return true
     }
 
-    /// Gives the device's display settings to `userId` when they were last someone else's. One uninterrupted step on the
-    /// main thread, done before any settings request. Nobody recorded yet: records this person and changes nothing (the
-    /// first-sign-in claim rules apply as before). Someone else recorded: each bound setting is set to this person's own
-    /// waiting change, else the value last agreed with their account, else "not set"; a notebook that never finished a
-    /// first read is set to read everything but claim nothing on the device. The other person's notebook is not touched.
+    /// Gives the device's display settings to `userId` (one uninterrupted step on the main thread, before any settings
+    /// request). Already held by this person: nothing. Held by somebody else who was never recorded as leaving: that
+    /// person leaves first. Then, for each bound setting: this person's waiting change, else the value in this person's
+    /// notebook, else what the device shows, unless somebody ELSE left it, in which case "not set". What is then on the
+    /// device is written in the notebook as the starting point, so nothing already there is ever sent: only a later
+    /// change by this person can differ from it.
     func takeOver(userId: Int) {
         guard let schema else { return }
-        guard let previous = stateStore.deviceOwner() else { stateStore.setDeviceOwner(userId); return }
-        guard previous != userId else { return }
+        if case .held(let current) = stateStore.holder() {
+            if current == userId { return }
+            leave(userId: current)
+        }
+        let leftBySomeoneElse: Bool
+        if case .left(let other) = stateStore.holder() { leftBySomeoneElse = other != userId } else { leftBySomeoneElse = false }
         var state = stateStore.load(userId: userId)
+        var changed = false
         for binding in ProfileSettingBindings.all {
             guard let entry = schema.entry(id: binding.id), entry.sync == "profile_sync", entry.scope == "account" else { continue }
+            let before = local.read(binding)
+            let value: ProfileValue?
             if let queued = state.outbox[binding.id] {
-                local.write(queued.operation == "set" ? queued.value : nil, to: binding)
+                value = queued.operation == "set" ? queued.value : nil
+            } else if let known = state.baseline[binding.id] {
+                value = known.value
             } else {
-                local.write(state.baseline[binding.id]?.value, to: binding)
+                value = leftBySomeoneElse ? nil : before
             }
+            if value != before { local.write(value, to: binding); changed = true }
         }
-        if !state.claimed {
-            // Read everything from the start, but claim nothing the device holds: what is on it now is not this person's.
-            state.claimed = true
-            state.cursor = 0
-            stateStore.save(state, userId: userId)
+        state.noteDeviceChanges(schema: schema, bindings: ProfileSettingBindings.all, local: local)
+        stateStore.save(state, userId: userId)
+        stateStore.setHolder(.held(userId))
+        if changed { NotificationCenter.default.post(name: .ihProfileSettingsApplied, object: nil) }
+    }
+
+    /// The person who held the settings has left, by ANY route (sign-out, a rejected sign-in, a sign-in that ended
+    /// unseen). One step on the main thread, no `await`, safe to call twice. The holder's own unsent changes are first
+    /// noted in their notebook, then "left by" them is recorded; the holder's number is used, never `userId`, which can
+    /// be unknown. Nobody holding but the person known (settings sync was off): records "left by" them. Neither known:
+    /// nothing changes.
+    func leave(userId: Int?) {
+        switch stateStore.holder() {
+        case .held(let holder):
+            if let schema {
+                var state = stateStore.load(userId: holder)
+                state.noteDeviceChanges(schema: schema, bindings: ProfileSettingBindings.all, local: local)
+                stateStore.save(state, userId: holder)
+            }
+            stateStore.setHolder(.left(holder))
+        case .unknown, .left:
+            if let userId { stateStore.setHolder(.left(userId)) }
         }
-        stateStore.setDeviceOwner(userId)
-        NotificationCenter.default.post(name: .ihProfileSettingsApplied, object: nil)
     }
 
     /// Runs `action` after a short pause, replacing any pause already waiting.
@@ -130,30 +156,36 @@ public final class ProfileSyncCoordinator {
         }
     }
 
-    /// How many changes are waiting to be sent for `userId`. Zero once switched off (they can never be
-    /// sent here, so counting them would block a sign-out for nothing).
-    func pendingCount(userId: Int) -> Int {
-        switchedOff ? 0 : stateStore.load(userId: userId).outbox.count
+    /// The settings changes waiting to be sent for the holder of the device's settings (else `userId`), oldest first. It
+    /// works on a COPY of the notebook: the device is compared with it (so a change not yet queued counts too) and
+    /// nothing is saved. `scanDevice: false` counts only what is already queued (the site does not sync settings). Empty
+    /// once switched off (they can never be sent here, so counting them would block a sign-out for nothing).
+    func unsentChanges(userId: Int?, scanDevice: Bool = true) -> [ProfileAgreedChange] {
+        guard !switchedOff else { return [] }
+        var who = userId
+        var holding = false
+        if case .held(let holder) = stateStore.holder() { who = holder; holding = true }
+        guard let who else { return [] }
+        var state = stateStore.load(userId: who)
+        if scanDevice, holding, let schema { state.noteDeviceChanges(schema: schema, bindings: ProfileSettingBindings.all, local: local) }
+        return state.agreedChanges
     }
 
-    /// Forgets the "switched off" memory and `userId`'s notebook (sign-out).
-    ///
-    /// `keepingChangesAfter` is the highest queue number the person agreed to give up (`highestPendingNumber`). A change
-    /// queued after it is kept in the notebook; nil clears everything.
-    func forget(userId: Int?, keepingChangesAfter agreed: Int? = nil) {
+    func pendingCount(userId: Int?, scanDevice: Bool = true) -> Int { unsentChanges(userId: userId, scanDevice: scanDevice).count }
+
+    /// Sign-out: the person leaves (`leave`), the "switched off" memory is forgotten, and the notebook of the person who
+    /// left is cleared. `discarding` is the changes the person agreed to give up, matched by setting, action and value
+    /// (never by queue number, which a late answer can renumber); nil clears everything. An unagreed change is kept.
+    func forget(userId: Int?, discarding agreed: [ProfileAgreedChange]? = nil) {
         debounce?.cancel()
         switchedOff = false
-        guard let userId else { return }
-        // Display settings on the device always belong to the person who last left: nobody else may claim them as their own.
-        stateStore.setDeviceOwner(userId)
-        guard let agreed else { stateStore.clear(userId: userId); return }
-        var state = stateStore.load(userId: userId)
-        state.outbox = state.outbox.filter { $0.value.seq > agreed }
-        if state.outbox.isEmpty { stateStore.clear(userId: userId) } else { stateStore.save(state, userId: userId) }
-    }
-
-    /// The highest queue number among the changes waiting for `userId` (0 when none wait).
-    func highestPendingNumber(userId: Int) -> Int {
-        stateStore.load(userId: userId).outbox.values.map(\.seq).max() ?? 0
+        var leaver = userId
+        if case .held(let holder) = stateStore.holder() { leaver = holder }
+        leave(userId: userId)
+        guard let leaver else { return }
+        guard let agreed else { stateStore.clear(userId: leaver); return }
+        var state = stateStore.load(userId: leaver)
+        state.outbox = state.outbox.filter { id, item in !agreed.contains(ProfileAgreedChange(id: id, operation: item.operation, value: item.value)) }
+        if state.outbox.isEmpty { stateStore.clear(userId: leaver) } else { stateStore.save(state, userId: leaver) }
     }
 }

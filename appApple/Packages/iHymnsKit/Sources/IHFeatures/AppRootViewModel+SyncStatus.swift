@@ -53,7 +53,9 @@ extension AppRootViewModel {
         case .noAccount:
             break
         }
-        let settings = currentUser.map { profileSync.pendingCount(userId: $0.id) } ?? 0
+        // Settings are counted by comparing the device with the notebook of whoever holds them (else the person known), so a
+        // change not yet queued still counts. Where the site does not sync settings only what is already queued counts.
+        let settings = profileSync.pendingCount(userId: currentUser?.id, scanDevice: appStatus?.profileSync != false)
         return UnsentChanges(
             favourites: favourites, setlists: lists, settings: settings, couldNotCount: couldNotCount
         )

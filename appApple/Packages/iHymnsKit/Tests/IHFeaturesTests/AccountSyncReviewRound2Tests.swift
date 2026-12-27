@@ -131,13 +131,13 @@ struct AccountSyncReviewRound2Tests {
             try await viewModel.offlineStore.closeDatabaseForTesting()
             let agreed = await viewModel.marksAgreedToDiscard(discardUnsent: true)
             #expect(agreed.marks.isEmpty)
-            #expect(agreed.settingsNumber == SignOutAgreement.keepAllSettings)
+            #expect(agreed.settings.isEmpty)
         }
     }
 
     // MARK: - Settings changes made later
 
-    @Test("settings changes queued after the agreement stay in the notebook; the agreed ones go (red if all are cleared)")
+    @Test("settings changes queued after the agreement stay in the notebook; the agreed ones go, matched by value (red if all are cleared)")
     @MainActor
     func laterSettingsChangesKept() throws {
         // swiftlint:disable:next force_unwrapping
@@ -145,20 +145,20 @@ struct AccountSyncReviewRound2Tests {
         let coordinator = ProfileSyncCoordinator(schema: try ProfileSchema.bundled(), defaults: defaults)
         let store = ProfileSyncStateStore(defaults: defaults)
         var state = ProfileSyncState()
-        state.outbox["a"] = ProfileOutboxItem(operation: "set", value: nil, seq: 1)
-        state.outbox["b"] = ProfileOutboxItem(operation: "set", value: nil, seq: 3)
+        state.outbox["a"] = ProfileOutboxItem(operation: "set", value: .string("x"), seq: 1)
+        state.outbox["b"] = ProfileOutboxItem(operation: "set", value: .string("y"), seq: 3)
         store.save(state, userId: 7)
-        #expect(coordinator.highestPendingNumber(userId: 7) == 3)
-        coordinator.forget(userId: 7, keepingChangesAfter: 2)
+        coordinator.forget(userId: 7, discarding: [ProfileAgreedChange(id: "a", operation: "set", value: .string("x"))])
         #expect(Set(store.load(userId: 7).outbox.keys) == ["b"])
-        coordinator.forget(userId: 7, keepingChangesAfter: 3)
+        store.save(state, userId: 7)
+        coordinator.forget(userId: 7, discarding: state.agreedChanges)
         #expect(store.load(userId: 7).outbox.isEmpty)
         store.save(state, userId: 7)
         coordinator.forget(userId: 7)
         #expect(store.load(userId: 7).outbox.isEmpty)
-        // Keeping everything (an unreadable store) keeps them for their own person only: another person's notebook is separate.
+        // Agreeing to nothing (an unreadable store) keeps them for their own person only: another person's notebook is separate.
         store.save(state, userId: 7)
-        coordinator.forget(userId: 7, keepingChangesAfter: SignOutAgreement.keepAllSettings)
+        coordinator.forget(userId: 7, discarding: [])
         #expect(Set(store.load(userId: 7).outbox.keys) == ["a", "b"])
         #expect(store.load(userId: 8).outbox.isEmpty)
         coordinator.forget(userId: 8)

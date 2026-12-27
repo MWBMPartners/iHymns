@@ -68,10 +68,12 @@ struct ProfileHarness {
     let local: ProfileLocalSettings
     let store: ProfileSyncStateStore
     let server = FakeProfileServer()
+    /// The name of the throwaway defaults, so a test that makes many can remove them.
+    let suiteName = "ih-profile-sync-tests-\(UUID().uuidString)"
 
     init() throws {
         // swiftlint:disable:next force_unwrapping
-        defaults = UserDefaults(suiteName: "ih-profile-sync-tests-\(UUID().uuidString)")!
+        defaults = UserDefaults(suiteName: suiteName)!
         local = ProfileLocalSettings(defaults: defaults)
         store = ProfileSyncStateStore(defaults: defaults)
         let schema = try ProfileSchema.bundled()
@@ -117,18 +119,17 @@ struct ProfileSyncEngineTests {
         #expect(harness.store.load(userId: 1).cursor == 5)
     }
 
-    @Test("First sync claims a device value the account never heard of, but only where the entry allows claiming")
+    @Test("First sync sends nothing the device already held, and keeps the value (no claiming any more)")
     func claimOnlyWhereAllowed() async throws {
         let harness = try makeHarness()
-        harness.defaults.set("deuteranopia", forKey: "ihCvdMode")      // appearance.cvd: claim true
-        harness.defaults.set(2.0, forKey: "ihLyricsTextScale")         // reading.textScale: claim false
+        harness.defaults.set("deuteranopia", forKey: "ihCvdMode")
+        harness.defaults.set(2.0, forKey: "ihLyricsTextScale")
 
         _ = await harness.sync()
 
-        let sent = harness.server.sends.flatMap(\.changes)
-        #expect(sent.map { $0.section + "." + $0.key } == ["appearance.cvd"])
-        #expect(sent.first?.value == .string("deuteranopia"))
-        #expect(sent.first?.operation == .set)
+        #expect(harness.server.sends.flatMap(\.changes).isEmpty)
+        #expect(harness.defaults.string(forKey: "ihCvdMode") == "deuteranopia")
+        #expect(harness.defaults.double(forKey: "ihLyricsTextScale") == 2.0)
     }
 
     @Test("A later change on the device is sent once, acknowledged, and not sent again")
@@ -150,8 +151,9 @@ struct ProfileSyncEngineTests {
     @Test("Removing a setting on the device sends a delete; colour vision 'none' reads as no setting")
     func deleteAndNone() async throws {
         let harness = try makeHarness()
+        harness.coordinator.takeOver(userId: 1)
         harness.defaults.set("tritanopia", forKey: "ihCvdMode")
-        _ = await harness.sync()       // claims and sends the set
+        _ = await harness.sync()       // sends the set
         harness.defaults.set("none", forKey: "ihCvdMode")                              // the app's own word for "off"
 
         _ = await harness.sync()
@@ -229,12 +231,14 @@ struct ProfileSyncEngineTests {
     func refusalsDecideByReasonWord() async throws {
         let off = try makeHarness()
         off.server.onSend { _ in throw APIError.server(status: 409, message: "profile_sync_disabled") }
+        off.coordinator.takeOver(userId: 1)
         off.defaults.set("dark", forKey: "ihAppearanceTheme")
         _ = await off.sync()
         #expect(await off.sync() == .off)
 
         let paused = try makeHarness()
         paused.server.onSend { _ in throw APIError.server(status: 409, message: "account_writes_off_here") }
+        paused.coordinator.takeOver(userId: 1)
         paused.defaults.set("dark", forKey: "ihAppearanceTheme")
         let outcome = await paused.sync()
         #expect(outcome == .paused)
@@ -244,6 +248,7 @@ struct ProfileSyncEngineTests {
     @Test("A 413 halves the batch and a single change the server will never take is dropped")
     func tooBigHalvesThenDrops() async throws {
         let harness = try makeHarness()
+        harness.coordinator.takeOver(userId: 1)
         harness.defaults.set("dark", forKey: "ihAppearanceTheme")
         harness.defaults.set("deuteranopia", forKey: "ihCvdMode")
         harness.server.onSend { _ in throw APIError.server(status: 413, message: "too_many_changes") }

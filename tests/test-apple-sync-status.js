@@ -448,7 +448,7 @@ check('self-test: a retry that uses the current sign-in is caught', judgeTied(ap
 check('self-test: a request that does not refuse a changed sign-in is caught', judgeTied(apiClientSrc, mutate(netSrc, /expected\.token != bearerToken/, 'false'), engineSrc, coordSrc, endpointSrc).length > 0);
 check('self-test: a settings send without the sign-in is caught', judgeTied(apiClientSrc, netSrc, engineSrc, mutate(coordSrc, /profileSyncSend\(request, signedInAs: signIn\)/, 'profileSyncSend(request)'), endpointSrc).length > 0);
 check('self-test: no check around a send is caught', judgeTied(apiClientSrc, netSrc, mutate(engineSrc, /(reply = try await transport\.send\(request\)\n)\s*try await ensureCurrent\(transport\)\n/, '$1'), coordSrc, endpointSrc).length > 0);
-check('self-test: saving the notebook after sign-out is caught', judgeTied(apiClientSrc, netSrc, engineSrc, mutate(coordSrc, /guard stateStore\.deviceOwner\(\) == userId, stillCurrent\(\) else \{ return false \}/, 'guard stateStore.deviceOwner() == userId else { return false }'), endpointSrc).length > 0);
+check('self-test: saving the notebook after sign-out is caught', judgeTied(apiClientSrc, netSrc, engineSrc, mutate(coordSrc, /guard stateStore\.holder\(\) == \.held\(userId\), stillCurrent\(\) else \{ return false \}/, 'guard stateStore.holder() == .held(userId) else { return false }'), endpointSrc).length > 0);
 
 if (failures > 0) {
     console.log('\n' + failures + ' check(s) FAILED');

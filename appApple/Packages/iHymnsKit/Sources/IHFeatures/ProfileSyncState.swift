@@ -57,6 +57,75 @@ struct ProfileSyncState: Codable, Equatable, Sendable {
     var outbox: [String: ProfileOutboxItem] = [:]
 }
 
+/// Who the display settings on this device belong to.
+///
+/// ELI5: "Nobody's yet", "Person 7's, and they are signed in", or "Person 7 used them last and has left".
+enum DisplaySettingsHolder: Equatable, Sendable {
+    case unknown
+    /// The person is signed in and every difference between the device and their notebook is their own doing.
+    case held(Int)
+    /// The person has left; whatever is on the device now is not theirs to send.
+    case left(Int)
+
+    /// The one stored text (`held:7`, `left:7`); nil for "unknown".
+    var stored: String? {
+        switch self {
+        case .unknown: nil
+        case .held(let id): "held:\(id)"
+        case .left(let id): "left:\(id)"
+        }
+    }
+
+    init?(stored text: String) {
+        let parts = text.split(separator: ":", maxSplits: 1).map(String.init)
+        guard parts.count == 2, let id = Int(parts[1]) else { return nil }
+        switch parts[0] {
+        case "held": self = .held(id)
+        case "left": self = .left(id)
+        default: return nil
+        }
+    }
+}
+
+/// One change waiting to be sent, as the person sees and agrees to it: which setting, what to do and to what.
+///
+/// ELI5: "Set the theme to dark." Matching by these three, never by queue number, is safe when the queue is renumbered.
+struct ProfileAgreedChange: Equatable, Sendable {
+    let id: String
+    let operation: String
+    let value: ProfileValue?
+}
+
+extension ProfileSyncState {
+    /// The ONE scan: compares each bound setting on the device with the notebook and queues the differences. A setting
+    /// with no notebook entry adopts the device value as its starting point (it is never sent), so only a later change
+    /// can differ from it.
+    mutating func noteDeviceChanges(schema: ProfileSchema, bindings: [ProfileSettingBinding], local: ProfileLocalSettings) {
+        for binding in bindings {
+            guard let entry = schema.entry(id: binding.id), entry.sync == "profile_sync", entry.scope == "account" else { continue }
+            let id = binding.id
+            if baseline[id] == nil { baseline[id] = ProfileBaselineEntry(value: local.read(binding)) }
+            let known = baseline[id]?.value
+            let current = local.read(binding)
+            if current == known {
+                // Nothing differs now: an older queued change for this setting is stale (the person changed it back).
+                outbox[id] = nil
+                continue
+            }
+            if let current, !entry.validate(current) { continue }       // a corrupt local value is never sent
+            let operation = current == nil ? "delete" : "set"
+            if let queued = outbox[id], queued.operation == operation, queued.value == current { continue }
+            seq += 1
+            outbox[id] = ProfileOutboxItem(operation: operation, value: current, seq: seq)
+        }
+    }
+
+    /// The waiting changes, oldest first, as the person agrees to them.
+    var agreedChanges: [ProfileAgreedChange] {
+        outbox.sorted { $0.value.seq < $1.value.seq }.map { ProfileAgreedChange(id: $0.key, operation: $0.value.operation, value: $0.value.value) }
+    }
+}
+
 /// Persists `ProfileSyncState`, one value per person id.
 ///
 /// ELI5: The shelf the notebooks sit on, one per person.
@@ -83,14 +152,17 @@ struct ProfileSyncStateStore: @unchecked Sendable {
         defaults.set(data, forKey: keyPrefix + String(userId))
     }
 
-    /// Whose settings the device's display settings were last synced for. Several people can share one device, and the
-    /// display settings are the device's, so this says whose they are right now.
-    func deviceOwner() -> Int? {
-        defaults.object(forKey: keyPrefix + "deviceOwner") as? Int
+    /// Who the device's display settings belong to right now (one stored value, so no half-written state exists).
+    /// An older build stored a bare number under `deviceOwner`: it is read as "left by" that person.
+    func holder() -> DisplaySettingsHolder {
+        if let text = defaults.string(forKey: keyPrefix + "holder"), let holder = DisplaySettingsHolder(stored: text) { return holder }
+        if let older = defaults.object(forKey: keyPrefix + "deviceOwner") as? Int { return .left(older) }
+        return .unknown
     }
 
-    func setDeviceOwner(_ userId: Int) {
-        defaults.set(userId, forKey: keyPrefix + "deviceOwner")
+    func setHolder(_ holder: DisplaySettingsHolder) {
+        defaults.removeObject(forKey: keyPrefix + "deviceOwner")
+        if let text = holder.stored { defaults.set(text, forKey: keyPrefix + "holder") } else { defaults.removeObject(forKey: keyPrefix + "holder") }
     }
 
     /// Forgets everything for `userId` (sign-out).

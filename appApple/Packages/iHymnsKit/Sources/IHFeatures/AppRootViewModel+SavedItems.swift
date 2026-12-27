@@ -59,6 +59,9 @@ extension AppRootViewModel {
         }
         monitor.accountState = state
         monitor.isConnecting = state == .connecting
+        // Nobody is signed in any more, by whichever route (sign-out, a rejected or an unseen ended sign-in): the person who
+        // held the display settings leaves them. One place covers every route; calling it again changes nothing.
+        if case .noAccount = state, hasFinishedSessionRestore { profileSync.leave(userId: currentUser?.id) }
         if case .open(let account) = state {
             if monitor.workerOpenId != account.openId { monitor.worker = nil; monitor.workerOpenId = nil; monitor.notSavedSetlists = [] }
         } else {

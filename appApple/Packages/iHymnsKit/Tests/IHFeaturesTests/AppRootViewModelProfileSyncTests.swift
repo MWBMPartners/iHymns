@@ -124,7 +124,7 @@ struct AppRootViewModelProfileSyncTests {
                 let suite = "ih-profile-vm-b6-\(UUID().uuidString)"
                 // swiftlint:disable:next force_unwrapping
                 let defaults = UserDefaults(suiteName: suite)!
-                ProfileSyncStateStore(defaults: defaults).setDeviceOwner(3)    // person 3 used the device last
+                ProfileSyncStateStore(defaults: defaults).setHolder(.held(3))    // person 3 used the device last
                 defaults.set("dark", forKey: "ihAppearanceTheme")
                 let viewModel = try await makeViewModel(suite: suite)
                 try await signInAndLoadUser(viewModel)
@@ -163,4 +163,84 @@ struct AppRootViewModelProfileSyncTests {
             #expect(counter.current > seen)
         }
     }
+
+    private final class PersonBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var number = 7
+        var id: Int { get { lock.withLock { number } } set { lock.withLock { number = newValue } } }
+    }
+
+    @Test("T3: a real 401 while settings sync is off, then another person signing in with it on: nothing of the first person's is sent or kept (red if the leave calls are removed)")
+    func rejectedThenOtherPersonSendsNothing() async throws {
+        try await MockTransportLock.shared.withLock { () async throws in
+            defer { MockURLProtocol.requestHandler = nil }
+            let person = PersonBox()
+            let bodies = LockedLog()
+            MockURLProtocol.requestHandler = { request in
+                switch Self.action(of: request) {
+                case "auth_me":
+                    return (Self.response(status: 200), Data(#"{"user":{"id":\#(person.id),"username":"u","display_name":"U","role":"user"}}"#.utf8))
+                case "profile_sync":
+                    bodies.add(String(decoding: RequestHarness.bodyData(of: request), as: UTF8.self))
+                    return (Self.response(status: 200), Data(#"{"cursor":0}"#.utf8))
+                default:
+                    return (Self.response(status: 200), Data("{}".utf8))
+                }
+            }
+            let suite = "ih-profile-vm-t3-\(UUID().uuidString)"
+            // swiftlint:disable:next force_unwrapping
+            let defaults = UserDefaults(suiteName: suite)!
+            let viewModel = try await makeViewModel(suite: suite)
+            await MainActor.run { viewModel.hasFinishedSessionRestore = true }
+            // Person 7 signs in where settings sync is off and chooses a colour-vision mode.
+            try await viewModel.sessionController.signIn(token: "t7")
+            await viewModel.refreshCurrentUser()
+            await MainActor.run { viewModel.appStatus = AppStatus(profileSync: false) }
+            defaults.set("deuteranopia", forKey: "ihCvdMode")
+            // The account rejects person 7's sign-in (HTTP 401).
+            await viewModel.endRejectedSignIn(ifStill: "t7")
+            // Person 8 signs in and settings sync is on.
+            person.id = 8
+            try await viewModel.sessionController.signIn(token: "t8")
+            await viewModel.refreshCurrentUser()
+            await MainActor.run { viewModel.appStatus = AppStatus(profileSync: true) }
+            await viewModel.syncProfileSettings()
+            #expect(!bodies.all.contains { $0.contains("deuteranopia") })
+            #expect(defaults.object(forKey: "ihCvdMode") == nil)
+        }
+    }
+
+    @Test("T5: a new settings change is counted and asked about when saving is paused, when offline, and when the person is not known (red if the count goes back to the queue alone, or to the current person)")
+    func newChangeIsCountedWhateverTheState() async throws {
+        try await MockTransportLock.shared.withLock { () async throws in
+            defer { MockURLProtocol.requestHandler = nil }
+            for state in ["paused", "offline", "unknown person"] {
+                MockURLProtocol.requestHandler = { request in
+                    if Self.action(of: request) == "auth_me" {
+                        return (Self.response(status: 200), Data(#"{"user":{"id":7,"username":"j","display_name":"J","role":"user"}}"#.utf8))
+                    }
+                    return (Self.response(status: 503), Data())
+                }
+                let suite = "ih-profile-vm-t5-\(UUID().uuidString)"
+                // swiftlint:disable:next force_unwrapping
+                let defaults = UserDefaults(suiteName: suite)!
+                let viewModel = try await makeViewModel(suite: suite)
+                try await signInAndLoadUser(viewModel)
+                await MainActor.run { viewModel.appStatus = AppStatus(profileSync: true, accountWrites: state == "paused" ? false : nil) }
+                await viewModel.syncProfileSettings()                          // person 7 now holds the settings
+                defaults.set("dark", forKey: "ihAppearanceTheme")              // a new change, nothing has noted it yet
+                if state == "unknown person" { await MainActor.run { viewModel.currentUser = nil } }
+                let unsent = await viewModel.prepareSignOut()
+                #expect(unsent.settings == 1, Comment(rawValue: state))
+                #expect(unsent.needsAsking, Comment(rawValue: state))
+            }
+        }
+    }
+}
+
+private final class LockedLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [String] = []
+    func add(_ item: String) { lock.withLock { items.append(item) } }
+    var all: [String] { lock.withLock { items } }
 }

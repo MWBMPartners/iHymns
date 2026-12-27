@@ -8,21 +8,15 @@
 //
 // DETAILED: PR 3b step I4 (#2180), a port of `js/modules/profile-sync.js` to
 // the Apple app's settings. Order of one `sync`:
-//   1. READ (pages of up to 500, at most 40 pages): the FIRST read of a person
-//      on this device is a full read from 0 (whatever the saved cursor says),
-//      because the claim below must know everything the account has ever held.
-//      Each reply is applied: a value is validated against the bundled
-//      registry and written to the device; a removal resets the setting; both
-//      set the BASELINE (so it is never sent back) and are SKIPPED for a
-//      setting still waiting in the outbox (the person's newer choice wins).
-//      Settings the app does not map stay on the account untouched.
-//   2. CLAIM (once, after the first full read): a setting the account has never
-//      heard of (neither a value nor a removal) whose registry entry allows
-//      claiming is left to be sent from what this device holds; one that does
-//      not allow claiming adopts the device value as its baseline, so it is not
-//      sent until the person changes it.
-//   3. SCAN: every bound setting is compared with its baseline; a difference
-//      becomes an outbox item (the newest change to a setting replaces the older).
+//   0. SCAN (before the read): every bound setting is compared with the notebook, so a change made just now is queued
+//      first and the read below cannot overwrite it. One shared function, `ProfileSyncState.noteDeviceChanges`.
+//   1. READ (pages of up to 500, at most 40 pages): the FIRST read of a person on this device is a full read from 0
+//      (whatever the saved cursor says). Each reply is applied: a value is validated against the bundled registry and
+//      written to the device; a removal resets the setting; both set the BASELINE (so it is never sent back) and are
+//      SKIPPED for a setting still waiting in the outbox (the person's newer choice wins). Settings the app does not
+//      map stay on the account untouched. The account's values are adopted by this first full read; there is no
+//      "claim" step: nothing already on the device is ever sent just because the notebook is new (#2300).
+//   3. SCAN (after the read): the same function again.
 //   4. SEND (batches of up to 200 changes and 48,000 characters, oldest first):
 //      an item leaves the outbox only if it has not changed since it was sent. A
 //      refusal the server will never accept (`unknown_key`, `invalid_value`, ...)
@@ -36,7 +30,7 @@
 // The engine NEVER writes the device's settings or the notebook itself (#2300, D-065 rule B). Everything it wants
 // written goes through `transport.land(writes, state)`, one function on the main thread that first checks the
 // settings are still this person's and the sign-in is still the one the run started with, and writes nothing if not
-// (`ProfileSyncCoordinator.land`). A page of answers, a batch's answer, the claim and the scan are each landed as
+// (`ProfileSyncCoordinator.land`). A page of answers, a batch's answer and the scan are each landed as
 // soon as they are worked out; the scan lands BEFORE anything is sent, so a scan that lands proves it read this
 // person's settings. A refused landing ends the run.
 // Only one sync runs at a time (`running`): a second call while one is in
@@ -128,9 +122,12 @@ actor ProfileSyncEngine {
 
         var state = stateStore.load(userId: userId)
         do {
+            // Scan BEFORE the read too, so a change made just now is queued first and the read cannot overwrite it.
+            state.noteDeviceChanges(schema: schema, bindings: bindings, local: local)
+            try await land([], state, transport)
             try await pull(&state, transport)
             try await ensureCurrent(transport)
-            scanLocalChanges(&state)
+            state.noteDeviceChanges(schema: schema, bindings: bindings, local: local)
             // The scan is landed before anything is sent: a scan that lands proves it read this person's settings.
             try await land([], state, transport)
             try await push(&state, userId: userId, transport)
@@ -166,12 +163,10 @@ actor ProfileSyncEngine {
     private func pull(_ state: inout ProfileSyncState, _ transport: ProfileSyncTransport) async throws {
         let needFull = !state.claimed
         var from = needFull ? 0 : state.cursor
-        var seen = Set<String>()
         for _ in 0..<Self.maxPages {
             try await ensureCurrent(transport)
             let reply = try await transport.read(from)
             try await ensureCurrent(transport)
-            for change in reply.changes { seen.insert(change.section + "." + change.key) }
             let writes = apply(reply, &state)
             saveCursor(reply, &state)
             // A page is landed as soon as it is applied, so the device and the notebook agree after every page.
@@ -179,7 +174,7 @@ actor ProfileSyncEngine {
             from = reply.cursor
             if !reply.more {
                 if needFull {
-                    claimMissing(seen: seen, &state)
+                    state.claimed = true            // the first full read is done
                     try await land([], state, transport)
                 }
                 return
@@ -214,43 +209,7 @@ actor ProfileSyncEngine {
         state.cursor = reply.resetCursor ? reply.cursor : Swift.max(state.cursor, reply.cursor)
     }
 
-    /// After the first full read: decide, for each bound setting the account never mentioned, what the baseline is.
-    private func claimMissing(seen: Set<String>, _ state: inout ProfileSyncState) {
-        for binding in bindings where !seen.contains(binding.id) {
-            guard let entry = schema.entry(id: binding.id) else { continue }
-            // Claimable: the account holds nothing, so what the device holds will be sent by the scan.
-            // Not claimable: adopt the device value, so nothing is sent until the person changes it.
-            state.baseline[binding.id] = ProfileBaselineEntry(value: entry.isClaimable ? nil : local.read(binding))
-        }
-        state.claimed = true
-    }
-
-    // MARK: - Scanning
-
-    /// Compares each bound setting with its baseline and queues the differences.
-    private func scanLocalChanges(_ state: inout ProfileSyncState) {
-        for binding in bindings {
-            guard let entry = schema.entry(id: binding.id), entry.sync == "profile_sync", entry.scope == "account" else { continue }
-            let id = binding.id
-            if state.baseline[id] == nil {
-                // Never agreed with the account: a claimable setting starts from "the account holds none",
-                // anything else adopts what the device holds.
-                state.baseline[id] = ProfileBaselineEntry(value: entry.isClaimable ? nil : local.read(binding))
-            }
-            let known = state.baseline[id]?.value
-            let current = local.read(binding)
-            if current == known {
-                // Nothing differs now: an older queued change for this setting is stale (the person changed it back).
-                state.outbox[id] = nil
-                continue
-            }
-            if let current, !entry.validate(current) { continue }       // a corrupt local value is never sent
-            let operation = current == nil ? "delete" : "set"
-            if let queued = state.outbox[id], queued.operation == operation, queued.value == current { continue }
-            state.seq += 1
-            state.outbox[id] = ProfileOutboxItem(operation: operation, value: current, seq: state.seq)
-        }
-    }
+    // MARK: - Scanning (the one shared function: `ProfileSyncState.noteDeviceChanges`)
 
     // MARK: - Sending
 

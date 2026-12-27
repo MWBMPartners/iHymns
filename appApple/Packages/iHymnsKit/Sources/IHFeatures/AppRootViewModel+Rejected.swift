@@ -19,6 +19,8 @@ extension AppRootViewModel {
         await sessionController.endRejectedSignIn(ifStill: token)
         guard session == syncMonitor.sessionNumber, await currentSignInToken() == nil else { return }
         syncMonitor.startNewSession()
+        // The person leaves the display settings by this route too, before anyone else can be taken for them.
+        profileSync.leave(userId: currentUser?.id)
         currentUser = nil
         syncMonitor.closeQuestion()
         await refreshAccountState()
