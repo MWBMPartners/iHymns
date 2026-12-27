@@ -128,3 +128,4 @@ machine-detectable:
 | [D-082](082-shake-to-shuffle.md) | 2026-12-27 | Shake to Shuffle: off by default, any song the person may see, respects their language filter | In force, not yet built (#2385) |
 | [D-083](083-location-unlocks-songs-inside-a-church-boundary.md) | 2026-12-27 | Location can unlock a church's licensed songs inside its boundary, when the church opts in | In force, not yet built (#2386) |
 | [D-084](084-church-opening-times-rules.md) | 2026-12-27 | Open whenever inside by default; optional "only at service times" with recurring times and exceptions; WebMS-Intra link | In force, not yet built (#2386) |
+| [D-085](085-shuffle-as-a-selectable-tab-and-button.md) | 2026-12-27 | Shuffle can be chosen as a tab or a button in the native apps (not a default tab) | In force, not yet built (#2385) |
