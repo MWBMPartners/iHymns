@@ -117,3 +117,7 @@ machine-detectable:
 | [D-071](071-tv-next-set-list-with-own-tv-switch.md) | 2026-12-27 | Apple TV Home shows the next set list only when "This is my own TV" is on | In force, not yet built (#2376) |
 | [D-072](072-songbook-description-shown-to-everyone.md) | 2026-12-27 | Songbook description shown to everyone; the details sheet names no songs a reader cannot see | In force, not yet built (#2377) |
 | [D-073](073-songbook-description-language-follows-the-app.md) | 2026-12-27 | Songbook description follows the app's language, English fallback | In force, not yet built (#2377) |
+| [D-074](074-iphone-tabs-configurable-default-five.md) | 2026-12-27 | iPhone tabs: five by default, up to seven and any order, saved with the person's profile | In force, not yet built (#2382) |
+| [D-075](075-tv-remote-button-on-home-and-every-song.md) | 2026-12-27 | TV remote button on Home and every song, plus its tab | In force, not yet built (#2381) |
+| [D-076](076-favourites-and-set-lists-without-an-account.md) | 2026-12-27 | Favourites and set lists work without an account, offered to the account at sign-in | In force, not yet built (#2382) |
+| [D-077](077-lyrics-plain-by-default-with-choice.md) | 2026-12-27 | Song words plain by default; choice of Plain, Book, Dyslexia-friendly | In force, not yet built (#2380) |
