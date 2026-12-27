@@ -111,3 +111,4 @@ machine-detectable:
 | [D-065](065-simplify-signout-edge-cases.md) | 2026-12-27 | Simplify the two remaining Apple sign-out edge cases instead of a sixth patch round | In force (#2300) |
 | [D-066](066-sign-in-with-email-or-username.md) | 2026-12-27 | Sign in with a confirmed email address or a username; shared addresses refused | In force, not yet built (#2367) |
 | [D-067](067-one-email-address-per-account.md) | 2026-12-27 | One email address belongs to at most one account, enforced by the database; no automatic changes to existing data | In force, not yet built (#2370) |
+| [D-068](068-case-insensitive-usernames-and-emails.md) | 2026-12-27 | Usernames and email addresses ignore capitals; usernames may be mixed case and are shown as typed | In force, not yet built (#2367) |
