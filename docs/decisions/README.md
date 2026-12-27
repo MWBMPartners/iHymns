@@ -138,3 +138,7 @@ machine-detectable:
 | [D-092](092-apple-watch-gains-song-order-and-gestures.md) | 2026-12-27 | Watch gains song order with tap to jump, double-tap Next, watch-face shortcut | In force, not yet built (#2382) |
 | [D-093](093-prepare-app-wording-for-other-languages.md) | 2026-12-27 | Prepare app wording for other languages now; release in English first | In force, not yet built (#2382) |
 | [D-094](094-buttons-fade-while-reading.md) | 2026-12-27 | Song buttons fade while reading, with a switch, never with VoiceOver on | In force, not yet built (#2382) |
+| [D-095](095-church-building-approved-by-staff-with-verification-details.md) | 2026-12-27 | iHymns admin approves each church building; verifiable web address, phone and other fields; easier route via WebMS-Intra Church mode | In force, not yet built (#2386) |
+| [D-096](096-location-access-needs-the-pro-plan.md) | 2026-12-27 | Location access needs the Pro plan | In force, not yet built (#2386) |
+| [D-097](097-visitors-get-only-what-the-licences-cover.md) | 2026-12-27 | Visitors get only what the church's licences cover, for location and the code | In force, not yet built (#2386) |
+| [D-098](098-location-reaches-the-app-store-in-a-later-update.md) | 2026-12-27 | Location access: website first, Apple app update after first App Store approval | In force, not yet built (#2386) |
