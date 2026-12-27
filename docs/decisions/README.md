@@ -113,3 +113,5 @@ machine-detectable:
 | [D-067](067-one-email-address-per-account.md) | 2026-12-27 | One email address belongs to at most one account, enforced by the database; no automatic changes to existing data | In force, not yet built (#2370) |
 | [D-068](068-case-insensitive-usernames-and-emails.md) | 2026-12-27 | Usernames and email addresses ignore capitals; usernames may be mixed case and are shown as typed | In force, not yet built (#2367) |
 | [D-069](069-apple-sign-in-confirms-a-known-email.md) | 2026-12-27 | Sign in with Apple confirms a known unconfirmed address (only if Apple says it is confirmed); old sign-ins and password of that account are ended | In force, not yet built (#2371) |
+| [D-070](070-large-screen-home-fills-the-screen.md) | 2026-12-27 | Home fills the whole screen on iPad, Mac, Vision and open foldable iPhone | In force, not yet built (#2376) |
+| [D-071](071-tv-next-set-list-with-own-tv-switch.md) | 2026-12-27 | Apple TV Home shows the next set list only when "This is my own TV" is on | In force, not yet built (#2376) |
