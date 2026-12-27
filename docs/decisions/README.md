@@ -134,3 +134,7 @@ machine-detectable:
 | [D-088](088-website-song-tools-for-the-apple-apps.md) | 2026-12-27 | All six website song tools come to the Apple apps (first three first) | In force, not yet built (#2382) |
 | [D-089](089-two-column-words-as-a-choice.md) | 2026-12-27 | Two columns of words as a choice in the Aa panel on wide screens | In force, not yet built (#2382) |
 | [D-090](090-whats-new-screens-and-per-app-change-logs.md) | 2026-12-27 | What's New screens for native apps, driven by a change log per app | In force, not yet built (#2388) |
+| [D-091](091-apple-vision-full-worship-scene.md) | 2026-12-27 | Apple Vision gets a full surrounding worship scene (built after the other Apple work) | In force, not yet built (#2382) |
+| [D-092](092-apple-watch-gains-song-order-and-gestures.md) | 2026-12-27 | Watch gains song order with tap to jump, double-tap Next, watch-face shortcut | In force, not yet built (#2382) |
+| [D-093](093-prepare-app-wording-for-other-languages.md) | 2026-12-27 | Prepare app wording for other languages now; release in English first | In force, not yet built (#2382) |
+| [D-094](094-buttons-fade-while-reading.md) | 2026-12-27 | Song buttons fade while reading, with a switch, never with VoiceOver on | In force, not yet built (#2382) |
