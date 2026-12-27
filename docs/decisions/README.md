@@ -121,3 +121,7 @@ machine-detectable:
 | [D-075](075-tv-remote-button-on-home-and-every-song.md) | 2026-12-27 | TV remote button on Home and every song, plus its tab | In force, not yet built (#2381) |
 | [D-076](076-favourites-and-set-lists-without-an-account.md) | 2026-12-27 | Favourites and set lists work without an account, offered to the account at sign-in | In force, not yet built (#2382) |
 | [D-077](077-lyrics-plain-by-default-with-choice.md) | 2026-12-27 | Song words plain by default; choice of Plain, Book, Dyslexia-friendly | In force, not yet built (#2380) |
+| [D-078](078-aa-panel-for-text-size-and-reading-options.md) | 2026-12-27 | One "Aa" panel and pinching for text size and reading options | In force, not yet built (#2380) |
+| [D-079](079-song-opens-words-first.md) | 2026-12-27 | A song opens words first; the title shows once; details at the end | In force, not yet built (#2380) |
+| [D-080](080-iphone-song-buttons.md) | 2026-12-27 | iPhone song buttons: Aa, Favourite, Add to set list, Show on TV; rest under "..." | In force, not yet built (#2382) |
+| [D-081](081-automatic-offline-words-for-favourites-and-set-lists.md) | 2026-12-27 | Favourites and set-list songs saved offline automatically, words only, with a switch | In force, not yet built (#2382) |
