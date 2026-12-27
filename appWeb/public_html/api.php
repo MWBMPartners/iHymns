@@ -4877,21 +4877,15 @@ if ($action !== null) {
                                is being replaced here for a failure to endanger. */
                             $refusedCopyKept = false;
                             if ($versionsReady) {
-                                try {
-                                    /* A false answer means an identical copy (same
-                                       words, plan and expiry) was saved moments ago,
-                                       which counts as kept; any other failure throws. */
-                                    $refusedSaved = setlistVersionsSave($db, $userId, $setlistId, [
-                                        'name'      => $name,
-                                        'songsJson' => $songsJson,
-                                        'slotsJson' => $planStatement ? $planJson : null,
-                                        'expiresAt' => $expiryStated ? $expiresAt : null,
-                                    ], 'refused', 'owner', null);
-                                    $refusedCopyKept = $refusedSaved === true || setlistVersionsReady($db);
-                                } catch (\Throwable $e) {
-                                    if (songRelocateIsTransactionFatal($e)) { throw $e; }
-                                    error_log('[user_setlists_sync] could not save the refused copy: ' . $e->getMessage());
-                                }
+                                /* ONE shared function decides "was the refused copy
+                                   really kept" (includes/setlist_versions.php), so a
+                                   real-database test can prove it. */
+                                $refusedCopyKept = setlistVersionsKeepRefused($db, $userId, $setlistId, [
+                                    'name'      => $name,
+                                    'songsJson' => $songsJson,
+                                    'slotsJson' => $planStatement ? $planJson : null,
+                                    'expiresAt' => $expiryStated ? $expiresAt : null,
+                                ]);
                                 /* `resolution` is ADDITIVE (rule #35 / the
                                    cap:null precedent): only emitted when the
                                    refused copy was really stored in Earlier versions,

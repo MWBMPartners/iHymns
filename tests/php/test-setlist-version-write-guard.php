@@ -161,9 +161,9 @@ chk('the collaborator write core photographs the current copy (same transaction)
    shares a transaction with that save. */
 $api = svwg_strip((string)file_get_contents($repo . '/appWeb/public_html/api.php'));
 $clash = strpos($api, 'setlistVersionsDeviceWins(');
-chk('the sync clash branch decides by setlistVersionsDeviceWins() and saves both outcomes',
+chk('the sync clash branch decides by setlistVersionsDeviceWins() and saves both outcomes (the refusal through setlistVersionsKeepRefused)',
     $clash !== false
     && strpos($api, "'overwritten', 'owner', null") !== false
-    && strpos($api, "'refused', 'owner', null") !== false);
+    && strpos($api, 'setlistVersionsKeepRefused(') !== false);   /* the refused-copy save now lives in that one shared function */
 
 exit($fail === 0 ? 0 : 1);

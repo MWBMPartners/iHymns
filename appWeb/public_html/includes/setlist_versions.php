@@ -418,6 +418,35 @@ if (!function_exists('setlistVersionsPrune')) {
 
 if (!function_exists('setlistVersionsSaveCurrent')) {
     /**
+     * Keep the REFUSED device copy in "Earlier versions" and say whether it is
+     * really there (#2300, second-tool review round 1). The sync answer carries
+     * `resolution: account` only when this returns true, so a device never drops
+     * its own copy on the strength of a copy that was not stored.
+     *
+     * true  = the copy was written, or an identical one was saved moments ago;
+     * false = the versions table is missing, or the save failed (logged).
+     * A lost connection is rethrown so the caller's transaction handling sees it.
+     */
+    function setlistVersionsKeepRefused(\mysqli $db, int $userId, string $setlistId, array $copy): bool
+    {
+        if (!setlistVersionsReady($db)) {
+            return false;
+        }
+        try {
+            /* A false answer from the save means an identical copy (same words,
+               plan and expiry) was saved moments ago, which counts as kept. */
+            $saved = setlistVersionsSave($db, $userId, $setlistId, $copy, 'refused', 'owner', null);
+            return $saved === true || setlistVersionsReady($db);
+        } catch (\Throwable $e) {
+            if (function_exists('songRelocateIsTransactionFatal') && songRelocateIsTransactionFatal($e)) {
+                throw $e;
+            }
+            error_log('[user_setlists_sync] could not save the refused copy: ' . $e->getMessage());
+            return false;
+        }
+    }
+
+    /**
      * Save the CURRENT stored copy of a set list — the copy about to be
      * replaced — as a version.
      *

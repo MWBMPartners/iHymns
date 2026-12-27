@@ -64,6 +64,8 @@ $_SERVER['SCRIPT_FILENAME'] = 'test';
 require_once $web . '/includes/account_deletion_gate.php';
 require_once $web . '/includes/maintenance.php';
 require_once $web . '/includes/api_tokens.php';
+/* Set AFTER the requires: loading db_mysql.php resets the shared handle to null. */
+$GLOBALS['_mysqliConnection'] = $db;
 
 /** Make one account with the given deletion state (days relative to now; null = nothing waiting). */
 function mk(\mysqli $db, int $id, ?int $requestedDaysAgo, ?int $dueInDays, string $role = 'user', ?string $lastLoginSql = null): void
@@ -131,7 +133,7 @@ mk($db, 7, 31, -1);
 $other = new mysqli($hh, $us, $pw, $name, $pt);
 $lockName = ACCOUNT_DELETION_ADMIN_LOCK;
 $other->query("SELECT GET_LOCK('{$lockName}', 0)")->free();
-chk('without the last-administrator lock the account is held, not erased', accountDeletionPurgeOne($db, 7) === 'held');
+chk('without the last-administrator lock nothing is touched (answer lock_busy)', accountDeletionPurgeOne($db, 7) === 'lock_busy');
 chk('...and is untouched', row($db, 7)['Status'] === 'active' && row($db, 7)['DeletionDueAt'] !== null);
 $other->query("SELECT RELEASE_LOCK('{$lockName}')")->free();
 $other->close();

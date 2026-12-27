@@ -232,6 +232,47 @@ try {
     setlistVersionsSave($db, 1, 'sl-r', ['name' => 'Then', 'songsJson' => $mkSongs('Earlier words')], 'refused', 'owner', null);
     setlistVersionsSave($db, 1, 'sl-r', ['name' => 'Then', 'songsJson' => $mkSongs('Earlier words')], 'refused', 'owner', null);
     chk('an identical refused copy, re-sent at once, is stored once', count(setlistVersionsList($db, 1, 'sl-r')) === $before + 1);
+
+    /* 6. The server clash fix (second-tool review round 1, finding 1): the sync
+       answer may say `resolution: account` ONLY when the refused copy is really
+       stored. api.php asks setlistVersionsKeepRefused(); proven against real rows. */
+    echo "6. the refused copy is reported as kept only when it really is\n";
+    $db->query("INSERT INTO tblUserSetlists (UserId, SetlistId, Name, SongsJson, CreatedAt, UpdatedAt)
+        VALUES (1, 'sl-k', 'Keep', '[]', NOW(), NOW())");
+    $kept = fn(string $t) => ['name' => 'Keep', 'songsJson' => $mkSongs($t), 'slotsJson' => null, 'expiresAt' => null];
+    $n0 = count(setlistVersionsList($db, 1, 'sl-k'));
+    chk('a stored refused copy answers true', setlistVersionsKeepRefused($db, 1, 'sl-k', $kept('Refused words')) === true);
+    chk('...and it is really in Earlier versions', count(setlistVersionsList($db, 1, 'sl-k')) === $n0 + 1);
+    chk('the same copy re-sent at once still answers true (already kept)',
+        setlistVersionsKeepRefused($db, 1, 'sl-k', $kept('Refused words')) === true
+        && count(setlistVersionsList($db, 1, 'sl-k')) === $n0 + 1);
+    /* A failing save must answer false, never true. A trigger makes the insert throw. */
+    $db->query("CREATE TRIGGER trg_t2300_fail BEFORE INSERT ON tblUserSetlistVersions
+                FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'forced failure'");
+    $prevLog = ini_set('error_log', '/dev/null');
+    $failed = setlistVersionsKeepRefused($db, 1, 'sl-k', $kept('A different refused copy'));
+    ini_set('error_log', (string)$prevLog);
+    $db->query('DROP TRIGGER trg_t2300_fail');
+    chk('a save that FAILS answers false (so no resolution is sent)', $failed === false);
+    chk('...and nothing was stored', count(setlistVersionsList($db, 1, 'sl-k')) === $n0 + 1);
+    /* No versions table at all (an un-migrated install): its own process, because
+       the ready probe is remembered per process. */
+    $bare = 'ihymns_t2300_w6_bare';
+    $db->query("DROP DATABASE IF EXISTS `{$bare}`");
+    $db->query("CREATE DATABASE `{$bare}`");
+    $child = 'mysqli_report(MYSQLI_REPORT_ERROR|MYSQLI_REPORT_STRICT);'
+        . '$_SERVER["SCRIPT_FILENAME"]="t";'
+        . 'require ' . var_export($web . '/includes/setlist_versions.php', true) . ';'
+        . '$d=new mysqli(' . var_export($hh, true) . ',' . var_export($us, true) . ',' . var_export($pw, true) . ',' . var_export($bare, true) . ',' . (int)$pt . ');'
+        . 'echo setlistVersionsKeepRefused($d,1,"x",["name"=>"n","songsJson"=>"[]"])?"true":"false";';
+    $out = (string)shell_exec(escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg($child) . ' 2>/dev/null');
+    $db->query("DROP DATABASE IF EXISTS `{$bare}`");
+    chk('with no versions table it answers false (an old install sees the old entry shape)', trim($out) === 'false', "got '$out'");
+    /* api.php must use it, and send the word only on its answer. */
+    $api = (string)file_get_contents($web . '/api.php');
+    chk('api.php sends resolution account only when setlistVersionsKeepRefused said true',
+        preg_match('/\$refusedCopyKept\s*=\s*setlistVersionsKeepRefused\(/', $api) === 1
+        && preg_match('/if\s*\(\$refusedCopyKept\)\s*\{\s*\$clashEntry\[\'resolution\'\]\s*=\s*\'account\'/', $api) === 1);
 } finally {
     $db->query("DROP DATABASE IF EXISTS `{$name}`");
 }
