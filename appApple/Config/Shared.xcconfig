@@ -85,3 +85,11 @@ IH_API_CHANNEL = main
 // only; see `APIEnvironment.contentScopeHeaderValue`). The header can only NARROW what the server returns, never widen
 // it. Keep this value in step with `PD_SCOPE_HEADER_VALUE` in appWeb/public_html/includes/pd_scope.php.
 IH_CONTENT_SCOPE = public-domain
+
+// MARK: - Signing (owner request, 27 December 2026, decision D-062)
+// So Xcode can build and run on the owner's own devices without asking for a team on every target. The team ID
+// (MWBM Partners LTD) is not a secret. Automatic signing lets Xcode make and renew the development profiles itself,
+// using the Apple ID the owner has signed into Xcode with. No certificate, key or password is stored here.
+// Release builds still override both values from `fastlane` and `Scripts/check.sh`, so shipping is unchanged.
+CODE_SIGN_STYLE = Automatic
+DEVELOPMENT_TEAM = Y5XK559SV9
