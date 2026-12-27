@@ -1,6 +1,6 @@
 # Handoff — current state (overwritten each time; the 24 December 2026 version is `.claude/sessions/2026-12-24-HANDOFF.md`)
 
-**Updated:** 2026-12-26 · **Main AI tool:** Claude Code · **Working branch:** `chore/llm-rules-v3.8.0` (HEAD is the commit that carries this file; code last changed in `66c8ed70`) · **Standards that apply:** B1–B4, B6, B7, B8, B9, B11–B14 (web, PHP, MySQL, Swift; Android/Kotlin later)
+**Updated:** 2026-12-27 · **Main AI tool:** Claude Code · **Working branch:** `chore/llm-rules-v3.8.0` (HEAD is the commit that carries this file; code last changed in `59a74e8f`) · **Standards that apply:** B1–B4, B6, B7, B8, B9, B11–B14 (web, PHP, MySQL, Swift; Android/Kotlin later)
 
 ## PICK UP HERE
 - **State:** the simpler Apple accounts sync (D-060, D-061, #2300; plan `docs/plans/apple-accounts-simple-sync-2300.md`) is built (S1 to S10, last `66c8ed70`). The Apple development team is set in the shared xcconfig (D-062). Second-tool review rounds 1 to 5 are done (D-063, D-064); round 5 still found gaps, so the owner chose to simplify (D-065, plan `docs/plans/signout-edges-simplify-2300.md`).
