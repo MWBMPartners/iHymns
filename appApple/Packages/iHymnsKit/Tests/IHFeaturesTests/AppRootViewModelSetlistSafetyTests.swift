@@ -26,9 +26,13 @@ final class SetlistActionLog: @unchecked Sendable {
 }
 
 extension AppRootViewModelSetlistsTests {
+    /// Taps Delete and waits until the delete is saved (or refused).
+    func tapDelete(_ viewModel: AppRootViewModel, _ id: String) async {
+        let task = await MainActor.run { viewModel.requestDeleteSetlist(id) }
+        await task?.value
+    }
 
-
-    @Test("Delete hides the set list at once, sends nothing, and Undo puts it back in the same place")
+    @Test("Delete is saved at once, sends nothing, and Undo puts it back in the same place")
     func undoBringsBackInPlace() async throws {
         try await MockTransportLock.shared.withLock { () async throws in
             defer { MockURLProtocol.requestHandler = nil }
@@ -37,11 +41,11 @@ extension AppRootViewModelSetlistsTests {
             MockURLProtocol.requestHandler = Self.offlineHandler
             let first = await viewModel.createSetlist(name: "First")
             let second = await viewModel.createSetlist(name: "Second")   // front: [second, first]
-            await MainActor.run { viewModel.requestDeleteSetlist(second.id) }
+            await tapDelete(viewModel, second.id)
             #expect(await viewModel.setlists.map(\.id) == [first.id])
             #expect(await viewModel.pendingSetlistDeletes.map(\.id) == [second.id])
-            // Nothing is marked as removed yet.
-            #expect(await viewModel.markedSetlistRows().allSatisfy { !$0.removed })
+            // The delete is saved at once: the row is a marked removal until Undo.
+            #expect(await viewModel.markedSetlistRows().filter(\.removed).map(\.id) == [second.id])
             await viewModel.undoDeleteSetlist(second.id)
             #expect(await viewModel.setlists.map(\.id) == [second.id, first.id])
             #expect(await viewModel.pendingSetlistDeletes.isEmpty)
@@ -49,7 +53,7 @@ extension AppRootViewModelSetlistsTests {
         }
     }
 
-    @Test("Undo brings the list back without anything being saved or sent: it was never taken out of the store")
+    @Test("Undo brings the list back as it was and sends nothing")
     func undoSavesNothing() async throws {
         try await MockTransportLock.shared.withLock { () async throws in
             defer { MockURLProtocol.requestHandler = nil }
@@ -63,7 +67,7 @@ extension AppRootViewModelSetlistsTests {
                 sends.add(Self.action(of: request) ?? "")
                 return Self.offlineHandler(request)
             }
-            await MainActor.run { viewModel.requestDeleteSetlist(made.id) }
+            await tapDelete(viewModel, made.id)
             await viewModel.undoDeleteSetlist(made.id)
             #expect(await viewModel.setlists.map(\.id) == [made.id])
             #expect(await viewModel.storedSetlists().map(\.id) == [made.id])
@@ -81,33 +85,13 @@ extension AppRootViewModelSetlistsTests {
             MockURLProtocol.requestHandler = Self.offlineHandler
             let held = await viewModel.createSetlist(name: "Waiting")     // queued: offline
             let other = await viewModel.createSetlist(name: "Other")
-            await MainActor.run { viewModel.requestDeleteSetlist(held.id) }
+            await tapDelete(viewModel, held.id)
             MockURLProtocol.requestHandler = { request in Self.echoingSetlistsSend(request) ?? Self.offlineHandler(request) }
             _ = await viewModel.renameSetlist(other.id, to: "Other 2")      // a successful sync
-            #expect(await viewModel.storedSetlists().map(\.id).contains(held.id))
+            #expect(await viewModel.markedSetlistRows().filter(\.removed).map(\.id) == [held.id])   // still there, not dropped
             MockURLProtocol.requestHandler = Self.offlineHandler
             await viewModel.undoDeleteSetlist(held.id)
             #expect(await viewModel.setlists.map(\.id).contains(held.id))
-        }
-    }
-
-    @Test("Once the delete is being carried out, Undo is refused and the list stays deleted")
-    func undoRefusedWhileCommitting() async throws {
-        try await MockTransportLock.shared.withLock { () async throws in
-            defer { MockURLProtocol.requestHandler = nil }
-            let viewModel = try await makeViewModel()
-            try await signIn(viewModel)
-            MockURLProtocol.requestHandler = Self.offlineHandler
-            let made = await viewModel.createSetlist(name: "Gone")
-            await MainActor.run { viewModel.requestDeleteSetlist(made.id) }
-            await MainActor.run { viewModel.pendingSetlistDeletes[0].isCommitting = true }   // the delete is under way
-            await viewModel.undoDeleteSetlist(made.id)                      // refused
-            #expect(await viewModel.setlists.isEmpty)
-            #expect(await viewModel.pendingSetlistDeletes.count == 1)
-            await viewModel.commitSetlistDelete(made.id)
-            #expect(await viewModel.setlists.isEmpty)
-            #expect(await viewModel.pendingSetlistDeletes.isEmpty)
-            #expect(await viewModel.markedSetlistRows().filter(\.removed).map(\.id) == [made.id])
         }
     }
 
@@ -140,17 +124,18 @@ extension AppRootViewModelSetlistsTests {
         }
     }
 
-    @Test("Signing out first carries out a delete that is still inside its Undo time")
-    func signOutCommitsWaitingDeletes() async throws {
+    @Test("Preparing to sign out ends the Undo offer and the delete stands as a waiting change")
+    func signOutKeepsWaitingDeletes() async throws {
         try await MockTransportLock.shared.withLock { () async throws in
             defer { MockURLProtocol.requestHandler = nil }
             let viewModel = try await makeViewModel()
             try await signIn(viewModel)
             MockURLProtocol.requestHandler = Self.offlineHandler
             let made = await viewModel.createSetlist(name: "Leaving")
-            await MainActor.run { viewModel.requestDeleteSetlist(made.id) }
+            await tapDelete(viewModel, made.id)
             _ = await viewModel.prepareSignOut()
             #expect(await viewModel.pendingSetlistDeletes.isEmpty)
+            #expect(await viewModel.setlistUndoTimers.isEmpty)
             #expect(await viewModel.markedSetlistRows().filter(\.removed).map(\.id) == [made.id])
         }
     }

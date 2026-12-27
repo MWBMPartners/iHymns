@@ -19,8 +19,6 @@ extension AppRootViewModel {
         await sessionController.endRejectedSignIn(ifStill: token)
         guard session == syncMonitor.sessionNumber, await currentSignInToken() == nil else { return }
         syncMonitor.startNewSession()
-        cancelSetlistUndoTimers()
-        pendingSetlistDeletes = []
         currentUser = nil
         syncMonitor.closeQuestion()
         await refreshAccountState()

@@ -184,21 +184,13 @@ extension AppRootViewModel {
     /// stale "already loaded" guard.
     ///
     /// `discarding` is nil when everything of the leaving account goes. When it is given, only the waiting changes the
-    /// person agreed to give up go (favourites and set lists by mark, settings by queue number, Undo-time deletes by
-    /// id); any change made after the person chose is kept (settings in their notebook, the rest out of sight for 30
+    /// person agreed to give up go (favourites and set lists by mark, which includes a set list delete, and settings by
+    /// queue number); any change made after the person chose is kept (settings in their notebook, the rest out of sight for 30
     /// days).
     func resetLocalUserState(discarding agreed: SignOutAgreement? = nil) async {
         syncMonitor.startNewSession()
         profileSync.forget(userId: currentUser?.id, keepingChangesAfter: agreed?.settingsNumber)
-        cancelSetlistUndoTimers()
-        // A delete chosen while the sign-out request was on its way was not part of what was agreed: it is stored as a
-        // waiting change of its own account, so it is kept like any other.
-        let lateDeletes = agreed.map { agreed in pendingSetlistDeletes.filter { !agreed.deleteIds.contains($0.id) && !$0.isCommitting } } ?? []
-        // Cleared only once each is saved as a waiting change (or does not belong to the leaving account). One that
-        // cannot be saved stays, hidden and not offered for Undo, and is dropped later if another person is on screen.
-        var unsavedDeletes = lateDeletes
-        pendingSetlistDeletes = pendingSetlistDeletes.filter { held in lateDeletes.contains(where: { $0.id == held.id }) }
-        for index in pendingSetlistDeletes.indices { pendingSetlistDeletes[index].isCommitting = true }
+        endSetlistUndoOffers()
         currentUser = nil
         // #2300 S6: the signed-out account is closed on this device and its items go with it. Items kept only on this
         // device are not that account's and stay. The screen then shows the device's own items.
@@ -208,20 +200,11 @@ extension AppRootViewModel {
             if let open = try await offlineStore.openAccount() {
                 var leaving = false
                 if case .open(let known) = monitor.accountState, known.openId == open.openId { leaving = true }
-                for late in lateDeletes {
-                    guard leaving, late.owner == open.owner else { unsavedDeletes.removeAll { $0.id == late.id }; continue }
-                    if (try? await offlineStore.editSetlist(owner: open.owner, setlistId: late.id) { current in current == nil ? .unchanged : .remove }) != nil {
-                        unsavedDeletes.removeAll { $0.id == late.id }
-                    }
-                }
                 await closeOnDevice(open, leaving: leaving, discarding: agreed?.marks)
-            } else {
-                unsavedDeletes = []
             }
         } catch {
-            IHLog.auth.error("account: could not read which account is open, so the waiting deletes are kept")
+            IHLog.auth.error("account: could not read which account is open, so its waiting changes are kept")
         }
-        pendingSetlistDeletes = pendingSetlistDeletes.filter { held in unsavedDeletes.contains(where: { $0.id == held.id }) }
         // Items of a person whose account number was not known yet (no record on this device) go too.
         _ = try? await offlineStore.clearItemsWithoutRecord()
         await forgetLegacyNotesIfOldTablesGone()

@@ -2,7 +2,7 @@
 // IHFeaturesTests
 //
 // ELI5: Checks the second round of review fixes: "who am I" answered with 401 ends a Connecting sign-in, a rejected
-// sign-in clears what a normal sign-out clears, a waiting delete never acts on another person's list, an unreadable
+// sign-in clears what a normal sign-out clears, an unreadable
 // store never means "clear everything", and later settings changes survive the clear-out.
 //
 // DETAILED: #2300. Real view model, real in-memory store, pretend server, never the Keychain (rule #60). Each test names
@@ -89,28 +89,16 @@ struct AccountSyncReviewRound2Tests {
             defer { MockURLProtocol.requestHandler = nil }
             let viewModel = try await offlineViewModel()
             let list = await viewModel.createSetlist(name: "Sunday")
-            viewModel.requestDeleteSetlist(list.id)
+            await viewModel.requestDeleteSetlist(list.id)?.value
             #expect(viewModel.pendingSetlistDeletes.count == 1)
             answer(all: 401)
             await viewModel.syncAccount()
             #expect(await viewModel.sessionController.state == .signedOut)
             #expect(viewModel.pendingSetlistDeletes.isEmpty)
             #expect(viewModel.setlistUndoTimers.isEmpty)
-        }
-    }
-
-    @Test("a delete that comes due for someone other than its owner is dropped, and nothing is deleted (red if the owner is not checked)")
-    func lateDeleteChecksOwner() async throws {
-        try await MockTransportLock.shared.withLock { @MainActor () async throws in
-            defer { MockURLProtocol.requestHandler = nil }
-            let viewModel = try await offlineViewModel()
-            let list = await viewModel.createSetlist(name: "Sunday")
-            viewModel.requestDeleteSetlist(list.id)
-            viewModel.syncMonitor.savedOwner = .account(99)       // another person is on screen when the time runs out
-            await viewModel.commitSetlistDelete(list.id)
-            #expect(viewModel.pendingSetlistDeletes.isEmpty)
+            // The delete was saved when it was tapped, so it is still a waiting change of its account.
             let rows = try await viewModel.offlineStore.savedSetlistRows(owner: .account(7))
-            #expect(rows.count == 1 && rows[0].isRemoved == false)
+            #expect(rows.count == 1 && rows[0].isRemoved && rows[0].isMarked)
         }
     }
 
@@ -122,8 +110,7 @@ struct AccountSyncReviewRound2Tests {
             await viewModel.toggleFavorite(songId: try song("MP-1"), title: "One", songbookAbbreviation: "MP", number: 1)
             let list = await viewModel.createSetlist(name: "Sunday")
             let agreed = await viewModel.marksAgreedToDiscard(discardUnsent: true)
-            #expect(agreed.deleteIds.isEmpty)
-            viewModel.requestDeleteSetlist(list.id)
+            await viewModel.requestDeleteSetlist(list.id)?.value
             await viewModel.resetLocalUserState(discarding: agreed)
             let rows = try await viewModel.offlineStore.savedSetlistRows(owner: .account(7))
             #expect(rows.count == 1 && rows[0].isRemoved && rows[0].isMarked)
@@ -140,44 +127,11 @@ struct AccountSyncReviewRound2Tests {
             let viewModel = try await offlineViewModel()
             await viewModel.toggleFavorite(songId: try song("MP-1"), title: "One", songbookAbbreviation: "MP", number: 1)
             let list = await viewModel.createSetlist(name: "Sunday")
-            viewModel.requestDeleteSetlist(list.id)
+            await viewModel.requestDeleteSetlist(list.id)?.value
             try await viewModel.offlineStore.closeDatabaseForTesting()
             let agreed = await viewModel.marksAgreedToDiscard(discardUnsent: true)
             #expect(agreed.marks.isEmpty)
-            #expect(agreed.deleteIds.isEmpty)
             #expect(agreed.settingsNumber == SignOutAgreement.keepAllSettings)
-        }
-    }
-
-    @Test("a waiting delete is cleared only once it is saved as a waiting change; when the store cannot be read it stays (red if it is cleared first)")
-    func deleteStaysUntilSaved() async throws {
-        try await MockTransportLock.shared.withLock { @MainActor () async throws in
-            defer { MockURLProtocol.requestHandler = nil }
-            let viewModel = try await offlineViewModel()
-            let list = await viewModel.createSetlist(name: "Sunday")
-            viewModel.requestDeleteSetlist(list.id)
-            try await viewModel.offlineStore.closeDatabaseForTesting()
-            let agreed = await viewModel.marksAgreedToDiscard(discardUnsent: true)
-            await viewModel.resetLocalUserState(discarding: agreed)
-            #expect(viewModel.pendingSetlistDeletes.map(\.id) == [list.id])
-            #expect(viewModel.pendingSetlistDeletes.allSatisfy { $0.isCommitting })     // hidden, and no Undo is offered for it
-            #expect(viewModel.setlists.contains { $0.id == list.id } == false)
-        }
-    }
-
-    @Test("a delete whose Undo time runs out is made only for the owner it was chosen under, checked after the refresh (red if it goes to whoever is open then)")
-    func dueDeleteChecksOwnerAfterRefresh() async throws {
-        try await MockTransportLock.shared.withLock { @MainActor () async throws in
-            defer { MockURLProtocol.requestHandler = nil }
-            let viewModel = try await offlineViewModel()
-            let list = await viewModel.createSetlist(name: "Sunday")
-            _ = try await viewModel.offlineStore.editSetlist(owner: .device, setlistId: list.id) { _ in .save(list) }
-            viewModel.requestDeleteSetlist(list.id)
-            // The sign-in ends while the screen still shows the first person's lists; the refresh then finds no account.
-            try await viewModel.sessionController.signOut()
-            await viewModel.commitSetlistDelete(list.id)
-            let device = try await viewModel.offlineStore.savedSetlistRows(owner: .device)
-            #expect(device.count == 1 && device[0].isRemoved == false)
         }
     }
 

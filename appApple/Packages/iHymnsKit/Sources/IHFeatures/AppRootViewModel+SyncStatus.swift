@@ -5,8 +5,8 @@
 // person press Retry or Check Again.
 //
 // DETAILED: #2300 phase A6 (the web's W5), rebuilt in step S6. There is NO second queue here. A waiting change is a
-// saved item whose mark is not empty (favourites and set lists of the open account), plus deletes still inside their
-// Undo time and the shared-settings outbox. `countUnsentChanges()` counts those and nothing else, and sign-out's
+// saved item whose mark is not empty (favourites and set lists of the open account, a delete included), plus
+// the shared-settings outbox. `countUnsentChanges()` counts those and nothing else, and sign-out's
 // `prepareSignOut()` uses the very same function, so a queue sign-out asks about is a queue the line counts
 // (rule #54, rule #35).
 //
@@ -55,7 +55,7 @@ extension AppRootViewModel {
         }
         let settings = currentUser.map { profileSync.pendingCount(userId: $0.id) } ?? 0
         return UnsentChanges(
-            favourites: favourites, setlists: lists + pendingSetlistDeletes.count, settings: settings, couldNotCount: couldNotCount
+            favourites: favourites, setlists: lists, settings: settings, couldNotCount: couldNotCount
         )
     }
 

@@ -16,7 +16,7 @@
  * Files come from the tree (non-test app code); comments are stripped first.
  *   1. One count: the A6 files (SyncStatus*, MergeAsk*, HistoryPause*) declare no queue/outbox type or store key
  *      and read no old waiting list; the count goes through `countUnsentChanges`, which counts marked saved items,
- *      waiting deletes and the profile outbox. 1b: the old queue, hold, set-aside and change-number code is gone
+ *      (a delete included) and the profile outbox. 1b: the old queue, hold, set-aside and change-number code is gone
  *      (names found anywhere in app code fail), only the store's own extension files write the saved-item tables
  *      and every delete or update there names an owner, answers are applied only by the worker, and the screen's
  *      lists are assigned only by `show(_:)`.
@@ -96,12 +96,12 @@ function judgeOneQueue(a6Sources, status) {
     }
     const count = funcBody(status, 'countUnsentChanges');
     if (!/savedFavoriteRows\([^)]*\)\.filter\(\\\.isMarked\)/.test(count)) p.push('countUnsentChanges does not count marked favourites');
-    if (!/savedSetlistRows\([^)]*\)\.filter\(\\\.isMarked\)/.test(count) || !/pendingSetlistDeletes/.test(count)) p.push('countUnsentChanges does not count marked set lists and waiting deletes');
+    if (!/savedSetlistRows\([^)]*\)\.filter\(\\\.isMarked\)/.test(count) || /pendingSetlistDeletes/.test(count)) p.push('countUnsentChanges does not count marked set lists only (a waiting delete is a marked row; counting it again would count it twice)');
     if (!/profileSync\.pendingCount/.test(count)) p.push('countUnsentChanges does not count the profile outbox');
     if (!/countUnsentChanges\(/.test(funcBody(status, 'refreshSyncStatus'))) p.push('refreshSyncStatus does not use countUnsentChanges');
     return p;
 }
-check('There is one count of unsent changes: marked saved items, waiting deletes and the profile outbox', judgeOneQueue(a6, vmStatus).length === 0, judgeOneQueue(a6, vmStatus).join('\n        '));
+check('There is one count of unsent changes: marked saved items (a delete included) and the profile outbox', judgeOneQueue(a6, vmStatus).length === 0, judgeOneQueue(a6, vmStatus).join('\n        '));
 
 /* ---------- 1b: the old design is gone, and the saved items have one writer and one place that shows them ---------- */
 const OLD_NAMES = /\b(DataOwnerStore|SetAsideStore|SetAsideItems|SetlistSyncStateStore|SetlistEditStampStore|setlistConflicts|sendsAreHeld|favoriteSeq|setlistSeq|noteSetlistChange|setOwnerUnknown|enqueuePending(?:Favorite|Setlist)Op|dequeuePending(?:Favorite|Setlist)Op|pendingFavoriteOps|pendingSetlistOps|favoriteToReplay)\b/;
@@ -275,6 +275,7 @@ check('self-test: a missing Apple paragraph is caught', judgePrivacyHold(holdSrc
 check('self-test: a second queue type is caught', judgeOneQueue(a6.concat([['X/SyncStatusQueue.swift', 'struct SyncQueue {}']]), vmStatus).length > 0);
 check('self-test: a count that skips the profile outbox is caught', judgeOneQueue(a6, mutate(vmStatus, /profileSync\.pendingCount/, 'zzz')).length > 0);
 check('self-test: a count that counts every row (not only marked) is caught', judgeOneQueue(a6, mutate(vmStatus, /savedFavoriteRows\(owner: account\.owner\)\.filter\(\\\.isMarked\)/, 'savedFavoriteRows(owner: account.owner)')).length > 0);
+check('self-test: a delete counted twice is caught', judgeOneQueue(a6, mutate(vmStatus, /lists,\s*settings:/, 'lists + pendingSetlistDeletes.count, settings:')).length > 0);
 check('self-test: a read of an old waiting list is caught', judgeOneQueue(a6.concat([['X/SyncStatusX.swift', 'let x = try await offlineStore.pendingFavoriteOps()']]), vmStatus).length > 0);
 check('self-test: moving the device\'s items on any answer is caught', judgeQuestion(mutate(vmMerge, /guard choice == \.add else \{ return \}\n/, ''), views).length > 0);
 check('self-test: closing the question as "add" is caught', judgeQuestion(vmMerge, mutate(views, /set: \{ if !\$0, monitor\.mergeQuestion != nil \{ rootViewModel\.submitMergeAnswer\(\.keepOnDevice\)/, 'set: { if !$0, monitor.mergeQuestion != nil { rootViewModel.submitMergeAnswer(.add)')).length > 0);

@@ -128,30 +128,37 @@ function judgeUndo(undo, setlists, primary, signOut, auth, list) {
     const m = /UNDO_WINDOW_MS\s*=\s*(\d+)/.exec(webUndo);
     const sec = /setlistUndoWindow:\s*Duration\s*=\s*\.seconds\((\d+)\)/.exec(primary);
     if (!m || !sec || Number(m[1]) !== Number(sec[1]) * 1000) problems.push('the Undo time differs from the website (' + (m && m[1]) + ' ms vs ' + (sec && sec[1]) + ' s)');
-    const real = funcBody(undo, 'commitSetlistDelete');
-    if (!/removeStoredSetlist\(setlistId(?:,\s*expectingOwner:[^)]*)?\)/.test(real)) problems.push('the real delete does not go through the one store edit (removeStoredSetlist)');
     const request = funcBody(undo, 'requestDeleteSetlist');
-    if (/removeStoredSetlist|deleteSetlist\(|syncAccount|apiClient/.test(request)) problems.push('requesting a delete sends or deletes at once');
-    if (!/Task\.sleep\(for:\s*window\)/.test(request)) problems.push('there is no wait before the real delete');
-    if (!/commitSetlistDelete\(setlistId,\s*cancelTimer:\s*false\)/.test(request)) problems.push('the timer cancels itself (it would cancel its own request)');
+    const save = funcBody(undo, 'saveSetlistDelete');
+    const timer = funcBody(undo, 'startUndoTimer');
+    const finish = funcBody(undo, 'finishUndoOffer');
+    // The delete is saved when it is tapped, through the one store function that hands back a receipt.
+    if (!/removeSetlistForUndo\(owner:/.test(save)) problems.push('the tapped delete is not saved through removeSetlistForUndo');
+    if (/syncAccount|apiClient|Task\.sleep/.test(request + save)) problems.push('requesting a delete sends at once or waits before saving');
+    // The entry that holds the removal back exists before the save.
+    if (request.indexOf('pendingSetlistDeletes.append(') < 0 || request.indexOf('pendingSetlistDeletes.append(') > request.indexOf('saveSetlistDelete(')) problems.push('the hold is not in place before the delete is saved');
+    // The ten seconds only delay sending: the timer's end removes the entry and asks the worker to send, nothing else.
+    if (!/Task\.sleep\(for:\s*window\)/.test(timer)) problems.push('there is no wait before the removal is sent');
+    if (!/finishUndoOffer\(/.test(timer)) problems.push('the timer does not end the offer');
+    if (!/pendingSetlistDeletes\.removeAll/.test(finish) || !/syncAccount\(\)/.test(finish) || /removeStoredSetlist|removeSetlistForUndo|restoreSetlist/.test(finish)) problems.push('the end of the ten seconds does more than remove the entry and send');
+    if (/syncAccount\(\)/.test(undo.replace(finish, ''))) problems.push('something other than the timer\'s end asks the worker to send');
     const undone = funcBody(undo, 'undoDeleteSetlist');
-    if (/apiClient|syncAccount|removeStoredSetlist|saveSetlistAsGiven/.test(undone)) problems.push('Undo talks to the server or changes the store itself (the list was never taken out, so nothing needs saving)');
-    if (!/!\$0\.isCommitting/.test(undone)) problems.push('Undo is not refused once the delete is being carried out');
-    if (!/setlists\.insert\(held\.setlist,\s*at:/.test(undone)) problems.push('Undo does not put the set list back');
-    if (!/setlists\s*=\s*withoutHeldDeletes\(/.test(setlists)) problems.push('the one place that shows set lists does not hide the ones waiting to be deleted');
-    if ([...setlists.matchAll(/(?<![.\w])setlists\s*=(?!=)\s*(?!\s|withoutHeldDeletes\(|\[\])/g)].length > 0) problems.push('set lists are put on screen somewhere other than show(_:)');
+    if (/apiClient|syncAccount|removeStoredSetlist|saveSetlistAsGiven|removeSetlistForUndo/.test(undone)) problems.push('Undo talks to the server or saves an edit of its own');
+    if (!/restoreSetlist\(/.test(undone)) problems.push('Undo does not put the saved row back through the receipt');
+    const cancelAt = undone.search(/\.cancel\(\)/); const restoreAt = undone.search(/restoreSetlist\(/); const removeAt = undone.lastIndexOf('pendingSetlistDeletes.removeAll');
+    if (cancelAt < 0 || cancelAt > restoreAt || removeAt < restoreAt) problems.push('Undo does not cancel the timer first and remove the entry last');
+    if (/(?<![.\w])setlists\s*=(?!=)\s*(?!\s|snapshot\.setlists|\[\])/.test(setlists) || /withoutHeldDeletes|expectingOwner/.test(setlists)) problems.push('set lists are put on screen somewhere other than show(_:), or the old hiding by id is back');
     const prep = funcBody(signOut, 'prepareSignOut');
-    const commitAt = prep.search(/commitPendingSetlistDeletes\(\)/);
-    const guardAt = prep.search(/guard\s+appStatus/);
-    if (commitAt < 0 || (guardAt >= 0 && commitAt > guardAt)) problems.push('sign-out does not carry out waiting deletes before it counts');
-    if (!/cancelSetlistUndoTimers\(\)/.test(funcBody(auth, 'resetLocalUserState'))) problems.push('clearing local data leaves Undo timers running');
+    const waitAt = prep.search(/waitForSetlistDeleteSaves\(\)/); const endAt = prep.search(/endSetlistUndoOffers\(\)/); const guardAt = prep.search(/isSignedInNow\(\)/);
+    if (waitAt < 0 || endAt < waitAt || (guardAt >= 0 && endAt > guardAt)) problems.push('sign-out does not wait for a running save and end the offers before it counts');
+    if (/commitPendingSetlistDeletes|cancelSetlistUndoTimers/.test(signOut + auth + setlists)) problems.push('the old commit-at-sign-out code is back');
     // The screens: outside the tvOS branch, no immediate delete.
     const nonTv = list.replace(/#if os\(tvOS\)[\s\S]*?#else/, '#else');
     if (/\.deleteSetlist\(/.test(nonTv)) problems.push('a screen deletes at once instead of through requestDeleteSetlist');
     if ((nonTv.match(/requestDeleteSetlist\(/g) || []).length < 3) problems.push('swipe, VoiceOver action and menu do not all use requestDeleteSetlist');
     return problems;
 }
-check('Delete waits ten seconds for Undo and is carried out through the one store edit', judgeUndo(vmUndo, vmSetlists, vmPrimary, vmSignOut, vmAuth, listView).length === 0, judgeUndo(vmUndo, vmSetlists, vmPrimary, vmSignOut, vmAuth, listView).join('\n        '));
+check('A delete is saved when tapped, the ten seconds only delay sending, and Undo restores through the receipt', judgeUndo(vmUndo, vmSetlists, vmPrimary, vmSignOut, vmAuth, listView).length === 0, judgeUndo(vmUndo, vmSetlists, vmPrimary, vmSignOut, vmAuth, listView).join('\n        '));
 
 /* ---------- 4: sync keeps protocol 2 and sends ages ---------- */
 function judgeAges(worker, model, endpointSrc, php) {
@@ -288,12 +295,17 @@ check('self-test: restoring before saving is caught', judgeRestore(mutate(mutate
 check('self-test: ignoring a failed save is caught', judgeRestore(mutate(vmSafety, /guard await setlistHasNoMark\(setlistId\) else \{ throw SetlistVersionRestoreFailure\.currentCopyNotSaved \}/, ''), allApp).length > 0);
 check('self-test: a second restore call site is caught', judgeRestore(vmSafety, allApp.concat([['X/Other.swift', 'try await apiClient.setlistVersionRestore(setlistId: a, versionId: 1)']])).length > 0);
 check('self-test: a different Undo time is caught', judgeUndo(vmUndo, vmSetlists, mutate(vmPrimary, /\.seconds\(10\)/, '.seconds(3)'), vmSignOut, vmAuth, listView).length > 0);
-check('self-test: sending at once on delete is caught', judgeUndo(mutate(vmUndo, /(func requestDeleteSetlist[^{]*\{)/, '$1 Task { await removeStoredSetlist(setlistId) }'), vmSetlists, vmPrimary, vmSignOut, vmAuth, listView).length > 0);
-check('self-test: a timer that cancels itself is caught', judgeUndo(mutate(vmUndo, /cancelTimer:\s*false/, 'cancelTimer: true'), vmSetlists, vmPrimary, vmSignOut, vmAuth, listView).length > 0);
+check('self-test: sending at once on delete is caught', judgeUndo(mutate(vmUndo, /(func requestDeleteSetlist[^{]*\{)/, '$1 Task { await syncAccount() }'), vmSetlists, vmPrimary, vmSignOut, vmAuth, listView).length > 0);
+check('self-test: a delete saved some other way is caught', judgeUndo(mutate(vmUndo, /removeSetlistForUndo\(owner:/, 'removeOther(owner:'), vmSetlists, vmPrimary, vmSignOut, vmAuth, listView).length > 0);
+check('self-test: a hold added after the save is caught', judgeUndo(mutate(vmUndo, /pendingSetlistDeletes\.append\(/, 'later.append('), vmSetlists, vmPrimary, vmSignOut, vmAuth, listView).length > 0);
+check('self-test: an end of the ten seconds that does not send is caught', judgeUndo(mutate(vmUndo, /(func finishUndoOffer[\s\S]*?)await syncAccount\(\)/, '$1noop()'), vmSetlists, vmPrimary, vmSignOut, vmAuth, listView).length > 0);
 check('self-test: Undo that talks to the server is caught', judgeUndo(mutate(vmUndo, /(func undoDeleteSetlist[^{]*\{)/, '$1 Task { _ = try? await apiClient.userSetlists() }'), vmSetlists, vmPrimary, vmSignOut, vmAuth, listView).length > 0);
-check('self-test: a refresh that can show a waiting delete is caught', judgeUndo(vmUndo, vmSetlists.replace(/withoutHeldDeletes\(/g, 'identity('), vmPrimary, vmSignOut, vmAuth, listView).length > 0);
+check('self-test: Undo that does not use the receipt is caught', judgeUndo(mutate(vmUndo, /restoreSetlist\(receipt\)/, 'restoreOther(receipt)'), vmSetlists, vmPrimary, vmSignOut, vmAuth, listView).length > 0);
+
+check('self-test: the old hiding by id coming back is caught', judgeUndo(vmUndo, vmSetlists + '\nfunc x() { setlists = withoutHeldDeletes(snapshot.setlists) }', vmPrimary, vmSignOut, vmAuth, listView).length > 0);
 check('self-test: set lists put on screen outside show(_:) are caught', judgeUndo(vmUndo, vmSetlists + '\nfunc x() { setlists = other }', vmPrimary, vmSignOut, vmAuth, listView).length > 0);
-check('self-test: sign-out that does not commit waiting deletes is caught', judgeUndo(vmUndo, vmSetlists, vmPrimary, mutate(vmSignOut, /commitPendingSetlistDeletes\(\)/, 'noop()'), vmAuth, listView).length > 0);
+check('self-test: sign-out that does not end the offers is caught', judgeUndo(vmUndo, vmSetlists, vmPrimary, mutate(vmSignOut, /endSetlistUndoOffers\(\)/, 'noop()'), vmAuth, listView).length > 0);
+check('self-test: sign-out that does not wait for a running save is caught', judgeUndo(vmUndo, vmSetlists, vmPrimary, mutate(vmSignOut, /waitForSetlistDeleteSaves\(\)/, 'noop()'), vmAuth, listView).length > 0);
 check('self-test: a screen that deletes at once is caught', judgeUndo(vmUndo, vmSetlists, vmPrimary, vmSignOut, vmAuth, mutate(listView, /rootViewModel\.requestDeleteSetlist\(setlist\.id\)\n(\s+)\} label: \{\n\s+Label\("Delete", systemImage: "trash"\)\n\s+\}\n\s+\}\n\s+\.swipeActions\(edge: \.leading\)/, 'Task { await rootViewModel.deleteSetlist(setlist.id) }\n$1} label: {\n Label("Delete", systemImage: "trash")\n }\n }\n .swipeActions(edge: .leading)')).length > 0);
 check('self-test: a sync that drops ages is caught', judgeAges(mutate(workerSrc, /, ageSeconds: age\)/, ')'), safetyModel, endpoints, apiPhp).length > 0);
 check('self-test: a negative age is caught', judgeAges(workerSrc, mutate(safetyModel, /max\(0,\s*\$0\)/, '$0'), endpoints, apiPhp).length > 0);

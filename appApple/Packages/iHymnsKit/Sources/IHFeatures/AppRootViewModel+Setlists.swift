@@ -153,8 +153,8 @@ extension AppRootViewModel {
     }
 
     /// Removes the stored set list `setlistId` (the Undo time ran out, or a delete is being carried out).
-    func removeStoredSetlist(_ setlistId: String, expectingOwner: SavedOwner? = nil) async {
-        await applySetlistEdit(setlistId, expectingOwner: expectingOwner) { current in current == nil ? .unchanged : .remove }
+    func removeStoredSetlist(_ setlistId: String) async {
+        await applySetlistEdit(setlistId) { current in current == nil ? .unchanged : .remove }
     }
 }
 

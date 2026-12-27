@@ -32,7 +32,7 @@ extension AppRootViewModel {
         guard snapshot.owner == monitor.savedOwner, snapshot.number > monitor.savedNumber else { return }
         monitor.savedNumber = snapshot.number
         favorites = snapshot.favorites
-        setlists = withoutHeldDeletes(snapshot.setlists)
+        setlists = snapshot.setlists
         monitor.deviceOnlyCount = snapshot.deviceOnlyCount
     }
 
@@ -67,6 +67,7 @@ extension AppRootViewModel {
             monitor.notSavedSetlists = []
         }
         let owner = state.editOwner
+        if owner != monitor.savedOwner { endSetlistUndoOffers() }
         if owner != monitor.savedOwner || !hasLoadedFavoritesFromCache && !hasLoadedSetlistsFromCache {
             monitor.savedOwner = owner
             monitor.savedNumber = 0
@@ -94,12 +95,8 @@ extension AppRootViewModel {
     /// Applies `transform` to the stored set list. Goes to the open account, or to the device's own items when no one
     /// is signed in. Returns false when nothing can be edited (connecting) or the save failed.
     @discardableResult
-    ///
-    /// `expectingOwner` is for a delayed edit (a delete whose Undo time ran out): the owner is read here, after the
-    /// refresh, and the edit is made only when it is still the owner the edit was meant for.
-    func applySetlistEdit(_ setlistId: String, expectingOwner: SavedOwner? = nil, _ transform: @escaping @Sendable (Setlist?) -> SavedEdit<Setlist>) async -> Bool {
+    func applySetlistEdit(_ setlistId: String, _ transform: @escaping @Sendable (Setlist?) -> SavedEdit<Setlist>) async -> Bool {
         guard let owner = await refreshAccountState().editOwner else { return false }
-        if let expectingOwner, owner != expectingOwner { return false }
         guard let snapshot = try? await offlineStore.editSetlist(owner: owner, setlistId: setlistId, transform) else { return false }
         show(snapshot)
         await refreshSyncStatus()
@@ -110,9 +107,9 @@ extension AppRootViewModel {
     /// Whether the account refused this set list on the latest run, so the screen shows "Not saved".
     public func isNotSaved(setlistId: String) -> Bool { syncMonitor.notSavedSetlists.contains(setlistId) }
 
-    /// Ids of the set lists hidden for their Undo time (not those whose delete is already being carried out).
+    /// Ids of the set lists whose removal is held back for the Undo time, for the owner on screen only.
     func heldForUndoSetlistIds() -> Set<String> {
-        Set(pendingSetlistDeletes.filter { !$0.isCommitting }.map(\.id))
+        Set(pendingSetlistDeletes.filter { $0.owner == syncMonitor.savedOwner }.map(\.id))
     }
 
     /// The token of the sign-in in place now, or nil when signed out.
@@ -146,8 +143,7 @@ extension AppRootViewModel {
                 monitor.worker = AccountSyncWorker(
                     store: offlineStore, transport: APIClientAccountTransport(client: apiClient, signIn: signIn),
                     onSnapshot: { [weak self] snapshot in await self?.show(snapshot) },
-                    // A set list still inside its Undo time is hidden, so it is not sent either. One whose delete is
-                    // being carried out (`isCommitting`) is no longer held, so its removal goes.
+                    // A set list still inside its Undo time is not sent yet; its removal is sent when the time ends.
                     heldBack: { [weak self] in await self?.heldForUndoSetlistIds() ?? [] }
                 )
                 monitor.workerOpenId = account.openId

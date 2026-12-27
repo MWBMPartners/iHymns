@@ -201,6 +201,7 @@ public final class AppRootViewModel {
     public internal(set) var pendingSetlistDeletes: [PendingSetlistDelete] = []
     @ObservationIgnored var setlistUndoWindow: Duration = .seconds(10)
     @ObservationIgnored var setlistUndoTimers: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored var setlistDeleteSaves: [String: Task<Void, Never>] = [:]
 
     /// Owns the shared-settings sync (PR 3b, I4): see `AppRootViewModel+ProfileSync.swift`.
     @ObservationIgnored

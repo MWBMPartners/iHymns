@@ -13,7 +13,7 @@ struct SetlistUndoBar: View {
     let rootViewModel: AppRootViewModel
 
     var body: some View {
-        if let latest = rootViewModel.pendingSetlistDeletes.last(where: { !$0.isCommitting }) {
+        if let latest = rootViewModel.pendingSetlistDeletes.last(where: \.isUndoable) {
             HStack(spacing: 12) {
                 Text(SetlistSafetyMessages.deleted(latest.setlist.name))
                     .lineLimit(2)

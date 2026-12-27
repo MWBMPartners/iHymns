@@ -61,9 +61,10 @@ extension AppRootViewModel {
     ///
     /// ELI5: "Try to save everything first. What could not be saved?"
     public func prepareSignOut() async -> UnsentChanges {
-        // A delete still inside its Undo time was already chosen by the person: carry it out now so it is sent
-        // and counted, never quietly dropped by the clear that follows (phase A5).
-        await commitPendingSetlistDeletes()
+        // A delete is already saved as a waiting change of its own account (D-065 rule A), so it is counted and sent
+        // like any other. Only the offer to undo it ends here, after a save still running has finished.
+        await waitForSetlistDeleteSaves()
+        endSetlistUndoOffers()
         // Decision D-061 (B1): signing out ALWAYS asks when anything is unsent, whether or not the site has the newer
         // account sync switched on. Only "not signed in" has nothing to ask about.
         guard await isSignedInNow() else { return .none }
@@ -93,8 +94,6 @@ struct SignOutAgreement: Sendable, Equatable {
     /// Marks of the waiting favourites and set lists. Empty when nothing was agreed or the marks could not be read, so
     /// a failed read never clears anything.
     let marks: Set<String>
-    /// Set lists whose delete was still inside its Undo time.
-    let deleteIds: Set<String>
     /// The highest queue number of the waiting settings changes.
     let settingsNumber: Int
     /// A queue number below every real one: keeps every waiting settings change.
@@ -106,17 +105,17 @@ extension AppRootViewModel {
     /// agreed, so every waiting change is kept. When the marks cannot be read nothing is agreed either: unknown never
     /// means "everything goes".
     func marksAgreedToDiscard(discardUnsent: Bool) async -> SignOutAgreement {
-        guard discardUnsent else { return SignOutAgreement(marks: [], deleteIds: [], settingsNumber: 0) }
+        guard discardUnsent else { return SignOutAgreement(marks: [], settingsNumber: 0) }
         var marks = Set<String>()
         // The waiting changes cannot be read, so nothing at all is agreed: no mark, no waiting delete and no settings
         // change (a queue number below every real one keeps all of them).
-        let keepEverything = SignOutAgreement(marks: [], deleteIds: [], settingsNumber: SignOutAgreement.keepAllSettings)
+        let keepEverything = SignOutAgreement(marks: [], settingsNumber: SignOutAgreement.keepAllSettings)
         do {
             if let open = try await offlineStore.openAccount() { marks = try await offlineStore.unsentChangeMarks(owner: open.owner) }
         } catch {
             return keepEverything
         }
         let settings = currentUser.map { profileSync.highestPendingNumber(userId: $0.id) } ?? 0
-        return SignOutAgreement(marks: marks, deleteIds: Set(pendingSetlistDeletes.map(\.id)), settingsNumber: settings)
+        return SignOutAgreement(marks: marks, settingsNumber: settings)
     }
 }

@@ -105,7 +105,6 @@ extension AppRootViewModelSetlistsTests {
                 return (Self.response(status: 200), Data("{}".utf8))
             }
             await viewModel.deleteSetlist(created.id)
-            await viewModel.commitSetlistDelete(created.id)
             let marked = await viewModel.markedSetlistRows()
             #expect(marked.map(\.id) == [created.id])
             #expect(marked.first?.removed == true)

@@ -1,101 +1,115 @@
 // AppRootViewModel+SetlistUndo.swift
 // IHFeatures
 //
-// ELI5: Deleting a set list now shows "Deleted ... Undo" for ten seconds. Until the ten seconds are up nothing
-// has really been deleted: the set list is only hidden, and Undo shows it again. After that the delete is
-// carried out the normal way, and the account keeps a copy for 30 days under "Recently deleted".
+// ELI5: Deleting a set list is saved the moment it is tapped, and "Deleted ... Undo" shows for ten seconds. The ten
+// seconds only delay SENDING the delete to the account. Undo puts the saved row back exactly as it was.
 //
-// DETAILED: #2300 phase A5, the Apple twin of the web's `deferAccountDelete` (W7, D-036). The hidden list stays
-// in the local cache and is removed from `setlists` only (`withoutHeldDeletes`), so a refresh from the server
-// during the ten seconds cannot bring it back on screen. Undo puts the held copy back at its old place and
-// cancels the timer; it sends nothing, because nothing was ever sent. The real delete marks the stored
-// set list as removed (`removeStoredSetlist`) and the worker sends it. If the app is closed in
-// the ten seconds the set list simply stays (the safe side: the last good copy is never lost). Signing out
-// carries every waiting delete out first (`commitPendingSetlistDeletes()` is called by `prepareSignOut()`), so
-// a delete the person already chose is counted and sent, never quietly dropped.
+// DETAILED: #2300, decision D-065 rule A (plan `docs/plans/signout-edges-simplify-2300.md`), the Apple twin of the
+// web's `deferAccountDelete` (W7, D-036). A tapped delete is at once an ordinary marked removal of its owner's set
+// list (`OfflineStore.removeSetlistForUndo`), so counting, sign-out, the 30-day keep and sending all treat it like any
+// other unsent change. Nothing about a delete lives only in memory except the offer to undo it (an entry plus a
+// receipt). While an entry exists the worker holds that list's removal back (`heldForUndoSetlistIds()`); when the ten
+// seconds end the entry is removed and the worker is asked to send. Undo cancels the timer first, restores through the
+// receipt (which refuses if the removal was sent or replaced), and removes the entry last, so the worker cannot send
+// in between. The offers end only at the start of sign-out preparation and when the owner on screen changes.
 import Foundation
-import IHPersistence
+import IHLog
 import IHModels
+import IHPersistence
 
 /// A set list that was just deleted and can still be brought back.
 public struct PendingSetlistDelete: Sendable, Equatable, Identifiable {
     public var id: String { setlist.id }
     public let setlist: Setlist
-    /// Where it sat in the list, so Undo puts it back in the same place.
-    public let index: Int
-    /// Whose set list it was when the delete was chosen. A delete that comes due for anyone else is dropped.
-    let owner: SavedOwner?
-    /// True once the delete is being carried out: Undo is no longer offered and is refused.
-    public internal(set) var isCommitting = false
+    /// Whose set list it was when the delete was tapped.
+    let owner: SavedOwner
+    /// Set once the delete is saved. Undo is offered only when there is a receipt.
+    var receipt: SetlistRemovalReceipt?
+    /// True once the delete is saved and Undo can be offered.
+    public var isUndoable: Bool { receipt != nil }
 }
 
 extension AppRootViewModel {
-    /// `setlists` without the ones still inside their Undo time.
-    func withoutHeldDeletes(_ lists: [Setlist]) -> [Setlist] {
-        guard !pendingSetlistDeletes.isEmpty else { return lists }
-        let held = Set(pendingSetlistDeletes.map(\.id))
-        return lists.filter { !held.contains($0.id) }
-    }
-
-    /// Hides `setlistId` and starts the Undo time. A no-op if it is not a known set list or is already waiting.
+    /// Deletes `setlistId` (saved at once) and starts the Undo time. A no-op if it is not a known set list, is already
+    /// waiting, or nothing can be edited right now. Returns the saving task so a test can wait for it.
     ///
     /// ELI5: "Delete this set list, but let me change my mind for ten seconds."
-    public func requestDeleteSetlist(_ setlistId: String) {
-        guard let index = setlists.firstIndex(where: { $0.id == setlistId }),
-              !pendingSetlistDeletes.contains(where: { $0.id == setlistId }) else { return }
-        let held = PendingSetlistDelete(setlist: setlists[index], index: index, owner: syncMonitor.savedOwner)
-        setlists.remove(at: index)
-        pendingSetlistDeletes.append(held)
+    @discardableResult
+    public func requestDeleteSetlist(_ setlistId: String) -> Task<Void, Never>? {
+        guard let list = setlists.first(where: { $0.id == setlistId }),
+              !pendingSetlistDeletes.contains(where: { $0.id == setlistId }),
+              let owner = syncMonitor.savedOwner else { return nil }
+        // The entry exists BEFORE the save, so the worker holds this id back from the first moment.
+        pendingSetlistDeletes.append(PendingSetlistDelete(setlist: list, owner: owner, receipt: nil))
+        let task = Task { [weak self] in
+            await self?.saveSetlistDelete(list.id, owner: owner)
+            self?.setlistDeleteSaves.removeValue(forKey: list.id)
+        }
+        setlistDeleteSaves[list.id] = task
+        return task
+    }
+
+    private func saveSetlistDelete(_ setlistId: String, owner: SavedOwner) async {
+        guard await refreshAccountState().editOwner == owner,
+              let saved = try? await offlineStore.removeSetlistForUndo(owner: owner, setlistId: setlistId) else {
+            IHLog.auth.error("setlists: the delete could not be saved, so the set list stays")
+            pendingSetlistDeletes.removeAll { $0.id == setlistId && $0.receipt == nil }
+            return
+        }
+        show(saved.snapshot)
+        guard let receipt = saved.receipt, let position = pendingSetlistDeletes.firstIndex(where: { $0.id == setlistId }) else {
+            pendingSetlistDeletes.removeAll { $0.id == setlistId }
+            return
+        }
+        pendingSetlistDeletes[position].receipt = receipt
+        startUndoTimer(setlistId)
+        await refreshSyncStatus()
+    }
+
+    private func startUndoTimer(_ setlistId: String) {
         let window = setlistUndoWindow
+        setlistUndoTimers[setlistId]?.cancel()
         setlistUndoTimers[setlistId] = Task { [weak self] in
             try? await Task.sleep(for: window)
             guard !Task.isCancelled else { return }
-            await self?.commitSetlistDelete(setlistId, cancelTimer: false)
+            await self?.finishUndoOffer(setlistId)
         }
     }
 
-    /// Brings a just-deleted set list back (nothing was sent, so nothing needs undoing on the server).
+    /// The ten seconds ended: the delete is an ordinary waiting change, so send it.
+    private func finishUndoOffer(_ setlistId: String) async {
+        setlistUndoTimers.removeValue(forKey: setlistId)
+        guard pendingSetlistDeletes.contains(where: { $0.id == setlistId }) else { return }
+        pendingSetlistDeletes.removeAll { $0.id == setlistId }
+        await syncAccount()
+    }
+
+    /// Brings a just-deleted set list back. Nothing was sent, so nothing needs undoing on the account.
     ///
     /// ELI5: "Undo."
     public func undoDeleteSetlist(_ setlistId: String) async {
-        guard let position = pendingSetlistDeletes.firstIndex(where: { $0.id == setlistId && !$0.isCommitting }) else { return }
-        let held = pendingSetlistDeletes.remove(at: position)
+        guard let entry = pendingSetlistDeletes.first(where: { $0.id == setlistId }), let receipt = entry.receipt else { return }
+        // The timer stops first; the entry goes last, so the worker cannot send in between.
         setlistUndoTimers.removeValue(forKey: setlistId)?.cancel()
-        guard !setlists.contains(where: { $0.id == setlistId }) else { return }
-        // The stored set list was never changed while it was hidden, so Undo shows it again and saves nothing.
-        setlists.insert(held.setlist, at: min(held.index, setlists.count))
-    }
-
-    /// Carries one waiting delete out for real (its time ran out, or the person is signing out).
-    /// `cancelTimer` is false when the timer itself is the caller: cancelling the running task would cancel the
-    /// very request this sends.
-    func commitSetlistDelete(_ setlistId: String, cancelTimer: Bool = true) async {
-        guard let position = pendingSetlistDeletes.firstIndex(where: { $0.id == setlistId }) else { return }
-        // From here Undo is not offered or accepted: the delete is being carried out.
-        // A delete chosen under one person never touches another's lists: if the owner on screen changed, it is dropped.
-        let chosenUnder = pendingSetlistDeletes[position].owner
-        guard let chosenUnder, chosenUnder == syncMonitor.savedOwner else {
-            pendingSetlistDeletes.remove(at: position)
-            setlistUndoTimers.removeValue(forKey: setlistId)?.cancel()
-            return
+        do {
+            if let snapshot = try await offlineStore.restoreSetlist(receipt) { show(snapshot) }
+            pendingSetlistDeletes.removeAll { $0.id == setlistId }
+            await refreshSyncStatus()
+        } catch {
+            IHLog.auth.error("setlists: Undo could not be saved, so the offer stays")
+            if pendingSetlistDeletes.contains(where: { $0.id == setlistId }) { startUndoTimer(setlistId) }
         }
-        pendingSetlistDeletes[position].isCommitting = true
-        let timer = setlistUndoTimers.removeValue(forKey: setlistId)
-        if cancelTimer { timer?.cancel() }
-        // The set list stays "held" while the delete runs, so a refresh in between cannot show it again.
-        // The owner is checked again inside the edit, after the account state is refreshed and just before the delete.
-        await removeStoredSetlist(setlistId, expectingOwner: chosenUnder)
-        pendingSetlistDeletes.removeAll { $0.id == setlistId }
     }
 
-    /// Carries every waiting delete out now.
-    public func commitPendingSetlistDeletes() async {
-        for held in pendingSetlistDeletes { await commitSetlistDelete(held.id) }
-    }
-
-    /// Stops every Undo timer without deleting anything (the local data is being cleared anyway).
-    func cancelSetlistUndoTimers() {
+    /// Ends every Undo offer without changing any saved item (the saved removals stay as ordinary waiting changes).
+    func endSetlistUndoOffers() {
         for task in setlistUndoTimers.values { task.cancel() }
         setlistUndoTimers = [:]
+        pendingSetlistDeletes = []
+    }
+
+    /// Waits for any delete that is still being saved.
+    func waitForSetlistDeleteSaves() async {
+        for task in Array(setlistDeleteSaves.values) { await task.value }
     }
 }

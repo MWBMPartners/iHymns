@@ -125,15 +125,17 @@ struct AccountLeavingTests {
             let before = log.count("user_setlists_sync")
             #expect(before >= 1)
 
-            viewModel.requestDeleteSetlist(list.id)
+            await viewModel.requestDeleteSetlist(list.id)?.value
             await viewModel.syncAccount()
             #expect(log.count("user_setlists_sync") == before)                // hidden for Undo: nothing about it is sent
 
             await viewModel.undoDeleteSetlist(list.id)
             #expect(viewModel.setlists.map(\.id) == [list.id])
 
-            viewModel.requestDeleteSetlist(list.id)
-            await viewModel.commitSetlistDelete(list.id)
+            viewModel.setlistUndoWindow = .milliseconds(100)
+            await viewModel.requestDeleteSetlist(list.id)?.value
+            try await Task.sleep(for: .milliseconds(800))                     // the Undo time ends: the delete is sent
+            #expect(viewModel.pendingSetlistDeletes.isEmpty)
             #expect(log.count("user_setlists_sync") > before)                 // the delete itself is now sent
         }
     }
