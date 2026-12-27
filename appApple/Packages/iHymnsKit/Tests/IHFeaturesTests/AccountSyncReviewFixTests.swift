@@ -123,16 +123,16 @@ struct AccountSyncReviewFixTests {
 
     // MARK: - One worker, and looking up an unknown sign-in
 
-    @Test("many runs started together share one worker")
+    @Test("many runs started together share one worker (red if the worker is made without looking first)")
     func oneWorker() async throws {
         try await MockTransportLock.shared.withLock { @MainActor () async throws in
             defer { MockURLProtocol.requestHandler = nil }
             let viewModel = try await RequestHarness.makeViewModel()
-            for _ in 0..<10 {
+            for _ in 0..<25 {
                 viewModel.syncMonitor.worker = nil
                 viewModel.syncMonitor.workerOpenId = nil
                 viewModel.syncMonitor.workersMade = 0
-                let runs = (0..<4).map { _ in Task { @MainActor in _ = await viewModel.syncAccount() } }
+                let runs = (0..<16).map { _ in Task { @MainActor in _ = await viewModel.syncAccount() } }
                 for run in runs { await run.value }
                 #expect(viewModel.syncMonitor.workersMade == 1)
             }
