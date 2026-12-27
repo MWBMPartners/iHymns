@@ -17,9 +17,8 @@ Editor page: `/manage/songbooks` (`manage/songbooks.php`, shared fields in `mana
 | Name, short code, display label, number of songs | `tblSongbooks` | yes | yes | yes |
 | Official or unofficial | `IsOfficial` | yes | badge | yes |
 | Publisher (main one, text) | `Publisher` | yes | **no** | yes |
-| All publishers, with roles and notes | `tblSongbookPublishers`, `tblPublishers` | **no** | **no** | no |
+| All publishers, with roles and notes; city | `tblSongbookPublishers`, `tblPublishers`; `PublicationCity`, `PublicationCityId` | **no** | **no** | no |
 | Year or edition (free text) | `PublicationYear` | yes | **no** | yes |
-| City | `PublicationCity`, `PublicationCityId` | **no** | **no** | no |
 | Copyright line, affiliation | `Copyright`, `Affiliation` | yes | **no** | yes |
 | Language | `Language` | yes | only as a hidden page setting | yes |
 | Book itself marked public domain | `IsPublicDomain` | yes | yes | **no** |
@@ -59,9 +58,8 @@ Editor page: `/manage/songbooks` (`manage/songbooks.php`, shared fields in `mana
 ### 2.3 What a restricted reader sees (server side, so web and apps agree)
 - A book with no visible song does not exist: 404, and not named under `related` or `parent` (fault c). Any error hides it.
 - Facts about a visible book (publisher, year, city, copyright line, numbers) are shown as they are.
-- **Links:** only the types official, information, authority and social. Read, sheet music, listen, watch, purchase, other and any new type are left out, because they can lead to copyrighted words and music (D-018). In the recorded list this hides the four Internet Archive scans.
-- The description follows question 1.
-- "Public domain" on the book is information only and never unlocks anything.
+- **Links:** only the types official, information, authority and social. Read, sheet music, listen, watch, purchase, other and any new type are left out, because they can lead to copyrighted words and music (D-018). In the recorded list this hides the four Internet Archive scans, including two of old books (1845 and 1900); a safe loss, because nobody has confirmed a whole scan.
+- The description follows question 1. "Public domain" on the book is information only and never unlocks anything.
 
 ### 2.4 The Apple details screen
 **Opening it:** an "i" button (`info.circle`, spoken as "About this songbook") in the songbook's toolbar, always there, first in the group. It opens a sheet with a Done button: half height or full on iPhone, a normal sheet on iPad, Mac and Vision. Command-I on Mac and iPad. The order in which buttons drop into the "more" menu on a crowded iPhone Duo bar: Share, Save, then "i".
@@ -82,10 +80,8 @@ Editor page: `/manage/songbooks` (`manage/songbooks.php`, shared fields in `mana
 - **Links** open in the person's own browser, only if `http` or `https`, spoken as "Opens in your browser". **Purchase links are left out of the Apple apps** until Apple's current rules on outside shops are checked (none exist in the recorded list).
 - **Text size and VoiceOver:** system text sizes only; label above value at the largest sizes; headings marked; each row read as one sentence ("Published, 1985"); the description read in its own language.
 - **Loading and offline:** it opens at once with what the app already holds and refreshes quietly, so there is no spinner, and it works offline whenever the songbook screen does. If the reader changes (sign-out), the sheet closes.
-- **Apple TV:** the same screen, read-only, from the Songbooks tab and from a songbook opened on Home. A TV has no browser, so links show as names only and nothing is tappable except related books. Each block can take focus, so the remote can scroll it.
-- **Apple Watch:** nothing. It has no songbook screen (D-030).
-
-**One source:** `SongbookDetails.swift` is a pure list-maker (songbook in; sections and rows out; "can open links" as a setting). `SongbookDetailsView.swift` draws it for every device. `ExternalLinksSection` is reused after its fix. All new model fields are optional: a songbook is stored inside the saved place in the app, and a required field would make an older saved place unreadable.
+- **Apple TV:** the same screen, read-only, from the Songbooks tab and from a songbook opened on Home. A TV has no browser, so links show as names only and nothing is tappable except related books. Each block can take focus, so the remote can scroll it. **Apple Watch:** nothing; it has no songbook screen (D-030).
+- **One source:** `SongbookDetails.swift` is a pure list-maker (songbook in; sections and rows out; "can open links" as a setting). `SongbookDetailsView.swift` draws it for every device. `ExternalLinksSection` is reused after its fix. All new model fields are optional: a songbook is stored inside the saved place in the app, and a required field would make an older saved place unreadable.
 
 ### 2.5 The website
 An "About this songbook" button with the same icon under the page title opens the same sections in the same order, on the page itself (a plain HTML `<details>` block in a new shared partial: works by keyboard, needs no script, safe in a shared cached page, rules #6 and #30). "Compiled by", "Also known as", "Public Domain" and the links card move into it. Closed at first, so the song list stays near the top. Publishers link to their existing pages. `lang` is set on the description.
@@ -107,10 +103,8 @@ One builder at a time. Steps 5 to 7 start only when the Apple files being change
 | 9 | Review of the whole change, then a second AI tool (rule A6) | Opus, high | Serious problems fixed, only the fixes re-checked, three rounds at most |
 
 **Every new guard must be proven able to fail** (break the code, see red, restore, note it in the file header; rule #34).
-**Build check after steps 5 to 7, unsigned:** `bash appApple/Scripts/check.sh build`, plus the visionOS build command in `docs/plans/apple-home-review-2376.md`. Not possible means NOT RUN.
-**By eye:** a nearly empty book (Mission Praise) and a full one (Seventh-day Adventist Hymnal) on iPhone, iPad, Mac, Vision and TV; largest text size; VoiceOver.
-**Owner step after the code is live on all three sites (they share one database):** press the "Songbook descriptions" card on `/manage/setup-database`. Until then everything else works and the box is hidden.
-**Later:** Android joins #2293 (D-028).
+**Build check after steps 5 to 7, unsigned:** `bash appApple/Scripts/check.sh build`, plus the visionOS build command in `docs/plans/apple-home-review-2376.md`. Not possible means NOT RUN. **By eye:** a nearly empty book (Mission Praise) and a full one (Seventh-day Adventist Hymnal) on iPhone, iPad, Mac, Vision and TV; largest text size; VoiceOver.
+**Owner step after the code is live on all three sites (they share one database):** press the "Songbook descriptions" card on `/manage/setup-database`. Until then everything else works and the box is hidden. **Later:** Android joins #2293 (D-028).
 
 ## 4. Owner questions
 
@@ -131,9 +125,6 @@ One builder at a time. Steps 5 to 7 start only when the Apple files being change
 ### Settled from principles (no answer needed; say if you disagree)
 - Plain text, 2,000 characters, too long is refused rather than cut (never lose typing).
 - Empty details are left out, not shown as "unknown". The apps and the website share the same order and wording.
-- Outside links that could lead to copyrighted words or music are hidden from restricted readers (follows D-018).
-- Purchase links stay out of the Apple apps until Apple's rules are checked.
-- Facts such as publisher, year and copyright line are shown to everyone who can see the book.
-- Editors' working settings (default rights, display order, disabled) are never shown.
-- The TV version is read-only and the Watch has none.
+- Restricted readers do not get outside links that could lead to copyrighted words or music (D-018); they do get facts such as publisher, year and copyright line. Purchase links stay out of the Apple apps until Apple's rules are checked.
+- Editors' working settings (default rights, display order, disabled) are never shown. The TV version is read-only and the Watch has none.
 - No automatic filling-in of descriptions from library records or other sites, because that text belongs to someone else.
