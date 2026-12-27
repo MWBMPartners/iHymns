@@ -59,7 +59,7 @@ Every row answers **409** with `reason: "email_in_use"` (the word already used b
 | `.sql/backup.php` | Writes generated columns | Leave them out, finding them from the database, never from a typed list. Prove with a real restore |
 | `accountExportAccountRow()` in `includes/account_export.php` | Exports every safe column | Leave `EmailKey` out: it only repeats the address |
 
-**People's messages.** `email_in_use` on sign-up: "That email address is already used by another account. Sign in instead, or use another address." The website shows the server's sentence for sign-up, code and Apple sign-in, so `auth-window.js` and `apple-signin.js` need no new wording; check that the 409 is shown. The Apple app's sign-up already covers a 409 with "That username or email address is already in use...", and its account screen already knows `email_in_use`. **No Swift change is needed.** The app has no Sign in with Apple screen yet.
+**People's messages.** `email_in_use` on sign-up: "That email address is already used by another account. Sign in instead, or use another address." The website shows the server's sentence for sign-up, code and Apple sign-in, so `auth-window.js` and `apple-signin.js` need no new wording; check that the 409 is shown. The Apple app's sign-up already covers a 409 with "That username or email address is already in use...", and its account screen already knows `email_in_use`. The app has no Sign in with Apple screen yet. **One Swift change:** its emailed-code sign-in would show "Something went wrong (error 409)". Show the emailed-code sentence above for a 409 there, in the sign-in message that #2367 adds to `LoginView.swift`.
 
 **Password reset (`generatePasswordResetToken()`).** It takes the first row matching a username *or* an address. Change it to: exact username first; otherwise the address, and if several active accounts match, send nothing and log `ambiguous`. The person still sees the same "if that account has an email" answer.
 **An unconfirmed address stays allowed for a reset.** The link goes only to that mailbox, so only its owner can use it. Refusing would lock out anyone who forgot their password before confirming. It is also how the real owner gets back an address somebody else signed up with. This does not weaken D-066: a reset link proves the mailbox, a typed address does not.
@@ -99,7 +99,7 @@ A test about shared addresses (including the one planned in #2367) builds its ta
 | 5 | Full PHP and Node runs, five-server run, Opus review, Codex review | Opus, Codex |
 
 Write the failing test first. Commit and push after each step, marked "not yet reviewed" until step 5. **Retry limit:** two attempts at a failing step, then stop and report. Reviews: three rounds at most, serious faults only.
-Steps 1 to 2 of #2367 edit the same functions. Do one plan's server steps completely before the other's; #2367 first is simplest. Do not touch any Apple file.
+Steps 1 to 2 of #2367 edit the same functions. Do one plan's server steps completely before the other's; #2367 first is simplest. The one Swift change (with a test in `AccountFormsTests.swift`; red when the 409 case is removed) goes in step 2, after #2367 step 4 and only when nobody else has uncommitted work in `LoginView.swift`. Touch no other Apple file.
 ## 8. Going live (owner)
 1. Put the code on all three sites. They share one database, so the rule reaches all of them at once.
 2. Run the card as report only and settle any pairs, until it says "Ready to apply".
