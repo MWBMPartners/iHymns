@@ -203,7 +203,7 @@ extension AppRootViewModel {
         if let open = try? await offlineStore.openAccount() {
             var leaving = false
             if case .open(let known) = monitor.accountState, known.openId == open.openId { leaving = true }
-            for late in lateDeletes where leaving {
+            for late in lateDeletes where leaving && late.owner == open.owner {
                 _ = try? await offlineStore.editSetlist(owner: open.owner, setlistId: late.id) { current in current == nil ? .unchanged : .remove }
             }
             await closeOnDevice(open, leaving: leaving, discarding: agreed?.marks)

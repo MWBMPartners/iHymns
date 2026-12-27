@@ -97,6 +97,8 @@ struct SignOutAgreement: Sendable, Equatable {
     let deleteIds: Set<String>
     /// The highest queue number of the waiting settings changes.
     let settingsNumber: Int
+    /// A queue number below every real one: keeps every waiting settings change.
+    static let keepAllSettings = -1
 }
 
 extension AppRootViewModel {
@@ -106,7 +108,14 @@ extension AppRootViewModel {
     func marksAgreedToDiscard(discardUnsent: Bool) async -> SignOutAgreement {
         guard discardUnsent else { return SignOutAgreement(marks: [], deleteIds: [], settingsNumber: 0) }
         var marks = Set<String>()
-        if let open = try? await offlineStore.openAccount(), let read = try? await offlineStore.unsentChangeMarks(owner: open.owner) { marks = read }
+        // The waiting changes cannot be read, so nothing at all is agreed: no mark, no waiting delete and no settings
+        // change (a queue number below every real one keeps all of them).
+        let keepEverything = SignOutAgreement(marks: [], deleteIds: [], settingsNumber: SignOutAgreement.keepAllSettings)
+        do {
+            if let open = try await offlineStore.openAccount() { marks = try await offlineStore.unsentChangeMarks(owner: open.owner) }
+        } catch {
+            return keepEverything
+        }
         let settings = currentUser.map { profileSync.highestPendingNumber(userId: $0.id) } ?? 0
         return SignOutAgreement(marks: marks, deleteIds: Set(pendingSetlistDeletes.map(\.id)), settingsNumber: settings)
     }

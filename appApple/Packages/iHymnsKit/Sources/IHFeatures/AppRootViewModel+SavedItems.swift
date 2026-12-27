@@ -94,8 +94,12 @@ extension AppRootViewModel {
     /// Applies `transform` to the stored set list. Goes to the open account, or to the device's own items when no one
     /// is signed in. Returns false when nothing can be edited (connecting) or the save failed.
     @discardableResult
-    func applySetlistEdit(_ setlistId: String, _ transform: @escaping @Sendable (Setlist?) -> SavedEdit<Setlist>) async -> Bool {
+    ///
+    /// `expectingOwner` is for a delayed edit (a delete whose Undo time ran out): the owner is read here, after the
+    /// refresh, and the edit is made only when it is still the owner the edit was meant for.
+    func applySetlistEdit(_ setlistId: String, expectingOwner: SavedOwner? = nil, _ transform: @escaping @Sendable (Setlist?) -> SavedEdit<Setlist>) async -> Bool {
         guard let owner = await refreshAccountState().editOwner else { return false }
+        if let expectingOwner, owner != expectingOwner { return false }
         guard let snapshot = try? await offlineStore.editSetlist(owner: owner, setlistId: setlistId, transform) else { return false }
         show(snapshot)
         await refreshSyncStatus()

@@ -73,7 +73,8 @@ extension AppRootViewModel {
         guard let position = pendingSetlistDeletes.firstIndex(where: { $0.id == setlistId }) else { return }
         // From here Undo is not offered or accepted: the delete is being carried out.
         // A delete chosen under one person never touches another's lists: if the owner on screen changed, it is dropped.
-        guard pendingSetlistDeletes[position].owner == syncMonitor.savedOwner else {
+        let chosenUnder = pendingSetlistDeletes[position].owner
+        guard let chosenUnder, chosenUnder == syncMonitor.savedOwner else {
             pendingSetlistDeletes.remove(at: position)
             setlistUndoTimers.removeValue(forKey: setlistId)?.cancel()
             return
@@ -82,7 +83,8 @@ extension AppRootViewModel {
         let timer = setlistUndoTimers.removeValue(forKey: setlistId)
         if cancelTimer { timer?.cancel() }
         // The set list stays "held" while the delete runs, so a refresh in between cannot show it again.
-        await removeStoredSetlist(setlistId)
+        // The owner is checked again inside the edit, after the account state is refreshed and just before the delete.
+        await removeStoredSetlist(setlistId, expectingOwner: chosenUnder)
         pendingSetlistDeletes.removeAll { $0.id == setlistId }
     }
 
