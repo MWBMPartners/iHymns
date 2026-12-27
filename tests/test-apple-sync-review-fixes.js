@@ -78,7 +78,21 @@ const checks = {
     },
     'a delete that comes due is carried out only for the person it was chosen under': (s) => {
         const b = body(s.undo, 'commitSetlistDelete');
-        return [/\.owner == syncMonitor\.savedOwner/.test(b) && b.indexOf('.owner ==') < b.indexOf('isCommitting = true'), b];
+        return [/chosenUnder == syncMonitor\.savedOwner/.test(b) && b.indexOf('chosenUnder ==') < b.indexOf('isCommitting = true'), b];
+    },
+    'a store that cannot be read agrees nothing at all, not even waiting deletes or settings': (s) => {
+        const b = body(s.signout, 'marksAgreedToDiscard');
+        const c = b.indexOf('catch');
+        return [c > 0 && /return keepEverything/.test(b.slice(c)) && /keepAllSettings/.test(b) && /deleteIds: \[\]/.test(b), b];
+    },
+    'a due delete checks its owner after the refresh, just before the edit, and a late delete uses the captured owner': (s) => {
+        const e = body(s.saved, 'applySetlistEdit');
+        const r = body(s.auth, 'resetLocalUserState');
+        const u = body(s.undo, 'commitSetlistDelete');
+        const ref = e.indexOf('refreshAccountState()');
+        const chk = e.indexOf('owner != expectingOwner');
+        const ed = e.indexOf('offlineStore.editSetlist');
+        return [ref >= 0 && chk > ref && ed > chk && /expectingOwner:\s*chosenUnder/.test(u) && /late\.owner == open\.owner/.test(r), e + u];
     },
     'what was agreed is never read as "everything": a failed read agrees nothing, and later deletes and settings are kept': (s) => {
         const b = body(s.signout, 'marksAgreedToDiscard');
@@ -170,8 +184,10 @@ const damage = {
     'two saved copies are the same only when words, plan and expiry all match': (s) => ({ ...s, versions: s.versions.replace("$newest['SlotsJson']", "$newest['Name']").replace("$newest['SlotsJson']", "$newest['Name']") }),
     'a 401 to the lookup of who is signed in ends the sign-in like any other 401': (s) => ({ ...s, auth: s.auth.replace('.unauthorized', '.offline') }),
     'a rejected sign-in clears the waiting deletes and the licensed content as a sign-out does': (s) => ({ ...s, rejectedVm: s.rejectedVm.replace('cancelSetlistUndoTimers()', 'noteIt()') }),
-    'a delete that comes due is carried out only for the person it was chosen under': (s) => ({ ...s, undo: s.undo.replace('.owner == syncMonitor.savedOwner', '.owner == .device') }),
+    'a delete that comes due is carried out only for the person it was chosen under': (s) => ({ ...s, undo: s.undo.replace('chosenUnder == syncMonitor.savedOwner', 'chosenUnder == .device') }),
     'what was agreed is never read as "everything": a failed read agrees nothing, and later deletes and settings are kept': (s) => ({ ...s, auth: s.auth.replace('keepingChangesAfter: agreed?.settingsNumber', 'keepingChangesAfter: nil') }),
+    'a store that cannot be read agrees nothing at all, not even waiting deletes or settings': (s) => ({ ...s, signout: s.signout.replace('return keepEverything', 'return SignOutAgreement(marks: [], deleteIds: [], settingsNumber: 0)') }),
+    'a due delete checks its owner after the refresh, just before the edit, and a late delete uses the captured owner': (s) => ({ ...s, saved: s.saved.replace('owner != expectingOwner', 'false') }),
     'a failed clear-out after account deletion is not ignored': (s) => ({ ...s, deletion: s.deletion + '\n try? await offlineStore.forgetAccount(accountId: 1)' }),
     'the clear-out of leaving never swallows an error without closing the record': (s) => ({ ...s, auth: s.auth.replace(/closeRecordWithRetries\(openId:/g, 'closeIt(openId:') }),
     'two stored lists are the same only when their extras match too': (s) => ({ ...s, items: s.items.replace('relocatedExtras(first.extras) == relocatedExtras(second.extras)', 'true') }),

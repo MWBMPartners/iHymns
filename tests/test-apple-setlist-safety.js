@@ -129,7 +129,7 @@ function judgeUndo(undo, setlists, primary, signOut, auth, list) {
     const sec = /setlistUndoWindow:\s*Duration\s*=\s*\.seconds\((\d+)\)/.exec(primary);
     if (!m || !sec || Number(m[1]) !== Number(sec[1]) * 1000) problems.push('the Undo time differs from the website (' + (m && m[1]) + ' ms vs ' + (sec && sec[1]) + ' s)');
     const real = funcBody(undo, 'commitSetlistDelete');
-    if (!/removeStoredSetlist\(setlistId\)/.test(real)) problems.push('the real delete does not go through the one store edit (removeStoredSetlist)');
+    if (!/removeStoredSetlist\(setlistId(?:,\s*expectingOwner:[^)]*)?\)/.test(real)) problems.push('the real delete does not go through the one store edit (removeStoredSetlist)');
     const request = funcBody(undo, 'requestDeleteSetlist');
     if (/removeStoredSetlist|deleteSetlist\(|syncAccount|apiClient/.test(request)) problems.push('requesting a delete sends or deletes at once');
     if (!/Task\.sleep\(for:\s*window\)/.test(request)) problems.push('there is no wait before the real delete');

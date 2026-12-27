@@ -132,15 +132,35 @@ struct AccountSyncReviewRound2Tests {
 
     // MARK: - An unreadable store never clears
 
-    @Test("when the waiting changes cannot be read, nothing is agreed and nothing is cleared (red if unknown means everything)")
+    @Test("when the waiting changes cannot be read, nothing at all is agreed: no mark, no waiting delete, no settings change (red if unknown means some are discarded)")
     func unreadableMeansKeep() async throws {
         try await MockTransportLock.shared.withLock { @MainActor () async throws in
             defer { MockURLProtocol.requestHandler = nil }
             let viewModel = try await offlineViewModel()
             await viewModel.toggleFavorite(songId: try song("MP-1"), title: "One", songbookAbbreviation: "MP", number: 1)
+            let list = await viewModel.createSetlist(name: "Sunday")
+            viewModel.requestDeleteSetlist(list.id)
             try await viewModel.offlineStore.closeDatabaseForTesting()
             let agreed = await viewModel.marksAgreedToDiscard(discardUnsent: true)
             #expect(agreed.marks.isEmpty)
+            #expect(agreed.deleteIds.isEmpty)
+            #expect(agreed.settingsNumber == SignOutAgreement.keepAllSettings)
+        }
+    }
+
+    @Test("a delete whose Undo time runs out is made only for the owner it was chosen under, checked after the refresh (red if it goes to whoever is open then)")
+    func dueDeleteChecksOwnerAfterRefresh() async throws {
+        try await MockTransportLock.shared.withLock { @MainActor () async throws in
+            defer { MockURLProtocol.requestHandler = nil }
+            let viewModel = try await offlineViewModel()
+            let list = await viewModel.createSetlist(name: "Sunday")
+            _ = try await viewModel.offlineStore.editSetlist(owner: .device, setlistId: list.id) { _ in .save(list) }
+            viewModel.requestDeleteSetlist(list.id)
+            // The sign-in ends while the screen still shows the first person's lists; the refresh then finds no account.
+            try await viewModel.sessionController.signOut()
+            await viewModel.commitSetlistDelete(list.id)
+            let device = try await viewModel.offlineStore.savedSetlistRows(owner: .device)
+            #expect(device.count == 1 && device[0].isRemoved == false)
         }
     }
 
@@ -165,5 +185,12 @@ struct AccountSyncReviewRound2Tests {
         store.save(state, userId: 7)
         coordinator.forget(userId: 7)
         #expect(store.load(userId: 7).outbox.isEmpty)
+        // Keeping everything (an unreadable store) keeps them for their own person only: another person's notebook is separate.
+        store.save(state, userId: 7)
+        coordinator.forget(userId: 7, keepingChangesAfter: SignOutAgreement.keepAllSettings)
+        #expect(Set(store.load(userId: 7).outbox.keys) == ["a", "b"])
+        #expect(store.load(userId: 8).outbox.isEmpty)
+        coordinator.forget(userId: 8)
+        #expect(Set(store.load(userId: 7).outbox.keys) == ["a", "b"])
     }
 }
