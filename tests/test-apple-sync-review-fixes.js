@@ -52,6 +52,8 @@ const sources = () => ({
     signout: swift('AppRootViewModel+SignOutCheck.swift'),
     coordinator: swift('ProfileSyncCoordinator.swift'),
     engine: swift('ProfileSyncEngine.swift'),
+    profileVm: swift('AppRootViewModel+ProfileSync.swift'),
+    outside: files.filter((f) => /\.swift$/.test(f) && !/\/Tests\//.test(f) && !/ProfileSync[A-Za-z]*\.swift$/.test(f)).map((f) => stripSwift(read(f), { blankStrings: true })).join('\n'),
     versions: stripPhp(read('appWeb/public_html/includes/setlist_versions.php')),
 });
 
@@ -90,10 +92,13 @@ const checks = {
         const r = body(s.auth, 'resetLocalUserState');
         return [!/pendingSetlistDeletes|lateDeletes|unsavedDeletes|isCommitting/.test(r) && /endSetlistUndoOffers\(\)/.test(r) && !/expectingOwner|withoutHeldDeletes/.test(s.saved + s.setlists), r.slice(0, 300)];
     },
-    'display settings shared by several people are put back to the own state of the person when another person synced them last': (s) => {
-        const b = body(s.engine, 'sync');
-        const f = body(s.engine, 'putBackOwnChoicesIfPersonChanged');
-        return [b.indexOf('putBackOwnChoicesIfPersonChanged(') > 0 && b.indexOf('putBackOwnChoicesIfPersonChanged(') < b.indexOf('pull(') && /deviceOwner\(\)/.test(f) && /state\.outbox\[binding\.id\]/.test(f) && /state\.baseline\[binding\.id\]/.test(f) && /setDeviceOwner\(userId\)/.test(f), b + f];
+    'the engine only reads this device and loads the notebook: every write goes through landing, which checks the owner and the sign-in and never waits': (s) => {
+        const land = body(s.coordinator, 'land');
+        return [!/local\.write|stateStore\.save|setDeviceOwner/.test(s.engine) && /deviceOwner\(\) == userId/.test(land) && /stillCurrent\(\)/.test(land) && !/\bawait\b/.test(land) && land.indexOf('deviceOwner()') < land.indexOf('local.write'), land.slice(0, 300)];
+    },
+    'the settings go to the signed-in person before the paused check, and only the settings sync files record who they belong to': (s) => {
+        const b = body(s.profileVm, 'syncProfileSettings');
+        return [b.indexOf('takeOver(userId:') > 0 && b.indexOf('takeOver(userId:') < b.indexOf('writesPausedNow') && !/setDeviceOwner/.test(s.outside), b.slice(0, 300)];
     },
     'what was agreed is never read as "everything": a failed read agrees nothing, and later settings changes are kept': (s) => {
         const b = body(s.signout, 'marksAgreedToDiscard');
@@ -189,7 +194,8 @@ const damage = {
     'what was agreed is never read as "everything": a failed read agrees nothing, and later settings changes are kept': (s) => ({ ...s, auth: s.auth.replace('keepingChangesAfter: agreed?.settingsNumber', 'keepingChangesAfter: nil') }),
     'a store that cannot be read agrees nothing at all, not even settings': (s) => ({ ...s, signout: s.signout.replace('return keepEverything', 'return SignOutAgreement(marks: [], settingsNumber: 0)') }),
     'leaving never keeps its own list of waiting deletes: a delete is already a marked row': (s) => ({ ...s, auth: s.auth.replace('endSetlistUndoOffers()', 'pendingSetlistDeletes = []') }),
-    'display settings shared by several people are put back to the own state of the person when another person synced them last': (s) => ({ ...s, engine: s.engine.replace('putBackOwnChoicesIfPersonChanged(state, userId: userId)\n        do', 'do') }),
+    'the engine only reads this device and loads the notebook: every write goes through landing, which checks the owner and the sign-in and never waits': (s) => ({ ...s, coordinator: s.coordinator.replace('stateStore.deviceOwner() == userId, ', '') }),
+    'the settings go to the signed-in person before the paused check, and only the settings sync files record who they belong to': (s) => ({ ...s, profileVm: s.profileVm.replace('        profileSync.takeOver(userId: userId)\n', '').replace('let session = syncMonitor.sessionNumber', 'profileSync.takeOver(userId: userId); let session = syncMonitor.sessionNumber') }),
     'a failed clear-out after account deletion is not ignored': (s) => ({ ...s, deletion: s.deletion + '\n try? await offlineStore.forgetAccount(accountId: 1)' }),
     'the clear-out of leaving never swallows an error without closing the record': (s) => ({ ...s, auth: s.auth.replace(/closeRecordWithRetries\(openId:/g, 'closeIt(openId:') }),
     'two stored lists are the same only when their extras match too': (s) => ({ ...s, items: s.items.replace('relocatedExtras(first.extras) == relocatedExtras(second.extras)', 'true') }),

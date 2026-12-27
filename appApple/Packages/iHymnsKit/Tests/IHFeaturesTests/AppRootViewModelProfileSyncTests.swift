@@ -39,10 +39,10 @@ struct AppRootViewModelProfileSyncTests {
     }
 
     @MainActor
-    private func makeViewModel() throws -> AppRootViewModel {
+    private func makeViewModel(suite: String? = nil) throws -> AppRootViewModel {
         let apiClient = APIClient(environment: .dev, session: MockURLProtocol.makeSession(), retryBaseDelaySeconds: 0.001)
         // swiftlint:disable:next force_unwrapping
-        let defaults = UserDefaults(suiteName: "ih-profile-vm-tests-\(UUID().uuidString)")!
+        let defaults = UserDefaults(suiteName: suite ?? "ih-profile-vm-tests-\(UUID().uuidString)")!
         return AppRootViewModel(
             sessionController: SessionController(tokenStore: MemoryStore(), apiClient: apiClient),
             apiClient: apiClient,
@@ -107,6 +107,60 @@ struct AppRootViewModelProfileSyncTests {
 
             await viewModel.syncProfileSettings()
             #expect(counter.current == 1)                               // not asked again
+        }
+    }
+
+    @Test("B6: with saving paused, or offline, person 7 still does not see the earlier person's settings (red if the take-over runs after the paused check)")
+    func takeOverIsBeforePausedCheck() async throws {
+        try await MockTransportLock.shared.withLock { () async throws in
+            defer { MockURLProtocol.requestHandler = nil }
+            for paused in [true, false] {
+                MockURLProtocol.requestHandler = { request in
+                    if Self.action(of: request) == "auth_me" {
+                        return (Self.response(status: 200), Data(#"{"user":{"id":7,"username":"j","display_name":"J","role":"user"}}"#.utf8))
+                    }
+                    return (Self.response(status: 503), Data())                // offline for everything else
+                }
+                let suite = "ih-profile-vm-b6-\(UUID().uuidString)"
+                // swiftlint:disable:next force_unwrapping
+                let defaults = UserDefaults(suiteName: suite)!
+                ProfileSyncStateStore(defaults: defaults).setDeviceOwner(3)    // person 3 used the device last
+                defaults.set("dark", forKey: "ihAppearanceTheme")
+                let viewModel = try await makeViewModel(suite: suite)
+                try await signInAndLoadUser(viewModel)
+                await MainActor.run { viewModel.appStatus = AppStatus(profileSync: true, accountWrites: paused ? false : nil) }
+                await viewModel.syncProfileSettings()
+                #expect(defaults.object(forKey: "ihAppearanceTheme") == nil)
+            }
+        }
+    }
+
+    @Test("B9: a run that finds the engine busy is tried again afterwards (red if busy is only noted)")
+    func busyRunsAgain() async throws {
+        try await MockTransportLock.shared.withLock { () async throws in
+            defer { MockURLProtocol.requestHandler = nil }
+            let counter = LockedCounter()
+            MockURLProtocol.requestHandler = { request in
+                switch Self.action(of: request) {
+                case "auth_me":
+                    return (Self.response(status: 200), Data(#"{"user":{"id":7,"username":"j","display_name":"J","role":"user"}}"#.utf8))
+                case "profile_sync":
+                    if counter.increment() == 1 { Thread.sleep(forTimeInterval: 0.6) }   // the first run holds the engine
+                    return (Self.response(status: 200), Data(#"{"cursor":0}"#.utf8))
+                default:
+                    return (Self.response(status: 200), Data("{}".utf8))
+                }
+            }
+            let viewModel = try await makeViewModel()
+            try await signInAndLoadUser(viewModel)
+            await MainActor.run { viewModel.appStatus = AppStatus(profileSync: true) }
+            let first = Task { await viewModel.syncProfileSettings() }
+            try await Task.sleep(for: .milliseconds(200))
+            await viewModel.syncProfileSettings()                               // finds the engine busy
+            await first.value
+            let seen = counter.current
+            try await Task.sleep(for: .seconds(2.5))                            // the repeat waits a moment, then runs
+            #expect(counter.current > seen)
         }
     }
 }

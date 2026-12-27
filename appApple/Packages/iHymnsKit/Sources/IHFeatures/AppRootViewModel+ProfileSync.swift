@@ -26,6 +26,8 @@ extension AppRootViewModel {
     /// ELI5: "Catch up my settings with my account."
     public func syncProfileSettings() async {
         guard await isSignedInNow(), appStatus?.profileSync == true, let userId = currentUser?.id else { return }
+        // D-065 rule B: the display settings go to this person before anything else, even when saving is paused.
+        profileSync.takeOver(userId: userId)
         // #2300 A6: while saving is paused nothing is sent; the changes stay in the outbox and are counted.
         if writesPausedNow { await refreshSyncStatus(); return }
         let session = syncMonitor.sessionNumber
@@ -38,8 +40,17 @@ extension AppRootViewModel {
         case .done: await noteSyncSuccess()
         case .paused: syncMonitor.noteFailure(AccountPausedSignal.paused); await refreshSyncStatus()
         case .failed: syncMonitor.failure = .other; await refreshSyncStatus()
-        case .off, .busy: await refreshSyncStatus()
+        case .off: await refreshSyncStatus()
+        // A run that was already going may be for the person before: try again for this one, a moment later.
+        case .busy: profileSync.schedule { [weak self] in await self?.syncProfileSettings() }; await refreshSyncStatus()
         }
+    }
+
+    /// Gives the device's display settings to the person now known, when they were someone else's. Does nothing unless
+    /// the site has the account sync switched on and the person is known.
+    func takeOverDeviceSettingsIfPersonChanged() {
+        guard appStatus?.profileSync == true, let userId = currentUser?.id else { return }
+        profileSync.takeOver(userId: userId)
     }
 
     /// Call when a shared setting changed on this device (or may have): syncs after a short pause.

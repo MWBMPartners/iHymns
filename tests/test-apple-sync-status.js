@@ -434,7 +434,8 @@ function judgeTied(api, net, engine, coord, endpoints) {
     if (!/currentSignIn\(\)/.test(sync) || !/profileSyncRead\(cursor: cursor, signedInAs: signIn\)/.test(sync) || !/profileSyncSend\(request, signedInAs: signIn\)/.test(sync)) p.push('a settings run does not use the sign-in it started with for every request');
     if (!/guard stillCurrent\(\)/.test(sync)) p.push('the coordinator records an outcome for a person who is no longer signed in');
     const run = funcBody(engine, 'sync');
-    if (!/ensureCurrent\(transport\)/.test(run) || !/if await transport\.isCurrent\(\) \{ stateStore\.save\(state, userId: userId\) \} else \{ return \.failed \}/.test(run)) p.push('the settings run does not stop or skip saving after the sign-in changed');
+    const landing = coord.slice(coord.indexOf('func land('), coord.indexOf('func takeOver('));
+    if (!/ensureCurrent\(transport\)/.test(run) || /stateStore\.save/.test(run) || !/stillCurrent\(\)/.test(landing) || !/stateStore\.save\(state, userId: userId\)/.test(landing)) p.push('the settings run does not stop or skip saving after the sign-in changed');
     const pull = funcBody(engine, 'pull');
     if (!/ensureCurrent\(transport\)[\s\S]*transport\.read\(from\)[\s\S]*ensureCurrent\(transport\)/.test(pull)) p.push('the read loop does not check the sign-in around each read');
     const push = funcBody(engine, 'push');
@@ -447,7 +448,7 @@ check('self-test: a retry that uses the current sign-in is caught', judgeTied(ap
 check('self-test: a request that does not refuse a changed sign-in is caught', judgeTied(apiClientSrc, mutate(netSrc, /expected\.token != bearerToken/, 'false'), engineSrc, coordSrc, endpointSrc).length > 0);
 check('self-test: a settings send without the sign-in is caught', judgeTied(apiClientSrc, netSrc, engineSrc, mutate(coordSrc, /profileSyncSend\(request, signedInAs: signIn\)/, 'profileSyncSend(request)'), endpointSrc).length > 0);
 check('self-test: no check around a send is caught', judgeTied(apiClientSrc, netSrc, mutate(engineSrc, /(reply = try await transport\.send\(request\)\n)\s*try await ensureCurrent\(transport\)\n/, '$1'), coordSrc, endpointSrc).length > 0);
-check('self-test: saving the notebook after sign-out is caught', judgeTied(apiClientSrc, netSrc, mutate(engineSrc, /if await transport\.isCurrent\(\) \{ stateStore\.save\(state, userId: userId\) \} else \{ return \.failed \}/, 'stateStore.save(state, userId: userId)'), coordSrc, endpointSrc).length > 0);
+check('self-test: saving the notebook after sign-out is caught', judgeTied(apiClientSrc, netSrc, engineSrc, mutate(coordSrc, /guard stateStore\.deviceOwner\(\) == userId, stillCurrent\(\) else \{ return false \}/, 'guard stateStore.deviceOwner() == userId else { return false }'), endpointSrc).length > 0);
 
 if (failures > 0) {
     console.log('\n' + failures + ' check(s) FAILED');

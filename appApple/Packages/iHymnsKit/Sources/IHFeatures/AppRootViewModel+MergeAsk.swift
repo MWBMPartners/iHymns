@@ -19,6 +19,7 @@ extension AppRootViewModel {
     /// What a sign-in does after the person is known: opens the account on this device, then sends and reads.
     func syncAfterSignIn(interactive: Bool = false) async {
         await refreshCurrentUser()
+        takeOverDeviceSettingsIfPersonChanged()
         // #2280 — the kind of reader depends on who is signed in (a licence), so ask again now.
         await refreshContentScope()
         await refreshAccountState()

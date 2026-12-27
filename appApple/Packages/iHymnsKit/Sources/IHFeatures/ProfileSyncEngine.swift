@@ -33,6 +33,12 @@
 //   409 `profile_sync_disabled` / `profile_sync_not_ready` -> `.off` (do
 //   nothing, stop trying), 409 `account_writes_off_here` -> `.paused` (the
 //   outbox is kept).
+// The engine NEVER writes the device's settings or the notebook itself (#2300, D-065 rule B). Everything it wants
+// written goes through `transport.land(writes, state)`, one function on the main thread that first checks the
+// settings are still this person's and the sign-in is still the one the run started with, and writes nothing if not
+// (`ProfileSyncCoordinator.land`). A page of answers, a batch's answer, the claim and the scan are each landed as
+// soon as they are worked out; the scan lands BEFORE anything is sent, so a scan that lands proves it read this
+// person's settings. A refused landing ends the run.
 // Only one sync runs at a time (`running`): a second call while one is in
 // flight returns `.busy`, which keeps the notebook from being overwritten.
 import Foundation
@@ -43,8 +49,8 @@ import IHModels
 ///
 /// ELI5: "Finished", "not switched on here", "saving paused", "try again later", or "already busy".
 enum ProfileSyncOutcome: Sendable, Equatable {
-    /// Finished. `changedLocal` says whether a setting on this device was changed from the account.
-    case done(changedLocal: Bool)
+    /// Finished. (Telling the screens a setting changed is the landing's job, not the caller's.)
+    case done
     /// The site does not use this (yet): stop trying until told otherwise.
     case off
     /// Saving is paused on this site: the changes are kept and sent later.
@@ -64,6 +70,17 @@ struct ProfileSyncTransport: Sendable {
     /// Whether the person this run started for is still the one signed in. Asked between requests and
     /// before anything is written; when it says no, the run stops and keeps nothing.
     var isCurrent: @Sendable () async -> Bool = { true }
+    /// The one way anything is written: the settings to put on the device (nil clears one) and the notebook to keep.
+    /// Returns false, having changed nothing, unless the settings are still this person's and the sign-in still current.
+    var land: @Sendable ([ProfileWrite], ProfileSyncState) async -> Bool = { _, _ in true }
+}
+
+/// One setting to put on the device: a value, or nil to clear it.
+///
+/// ELI5: "Set the theme to dark" / "forget the theme".
+struct ProfileWrite: Sendable, Equatable {
+    let binding: ProfileSettingBinding
+    let value: ProfileValue?
 }
 
 actor ProfileSyncEngine {
@@ -110,48 +127,33 @@ actor ProfileSyncEngine {
         defer { running = false }
 
         var state = stateStore.load(userId: userId)
-        var changedLocal = false
-        // The device's display settings are shared, so before anything is compared they are put back to this person's
-        // own state when someone else was the last to sync them here.
-        putBackOwnChoicesIfPersonChanged(state, userId: userId)
         do {
-            try await pull(&state, transport, &changedLocal)
+            try await pull(&state, transport)
             try await ensureCurrent(transport)
             scanLocalChanges(&state)
-            stateStore.save(state, userId: userId)
-            try await push(&state, userId: userId, transport, &changedLocal)
+            // The scan is landed before anything is sent: a scan that lands proves it read this person's settings.
+            try await land([], state, transport)
+            try await push(&state, userId: userId, transport)
             try await ensureCurrent(transport)
-            stateStore.save(state, userId: userId)
-            return .done(changedLocal: changedLocal)
+            try await land([], state, transport)
+            return .done
         } catch let error as APIError {
-            // After sign-out (or a different person signing in) the notebook is not written again.
-            if await transport.isCurrent() { stateStore.save(state, userId: userId) } else { return .failed }
+            // After sign-out (or a different person signing in) nothing is written again.
+            guard await transport.land([], state) else { return .failed }
             if case .server(let status, let message) = error, status == 409 {
                 if message == ProfileSyncReason.paused.rawValue { return .paused }
                 if message == ProfileSyncReason.disabled.rawValue || message == ProfileSyncReason.notReady.rawValue { return .off }
             }
             return .failed
         } catch {
-            if await transport.isCurrent() { stateStore.save(state, userId: userId) }
+            _ = await transport.land([], state)
             return .failed
         }
     }
 
-    /// When the last person whose settings were synced on this device is someone else, writes this person's own state to
-    /// the device: a change they kept waiting wins, else the value last agreed with their account, else "not set". So
-    /// another person's values are never taken for this person's changes, never sent to this person's account, and never
-    /// replace a change this person kept. The first person ever (nobody recorded yet) changes nothing.
-    private func putBackOwnChoicesIfPersonChanged(_ state: ProfileSyncState, userId: Int) {
-        defer { stateStore.setDeviceOwner(userId) }
-        guard let previous = stateStore.deviceOwner(), previous != userId else { return }
-        for binding in bindings {
-            guard let entry = schema.entry(id: binding.id), entry.sync == "profile_sync", entry.scope == "account" else { continue }
-            if let queued = state.outbox[binding.id] {
-                local.write(queued.operation == "set" ? queued.value : nil, to: binding)
-            } else {
-                local.write(state.baseline[binding.id]?.value, to: binding)
-            }
-        }
+    /// Lands `writes` and `state`. A refusal ends the run.
+    private func land(_ writes: [ProfileWrite], _ state: ProfileSyncState, _ transport: ProfileSyncTransport) async throws {
+        guard await transport.land(writes, state) else { throw APIError.notSignedIn }
     }
 
     /// Stops the run (nothing more is requested, applied or saved) when the sign-in it started with is gone.
@@ -161,7 +163,7 @@ actor ProfileSyncEngine {
 
     // MARK: - Reading
 
-    private func pull(_ state: inout ProfileSyncState, _ transport: ProfileSyncTransport, _ changedLocal: inout Bool) async throws {
+    private func pull(_ state: inout ProfileSyncState, _ transport: ProfileSyncTransport) async throws {
         let needFull = !state.claimed
         var from = needFull ? 0 : state.cursor
         var seen = Set<String>()
@@ -170,37 +172,40 @@ actor ProfileSyncEngine {
             let reply = try await transport.read(from)
             try await ensureCurrent(transport)
             for change in reply.changes { seen.insert(change.section + "." + change.key) }
-            if apply(reply, &state) { changedLocal = true }
+            let writes = apply(reply, &state)
             saveCursor(reply, &state)
+            // A page is landed as soon as it is applied, so the device and the notebook agree after every page.
+            try await land(writes, state, transport)
             from = reply.cursor
             if !reply.more {
-                if needFull { claimMissing(seen: seen, &state) }
+                if needFull {
+                    claimMissing(seen: seen, &state)
+                    try await land([], state, transport)
+                }
                 return
             }
         }
         // More pages than one sync follows: the rest is read next time (the cursor already moved on).
     }
 
-    /// Applies one reply's changes to the device, except settings still waiting in the outbox.
-    /// - Returns: whether any setting on the device changed.
-    private func apply(_ reply: ProfileSyncReply, _ state: inout ProfileSyncState) -> Bool {
-        var changed = false
+    /// Works out one reply's changes to the device, except settings still waiting in the outbox. Writes nothing itself.
+    /// - Returns: the settings to put on the device, in order.
+    private func apply(_ reply: ProfileSyncReply, _ state: inout ProfileSyncState) -> [ProfileWrite] {
+        var writes: [ProfileWrite] = []
         for change in reply.changes {
             let id = change.section + "." + change.key
             if state.outbox[id] != nil { continue }                     // the person's newer choice wins
             guard let binding = bindings.first(where: { $0.id == id }), let entry = schema.entry(id: id) else { continue }
             if change.deleted {
-                if local.read(binding) != nil { changed = true }
-                local.write(nil, to: binding)
+                writes.append(ProfileWrite(binding: binding, value: nil))
                 state.baseline[id] = ProfileBaselineEntry(value: nil)
             } else if let value = change.value, entry.validate(value) {
-                if local.read(binding) != value { changed = true }
-                local.write(value, to: binding)
+                writes.append(ProfileWrite(binding: binding, value: value))
                 state.baseline[id] = ProfileBaselineEntry(value: value)
             }
             // A value this build cannot judge (or one that is not valid) is left on the account, untouched.
         }
-        return changed
+        return writes
     }
 
     private func saveCursor(_ reply: ProfileSyncReply, _ state: inout ProfileSyncState) {
@@ -249,7 +254,7 @@ actor ProfileSyncEngine {
 
     // MARK: - Sending
 
-    private func push(_ state: inout ProfileSyncState, userId: Int, _ transport: ProfileSyncTransport, _ changedLocal: inout Bool) async throws {
+    private func push(_ state: inout ProfileSyncState, userId: Int, _ transport: ProfileSyncTransport) async throws {
         for _ in 0..<Self.maxBatches {
             let batch = nextBatch(state)
             if batch.isEmpty { return }
@@ -287,10 +292,11 @@ actor ProfileSyncEngine {
                     state.baseline[id] = ProfileBaselineEntry(value: local.read(binding))
                 }
             }
-            if apply(reply, &state) { changedLocal = true }
+            let writes = apply(reply, &state)
             saveCursor(reply, &state)
-            if reply.more { try await pull(&state, transport, &changedLocal) }
-            stateStore.save(state, userId: userId) // keep progress between batches
+            // Progress is landed after every batch.
+            try await land(writes, state, transport)
+            if reply.more { try await pull(&state, transport) }
         }
     }
 

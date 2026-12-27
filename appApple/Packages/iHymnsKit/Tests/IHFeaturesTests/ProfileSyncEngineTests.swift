@@ -31,6 +31,14 @@ final class FakeProfileServer: @unchecked Sendable {
     var reads: [Int] { lock.lock(); defer { lock.unlock() }; return readLog }
     var sends: [ProfileSyncRequest] { lock.lock(); defer { lock.unlock() }; return sendLog }
 
+    /// The transport whose landing goes through the real coordinator, for `userId` (the only way a run writes anything).
+    @MainActor
+    func transport(landingThrough coordinator: ProfileSyncCoordinator, userId: Int, stillCurrent: @escaping @MainActor () -> Bool = { true }) -> ProfileSyncTransport {
+        var base = transport
+        base.land = { writes, state in await coordinator.land(writes, state, userId: userId, stillCurrent: stillCurrent) }
+        return base
+    }
+
     var transport: ProfileSyncTransport {
         ProfileSyncTransport(
             read: { [self] cursor in
@@ -51,25 +59,39 @@ final class FakeProfileServer: @unchecked Sendable {
     }
 }
 
+/// The engine, the coordinator that lands its writes, and one throwaway set of defaults, shared by the sync tests.
+@MainActor
+struct ProfileHarness {
+    let engine: ProfileSyncEngine
+    let coordinator: ProfileSyncCoordinator
+    let defaults: UserDefaults
+    let local: ProfileLocalSettings
+    let store: ProfileSyncStateStore
+    let server = FakeProfileServer()
+
+    init() throws {
+        // swiftlint:disable:next force_unwrapping
+        defaults = UserDefaults(suiteName: "ih-profile-sync-tests-\(UUID().uuidString)")!
+        local = ProfileLocalSettings(defaults: defaults)
+        store = ProfileSyncStateStore(defaults: defaults)
+        let schema = try ProfileSchema.bundled()
+        engine = ProfileSyncEngine(schema: schema, local: local, stateStore: store, appVersion: "1.0.0")
+        coordinator = ProfileSyncCoordinator(schema: schema, defaults: defaults)
+    }
+
+    /// Takes the settings over for `userId` (as the app does first), then runs one sync that lands through the coordinator.
+    @discardableResult
+    func sync(userId: Int = 1, takingOver: Bool = true, stillCurrent: @escaping @MainActor () -> Bool = { true }) async -> ProfileSyncOutcome {
+        if takingOver { coordinator.takeOver(userId: userId) }
+        return await engine.sync(userId: userId, transport: server.transport(landingThrough: coordinator, userId: userId, stillCurrent: stillCurrent))
+    }
+}
+
+@MainActor
 @Suite("ProfileSyncEngine (I4)", .serialized)
 struct ProfileSyncEngineTests {
 
-    private struct Harness {
-        let engine: ProfileSyncEngine
-        let defaults: UserDefaults
-        let local: ProfileLocalSettings
-        let store: ProfileSyncStateStore
-        let server = FakeProfileServer()
-    }
-
-    private func makeHarness() throws -> Harness {
-        // swiftlint:disable:next force_unwrapping
-        let defaults = UserDefaults(suiteName: "ih-profile-sync-tests-\(UUID().uuidString)")!
-        let local = ProfileLocalSettings(defaults: defaults)
-        let store = ProfileSyncStateStore(defaults: defaults)
-        let engine = ProfileSyncEngine(schema: try ProfileSchema.bundled(), local: local, stateStore: store, appVersion: "1.0.0")
-        return Harness(engine: engine, defaults: defaults, local: local, store: store)
-    }
+    private func makeHarness() throws -> ProfileHarness { try ProfileHarness() }
 
     private func change(_ id: String, _ value: ProfileValue?, version: Int, deleted: Bool = false) -> ProfileServerChange {
         let parts = id.split(separator: ".", maxSplits: 1).map(String.init)
@@ -84,9 +106,9 @@ struct ProfileSyncEngineTests {
             change("reading.textScale", .double(1.5), version: 5)
         ]))
 
-        let outcome = await harness.engine.sync(userId: 1, transport: harness.server.transport)
+        let outcome = await harness.sync()
 
-        #expect(outcome == .done(changedLocal: true))
+        #expect(outcome == .done)
         #expect(harness.server.reads == [0])
         #expect(harness.defaults.string(forKey: "ihAppearanceTheme") == "dark")
         #expect(harness.defaults.double(forKey: "ihLyricsTextScale") == 1.5)
@@ -95,45 +117,13 @@ struct ProfileSyncEngineTests {
         #expect(harness.store.load(userId: 1).cursor == 5)
     }
 
-    @Test("when another person synced the device last, this person's kept change wins and the other person's value is never sent (red if the device is not put back)")
-    func keptChangeWinsAfterAnotherPerson() async throws {
-        let harness = try makeHarness()
-        var state = ProfileSyncState()
-        state.claimed = true
-        state.baseline["appearance.theme"] = ProfileBaselineEntry(value: .string("dark"))
-        state.outbox["appearance.theme"] = ProfileOutboxItem(operation: "set", value: .string("light"), seq: 1)
-        state.seq = 1
-        harness.store.save(state, userId: 1)
-        harness.store.setDeviceOwner(2)                                   // the second person synced the device last
-        harness.defaults.set("system", forKey: "ihAppearanceTheme")       // and left their own value on it
-
-        _ = await harness.engine.sync(userId: 1, transport: harness.server.transport)
-
-        let sent = harness.server.sends.flatMap(\.changes).filter { $0.section == "appearance" && $0.key == "theme" }
-        #expect(sent.map(\.value) == [.string("light")])
-        #expect(harness.defaults.string(forKey: "ihAppearanceTheme") == "light")
-        #expect(harness.store.deviceOwner() == 1)
-    }
-
-    @Test("when another person synced the device last, their values are not claimed or sent for this person (red if the device is not put back)")
-    func otherPersonsValuesAreNotClaimed() async throws {
-        let harness = try makeHarness()
-        harness.store.setDeviceOwner(2)
-        harness.defaults.set("deuteranopia", forKey: "ihCvdMode")        // left by the other person; claimable if it were this person's
-
-        _ = await harness.engine.sync(userId: 1, transport: harness.server.transport)
-
-        #expect(harness.server.sends.flatMap(\.changes).isEmpty)
-        #expect(harness.defaults.string(forKey: "ihCvdMode") == nil)
-    }
-
     @Test("First sync claims a device value the account never heard of, but only where the entry allows claiming")
     func claimOnlyWhereAllowed() async throws {
         let harness = try makeHarness()
         harness.defaults.set("deuteranopia", forKey: "ihCvdMode")      // appearance.cvd: claim true
         harness.defaults.set(2.0, forKey: "ihLyricsTextScale")         // reading.textScale: claim false
 
-        _ = await harness.engine.sync(userId: 1, transport: harness.server.transport)
+        _ = await harness.sync()
 
         let sent = harness.server.sends.flatMap(\.changes)
         #expect(sent.map { $0.section + "." + $0.key } == ["appearance.cvd"])
@@ -144,16 +134,16 @@ struct ProfileSyncEngineTests {
     @Test("A later change on the device is sent once, acknowledged, and not sent again")
     func localChangeIsSentOnce() async throws {
         let harness = try makeHarness()
-        _ = await harness.engine.sync(userId: 1, transport: harness.server.transport)     // first sync: nothing to send
+        _ = await harness.sync()     // first sync: nothing to send
         harness.defaults.set(true, forKey: "ihDyslexiaReadingModeEnabled")
 
-        _ = await harness.engine.sync(userId: 1, transport: harness.server.transport)
+        _ = await harness.sync()
         #expect(harness.server.sends.count == 1)
         #expect(harness.server.sends[0].changes.map(\.key) == ["dyslexia"])
         #expect(harness.server.sends[0].cursor == harness.store.load(userId: 1).cursor)
         #expect(harness.store.load(userId: 1).outbox.isEmpty)
 
-        _ = await harness.engine.sync(userId: 1, transport: harness.server.transport)
+        _ = await harness.sync()
         #expect(harness.server.sends.count == 1)                                      // nothing left to send
     }
 
@@ -161,10 +151,10 @@ struct ProfileSyncEngineTests {
     func deleteAndNone() async throws {
         let harness = try makeHarness()
         harness.defaults.set("tritanopia", forKey: "ihCvdMode")
-        _ = await harness.engine.sync(userId: 1, transport: harness.server.transport)       // claims and sends the set
+        _ = await harness.sync()       // claims and sends the set
         harness.defaults.set("none", forKey: "ihCvdMode")                              // the app's own word for "off"
 
-        _ = await harness.engine.sync(userId: 1, transport: harness.server.transport)
+        _ = await harness.sync()
 
         let last = try #require(harness.server.sends.last?.changes.first)
         #expect(last.operation == .delete)
@@ -176,15 +166,15 @@ struct ProfileSyncEngineTests {
     func outboxWinsOverAccount() async throws {
         let harness = try makeHarness()
         harness.server.onSend { _ in throw APIError.offline }                          // sending fails: the change stays queued
-        _ = await harness.engine.sync(userId: 1, transport: harness.server.transport)
+        _ = await harness.sync()
         harness.defaults.set("light", forKey: "ihAppearanceTheme")
-        let failed = await harness.engine.sync(userId: 1, transport: harness.server.transport)
+        let failed = await harness.sync()
         #expect(failed == .failed)
         #expect(harness.store.load(userId: 1).outbox["appearance.theme"] != nil)
 
         harness.server.queueRead(ProfileSyncReply(cursor: 9, changes: [change("appearance.theme", .string("dark"), version: 9)]))
         harness.server.onSend { ProfileSyncReply(cursor: $0.cursor) }
-        _ = await harness.engine.sync(userId: 1, transport: harness.server.transport)
+        _ = await harness.sync()
 
         #expect(harness.defaults.string(forKey: "ihAppearanceTheme") == "light")       // the person's newer choice stayed
         #expect(harness.server.sends.last?.changes.first?.value == .string("light"))   // and it was sent
@@ -199,9 +189,9 @@ struct ProfileSyncEngineTests {
             change("reading.textScale", .double(99), version: 3)
         ]))
 
-        let outcome = await harness.engine.sync(userId: 1, transport: harness.server.transport)
+        let outcome = await harness.sync()
 
-        #expect(outcome == .done(changedLocal: false))
+        #expect(outcome == .done)
         #expect(harness.defaults.object(forKey: "ihAppearanceTheme") == nil)
         #expect(harness.defaults.object(forKey: "ihLyricsTextScale") == nil)
         #expect(harness.store.load(userId: 1).cursor == 3)                              // the cursor still moves on
@@ -213,22 +203,22 @@ struct ProfileSyncEngineTests {
         harness.defaults.set("dark", forKey: "ihAppearanceTheme")
         harness.server.queueRead(ProfileSyncReply(cursor: 2, changes: [change("appearance.theme", nil, version: 2, deleted: true)]))
 
-        let outcome = await harness.engine.sync(userId: 1, transport: harness.server.transport)
+        let outcome = await harness.sync()
 
-        #expect(outcome == .done(changedLocal: true))
+        #expect(outcome == .done)
         #expect(harness.defaults.object(forKey: "ihAppearanceTheme") == nil)
     }
 
     @Test("A refusal the server will never accept drops the item and is not retried for ever")
     func permanentRejectionDropsItem() async throws {
         let harness = try makeHarness()
-        _ = await harness.engine.sync(userId: 1, transport: harness.server.transport)
+        _ = await harness.sync()
         harness.defaults.set(false, forKey: "ihLyricsShowChords")                      // a real change from the unset baseline
         harness.server.onSend { ProfileSyncReply(cursor: $0.cursor, rejected: [ProfileSyncRejection(section: "reading", key: "showChords", reason: "invalid_value")]) }
 
-        _ = await harness.engine.sync(userId: 1, transport: harness.server.transport)
+        _ = await harness.sync()
         let sendsAfterFirst = harness.server.sends.count
-        _ = await harness.engine.sync(userId: 1, transport: harness.server.transport)
+        _ = await harness.sync()
 
         #expect(sendsAfterFirst == 1)
         #expect(harness.server.sends.count == sendsAfterFirst)
@@ -240,13 +230,13 @@ struct ProfileSyncEngineTests {
         let off = try makeHarness()
         off.server.onSend { _ in throw APIError.server(status: 409, message: "profile_sync_disabled") }
         off.defaults.set("dark", forKey: "ihAppearanceTheme")
-        _ = await off.engine.sync(userId: 1, transport: off.server.transport)
-        #expect(await off.engine.sync(userId: 1, transport: off.server.transport) == .off)
+        _ = await off.sync()
+        #expect(await off.sync() == .off)
 
         let paused = try makeHarness()
         paused.server.onSend { _ in throw APIError.server(status: 409, message: "account_writes_off_here") }
         paused.defaults.set("dark", forKey: "ihAppearanceTheme")
-        let outcome = await paused.engine.sync(userId: 1, transport: paused.server.transport)
+        let outcome = await paused.sync()
         #expect(outcome == .paused)
         #expect(paused.store.load(userId: 1).outbox["appearance.theme"] != nil)
     }
@@ -258,9 +248,9 @@ struct ProfileSyncEngineTests {
         harness.defaults.set("deuteranopia", forKey: "ihCvdMode")
         harness.server.onSend { _ in throw APIError.server(status: 413, message: "too_many_changes") }
 
-        let outcome = await harness.engine.sync(userId: 1, transport: harness.server.transport)
+        let outcome = await harness.sync()
 
-        #expect(outcome == .done(changedLocal: false))
+        #expect(outcome == .done)
         #expect(harness.server.sends.first?.changes.count == 2)                         // first the whole batch...
         #expect(harness.server.sends.contains { $0.changes.count == 1 })                 // ...then half...
         #expect(harness.store.load(userId: 1).outbox.isEmpty)                            // ...until each lone change was dropped
@@ -269,10 +259,10 @@ struct ProfileSyncEngineTests {
     @Test("Each person has their own notebook: one person's waiting changes are never sent as another's")
     func notebooksArePerPerson() async throws {
         let harness = try makeHarness()
-        _ = await harness.engine.sync(userId: 1, transport: harness.server.transport)
+        _ = await harness.sync()
         harness.server.onSend { _ in throw APIError.offline }
         harness.defaults.set("dark", forKey: "ihAppearanceTheme")
-        _ = await harness.engine.sync(userId: 1, transport: harness.server.transport)
+        _ = await harness.sync()
         #expect(harness.store.load(userId: 1).outbox["appearance.theme"] != nil)
         #expect(harness.store.load(userId: 2).outbox.isEmpty)
         harness.store.clear(userId: 1)
@@ -295,7 +285,7 @@ struct ProfileSyncEngineTests {
         let second = await engine.sync(userId: 1, transport: realTransport)
         await gate.open()
         #expect(second == .busy)
-        #expect(await first == .done(changedLocal: false))
+        #expect(await first == .done)
     }
 }
 

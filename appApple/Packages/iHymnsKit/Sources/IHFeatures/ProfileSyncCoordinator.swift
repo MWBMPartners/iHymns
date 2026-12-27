@@ -30,6 +30,8 @@ public final class ProfileSyncCoordinator {
     static let pushDelaySeconds = 1.5
 
     private let engine: ProfileSyncEngine?
+    private let schema: ProfileSchema?
+    private let local: ProfileLocalSettings
     private let stateStore: ProfileSyncStateStore
     public private(set) var switchedOff = false
     private var debounce: Task<Void, Never>?
@@ -46,6 +48,8 @@ public final class ProfileSyncCoordinator {
     public init(schema: ProfileSchema?, defaults: UserDefaults = .standard, appVersion: String? = nil) {
         let store = ProfileSyncStateStore(defaults: defaults)
         stateStore = store
+        self.schema = schema
+        local = ProfileLocalSettings(defaults: defaults)
         engine = schema.map {
             ProfileSyncEngine(schema: $0, local: ProfileLocalSettings(defaults: defaults), stateStore: store, appVersion: appVersion)
         }
@@ -62,20 +66,58 @@ public final class ProfileSyncCoordinator {
         let transport = ProfileSyncTransport(
             read: { cursor in try await apiClient.profileSyncRead(cursor: cursor, signedInAs: signIn) },
             send: { request in try await apiClient.profileSyncSend(request, signedInAs: signIn) },
-            isCurrent: { await stillCurrent() }
+            isCurrent: { await stillCurrent() },
+            land: { [self] writes, state in await land(writes, state, userId: userId, stillCurrent: { stillCurrent() }) }
         )
         let outcome = await engine.sync(userId: userId, transport: transport)
         // A run for a person who is no longer signed in changes nothing here (not the "switched off" memory either).
         guard stillCurrent() else { return .failed }
-        switch outcome {
-        case .off:
-            switchedOff = true
-        case .done(let changedLocal) where changedLocal:
-            NotificationCenter.default.post(name: .ihProfileSettingsApplied, object: nil)
-        default:
-            break
-        }
+        if outcome == .off { switchedOff = true }
         return outcome
+    }
+
+    /// The ONE place the device's display settings and a person's notebook are written by a sync run (D-065 rule B).
+    /// One uninterrupted step on the main thread (nothing is awaited inside): it writes nothing, and returns false, unless
+    /// the settings on this device are still `userId`'s and the sign-in is still the one the run started with. Tells the
+    /// screens when a setting really changed.
+    func land(_ writes: [ProfileWrite], _ state: ProfileSyncState, userId: Int, stillCurrent: @MainActor () -> Bool) -> Bool {
+        guard stateStore.deviceOwner() == userId, stillCurrent() else { return false }
+        var changed = false
+        for write in writes {
+            if local.read(write.binding) != write.value { changed = true }
+            local.write(write.value, to: write.binding)
+        }
+        stateStore.save(state, userId: userId)
+        if changed { NotificationCenter.default.post(name: .ihProfileSettingsApplied, object: nil) }
+        return true
+    }
+
+    /// Gives the device's display settings to `userId` when they were last someone else's. One uninterrupted step on the
+    /// main thread, done before any settings request. Nobody recorded yet: records this person and changes nothing (the
+    /// first-sign-in claim rules apply as before). Someone else recorded: each bound setting is set to this person's own
+    /// waiting change, else the value last agreed with their account, else "not set"; a notebook that never finished a
+    /// first read is set to read everything but claim nothing on the device. The other person's notebook is not touched.
+    func takeOver(userId: Int) {
+        guard let schema else { return }
+        guard let previous = stateStore.deviceOwner() else { stateStore.setDeviceOwner(userId); return }
+        guard previous != userId else { return }
+        var state = stateStore.load(userId: userId)
+        for binding in ProfileSettingBindings.all {
+            guard let entry = schema.entry(id: binding.id), entry.sync == "profile_sync", entry.scope == "account" else { continue }
+            if let queued = state.outbox[binding.id] {
+                local.write(queued.operation == "set" ? queued.value : nil, to: binding)
+            } else {
+                local.write(state.baseline[binding.id]?.value, to: binding)
+            }
+        }
+        if !state.claimed {
+            // Read everything from the start, but claim nothing the device holds: what is on it now is not this person's.
+            state.claimed = true
+            state.cursor = 0
+            stateStore.save(state, userId: userId)
+        }
+        stateStore.setDeviceOwner(userId)
+        NotificationCenter.default.post(name: .ihProfileSettingsApplied, object: nil)
     }
 
     /// Runs `action` after a short pause, replacing any pause already waiting.
@@ -102,6 +144,8 @@ public final class ProfileSyncCoordinator {
         debounce?.cancel()
         switchedOff = false
         guard let userId else { return }
+        // Display settings used while no sync ran stay with this person: nobody else may claim them as their own.
+        if stateStore.deviceOwner() == nil { stateStore.setDeviceOwner(userId) }
         guard let agreed else { stateStore.clear(userId: userId); return }
         var state = stateStore.load(userId: userId)
         state.outbox = state.outbox.filter { $0.value.seq > agreed }
