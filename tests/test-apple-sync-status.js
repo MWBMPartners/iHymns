@@ -216,7 +216,8 @@ check('Every send path stops while saving is paused', jp().length === 0, jp().jo
 function judgeLeave(auth) {
     const p = [];
     const reset = funcBody(auth, 'resetLocalUserState');
-    const leaveAt = reset.search(/offlineStore\.leaveAccount\(openId:/);
+    const closer = funcBody(auth, 'closeOnDevice') || '';
+    const leaveAt = /offlineStore\.leaveAccount\(openId:/.test(closer) ? reset.search(/closeOnDevice\(/) : -1;
     const stateAt = reset.search(/refreshAccountState\(\)/);
     if (leaveAt < 0) p.push('sign-out does not close the account on the device');
     else if (stateAt < leaveAt) p.push('sign-out re-reads the account state before closing it');

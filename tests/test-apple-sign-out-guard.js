@@ -131,7 +131,8 @@ function judge(src) {
     const reset = funcBody(src.authVm, 'resetLocalUserState');
     if (reset === null) problems.push('resetLocalUserState() not found');
     else {
-        if (!/offlineStore\.leaveAccount\s*\(/.test(reset)) problems.push('resetLocalUserState() must leave the open account (offlineStore.leaveAccount), which removes its saved items');
+        const closer = funcBody(src.authVm, 'closeOnDevice') || '';
+        if (!/closeOnDevice\s*\(/.test(reset) || !/offlineStore\.leaveAccount\s*\(/.test(closer)) problems.push('resetLocalUserState() must leave the open account (closeOnDevice, which calls offlineStore.leaveAccount), which removes its saved items');
         if (!/offlineStore\.clearItemsWithoutRecord\s*\(/.test(reset)) problems.push('resetLocalUserState() must also clear items of an account with no record (offlineStore.clearItemsWithoutRecord), which the connecting count includes');
         if (!/profileSync\.forget\s*\(/.test(reset)) problems.push('resetLocalUserState() must forget the shared-settings notebook (profileSync.forget)');
     }
@@ -166,8 +167,8 @@ check('self-test: asking only when the total is above zero is caught', judge(wit
 check('self-test: a missing early return is caught', judge(with_('check', (c) => mut(c, /guard await isSignedInNow\(\) else \{ return \.none \}\n/, '\n'))).length > 0);
 check('self-test: tying the question to the site switch is caught', judge(with_('check', (c) => mut(c, /guard await isSignedInNow\(\) else/, 'guard appStatus?.profileSync == true, await isSignedInNow() else'))).length > 0);
 check('self-test: a check placed after the controller call is caught', judge(with_('vmAll', (c) =>
-    mut(mut(c, /try await ensureNothingUnsent\(discardUnsent: discardUnsent\)(\s*)do \{(\s*)try await sessionController\.signOut\(\)/, 'do {$2try await sessionController.signOut()'),
-        /\n        await resetLocalUserState\(\)\n    \}/, '\n        try await ensureNothingUnsent(discardUnsent: discardUnsent)\n        await resetLocalUserState()\n    }'))).length > 0);
+    mut(mut(c, /try await ensureNothingUnsent\(discardUnsent: discardUnsent\)([\s\S]*?)do \{(\s*)try await sessionController\.signOut\(\)/, 'do {$2try await sessionController.signOut()'),
+        /\n        await resetLocalUserState\(discarding: agreed\)\n    \}/, '\n        try await ensureNothingUnsent(discardUnsent: discardUnsent)\n        await resetLocalUserState(discarding: agreed)\n    }'))).length > 0);
 check('self-test: a screen that signs out through the controller is caught', (() => {
     const all = new Map(code); all.set('IHFeatures/SomeView.swift', 'func tapped() async { try? await viewModel.sessionController.signOut() }');
     return judge({ ...sources, all }).length > 0;
