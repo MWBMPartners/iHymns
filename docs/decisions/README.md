@@ -125,3 +125,4 @@ machine-detectable:
 | [D-079](079-song-opens-words-first.md) | 2026-12-27 | A song opens words first; the title shows once; details at the end | In force, not yet built (#2380) |
 | [D-080](080-iphone-song-buttons.md) | 2026-12-27 | iPhone song buttons: Aa, Favourite, Add to set list, Show on TV; rest under "..." | In force, not yet built (#2382) |
 | [D-081](081-automatic-offline-words-for-favourites-and-set-lists.md) | 2026-12-27 | Favourites and set-list songs saved offline automatically, words only, with a switch | In force, not yet built (#2382) |
+| [D-082](082-shake-to-shuffle.md) | 2026-12-27 | Shake to Shuffle: off by default, any song the person may see, respects their language filter | In force, not yet built (#2385) |
