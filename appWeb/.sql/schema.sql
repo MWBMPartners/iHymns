@@ -1294,7 +1294,7 @@ CREATE TABLE IF NOT EXISTS tblOrganisations (
 CREATE TABLE IF NOT EXISTS tblOrganisationMembers (
     UserId          INT UNSIGNED    NOT NULL,
     OrgId           INT UNSIGNED    NOT NULL,
-    Role            VARCHAR(20)     NOT NULL DEFAULT 'member' COMMENT 'owner, admin, member',
+    Role            VARCHAR(20)     NOT NULL DEFAULT 'member' COMMENT 'owner, admin, service_leader, member',
     JoinedAt        TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
     ResetHelpAllowedAt DATETIME NULL DEFAULT NULL COMMENT 'UTC time the member said their church administrator may help them back into their account. NULL = has not said yes',
 

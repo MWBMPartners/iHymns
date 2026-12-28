@@ -269,8 +269,97 @@ function userGroupAllowsSite(\mysqli $db, int $userId, string $site): bool
     }
 }
 
-/** The abilities one group carries (name => true). Error = none. */
-function userGroupCapsOf(\mysqli $db, int $groupId): array
+/**
+ * Do the groups the person is in allow a yes/no group setting? D-131: a person gets everything ANY of their groups
+ * allows, so a setting is "on" when at least one of their live groups has it on. Returns null when the person is in
+ * no group (nothing to say) or the setting is unknown / unreadable (the caller decides its own safe default).
+ *
+ * @param string $flag a column of tblUserGroups from the fixed list below, never from a caller's text
+ */
+function userGroupsAnyAllow(\mysqli $db, int $userId, string $flag): ?bool
+{
+    if (!in_array($flag, ['AllowCardReorder'], true) || $userId <= 0) {
+        return null;
+    }
+    try {
+        $ids = array_column(userGroupsOf($db, $userId), 'id');
+        if (!$ids) {
+            return null;
+        }
+        $ph = implode(',', array_fill(0, count($ids), '?'));
+        $st = $db->prepare("SELECT COUNT(*) FROM `tblUserGroups` WHERE `Id` IN ({$ph}) AND `{$flag}` = 1");
+        $st->bind_param(str_repeat('i', count($ids)), ...$ids);
+        $st->execute();
+        $n = (int)($st->get_result()->fetch_row()[0] ?? 0);
+        $st->close();
+        return $n > 0;
+    } catch (\Throwable $e) {
+        return null;
+    }
+}
+
+/**
+ * The access settings of every group the person is in (Alpha / Beta / RC / RTW flags), for the user_access API.
+ * Memberships that have ended are left out; before the several-groups migration it is the one old group. Error = [].
+ *
+ * @return list<array<string,mixed>> rows with id, name, accessAlpha, accessBeta, accessRc, accessRtw
+ */
+function userGroupAccessRowsOf(\mysqli $db, int $userId): array
+{
+    try {
+        $ids = array_column(userGroupsOf($db, $userId), 'id');
+        if (!$ids) {
+            return [];
+        }
+        $ph = implode(',', array_fill(0, count($ids), '?'));
+        $st = $db->prepare(
+            "SELECT g.`Id` AS id, g.`Name` AS name, g.`AccessAlpha` AS accessAlpha, g.`AccessBeta` AS accessBeta,
+                    g.`AccessRc` AS accessRc, g.`AccessRtw` AS accessRtw
+               FROM `tblUserGroups` g WHERE g.`Id` IN ({$ph}) ORDER BY g.`Name` ASC"
+        );
+        $st->bind_param(str_repeat('i', count($ids)), ...$ids);
+        $st->execute();
+        $rows = $st->get_result()->fetch_all(MYSQLI_ASSOC);
+        $st->close();
+        return $rows;
+    } catch (\Throwable $e) {
+        return [];
+    }
+}
+
+/**
+ * Every person's group names, as "A, B" (live memberships only), for the admin user list.
+ * Before the several-groups migration it is the one old group. Error = [].
+ *
+ * @return array<int,string> user id => names
+ */
+function userGroupNamesByUser(\mysqli $db): array
+{
+    try {
+        if (userGroupsReady($db)) {
+            $res = $db->query(
+                'SELECT m.`UserId`, g.`Name` FROM `tblUserGroupMemberships` m JOIN `tblUserGroups` g ON g.`Id` = m.`GroupId`
+                  WHERE ' . userGroupsLiveSql('m') . ' ORDER BY m.`AddedAt` ASC, g.`Id` ASC'
+            );
+        } else {
+            $res = $db->query('SELECT u.`Id` AS `UserId`, g.`Name` FROM `tblUsers` u JOIN `tblUserGroups` g ON g.`Id` = u.`GroupId`');
+        }
+        $out = [];
+        foreach ($res->fetch_all(MYSQLI_ASSOC) as $r) {
+            $out[(int)$r['UserId']] = isset($out[(int)$r['UserId']]) ? $out[(int)$r['UserId']] . ', ' . $r['Name'] : (string)$r['Name'];
+        }
+        return $out;
+    } catch (\Throwable $e) {
+        return [];
+    }
+}
+
+/**
+ * The abilities one group carries (name => true). Not set up yet = none (no ability can exist). An ERROR gives
+ * null, never "none": the is-this-allowed functions below treat null as a refusal (fail closed, review item 3),
+ * so a database hiccup can never read as "this group carries nothing, go ahead".
+ */
+function userGroupCapsOf(\mysqli $db, int $groupId): ?array
 {
     try {
         if (!userGroupsReady($db)) {
@@ -283,7 +372,7 @@ function userGroupCapsOf(\mysqli $db, int $groupId): array
         $st->close();
         return $row ? userGroupCapsParse($row[0]) : [];
     } catch (\Throwable $e) {
-        return [];
+        return null;
     }
 }
 
@@ -319,7 +408,11 @@ function userGroupMembershipChangeAllowed(\mysqli $db, ?string $actorRole, int $
     if (!$exists) {
         return ['ok' => false, 'status' => 404, 'error' => 'Group not found.'];
     }
-    if (userGroupCapsIncludeProtected(userGroupCapsOf($db, $groupId)) && !userHasEntitlement('manage_capture_exceptions', $actorRole)) {
+    $groupCaps = userGroupCapsOf($db, $groupId);
+    if ($groupCaps === null) {
+        return ['ok' => false, 'status' => 500, 'error' => 'Could not check what this group allows, so nothing was changed.'];
+    }
+    if (userGroupCapsIncludeProtected($groupCaps) && !userHasEntitlement('manage_capture_exceptions', $actorRole)) {
         return ['ok' => false, 'status' => 403,
                 'error' => 'This group gives the screenshot exception, so only a global admin can add people to it.'];
     }
@@ -336,6 +429,9 @@ function userGroupMembershipChangeAllowed(\mysqli $db, ?string $actorRole, int $
 function userGroupCapsChangeAllowed(\mysqli $db, ?string $actorRole, int $groupId, array $newCaps): array
 {
     $now = userGroupCapsOf($db, $groupId);
+    if ($now === null) {
+        return ['ok' => false, 'status' => 500, 'error' => 'Could not check what this group allows, so nothing was changed.'];
+    }
     $touchesProtected = userGroupCapsIncludeProtected($now) || userGroupCapsIncludeProtected(userGroupCapsParse($newCaps));
     if ($touchesProtected && !userHasEntitlement('manage_capture_exceptions', $actorRole)) {
         return ['ok' => false, 'status' => 403, 'error' => 'Only a global admin can change who gets the screenshot exception.'];
@@ -347,7 +443,9 @@ function userGroupCapsChangeAllowed(\mysqli $db, ?string $actorRole, int $groupI
  * Save a group's abilities and sites. The caller has already checked the actor (userGroupCapsChangeAllowed).
  *
  * @param array<string,mixed> $caps  name => on (unknown names are ignored)
- * @param list<string>        $sites sites the abilities apply on; [] or all three = every site (stored NULL)
+ * @param list<string>        $sites sites the abilities apply on; all three = every site (stored NULL). When an ability
+ *                                   is being set, at least one KNOWN site must be given: none, or only unknown names,
+ *                                   is refused (400) instead of quietly meaning "every site" (review item 4).
  * @return array{ok:bool,status:int,error:string}
  */
 function userGroupSetCapabilities(\mysqli $db, int $groupId, array $caps, array $sites): array
@@ -362,6 +460,9 @@ function userGroupSetCapabilities(\mysqli $db, int $groupId, array $caps, array 
         if (in_array($s, USER_GROUP_SITES, true)) {
             $siteList[$s] = $s;
         }
+    }
+    if ($clean && !$siteList) {
+        return ['ok' => false, 'status' => 400, 'error' => 'Tick at least one site (alpha, beta or live) for this ability.'];
     }
     $siteText = (!$siteList || count($siteList) === count(USER_GROUP_SITES)) ? null : implode(',', array_values($siteList));
     try {

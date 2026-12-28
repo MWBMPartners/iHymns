@@ -94,7 +94,8 @@ function lh_call(array $ctx, string $channel, string $action, array $o = []): ar
 function lh_page(array $ctx, string $channel, string $path, array $o = []): array
 {
     $url = $ctx['servers'][$channel] . $path . ($o['query'] ?? '');
-    $headers = ['X-Requested-With: XMLHttpRequest', 'X-Test-Remote-Addr: ' . ($o['ip'] ?? '10.0.0.1')];
+    /* A real browser POST names its own site in Origin: the admin write check wants that. */
+    $headers = ['X-Requested-With: XMLHttpRequest', 'Origin: ' . $ctx['servers'][$channel], 'X-Test-Remote-Addr: ' . ($o['ip'] ?? '10.0.0.1')];
     $ch = curl_init($url);
     $method = $o['method'] ?? (isset($o['post']) ? 'POST' : 'GET');
     curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_CUSTOMREQUEST => $method, CURLOPT_TIMEOUT => 30]);

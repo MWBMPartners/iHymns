@@ -410,6 +410,21 @@ function cardLayoutUserCanCustomise(?array $user): bool
        stands and we skip the query entirely. This is the common case for
        ordinary public accounts, so it also keeps the home page's
        `card_layout_get` down to the two reads it actually needs. */
+    /* D-131: a person can be in several groups and gets everything ANY of them allows, so reordering is
+       blocked only when every group they are in forbids it. The one group reader answers (it falls back to the
+       old single column before the several-groups migration). No group at all = nothing can veto. */
+    $uid = (int)($user['id'] ?? $user['Id'] ?? 0);
+    if ($uid > 0) {
+        try {
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'user_groups.php';
+            $any = userGroupsAnyAllow(getDbMysqli(), $uid, 'AllowCardReorder');
+            return $any ?? true;   // null = in no group, or unknown: UNKNOWN MEANS ALLOWED (see below)
+        } catch (\Throwable $_e) {
+            return true;
+        }
+    }
+
+    /* No person id was given (a bare group id): the single-group reading, kept for that caller shape only. */
     $groupId = (int)($user['group_id'] ?? $user['GroupId'] ?? 0);
     if ($groupId <= 0) return true;
 

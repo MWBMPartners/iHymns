@@ -210,6 +210,24 @@ chk('saving ignores unknown ability names', userGroupSetCapabilities($db, $choir
 chk('saving all three sites stores NULL (= every site)', userGroupSetCapabilities($db, $choir, ['CanCaptureProtected' => 1], ['alpha', 'beta', 'production', 'bogus'])['ok'] && one($db, "SELECT CapSites FROM tblUserGroups WHERE Id = {$choir}") === null);
 chk('saving two sites stores them', userGroupSetCapabilities($db, $choir, ['CanCaptureProtected' => 1], ['beta', 'alpha'])['ok'] && one($db, "SELECT CapSites FROM tblUserGroups WHERE Id = {$choir}") === 'beta,alpha');
 
+/* Review item 4: an ability with no known site ticked must be REFUSED, not stored as "every site". */
+$beforeSites = one($db, "SELECT CapSites FROM tblUserGroups WHERE Id = {$choir}");
+$noSites = userGroupSetCapabilities($db, $choir, ['CanCaptureProtected' => 1], []);
+chk('item 4: an ability with no site ticked is refused (400), not saved as every site', !$noSites['ok'] && $noSites['status'] === 400 && one($db, "SELECT CapSites FROM tblUserGroups WHERE Id = {$choir}") === $beforeSites);
+$bogusSites = userGroupSetCapabilities($db, $choir, ['CanCaptureProtected' => 1], ['nowhere', 'mars']);
+chk('item 4: only unknown site names is refused too', !$bogusSites['ok'] && $bogusSites['status'] === 400 && one($db, "SELECT CapSites FROM tblUserGroups WHERE Id = {$choir}") === $beforeSites);
+chk('item 4: clearing every ability needs no site', userGroupSetCapabilities($db, $choir, [], [])['ok'] && one($db, "SELECT Capabilities FROM tblUserGroups WHERE Id = {$choir}") === null);
+userGroupSetCapabilities($db, $choir, ['CanCaptureProtected' => 1], ['beta', 'alpha']);
+
+/* Review item 3: an error while reading a group's abilities must REFUSE, never read as "carries nothing". */
+$dead = new mysqli($hh, $us, $pw, $name, $pt);
+$dead->close();
+chk('item 3: reading abilities on a broken connection gives null (an error), not an empty list', userGroupCapsOf($dead, $choir) === null);
+$denied = userGroupCapsChangeAllowed($dead, 'admin', $choir, []);
+chk('item 3: "may I change this group" is refused when the abilities cannot be read', !$denied['ok']);
+$deniedAdd = userGroupMembershipChangeAllowed($dead, 'admin', $choir);
+chk('item 3: "may I add a member" is refused when the group cannot be read', !$deniedAdd['ok']);
+
 /* ===== 6. counts, cascades ===== */
 echo "6. counts and clean-up\n";
 userGroupRemoveMember($db, 3, null);
@@ -218,6 +236,27 @@ userGroupAddMember($db, $choir, 4, null, 1);
 chk('the member count is the real number of memberships (users 3 and 4)', userGroupMemberCount($db, $choir) === 2);
 chk('deleting a person removes their memberships', $db->query('DELETE FROM tblUsers WHERE Id = 4') && (int)one($db, 'SELECT COUNT(*) FROM tblUserGroupMemberships WHERE UserId = 4') === 0);
 chk('deleting a group removes its memberships and leaves the people', $db->query("DELETE FROM tblUserGroups WHERE Id = {$choir}") && (int)one($db, "SELECT COUNT(*) FROM tblUserGroupMemberships WHERE GroupId = {$choir}") === 0 && (int)one($db, 'SELECT COUNT(*) FROM tblUsers WHERE Id = 3') === 1);
+
+/* ===== 8. readers use ALL live groups, not the old single column (review items 5 and 6) ===== */
+echo "8. every reader counts all of a person's groups\n";
+require_once $web . '/includes/card_layout.php';
+$db->query("INSERT INTO tblUserGroups (Name, Description, AllowCardReorder) VALUES ('NoReorder', 'x', 0), ('YesReorder', 'x', 1)");
+$gNo  = (int)one($db, "SELECT Id FROM tblUserGroups WHERE Name = 'NoReorder'");
+$gYes = (int)one($db, "SELECT Id FROM tblUserGroups WHERE Name = 'YesReorder'");
+mkUser($db, 20, 'user', null);
+userGroupAddMember($db, $gNo, 20, null, 1);
+chk('item 5: one group that forbids reordering: the person may not reorder', cardLayoutUserCanCustomise(['id' => 20, 'role' => 'user']) === false);
+userGroupAddMember($db, $gYes, 20, null, 1);
+chk('item 5: a SECOND group that allows it wins (everything any group allows)', cardLayoutUserCanCustomise(['id' => 20, 'role' => 'user']) === true);
+chk('item 5: the old single column still points at the first group (mirror), yet the answer used both', (int)one($db, 'SELECT GroupId FROM tblUsers WHERE Id = 20') === $gNo);
+chk('item 5: user_access lists BOTH groups', array_column(userGroupAccessRowsOf($db, 20), 'name') === ['NoReorder', 'YesReorder']);
+chk('item 5: the admin list names both groups', (userGroupNamesByUser($db)[20] ?? '') === 'NoReorder, YesReorder');
+$db->query("UPDATE tblUserGroupMemberships SET EndsAt = '2001-01-01 00:00:00' WHERE UserId = 20 AND GroupId = {$gYes}");
+chk('item 6: when the allowing group ENDS by date, the answer follows (not the stale mirror)', cardLayoutUserCanCustomise(['id' => 20, 'role' => 'user']) === false);
+$db->query("UPDATE tblUserGroupMemberships SET EndsAt = '2001-01-01 00:00:00' WHERE UserId = 20 AND GroupId = {$gNo}");
+chk('item 6: an ended group is not listed by user_access or the admin list', userGroupAccessRowsOf($db, 20) === [] && !isset(userGroupNamesByUser($db)[20]));
+chk('item 6: with no live group nothing can veto', cardLayoutUserCanCustomise(['id' => 20, 'role' => 'user']) === true);
+userGroupsResetCache();
 
 /* ===== 7. the registry card's probe reads the live database ===== */
 echo "7. the Database-setup probe\n";

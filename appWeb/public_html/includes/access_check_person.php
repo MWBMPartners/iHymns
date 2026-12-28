@@ -128,8 +128,8 @@ function accessCheckPersonReport(\mysqli $db, int $userId, string $songId = '', 
     }
 
     $st = $db->prepare(
-        'SELECT u.`Id`, u.`Username`, u.`DisplayName`, u.`Role`, u.`IsActive`, u.`AccessTier`, u.`GroupId`, g.`Name` AS GroupName
-           FROM `tblUsers` u LEFT JOIN `tblUserGroups` g ON g.`Id` = u.`GroupId`
+        'SELECT u.`Id`, u.`Username`, u.`DisplayName`, u.`Role`, u.`IsActive`, u.`AccessTier`
+           FROM `tblUsers` u
           WHERE u.`Id` = ? LIMIT 1'
     );
     $st->bind_param('i', $userId);

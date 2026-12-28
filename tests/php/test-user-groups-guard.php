@@ -146,7 +146,11 @@ preg_match("/<<<'SQL'\n(CREATE TABLE tblUserGroupMemberships.*?)\nSQL\);/s", $mi
 $norm = static fn(string $x): string => preg_replace('/\s+/', ' ', trim(str_replace('IF NOT EXISTS ', '', $x)));
 ck('the table in schema.sql equals the migration table (whitespace aside)', isset($t[1]) && str_contains($norm($sch), $norm($t[1])));
 ck('nobody is seeded into a group by schema.sql', stripos($sch, 'INSERT IGNORE INTO tblUserGroupMemberships') === false && !preg_match('/INSERT\s+(IGNORE\s+)?INTO\s+tblUserGroupMemberships\s*\([^)]*\)\s*VALUES/i', $sch));
-ck('the migration only COPIES existing single groups, never a literal person', preg_match_all('/INSERT\s+(IGNORE\s+)?INTO\s+`?tblUserGroupMemberships`?/i', $mig) === 1 && preg_match('/INSERT IGNORE INTO `tblUserGroupMemberships`[^;]*SELECT `Id`, `GroupId`[^;]*FROM `tblUsers` WHERE `GroupId` IS NOT NULL/s', $mig) === 1);
+ck('the migration only COPIES existing single groups, never a literal person', preg_match_all('/INSERT\s+(IGNORE\s+)?INTO\s+`?tblUserGroupMemberships`?/i', $mig) === 1 && preg_match('/INSERT IGNORE INTO `tblUserGroupMemberships`[^;]*SELECT u\.`Id`, u\.`GroupId`[^;]*FROM `tblUsers` u WHERE u\.`GroupId` IS NOT NULL/s', $mig) === 1);
+ck('the migration copies only once (behind the seed marker) and skips a protected group (review S1)', preg_match('/if \(\$seeded\) \{\s*_migUGM_out\(\'  \[SKIP\] Old single groups/', $mig) === 1 && str_contains($mig, 'GROUP_CAPS_MIG_PROTECTED'));
+preg_match_all("/'(\\w+)'\\s*=>\\s*\\[\\s*'label'[^\\]]*?'protected'\\s*=>\\s*true/s", (string)file_get_contents($repo . '/appWeb/public_html/includes/user_groups.php'), $pm);
+preg_match("/define\\('GROUP_CAPS_MIG_PROTECTED', \\[([^\\]]*)\\]\\)/", $mig, $pmig);
+ck('the migration list of protected abilities equals GROUP_CAPS (kept in step by this check)', isset($pmig[1]) && preg_replace("/[\\s']/", '', $pmig[1]) === implode(',', $pm[1]), (string)($pmig[1] ?? ''));
 ck('the three starting groups are seeded in schema.sql with their fixed keys', substr_count($sch, "'mwbm-team'") >= 1 && substr_count($sch, "'developers'") >= 1 && substr_count($sch, "'mwbm-insiders'") >= 1);
 ck('the group ability and the site list are VARCHAR/JSON, never an ENUM (rule #20)', !preg_match('/`(GroupKey|Capabilities|CapSites)`\s+ENUM/i', $sch));
 
@@ -172,6 +176,16 @@ ck('MUT-6 widening the permission to ordinary admins is caught', (bool)array_fil
 $mut = $src;
 $mut['api.php'] = str_replace('userGroupAddMember(', 'userGroupAddMemberX(', $mut['api.php']);
 ck('MUT-7 the API dropping the rule entirely (no longer calls the core) is caught, not passed vacuously', (bool)array_filter(groupProblems($mut), static fn($p) => str_contains($p, 'api.php no longer calls')));
+
+echo "4. real requests: an ordinary admin is refused by api.php and manage/groups.php, and each Access tab needs its own permission\n";
+if ((getenv('IHYMNS_TEST_DSN') ?: '') === '' || !function_exists('proc_open')) {
+    echo "  SKIP  NOT RUN: needs IHYMNS_TEST_DSN (a test database) to start the real site; the source checks above still ran.\n";
+} else {
+    $p = proc_open([PHP_BINARY, __DIR__ . '/test-user-groups-requests.php'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+    $out = is_resource($p) ? (string)stream_get_contents($pipes[1]) . (string)stream_get_contents($pipes[2]) : '';
+    $code = is_resource($p) ? proc_close($p) : 1;
+    ck('the real-request test passes (test-user-groups-requests.php)', $code === 0 && !str_contains($out, 'FAIL') && str_contains($out, ' passed, 0 failed'), trim(substr($out, -400)));
+}
 
 echo "\n" . ($fail === 0 ? 'All user-group guard assertions passed.' : "{$fail} FAILED.") . "\n";
 exit($fail === 0 ? 0 : 1);

@@ -450,8 +450,10 @@ tags:
   - name: Admin — Groups
     description: |
       User-group CRUD parity (#719 PR 2b). Mirrors `/manage/groups`.
-      Each user belongs to at most one group via `tblUsers.GroupId`;
-      the `admin_group_member_*` endpoints toggle that FK.
+      A person can be in several groups (D-131, #2419), each membership with an
+      optional end date, held in `tblUserGroupMemberships`; the
+      `admin_group_member_*` endpoints add and remove those memberships.
+      `tblUsers.GroupId` is only a mirror of the first live group, for older code.
   - name: Admin — Tiers
     description: |
       Access-tier CRUD parity (#719 PR 2b). Mirrors `/manage/tiers`.
@@ -8836,13 +8838,13 @@ paths:
                   example: { CanCaptureProtected: true }
                 sites:
                   type: array
-                  description: Sites the abilities apply on. Empty or all three means every site.
+                  description: Sites the abilities apply on. All three means every site. When any ability is being set at least one known site is required (an empty list, or only unknown names, is refused with 400).
                   items: { type: string, enum: [alpha, beta, production] }
       responses:
         "200":
           description: Saved
         "400":
-          description: Missing group_id or capabilities
+          description: Missing group_id or capabilities, or an ability was sent with no known site ticked
         "403":
           description: >-
             `manage_user_groups` is required, and `manage_capture_exceptions` when the change

@@ -152,7 +152,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 /* #2419 / D-131: a group that carries the screenshot exception needs a global admin to add to it.
                    ONE rule, shared with the API twin (admin_group_member_add). */
                 $allowed = userGroupMembershipChangeAllowed($db, $currentUser['role'] ?? null, $groupId);
-                if (!$allowed['ok']) { $error = $allowed['error']; break; }
+                if (!$allowed['ok']) { $error = $allowed['error']; http_response_code((int)$allowed['status']); break; }   /* a refusal is a real 403, not a 200 page with a note */
                 $added = userGroupAddMember($db, $groupId, $userId, (string)($_POST['ends_at'] ?? ''), (int)($currentUser['id'] ?? 0) ?: null);
                 if (!$added['ok']) { $error = $added['error']; break; }
                 logActivity('admin.groups.member_add', 'group', (string)$groupId, ['user_id' => $userId, 'ends_at' => (string)($_POST['ends_at'] ?? '')]);
@@ -182,9 +182,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 $sitesPosted = array_values(array_filter((array)($_POST['cap_sites'] ?? []), 'is_string'));
                 $allowed = userGroupCapsChangeAllowed($db, $currentUser['role'] ?? null, $id, $newCaps);
-                if (!$allowed['ok']) { $error = $allowed['error']; break; }
+                if (!$allowed['ok']) { $error = $allowed['error']; http_response_code((int)$allowed['status']); break; }
                 $saved = userGroupSetCapabilities($db, $id, $newCaps, $sitesPosted);
-                if (!$saved['ok']) { $error = $saved['error']; break; }
+                if (!$saved['ok']) { $error = $saved['error']; http_response_code((int)$saved['status']); break; }
                 logActivity('admin.groups.capabilities_set', 'group', (string)$id, ['capabilities' => array_keys($newCaps), 'sites' => $sitesPosted]);
                 $success = 'Group abilities saved.';
                 break;
@@ -250,7 +250,7 @@ if ($editId > 0) {
 
         if ($editGroup) {
             $editMembers = userGroupMembers($db, $editId);
-            $editCaps    = userGroupCapsOf($db, $editId);
+            $editCaps    = userGroupCapsOf($db, $editId) ?? [];
             $editSites   = userGroupSitesParse(isset($editGroup['CapSites']) ? (string)$editGroup['CapSites'] : null);
         }
     } catch (\Throwable $e) {

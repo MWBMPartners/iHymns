@@ -9445,28 +9445,12 @@ if ($action !== null) {
 
             $db = getDbMysqli();
 
-            /* Get the group the user belongs to. Was a UNION with a second
-               arm reading tblUserGroupMembers (a many-to-many membership
-               table nothing ever wrote) — removed by remediation X5
-               (2026-07-30, orphan inventory §2.2/§3.2, #1670). Group
-               membership actually lives on tblUsers.GroupId, a single FK;
-               that UNION arm threw under STRICT mysqli on any migrated
-               install (the table was schema.sql-only) and this endpoint
-               500'd every time. This action stays dormant-by-design (content-
-               gating family, rule #28) — fixing the 500 does not give it a
-               caller; see tests/php/fixtures/orphan-allowlist.php. */
-            $stmt = $db->prepare(
-                'SELECT g.Id AS id, g.Name AS name,
-                        g.AccessAlpha AS accessAlpha, g.AccessBeta AS accessBeta,
-                        g.AccessRc AS accessRc, g.AccessRtw AS accessRtw
-                 FROM tblUserGroups g
-                 WHERE g.Id = (SELECT GroupId FROM tblUsers WHERE Id = ?)'
-            );
-            $authUserId = (int)$authUser['Id'];
-            $stmt->bind_param('i', $authUserId);
-            $stmt->execute();
-            $groups = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
-            $stmt->close();
+            /* Every group the person is in right now (several per person, D-131: they get everything any of
+               their groups allows). ONE reader: includes/user_groups.php (before the migration it reads the one
+               old group). This action stays dormant-by-design (content-gating family, rule #28); see
+               tests/php/fixtures/orphan-allowlist.php. */
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'user_groups.php';
+            $groups = userGroupAccessRowsOf($db, (int)$authUser['Id']);
 
             /* Compute effective access (union of all group permissions) */
             $access = ['alpha' => false, 'beta' => false, 'rc' => false, 'rtw' => false];
@@ -11233,18 +11217,20 @@ if ($action !== null) {
             $stmt = $db->prepare(
                 'SELECT u.Id AS id, u.Username AS username, u.Email AS email,
                         u.DisplayName AS display_name, u.Role AS role,
-                        u.IsActive AS is_active, u.CreatedAt AS created_at,
-                        g.Name AS group_name
+                        u.IsActive AS is_active, u.CreatedAt AS created_at
                  FROM tblUsers u
-                 LEFT JOIN tblUserGroups g ON g.Id = u.GroupId
                  ORDER BY u.CreatedAt ASC'
             );
             $stmt->execute();
             $users = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
             $stmt->close();
+            /* All of a person's groups, not just the first (D-131): the one group reader names them. */
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'user_groups.php';
+            $groupNames = userGroupNamesByUser($db);
             foreach ($users as &$u) {
                 $u['id'] = (int)$u['id'];
                 $u['is_active'] = (bool)$u['is_active'];
+                $u['group_name'] = $groupNames[$u['id']] ?? null;
             }
             unset($u);
 
@@ -18655,7 +18641,8 @@ if ($action !== null) {
          * USER GROUPS — admin CRUD parity (#719 PR 2b)
          *
          * Mirrors /manage/groups.php. Group rows live in tblUserGroups;
-         * membership lives in tblUsers.GroupId (one group per user).
+         * membership lives in the user-groups core (several groups per
+         * person, D-131); tblUsers.GroupId is only a mirror of the first group.
          * ================================================================= */
 
         /* -----------------------------------------------------------------
@@ -18965,11 +18952,11 @@ if ($action !== null) {
         }
 
         /* -----------------------------------------------------------------
-         * Admin: remove a user from their group (sets GroupId = NULL)
-         * POST body: { user_id }
-         * group_id is intentionally NOT required — a user belongs to at
-         * most one group via tblUsers.GroupId, so dropping the FK is
-         * sufficient regardless of which group they were in.
+         * Admin: remove a user from one group, or from every group
+         * POST body: { user_id, group_id? }
+         * group_id is optional: given, only that membership ends; left out,
+         * every membership ends (D-131, several groups per person). The
+         * old GroupId mirror is refreshed by userGroupRemoveMember().
          * ----------------------------------------------------------------- */
         case 'admin_group_member_remove': {
             if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
