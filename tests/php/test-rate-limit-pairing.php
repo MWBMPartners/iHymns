@@ -249,7 +249,9 @@ foreach ($it as $file) {
 
     $rel = ltrim(str_replace($scanRoot, '', $path), '/\\');
 
-    foreach (['checkRateLimit', 'recordRateLimitHit'] as $fn) {
+    /* #2423: enforceReadRateLimit() counts in the small per-minute counter and takes its bucket key as the 4th
+       argument. It is a check AND a record in one call, so only its KEY is collected (for section 4, rule #26). */
+    foreach (['checkRateLimit', 'recordRateLimitHit', 'enforceReadRateLimit'] as $fn) {
         $offset = 0;
         while (($pos = strpos($src, $fn . '(', $offset)) !== false) {
             $offset = $pos + 1;
@@ -273,8 +275,15 @@ foreach ($it as $file) {
                 $action = $m[1];
             } elseif (preg_match('/^([A-Z_][A-Z0-9_]*)$/', $args[0], $m) && isset($actionConsts[$m[1]])) {
                 $action = $actionConsts[$m[1]];
+            } elseif ($fn === 'enforceReadRateLimit') {
+                continue;   /* a computed scope: not a presence limiter, nothing to pair or key-check */
             } else {
                 $unparsed[] = "$rel:$line ($fn — non-literal action " . $args[0] . ')';
+                continue;
+            }
+
+            if ($fn === 'enforceReadRateLimit') {
+                if (isset($args[3])) { $keyExpr[$action][] = rlpResolveKeyExpr($src, $pos, $args[3]); }
                 continue;
             }
 

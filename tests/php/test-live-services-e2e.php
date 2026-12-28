@@ -61,10 +61,12 @@ try {
     ok($xj['status'] === 404 && ($xj['data']['reason'] ?? '') === 'wrong_channel', 'Service: the other site says wrong site');
 
     /* per-phone poll limit: one phone cannot use up another phone's budget on the same network address */
-    $last = 0;
-    for ($i = 0; $i < 45; $i++) { $r = lh_call($ctx, 'alpha', 'service_poll', ['query' => '&presenceToken=' . $tokA . '&since=0', 'ip' => '10.2.2.2']); $last = $r['status']; }
+    /* 90 polls: the limit is 40 a minute in a counter that resets on the minute, so even if the run straddles
+       a minute change at least one of them is refused (two windows of 40 admit at most 80). */
+    $sawLimit = false;
+    for ($i = 0; $i < 90; $i++) { $r = lh_call($ctx, 'alpha', 'service_poll', ['query' => '&presenceToken=' . $tokA . '&since=0', 'ip' => '10.2.2.2']); if ($r['status'] === 429) { $sawLimit = true; } }
     $other = lh_call($ctx, 'alpha', 'service_poll', ['query' => '&presenceToken=' . $tokB . '&since=0', 'ip' => '10.2.2.2']);
-    ok($last === 429 && $other['status'] === 200, 'Service: polling limit is per phone, not per network address');
+    ok($sawLimit && $other['status'] === 200, 'Service: polling limit is per phone, not per network address');
 
     /* ---- wrong turns ---- */
     $cases = [

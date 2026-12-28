@@ -29020,8 +29020,12 @@ if ($action !== null) {
                silently fall back to per-IP — the exact rule #26 violation. It
                needs an explicit-key parameter first; tracked as follow-up. */
             $svcPollKey = 'tok:' . substr(hash('sha256', $token), 0, 24);
-            checkRateLimit('service_poll', $svcPollKey, $pollMax, 60, true, null);
-            recordRateLimitHit('service_poll', $svcPollKey);
+            /* #2423 (phase 4): counted in the small per-minute counter (ONE row per phone per minute, updated in
+               place) instead of one new login-attempts row per poll. At 24 polls a minute a congregation of 200 wrote
+               about 4,800 rows a minute; now it is 200. Still keyed by the presence token, never the network
+               address (rule #26): enforceReadRateLimit() takes the key as an argument. */
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'read_rate_limit.php';
+            enforceReadRateLimit('service_poll', $pollMax, 0, $svcPollKey);
 
             $channel = serviceMode_channel();
             /* #2423 (R8, D-135): a service no longer drops because the leader's device was quiet for 3 minutes (a
@@ -29067,7 +29071,8 @@ if ($action !== null) {
             ] : [];
 
             /* Touch liveness (best-effort; not every poll needs it but cheap). */
-            $touch = $db->prepare('UPDATE tblServicePresence SET LastSeenAt = UTC_TIMESTAMP() WHERE PresenceToken = ?');
+            /* #2423 (phase 4): at most one write per phone every 30 seconds (it was one per poll, about 24 a minute). */
+            $touch = $db->prepare('UPDATE tblServicePresence SET LastSeenAt = UTC_TIMESTAMP() WHERE PresenceToken = ? AND (LastSeenAt IS NULL OR LastSeenAt < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 30 SECOND))');
             $touch->bind_param('s', $token);
             $touch->execute();
             $touch->close();
