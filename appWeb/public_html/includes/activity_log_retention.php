@@ -21,10 +21,15 @@ declare(strict_types=1);
  * Decisions: D-116 (account-linked personal data is kept 90 days; other log data is kept) and D-117 (full
  * addresses 90 days, then shortened where the law treats them as personal data, with the reason recorded).
  *
- *   - Account data (`activityLogRetentionAccountRows`): rows older than the limit with a UserId lose
- *     UserId and UserAgent, and the Details keys that can hold who or what they typed (username, email,
- *     user, login, identifier, query). If any remaining text in Details looks like an email address the
- *     whole Details is replaced by a marker.
+ *   - Account data: ALL rows older than the limit are tested (not only rows with a UserId, so wrong-password
+ *     and unknown-user rows are covered). A row with a UserId loses UserId and UserAgent. Any row that is
+ *     about a person loses the Details keys that can hold who they are or what they typed (see
+ *     ACTIVITY_LOG_RETENTION_DETAIL_KEYS), and its EntityId when EntityType is 'user' or it looks like an
+ *     email. If any remaining Details text looks like an email address the whole Details is replaced by a
+ *     marker. The browser label is blanked only on account-linked rows.
+ *   - Every pass works in steps of at most ACTIVITY_LOG_RETENTION_BATCH rows by `Id`, so no long lock
+ *     holds up new log lines. The address pass also clears ProxyVpnDetail's raw x-forwarded-for / x-real-ip
+ *     headers, and picks rows by 'full address, chain or raw header still present'.
  *   - Query words (`activityLogRetentionQueryRows`): rows older than the limit that still carry a
  *     Details.query line (written before #2401, when typed words were kept) lose it, signed in or not.
  *     My reading of D-116 and the privacy page: typed words are free text and cannot be vouched for.
@@ -66,7 +71,14 @@ const ACTIVITY_LOG_RETENTION_DEFAULT_REGIONS = [
 ];
 
 /** Details keys that can hold who a person is or what they typed; removed from account rows. */
-const ACTIVITY_LOG_RETENTION_DETAIL_KEYS = ['username', 'email', 'user', 'login', 'identifier', 'query'];
+const ACTIVITY_LOG_RETENTION_DETAIL_KEYS = [
+    'username', 'email', 'user', 'login', 'identifier', 'query', 'display_name', 'displayName', 'name_used',
+    'admin', 'user_id', 'userId', 'target_user', 'target_user_id', 'owner_id', 'ownerId', 'member_id', 'actor_id',
+    'adminEmail', 'newEmail', 'new_email', 'old_email', 'target_email',
+];
+
+/** The most rows one UPDATE touches, so a long lock never blocks new log lines (S3 of the #2401 review). */
+const ACTIVITY_LOG_RETENTION_BATCH = 5000;
 
 /** A pattern (no backslashes, so it reads the same on MySQL and MariaDB) for an email-like piece of text. */
 const ACTIVITY_LOG_RETENTION_EMAIL_REGEXP = '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+[.][A-Za-z]{2,}';
@@ -182,17 +194,62 @@ function _activityLogRetentionCountryCondition(array $regions): array
 }
 
 /**
+ * Count, or change, the rows that match, in small steps by `Id` so no single UPDATE holds a long lock
+ * (new log lines keep going in). Each step takes at most $batch matching rows, found in `Id` order.
+ * A row stops matching once changed, so a second run finds nothing.
+ *
+ * @param string $cond  WHERE text with exactly one `?` (the age limit in days).
+ * @param string $set   SET text.
+ * @param int    $maxBatch Receives the largest number of rows any one step touched.
+ * @return int Rows counted (dry run) or changed (real run).
+ */
+function _activityLogRetentionBatched(\mysqli $db, bool $apply, string $cond, string $set, int $days, int $batch, int &$maxBatch): int
+{
+    if (!$apply) {
+        $st = $db->prepare("SELECT COUNT(*) FROM `tblActivityLog` WHERE {$cond}");
+        $st->bind_param('i', $days);
+        $st->execute();
+        $n = (int)$st->get_result()->fetch_row()[0];
+        $st->close();
+        return $n;
+    }
+    $total = 0;
+    $lastId = 0;
+    while (true) {
+        $st = $db->prepare("SELECT MAX(`Id`) FROM (SELECT `Id` FROM `tblActivityLog` WHERE `Id` > ? AND {$cond} ORDER BY `Id` LIMIT {$batch}) AS `b`");
+        $st->bind_param('ii', $lastId, $days);
+        $st->execute();
+        $upper = $st->get_result()->fetch_row()[0];
+        $st->close();
+        if ($upper === null) {
+            break;
+        }
+        $upper = (int)$upper;
+        $up = $db->prepare("UPDATE `tblActivityLog` SET {$set} WHERE `Id` > ? AND `Id` <= ? AND {$cond}");
+        $up->bind_param('iii', $lastId, $upper, $days);
+        $up->execute();
+        $n = (int)$up->affected_rows;
+        $up->close();
+        $total += $n;
+        $maxBatch = max($maxBatch, $n);
+        $lastId = $upper;
+    }
+    return $total;
+}
+
+/**
  * Run the clean-up, or count what it would do.
  *
  * @param \mysqli $db
  * @param bool    $apply true = change rows and record why; false = count only, change and write nothing.
+ * @param int     $batch most rows one UPDATE may touch (a test passes a small number).
  * @return array{
  *   mode:string, accountDays:int, ipDays:int, regions:list<string>,
  *   accountRows:int, queryRows:int, ipRows:int, ipByCountry:array<string,int>,
- *   recordReady:bool, refused:?string
+ *   recordReady:bool, refused:?string, maxBatch:int
  * }
  */
-function activityLogRetentionRun(\mysqli $db, bool $apply): array
+function activityLogRetentionRun(\mysqli $db, bool $apply, int $batch = ACTIVITY_LOG_RETENTION_BATCH): array
 {
     $accountDays = activityLogRetentionDays($db, ACTIVITY_LOG_RETENTION_ACCOUNT_DAYS_KEY);
     $ipDays      = activityLogRetentionDays($db, ACTIVITY_LOG_RETENTION_IP_DAYS_KEY);
@@ -201,7 +258,7 @@ function activityLogRetentionRun(\mysqli $db, bool $apply): array
     $summary = [
         'mode' => $apply ? 'apply' : 'dry-run', 'accountDays' => $accountDays, 'ipDays' => $ipDays,
         'regions' => $regions, 'accountRows' => 0, 'queryRows' => 0, 'ipRows' => 0, 'ipByCountry' => [],
-        'recordReady' => $ready, 'refused' => null,
+        'recordReady' => $ready, 'refused' => null, 'maxBatch' => 0,
     ];
     if ($apply && !$ready) {
         $summary['refused'] = 'The clean-up record table (tblActivityLogRetentionRuns) is missing, so no change was made. Apply the "Activity-log clean-up record" card first.';
@@ -209,67 +266,58 @@ function activityLogRetentionRun(\mysqli $db, bool $apply): array
     }
 
     $regionText = implode(', ', $regions);
+    $batch = max(1, $batch);
+    $summary['maxBatch'] = 0;
 
-    /* ---- 1. Account-linked data -------------------------------------------------------------- */
-    $acctWhere = '`CreatedAt` < DATE_SUB(UTC_TIMESTAMP(6), INTERVAL ? DAY) AND (`UserId` IS NOT NULL)';
-    if ($apply) {
-        $removes = implode(', ', array_map(static fn(string $k): string => "'$." . $k . "'", ACTIVITY_LOG_RETENTION_DETAIL_KEYS));
-        $emailTest = _activityLogRetentionEmailTest();
-        $sql = "UPDATE `tblActivityLog`
-                   SET `Details` = CASE
+    /* ---- 1. Account-linked data and anything that says who a person is ------------------------- */
+    /* Every old row is tested, not only rows with a UserId: a wrong-password or unknown-user row has none, yet its
+       EntityId and Details can hold the typed username or email (S1 of the #2401 review). */
+    $emailTest = _activityLogRetentionEmailTest();
+    $emailEntity = "`EntityId` REGEXP '" . ACTIVITY_LOG_RETENTION_EMAIL_REGEXP . "'";
+    $detectKeys = implode(', ', array_map(static fn(string $k): string => "'$." . $k . "'",
+        array_values(array_diff(ACTIVITY_LOG_RETENTION_DETAIL_KEYS, ['query']))));
+    $removes = implode(', ', array_map(static fn(string $k): string => "'$." . $k . "'", ACTIVITY_LOG_RETENTION_DETAIL_KEYS));
+    $acctCond = "`CreatedAt` < DATE_SUB(UTC_TIMESTAMP(6), INTERVAL ? DAY) AND ("
+        . "`UserId` IS NOT NULL"
+        . " OR (`EntityType` = 'user' AND `EntityId` <> '')"
+        . " OR {$emailEntity}"
+        . " OR (`Details` IS NOT NULL AND (JSON_CONTAINS_PATH(`Details`, 'one', {$detectKeys}) OR {$emailTest}))"
+        . ")";
+    /* SET runs left to right and later parts see earlier changes, so UserAgent is decided before UserId is cleared. */
+    $acctSet = "`Details` = CASE
                            WHEN `Details` IS NULL THEN NULL
                            WHEN {$emailTest} THEN JSON_OBJECT('blanked', 'account_data')
                            ELSE JSON_REMOVE(`Details`, {$removes})
                        END,
-                       `UserAgent` = '',
-                       `UserId` = NULL
-                 WHERE {$acctWhere}";
-        $st = $db->prepare($sql);
-        $st->bind_param('i', $accountDays);
-        $st->execute();
-        $summary['accountRows'] = (int)$st->affected_rows;
-        $st->close();
-        if ($summary['accountRows'] > 0) {
-            activityLogRetentionRecord($db, 'account_data_blanked', 'account_data_days',
-                "Account-linked data (account number, browser label, who or what was typed) older than {$accountDays} days was blanked (decision D-116).",
-                null, $accountDays, $summary['accountRows']);
-        }
-    } else {
-        $st = $db->prepare("SELECT COUNT(*) FROM `tblActivityLog` WHERE {$acctWhere}");
-        $st->bind_param('i', $accountDays);
-        $st->execute();
-        $summary['accountRows'] = (int)$st->get_result()->fetch_row()[0];
-        $st->close();
+                       `UserAgent` = CASE WHEN `UserId` IS NOT NULL THEN '' ELSE `UserAgent` END,
+                       `EntityId` = CASE WHEN `EntityType` = 'user' OR {$emailEntity} THEN '' ELSE `EntityId` END,
+                       `UserId` = NULL";
+    $summary['accountRows'] = _activityLogRetentionBatched($db, $apply, $acctCond, $acctSet, $accountDays, $batch, $summary['maxBatch']);
+    if ($apply && $summary['accountRows'] > 0) {
+        activityLogRetentionRecord($db, 'account_data_blanked', 'account_data_days',
+            "Account-linked data (account number, browser label, who or what was typed, name or email) older than {$accountDays} days was blanked (decision D-116).",
+            null, $accountDays, $summary['accountRows']);
     }
 
     /* ---- 2. Typed words still sitting in older request lines ----------------------------------- */
-    $qWhere = '`CreatedAt` < DATE_SUB(UTC_TIMESTAMP(6), INTERVAL ? DAY) AND `UserId` IS NULL AND `Details` IS NOT NULL AND JSON_CONTAINS_PATH(`Details`, \'one\', \'$.query\')';
-    if ($apply) {
-        $st = $db->prepare("UPDATE `tblActivityLog` SET `Details` = JSON_REMOVE(`Details`, '$.query') WHERE {$qWhere}");
-        $st->bind_param('i', $accountDays);
-        $st->execute();
-        $summary['queryRows'] = (int)$st->affected_rows;
-        $st->close();
-        if ($summary['queryRows'] > 0) {
-            activityLogRetentionRecord($db, 'query_words_removed', 'account_data_days',
-                "The stored request-line query (which before #2401 could hold typed search words) was removed from rows older than {$accountDays} days.",
-                null, $accountDays, $summary['queryRows']);
-        }
-    } else {
-        $st = $db->prepare("SELECT COUNT(*) FROM `tblActivityLog` WHERE {$qWhere}");
-        $st->bind_param('i', $accountDays);
-        $st->execute();
-        $summary['queryRows'] = (int)$st->get_result()->fetch_row()[0];
-        $st->close();
+    $qCond = '`CreatedAt` < DATE_SUB(UTC_TIMESTAMP(6), INTERVAL ? DAY) AND `UserId` IS NULL AND `Details` IS NOT NULL AND JSON_CONTAINS_PATH(`Details`, \'one\', \'$.query\')';
+    $summary['queryRows'] = _activityLogRetentionBatched($db, $apply, $qCond, "`Details` = JSON_REMOVE(`Details`, '$.query')", $accountDays, $batch, $summary['maxBatch']);
+    if ($apply && $summary['queryRows'] > 0) {
+        activityLogRetentionRecord($db, 'query_words_removed', 'account_data_days',
+            "The stored request-line query (which before #2401 could hold typed search words) was removed from rows older than {$accountDays} days.",
+            null, $accountDays, $summary['queryRows']);
     }
 
     /* ---- 3. Shorten network addresses where the law treats them as personal data ---------------- */
     [$cSql, $cTypes, $cVals] = _activityLogRetentionCountryCondition($regions);
     $ipWhere = "`CreatedAt` < DATE_SUB(UTC_TIMESTAMP(6), INTERVAL ? DAY) AND `IpAddress` <> '' AND {$cSql}";
+    $rawHeaders = "'$.headers.\"x-forwarded-for\"', '$.headers.\"x-real-ip\"'";
     $lastId = 0;
     $perCountry = [];   /* '' = country not known */
     while (true) {
-        $st = $db->prepare("SELECT `Id`, `IpAddress`, `Country` FROM `tblActivityLog` WHERE `Id` > ? AND {$ipWhere} ORDER BY `Id` LIMIT 2000");
+        $st = $db->prepare("SELECT `Id`, `IpAddress`, `Country`, `IpProxyChain`,
+                                   IFNULL(JSON_CONTAINS_PATH(`ProxyVpnDetail`, 'one', {$rawHeaders}), 0)
+                              FROM `tblActivityLog` WHERE `Id` > ? AND {$ipWhere} ORDER BY `Id` LIMIT {$batch}");
         $types = 'ii' . $cTypes;
         $args  = array_merge([$lastId, $ipDays], $cVals);
         $st->bind_param($types, ...$args);
@@ -282,7 +330,11 @@ function activityLogRetentionRun(\mysqli $db, bool $apply): array
             $lastId = (int)$row[0];
             $old = (string)$row[1];
             $new = activityLogShortenIp($old);
-            if ($new === $old) {
+            /* A row is still to do when its address is full, or when it still holds the proxy chain or the raw
+               forwarded-address headers (those hold full addresses too, even when the address itself was already cut). */
+            $hasChain  = $row[3] !== null && $row[3] !== '';
+            $hasDetail = (int)$row[4] === 1;
+            if ($new === $old && !$hasChain && !$hasDetail) {
                 continue;
             }
             $cc = strtoupper(trim((string)$row[2]));
@@ -298,8 +350,11 @@ function activityLogRetentionRun(\mysqli $db, bool $apply): array
             }
             if ($apply) {
                 $ids = array_map(static fn(array $i): int => $i[0], $items);
+                $summary['maxBatch'] = max($summary['maxBatch'], count($ids));
                 $marks = implode(',', array_fill(0, count($ids), '?'));
-                $up = $db->prepare("UPDATE `tblActivityLog` SET `IpAddress` = ?, `IpProxyChain` = NULL WHERE `Id` IN ({$marks})");
+                $up = $db->prepare("UPDATE `tblActivityLog` SET `IpAddress` = ?, `IpProxyChain` = NULL,
+                                           `ProxyVpnDetail` = IF(`ProxyVpnDetail` IS NULL, NULL, JSON_REMOVE(`ProxyVpnDetail`, {$rawHeaders}))
+                                     WHERE `Id` IN ({$marks})");
                 $up->bind_param('s' . str_repeat('i', count($ids)), $new, ...$ids);
                 $up->execute();
                 $up->close();

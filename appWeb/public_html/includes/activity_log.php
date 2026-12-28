@@ -346,7 +346,7 @@ function logActivity(
 
         $actionTrim   = substr($action,     0, 50);
         $entityTrim   = substr($entityType, 0, 50);
-        $entityIdTrim = substr($entityId,   0, 50);
+        $entityIdTrim = substr(activityLogScrubEntityId($entityId), 0, 50);
         $methodTrim   = substr($method,     0, 10);
         $duration     = $durationMs !== null ? max(0, $durationMs) : null;
         $proxyChainTrim = $proxyChain !== null ? substr($proxyChain, 0, 255) : null;
@@ -358,7 +358,7 @@ function logActivity(
         $reqUriRaw   = (string)($_SERVER['REQUEST_URI'] ?? '');
         $qPos        = strpos($reqUriRaw, '?');
         $pathOnly    = $qPos === false ? $reqUriRaw : substr($reqUriRaw, 0, $qPos);
-        $requestPath = $pathOnly !== '' ? substr($pathOnly, 0, 512) : null;
+        $requestPath = $pathOnly !== '' ? substr(activityLogScrubPath($pathOnly), 0, 512) : null;
         /* #2401 — scheme, host and path only: another site's search words or login
            details in the Referer must not be stored next to the account and address. */
         $referrerClean = activityLogScrubReferrer((string)($_SERVER['HTTP_REFERER'] ?? ''));
@@ -837,6 +837,14 @@ function activityLogScrubQuery(string $query): string
     // (presenceToken, token, code, state) plus the general credential vocabulary.
     static $secretName = '/token|code|secret|key|password|passwd|auth|signature|otp|nonce|state/i';
     $pairs = explode('&', $query);
+    /* A set-list edit link is a 43-character secret that comes back as `id=<token>`; on any set-list action, and
+       whenever an id-like value is longer than a plain id, the value is not stored (S5 of the #2401 review). */
+    $isSetlistCall = false;
+    foreach ($pairs as $pair) {
+        if (preg_match('/^action=setlist/i', $pair) === 1) {
+            $isSetlistCall = true;
+        }
+    }
     foreach ($pairs as $i => $pair) {
         if ($pair === '') {
             continue;
@@ -858,6 +866,11 @@ function activityLogScrubQuery(string $query): string
            useful for fault-finding (which action, which page, which song) without
            holding what a person typed next to their account and network address. */
         $nameKey = strtolower($name);
+        if ($eq !== false && isset(ACTIVITY_LOG_ID_KEYS[$nameKey])
+            && ($isSetlistCall || strlen($value) > ACTIVITY_LOG_PLAIN_ID_MAX)) {
+            $pairs[$i] = $name . '=[removed]';
+            continue;
+        }
         if ($eq !== false
             && isset(ACTIVITY_LOG_QUERY_KEEP[$nameKey])
             && preg_match('/^[A-Za-z0-9_.:,\-]{1,64}$/', $value) === 1
@@ -883,6 +896,36 @@ const ACTIVITY_LOG_QUERY_KEEP = [
     'lyrics' => 1, 'hemisphere' => 1, 'namespace' => 1, 'entity_type' => 1, 'entity_id' => 1,
     'request_id' => 1, 'ids' => 1, 'date' => 1, 'country' => 1,
 ];
+
+/** Parameter names that carry an id (never a typed word); a long value or a set-list call drops the value (S5). */
+const ACTIVITY_LOG_ID_KEYS = ['id' => 1, 'setlistid' => 1, 'entity_id' => 1, 'ids' => 1, 'song_id' => 1, 'songid' => 1];
+
+/** A normal id (a song id, an 8-character view link) is shorter than this; a secret edit link is 43 characters. */
+const ACTIVITY_LOG_PLAIN_ID_MAX = 20;
+
+/**
+ * Replace the secret in a set-list share path (`/setlist/shared/<token>`) with a placeholder (S5, #2401 review).
+ * An edit link's token is the key to the list, so it must not sit in the request log, the Referer or the path
+ * column. Works on a bare path and on a whole address.
+ *
+ * @link https://www.php.net/manual/en/function.preg-replace.php
+ */
+function activityLogScrubPath(string $path): string
+{
+    return (string)preg_replace('#(/setlist/shared/)[^/?\#\s]+#i', '$1[token]', $path);
+}
+
+/**
+ * The value stored as EntityId. A long secret-looking id (a set-list edit token) becomes a short one-way
+ * hash, so rows about the same list still match each other but the key is not kept (S5, #2401 review).
+ */
+function activityLogScrubEntityId(string $entityId): string
+{
+    if (strlen($entityId) > ACTIVITY_LOG_PLAIN_ID_MAX && preg_match('/^[A-Za-z0-9_-]+$/', $entityId) === 1) {
+        return 'h:' . substr(hash('sha256', $entityId), 0, 12);
+    }
+    return $entityId;
+}
 
 /**
  * Reduce a Referer header to scheme, host and path (#2401). The query and fragment
@@ -910,7 +953,7 @@ function activityLogScrubReferrer(string $referrer): string
     if (isset($parts['port'])) {
         $out .= ':' . (int)$parts['port'];
     }
-    $out .= (string)($parts['path'] ?? '');
+    $out .= activityLogScrubPath((string)($parts['path'] ?? ''));
     return $out;
 }
 
@@ -951,7 +994,7 @@ function activityLogWriteRequestLine(string $source, float $startedAt): void
             '',
             [
                 'status'      => $statusInt,
-                'path'        => substr($path,  0, 255),
+                'path'        => substr(activityLogScrubPath($path), 0, 255),
                 /* #1492 — scrub credential-bearing query params (session
                    codes, follow/presence tokens) BEFORE the 255-cap so a
                    secret truncated mid-value can never survive. #2401 — the
