@@ -1062,6 +1062,30 @@ function swDownloads() {
             try { await (await caches.open(RECENT_CACHE)).delete(songUrl(id)); } catch (e) { /* non-fatal */ }
         },
         removeSong: async (id) => { await (await caches.open(SAVED_CACHE)).delete(songUrl(id)); },
+        /* W4: the browser's own background download, where there is one (Chrome family). Every call is guarded by the manager, so a
+           browser without it, or one that refuses, simply leaves the worker's own path in charge. */
+        backgroundFetch: {
+            supported: () => !!(self.registration && self.registration.backgroundFetch && typeof self.registration.backgroundFetch.fetch === 'function'),
+            start: async (id, urls, total, title) => {
+                const reg = await self.registration.backgroundFetch.fetch(id, urls.map((u) => new Request(u, { cache: 'no-store' })), { title: String(title || 'iHymns'), downloadTotal: total });
+                return !!reg;
+            },
+            exists: async (id) => !!(await self.registration.backgroundFetch.get(id)),
+            abort: async (id) => { const r = await self.registration.backgroundFetch.get(id); if (r) await r.abort(); },
+        },
+        /* W4: the optional "finished" alert. Built and decided by download-core.js; shown here, locally on this device.
+           Nothing is sent to our server. It is only ever reached when the person switched it on (off by default). */
+        alertContext: async () => {
+            let pageVisible = false;
+            try {
+                const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+                pageVisible = all.some((c) => c.visibilityState === 'visible');
+            } catch (e) { pageVisible = true; }   /* when unsure, do not interrupt */
+            return { permission: (typeof Notification !== 'undefined') ? Notification.permission : 'denied', pageVisible };
+        },
+        showAlert: async (plan) => {
+            await self.registration.showNotification(plan.title, { body: plan.body, tag: plan.tag, data: { url: plan.url, kind: 'download-finished' } });
+        },
         onJobDone: async (job) => {
             /* #1962 G4 — warm this songbook's own page too, so browsing INTO it works offline. Best effort. */
             try {
@@ -2196,6 +2220,51 @@ self.addEventListener('notificationclick', (event) => {
     })());
 });
 
+/* =========================================================================
+ * BACKGROUND FETCH RESULTS (#2416 W4)
+ *
+ * ELI5: when the browser has finished (or stopped) a download we handed it, it wakes the worker and gives us what
+ * arrived. We save it through the same checks as any other reply and carry on from there. If the browser's own
+ * notice was cancelled by the person, the download is PAUSED (never deleted).
+ *
+ * Detail: the rules are IHYMNS_DOWNLOADS' finishBackground(); this is only the glue that reads the browser's records.
+ * Results from before a sign-out are thrown away by the generation number inside the id.
+ * https://developer.mozilla.org/docs/Web/API/BackgroundFetchManager
+ * ========================================================================= */
+async function swReadBackgroundRecords(registration) {
+    const out = [];
+    let records = [];
+    try { records = await registration.matchAll(); } catch (e) { return out; }
+    for (const rec of records) {
+        try {
+            const resp = await rec.responseReady;
+            const ids = IHYMNS_DOWNLOADS.idsFromBatchUrl(rec.request.url);
+            const body = resp.status === 200 ? await resp.json() : null;
+            out.push({ ids, res: { status: resp.status, scope: resp.headers.get('X-iHymns-Content-Scope'), body } });
+        } catch (e) { /* a record that never completed has nothing to save; the worker path fetches it later */ }
+    }
+    return out;
+}
+function swOnBackgroundFetchEnd(outcome) {
+    return (event) => {
+        event.waitUntil((async () => {
+            const mgr = swDownloads();
+            if (!mgr) return;
+            const reg = event.registration;
+            const batches = await swReadBackgroundRecords(reg);
+            await mgr.finishBackground(reg.id, outcome, batches);
+            if (outcome === 'success') { try { await event.updateUI({ title: 'Saved for offline use' }); } catch (e) { /* optional */ } }
+            await mgr.whenIdle();
+        })());
+    };
+}
+self.addEventListener('backgroundfetchsuccess', swOnBackgroundFetchEnd('success'));
+self.addEventListener('backgroundfetchfail', swOnBackgroundFetchEnd('fail'));
+self.addEventListener('backgroundfetchabort', swOnBackgroundFetchEnd('abort'));
+self.addEventListener('backgroundfetchclick', (event) => {
+    event.waitUntil(self.clients.openWindow ? self.clients.openWindow('/settings#settings-offline') : Promise.resolve());
+});
+
 self.addEventListener('message', (event) => {
     if (!event.data) return;
 
@@ -2298,6 +2367,15 @@ self.addEventListener('message', (event) => {
     }
     if (event.data.type === 'DOWNLOAD_STATUS') {
         swKeepAliveFor(event, async (mgr) => { await mgr.publish(); await mgr.resumeAll(); });
+    }
+    /* W4: the page tells the worker the person's download switches (finish alert, progress card, mobile data). They live in
+       the page's storage, which a worker cannot read, so they are passed over and kept in the worker's own saved state. */
+    if (event.data.type === 'DOWNLOAD_SETTINGS' && event.data.settings && typeof event.data.settings === 'object') {
+        swKeepAliveFor(event, (mgr) => mgr.setSettings(event.data.settings));
+    }
+    /* W4: the person has left the page. Hand the rest of any running download to the browser (Background Fetch), if it has one. */
+    if (event.data.type === 'DOWNLOAD_LEAVING') {
+        swKeepAliveFor(event, (mgr) => mgr.handOffAll());
     }
 
     /*

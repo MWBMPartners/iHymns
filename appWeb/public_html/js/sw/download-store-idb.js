@@ -87,6 +87,9 @@
                 return tx(['jobs', 'saved'], 'readwrite', function (s) { return Promise.all([wrap(s.jobs.clear()), wrap(s.saved.clear())]); }).then(function () {});
             },
             getGeneration: function () { return tx(['meta'], 'readonly', function (s) { return wrap(s.meta.get('generation')); }).then(function (g) { return g || 0; }); },
+            /* The person's switches (finish alert, progress card, mobile data). Kept apart from jobs, so a sign-out clear never wipes them. */
+            getSetting: function (name) { return tx(['meta'], 'readonly', function (s) { return wrap(s.meta.get('setting:' + name)); }).then(function (v) { return v || null; }); },
+            putSetting: function (name, v) { return tx(['meta'], 'readwrite', function (s) { return wrap(s.meta.put(v, 'setting:' + name)); }).then(function () {}); },
             setGeneration: function (n) { return tx(['meta'], 'readwrite', function (s) { return wrap(s.meta.put(n, 'generation')); }).then(function () {}); }
         };
     }

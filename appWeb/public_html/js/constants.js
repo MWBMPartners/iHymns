@@ -539,6 +539,8 @@ export const DOWNLOAD_MSG = Object.freeze({
     CANCEL: 'DOWNLOAD_CANCEL',
     STATUS: 'DOWNLOAD_STATUS',
     STATE:  'DOWNLOAD_STATE',
+    SETTINGS: 'DOWNLOAD_SETTINGS',
+    LEAVING:  'DOWNLOAD_LEAVING',
 });
 
 /* Offline downloads — which kinds of file may use mobile data (#2416 W3, D-128 answer 1).
@@ -546,3 +548,11 @@ export const DOWNLOAD_MSG = Object.freeze({
    'all': everything on mobile data too.  'wifi-only': nothing on mobile data.
    Device-local. Browsers that cannot say which connection is in use (Safari, Firefox) cannot enforce it. */
 export const STORAGE_OFFLINE_MOBILE_DATA = 'ihymns_offline_mobile_data';
+
+/* Offline downloads - the person's two download switches (#2416 W4, D-128 answers 4 and 5). Both OFF unless the stored text is
+   exactly 'true'. They follow the ACCOUNT (registry ids offline.finishAlert and offline.progressPush), not the cross-site cookie.
+   finishAlert: "Tell me when it finishes" - a notice on this device when a download ends and no page of ours is open.
+   progressPush: let the server update the download progress card on a phone's Lock Screen (used by the iPhone and iPad app;
+   nothing is sent from the website). */
+export const STORAGE_OFFLINE_FINISH_ALERT = 'ihymns_offline_finish_alert';
+export const STORAGE_OFFLINE_PROGRESS_PUSH = 'ihymns_offline_progress_push';

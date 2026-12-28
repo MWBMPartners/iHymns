@@ -18,7 +18,7 @@ const pairs = (src, startRe) => {
 };
 const page = pairs(strip(fs.readFileSync(path.join(pub, 'js/constants.js'), 'utf8')), /export const DOWNLOAD_MSG\s*=\s*Object\.freeze\(\{/);
 const core = pairs(strip(fs.readFileSync(path.join(pub, 'js/sw/download-core.js'), 'utf8')), /var MSG\s*=\s*Object\.freeze\(\{/);
-ok('both lists were found and have six names', page && core && Object.keys(page).length === 6 && Object.keys(core).length === 6);
+ok('both lists were found and have eight names', page && core && Object.keys(page).length === 8 && Object.keys(core).length === 8);
 ok('the page list and the worker list are identical', JSON.stringify(page) === JSON.stringify(core));
 
 const sw = strip(fs.readFileSync(path.join(pub, 'service-worker.js.php'), 'utf8'));
