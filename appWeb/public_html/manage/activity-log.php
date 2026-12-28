@@ -750,6 +750,7 @@ try {
         <div class="card mb-3" id="retention-dry-run">
             <div class="card-body small">
                 <h2 class="h6 mb-2">90-day clean-up: what it would change</h2>
+                <p class="mb-2 text-secondary small">Needs MySQL 8 or later (MariaDB 10.5 or later).</p>
                 <?php if (!$showRetention): ?>
                     <p class="mb-2 text-secondary">Counts what the clean-up would blank or shorten. This is a read-only count: nothing is changed.</p>
                     <a class="btn btn-sm btn-outline-secondary" href="?<?= htmlspecialchars($buildQuery(['retention' => '1']), ENT_QUOTES, 'UTF-8') ?>#retention-dry-run">Show dry-run counts</a>

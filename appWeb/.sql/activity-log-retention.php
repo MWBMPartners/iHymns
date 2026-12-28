@@ -13,7 +13,11 @@ declare(strict_types=1);
  * a summary. It is NOT run by cron or by cleanup.php: a real run needs a backup and the owner's
  * approval after reading a dry run.
  *
+ * SERVER: needs MySQL 8 or later (MariaDB 10.5 or later), because it uses REGEXP_REPLACE. On an older
+ * server it refuses to run (dry run included) and says why.
+ *
  * USAGE (command line only):
+ *   php appWeb/.sql/activity-log-retention.php --help           this text
  *   php appWeb/.sql/activity-log-retention.php                 dry run, prints the counts
  *   php appWeb/.sql/activity-log-retention.php --apply --backup-confirmed
  *                                                             real run (both flags are required)
@@ -40,6 +44,15 @@ if ($core === null) {
 }
 require_once $core;
 
+if (in_array('--help', $argv, true) || in_array('-h', $argv, true)) {
+    echo "Activity-log retention job (#2401).\n"
+        . "Needs MySQL 8+ (MariaDB 10.5+). A dry run is the default and changes nothing.\n"
+        . "  php appWeb/.sql/activity-log-retention.php                              dry run, prints the counts\n"
+        . "  php appWeb/.sql/activity-log-retention.php --apply --backup-confirmed    real run (both flags required)\n"
+        . "Exit codes: 0 ok, 2 setup problem, 3 refused, 4 stopped part-way (earlier steps are saved and recorded).\n";
+    exit(0);
+}
+
 $apply  = in_array('--apply', $argv, true);
 $backup = in_array('--backup-confirmed', $argv, true);
 if ($apply && !$backup) {
@@ -59,4 +72,4 @@ $db->set_charset(defined('DB_CHARSET') ? DB_CHARSET : 'utf8mb4');
 
 $summary = activityLogRetentionRun($db, $apply);
 echo activityLogRetentionSummaryText($summary);
-exit($summary['refused'] === null ? 0 : 3);
+exit($summary['error'] !== null ? 4 : ($summary['refused'] === null ? 0 : 3));

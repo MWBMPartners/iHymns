@@ -108,7 +108,8 @@ chk('the share row has the hash as EntityId', str_contains(json_encode($tokRows)
 /* R1: the real token-update row, and logActivity() cleaning a share id whatever the caller passes */
 logActivity('setlist.token_update', 'setlist', 'sl-1', ['share_id' => $tok, 'owner_id' => 4, 'nested' => ['shareId' => $tok, 'link' => 'https://ihymns.app/setlist/shared/' . $tok], 'loose' => $tok, 'view' => 'a1b2c3d4']);
 $r1 = (string)one($db, "SELECT Details FROM tblActivityLog WHERE Action = 'setlist.token_update' ORDER BY Id DESC LIMIT 1");
-chk('R1: the real stored row holds no token anywhere (share_id, nested shareId, a link, a loose value)', !str_contains($r1, $tok) && str_contains($r1, '"share_id":"h:') && str_contains($r1, '"shareId":"h:') && str_contains($r1, '/setlist/shared/[token]') && str_contains($r1, '"view":"a1b2c3d4"'), $r1);
+$r1d = json_decode($r1, true);   /* decoded, so MySQL 8 (spaces after colons) and MariaDB compare the same */
+chk('R1: the real stored row holds no token anywhere (share_id, nested shareId, a link, a loose value)', !str_contains($r1, $tok) && is_array($r1d) && str_starts_with((string)($r1d['share_id'] ?? ''), 'h:') && str_starts_with((string)($r1d['nested']['shareId'] ?? ''), 'h:') && str_contains((string)($r1d['nested']['link'] ?? ''), '/setlist/shared/[token]') && ($r1d['view'] ?? '') === 'a1b2c3d4', $r1);
 /* R3 on real rows */
 logActivity('admin.setting_update', 'app_setting', 'content_gating_enabled');
 logActivity('admin.setting_update', 'app_setting', 'search_visibility_channels_and_a_long_name_xyz');
@@ -242,7 +243,7 @@ for ($i = 0; $i < 8; $i++) { insx($db, '120', 1, 'user', (string)(10 + $i), '{"u
 for ($i = 0; $i < 8; $i++) { insx($db, '120', null, 'api', '', '{"query":"q=hi' . $i . '"}', '192.0.2.' . (10 + $i), 'DE', null, null); }
 $small = activityLogRetentionRun($db, true, 3);
 chk('every step touched at most 3 rows (the cap), yet all rows were done', $small['maxBatch'] > 0 && $small['maxBatch'] <= 3 && $small['accountRows'] === 8 && $small['queryRows'] === 8 && $small['ipRows'] === 16, json_encode($small));
-chk('the real cap is 5000', ACTIVITY_LOG_RETENTION_BATCH === 5000);
+chk('the real cap is 1000', ACTIVITY_LOG_RETENTION_BATCH === 1000);
 chk('nothing is left to do after the small steps', (int)one($db, "SELECT COUNT(*) FROM tblActivityLog WHERE UserId IS NOT NULL OR IpProxyChAin IS NOT NULL OR Details LIKE '%query%'") === 0);
 
 
@@ -287,11 +288,109 @@ chk('F8: the dry run counts the six older rows that hold a set-list secret (any 
 $runT = activityLogRetentionRun($db, true);
 $allT = json_encode($db->query("SELECT EntityId, Details, RequestPath, Referrer FROM tblActivityLog")->fetch_all(MYSQLI_NUM), JSON_UNESCAPED_SLASHES);
 chk('F8: after the real run no stored column holds the token, young rows included', !str_contains((string)$allT, $tok) && $runT['tokenRows'] === 4, (string)$allT);
-chk('F8: the placeholder and fingerprint are in place; the 8-character view link and the long setting name are untouched', str_contains((string)$allT, '/setlist/shared/[token]') && preg_match('/share_id.{1,8}h:/', (string)$allT) === 1 && $gf($t4)['EntityId'] === activityLogScrubEntityId($tok, 'setlist') && $gf($t5)['EntityId'] === 'a1b2c3d4' && str_contains((string)$gf($t5)['Details'], '"share_id":"a1b2c3d4"') && $gf($t6)['EntityId'] === 'content_gating_enabled_and_a_long_name_xyz_abc', (string)$allT);
+$t1d = json_decode((string)$gf($t4)['Details'], true); $t5d = json_decode((string)$gf($t5)['Details'], true);
+chk('F8: the placeholder and fingerprint are in place; the 8-character view link and the long setting name are untouched', str_contains((string)$allT, '/setlist/shared/[token]') && str_starts_with((string)($t1d['share_id'] ?? ''), 'h:') && $gf($t4)['EntityId'] === activityLogScrubEntityId($tok, 'setlist') && $gf($t5)['EntityId'] === 'a1b2c3d4' && ($t5d['share_id'] ?? '') === 'a1b2c3d4' && $gf($t6)['EntityId'] === 'content_gating_enabled_and_a_long_name_xyz_abc', (string)$allT);
 chk('F8: a second run finds nothing more to do for set-list secrets, and records one line', activityLogRetentionRun($db, true)['tokenRows'] === 0 && (int)one($db, "SELECT COUNT(*) FROM tblActivityLogRetentionRuns WHERE ChangeKind = 'set_list_secret_removed'") === 1);
 
 $retSrcF = (string)file_get_contents($web . '/includes/activity_log_retention.php');
-chk('F9: every step reads the Ids first and changes only those rows (WHERE Id IN), never a whole Id range', str_contains($retSrcF, 'UPDATE `tblActivityLog` SET {$set} WHERE `Id` IN ({$marks})') && !preg_match('/`Id` <= \?/', $retSrcF) && !str_contains($retSrcF, 'MAX(`Id`)'));
+chk('F9: every step reads the Ids first and changes only those rows (WHERE Id IN) through the primary key (FORCE INDEX), never a whole Id range', str_contains($retSrcF, 'UPDATE `tblActivityLog` FORCE INDEX (PRIMARY) SET {$set} WHERE `Id` IN ({$marks})') && substr_count($retSrcF, 'UPDATE `tblActivityLog`') === substr_count($retSrcF, 'UPDATE `tblActivityLog` FORCE INDEX (PRIMARY)') && !preg_match('/`Id` <= \\?/', $retSrcF) && !str_contains($retSrcF, 'MAX(`Id`)'));
+
+echo "\nG. third review: email text on song lines is replaced on decoded JSON; each step saved with its record; jserror; user lines\n";
+function insg(\mysqli $db, string $age, string $action, string $etype, string $eid, string $details): int
+{
+    $st = $db->prepare("INSERT INTO tblActivityLog (UserId, Action, EntityType, EntityId, Result, Details, IpAddress, UserAgent, Country, CreatedAt)
+                        VALUES (NULL, ?, ?, ?, 'success', ?, '198.51.100.1', 'Agent/9', 'US', DATE_SUB(UTC_TIMESTAMP(6), INTERVAL {$age} DAY))");
+    $st->bind_param('ssss', $action, $etype, $eid, $details);
+    $st->execute();
+    $id = (int)$st->insert_id;
+    $st->close();
+    return $id;
+}
+$db->query('DELETE FROM tblActivityLog');
+$db->query('DELETE FROM tblActivityLogRetentionRuns');
+/* the pure function first: line breaks, tabs, unicode escapes, nesting, a key that is an email, non-JSON */
+$g1 = activityLogRetentionScrubEmailDetails(json_encode(['note' => "line one\r\njohn@example.test wrote", 'keep' => 1]));
+chk('G1: CRLF before an email gives valid JSON with the email gone and the rest kept', $g1 !== null && !$g1[1] && ($d = json_decode($g1[0], true)) !== null && !str_contains($g1[0], 'john@') && $d['keep'] === 1 && str_contains($d['note'], "\r\n[removed] wrote"), (string)($g1[0] ?? ''));
+$g2 = activityLogRetentionScrubEmailDetails(json_encode(['a' => "x\tsam@example.test\t"]));
+chk('G2: tab before an email gives valid JSON', $g2 !== null && ($d = json_decode($g2[0], true)) !== null && $d['a'] === "x\t[removed]\t", (string)($g2[0] ?? ''));
+$g3 = activityLogRetentionScrubEmailDetails('{"u":"caf\u00e9 \u00fcber pat@example.test \ud83d\ude00"}');
+chk('G3: unicode escapes beside an email are kept (as real characters) and the email is gone', $g3 !== null && ($d = json_decode($g3[0], true)) !== null && $d['u'] === "caf\u{e9} \u{fc}ber [removed] \u{1F600}", (string)($g3[0] ?? ''));
+$g3b = activityLogRetentionScrubEmailDetails('{"u":"mail pat\u0040example.test now"}');
+chk('G3b: an at-sign written as a JSON escape is found too', $g3b !== null && ($d = json_decode($g3b[0], true)) !== null && $d['u'] === 'mail [removed] now');
+$g4 = activityLogRetentionScrubEmailDetails(json_encode(['l' => [['a' => ['b' => ["deep\nx@y.org", 5, null, true]]], 'plain'], 'o' => new stdClass()]));
+chk('G4: nested arrays and objects at every depth are cleaned; numbers, null, true and an empty object survive', $g4 !== null && ($d = json_decode($g4[0], true)) !== null && $d['l'][0]['a']['b'] === ["deep\n[removed]", 5, null, true] && $d['l'][1] === 'plain' && str_contains($g4[0], '"o":{}'), (string)($g4[0] ?? ''));
+$g5 = activityLogRetentionScrubEmailDetails('{"a@b.example":1,"c@d.example":2,"[removed]":3}');
+chk('G5: an email used as a KEY name is replaced, and keys that collide keep both values', $g5 !== null && ($d = json_decode($g5[0], true)) !== null && !preg_match('/@/', $g5[0]) && count($d) === 3 && array_sum($d) === 6, (string)($g5[0] ?? ''));
+$g6 = activityLogRetentionScrubEmailDetails('not json at all pat@example.test {');
+chk('G6: text that is not JSON is replaced by the fixed marker and flagged', $g6 !== null && $g6[1] === true && $g6[0] === ACTIVITY_LOG_RETENTION_UNREADABLE_MARKER && json_decode($g6[0], true) === ['note' => 'details removed']);
+chk('G7: Details with no email-like text is left alone (null)', activityLogRetentionScrubEmailDetails('{"a":"no email here","b":[1,2]}') === null);
+chk('G8: a JSON text that is just a string is cleaned', ($r = activityLogRetentionScrubEmailDetails('"mail me\\n x@y.org"')) !== null && json_decode($r[0]) === "mail me\n [removed]");
+
+/* real rows, through the whole run */
+$e1 = insg($db, '120', 'song.update', 'song', 'CP-0117', json_encode(['note' => "first\r\nline pat@example.test end", 'keep' => 'yes']));
+$e2 = insg($db, '120', 'song.update', 'song', 'CP-0118', json_encode(['note' => "a\tb\tpat@example.test", 'username' => 'pat']));
+$e3 = insg($db, '120', 'catalogue.update', 'catalogue', '5', json_encode(['rows' => [['n' => "x\ny@z.org"]], 'k@k.example' => 'v']));
+$e4 = insg($db, '120', 'lyrics.enrichment_orphaned', 'song', 'CP-0119', json_encode(['line' => "text\nbob@example.test"]));
+$e5 = insg($db, '5', 'song.update', 'song', 'CP-0120', json_encode(['note' => "young\njohn@example.test"]));
+$e6 = insg($db, '120', 'song.update', 'song', 'CP-0121', '{"u":"pat\u0040example.test"}');
+$dryG = activityLogRetentionRun($db, false);
+chk('G9: the dry run counts the five old song and catalogue lines with email text, changing nothing', $dryG['emailTextRows'] === 4 && (int)one($db, "SELECT COUNT(*) FROM tblActivityLogRetentionRuns") === 0 && str_contains((string)one($db, "SELECT Details FROM tblActivityLog WHERE Id = {$e1}"), 'pat@'), json_encode([$dryG['emailTextRows'], $dryG['error']]));
+$runG = activityLogRetentionRun($db, true);
+chk('G10: the real run finishes with no error', $runG['error'] === null && $runG['refused'] === null, (string)$runG['error']);
+$all = [];
+foreach ([$e1, $e2, $e3, $e6] as $id) { $all[$id] = (string)one($db, "SELECT Details FROM tblActivityLog WHERE Id = {$id}"); }
+chk('G11: every cleaned Details still decodes as JSON and holds no email-like text', array_reduce($all, static fn(bool $c, string $t): bool => $c && json_decode($t, true) !== null && preg_match('/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}/', (string)json_decode('"' . '' . '"')) === 0 && preg_match('/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}/', $t) === 0 && !str_contains($t, '\\u0040'), true), json_encode($all));
+$d1 = json_decode($all[$e1], true); $d2 = json_decode($all[$e2], true); $d3 = json_decode($all[$e3], true);
+chk('G12: the rest of each line is kept; the person key and the email-named key are gone', $d1['keep'] === 'yes' && str_contains($d1['note'], "\r\nline [removed] end") && !isset($d2['username']) && $d2['note'] === "a\tb\t[removed]" && $d3['rows'][0]['n'] === "x\n[removed]" && !preg_match('/@/', $all[$e3]), json_encode($all));
+chk('G13: a lyric-orphan line is untouched and a young line is untouched', str_contains((string)one($db, "SELECT Details FROM tblActivityLog WHERE Id = {$e4}"), 'bob@example.test') && str_contains((string)one($db, "SELECT Details FROM tblActivityLog WHERE Id = {$e5}"), 'john@example.test'));
+chk('G14: the record names the step, with the number of rows', (int)one($db, "SELECT SUM(RowsChanged) FROM tblActivityLogRetentionRuns WHERE ChangeKind = 'email_text_replaced'") === 4);
+chk('G15: a second run changes nothing and records nothing more', ($n1 = (int)one($db, 'SELECT COUNT(*) FROM tblActivityLogRetentionRuns')) > 0 && activityLogRetentionRun($db, true)['emailTextRows'] === 0 && (int)one($db, 'SELECT COUNT(*) FROM tblActivityLogRetentionRuns') === $n1);
+
+/* a failing step: its record is written in the same transaction as the step, earlier steps keep theirs */
+$db->query('DELETE FROM tblActivityLog');
+$db->query('DELETE FROM tblActivityLogRetentionRuns');
+for ($i = 0; $i < 4; $i++) { insg($db, '120', 'song.update', 'song', 'S' . $i, json_encode(['note' => "a\nz{$i}@example.test"])); }
+$cnt0 = (int)one($db, 'SELECT COUNT(*) FROM tblActivityLogRetentionRuns');
+$db->query("CREATE TRIGGER t2401_fail BEFORE UPDATE ON tblActivityLog FOR EACH ROW BEGIN IF NEW.EntityId = 'S3' AND INSTR(CAST(NEW.Details AS CHAR), '@') = 0 THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'forced failure'; END IF; END");
+$fail1 = activityLogRetentionRun($db, true, 2);   /* steps of 2: S0+S1 are saved, S2+S3 fail together */
+$db->query('DROP TRIGGER t2401_fail');
+chk('G16: a fault stops the run with a plain error, not an exception', is_string($fail1['error']) && str_contains($fail1['error'], 'stopped part-way'), (string)$fail1['error']);
+chk('G17: the step that failed changed nothing (both rows still hold their email), the earlier step is saved with its record', substr_count(implode('', array_column($db->query("SELECT Details FROM tblActivityLog WHERE EntityId IN ('S2','S3')")->fetch_all(MYSQLI_ASSOC), 'Details')), '@example.test') === 2
+    && !str_contains((string)one($db, "SELECT Details FROM tblActivityLog WHERE EntityId = 'S0'"), '@') && (int)one($db, "SELECT COALESCE(SUM(RowsChanged),0) FROM tblActivityLogRetentionRuns WHERE ChangeKind = 'email_text_replaced'") === 2);
+$fix = activityLogRetentionRun($db, true, 2);
+chk('G18: after the cause is gone a second run finishes the rest, and the record totals match', $fix['error'] === null && (int)one($db, "SELECT SUM(RowsChanged) FROM tblActivityLogRetentionRuns WHERE ChangeKind = 'email_text_replaced'") === 4);
+
+/* old browser-error reports (b) */
+$db->query('DELETE FROM tblActivityLog');
+$db->query('DELETE FROM tblActivityLogRetentionRuns');
+$je = insg($db, '3', 'client.jserror', 'client', 'abc123', json_encode(['kind' => 'error', 'message' => 'failed at /setlist/shared/' . $tok, 'source' => 'https://ihymns.app/setlist/shared/' . $tok . '/x.js', 'line' => 3, 'stack' => ['at f (/setlist/shared/' . $tok . ')', 'at g (/app.js:1)'], 'path' => '/setlist/shared/' . $tok]));
+$jn = insg($db, '3', 'client.jserror', 'client', 'def456', json_encode(['kind' => 'error', 'message' => 'plain', 'stack' => ['at g (/app.js:1)']]));
+$dryJ = activityLogRetentionRun($db, false);
+chk('G19: dry run counts the one old error report that holds an edit link', $dryJ['errorReportRows'] === 1, (string)$dryJ['errorReportRows']);
+$runJ = activityLogRetentionRun($db, true);
+$jd = (string)one($db, "SELECT Details FROM tblActivityLog WHERE Id = {$je}");
+chk('G20: the message, source, path and every stack line lose the secret (young lines too), the rest stays', !str_contains($jd, $tok) && substr_count($jd, '[token]') === 4 && json_decode($jd, true)['line'] === 3 && $runJ['errorReportRows'] === 1 && str_contains((string)one($db, "SELECT Details FROM tblActivityLog WHERE Id = {$jn}"), 'plain'));
+chk('G21: a record line names the error-report step', (int)one($db, "SELECT COUNT(*) FROM tblActivityLogRetentionRuns WHERE ChangeKind = 'error_report_secret_removed'") === 1 && activityLogRetentionRun($db, true)['errorReportRows'] === 0);
+
+/* user lines: target_id and uploaded_by */
+$db->query('DELETE FROM tblActivityLog');
+$u1 = insg($db, '120', 'account.reset_help.issue', 'user', '7', json_encode(['actor_id' => 3, 'target_id' => 7, 'kind' => 'link']));
+$u2 = insg($db, '120', 'api.admin.tag.merge', 'tag', '9', json_encode(['source_id' => 8, 'target_id' => 9]));
+$u3 = insg($db, '120', 'admin.database_script', 'database', 'x.php', json_encode(['filename' => 'x.php', 'uploaded_by' => 'pat']));
+activityLogRetentionRun($db, true);
+$du1 = json_decode((string)one($db, "SELECT Details FROM tblActivityLog WHERE Id = {$u1}"), true);
+$du2 = json_decode((string)one($db, "SELECT Details FROM tblActivityLog WHERE Id = {$u2}"), true);
+$du3 = json_decode((string)one($db, "SELECT Details FROM tblActivityLog WHERE Id = {$u3}"), true);
+chk('G22: on a user line target_id and actor_id go, the harmless key stays', !isset($du1['target_id']) && !isset($du1['actor_id']) && ($du1['kind'] ?? '') === 'link', json_encode($du1));
+chk('G23: on a tag merge line target_id (a tag number, not a person) is kept', ($du2['target_id'] ?? null) === 9 && ($du2['source_id'] ?? null) === 8, json_encode($du2));
+chk('G24: uploaded_by is removed and the file name kept', !isset($du3['uploaded_by']) && ($du3['filename'] ?? '') === 'x.php', json_encode($du3));
+
+/* the server check and the plain-words promises */
+chk('G25: this server passes the REGEXP_REPLACE check the job needs', activityLogRetentionServerReady($db));
+$srcG = (string)file_get_contents($web . '/includes/activity_log_retention.php');
+chk('G26: the job states its server needs in its header, its summary, the CLI help and the admin card', str_contains($srcG, 'MySQL 8+ (MariaDB 10.5+)') && str_contains(activityLogRetentionSummaryText(['mode' => 'dry-run', 'accountDays' => 90, 'ipDays' => 90, 'accountRows' => 0, 'queryRows' => 0, 'tokenRows' => 0, 'ipRows' => 0, 'ipByCountry' => [], 'emailTextRows' => 0, 'unreadableRows' => 0, 'errorReportRows' => 0, 'regions' => [], 'recordReady' => true, 'refused' => null, 'error' => null]), 'MySQL 8+ / MariaDB 10.5+')
+    && str_contains((string)file_get_contents($repo . '/appWeb/.sql/activity-log-retention.php'), 'MariaDB 10.5') && str_contains((string)file_get_contents($web . '/manage/activity-log.php'), 'MariaDB 10.5'));
+chk('G27: the raw-JSON text replace is gone: no REGEXP_REPLACE is applied to a CAST of the Details column', !preg_match('/REGEXP_REPLACE\(\s*CAST\(/', $srcG));
 
 echo "\nD3. refused without the record table\n";
 $db->query('DROP TABLE tblActivityLogRetentionRuns');
