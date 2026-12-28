@@ -52,6 +52,21 @@ final class DuoPresentationTests: DuoUITestCase {
         shot(app, "iphone-song-buttons")
     }
 
+    /// D-120 (#2403): with a song playing, the now-playing strip sits above the song's bottom buttons, not over them.
+    func testNowPlayingStripDoesNotCoverTheSongButtons() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom != .tv, "iPhone and iPad only")
+        let app = try launch(song5Link() + ["-IHYMNS_DEMO_NOWPLAYING"], requireHinge: false)
+        XCTAssertTrue(lyric(app).waitForExistence(timeout: 10))
+        let strip = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Now playing'")).firstMatch
+        XCTAssertTrue(strip.waitForExistence(timeout: 10), "the now-playing strip is drawn")
+        let button = app.buttons["song.showOnTV"].firstMatch.exists ? app.buttons["song.showOnTV"].firstMatch : app.buttons["song.readingOptions"].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 5), "a song bottom button is offered")
+        XCTAssertTrue(button.isHittable, "the song button is tappable with the strip showing")
+        XCTAssertTrue(strip.isHittable, "the strip is tappable too")
+        XCTAssertLessThanOrEqual(strip.frame.maxY, button.frame.minY + 1, "the strip sits above the song buttons")
+        shot(app, "now-playing-above-song-buttons")
+    }
+
     func testIPadOpensASecondWindow() throws {
         try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .pad, "iPad only")
         let app = try launch(song5Link(), requireHinge: false)

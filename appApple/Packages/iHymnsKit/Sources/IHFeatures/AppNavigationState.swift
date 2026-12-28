@@ -101,6 +101,11 @@ public final class AppNavigationState {
     /// requires that a song is actually showing, so a list is never hidden with nothing to read.
     public var spreadSections: Set<RootSection> = []
 
+    /// D-120 (#2403): true while an open song page is drawing its own bottom buttons. The system draws those
+    /// at the very bottom and ignores the space the app reserves under it, so the now-playing strip reads this
+    /// and lifts itself just above them. False on every other page, so those are unchanged.
+    public var songBottomButtonsShowing = false
+
     public init() {}
 }
 

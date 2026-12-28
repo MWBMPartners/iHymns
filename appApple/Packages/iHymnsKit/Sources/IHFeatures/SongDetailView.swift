@@ -184,6 +184,10 @@ public struct SongDetailView: View {
         #endif
         #if os(iOS)
         .toolbarVisibility(buttonsHidden ? .hidden : .visible, for: .bottomBar)
+        // D-120 (#2403): tell the shell the song's bottom buttons are on screen so the now-playing strip sits above them.
+        .onAppear { navigationState?.songBottomButtonsShowing = !buttonsHidden }
+        .onDisappear { navigationState?.songBottomButtonsShowing = false }
+        .onChange(of: buttonsHidden) { _, hidden in navigationState?.songBottomButtonsShowing = !hidden }
         // D-118 (#2403): on iPhone (compact width) the tab bar is hidden while a song is open, so the song's own
         // bottom buttons are not drawn underneath it. Back brings it back. Regular width (iPad, open Duo) keeps it.
         .toolbarVisibility(horizontalSizeClass == .compact ? .hidden : .automatic, for: .tabBar)

@@ -37,6 +37,24 @@ function mapFile(files, decl, fn) {
 
 const RULES = [
     {
+        name: 'D-120 the now-playing strip lifts above the song buttons, only while a song page shows them',
+        check(files) {
+            const p = [];
+            const host = src(files, 'struct BottomStatusHost');
+            if (!/\.padding\(\.bottom, navigationState\.songBottomButtonsShowing \? songButtonsHeight : 0\)/.test(host)) p.push('the strip is not lifted by the song buttons height only while a song page shows them');
+            const view = src(files, 'struct SongDetailView\\b: View');
+            if (!/\.onAppear \{ navigationState\?\.songBottomButtonsShowing = !buttonsHidden \}/.test(view)) p.push('the song page does not announce its buttons on appear');
+            if (!/\.onDisappear \{ navigationState\?\.songBottomButtonsShowing = false \}/.test(view)) p.push('the song page does not clear the lift when it goes away');
+            if (!/\.onChange\(of: buttonsHidden\) \{ _, hidden in navigationState\?\.songBottomButtonsShowing = !hidden \}/.test(view)) p.push('the lift does not follow the buttons sliding away');
+            return p;
+        },
+        breaks: [
+            (f) => mapFile(f, 'struct BottomStatusHost', (s) => s.replace('songBottomButtonsShowing ? songButtonsHeight : 0', 'true ? 0 : 0')),
+            (f) => mapFile(f, 'struct SongDetailView\\b: View', (s) => s.replace('.onDisappear { navigationState?.songBottomButtonsShowing = false }', '')),
+            (f) => mapFile(f, 'struct SongDetailView\\b: View', (s) => s.replace('songBottomButtonsShowing = !hidden', 'songBottomButtonsShowing = hidden')),
+        ],
+    },
+    {
         name: 'D-118 the tab bar is hidden while a song is open at compact width (iPhone) on iOS only',
         check(files) {
             const view = src(files, 'struct SongDetailView\\b: View');

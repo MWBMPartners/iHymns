@@ -214,6 +214,9 @@ private struct ListAndSongSplit<Root: View>: View {
 private struct BottomStatusHost: ViewModifier {
     let viewModel: AppRootViewModel
     let navigationState: AppNavigationState
+    /// D-120 (#2403): the height of the system bottom bar the song page draws (about one standard bar), which the
+    /// safe-area strip cannot see. Scales with the reader's text size like the bar's own buttons do.
+    @ScaledMetric(relativeTo: .body) private var songButtonsHeight: CGFloat = 50
 
     func body(content: Content) -> some View {
         content
@@ -223,6 +226,9 @@ private struct BottomStatusHost: ViewModifier {
                     NowPlayingBar(rootViewModel: viewModel)
                     LiveStatusBanner(rootViewModel: viewModel, navigationState: navigationState)
                 }
+                // Only on a song page: sit just above its buttons. Every other page keeps zero extra space.
+                .padding(.bottom, navigationState.songBottomButtonsShowing ? songButtonsHeight : 0)
+                .animation(.default, value: navigationState.songBottomButtonsShowing)
             }
     }
 }
