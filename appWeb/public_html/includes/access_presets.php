@@ -216,12 +216,15 @@ function accessPresetListsAfter(array $lockSites, array $pdSites, string $preset
 }
 
 /** The stored Undo record, or null when there is none (or it cannot be read). */
-function accessPresetUndoRecord(): ?array
+function accessPresetUndoRecord(?\mysqli $db = null): ?array
 {
     if (!function_exists('getAppSetting')) {
         return null;
     }
-    $raw = (string)(getAppSetting(ACCESS_PRESET_UNDO_KEY, '') ?? '');
+    /* With a connection: read straight from the database (used by Undo, under the lock). */
+    $raw = $db !== null
+        ? (string)(getAppSettingStrict(ACCESS_PRESET_UNDO_KEY, '', $db) ?? '')
+        : (string)(getAppSetting(ACCESS_PRESET_UNDO_KEY, '') ?? '');
     if ($raw === '') {
         return null;
     }
@@ -236,6 +239,53 @@ function accessPresetUndoRecord(): ?array
 function accessPresetFail(int $status, string $reason, string $message, array $extra = []): array
 {
     return ['ok' => false, 'status' => $status, 'reason' => $reason, 'message' => $message] + $extra;
+}
+
+/**
+ * The two lists read STRAIGHT from the database, on the given connection, with no memory of this
+ * request and no silent default: a read that fails THROWS, so nothing is ever planned or applied
+ * from a guess (D-132 review: use the strict reader before writing).
+ *
+ * @return array{lock:list<string>,pd:list<string>}
+ */
+function accessPresetStateStrict(\mysqli $db): array
+{
+    $pdCsv  = (string)(getAppSettingStrict(PD_SCOPE_SETTING_KEY, PD_SCOPE_DEFAULT_CSV, $db) ?? PD_SCOPE_DEFAULT_CSV);
+    return [
+        'lock' => contentLockSitesStrict($db),
+        'pd'   => contentLockNormaliseSites(ihymns_parse_channels_csv($pdCsv)),
+    ];
+}
+
+/** PURE: a short fingerprint of the two lists, so Apply can tell whether anything changed since the preview. */
+function accessPresetFingerprint(array $lock, array $pd): string
+{
+    return substr(hash('sha256', contentLockCsv($lock) . '|' . contentLockCsv($pd)), 0, 16);
+}
+
+/**
+ * Run $work while holding the one lock that serialises every Apply and Undo (the three sites share
+ * one database, and two admins pressing Apply together must not interleave). Answers 409 'busy' when
+ * the lock cannot be had within ten seconds; always releases it.
+ */
+function accessPresetWithLock(\mysqli $db, callable $work): array
+{
+    $got = null;
+    try {
+        $wait = (int)(defined('ACCESS_PRESET_LOCK_WAIT_SECONDS') ? ACCESS_PRESET_LOCK_WAIT_SECONDS : 10);
+        $r    = $db->query("SELECT GET_LOCK('ihymns_access_preset', {$wait})");
+        $got = $r ? (int)($r->fetch_row()[0] ?? 0) : 0;
+    } catch (\Throwable $_e) {
+        $got = 0;
+    }
+    if ($got !== 1) {
+        return accessPresetFail(409, 'busy', 'Someone else is changing these settings right now. Nothing was changed; please try again in a moment.');
+    }
+    try {
+        return $work();
+    } finally {
+        try { $db->query("SELECT RELEASE_LOCK('ihymns_access_preset')"); } catch (\Throwable $_e) { /* the lock ends with the connection anyway */ }
+    }
 }
 
 /**
@@ -294,7 +344,12 @@ function accessPresetReadiness(\mysqli $db): array
 /** Preview: what would change. Reads only; writes nothing. */
 function accessPresetPreview(\mysqli $db, string $preset, array $sites): array
 {
-    $plan = accessPresetPlan(accessPresetStateNow(), $preset, $sites);
+    try {
+        $strict = accessPresetStateStrict($db);
+    } catch (\Throwable $_e) {
+        return accessPresetFail(503, 'unreadable', 'The current settings could not be read, so nothing can be previewed right now.');
+    }
+    $plan = accessPresetPlan(accessPresetStateFromLists($strict['lock'], $strict['pd']), $preset, $sites);
     if ($plan === null) {
         return accessPresetFail(
             422,
@@ -308,6 +363,7 @@ function accessPresetPreview(\mysqli $db, string $preset, array $sites): array
         'plan'         => $plan,
         'needsConfirm' => $plan['turnsOn'] && !$plan['noChange'],
         'confirmWord'  => ACCESS_PRESET_CONFIRM_WORD,
+        'fingerprint'  => accessPresetFingerprint($strict['lock'], $strict['pd']),
         'readiness'    => $plan['turnsLockOn'] ? accessPresetReadiness($db) : null,
     ];
 }
@@ -321,9 +377,29 @@ function accessPresetPreview(\mysqli $db, string $preset, array $sites): array
  * @param string  $confirm    the typed word; required only when something is switched ON
  * @param bool    $ackWarnings the person has read the readiness warnings (locking on only)
  */
-function accessPresetApply(\mysqli $db, string $preset, array $sites, ?int $userId, string $confirm, bool $ackWarnings): array
+function accessPresetApply(\mysqli $db, string $preset, array $sites, ?int $userId, string $confirm, bool $ackWarnings, ?string $fingerprint = null): array
 {
-    $plan = accessPresetPlan(accessPresetStateNow(), $preset, $sites);
+    return accessPresetWithLock($db, static function () use ($db, $preset, $sites, $userId, $confirm, $ackWarnings, $fingerprint): array {
+        return accessPresetApplyLocked($db, $preset, $sites, $userId, $confirm, $ackWarnings, $fingerprint);
+    });
+}
+
+/** The body of Apply, run while holding the lock. Reads fresh, checks, then writes everything in ONE transaction. */
+function accessPresetApplyLocked(\mysqli $db, string $preset, array $sites, ?int $userId, string $confirm, bool $ackWarnings, ?string $fingerprint): array
+{
+    try {
+        $strict = accessPresetStateStrict($db);
+    } catch (\Throwable $_e) {
+        return accessPresetFail(503, 'unreadable', 'The current settings could not be read, so nothing was changed.');
+    }
+    $state = accessPresetStateFromLists($strict['lock'], $strict['pd']);
+
+    /* The person confirmed a PREVIEW. If the settings are not what that preview saw, refuse and make them look again. */
+    if ($fingerprint !== null && !hash_equals(accessPresetFingerprint($strict['lock'], $strict['pd']), $fingerprint)) {
+        return accessPresetFail(409, 'changed_since_preview', 'These settings changed after you previewed this choice, so nothing was changed. Please preview it again.');
+    }
+
+    $plan = accessPresetPlan($state, $preset, $sites);
     if ($plan === null) {
         return accessPresetFail(
             422,
@@ -332,7 +408,7 @@ function accessPresetApply(\mysqli $db, string $preset, array $sites, ?int $user
         );
     }
     if ($plan['noChange']) {
-        return ['ok' => true, 'status' => 200, 'changed' => false, 'plan' => $plan, 'state' => array_values(accessPresetStateNow())];
+        return ['ok' => true, 'status' => 200, 'changed' => false, 'plan' => $plan, 'state' => array_values($state)];
     }
 
     /* Switching protection ON needs the typed word; switching locking on also needs the guided
@@ -363,11 +439,10 @@ function accessPresetApply(\mysqli $db, string $preset, array $sites, ?int $user
         }
     }
 
-    $beforeLock = contentLockSitesNow();
-    $beforePd   = pdScopeSitesNow();
+    $beforeLock = $strict['lock'];
+    $beforePd   = $strict['pd'];
     $after      = accessPresetListsAfter($beforeLock, $beforePd, $preset, $sites);
 
-    /* The Undo record first: if writing the record fails nothing has changed yet. */
     $record = [
         'id'     => bin2hex(random_bytes(8)),
         'at'     => gmdate('Y-m-d\TH:i:s\Z'),
@@ -377,10 +452,21 @@ function accessPresetApply(\mysqli $db, string $preset, array $sites, ?int $user
         'before' => ['lock' => $beforeLock, 'pd' => $beforePd],
         'after'  => $after,
     ];
-    setAppSetting($db, ACCESS_PRESET_UNDO_KEY, json_encode($record, JSON_UNESCAPED_SLASHES));
 
-    $nowLock = contentLockSetSites($db, $after['lock']);
-    $nowPd   = pdScopeSetSites($db, $after['pd']);
+    /* The Undo record and BOTH settings are written in ONE transaction: either all three are stored
+       or none is, so a failure part-way never leaves a half-applied choice (and the message is true). */
+    $nowLock = $nowPd = [];
+    try {
+        $db->begin_transaction();
+        setAppSetting($db, ACCESS_PRESET_UNDO_KEY, json_encode($record, JSON_UNESCAPED_SLASHES));
+        $nowLock = contentLockSetSites($db, $after['lock']);
+        $nowPd   = pdScopeSetSites($db, $after['pd']);
+        $db->commit();
+    } catch (\Throwable $e) {
+        try { $db->rollback(); } catch (\Throwable $_e) { /* nothing more to undo */ }
+        error_log('[access_preset apply] ' . $e->getMessage());
+        return accessPresetFail(500, 'apply_failed', 'Something went wrong while saving. Nothing was changed.');
+    }
 
     if (function_exists('logActivity')) {
         logActivity('admin.access_preset.apply', 'app_setting', 'access_preset', [
@@ -401,27 +487,46 @@ function accessPresetApply(\mysqli $db, string $preset, array $sites, ?int $user
  */
 function accessPresetUndo(\mysqli $db, ?int $userId): array
 {
-    $rec = accessPresetUndoRecord();
-    if ($rec === null) {
-        return accessPresetFail(404, 'nothing_to_undo', 'There is nothing to undo.');
-    }
-    $afterLock = contentLockNormaliseSites((array)($rec['after']['lock'] ?? []));
-    $afterPd   = contentLockNormaliseSites((array)($rec['after']['pd'] ?? []));
-    if (contentLockSitesNow() !== $afterLock || pdScopeSitesNow() !== $afterPd) {
-        return accessPresetFail(409, 'changed_since', 'These settings were changed after that choice, so Undo would overwrite a newer change. Use the single settings instead.');
-    }
-    $beforeLock = contentLockNormaliseSites((array)($rec['before']['lock'] ?? []));
-    $beforePd   = contentLockNormaliseSites((array)($rec['before']['pd'] ?? []));
-    $nowLock = contentLockSetSites($db, $beforeLock);
-    $nowPd   = pdScopeSetSites($db, $beforePd);
-    /* Clear the record. setAppSetting reads '' as unset, which is exactly "no undo available". */
-    setAppSetting($db, ACCESS_PRESET_UNDO_KEY, '');
-    if (function_exists('logActivity')) {
-        logActivity('admin.access_preset.undo', 'app_setting', 'access_preset', [
-            'undid'  => (string)($rec['preset'] ?? ''),
-            'sites'  => array_values((array)($rec['sites'] ?? [])),
-            'after'  => ['lock' => $nowLock, 'pd' => $nowPd],
-        ], 'success');
-    }
-    return ['ok' => true, 'status' => 200, 'state' => array_values(accessPresetStateNow()), 'undoAvailable' => false];
+    return accessPresetWithLock($db, static function () use ($db, $userId): array {
+        try {
+            $rec = accessPresetUndoRecord($db);
+        } catch (\Throwable $_e) {
+            return accessPresetFail(503, 'unreadable', 'The current settings could not be read, so nothing was changed.');
+        }
+        if ($rec === null) {
+            return accessPresetFail(404, 'nothing_to_undo', 'There is nothing to undo.');
+        }
+        try {
+            $strict = accessPresetStateStrict($db);
+        } catch (\Throwable $_e) {
+            return accessPresetFail(503, 'unreadable', 'The current settings could not be read, so nothing was changed.');
+        }
+        $afterLock = contentLockNormaliseSites((array)($rec['after']['lock'] ?? []));
+        $afterPd   = contentLockNormaliseSites((array)($rec['after']['pd'] ?? []));
+        if ($strict['lock'] !== $afterLock || $strict['pd'] !== $afterPd) {
+            return accessPresetFail(409, 'changed_since', 'These settings were changed after that choice, so Undo would overwrite a newer change. Use the single settings instead.');
+        }
+        $beforeLock = contentLockNormaliseSites((array)($rec['before']['lock'] ?? []));
+        $beforePd   = contentLockNormaliseSites((array)($rec['before']['pd'] ?? []));
+        try {
+            $db->begin_transaction();
+            $nowLock = contentLockSetSites($db, $beforeLock);
+            $nowPd   = pdScopeSetSites($db, $beforePd);
+            /* Clear the record. setAppSetting reads '' as unset, which is exactly "no undo available". */
+            setAppSetting($db, ACCESS_PRESET_UNDO_KEY, '');
+            $db->commit();
+        } catch (\Throwable $e) {
+            try { $db->rollback(); } catch (\Throwable $_e) { /* nothing more to undo */ }
+            error_log('[access_preset undo] ' . $e->getMessage());
+            return accessPresetFail(500, 'apply_failed', 'Something went wrong while saving. Nothing was changed.');
+        }
+        if (function_exists('logActivity')) {
+            logActivity('admin.access_preset.undo', 'app_setting', 'access_preset', [
+                'undid'  => (string)($rec['preset'] ?? ''),
+                'sites'  => array_values((array)($rec['sites'] ?? [])),
+                'after'  => ['lock' => $nowLock, 'pd' => $nowPd],
+            ], 'success');
+        }
+        return ['ok' => true, 'status' => 200, 'state' => array_values(accessPresetStateNow()), 'undoAvailable' => false];
+    });
 }

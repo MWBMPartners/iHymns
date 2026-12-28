@@ -134,6 +134,7 @@ $_apHere = ihymns_environment();
                     <input type="hidden" name="csrf_token" value="<?= $_apH($csrf) ?>">
                     <input type="hidden" name="action" value="access_preset_apply">
                     <input type="hidden" name="preset" value="<?= $_apH($_apPlan['preset']) ?>">
+                    <input type="hidden" name="fingerprint" value="<?= $_apH((string)($_apPreview['fingerprint'] ?? '')) ?>">
                     <?php foreach ($_apPlan['sites'] as $_apSite): ?><input type="hidden" name="sites[]" value="<?= $_apH($_apSite) ?>"><?php endforeach; ?>
                     <?php if (is_array($_apReady) && $_apReady['warnings'] !== []): ?>
                         <div class="alert alert-warning py-2 small" role="note"><strong>Worth knowing first:</strong>

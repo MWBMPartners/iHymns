@@ -275,11 +275,12 @@ if ($requestMethod === 'POST') {
         try {
             if ($postAction === 'access_preset_apply') {
                 $apSites = array_map('strval', (array)($_POST['sites'] ?? []));
-                $apRes = accessPresetApply($db, (string)($_POST['preset'] ?? ''), $apSites, $apUser, trim((string)($_POST['confirm'] ?? '')), !empty($_POST['ack_warnings']));
+                $apRes = accessPresetApply($db, (string)($_POST['preset'] ?? ''), $apSites, $apUser, trim((string)($_POST['confirm'] ?? '')), !empty($_POST['ack_warnings']), (string)($_POST['fingerprint'] ?? ''));
                 if (!$apRes['ok']) {
                     /* Come back to the same preview so nothing has to be re-picked. */
                     $apBack .= '&' . http_build_query(['preset' => (string)($_POST['preset'] ?? ''), 'sites' => $apSites]);
                     $apMsg = match ($apRes['reason']) {
+                        'changed_since_preview'   => 'Nothing was changed, because these settings changed after you previewed this choice. Please preview it again.',
                         'confirm_required'        => 'Nothing was changed. Type the confirmation word exactly to switch protection on.',
                         'warnings_unacknowledged' => 'Nothing was changed. Please tick the box to say you have read the warnings.',
                         'not_ready'               => 'Nothing was changed. The database is not ready for content locking yet (run the pending setup cards first).',

@@ -119,6 +119,21 @@ function contentLockSitesNow(): array
 }
 
 /**
+ * The same answer as contentLockSitesNow(), read STRAIGHT from the database on the given connection
+ * with no memory of this request. A failed read THROWS instead of reading as "off", for the places
+ * that are about to change the setting and must never plan from a guess.
+ *
+ * @return list<string>
+ */
+function contentLockSitesStrict(\mysqli $db): array
+{
+    return contentLockSitesFromStored(
+        getAppSettingStrict(CONTENT_LOCK_SITES_KEY, CONTENT_LOCK_UNSET, $db),
+        getAppSettingStrict('content_gating_enabled', '0', $db)
+    );
+}
+
+/**
  * Is content locking ON for the copy of the site that is running this code?
  * The one reader. Fails OFF (see the file notes).
  */

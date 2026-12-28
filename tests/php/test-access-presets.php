@@ -23,6 +23,7 @@ declare(strict_types=1);
  *   IHYMNS_TEST_DSN="host=127.0.0.1;port=43811;user=root;pass=" php tests/php/test-access-presets.php
  */
 
+define('ACCESS_PRESET_LOCK_WAIT_SECONDS', 1); /* the test waits one second, not ten, for a held lock */
 $repo = dirname(__DIR__, 2);
 $web  = $repo . '/appWeb/public_html';
 $fail = 0;
@@ -216,6 +217,64 @@ $snapBefore = snapshot($db);
 $r = accessPresetApply($db, 'licensed', ['production'], 7, 'ENFORCE', true);
 $db->query('RENAME TABLE tblAccessTiersX TO tblAccessTiers');
 chk('locking is refused as not_ready when the membership level table is missing, nothing written', !$r['ok'] && $r['reason'] === 'not_ready' && $snapBefore === snapshot($db), (string)($r['reason'] ?? ''));
+
+/* ---- Review fixes (D-132): one transaction, the lock, the strict reader, the preview fingerprint ---- */
+accessPresetApply($db, 'open', CONTENT_LOCK_ALL_SITES, 7, '', false);   /* known start: everything off */
+$db->query("DELETE FROM tblAppSettings WHERE SettingKey = 'access_preset_undo'");
+$fpPv = accessPresetPreview($db, 'public_domain', ['alpha']);
+chk('the preview carries a fingerprint of the state it saw', $fpPv['ok'] && preg_match('/^[a-f0-9]{16}$/', (string)$fpPv['fingerprint']) === 1);
+$stale = accessPresetApply($db, 'public_domain', ['alpha'], 7, 'ENFORCE', false, 'deadbeefdeadbeef');
+chk('Apply with a fingerprint that does not match is refused (409 changed_since_preview), nothing written',
+    !$stale['ok'] && $stale['status'] === 409 && $stale['reason'] === 'changed_since_preview' && rawGet($db, 'access_preset_undo') === null && rawGet($db, 'pd_scope_channels') === 'none');
+pdScopeSetSites($db, ['beta']);   /* somebody else changes a setting after the preview */
+$stale2 = accessPresetApply($db, 'public_domain', ['alpha'], 7, 'ENFORCE', false, (string)$fpPv['fingerprint']);
+chk('...and when the settings really changed since the preview, the old fingerprint is refused', !$stale2['ok'] && $stale2['reason'] === 'changed_since_preview' && rawGet($db, 'pd_scope_channels') === 'beta');
+pdScopeSetSites($db, []);
+$fpPv = accessPresetPreview($db, 'public_domain', ['alpha']);
+$okFp = accessPresetApply($db, 'public_domain', ['alpha'], 7, 'ENFORCE', false, (string)$fpPv['fingerprint']);
+chk('a matching fingerprint applies', $okFp['ok'] && $okFp['changed'] && rawGet($db, 'pd_scope_channels') === 'alpha');
+accessPresetUndo($db, 7);
+
+/* ONE transaction: make the second write fail and prove NOTHING was kept, including the Undo record. */
+$db->query("CREATE TRIGGER t_fail_pd BEFORE INSERT ON tblAppSettings FOR EACH ROW BEGIN IF NEW.SettingKey = 'pd_scope_channels' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'forced'; END IF; END");
+$db->query("CREATE TRIGGER t_fail_pd2 BEFORE UPDATE ON tblAppSettings FOR EACH ROW BEGIN IF NEW.SettingKey = 'pd_scope_channels' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'forced'; END IF; END");
+$snapAtomic = snapshot($db);
+$rAtomic = accessPresetApply($db, 'public_domain', ['alpha', 'beta'], 7, 'ENFORCE', false);
+chk('a failure part-way answers 500 apply_failed and says nothing was changed', !$rAtomic['ok'] && $rAtomic['status'] === 500 && $rAtomic['reason'] === 'apply_failed' && str_contains($rAtomic['message'], 'Nothing was changed'));
+chk('...and really nothing was kept: no undo record, no half-written setting', snapshot($db) === $snapAtomic, snapshot($db) . ' vs ' . $snapAtomic);
+$db->query("DROP TRIGGER t_fail_pd"); $db->query("DROP TRIGGER t_fail_pd2");
+$okAfter = accessPresetApply($db, 'public_domain', ['alpha', 'beta'], 7, 'ENFORCE', false);
+chk('after the fault is gone, the same Apply works (the lock was released)', $okAfter['ok'] && $okAfter['changed']);
+
+/* Undo is atomic too */
+$db->query("CREATE TRIGGER t_fail_pd3 BEFORE UPDATE ON tblAppSettings FOR EACH ROW BEGIN IF NEW.SettingKey = 'pd_scope_channels' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'forced'; END IF; END");
+$snapU = snapshot($db);
+$rU = accessPresetUndo($db, 7);
+chk('a failing Undo changes nothing and keeps the record so it can be tried again', !$rU['ok'] && $rU['reason'] === 'apply_failed' && snapshot($db) === $snapU);
+$db->query("DROP TRIGGER t_fail_pd3");
+chk('...and Undo then works', accessPresetUndo($db, 7)['ok']);
+
+/* The lock: another connection holds it, so Apply and Undo answer 409 busy and write nothing. */
+$other = new mysqli($hh, $us, $pw, $name, $pt);
+$other->query("SELECT GET_LOCK('ihymns_access_preset', 5)");
+$snapL = snapshot($db);
+$rL = accessPresetApply($db, 'public_domain', ['beta'], 7, 'ENFORCE', false);
+chk('while another change is in progress, Apply answers 409 busy and writes nothing', !$rL['ok'] && $rL['status'] === 409 && $rL['reason'] === 'busy' && snapshot($db) === $snapL);
+chk('...and so does Undo', accessPresetUndo($db, 7)['reason'] === 'busy' || accessPresetUndo($db, 7)['reason'] === 'nothing_to_undo');
+$other->query("SELECT RELEASE_LOCK('ihymns_access_preset')");
+$other->close();
+chk('once the other change is finished, Apply works again', accessPresetApply($db, 'public_domain', ['beta'], 7, 'ENFORCE', false)['ok']);
+
+/* Strict reader: an unreadable setting stops the change, it is never planned from a default. */
+$db->query('RENAME TABLE tblAppSettings TO tblAppSettingsX');
+$rUnread = accessPresetApply($db, 'open', CONTENT_LOCK_ALL_SITES, 7, '', false);
+$pvUnread = accessPresetPreview($db, 'open', ['alpha']);
+$db->query('RENAME TABLE tblAppSettingsX TO tblAppSettings');
+chk('when the settings cannot be read, Apply and the preview refuse (503 unreadable) instead of guessing', !$rUnread['ok'] && $rUnread['reason'] === 'unreadable' && !$pvUnread['ok'] && $pvUnread['reason'] === 'unreadable');
+
+/* The page's form carries the fingerprint and the handler passes it on. */
+chk('the card sends the preview fingerprint with Apply', str_contains($cardSrc, 'name="fingerprint"'));
+chk('the page handler and the API twin pass the fingerprint to the core', str_contains($pageSrc, "\$_POST['fingerprint']") && str_contains($apiBlock, "\$apBody['fingerprint']"));
 
 $db->query("DROP DATABASE `{$name}`");
 echo $fail === 0 ? "\nOK\n" : "\n$fail FAILED\n";

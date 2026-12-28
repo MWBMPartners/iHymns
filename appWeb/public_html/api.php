@@ -11332,7 +11332,7 @@ if ($action !== null) {
                 if ($action === 'access_preset_preview') {
                     $apRes = accessPresetPreview($apDb, $apPreset, $apSites);
                 } elseif ($action === 'access_preset_apply') {
-                    $apRes = accessPresetApply($apDb, $apPreset, $apSites, $apUserId, trim((string)($apBody['confirm'] ?? '')), !empty($apBody['ack_warnings']));
+                    $apRes = accessPresetApply($apDb, $apPreset, $apSites, $apUserId, trim((string)($apBody['confirm'] ?? '')), !empty($apBody['ack_warnings']), isset($apBody['fingerprint']) ? (string)$apBody['fingerprint'] : null);
                 } else {
                     $apRes = accessPresetUndo($apDb, $apUserId);
                 }
