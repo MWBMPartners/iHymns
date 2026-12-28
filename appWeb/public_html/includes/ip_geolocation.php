@@ -31,9 +31,8 @@ declare(strict_types=1);
  *                           Used on BOTH the write path + backfill when present.
  *                           Seam only here — the reader + the db file land with
  *                           the MaxMind follow-up; absent → this step is skipped.
- *   4. External API chain — ip-api.com → ipwho.is → ipapi.co, fail-soft, SHORT
- *                           timeout. ONLY when $allowExternal (never on the write
- *                           path — the activity-log viewer backfills async).
+ *   (Outside lookup websites were removed in #2401: a visitor's address is no longer
+ *   sent to any other company to find its country. Only the local file is used.)
  *
  * Private / reserved / invalid IPs resolve to null (no geo, not cached).
  *
@@ -72,13 +71,12 @@ if (!defined('IHYMNS_GEO_MMDB_PATH')) {
 
 /**
  * Resolve an IP to ['code' => 'GB', 'name' => 'United Kingdom', 'source' => …]
- * or null. $allowExternal gates the network providers (false on the write path).
+ * or null. $allowExternal is kept so older callers still compile; it does nothing now (#2401): no
+ * outside website is ever asked.
  *
  * ELI5: the main entry point — "where is this IP address roughly located?"
- * Tries memory, then the database cache, then a local file, and only
- * reaches out to the internet when $allowExternal says that's OK (never
- * true on the hot sign-in path — a slow/unreachable external service must
- * never make someone's sign-in hang).
+ * Tries memory, then the database cache, then a local file. It never sends
+ * the address to another website (#2401).
  *
  * @return array{code:string,name:string,source:string}|null
  */
@@ -113,17 +111,6 @@ function ihymnsGeoLookup(string $ip, bool $allowExternal = false): ?array
     if ($hit !== null) {
         ihymnsGeoCachePut($db, $ip, $hit['code'], $hit['name'], 'maxmind');
         return $memo[$memoKey] = $hit;
-    }
-
-    /* 4 — external API chain (backfill / on-demand only). */
-    if ($allowExternal) {
-        $hit = ihymnsGeoViaApiChain($ip);
-        if ($hit !== null) {
-            ihymnsGeoCachePut($db, $ip, $hit['code'], $hit['name'], $hit['source']);
-            return $memo[$memoKey] = ['code' => $hit['code'], 'name' => $hit['name'], 'source' => $hit['source']];
-        }
-        /* All providers failed/timed out → DON'T cache (so a transient outage
-           retries next time), just return null for this request. */
     }
 
     return $memo[$memoKey] = null;
@@ -270,75 +257,3 @@ function ihymnsGeoViaMaxmind(string $ip): ?array
     return null;
 }
 
-/**
- * External provider chain — first success wins. Each provider is fail-soft with
- * a short timeout so one slow/dead service can't stall a backfill.
- *
- * @return array{code:string,name:string,source:string}|null
- */
-function ihymnsGeoViaApiChain(string $ip): ?array
-{
-    $providers = [
-        ['source' => 'ip-api',  'url' => 'http://ip-api.com/json/' . rawurlencode($ip) . '?fields=status,countryCode,country',
-         'code' => 'countryCode', 'name' => 'country',      'ok' => ['status' => 'success']],
-        ['source' => 'ipwho',   'url' => 'https://ipwho.is/' . rawurlencode($ip) . '?fields=success,country_code,country',
-         'code' => 'country_code', 'name' => 'country',     'ok' => ['success' => true]],
-        ['source' => 'ipapi',   'url' => 'https://ipapi.co/' . rawurlencode($ip) . '/json/',
-         'code' => 'country_code', 'name' => 'country_name', 'ok' => []],
-    ];
-    foreach ($providers as $p) {
-        $json = ihymnsGeoHttpGetJson($p['url']);
-        if ($json === null) {
-            continue;
-        }
-        foreach ($p['ok'] as $k => $v) {
-            if (($json[$k] ?? null) !== $v) {
-                continue 2;   // provider-level failure marker → next provider
-            }
-        }
-        $code = strtoupper((string)($json[$p['code']] ?? ''));
-        if (strlen($code) !== 2 || !ctype_alpha($code)) {
-            continue;
-        }
-        $name = (string)($json[$p['name']] ?? $code);
-        return ['code' => $code, 'name' => $name, 'source' => $p['source']];
-    }
-    return null;
-}
-
-/**
- * Fail-soft JSON GET with a short timeout. Returns the decoded array or null.
- */
-function ihymnsGeoHttpGetJson(string $url): ?array
-{
-    $body = null;
-    if (function_exists('curl_init')) {
-        $ch = curl_init($url);
-        curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_CONNECTTIMEOUT => 2,
-            CURLOPT_TIMEOUT        => 3,
-            CURLOPT_USERAGENT      => 'iHymns-geo/1.0 (+https://ihymns.app)',
-            CURLOPT_FOLLOWLOCATION => false,
-        ]);
-        $resp = curl_exec($ch);
-        $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        if ($resp !== false && $httpCode >= 200 && $httpCode < 300) {
-            $body = (string)$resp;
-        }
-    } else {
-        $ctx = stream_context_create(['http' => [
-            'timeout' => 3,
-            'header'  => "User-Agent: iHymns-geo/1.0 (+https://ihymns.app)\r\n",
-        ]]);
-        $resp = @file_get_contents($url, false, $ctx);
-        if ($resp !== false) {
-            $body = (string)$resp;
-        }
-    }
-    if ($body === null || $body === '') {
-        return null;
-    }
-    $decoded = json_decode($body, true);
-    return is_array($decoded) ? $decoded : null;
-}

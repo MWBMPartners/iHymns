@@ -61,7 +61,7 @@ declare(strict_types=1);
  * `auth_register`'s admin-only-registration-mode check (no sibling
  * manage/*.php CRUD write to diff against); seven of the nine read-only
  * `admin_*` listing/report actions (`admin_users`, `admin_groups`,
- * `admin_activity_log`, `admin_organisations`, `admin_analytics_searches`,
+ * `admin_activity_log`, `admin_organisations`,
  * `admin_data_health`, `admin_schema_audit`, `admin_migrations_status` —
  * out of scope: the task was WRITE actions only); and `admin_revision_
  * review`, flagged unsure because no manage/*.php page implements its
@@ -133,6 +133,7 @@ $songbooksPageSrc  = (string)file_get_contents($repo . '/appWeb/public_html/mana
 $usersPageSrc      = (string)file_get_contents($repo . '/appWeb/public_html/manage/users.php');
 $groupsPageSrc        = (string)file_get_contents($repo . '/appWeb/public_html/manage/groups.php');
 $organisationsPageSrc = (string)file_get_contents($repo . '/appWeb/public_html/manage/organisations.php');
+$analyticsPageSrc = (string)file_get_contents($repo . '/appWeb/public_html/manage/analytics.php');
 
 $passed = 0;
 $failed = 0;
@@ -325,6 +326,10 @@ $GATED = [
     /* #2300 W3 — a new action gated on the SAME key the users page uses for its password reset (edit_users). */
     'admin_user_reset_link'                => ['edit_users', 'users'],
     'admin_user_deletion_cancel'           => ['edit_users', 'users'],
+    /* #2401 — admin_analytics_searches used a bare role check; it now gates on view_analytics, the key
+       manage/analytics.php (the page whose search panels it mirrors) uses. The default for view_analytics is
+       exactly admin + global_admin, so this is behaviour-neutral until an admin edits it. */
+    'admin_analytics_searches'             => ['view_analytics', 'analytics'],
 ];
 $pageSrcByTag = [
     'musicians'     => $musiciansPageSrc,
@@ -332,6 +337,7 @@ $pageSrcByTag = [
     'users'         => $usersPageSrc,
     'groups'        => $groupsPageSrc,
     'organisations' => $organisationsPageSrc,
+    'analytics'     => $analyticsPageSrc,
 ];
 
 /* ---- 1. Dispatchable — each is still a real, singly-defined $action

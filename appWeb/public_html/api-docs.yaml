@@ -18800,9 +18800,10 @@ paths:
       description: |
         Mirrors the search-query panel on `/manage/analytics`. Two
         lists in one response: the most-frequent queries (`top`) and
-        the most-frequent zero-result queries (`zero`). Returns
-        **503** when `tblSearchQueries` doesn't exist yet (pre-#404
-        deployment).
+        the most-frequent zero-result queries (`zero`). Needs the
+        `view_analytics` entitlement (the same one the page uses; #2401).
+        Returns **503** when `tblSearchQueries` doesn't exist yet
+        (pre-#404 deployment).
       security:
         - bearerAuth: []
       parameters:

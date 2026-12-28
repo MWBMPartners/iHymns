@@ -25304,8 +25304,8 @@ if ($action !== null) {
          * ----------------------------------------------------------------- */
         case 'admin_analytics_searches': {
             $authUser = getAuthenticatedUser();
-            if (!$authUser || !in_array($authUser['Role'], ['admin', 'global_admin'])) {
-                sendJson(['error' => 'Admin access required.'], 403);
+            if (!$authUser || !userHasEntitlement('view_analytics', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The view_analytics entitlement is required.'], 403);
                 break;
             }
 

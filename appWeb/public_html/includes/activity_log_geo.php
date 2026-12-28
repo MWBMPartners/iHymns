@@ -30,7 +30,7 @@ declare(strict_types=1);
  *
  * `activityLogGeoResolveIps()` is a byte-identical extraction of the
  * page's former `?action=geo` handler's resolve loop: same 25-IP-per-call
- * cap (external lookup rate limits), same `allowExternal=true` lookup, same
+ * cap, same lookup (local file and cache only since #2401), same
  * best-effort snapshot UPDATE onto rows that don't have a Country yet.
  *
  * Direct access is blocked (the same guard every other includes/*.php
@@ -98,7 +98,7 @@ function activityLogGeoResolveIps(\mysqli $db, array $ips): array
 
     $countries = [];
     foreach ($ips as $oneIp) {
-        $geo = ihymnsGeoLookup($oneIp, true); // allow external providers here
+        $geo = ihymnsGeoLookup($oneIp, false); // #2401: never an outside website; local file and cache only
         if ($geo !== null && $geo['code'] !== '') {
             $countries[$oneIp] = $geo['code'];
             /* Snapshot onto rows from this IP that have no country yet, so
