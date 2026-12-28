@@ -18,6 +18,7 @@ extension SongDetailView {
         if let detail = loadedDetail, isSpread {
             IHAdaptivePair {
                 ScrollView { wordsColumn(detail).padding().frame(maxWidth: .infinity, alignment: .leading) }
+                    .contentMargins(.bottom, navigationState?.bottomStripHeight ?? 0, for: .scrollContent)
                     .trackReading(offset: $scrollOffset, buttonsHidden: $buttonsHidden)
                     .pinchToResize($textScale, live: $livePinchScale)
             } secondary: {
@@ -33,6 +34,8 @@ extension SongDetailView {
                     .frame(maxWidth: horizontalSizeClass == .regular ? 720 : .infinity, alignment: .leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+            // D-120: room at the end for the now-playing strip, so Related Songs can be scrolled clear of it.
+            .contentMargins(.bottom, navigationState?.bottomStripHeight ?? 0, for: .scrollContent)
             .trackReading(offset: $scrollOffset, buttonsHidden: $buttonsHidden)
             .pinchToResize($textScale, live: $livePinchScale)
         }

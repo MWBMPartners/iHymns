@@ -101,10 +101,27 @@ public final class AppNavigationState {
     /// requires that a song is actually showing, so a list is never hidden with nothing to read.
     public var spreadSections: Set<RootSection> = []
 
-    /// D-120 (#2403): true while an open song page is drawing its own bottom buttons. The system draws those
-    /// at the very bottom and ignores the space the app reserves under it, so the now-playing strip reads this
-    /// and lifts itself just above them. False on every other page, so those are unchanged.
-    public var songBottomButtonsShowing = false
+    /// D-118 and D-120 (#2403): the song pages (and the Compare page) that are open in the app's own screens,
+    /// one entry per page, keyed by a number the page makes for itself. The value says whether that page is
+    /// drawing its bottom buttons right now. A page adds itself when it appears, updates its entry when its
+    /// buttons slide away or come back, and removes itself when it goes. One shared true/false flag was wrong:
+    /// when one song replaced another, the new page appeared before the old one left, so the old page's
+    /// "gone" wiped out the new page's "here", and the strip dropped back over the buttons.
+    /// Pages shown in a sheet never add themselves (they are not in the app's own screens).
+    var songPages: [UUID: Bool] = [:]
+
+    /// True while ANY open song page is drawing its bottom buttons. The now-playing strip lifts above them;
+    /// every other page is unchanged. The system draws those buttons at the very bottom and ignores the space
+    /// the app reserves under it, so the strip has to be lifted by hand.
+    public var songBottomButtonsShowing: Bool { songPages.values.contains(true) }
+
+    /// True while any song page or Compare page is open (even with its buttons slid away). On iPhone the tab
+    /// bar is hidden then, so it can never be drawn over the page's own bottom buttons.
+    public var songPageShowing: Bool { !songPages.isEmpty }
+
+    /// How tall the now-playing strip is right now (0 when nothing is playing). The song's scroll views leave
+    /// this much room at the end, so the last shelf (Related Songs) can be scrolled clear of the strip.
+    public var bottomStripHeight: CGFloat = 0
 
     public init() {}
 }

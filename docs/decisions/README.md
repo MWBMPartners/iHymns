@@ -167,3 +167,4 @@ machine-detectable:
 | [D-121](121-add-command-bracket-as-the-mac-go-back-shortcut.md) | 2026-12-28 | Command-[ is the Mac keyboard shortcut for going back (Escape stays for closing sheets) | In force, built (#2404) |
 | [D-122](122-apple-apps-hide-songbooks-that-have-no-songs.md) | 2026-12-28 | The Apple apps hide songbooks that have no songs in them (counted against what the reader can see) | In force, built (#2410) |
 | [D-123](123-website-treats-songbooks-with-no-visible-songs-as-not-found.md) | 2026-12-28 | The website answers a link to a songbook with no songs the reader can see as "not found", like the apps | In force, built (#2410) |
+| [D-124](124-iphone-tab-bar-hidden-only-on-song-and-compare-pages.md) | 2026-12-28 | On iPhone the tab bar is hidden only on song pages and Compare, and comes back on pages opened from a song (builder's reading of the principles, not an owner answer) | In force, built (#2403) |

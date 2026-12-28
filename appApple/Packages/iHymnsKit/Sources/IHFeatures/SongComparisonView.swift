@@ -70,6 +70,11 @@ public struct SongComparisonView: View {
             .task { await viewModel.loadIfNeeded() }
             .onAppear { IHAnalyticsService().screenViewed("Comparison") }
             .toolbar { toolbarContent }
+            #if os(iOS)
+            // D-118 and D-120 (#2403): Compare draws its own bottom buttons (Highlight Differences, Swap Sides), so
+            // it is one of the open song pages: the strip lifts above them and the shell keeps the tab bar off it.
+            .registersAsSongPage(buttonsShown: true)
+            #endif
     }
 
     @ViewBuilder

@@ -31,9 +31,9 @@ class DuoUITestCase: XCTestCase {
     }
 
     /// A relaunched app is another process and needs its own refusal marker.
-    func relaunchRestoringPlace() -> XCUIApplication {
+    func relaunchRestoringPlace(_ extra: [String] = []) -> XCUIApplication {
         let again = XCUIApplication()
-        again.launchArguments = ["-IHYMNS_SCREENSHOT_DEMO", "-IHYMNS_PLACE_FROM_DEFAULTS"]
+        again.launchArguments = ["-IHYMNS_SCREENSHOT_DEMO", "-IHYMNS_PLACE_FROM_DEFAULTS"] + extra
         again.launchEnvironment["IHYMNS_DENY_KEYCHAIN"] = "1"
         again.launch()
         XCTAssertTrue(again.wait(for: .runningForeground, timeout: 20))

@@ -124,4 +124,183 @@ final class DuoPresentationTests: DuoUITestCase {
         XCTAssertFalse(lyric(app).waitForExistence(timeout: 3), "the edge swipe popped the song")
         shot(app, "edge-swipe-back")
     }
+
+    // MARK: the now-playing strip and the tab bar around the song buttons (D-118, D-120, #2403, round 2)
+    //
+    // These compare FRAMES (where things are drawn), never `isHittable`: a button under the strip can still
+    // report "hittable", which is how the first version of these checks missed the covering.
+
+    private func strip(_ app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Now playing'")).firstMatch
+    }
+
+    /// The strip must sit entirely above every named bottom button, the buttons must be on screen, and on an
+    /// iPhone no tab bar may be drawn (it would sit over them).
+    private func expectStripClear(_ app: XCUIApplication, buttons ids: [String] = ["song.readingOptions", "song.showOnTV"], _ tag: String, file: StaticString = #filePath, line: UInt = #line) {
+        Thread.sleep(forTimeInterval: 1.5) // the lift is animated
+        shot(app, tag)
+        let bar = strip(app)
+        XCTAssertTrue(bar.waitForExistence(timeout: 10), "\(tag): the strip is drawn", file: file, line: line)
+        let window = app.windows.firstMatch.frame
+        var found = 0
+        for id in ids {
+            let match = app.buttons[id].firstMatch.exists ? app.buttons[id].firstMatch : app.switches[id].firstMatch
+            guard match.exists else { continue }
+            found += 1
+            XCTAssertLessThanOrEqual(bar.frame.maxY, match.frame.minY + 1, "\(tag): the strip is above \(id)", file: file, line: line)
+            XCTAssertLessThanOrEqual(match.frame.maxY, window.maxY + 1, "\(tag): \(id) is on screen", file: file, line: line)
+        }
+        XCTAssertGreaterThan(found, 0, "\(tag): at least one song button is offered", file: file, line: line)
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            XCTAssertFalse(app.tabBars.firstMatch.exists, "\(tag): the tab bar is not drawn over the song buttons", file: file, line: line)
+        }
+    }
+
+    private func openFromSearch(_ extra: [String] = []) throws -> XCUIApplication {
+        let app = try launch(["-IHYMNS_DEMO_SCREEN", "search", "-IHYMNS_DEMO_NOWPLAYING"] + extra, requireHinge: false)
+        if !songRow(app).waitForExistence(timeout: 4), app.navigationBars.buttons.firstMatch.exists { app.navigationBars.buttons.firstMatch.tap() }
+        XCTAssertTrue(songRow(app).waitForExistence(timeout: 10))
+        songRow(app).tap()
+        XCTAssertTrue(app.buttons["song.readingOptions"].firstMatch.waitForExistence(timeout: 10))
+        return app
+    }
+
+    private func scrollWords(_ app: XCUIApplication, by amount: CGFloat = 0.35) {
+        let w = app.windows.firstMatch
+        w.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.6)).press(forDuration: 0.05, thenDragTo: w.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.6 - amount)))
+    }
+
+    /// S1: reopening on a remembered song shows no tab bar over the buttons, and the strip is above them.
+    func testRememberedSongHasNoTabBarAndTheStripIsAboveTheButtons() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom != .tv, "iPhone and iPad only")
+        var app = try launch(["-IHYMNS_DEMO_SCREEN", "search", "-IHYMNS_DEMO_NOWPLAYING", "-IHYMNS_PLACE_TO_DEFAULTS"], requireHinge: false)
+        XCTAssertTrue(songRow(app).waitForExistence(timeout: 10))
+        songRow(app).tap()
+        XCTAssertTrue(lyric(app).waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 1.5)
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 2)
+        app.terminate()
+        app = relaunchRestoringPlace(["-IHYMNS_DEMO_NOWPLAYING"])
+        XCTAssertTrue(app.buttons["song.readingOptions"].firstMatch.waitForExistence(timeout: 15), "the remembered song is shown")
+        expectStripClear(app, "restored-song")
+    }
+
+    /// S2: Next Song replaces one song page with another; the strip stays above the buttons.
+    func testStripStaysAboveTheButtonsAfterNextSong() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom != .tv, "iPhone and iPad only")
+        let app = try launch(["-IHYMNS_DEMO_SCREEN", "songbooks", "-IHYMNS_DEMO_NOWPLAYING"], requireHinge: false)
+        let tile = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Classic Hymns' AND NOT label BEGINSWITH 'Now playing'")).firstMatch
+        if !songRow(app).waitForExistence(timeout: 3) { XCTAssertTrue(tile.waitForExistence(timeout: 10)); tile.tap() }
+        XCTAssertTrue(songRow(app).waitForExistence(timeout: 10))
+        songRow(app).tap()
+        XCTAssertTrue(app.buttons["Next Song"].firstMatch.waitForExistence(timeout: 10))
+        expectStripClear(app, "pager-0-first")
+        app.buttons["Next Song"].firstMatch.tap()
+        expectStripClear(app, "pager-1-next")
+        app.buttons["Previous Song"].firstMatch.tap()
+        expectStripClear(app, "pager-2-previous")
+    }
+
+    /// S2 (iPad): picking another song in the list replaces the open one.
+    func testStripStaysAboveTheButtonsWhenAnotherSongIsPickedOnIPad() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad only")
+        let app = try openFromSearch()
+        expectStripClear(app, "pad-0-song")
+        let other = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Holy, Holy'")).firstMatch
+        XCTAssertTrue(other.waitForExistence(timeout: 5))
+        other.tap()
+        expectStripClear(app, "pad-1-picked-another")
+    }
+
+    /// S2: a related song is opened and Back returns to the first one.
+    func testStripStaysAboveTheButtonsAfterARelatedSongAndBack() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom != .tv, "iPhone and iPad only")
+        let app = try openFromSearch(["-IHYMNS_DEMO_COMPANION"])
+        for _ in 0..<4 { scrollWords(app) }
+        let rel = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Same period'")).firstMatch
+        try XCTSkipUnless(rel.waitForExistence(timeout: 3), "no related song in this demo")
+        rel.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.1)).tap()
+        XCTAssertTrue(app.staticTexts["Holy, Holy, Holy!"].firstMatch.waitForExistence(timeout: 10), "the related song opened")
+        expectStripClear(app, "related-0-pushed")
+        app.navigationBars.buttons.firstMatch.tap()
+        expectStripClear(app, "related-1-back")
+    }
+
+    /// S2: closing the now-playing song sheet that was opened over a song.
+    func testStripStaysAboveTheButtonsAfterClosingTheNowPlayingSheet() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom != .tv, "iPhone and iPad only")
+        let app = try openFromSearch()
+        expectStripClear(app, "sheet-0-song")
+        strip(app).tap()
+        Thread.sleep(forTimeInterval: 2)
+        let w = app.windows.firstMatch
+        let y: CGFloat = UIDevice.current.userInterfaceIdiom == .pad ? 0.2 : 0.12
+        w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y)).press(forDuration: 0.1, thenDragTo: w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
+        expectStripClear(app, "sheet-1-closed")
+    }
+
+    /// Small item 1: Compare's own bottom buttons (Highlight Differences, Swap Sides) are not covered.
+    func testStripStaysAboveTheCompareButtons() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom != .tv, "iPhone and iPad only")
+        let app = try openFromSearch()
+        if !app.buttons["Compare With…"].firstMatch.waitForExistence(timeout: 2) { app.buttons["song.more"].firstMatch.tap() }
+        let compare = app.buttons["Compare With…"].firstMatch
+        XCTAssertTrue(compare.waitForExistence(timeout: 5))
+        compare.tap()
+        Thread.sleep(forTimeInterval: 2)
+        let picks = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Holy, Holy'")).allElementsBoundByIndex
+        picks.last(where: { $0.isHittable })?.tap()
+        XCTAssertTrue(app.buttons["Swap Sides"].firstMatch.waitForExistence(timeout: 10) || app.switches["Swap Sides"].firstMatch.exists, "Compare is open")
+        expectStripClear(app, buttons: ["Swap Sides", "Highlight Differences"], "compare-0")
+        // On iPad the first bar button is the list's filter menu, not Back, so Back is only driven on iPhone.
+        guard UIDevice.current.userInterfaceIdiom == .phone else { return }
+        app.navigationBars.buttons.firstMatch.tap()
+        expectStripClear(app, "compare-1-back")
+    }
+
+    /// Small item 3: at the end of a song the last shelf can be scrolled clear of the strip.
+    func testRelatedSongsScrollClearOfTheStrip() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom != .tv, "iPhone and iPad only")
+        let app = try openFromSearch(["-IHYMNS_DEMO_COMPANION", "-ihFadeSongButtons", "NO"])
+        for _ in 0..<6 { scrollWords(app) }
+        Thread.sleep(forTimeInterval: 1.5)
+        shot(app, "end-of-song")
+        let rel = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Same period'")).firstMatch
+        try XCTSkipUnless(rel.exists, "no related song in this demo")
+        XCTAssertLessThanOrEqual(rel.frame.maxY, strip(app).frame.minY + 1, "the last shelf ends above the strip")
+    }
+
+    /// Small item 2: in landscape with the live banner the strip does not reach the top bar or cover Back.
+    func testStripNeverReachesTheTopInLandscapeWithTheLiveBanner() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "iPhone only")
+        let app = try launch(song5Link() + ["-IHYMNS_DEMO_NOWPLAYING", "-IHYMNS_DEMO_LIVE"], requireHinge: false)
+        XCTAssertTrue(app.buttons["song.readingOptions"].firstMatch.waitForExistence(timeout: 10))
+        XCUIDevice.shared.orientation = .landscapeLeft
+        Thread.sleep(forTimeInterval: 2)
+        shot(app, "landscape-live")
+        let bar = strip(app)
+        XCTAssertTrue(bar.exists)
+        let nav = app.navigationBars.firstMatch
+        if nav.exists { XCTAssertGreaterThanOrEqual(bar.frame.minY, nav.frame.maxY, "the strip stays below the top bar") }
+        XCUIDevice.shared.orientation = .portrait
+    }
+
+    /// S2 (iPad): switching tabs between two open songs keeps the strip above the buttons.
+    func testStripStaysAboveTheButtonsWhenSwitchingIPadTabs() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad only")
+        let app = try openFromSearch()
+        func tab(_ name: String) {
+            let all = app.buttons.matching(NSPredicate(format: "label == %@", name)).allElementsBoundByIndex
+            (all.first(where: { $0.isHittable }) ?? app.buttons[name].firstMatch).tap()
+        }
+        tab("Home")
+        let sotd = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Song of the Day'")).firstMatch
+        if sotd.waitForExistence(timeout: 5) { sotd.tap() }
+        expectStripClear(app, "tabs-0-home-song")
+        tab("Search")
+        expectStripClear(app, "tabs-1-search-song")
+        tab("Home")
+        expectStripClear(app, "tabs-2-home-song-again")
+    }
 }

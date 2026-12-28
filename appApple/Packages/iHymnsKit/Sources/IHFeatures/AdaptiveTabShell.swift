@@ -35,12 +35,17 @@ struct AdaptiveTabShell: View {
     @State private var didRestorePlace = false
     @State private var saveTask: Task<Void, Never>?
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     var body: some View {
         TabView(selection: $navigationState.selectedSection) {
             ForEach(RootSection.allCases) { section in
                 Tab(section.title, systemImage: section.systemImage, value: section) {
                     sectionContent(section)
+                        // D-118 (#2403): on iPhone the tab bar is hidden while a song page or Compare is open, so it is
+                        // never drawn over that page's bottom buttons. Decided here, from the list of open song
+                        // pages, so it also holds for a song restored after the app was reopened.
+                        .toolbarVisibility(horizontalSizeClass == .compact && navigationState.songPageShowing ? .hidden : .automatic, for: .tabBar)
                 }
             }
         }
@@ -214,9 +219,10 @@ private struct ListAndSongSplit<Root: View>: View {
 private struct BottomStatusHost: ViewModifier {
     let viewModel: AppRootViewModel
     let navigationState: AppNavigationState
-    /// D-120 (#2403): the height of the system bottom bar the song page draws (about one standard bar), which the
-    /// safe-area strip cannot see. Scales with the reader's text size like the bar's own buttons do.
-    @ScaledMetric(relativeTo: .body) private var songButtonsHeight: CGFloat = 50
+    /// D-120 (#2403): how far the strip is lifted on a song page. The song page's bottom bar always holds buttons
+    /// about 36 points high (they do not grow with the reader's text size, checked at the largest sizes), so a
+    /// fixed lift clears them; it never reaches the top, even in landscape with the live banner.
+    private let songButtonsHeight: CGFloat = 50
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
@@ -228,6 +234,7 @@ private struct BottomStatusHost: ViewModifier {
                     LiveStatusBanner(rootViewModel: viewModel, navigationState: navigationState)
                 }
                 // Only on a song page: sit just above its buttons. Every other page keeps zero extra space.
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { navigationState.bottomStripHeight = $0 }
                 .padding(.bottom, navigationState.songBottomButtonsShowing ? songButtonsHeight : 0)
                 .animation(reduceMotion ? nil : .default, value: navigationState.songBottomButtonsShowing)
             }
