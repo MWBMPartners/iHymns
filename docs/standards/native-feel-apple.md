@@ -68,6 +68,21 @@ jump between them; set-list rows read "Song 3 of 7, title, note"; decorative ima
 clipped text, no horizontal scrolling, controls stack (the service bar does). Fixed-size cards must grow or wrap.
 Issue #2328.
 
+**Gestures (#2404).** Keep every standard system gesture working and never add one that fights it:
+swipe from the left edge goes back on every pushed screen (never hide the system back button or add a
+custom navigation bar without a replacement); drag a sheet down to close it; swipe actions on list rows
+(remove, favourite) with a matching menu item for VoiceOver and the Mac; pull to refresh wherever a list
+loads from the account; pinch to resize text (song screen); long-press menus (`.contextMenu`); tap the
+status bar to scroll to top (leave the default scroll views alone); Mac keyboard (arrows, Escape) and
+trackpad swipe back; Siri Remote Menu button (`.onExitCommand`) goes back on tvOS; Digital Crown and
+swipe-from-left on watchOS stay system-owned. Our own sideways swipe between songs
+(`SongPagerView.swift`) is attached with `.simultaneousGesture` and ignores a drag that starts in the
+28-point strip at the left edge (`systemBackEdgeWidth`), so swipe-back never also changes song. A modifier
+that removes a system gesture (`navigationBarBackButtonHidden`, `interactiveDismissDisabled`,
+`fullScreenCover`, `navigationBarHidden`, a high-priority drag) needs a `gesture-ok: <reason>` comment on or
+just above the line. *Where:* `AccountDeleteView.swift` (dismiss locked only while the delete request is
+sent). Guard `tests/test-apple-gestures.js`; UI test `testEdgeSwipeGoesBackFromASong`.
+
 **Touch, pointer and keyboard (iPad, Mac).** Rows and bar buttons show a hover effect with a pointer; the
 whole service can be driven with the keyboard (arrows, Space, Return, Escape), shortcuts are in the menu
 bar and the shortcuts overlay (`KeyboardShortcutsOverlayView.swift`). Issue #2325.
@@ -108,5 +123,7 @@ opened there, windows use standard controls; ornaments are not used. Issue #2330
 ## Needs a real device (not covered by the guard)
 
 VoiceOver reading, Dynamic Type at the largest size, Split View and Stage Manager, Mac keyboard use, the
-Watch always-on dim, tvOS focus, Handoff between two devices, haptic feel, Increased Contrast. Record results
+edge swipe back from a song, from a set list and from a sheet-opened screen on a real phone and iPad (including
+with Hide Buttons While Reading on), swipe actions with VoiceOver, the Siri Remote Menu button, the Watch swipe
+and Crown, the Watch always-on dim, tvOS focus, Handoff between two devices, haptic feel, Increased Contrast. Record results
 on issue #2330.

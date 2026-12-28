@@ -304,6 +304,10 @@ public struct SongPagerView: View {
     // from a tvOS compile, matching `body`'s own `#if os(tvOS)` branch above
     // (which never references it there).
     #if !os(tvOS)
+    /// Width (points) of the strip along the left edge that the system keeps for its swipe-back. Our own
+    /// song-changing swipe ignores any drag that starts inside it (#2404).
+    static let systemBackEdgeWidth: CGFloat = 28
+
     /// `.onEnded`-only (never tracks `.onChanged`) — this view never
     /// repositions anything mid-drag, so there's nothing for it to fight
     /// the descendant `ScrollView` over; it just reads the FINAL
@@ -312,6 +316,8 @@ public struct SongPagerView: View {
     private var swipeGesture: some Gesture {
         DragGesture(minimumDistance: 40)
             .onChanged { value in
+                // A drag that starts at the left screen edge belongs to the system's swipe-back (#2404).
+                guard value.startLocation.x > Self.systemBackEdgeWidth else { dragOffset = 0; return }
                 // The page follows the finger only for a clearly sideways drag, only when the person
                 // allows swiping (Settings, D-038 answer 6), and with resistance (half speed, and
                 // stiffer still at the first or last song) so it reads as a gentle pull.
@@ -324,6 +330,8 @@ public struct SongPagerView: View {
             .onEnded { value in
                 defer { withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { dragOffset = 0 } }
                 guard IHSettingsStore().swipeToChangeSong else { return }
+                // Never also change song when the same drag is the system's swipe-back from the left edge (#2404).
+                guard value.startLocation.x > Self.systemBackEdgeWidth else { return }
                 let horizontal = value.translation.width
                 let vertical = value.translation.height
                 // Clearly more horizontal than vertical and past a real distance, so a vertical

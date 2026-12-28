@@ -142,6 +142,7 @@ public struct AccountDeleteView: View {
         // leaving the caller uncertain whether the delete actually went
         // through — mirrors the `.disabled(isSubmitting)` guard on every
         // button below.
+        // gesture-ok: only while the delete request is in flight; swipe-down works again once it finishes (#2404)
         .interactiveDismissDisabled(isSubmitting)
     }
 

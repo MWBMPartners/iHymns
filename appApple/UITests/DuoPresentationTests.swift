@@ -107,4 +107,21 @@ final class DuoPresentationTests: DuoUITestCase {
         XCUIDevice.shared.orientation = .portrait
         shot(app, "ipad-row-highlighted")
     }
+
+    /// #2404: the system swipe from the left edge goes back from a pushed song (and the song's own sideways
+    /// swipe does not also change song). Not run on a Mac or TV, which have no touch edge swipe.
+    func testEdgeSwipeGoesBackFromASong() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "iPhone edge swipe")
+        let app = try launch(["-IHYMNS_DEMO_SCREEN", "search"], requireHinge: false)
+        XCTAssertTrue(songRow(app).waitForExistence(timeout: 10))
+        songRow(app).tap()
+        XCTAssertTrue(lyric(app).waitForExistence(timeout: 10))
+        try XCTSkipUnless(app.navigationBars.buttons.firstMatch.exists, "the song is not a pushed screen in this layout")
+        let window = app.windows.firstMatch
+        let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.0, dy: 0.5))
+        let end = window.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
+        start.press(forDuration: 0.1, thenDragTo: end)
+        XCTAssertFalse(lyric(app).waitForExistence(timeout: 3), "the edge swipe popped the song")
+        shot(app, "edge-swipe-back")
+    }
 }
