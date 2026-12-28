@@ -620,6 +620,19 @@ function apiTokenRevokeAllForUser(\mysqli $db, int $userId, ?string $keepHash, s
         try { $db->rollback(); } catch (\Throwable $_ignore) { /* best-effort */ }
         throw $e;
     }
+    /* #2408 item 1: leave a per-person "signed out everywhere" time. A short password-only admin session has no
+       stored sign-in this function could end, so it compares its own start with this note. Best effort: the
+       sign-ins themselves are already ended; a failure here only means that rare short session is not ended. */
+    try {
+        $mk = 'signed_out_everywhere_u' . $userId;
+        $mv = (string)time();
+        $ms = $db->prepare('INSERT INTO tblAppSettings (SettingKey, SettingValue) VALUES (?, ?) ON DUPLICATE KEY UPDATE SettingValue = VALUES(SettingValue)');
+        $ms->bind_param('ss', $mk, $mv);
+        $ms->execute();
+        $ms->close();
+    } catch (\Throwable $e) {
+        error_log('[api_tokens] could not note the sign-out-everywhere time: ' . $e->getMessage());
+    }
     return $out;
 }
 

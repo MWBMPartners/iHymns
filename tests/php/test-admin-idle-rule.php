@@ -60,13 +60,17 @@ chk('form code only restored for the SAME person', str_contains($touch, '$kicked
 chk('requireAuth() no longer has its own 30-minute wipe', !str_contains(fnBody($code, 'requireAuth'), 'IDLE_TIMEOUT_SECONDS'));
 chk('the fixed 30-minute constant is gone', !str_contains($code, "define('IDLE_TIMEOUT_SECONDS'"));
 
+/* #2408 item 2: the renewal lives in ONE helper shared by adopting a sign-in and by reusing it at password entry. */
 $adopt = fnBody($code, 'adoptApiTokenSession');
-$posUpd = strpos($adopt, 'UPDATE tblApiTokens SET ExpiresAt');
-$posCk  = strpos($adopt, 'setAuthTokenCookie(');
+$slide = fnBody($code, 'adminSlideSignInExpiry');
+$reuse = fnBody($code, 'adminReuseOwnLiveSignIn');
+$posUpd = strpos($slide, 'UPDATE tblApiTokens SET ExpiresAt');
+$posCk  = strpos($slide, 'setAuthTokenCookie(');
+chk('both adopting and reusing a sign-in renew it through the one helper', str_contains($adopt, 'adminSlideSignInExpiry(') && str_contains($reuse, 'adminSlideSignInExpiry('));
 chk('renewing the database row also renews the browser cookie (#2395)', $posUpd !== false && $posCk !== false && $posCk > $posUpd);
-chk('...only when the row really was renewed', str_contains($adopt, 'affected_rows'));
-chk('...with the same new expiry as the row', preg_match('/setAuthTokenCookie\(\$token,\s*\$newCapTs\)/', $adopt) === 1);
-
+chk('...only when the row really was renewed', str_contains($slide, 'affected_rows'));
+chk('...with the same new expiry as the row', preg_match('/setAuthTokenCookie\(\$token,\s*\$newCapTs\)/', $slide) === 1);
+chk('...and only a still-live sign-in is renewed', str_contains($slide, 'ExpiresAt > ?'));
 
 /* Re-check findings 10 and 17 (#2395, D-106): the settings card must say what the length covers, and its number
    box must follow the unit (30 days = 43200 minutes = 720 hours; 5 minutes is the smallest). */

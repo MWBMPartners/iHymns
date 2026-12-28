@@ -464,8 +464,12 @@ function adminSessionBacked(int $now): bool
        It is trusted for a short, fixed time instead of being thrown out on the very next page. */
     if ($now < (int)($_SESSION['admin_password_only_until'] ?? 0)) {
         /* Review round 3, item 5: with no sign-in row to look up, the password itself is what is trusted. If it
-           has changed since (a password change or "sign out everywhere"), or the account was switched off, the
-           session ends. Checked at the same once-a-minute pace as the sign-in check. */
+           has changed since (a password change), or the account was switched off, the session ends. Checked at
+           the same once-a-minute pace as the sign-in check.
+           #2408 item 1: "sign out everywhere" (and every other path through apiTokenRevokeAllForUser()) writes a
+           per-person "signed out everywhere" time; a session that began BEFORE it ends too. Signing out of one
+           device or one site ends only that device's own sign-in, which this session does not have, so it is not
+           affected. */
         if (($now - (int)($_SESSION['admin_token_checked'] ?? 0)) >= ADMIN_TOKEN_RECHECK_SECONDS) {
             $fp = (string)($_SESSION['admin_password_fp'] ?? '');
             try {
@@ -476,6 +480,9 @@ function adminSessionBacked(int $now): bool
                 $u = $stmt->get_result()->fetch_assoc();
                 $stmt->close();
                 if (!$u || (int)$u['IsActive'] !== 1 || $fp === '' || !hash_equals($fp, adminPasswordFingerprint((string)$u['PasswordHash']))) {
+                    return false;
+                }
+                if (adminSignedOutEverywhereAt(getDbMysqli(), $uid) > (int)($_SESSION['admin_password_only_since'] ?? 0)) {
                     return false;
                 }
                 $_SESSION['admin_token_checked'] = $now;
@@ -507,6 +514,41 @@ function adminSessionBacked(int $now): bool
         error_log('[manage/auth] adminSessionBacked could not check: ' . $e->getMessage());
     }
     return true;
+}
+
+/**
+ * When did this person last "sign out everywhere"? Unix seconds, 0 = never (or cannot be read). (#2408 item 1)
+ *
+ * ELI5: a short password-only admin session has no stored sign-in that "sign out everywhere" could end, so that
+ * action leaves a note with the time instead (written by apiTokenRevokeAllForUser()); the session compares.
+ *
+ * @param \mysqli $db     open connection
+ * @param int      $userId the person
+ */
+function adminSignedOutEverywhereAt(\mysqli $db, int $userId): int
+{
+    try {
+        $key  = 'signed_out_everywhere_u' . $userId;
+        $stmt = $db->prepare('SELECT SettingValue FROM tblAppSettings WHERE SettingKey = ?');
+        $stmt->bind_param('s', $key);
+        $stmt->execute();
+        $row = $stmt->get_result()->fetch_row();
+        $stmt->close();
+        return $row ? (int)$row[0] : 0;
+    } catch (\Throwable $e) {
+        if (songRelocateIsTransactionFatal($e)) { throw $e; }
+        return 0;
+    }
+}
+
+/**
+ * Start the short password-only session bookkeeping (#2408 item 1: one place, used by both callers).
+ */
+function adminStartPasswordOnlySession(string $passwordHash): void
+{
+    $_SESSION['admin_password_only_until'] = time() + ADMIN_PASSWORD_ONLY_SECONDS;
+    $_SESSION['admin_password_only_since'] = time();
+    $_SESSION['admin_password_fp']         = adminPasswordFingerprint($passwordHash);
 }
 
 /**
@@ -631,7 +673,7 @@ function adoptApiTokenSession(): bool
        cookie directly, so this keeps the call sites unchanged. */
     /* Re-check finding 5: the sign-in page's form code was made for nobody (".0"); drop it so the next form
        code names this person. A caller that knows it is the same person puts its own code back. */
-    unset($_SESSION['csrf_token'], $_SESSION['login_stale_cookie'], $_SESSION['admin_password_only_until']);
+    unset($_SESSION['csrf_token'], $_SESSION['login_stale_cookie'], $_SESSION['admin_password_only_until'], $_SESSION['admin_password_only_since']);
     $_SESSION['user_id']       = (int)$row['id'];
     $_SESSION['username']      = (string)$row['username'];
     $_SESSION['last_activity'] = time();
@@ -639,47 +681,57 @@ function adoptApiTokenSession(): bool
     $_SESSION['admin_token_checked'] = time();
     adminTokenMarkUsed($db, $hashedToken);
 
-    /* Slide the token expiry (#390) so an active manage-side user
-       keeps their main-app sign-in alive too. The DB write is gated
-       to once-per-day-per-token by the main API helper; we duplicate
-       that gate here to keep the two paths consistent without having
-       to share code. */
+    /* Slide the token expiry (#390) so an active manage-side user keeps their main-app sign-in alive too. */
+    adminSlideSignInExpiry($db, $token, (string)($row['expires_at'] ?? ''));
+
+    return true;
+}
+
+/**
+ * Renew a LIVE sign-in's 30 days, and its browser cookie with it (#390, #2395; shared by two callers, #2408 item 2).
+ *
+ * ELI5: using the admin area keeps the person's sign-in alive, in the database AND in the browser.
+ *
+ * Detail: written to once a day at most (only when the new end is at least a day later than the old one). Security
+ * review finding 2: only a sign-in that is STILL live may be renewed. Without `ExpiresAt > now`, a renewal already
+ * under way when the person signed out (a sign-out sets the expiry to a second ago) would write a fresh 30 days
+ * over the ended row and bring it back to life; the check is part of the same UPDATE, so there is no gap. The
+ * cookie moves only when the row did, to the same new expiry as the main API's slideAuthTokenExpiry().
+ * Never throws (a failure is logged and the sign-in simply is not renewed this time).
+ *
+ * @param \mysqli $db        open connection
+ * @param string  $token     the raw 64-hex cookie value
+ * @param string  $expiresAt the row's current ExpiresAt (UTC text)
+ */
+function adminSlideSignInExpiry(\mysqli $db, string $token, string $expiresAt): void
+{
     try {
-        $cap = $row['expires_at'];
-        if (is_string($cap) && $cap !== '') {
-            $capTs    = strtotime($cap);
-            $nowTs    = time();
-            $newCapTs = $nowTs + 30 * 86400;
-            if ($capTs && ($newCapTs - $capTs) >= 86400) {
-                /* Security review finding 2: only a sign-in that is STILL live may be renewed. Without
-                   `ExpiresAt > now`, a renewal that was already under way when the person signed out
-                   (a sign-out sets the expiry to a second ago) would write a fresh 30 days over the
-                   ended row and bring the sign-in back to life. The check is part of the same UPDATE,
-                   so there is no gap between "is it live?" and "renew it". */
-                $stmt = $db->prepare(
-                    'UPDATE tblApiTokens SET ExpiresAt = ? WHERE Token = ? AND ExpiresAt < ? AND ExpiresAt > ?'
-                );
-                $newCap = gmdate('Y-m-d H:i:s', $newCapTs);
-                $nowStr = gmdate('Y-m-d H:i:s', $nowTs);
-                $stmt->bind_param('ssss', $newCap, $hashedToken, $newCap, $nowStr);
-                $stmt->execute();
-                $renewed = $stmt->affected_rows > 0;
-                $stmt->close();
-                /* #2395: the browser cookie must be renewed together with the row. Before,
-                   only the database row moved, so the cookie quietly ran out 30 days after
-                   the LAST public-app visit even for someone using /manage every day. Same
-                   cookie, same new expiry as the main API's slideAuthTokenExpiry(). */
-                if ($renewed) {
-                    setAuthTokenCookie($token, $newCapTs);
-                }
-            }
+        if ($expiresAt === '') {
+            return;
+        }
+        $capTs    = strtotime($expiresAt . ' UTC');
+        $nowTs    = time();
+        $newCapTs = $nowTs + 30 * 86400;
+        if (!$capTs || ($newCapTs - $capTs) < 86400) {
+            return;
+        }
+        $hashedToken = hash('sha256', $token);
+        $stmt = $db->prepare(
+            'UPDATE tblApiTokens SET ExpiresAt = ? WHERE Token = ? AND ExpiresAt < ? AND ExpiresAt > ?'
+        );
+        $newCap = gmdate('Y-m-d H:i:s', $newCapTs);
+        $nowStr = gmdate('Y-m-d H:i:s', $nowTs);
+        $stmt->bind_param('ssss', $newCap, $hashedToken, $newCap, $nowStr);
+        $stmt->execute();
+        $renewed = $stmt->affected_rows > 0;
+        $stmt->close();
+        if ($renewed) {
+            setAuthTokenCookie($token, $newCapTs);
         }
     } catch (\Throwable $e) {
         if (songRelocateIsTransactionFatal($e)) { throw $e; }   /* #2137 review round 7: never swallow an error that has ended the transaction */
         error_log('[manage/auth] sliding-expiry failed: ' . $e->getMessage());
     }
-
-    return true;
 }
 
 /**
@@ -798,6 +850,28 @@ function adminSignedOutDecision(array $server): string
 }
 
 /**
+ * Should the sign-in page write the "sign-in refused: unused too long" activity row now? (#2408 item 3)
+ *
+ * ELI5: one time-out must leave ONE row. The idle check may already have written it; the sign-in page writes it
+ * only when nobody has, and only once per person until they sign in again.
+ *
+ * Detail: PURE apart from the session array it is given (so a test can pass a copy). Marks the person as logged
+ * whether it logs or finds the idle check already did, so a refresh of the sign-in page adds nothing.
+ *
+ * @param array<string,mixed> $session $_SESSION or a test copy (changed)
+ */
+function adminStaleLoginShouldLog(array &$session, int $staleUserId): bool
+{
+    if ($staleUserId <= 0) {
+        return false;
+    }
+    $already = !empty($session['login_stale_logged']) || (int)($session['login_stale_logged_uid'] ?? 0) === $staleUserId;
+    unset($session['login_stale_logged']);
+    $session['login_stale_logged_uid'] = $staleUserId;
+    return !$already;
+}
+
+/**
  * Should "where the person was going" be remembered for after sign-in? PURE (tested).
  *
  * ELI5: only a real page load is worth coming back to. A search box quietly asking for results in the
@@ -821,9 +895,9 @@ function adminRememberPageDecision(array $server, array $get): bool
  * the posted address, which cannot be re-sent), so a saved draft can be offered there.
  *
  * Detail: background requests (X-Requested-With, or any fetch mode other than navigate) are never remembered. A
- * POST page load and a GET page link carrying `?action=` (only when the browser says "navigate"; with no fetch
- * header an `?action=` GET is still taken for a lookup) are remembered by PATH only, with no query string. A
- * plain GET keeps its whole address.
+ * GET page link carrying `?action=` is remembered by PATH only, and only when the browser says "navigate" (with no
+ * fetch header it is taken for a lookup). A POST is remembered only on "navigate" too (#2408 item 10), keeping its
+ * query string unless that carries `?action=`. A plain GET keeps its whole address.
  *
  * @param array<string,mixed> $server $_SERVER or a test copy
  * @param array<string,mixed> $get    $_GET or a test copy
@@ -843,8 +917,16 @@ function adminRememberPageTarget(array $server, array $get): ?string
     }
     $uri  = (string)($server['REQUEST_URI'] ?? '/manage/');
     $path = (string)(parse_url($uri, PHP_URL_PATH) ?? '/manage/');
+    /* #2408 item 10: a POST is remembered only when the browser SAYS it is a page navigation (an old browser that
+       sends no fetch header might be sending a background POST), the same rule a `?action=` GET already had. */
     if ($method === 'POST') {
-        return $path;
+        if ($mode !== 'navigate') {
+            return null;
+        }
+        /* The form's page comes back WITH its ordinary query string (a record id, a filter), but never a
+           `?action=` one: that is a command, not a page. */
+        $query = (string)(parse_url($uri, PHP_URL_QUERY) ?? '');
+        return ($query !== '' && !isset($get['action'])) ? $path . '?' . $query : $path;
     }
     if (isset($get['action'])) {
         return $mode === 'navigate' ? $path : null;
@@ -1099,8 +1181,9 @@ function attemptLogin(string $username, string $password): ?array
         return null;
     }
 
-    /* Re-check finding 9: the browser may still carry an older sign-in cookie. It is ended below if it is this
-       person's (the new one replaces it); it is read now because minting overwrites it. */
+    /* Re-check finding 9, as changed by round 3 R1: the browser may still carry an older sign-in cookie. If it is
+       this person's own LIVE sign-in it is KEPT and renewed (see adminReuseOwnLiveSignIn() below), not ended; it is
+       read now because minting a new one overwrites it. */
     $oldCookie = (string)($_COOKIE['ihymns_auth'] ?? '');
 
     /* Set session */
@@ -1133,15 +1216,14 @@ function attemptLogin(string $username, string $password): ?array
     }
     if ($mintedHash !== '') {
         $_SESSION['admin_token_checked'] = time();
-        unset($_SESSION['admin_password_only_until'], $_SESSION['admin_password_fp'], $_SESSION['login_stale_logged_uid']);
+        unset($_SESSION['admin_password_only_until'], $_SESSION['admin_password_only_since'], $_SESSION['admin_password_fp'], $_SESSION['login_stale_logged_uid']);
     } else {
         unset($_SESSION['login_stale_logged_uid']);
         /* Re-check finding 3: the password was right but the new sign-in could not be saved. Without a stored
            sign-in the "is it still alive?" check would sign the person out on the very next page, every time.
            Trust the password for a short fixed time instead (the check applies again after that). The
-           password's fingerprint is kept so a password change or "sign out everywhere" still ends it. */
-        $_SESSION['admin_password_only_until'] = time() + ADMIN_PASSWORD_ONLY_SECONDS;
-        $_SESSION['admin_password_fp']         = adminPasswordFingerprint((string)$user['PasswordHash']);
+           password's fingerprint and start time are kept so a password change or "sign out everywhere" still ends it. */
+        adminStartPasswordOnlySession((string)$user['PasswordHash']);
         $_SESSION['admin_token_checked']       = time();
     }
 
@@ -1164,6 +1246,10 @@ function attemptLogin(string $username, string $password): ?array
  * ELI5: the browser and the public app share ONE sign-in. Typing the password at /manage proves who you are;
  * it must not tear up the sign-in the app is using.
  *
+ * Accepted trade-off (D-119, #2408 item 4): a stolen copy of this same cookie shares the sign-in, so it also counts
+ * as recently used here. The sign-in is one record and cannot tell two holders apart; the alternative (a new
+ * sign-in on every password entry) would sign the public app out. "Sign out everywhere" ends a stolen copy.
+ *
  * @return string sha256 of the kept sign-in, or '' when there is none to keep
  */
 function adminReuseOwnLiveSignIn(\mysqli $db, int $userId, string $cookie): string
@@ -1178,6 +1264,15 @@ function adminReuseOwnLiveSignIn(\mysqli $db, int $userId, string $cookie): stri
         }
         $hash = hash('sha256', $cookie);
         adminTokenMarkUsed($db, $hash);
+        /* #2408 item 2: typing the password renews the reused sign-in's 30 days (row and cookie together, only if
+           it is still live), exactly as adopting it does, so someone with minutes left is not signed out right
+           after proving who they are. */
+        $stmt = $db->prepare('SELECT ExpiresAt FROM tblApiTokens WHERE Token = ?');
+        $stmt->bind_param('s', $hash);
+        $stmt->execute();
+        $exp = $stmt->get_result()->fetch_row();
+        $stmt->close();
+        adminSlideSignInExpiry($db, $cookie, $exp ? (string)$exp[0] : '');
         return $hash;
     } catch (\Throwable $e) {
         if (songRelocateIsTransactionFatal($e)) { throw $e; }
@@ -2173,10 +2268,9 @@ function changeUserPassword(int $userId, string $newPassword): bool
            saved, the short password-only life applies (the password was just typed, so it is trusted). */
         if (mintCrossSurfaceAuthToken($userId) !== '') {
             $_SESSION['admin_token_checked'] = time();
-            unset($_SESSION['admin_password_only_until'], $_SESSION['admin_password_fp']);
+            unset($_SESSION['admin_password_only_until'], $_SESSION['admin_password_only_since'], $_SESSION['admin_password_fp']);
         } else {
-            $_SESSION['admin_password_only_until'] = time() + ADMIN_PASSWORD_ONLY_SECONDS;
-            $_SESSION['admin_password_fp']         = adminPasswordFingerprint($hash);
+            adminStartPasswordOnlySession($hash);
         }
     }
 

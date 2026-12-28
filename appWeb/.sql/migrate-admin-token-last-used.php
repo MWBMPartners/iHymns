@@ -16,8 +16,11 @@ declare(strict_types=1);
  * using the public app). NULL = never used for admin; the sign-in's creation time is
  * used instead.
  *
- * When the column is first added, the existing live sign-ins are given a starting value (their last-seen
- * time, else now) so people who use the admin area every day are not asked for the password once.
+ * When the column is first added BY THIS MIGRATION, the existing live sign-ins are given a starting value (their
+ * last-seen time, else now) so people who use the admin area every day are not asked for the password once.
+ * When the column was already there before this migration ran (and no earlier run of it started the backfill),
+ * only the "done" marker is written: an empty value then means "never used for admin", and giving it a
+ * starting value would count public-app use as admin use (#2408 item 5).
  *
  * Additive + IDEMPOTENT (column-existence guarded). The code that reads it checks the
  * column exists, so the site works whether or not this has run.
@@ -70,9 +73,18 @@ try {
 _migALU_output("Connected to MySQL: " . DB_NAME);
 
 try {
-    if (_migALU_columnExists($mysql, 'tblApiTokens', 'AdminLastUsedAt')) {
+    $_aluColumnExisted = _migALU_columnExists($mysql, 'tblApiTokens', 'AdminLastUsedAt');
+    if ($_aluColumnExisted) {
         _migALU_output("  [SKIP] tblApiTokens.AdminLastUsedAt already present.");
     } else {
+        /* #2408 item 5: note that THIS migration is about to add the column, BEFORE adding it. If the backfill
+           below fails, a re-run finds the column but also this note, so it knows the backfill is still owed
+           (and only then); a column that was already there with no note never gets a backfill. */
+        $mysql->query(
+            "INSERT INTO `tblAppSettings` (`SettingKey`, `SettingValue`, `Description`)
+             VALUES ('admin_token_backfill_started', '1', 'The admin last-used migration added its column and owes the starting-value backfill (#2408).')
+             ON DUPLICATE KEY UPDATE `SettingValue` = '1'"
+        );
         $mysql->query(
             "ALTER TABLE `tblApiTokens`
                 ADD COLUMN `AdminLastUsedAt` DATETIME NULL DEFAULT NULL
@@ -85,13 +97,26 @@ try {
        the code would use its CREATION time and ask a daily admin for the password once. Start every existing live
        one at the last time it was seen (else now). This only ever fills EMPTY values, so real data is never
        rewritten, and it is recorded as done (tblAppSettings 'admin_token_backfill_done') ONLY after it worked:
-       a failed backfill leaves the card pending and a re-run does it again. */
+       a failed backfill leaves the card pending and a re-run does it again. (#2408 item 5: all of this applies only to a
+       column THIS migration added; a column that was already there just gets the marker, below.) */
     $done = $mysql->prepare("SELECT 1 FROM `tblAppSettings` WHERE `SettingKey` = 'admin_token_backfill_done' LIMIT 1");
     $done->execute();
     $already = $done->get_result()->fetch_row() !== null;
     $done->close();
+    $startedQ = $mysql->prepare("SELECT 1 FROM `tblAppSettings` WHERE `SettingKey` = 'admin_token_backfill_started' LIMIT 1");
+    $startedQ->execute();
+    $backfillOwed = $startedQ->get_result()->fetch_row() !== null;
+    $startedQ->close();
     if ($already) {
         _migALU_output("  [SKIP] Existing sign-ins were already given a starting last-used time.");
+    } elseif ($_aluColumnExisted && !$backfillOwed) {
+        /* The column predates this migration: empty = never used for admin. Record it as done, change no values. */
+        $mysql->query(
+            "INSERT INTO `tblAppSettings` (`SettingKey`, `SettingValue`, `Description`)
+             VALUES ('admin_token_backfill_done', '1', 'The admin last-used column was already present; no starting values were needed (#2408).')
+             ON DUPLICATE KEY UPDATE `SettingValue` = '1'"
+        );
+        _migALU_output("  [OK] The column was already in use; recorded as done without changing any values.");
     } else {
         $_aluSeen = _migALU_columnExists($mysql, 'tblApiTokens', 'LastSeenAt') ? 'COALESCE(`LastSeenAt`, UTC_TIMESTAMP())' : 'UTC_TIMESTAMP()';
         $mysql->query(

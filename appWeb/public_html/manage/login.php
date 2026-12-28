@@ -64,12 +64,11 @@ if ($notice !== '') {
    add rows. */
 $staleUserId = (int)($_SESSION['login_stale_cookie'] ?? 0);
 unset($_SESSION['login_stale_cookie']);
-if ($staleUserId > 0 && empty($_SESSION['login_stale_logged']) && (int)($_SESSION['login_stale_logged_uid'] ?? 0) !== $staleUserId) {
+/* #2408 item 3: one shared decision (it also marks the person as logged when the idle check already wrote it). */
+if (adminStaleLoginShouldLog($_SESSION, $staleUserId)) {
     logActivity('auth.session_timeout', 'user', (string)$staleUserId,
         ['reason' => 'cookie_unused_too_long'], 'success', $staleUserId);
-    $_SESSION['login_stale_logged_uid'] = $staleUserId;
 }
-unset($_SESSION['login_stale_logged']);
 
 /* Handle login form submission */
 $error = '';

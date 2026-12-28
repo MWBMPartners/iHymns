@@ -9,7 +9,9 @@
  *  6. An admin resetting their OWN password stays signed in in this browser.
  *  7. A person switching under an open session is told who they are now.
  *  8. Both ended-session reasons are written to the activity log.
- *  9. A password sign-in ends the old cookie's sign-in when it is the same person's.
+ *  9. A password sign-in KEEPS the same person's live sign-in (the browser and the public app share it), and renews it.
+ *  #2408 (final re-check, 12 small items): 1 password-only window ends on sign out everywhere, 2 reuse renews, 3 one time-out one row,
+ *      5 migration marker-only on an existing column, 10 return address.
  * 14. A database error does not sign people out; a dropped session gets a new session id.
  *
  * Usage: IHYMNS_TEST_DSN="host=127.0.0.1;port=43811;user=root;pass=" php tests/php/test-admin-recheck-2395.php
@@ -117,6 +119,50 @@ fresh(null);
 attemptLogin('ann', 'correct horse');
 chk('a sign-in that minted fine leaves no password-only marker', !isset($_SESSION['admin_password_only_until']));
 
+say("#2408-1 - sign out everywhere also ends a password-only session\n");
+fresh(null);
+$db->query('RENAME TABLE tblApiTokens TO tblApiTokens_gone');
+attemptLogin('ann', 'correct horse');
+$db->query('RENAME TABLE tblApiTokens_gone TO tblApiTokens');
+chk('#2408-1: this is a password-only session', ($_SESSION['admin_password_only_until'] ?? 0) > time());
+$_SESSION['admin_password_only_since'] = time() - 100;   /* it began a while ago */
+$_SESSION['admin_token_checked'] = time() - 600;
+chk('#2408-1: before any sign-out it stays alive', adminSessionBacked(time()) === true);
+apiTokenRevokeAllForUser($db, 1, null, 'test');
+$_SESSION['admin_token_checked'] = time() - 600;
+chk('#2408-1: after "sign out everywhere" the password-only session ends', adminSessionBacked(time()) === false);
+fresh(null);
+$db->query('RENAME TABLE tblApiTokens TO tblApiTokens_gone');
+attemptLogin('ann', 'correct horse');
+$db->query('RENAME TABLE tblApiTokens_gone TO tblApiTokens');
+$_SESSION['admin_token_checked'] = time() - 600;
+chk('#2408-1: a sign-out that happened BEFORE this sign-in does not end it', adminSessionBacked(time()) === true);
+
+say("#2408-2 - reusing the same person's live sign-in renews it\n");
+$reuse = mkToken(1, 10);
+$db->query("UPDATE tblApiTokens SET ExpiresAt = DATE_ADD(UTC_TIMESTAMP(), INTERVAL 5 DAY) WHERE Token = '" . hash('sha256', $reuse) . "'");
+fresh($reuse);
+attemptLogin('ann', 'correct horse');
+$exp = strtotime($db->query("SELECT ExpiresAt FROM tblApiTokens WHERE Token = '" . hash('sha256', $reuse) . "'")->fetch_row()[0] . ' UTC');
+chk('#2408-2: the reused sign-in got a fresh 30 days', $exp - time() > 29 * 86400);
+$ended = mkToken(1, 10);
+$db->query("UPDATE tblApiTokens SET ExpiresAt = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 SECOND) WHERE Token = '" . hash('sha256', $ended) . "'");
+fresh($ended);
+attemptLogin('ann', 'correct horse');
+chk('#2408-2: an ended sign-in is never brought back to life', !tokenExists($ended));
+
+say("#2408-3 - one time-out writes one activity row\n");
+$sess = ['login_stale_logged' => true];
+chk('#2408-3: the idle check already logged it: the sign-in page does not log again', adminStaleLoginShouldLog($sess, 7) === false);
+chk('#2408-3: ...and a refresh of the sign-in page still does not', adminStaleLoginShouldLog($sess, 7) === false);
+$sess2 = [];
+chk('#2408-3: a refused cookie nobody logged yet is logged once', adminStaleLoginShouldLog($sess2, 7) === true && adminStaleLoginShouldLog($sess2, 7) === false);
+
+say("#2408-10 - the page to return to\n");
+chk('#2408-10: a posted form keeps its safe query string', adminRememberPageTarget(['REQUEST_METHOD' => 'POST', 'HTTP_SEC_FETCH_MODE' => 'navigate', 'REQUEST_URI' => '/manage/users?id=5&x=1'], ['id' => '5', 'x' => '1']) === '/manage/users?id=5&x=1');
+chk('#2408-10: a posted form with ?action= returns by path only', adminRememberPageTarget(['REQUEST_METHOD' => 'POST', 'HTTP_SEC_FETCH_MODE' => 'navigate', 'REQUEST_URI' => '/manage/users?action=save&id=5'], ['action' => 'save', 'id' => '5']) === '/manage/users');
+chk('#2408-10: a POST from a browser that sends no fetch header is not remembered', adminRememberPageTarget(['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/manage/users'], []) === null);
+
 say("14 - a database error does not sign people out\n");
 $t = mkToken(1, 10);
 signedInSession(1, $t);
@@ -216,7 +262,8 @@ ob_start(); include $migFile; $out = (string)ob_get_clean();
 $db->query('RENAME TABLE tblAppSettings_gone TO tblAppSettings');
 chk('a failed backfill is reported as an ERROR, not as complete', str_contains($out, 'ERROR') && !str_contains($out, 'Migration complete'));
 chk('...and is not recorded as done', !$sentinel());
-chk('the column itself was added by that run', $db->query("SHOW COLUMNS FROM tblApiTokens LIKE 'AdminLastUsedAt'")->num_rows === 1);
+/* #2408-5: the "backfill owed" note is written before the column, so a failed run adds nothing and a re-run does both. */
+chk('a failed run leaves the column unadded (the re-run will add it AND backfill)', $db->query("SHOW COLUMNS FROM tblApiTokens LIKE 'AdminLastUsedAt'")->num_rows === 0);
 /* a re-run does the backfill */
 ob_start(); include $migFile; $out = (string)ob_get_clean();
 chk('a re-run completes', str_contains($out, 'Migration complete') && !str_contains($out, 'ERROR'));
@@ -227,6 +274,17 @@ chk('...and it is recorded as done', $sentinel());
 $db->query("UPDATE tblApiTokens SET AdminLastUsedAt = '2020-01-01 00:00:00' WHERE Token = '$hh'");
 ob_start(); include $migFile; ob_end_clean();
 chk('a further run does not rewrite existing values', $db->query("SELECT AdminLastUsedAt FROM tblApiTokens WHERE Token = '$hh'")->fetch_row()[0] === '2020-01-01 00:00:00');
+
+/* #2408-5: the column already exists and was never given the marker (an older site): only the marker is written;
+   a sign-in never used in admin must NOT be given an admin last-used time. */
+$db->query("DELETE FROM tblAppSettings WHERE SettingKey IN ('admin_token_backfill_done','admin_token_backfill_started')");
+$nu = bin2hex(random_bytes(32)); $nh = hash('sha256', $nu);
+$exp2 = gmdate('Y-m-d H:i:s', time() + 86400);
+$s = $db->prepare('INSERT INTO tblApiTokens (UserId, Token, ExpiresAt, LastSeenAt, AdminLastUsedAt) VALUES (1,?,?,UTC_TIMESTAMP(),NULL)'); $s->bind_param('ss', $nh, $exp2); $s->execute(); $s->close();
+ob_start(); include $migFile; $out = (string)ob_get_clean();
+chk('#2408-5: an existing column + no marker: completes', str_contains($out, 'Migration complete') && !str_contains($out, 'ERROR'));
+chk('#2408-5: a never-used-in-admin sign-in is NOT given an admin last-used time', $db->query("SELECT AdminLastUsedAt FROM tblApiTokens WHERE Token = '$nh'")->fetch_row()[0] === null);
+chk('#2408-5: ...and the marker is written', $sentinel());
 
 $db->query("DROP DATABASE `$name`");
 exit($fail ? 1 : 0);
