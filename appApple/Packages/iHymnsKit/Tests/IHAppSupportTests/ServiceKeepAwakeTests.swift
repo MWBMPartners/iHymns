@@ -53,4 +53,18 @@ struct ServiceKeepAwakeTests {
         ServiceKeepAwake(controller: fake).end()
         #expect(fake.calls.isEmpty)
     }
+
+    @MainActor
+    @Test("S6: two owners share one switch; it stays on until the LAST one lets go")
+    func twoOwnersOneSwitch() {
+        let fake = FakeKeepAwake()
+        let ledger = KeepAwakeLedger(awake: ServiceKeepAwake(controller: fake))
+        ledger.hold("song"); ledger.hold("pager")
+        ledger.release("pager")
+        #expect(ledger.isHeld)
+        #expect(fake.calls == [true])
+        ledger.release("song")
+        #expect(!ledger.isHeld)
+        #expect(fake.calls == [true, false])
+    }
 }

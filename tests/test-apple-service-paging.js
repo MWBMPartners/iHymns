@@ -62,7 +62,7 @@ function judgePager(src) {
     const swBody = sw && braceBlock(code, sw.index + sw[0].length - 1);
     if (!swBody || (swBody.text.match(/swipeToChangeSong/g) || []).length < 2) p.push('the swipe (drag and end) does not both honour swipeToChangeSong');
     if (!/ServicePaging\.visibleTitle\(/.test(code)) p.push('titles are not filtered through visibleTitle');
-    if (!/awake\.begin\(\)/.test(code) || !/awake\.end\(\)/.test(code) || !/appDidEnterBackground\(\)/.test(code) || !/appWillEnterForeground\(/.test(code)) p.push('keep-awake is not begun, ended, released in the background and resumed');
+    if (!/onAppear \{ if isService \{ KeepAwakeLedger\.shared\.hold\(awakeOwner\)/.test(code) || !/KeepAwakeLedger\.shared\.release\(awakeOwner\)/.test(code) || /ServiceKeepAwake\.forThisPlatform/.test(code) || !/phase == \.background \{\s*KeepAwakeLedger\.shared\.release/.test(code)) p.push('keep-awake is not held on the shared ledger under its own owner name, released on leaving and in the background, and resumed');
     if (!/sensoryFeedback\(/.test(code)) p.push('no haptics');
     return p;
 }
@@ -120,7 +120,7 @@ mustFail('reconcile by song id', judgePaging(sub(pagingSrc, 'pick = candidates[o
 mustFail('removed song not detached', judgePaging(sub(pagingSrc, 'isDetached = true', 'isDetached = false')));
 mustFail('titles not filtered', judgePaging(sub(pagingSrc, 'guard scope == .publicDomain else { return title }', 'return title')));
 mustFail('swipe ignores the setting', judgePager(pagerSrc.replace(/IHSettingsStore\(\)\.swipeToChangeSong/g, 'true')));
-mustFail('keep-awake begin removed', judgePager(sub(pagerSrc, 'awake.begin(); tellLiveActivity(); startWatchService() }', '() }')));
+mustFail('keep-awake begin removed', judgePager(sub(pagerSrc, 'KeepAwakeLedger.shared.hold(awakeOwner); tellLiveActivity(); startWatchService() }', '() }')));
 mustFail('title shown without the filter', judgePager(sub(pagerSrc, 'ServicePaging.visibleTitle(', 'Optional(')));
 mustFail('a call site without slot', judgeCallSites(appFiles.map((f) => [f, f.endsWith('/SetlistDetailView.swift') ? read(f).replace(', slot: request.slot', '') : read(f)])));
 mustFail('setting starts off', judgeSetting(sub(storeSrc, 'as? Bool ?? true', 'as? Bool ?? false'), viewSrc));

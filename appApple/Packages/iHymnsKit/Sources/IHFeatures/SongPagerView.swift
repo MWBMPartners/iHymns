@@ -63,7 +63,9 @@ public struct SongPagerView: View {
     @State private var orderNote: String?
     @State private var moveTick = 0
     @State private var edgeTick = 0
-    @State private var awake = ServiceKeepAwake.forThisPlatform()
+    /// This screen's name on the app's one shared screen-awake list (`KeepAwakeLedger`), so letting go
+    /// here never switches off a song screen that still wants the screen awake (review S6).
+    @State private var awakeOwner = "pager-" + UUID().uuidString
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -100,22 +102,26 @@ public struct SongPagerView: View {
             }
             .overlay(alignment: .top) { noteView }
             .toolbar { if !isService { pagerToolbar } }
-            .onAppear { if isService { awake.begin(); tellLiveActivity(); startWatchService() } }
+            .onAppear { if isService { KeepAwakeLedger.shared.hold(awakeOwner); tellLiveActivity(); startWatchService() } }
             .onDisappear {
-                awake.end()
+                KeepAwakeLedger.shared.release(awakeOwner)
                 if isService {
                     rootViewModel.hostServiceRunChanged(nil, nextTitle: nil)
                     RemoteControlRelayHub.shared.clearService()
                 }
+            }
+            // Sign-out or a change of what this account may see: let the screen sleep (same rule as every holder).
+            .onReceive(NotificationCenter.default.publisher(for: .ihContentScopeDidReset)) { _ in
+                KeepAwakeLedger.shared.release(awakeOwner)
             }
             .onChange(of: paging.pageKey) { _, _ in tellLiveActivity(); tellWatch() }
             .onChange(of: liveTitlesKey) { _, _ in tellLiveActivity(); tellWatch() }
             .onChange(of: scenePhase) { _, phase in
                 guard isService else { return }
                 if phase == .background {
-                    awake.appDidEnterBackground()
+                    KeepAwakeLedger.shared.release(awakeOwner)
                 } else if phase == .active {
-                    awake.appWillEnterForeground(serviceStillRunning: true)
+                    KeepAwakeLedger.shared.hold(awakeOwner)
                 }
             }
             .onChange(of: liveIds) { _, newIds in applyLiveOrder(newIds) }
