@@ -201,6 +201,11 @@ struct IHymnsApp: App {
                 sectionCommand(.setlists)
                 sectionCommand(.live)
                 sectionCommand(.settings)
+                // #2404, D-121: the standard Command-[ "go back" for pushed screens. Command-[ ONLY: Escape is
+                // not bound, because it must keep closing sheets. Off when nothing is pushed.
+                Button("Back") { navigationState?.goBack() }
+                    .keyboardShortcut("[", modifiers: .command)
+                    .disabled(!(navigationState?.canGoBack ?? false))
                 Divider()
                 // "Find" is the conventional Mac verb for "take me to the
                 // search field" (Safari, Mail, Xcode all use ⌘F for their

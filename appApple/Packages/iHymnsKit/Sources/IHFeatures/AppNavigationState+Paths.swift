@@ -55,6 +55,18 @@ extension AppNavigationState {
         paths[section] = path
     }
 
+    /// True when the section being shown has a pushed screen to go back from (#2404, D-121). The Mac "Go > Back"
+    /// menu item (Command-[) is switched off when this is false.
+    public var canGoBack: Bool { depth(of: selectedSection) > 0 }
+
+    /// Takes the top pushed screen off the section being shown: the same step as the system Back button.
+    /// Does nothing when nothing is pushed.
+    public func goBack() {
+        guard var path = paths[selectedSection], !path.isEmpty else { return }
+        path.removeLast()
+        paths[selectedSection] = path
+    }
+
     /// Takes every pushed screen off `section`, back to its list, and forgets what was picked there.
     public func popToRoot(_ section: RootSection) {
         paths[section] = nil

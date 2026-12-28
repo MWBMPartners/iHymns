@@ -164,3 +164,4 @@ machine-detectable:
 | [D-118](118-hide-the-tab-bar-while-a-song-is-open-on-iphone.md) | 2026-12-28 | The tab bar is hidden while a song is open on iPhone so the song buttons can be tapped | In force, built (#2403) |
 | [D-119](119-a-copied-sign-in-cookie-counts-as-used-when-the-real-person-types-their-password.md) | 2026-12-28 | A copied sign-in cookie also counts as recently used when the real person types their password (accepted trade-off) | In force, built (#2408) |
 | [D-120](120-lift-the-now-playing-strip-above-the-song-buttons-on-song-pages.md) | 2026-12-28 | The now-playing strip is lifted above the song buttons on song pages | In force, built (#2403) |
+| [D-121](121-add-command-bracket-as-the-mac-go-back-shortcut.md) | 2026-12-28 | Command-[ is the Mac keyboard shortcut for going back (Escape stays for closing sheets) | In force, built (#2404) |

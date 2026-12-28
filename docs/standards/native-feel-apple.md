@@ -73,8 +73,8 @@ swipe from the left edge goes back on every pushed screen (never hide the system
 custom navigation bar without a replacement); drag a sheet down to close it; swipe actions on list rows
 (remove, favourite) with a matching menu item for VoiceOver and the Mac; pull to refresh wherever a list
 loads from the account; pinch to resize text (song screen); long-press menus (`.contextMenu`); tap the
-status bar to scroll to top (leave the default scroll views alone); Mac keyboard (arrows, Escape) and
-trackpad swipe back; Siri Remote Menu button (`.onExitCommand`) goes back on tvOS; Digital Crown and
+status bar to scroll to top (leave the default scroll views alone); Mac keyboard (arrows, Escape, and Command-[ for Back from the Go menu, D-121; Escape is never bound
+to Back) and trackpad swipe back; Siri Remote Menu button (`.onExitCommand`) goes back on tvOS; Digital Crown and
 swipe-from-left on watchOS stay system-owned. Our own sideways swipe between songs
 (`SongPagerView.swift`) is attached with `.simultaneousGesture` and ignores a drag that starts in the
 28-point strip at the left edge (`systemBackEdgeWidth`), so swipe-back never also changes song. A modifier

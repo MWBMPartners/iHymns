@@ -99,4 +99,20 @@ struct AppNavigationPathsTests {
         #expect(!state.spreadSections.contains(.search))
         #expect(state.spreadSections.contains(.favorites))
     }
+
+    @Test("Go back pops one pushed screen of the shown section, and is off when nothing is pushed (D-121)")
+    func goBackPopsOne() {
+        let state = AppNavigationState()
+        #expect(!state.canGoBack)
+        state.goBack()
+        #expect(state.depth(of: .home) == 0)
+        state.open(SongID(rawValue: "HYM-0001")!, in: .search)
+        state.open(SongID(rawValue: "HYM-0002")!, in: .search)
+        #expect(state.canGoBack)
+        state.goBack()
+        #expect(state.depth(of: .search) == 1)
+        state.goBack()
+        #expect(state.depth(of: .search) == 0)
+        #expect(!state.canGoBack)
+    }
 }

@@ -217,6 +217,7 @@ private struct BottomStatusHost: ViewModifier {
     /// D-120 (#2403): the height of the system bottom bar the song page draws (about one standard bar), which the
     /// safe-area strip cannot see. Scales with the reader's text size like the bar's own buttons do.
     @ScaledMetric(relativeTo: .body) private var songButtonsHeight: CGFloat = 50
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         content
@@ -228,7 +229,7 @@ private struct BottomStatusHost: ViewModifier {
                 }
                 // Only on a song page: sit just above its buttons. Every other page keeps zero extra space.
                 .padding(.bottom, navigationState.songBottomButtonsShowing ? songButtonsHeight : 0)
-                .animation(.default, value: navigationState.songBottomButtonsShowing)
+                .animation(reduceMotion ? nil : .default, value: navigationState.songBottomButtonsShowing)
             }
     }
 }

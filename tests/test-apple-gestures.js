@@ -68,5 +68,14 @@ check('SongPagerView: song swipe ignores drags from the left edge (onChanged and
 check('SongPagerView: swipe is simultaneous, never high priority',
     /\.simultaneousGesture\(swipeGesture\)/.test(pager) && !/highPriorityGesture/.test(pager));
 
+const app = stripSwift(read('appApple/Apps/iHymns/Sources/IHymnsApp.swift'));
+const navState = stripSwift(read('appApple/Packages/iHymnsKit/Sources/IHFeatures/AppNavigationState+Paths.swift'));
+check('Mac: Go menu has a Back item bound to Command-[ that calls goBack and is disabled when nothing is pushed',
+    /Button\("Back"\)\s*\{\s*navigationState\?\.goBack\(\)\s*\}\s*\.keyboardShortcut\("\[",\s*modifiers:\s*\.command\)\s*\.disabled\(/.test(app));
+check('Mac: Escape is never bound as a menu shortcut (it must keep closing sheets)',
+    !/keyboardShortcut\(\s*\.escape/.test(app));
+check('AppNavigationState: goBack pops one screen and canGoBack reads the depth',
+    /func goBack\(\)[\s\S]*removeLast\(\)/.test(navState) && /var canGoBack: Bool \{ depth\(of: selectedSection\) > 0 \}/.test(navState));
+
 if (failures) { console.error(`${failures} failure(s)`); process.exit(1); }
 console.log('all gesture checks passed');
