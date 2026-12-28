@@ -1030,11 +1030,30 @@ export class UserAuth {
 
     /**
      * Update the signed-in user's display name and email.
-     * @param {{ displayName: string, email: string }} fields
-     * @returns {Promise<{ success: boolean, user?: object, error?: string }>}
+     *
+     * The email is only sent when it differs from the address on the account,
+     * so saving a new display name needs nothing else. Changing the address
+     * needs confirming: the first reply names how in `confirm`, and the next
+     * call supplies `currentPassword` or `emailCode`.
+     *
+     * A new address is only requested: the account keeps the current one
+     * until the link sent to the new one is confirmed (`pendingEmail`).
+     *
+     * @param {{ displayName: string, email: string, currentPassword?: string, emailCode?: string }} fields
+     * @returns {Promise<{ success: boolean, user?: object, error?: string, confirm?: string,
+     *                     emailRemoved?: boolean, pendingEmail?: string|null }>}
      */
-    async updateProfile({ displayName, email }) {
+    async updateProfile({ displayName, email, currentPassword = '', emailCode = '' }) {
         if (!this.isLoggedIn()) return { success: false, error: 'Not signed in.' };
+        const known = this.getUser()?.email || '';
+        const body = { display_name: displayName };
+        if (email === '') {
+            if (known !== '') body.remove_email = true;
+        } else if (email.toLowerCase() !== known.toLowerCase()) {
+            body.email = email;
+        }
+        if (currentPassword) body.current_password = currentPassword;
+        if (emailCode) body.email_code = emailCode;
         try {
             const res = await apiFetch(`${this.app.config.apiUrl}?action=auth_update_profile`, {
                 method: 'POST',
@@ -1043,10 +1062,12 @@ export class UserAuth {
                     'X-Requested-With': 'XMLHttpRequest',
                     ...this.authHeaders(),
                 },
-                body: JSON.stringify({ display_name: displayName, email }),
+                body: JSON.stringify(body),
             });
             const data = await res.json();
-            if (!res.ok) return { success: false, error: data.error || 'Could not save profile.' };
+            if (!res.ok) {
+                return { success: false, error: data.error || 'Could not save profile.', confirm: data.confirm };
+            }
 
             /* Update the cached user so the header + account card re-render
                immediately with the new display name. */
@@ -1054,7 +1075,59 @@ export class UserAuth {
                 localStorage.setItem(STORAGE_AUTH_USER, JSON.stringify(data.user));
                 this._broadcastAuthChanged();
             }
-            return { success: true, user: data.user };
+            return {
+                success: true,
+                user: data.user,
+                emailRemoved: !!data.email_changed,
+                pendingEmail: data.pending_email || null,
+                sendFailed: !data.email_changed && !data.pending_email && !!body.email
+                    && body.email.toLowerCase() !== (data.user?.email || '').toLowerCase(),
+            };
+        } catch {
+            return { success: false, error: 'Network error. Please try again.' };
+        }
+    }
+
+    /**
+     * Ask for a link that verifies the address already on the account.
+     * @returns {Promise<{ success: boolean, error?: string }>}
+     */
+    async requestEmailVerification() {
+        try {
+            const res = await apiFetch(`${this.app.config.apiUrl}?action=auth_request_email_verification`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                    ...this.authHeaders(),
+                },
+                body: '{}',
+            });
+            const data = await res.json();
+            if (!res.ok) return { success: false, error: data.error || 'Could not send the link.' };
+            return { success: true };
+        } catch {
+            return { success: false, error: 'Network error. Please try again.' };
+        }
+    }
+
+    /**
+     * Send a sign-in code to the signed-in user's CURRENT address, used to
+     * confirm a change of address on an account with no password.
+     * @returns {Promise<{ success: boolean, error?: string }>}
+     */
+    async sendEmailChangeCode() {
+        const email = this.getUser()?.email || '';
+        if (!email) return { success: false, error: 'No current email address.' };
+        try {
+            const res = await apiFetch(`${this.app.config.apiUrl}?action=auth_email_login_request`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                body: JSON.stringify({ email }),
+            });
+            const data = await res.json();
+            if (!res.ok) return { success: false, error: data.error || 'Could not send a code.' };
+            return { success: true };
         } catch {
             return { success: false, error: 'Network error. Please try again.' };
         }
@@ -1180,18 +1253,35 @@ export class UserAuth {
     }
 
     async _handleVerifyEmailToken(token) {
+        const post = (body) => apiFetch(`${this.app.config.apiUrl}?action=auth_verify_email`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+                ...this.authHeaders(),
+            },
+            credentials: 'same-origin',
+            body: JSON.stringify(body),
+        });
         try {
-            const r = await apiFetch(
-                `${this.app.config.apiUrl}?action=auth_verify_email&token=${encodeURIComponent(token)}`,
-                { method: 'GET', headers: { 'X-Requested-With': 'XMLHttpRequest' } }
-            );
-            const data = await r.json().catch(() => ({}));
+            let r = await post({ token });
+            let data = await r.json().catch(() => ({}));
+            /* Some links need the signed-in owner to say yes first. */
+            if (r.ok && data.confirm_required) {
+                const question = data.change
+                    ? `Move the account "${data.username}" to ${data.email}? Only do this if the account is yours.`
+                    : `Verify ${data.email} for the account "${data.username}"?`;
+                if (!window.confirm(question)) return;
+                r = await post({ token, confirm: true });
+                data = await r.json().catch(() => ({}));
+            }
             if (r.ok && data.ok) {
                 this.app.showToast?.('Email address verified. Thanks!', 'success', 4000);
+                if (this.isLoggedIn()) await this.verify();
             } else {
                 this.app.showToast?.(
                     data.error || 'Verification link is invalid or has expired.',
-                    'warning', 5000
+                    'warning', data.signin_required ? 10000 : 5000
                 );
             }
         } catch {
@@ -1657,6 +1747,7 @@ export class UserAuth {
                                         <span id="auth-email-code-submit-text">Verify Code</span>
                                         <span id="auth-email-code-spinner" class="spinner-border spinner-border-sm ms-2 d-none" role="status"></span>
                                     </button>
+                                    <p class="small text-secondary mt-2 mb-0">No email? Go back to password sign-in and use “Forgot password?”.</p>
                                 </form>
                             </div>
                             <div class="text-center mt-2">
