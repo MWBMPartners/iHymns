@@ -5508,4 +5508,30 @@ return [
             }
         },
     ],
+    /* #2419 (D-132): content locking one site at a time. Seeds the per-site row from the old single value
+       ('1' -> all three sites, anything else -> none). INSERT IGNORE: idempotent, never overwrites an admin's
+       choice. The probe reads the live data (rule #19): pending while the row does not exist. */
+    'content-gating-channels' => [
+        'script' => 'migrate-add-content-gating-channels.php',
+        'card' => [
+            'title'  => 'Content locking per site (#2419)',
+            'body'   => 'Makes content locking a separate on/off for each site (alpha, beta, live) instead of one'
+                      . ' switch for all three. Copies the old single value across: if locking is off everywhere now'
+                      . ' it stays off everywhere, and if it was on it stays on for all three. Seeds one row in'
+                      . ' <code>tblAppSettings</code>; the old row stays as a safe mirror. Nothing changes for'
+                      . ' anyone. Idempotent and safe to re-run; it never overwrites a choice an admin has made.',
+            'button' => 'Run Content Locking Per Site Migration',
+        ],
+        'probe' => static function (\mysqli $db): bool {
+            try {
+                $stmt = $db->prepare("SELECT 1 FROM `tblAppSettings` WHERE `SettingKey` = 'content_gating_channels' LIMIT 1");
+                $stmt->execute();
+                $row = $stmt->get_result()->fetch_row();
+                $stmt->close();
+                return $row === null;
+            } catch (\Throwable $e) {
+                return true;
+            }
+        },
+    ],
 ];

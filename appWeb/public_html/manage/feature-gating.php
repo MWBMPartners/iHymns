@@ -60,6 +60,7 @@ declare(strict_types=1);
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'db_mysql.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'maintenance.php';           /* getAppSetting() — #1481 P2 status line */
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'content_lock_sites.php'; /* #2419 per-site locking */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'access_tier_validation.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'gating_rules.php';          /* #1481 P2 — behaviour-kind catalog */
 
@@ -520,7 +521,7 @@ if ($hasRulesSchema) {
 
 /* #1481 P2 — both dormancy flags' live states, so the status line can never
    disagree with what contentGatingApply()/gatingRulesApply() actually read. */
-$contentGatingOn     = getAppSetting('content_gating_enabled', '0') === '1';
+$contentGatingOn     = contentLockEnabledHere();
 $featureRulesFlagOn  = getAppSetting('feature_gating_rules_enabled', '0') === '1';
 $rulesActuallyLive   = $contentGatingOn && $featureRulesFlagOn;
 
@@ -561,7 +562,7 @@ $rulesActuallyLive   = $contentGatingOn && $featureRulesFlagOn;
              guess whether a rule they just enabled is ACTUALLY doing anything. -->
         <div class="d-flex flex-wrap gap-2 align-items-center small mb-3">
             <span class="badge <?= $contentGatingOn ? 'bg-success' : 'bg-secondary' ?>">
-                content_gating_enabled: <?= $contentGatingOn ? 'ON' : 'OFF' ?>
+                content locking on this site: <?= $contentGatingOn ? 'ON' : 'OFF' ?>
             </span>
             <span class="badge <?= $featureRulesFlagOn ? 'bg-success' : 'bg-secondary' ?>">
                 feature_gating_rules_enabled: <?= $featureRulesFlagOn ? 'ON' : 'OFF' ?>

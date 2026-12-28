@@ -39,6 +39,7 @@ declare(strict_types=1);
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'db_mysql.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'maintenance.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'content_lock_sites.php'; /* #2419 per-site locking */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'config.php'; // appCanonicalHost() for the same-origin probe (security audit)
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'SongData.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_soft_delete.php';   /* #1694 */
@@ -200,7 +201,7 @@ $audioProbe    = null;   /* route HEAD results */
 
 try {
     $db = getDbMysqli();
-    $gatingOn = (getAppSetting('content_gating_enabled', '0') === '1');
+    $gatingOn = contentLockEnabledHere();
 
     if (!$gatingOn && in_array($action, ['capture', 'verify'], true)) {
         /* #1765 Feature 1 — deliberately PUBLIC, not SongData::forAdmin():

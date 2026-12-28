@@ -75,6 +75,7 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'db_mysql.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'maintenance.php';      /* getAppSetting() */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'content_lock_sites.php'; /* contentLockEnabledHere() — locking is per site, #2419 D-132 */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'ccli_validator.php';   /* resolveEffectiveTier / checkTierAccess */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'gating_rules.php';     /* gatingRulesApply() — #1481 P2 */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'licences.php';         /* userHasValidCcli() — the ONE CCLI resolver, #1668 */
@@ -121,14 +122,17 @@ function contentGatingMediaKindCap(string $kind): ?string
  * public function returns its input unchanged. getAppSetting is itself
  * try/catch'd (returns the default on a DB blip), so this never throws.
  *
- * @return bool true only when content_gating_enabled === '1'.
+ * @return bool true only when locking is ON for THIS site (see content_lock_sites.php).
  */
 function contentGatingEnabled(): bool
 {
     /* ELI5: the on/off switch for the whole feature.
        WHY: rule (A) — dormant by default; flag '0' = byte-identical to today. */
+    /* #2419 (D-132): locking is switched PER SITE now. The one reader is
+       contentLockEnabledHere() (includes/content_lock_sites.php); it still
+       fails OFF and falls back to the old single value until the migration. */
     return function_exists('getAppSetting')
-        && getAppSetting('content_gating_enabled', '0') === '1';
+        && contentLockEnabledHere();
 }
 
 /**

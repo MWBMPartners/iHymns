@@ -252,7 +252,11 @@ info:
 
     ## Content gating (#1353)
 
-    Content gating is **dormant by default** (`content_gating_enabled='0'`).
+    Content gating is **dormant by default**. Since #2419 (D-132) it is switched on
+    **one site at a time** (alpha, beta, live) through the `content_gating_channels`
+    setting; the old single `content_gating_enabled` value is kept as a safe mirror
+    and is only read until the per-site row exists. Off on a site = that site is a
+    verified no-op.
     When an operator turns it on, `song_data` / `song_detail` (and random-song)
     responses are filtered by the caller's access-tier capabilities: when the
     tier may not view the lyric body (or it is copyrighted and the tier lacks
@@ -7412,7 +7416,8 @@ paths:
                   contentGatingEnabled:
                     type: boolean
                     description: >-
-                      Whether copyrighted-lyrics gating is active. When true,
+                      Whether copyrighted-lyrics gating is active ON THIS SITE
+                      (switched per site since #2419). When true,
                       the song page may serve a "lyrics protected" surface
                       instead of full lyrics; clients use this to decide
                       whether to fetch lyrics.

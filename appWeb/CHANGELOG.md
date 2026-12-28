@@ -2,6 +2,7 @@
 
 ## [unreleased] — alpha
 
+- feat(access): content locking is switched on one site at a time — alpha, beta and the live site each have their own on/off (#2419, D-132). One shared core (`includes/content_lock_sites.php`) answers and changes it; every reader goes through it; with it off a site is still a verified no-op. New migration card "Content locking per site" copies the old single value across (off everywhere stays off everywhere; on stays on for all three). The old single value is kept as a safe mirror (on only when all three sites are on) so a site still running older code can never turn locking on by accident. Wizard still flips all three; the per-site control is on Settings → Feature gating.
 - feat(accounts): Undo and "Recently deleted" for set lists and favourites (#2300, plan phase W7, D-036) — ten seconds of Undo after deleting a set list or removing a favourite; deleted and expired set lists are kept 30 days and can be restored (new id, with collaborators, schedule and share links) or deleted for good; new API actions `setlists_deleted`, `setlist_restore`, `setlist_delete_forever`.
 - feat(accounts): sync status line and "saving is paused" banner (#2300, plan phase W5); full entry in the root `CHANGELOG.md`.
 - feat(accounts): clearer sign-in window, required email for self sign-up, emailed reset link (#2300, plan phase W2); full entry in the root `CHANGELOG.md`.

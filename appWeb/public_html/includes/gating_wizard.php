@@ -57,6 +57,8 @@ declare(strict_types=1);
  * assertion (c) censuses every site that writes that setting and expects
  * to find exactly two: `manage/configuration.php`'s delegate closure, and
  * `gatingWizardSetFlag()` below.
+ * (#2419: since locking became per site, the ONLY writer of the setting is
+ * `contentLockSetSites()` in includes/content_lock_sites.php; both doors delegate.)
  *
  * ⚠️ OWNER OVERRIDE ON THE PRECONDITION TABLE (read this before touching
  * `gatingWizardEvaluatePreconditions()`): a design draft of this wizard
@@ -89,6 +91,7 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'db_mysql.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'maintenance.php';       /* getAppSetting() */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'content_lock_sites.php'; /* the ONE per-site locking reader/writer, #2419 */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'licences.php';          /* licenceOrgRowQualifies()/licenceCcliQualifies() */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'ccli_validator.php';    /* capsForTierFromRegistry() */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'restriction_admin.php'; /* restrictionAdminValidate()/…Create()/…Delete() */
@@ -869,5 +872,7 @@ function gatingWizardSummarisePayload(array $gated, array $raw): array
  */
 function gatingWizardSetFlag(\mysqli $db, bool $on): void
 {
-    setAppSetting($db, 'content_gating_enabled', $on ? '1' : '0');
+    /* #2419 (D-132): the wizard flips ALL THREE sites, as it always did; the
+       per-site control lives on the Access Overview tab. One writer: the core. */
+    contentLockSetSites($db, $on ? CONTENT_LOCK_ALL_SITES : []);
 }

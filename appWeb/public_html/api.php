@@ -189,6 +189,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'SongData.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'SongOfTheDay.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'content_access.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'content_lock_sites.php'; /* contentLockEnabledHere() — per-site locking, #2419 */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'entitlements.php';
 /* #1354 — lightweight per-requester (token-or-IP) rate limiting for the
    heaviest PUBLIC read actions. enforceReadRateLimitKeyed() is FAIL-OPEN and
@@ -1317,7 +1318,7 @@ if ($action !== null) {
                    returns before touching the token anyway, but this also skips the
                    cookie/regex work). */
                 $rndPresence = null;
-                if (getAppSetting('content_gating_enabled', '0') === '1'
+                if (contentLockEnabledHere()
                     && isset($_COOKIE['ihymns_sf_presence_token'])
                     && preg_match('/^[A-Za-z0-9_\-]{43}$/', (string)$_COOKIE['ihymns_sf_presence_token'])) {
                     $rndPresence = (string)$_COOKIE['ihymns_sf_presence_token'];
@@ -1617,7 +1618,7 @@ if ($action !== null) {
             }
             /* #1120/#1141 — per-action EXPORT gating (dormant unless the flag is on). */
             if ($sbSongs && function_exists('getAppSetting')
-                && getAppSetting('content_gating_enabled', '0') === '1') {
+                && contentLockEnabledHere()) {
                 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'content_access.php';
                 if (function_exists('checkBulkAccess')) {
                     $exAuth = getAuthenticatedUser();
@@ -2836,7 +2837,7 @@ if ($action !== null) {
                sealing that needs the signed-URL / move-behind-song-media work
                tracked separately (it must not break browser <audio>). */
             if (function_exists('getAppSetting')
-                && getAppSetting('content_gating_enabled', '0') === '1'
+                && contentLockEnabledHere()
                 && function_exists('checkBulkAccess')) {
                 try {
                     $audioAuth = function_exists('getAuthenticatedUser') ? getAuthenticatedUser() : null;
@@ -9515,7 +9516,7 @@ if ($action !== null) {
                here: the non-env-suffixed maintenance_mode/_message keys are never set,
                so reading them made the PWA flag permanently false. The rest of these
                public settings ARE global keys. */
-            $publicKeys = ['song_requests_enabled', 'motd', 'registration_mode', 'email_service', 'captcha_provider', 'ads_enabled', 'content_gating_enabled'];
+            $publicKeys = ['song_requests_enabled', 'motd', 'registration_mode', 'email_service', 'captcha_provider', 'ads_enabled'];
             $placeholders = implode(',', array_fill(0, count($publicKeys), '?'));
             $stmt = $db->prepare(
                 "SELECT SettingKey, SettingValue FROM tblAppSettings WHERE SettingKey IN ({$placeholders})"
@@ -9590,7 +9591,7 @@ if ($action !== null) {
                    gates lyrics when this is on; PWA/native clients need it to
                    decide between a "lyrics protected" surface and a full
                    fetch (#1010 forward-looking content_gating_enabled flag). */
-                'contentGatingEnabled' => ($settings['content_gating_enabled'] ?? '0') === '1',
+                'contentGatingEnabled' => contentLockEnabledHere(),
                 /* #2280 — 'public-domain' | 'licensed'. Present ONLY when the public-domain rule is in
                    force for this request. Clients branch on this value, never on wording (rule #35). */
                 ...(pdScopeRuleOn() ? ['contentScope' => pdScopeContentScopeLabel()] : []),

@@ -356,8 +356,8 @@ ok('configuration.php\'s dispatch still recognises save_feature_gating',
     in_array('save_feature_gating', $configActions, true));
 
 $saveFeatureGatingBody = gwBlockBodyAfterAnchor($configSrc, "\$action === 'save_feature_gating'");
-ok('save_feature_gating\'s handler body still calls $saveSetting($db, \'content_gating_enabled\'',
-    str_contains(gwStripComments($saveFeatureGatingBody), "\$saveSetting(\$db, 'content_gating_enabled'"));
+ok('save_feature_gating\'s handler body still writes content locking, through the ONE per-site core (#2419)',
+    str_contains(gwStripComments($saveFeatureGatingBody), "contentLockSetSites(\$db,"));
 
 /* MUTATION: rename the case literal in a MUTATED COPY -> the case vanishes
    from the switch, so the "still dispatches" assertion's own INPUT goes red. */
@@ -373,8 +373,8 @@ gwWithMutatedFile($mutatedConfig, function (string $tmp) {
  * ========================================================================= */
 
 $writeSites = gwFindContentGatingWriteSites($publicHtml, $repo);
-ok('content_gating_enabled is written from EXACTLY configuration.php + includes/gating_wizard.php',
-    $writeSites === ['appWeb/public_html/includes/gating_wizard.php', 'appWeb/public_html/manage/configuration.php']);
+ok('content_gating_enabled is written from EXACTLY ONE place: includes/content_lock_sites.php (#2419; the wizard and configuration.php both delegate to it)',
+    $writeSites === ['appWeb/public_html/includes/content_lock_sites.php']);
 
 $rawInsertHits = gwFindRawInsertNearLiteral($publicHtml, $repo);
 ok('no raw "INSERT INTO tblAppSettings" sits near the content_gating_enabled literal anywhere',
@@ -845,7 +845,7 @@ if ($failed > 0) {
     exit(1);
 }
 echo "\n\nThe guided content-gating activation wizard stays safe: the raw switch on "
-   . "Configuration still dispatches, exactly two functions write content_gating_enabled, "
+   . "Configuration still dispatches, exactly one core writes content locking (per site), "
    . "the precondition check runs before every flip and can never be bypassed by rollback, "
    . "the owner's warn-but-allow override behaves exactly as specified, the row planner "
    . "never emits a wildcard, the song-test endpoint never leaks lyric text, every "

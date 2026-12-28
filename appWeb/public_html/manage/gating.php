@@ -141,7 +141,8 @@ if ($requestMethod === 'GET' && isset($_GET['action'])) {
             $holders       = gatingWizardLiveCcliHolders($db);
 
             $resp = [
-                'flag'            => (getAppSetting('content_gating_enabled', '0') ?? '0') === '1',
+                'flag'            => contentLockEnabledHere(),
+                'sites'           => contentLockSitesNow(),
                 'featureFlag'     => (getAppSetting('feature_gating_rules_enabled', '0') ?? '0') === '1',
                 'schemaReady'     => $schemaReady,
                 'tierCapsReady'   => $tierCapsReady,
@@ -241,7 +242,7 @@ if ($requestMethod === 'GET' && isset($_GET['action'])) {
             echo json_encode([
                 'songId'        => $songId,
                 'title'         => (string)($song['title'] ?? ''),
-                'live'          => ((getAppSetting('content_gating_enabled', '0') ?? '0') === '1'),
+                'live'          => contentLockEnabledHere(),
                 'entity'        => $entity,
                 'variants'      => $variants,
                 'liveAnonymous' => gatingWizardSummarisePayload($liveGated, $song),
@@ -371,8 +372,8 @@ if ($requestMethod === 'POST') {
                     /* Rule #35 read-back — never trust the value we just
                        WROTE; ask the setting back so the client renders
                        exactly what the server now believes. */
-                    $flagNow = (string)(getAppSetting('content_gating_enabled', '0') ?? '0');
-                    echo json_encode(['ok' => true, 'flag' => $flagNow]);
+                    $flagNow = contentLockEnabledHere() ? '1' : '0';
+                    echo json_encode(['ok' => true, 'flag' => $flagNow, 'sites' => contentLockSitesNow()]);
                     break;
                 }
 
@@ -411,8 +412,8 @@ if ($requestMethod === 'POST') {
                         }
                     }
 
-                    $flagNow = (string)(getAppSetting('content_gating_enabled', '0') ?? '0');
-                    echo json_encode(['ok' => true, 'flag' => $flagNow, 'removedRows' => $removedRows]);
+                    $flagNow = contentLockEnabledHere() ? '1' : '0';
+                    echo json_encode(['ok' => true, 'flag' => $flagNow, 'sites' => contentLockSitesNow(), 'removedRows' => $removedRows]);
                     break;
                 }
             }
@@ -432,7 +433,7 @@ if ($requestMethod === 'POST') {
  * ========================================================================= */
 
 /* ---- current master-switch state (read-only here) --------------------- */
-$gatingEnabled  = ((string)(getAppSetting('content_gating_enabled', '0') ?? '0')) === '1';
+$gatingEnabled  = contentLockEnabledHere();
 $featureEnabled = ((string)(getAppSetting('feature_gating_rules_enabled', '0') ?? '0')) === '1';
 
 /* ---- readiness probes (all wrapped) ----------------------------------- */

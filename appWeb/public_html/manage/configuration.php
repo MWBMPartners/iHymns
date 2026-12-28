@@ -43,6 +43,7 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEP
    for the public read path; this page needs the stronger guarantee. */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'secret_crypto.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'maintenance.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'content_lock_sites.php'; /* #2419 per-site locking */
 /* #1470 W1 — needed for the IHYMNS_SIWA_CLIENT_ID constant (the save_apple
    handler below rejects a pasted Services ID that matches the native App
    ID) and for the two new appleWebLoginEnabledForChannel()-adjacent
@@ -649,9 +650,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                a no-op without content_gating_enabled='1' too). */
             try {
                 /* hidden 0 before each checkbox so an unchecked box still posts a value */
-                $cgVal = ((string)($_POST['content_gating_enabled'] ?? '0')) === '1' ? '1' : '0';
+                /* #2419 (D-132): content locking is ONE tick per SITE now. Writing goes
+                   through the one core (it keeps the old single value as a safe mirror). */
+                $cgSitesPosted = $_POST['content_gating_sites'] ?? [];
+                $cgSites = contentLockSetSites($db, is_array($cgSitesPosted) ? $cgSitesPosted : []);
+                $cgVal = $cgSites !== [] ? '1' : '0';
                 $frVal = ((string)($_POST['feature_gating_rules_enabled'] ?? '0')) === '1' ? '1' : '0';
-                $saveSetting($db, 'content_gating_enabled', $cgVal);
                 $saveSetting($db, 'feature_gating_rules_enabled', $frVal);
                 if (function_exists('logActivity')) {
                     logActivity(
@@ -659,15 +663,17 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                         'app_setting',
                         'content_gating_enabled',
                         [
-                            'keys'                          => ['content_gating_enabled', 'feature_gating_rules_enabled'],
+                            'keys'                          => ['content_gating_channels', 'feature_gating_rules_enabled'],
+                            'content_gating_sites'          => $cgSites,
                             'content_gating_enabled'        => $cgVal === '1',
                             'feature_gating_rules_enabled'  => $frVal === '1',
                         ],
                         'success'
                     );
                 }
-                $saveSuccess = 'Feature-gating flags saved — content gating is '
-                    . ($cgVal === '1' ? 'ON' : 'OFF') . ', enforcement rules are '
+                $saveSuccess = 'Feature-gating flags saved — content locking is '
+                    . ($cgSites === [] ? 'OFF on every site' : 'ON for: ' . implode(', ', array_map(static fn(string $s): string => CONTENT_LOCK_SITE_LABELS[$s], $cgSites)))
+                    . ', enforcement rules are '
                     . ($frVal === '1' ? 'ON' : 'OFF') . '.';
             } catch (\Throwable $e) {
                 error_log('[manage configuration save_feature_gating] ' . $e->getMessage());
@@ -1648,7 +1654,8 @@ $nativeAppAmazon  = (string)(getAppSetting('native_app_amazon', '') ?? '');
 /* #1481 — feature-gating two-flag topology. Read via the SAME getAppSetting()
    contentGatingApply()/gatingRulesApply() themselves call, so this admin page
    can never disagree with what enforcement actually reads. */
-$contentGatingEnabledVal       = getAppSetting('content_gating_enabled', '0') === '1';
+$contentGatingEnabledVal       = contentLockEnabledHere();
+$contentLockSitesOn            = contentLockSitesNow();
 /* #1601 — the Song Editor cutover switch. Note the default is '1' (v2), the
    opposite of the gating flags above: an ABSENT key means the NEW editor, so no
    migration or seed row is needed to turn the cutover on. The row only ever
@@ -2300,7 +2307,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
         </div>
         <div class="card-body">
             <p class="small text-secondary mb-3">
-                <strong>Two independent, nested switches.</strong> <code>content_gating_enabled</code>
+                <strong>Two independent, nested switches.</strong> Content locking (one tick per site)
                 turns on server-side enforcement of the built-in seven Access-Tier capabilities
                 (Lyrics / Copyrighted / Audio / MIDI / PDF / Offline / Needs&nbsp;CCLI) plus any
                 admin-defined capability. <code>feature_gating_rules_enabled</code> additionally
@@ -2319,16 +2326,26 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             <form data-unsaved method="post">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
                 <input type="hidden" name="action" value="save_feature_gating">
-                <!-- hidden 0 before each checkbox so an unchecked box still posts a value -->
-                <input type="hidden" name="content_gating_enabled" value="0">
-                <div class="form-check form-switch mb-3">
-                    <input class="form-check-input" type="checkbox" role="switch"
-                           id="content_gating_enabled" name="content_gating_enabled" value="1"
-                           <?= $contentGatingEnabledVal ? 'checked' : '' ?>>
-                    <label class="form-check-label" for="content_gating_enabled">
-                        Enable content gating (master switch)
-                    </label>
-                </div>
+                <fieldset class="mb-3">
+                    <legend class="h6">Content locking, site by site</legend>
+                    <p class="small text-secondary mb-2">
+                        Tick the sites where membership levels and special rules should count.
+                        Try it on Alpha first, then Beta, then the live site. Nothing ticked means
+                        nobody is locked out of anything. This copy of the site is
+                        <strong><?= htmlspecialchars(CONTENT_LOCK_SITE_LABELS[ihymns_environment()] ?? ihymns_environment(), ENT_QUOTES, 'UTF-8') ?></strong>.
+                    </p>
+                    <?php foreach (CONTENT_LOCK_ALL_SITES as $_clSite): ?>
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" role="switch"
+                                   id="content_gating_site_<?= $_clSite ?>" name="content_gating_sites[]" value="<?= $_clSite ?>"
+                                   <?= in_array($_clSite, $contentLockSitesOn, true) ? 'checked' : '' ?>>
+                            <label class="form-check-label" for="content_gating_site_<?= $_clSite ?>">
+                                <?= htmlspecialchars(CONTENT_LOCK_SITE_LABELS[$_clSite], ENT_QUOTES, 'UTF-8') ?>
+                            </label>
+                        </div>
+                    <?php endforeach; ?>
+                </fieldset>
+                <!-- hidden 0 before the checkbox so an unchecked box still posts a value -->
                 <input type="hidden" name="feature_gating_rules_enabled" value="0">
                 <div class="form-check form-switch mb-3">
                     <input class="form-check-input" type="checkbox" role="switch"

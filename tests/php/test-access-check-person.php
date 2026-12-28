@@ -156,7 +156,7 @@ mkUser($db, 1, 'free');
 mkUser($db, 2, 'public');
 mkUser($db, 3, 'premium');
 mkUser($db, 4, 'public');   /* the church member: made before anyone asks about them, because licences are remembered per person for the request */
-setSetting($db, 'content_gating_enabled', '0');
+setSetting($db, 'content_gating_channels', 'none');
 setSetting($db, 'pd_scope_channels', 'none');
 
 $r1 = accessCheckPersonReport($db, 1);
@@ -168,7 +168,7 @@ foreach ($r1['abilities'] as $a) { $byAction[$a['action']] = $a['allowed']; }
 chk('the Free level (built-in values) can read lyrics and cannot play audio', ($byAction['view_lyrics'] ?? null) === true && ($byAction['play_audio'] ?? null) === false);
 chk('the public-domain rule is reported off on every site when nothing is ticked', count($r1['publicDomain']) === 3 && !array_filter($r1['publicDomain'], static fn($s) => $s['ruleOn']));
 
-setSetting($db, 'content_gating_enabled', '1');
+setSetting($db, 'content_gating_channels', 'alpha,beta,production');
 $on = accessCheckPersonReport($db, 1);
 chk('with locking on the report says so', $on['contentLocking']['on'] === true && str_contains($on['contentLocking']['sentence'], 'ON'));
 

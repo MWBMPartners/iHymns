@@ -2373,6 +2373,8 @@ INSERT IGNORE INTO tblAppSettings (SettingKey, SettingValue, Description) VALUES
     -- description here is not a truncation — it aborts the whole seed INSERT on
     -- a fresh install. This row was 269 characters until #1685; the guard that
     -- now measures it is tests/php/test-seed-column-widths.php.
+    -- #2419 (D-132): content locking per site. A FRESH install starts with it off on every site.
+    ('content_gating_channels', 'none', 'Which sites content locking is ON for (comma list of alpha, beta, production, or none). Replaces the single content_gating_enabled switch, which is kept as a mirror (#2419, D-132).'),
     ('apple_team_id', '', 'Apple Developer Team ID for the app.ihymns bundle (#1401). Embedded into /.well-known/apple-app-site-association for Universal Links; empty = AASA serves a placeholder TEAMID appID. Set on manage/configuration.php — never hard-code it in source.'),
     -- Sentinel, not a setting: nothing reads this value. It exists so the
     -- setup-database card for migrate-entitlement-truthup.php can tell whether

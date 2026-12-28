@@ -219,11 +219,8 @@ try {
    don't wonder why their restrictions have no effect. */
 $gatingEnabled = false;
 try {
-    $stmt = $db->prepare("SELECT SettingValue FROM tblAppSettings WHERE SettingKey = 'content_gating_enabled'");
-    $stmt->execute();
-    $row = $stmt->get_result()->fetch_row();
-    $stmt->close();
-    $gatingEnabled = ((string)($row[0] ?? '0')) === '1';
+    require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'content_lock_sites.php'; /* #2419 per-site locking */
+    $gatingEnabled = contentLockEnabledHere();
 } catch (\Throwable $e) { /* ignore */ }
 
 /* Preload songbooks + organisations for the #498 pickers. Both lists

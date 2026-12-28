@@ -19,7 +19,8 @@ declare(strict_types=1);
  */
 function songDetailPresenceToken(): ?string
 {
-    if (getAppSetting('content_gating_enabled', '0') === '1'
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'content_lock_sites.php'; /* contentLockEnabledHere() — #2419 */
+    if (contentLockEnabledHere()
         && isset($_COOKIE['ihymns_sf_presence_token'])
         && preg_match('/^[A-Za-z0-9_\-]{43}$/', (string)$_COOKIE['ihymns_sf_presence_token'])) {
         return (string)$_COOKIE['ihymns_sf_presence_token'];

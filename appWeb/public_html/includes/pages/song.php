@@ -22,6 +22,7 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'songbook_display.php';
    shared with the Editor2 metadata tab's live preview via the fixture-driven
    PHP<->JS lockstep test. */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'copyright_display.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'content_lock_sites.php'; /* contentLockEnabledHere() — per-site locking, #2419 */
 
 /* Fetch the full song data — UNLESS a caller already injected one.
    #1598 — the bulk_songs loop in api.php sets $song (= $bulkSong, already
@@ -260,7 +261,7 @@ $fullyPublicDomain  = $lyricsPublicDomain && $musicPublicDomain;
 $lyricsGated = false;
 $gateReason  = '';
 $serviceCcliNumber = null;   /* #1335 — set when a present congregant rides the org's CCLI licence; drives the per-song CCL notice. */
-if (function_exists('getAppSetting') && getAppSetting('content_gating_enabled', '0') === '1'
+if (function_exists('getAppSetting') && contentLockEnabledHere()
     && function_exists('checkContentAccess')) {
     try {
         /* #1769 P3 — ONE resolver + ONE decision. accessViewerContext() (the #1769
