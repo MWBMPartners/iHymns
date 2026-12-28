@@ -1706,6 +1706,8 @@ export class Settings {
         if (data.done === true) return true;
         /* An `error` means the SW gave up; nothing further is coming. */
         if (data.error) return true;
+        /* An explicit "not done" (the manager's progress while a job runs) is trusted, even while nothing is counted yet. */
+        if (data.done === false) return false;
         const total = Number(data.total) || 0;
         if (total <= 0) return true;   /* nothing to do, never "in progress" */
         return (Number(data.completed) || 0) + (Number(data.failed) || 0) >= total;

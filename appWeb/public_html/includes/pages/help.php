@@ -1036,7 +1036,7 @@ declare(strict_types=1);
                     <ul>
                         <li>Go to <strong>Settings</strong> &rarr; <strong>Offline Songs</strong></li>
                         <li>Download individual songbooks or tap <strong>Download All Songbooks</strong> to save the whole catalogue at once</li>
-                        <li>Downloads continue in the background if you navigate away from Settings</li>
+                        <li>Downloads continue if you move to another page in iHymns, while iHymns stays open. If you close it, the download carries on next time you open iHymns</li>
                         <li>Estimated storage sizes are shown for each songbook</li>
                     </ul>
                     <p>Songs you view are also automatically cached for offline use. The <strong>Popular Songs</strong> section on the home page works offline using your local viewing history.</p>

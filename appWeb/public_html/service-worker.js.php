@@ -1042,19 +1042,8 @@ function swDownloads() {
             /* Older pages (settings.js, offline-ui.js) still listen for the old progress message; keep sending it,
                now naming the songbook so one button cannot react to another book's progress. */
             if (msg && msg.type === D.MSG.STATE) {
-                const jobs = msg.jobs || [];
-                const active = jobs.find((j) => D.isRunnable(j.state)) || jobs[jobs.length - 1];
-                const finished = jobs.length === 0 || jobs.every((j) => D.isFinal(j.state) || j.state === D.STATE.PAUSED);
-                notifyClients({
-                    type: 'CACHE_ALL_SONGS_PROGRESS',
-                    songbook: active ? active.songbook : null,
-                    songbookName: active ? active.name : null,
-                    completed: jobs.reduce((n, j) => n + j.done, 0),
-                    failed: jobs.reduce((n, j) => n + j.failed, 0),
-                    total: jobs.reduce((n, j) => n + j.total, 0),
-                    status: active ? `Downloading ${active.name}...` : undefined,
-                    done: finished,
-                });
+                const legacy = D.legacyProgressMessage(msg.jobs || []);
+                if (legacy) notifyClients(legacy);
             }
         },
         fetchManifest: async (songbook, signal) => {
@@ -1090,6 +1079,8 @@ function swDownloads() {
             await self.registration.showNotification(plan.title, { body: plan.body, tag: plan.tag, data: { url: plan.url, kind: 'download-finished' } });
         },
         onJobDone: async (job) => {
+            /* The one "finished" message for the older progress listeners (only a job that really ended gets it). */
+            notifyClients(D.legacyDoneMessage(job));
             /* #1962 G4 — warm this songbook's own page too, so browsing INTO it works offline. Best effort. */
             try {
                 const pageUrl = `/api?page=songbook&id=${encodeURIComponent(job.songbook)}`;
@@ -2755,7 +2746,11 @@ self.addEventListener('message', (event) => {
             } catch {}
             };
             const mgr = swDownloads();
-            if (mgr) await mgr.evictSongbook(book, clearContent); else await clearContent();
+            try {
+                if (mgr) await mgr.evictSongbook(book, clearContent); else await clearContent();
+            } catch (err) {
+                try { await clearContent(); } catch (err2) { /* answer anyway */ }
+            }
             notifyClients({ type: 'SONGBOOK_EVICTED', songbook, removed });
         })());
     }

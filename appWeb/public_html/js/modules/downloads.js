@@ -71,7 +71,10 @@ export function describeJob(job) {
             return { ...base, text: `${job.name} is waiting for space on this device. Free some space, then tap Resume.`, canResume: true, canCancel: true, tone: 'warn' };
         case 'waiting-connection':
             if (job.problem === 'wifi-only') {
-                return { ...base, text: `${job.name} is waiting for Wi-Fi (your "Wi-Fi only" choice) · ${n(job.done)} of ${n(job.total)}`, canCancel: true, tone: 'warn' };
+                const c = (typeof navigator !== 'undefined' && navigator.connection) || null;
+                const saver = !!c && c.saveData === true && c.type !== 'cellular';
+                const why = saver ? 'your "Wi-Fi only" choice, and your browser\'s data saver is on' : 'your "Wi-Fi only" choice';
+                return { ...base, text: `${job.name} is waiting for Wi-Fi (${why}) · ${n(job.done)} of ${n(job.total)}`, canCancel: true, tone: 'warn' };
             }
             return { ...base, text: `${job.name} is waiting for a connection · ${n(job.done)} of ${n(job.total)}`, canPause: true, canCancel: true, tone: 'warn' };
         case 'finished':
@@ -131,12 +134,6 @@ export const removeSavedSongbook = (songbook) => send({ type: 'EVICT_SONGBOOK', 
  */
 export function sendDownloadSettings(storage = (typeof localStorage !== 'undefined' ? localStorage : null)) {
     return send({ type: DOWNLOAD_MSG.SETTINGS, settings: { ...readOfflineSwitches(storage), mobileData: readMobileDataSetting(storage) } });
-}
-
-/** True when any download is still running (so leaving the page matters). */
-export function hasRunningDownload() {
-    for (const job of state.jobs.values()) if (RUNNABLE.has(job.state)) return true;
-    return false;
 }
 
 function announceText(text) {
@@ -274,8 +271,7 @@ export function bootDownloads() {
         const msg = ev.data || {};
         if (msg.type === DOWNLOAD_MSG.STATE) applyStateMessage(msg);
     });
-    /* W4: the worker needs the person's switches, and needs to know when the person leaves so it can hand a running download
-       to the browser. Both are best effort: a failure here never touches the download itself. */
+    /* W4: the worker needs the person's switches. Best effort: a failure here never touches the download itself. */
     sendDownloadSettings();
     /* profile-sync dispatches this on `document` (like settings.js listens), so it must be heard there. */
     if (typeof document !== 'undefined') document.addEventListener(EVT_PROFILE_APPLIED, () => { sendDownloadSettings(); });

@@ -177,6 +177,32 @@
         return !metered;
     }
 
+    /**
+     * The older progress message (CACHE_ALL_SONGS_PROGRESS) that settings.js still listens for. Sent ONLY while a job is
+     * running (never for an empty list, a status question, a cancel, a pause or a clear); the one "done" message comes from
+     * legacyDoneMessage() when a job this worker ran ends.
+     * @returns {?object}
+     */
+    function legacyProgressMessage(jobs) {
+        jobs = jobs || [];
+        var active = null;
+        for (var i = 0; i < jobs.length; i++) { if (isRunnable(jobs[i].state)) { active = jobs[i]; break; } }
+        if (!active) return null;
+        var completed = 0, failed = 0, total = 0;
+        jobs.forEach(function (j) { completed += j.done || 0; failed += j.failed || 0; total += j.total || 0; });
+        return {
+            type: 'CACHE_ALL_SONGS_PROGRESS', songbook: active.songbook, songbookName: active.name,
+            completed: completed, failed: failed, total: total, status: 'Downloading ' + active.name + '...', done: false
+        };
+    }
+    /** The single "finished" message for a job that just ended (finished, or finished with problems). */
+    function legacyDoneMessage(job) {
+        return {
+            type: 'CACHE_ALL_SONGS_PROGRESS', songbook: job.songbook, songbookName: job.name,
+            completed: job.saved || 0, failed: job.failed || 0, total: job.total || 0, done: true
+        };
+    }
+
     /** The small, safe description of a job a page may show (no queue, no internals). */
     function publicJob(job) {
         var done = job.saved || 0;
@@ -305,22 +331,26 @@
             var want = String(songbook || '').toUpperCase();
             var spellings = {};
             spellings[songbook] = true; spellings[want] = true;
-            var jobs = await deps.store.listJobs();
+            /* The saved-state database may fail; the stored songs must still be emptied, so each step stands alone. */
+            var jobs = [];
+            try { jobs = await deps.store.listJobs(); } catch (e) { jobs = []; }
             for (var i = 0; i < jobs.length; i++) {
                 if (String(jobs[i].songbook).toUpperCase() !== want) continue;
                 spellings[jobs[i].songbook] = true;
                 abort(jobs[i].id);
             }
             await lock(async function () {
-                var now = await deps.store.listJobs();
-                for (var k = 0; k < now.length; k++) {
-                    if (String(now[k].songbook).toUpperCase() === want) await deps.store.deleteJob(now[k].id);
-                }
+                try {
+                    var now = await deps.store.listJobs();
+                    for (var k = 0; k < now.length; k++) {
+                        if (String(now[k].songbook).toUpperCase() === want) await deps.store.deleteJob(now[k].id);
+                    }
+                } catch (e) { /* carry on: the songs are emptied below */ }
                 var names = Object.keys(spellings);
-                for (var n = 0; n < names.length; n++) await deps.store.clearSaved(names[n]);
+                for (var n = 0; n < names.length; n++) { try { await deps.store.clearSaved(names[n]); } catch (e) { /* same */ } }
                 if (clearContent) await clearContent();
             });
-            await publish();
+            try { await publish(); } catch (e) { /* the page asks again next time */ }
         }
 
         /**
@@ -415,14 +445,25 @@
                     if (m.stop) return;
                     if (m.res.status === 404) { job.queue = []; job.total = 0; job.state = STATE.FINISHED; job.problem = 'empty'; await save(job); return; }
                     if (m.res.status !== 200) { await failJob(job, 'manifest'); return; }
-                    job.scope = m.res.scope || null;
-                    var saved = await reconcileSaved(job.songbook, await deps.store.getSaved(job.songbook));
                     var songs = (m.res.body && m.res.body.songs) || [];
-                    job.manifest = songs;
-                    job.total = songs.length;
-                    job.queue = planNeeded(songs, saved);
-                    job.saved = songs.length - job.queue.length;
-                    await save(job);
+                    var saved = await reconcileSaved(job.songbook, await deps.store.getSaved(job.songbook));
+                    /* Listing the saved songs takes time: a Cancel, Pause, Remove or Clear cache may have arrived meanwhile.
+                       Re-read the job and the generation under the lock and write only into that fresh copy, so a stop is never undone. */
+                    var scope = m.res.scope || null;
+                    var fresh = await lock(async function () {
+                        var cur = await deps.store.getJob(id);
+                        if (!cur || cur.state !== STATE.DOWNLOADING) return null;
+                        if (cur.generation !== (await deps.store.getGeneration())) return null;
+                        cur.scope = scope;
+                        cur.manifest = songs;
+                        cur.total = songs.length;
+                        cur.queue = planNeeded(songs, saved);
+                        cur.saved = songs.length - cur.queue.length;
+                        await save(cur);
+                        return cur;
+                    });
+                    if (!fresh) return;
+                    job = fresh;
                 }
 
                 /* 2. Batches, one at a time. */
@@ -561,11 +602,14 @@
                     var again = planNeeded(songs, saved).filter(function (x) { return !(fresh.failedIds && fresh.failedIds.indexOf(x) !== -1); });
                     if (again.length && fresh.pass < 1) {
                         fresh.pass = 1; fresh.queue = again; fresh.total = songs.length;
+                        /* The extra pass re-fetches these songs and counts them again: take them off the count first. */
+                        fresh.saved = Math.min(fresh.saved || 0, Math.max(0, songs.length - again.length));
                         await save(fresh);
                         return 'again';
                     }
                     fresh.updateAvailable = again.length;
                 }
+                if (fresh.total > 0 && (fresh.saved || 0) > fresh.total) fresh.saved = fresh.total;
                 fresh.state = (fresh.failed > 0) ? STATE.FINISHED_PROBLEMS : STATE.FINISHED;
                 fresh.problem = null;
                 await save(fresh);
@@ -613,6 +657,7 @@
         isRunnable: isRunnable, isFinal: isFinal, planNeeded: planNeeded, nextBatch: nextBatch,
         retryPlan: retryPlan, acceptReply: acceptReply, mayRemoveSaved: mayRemoveSaved, enoughSpace: enoughSpace,
         normaliseSettings: normaliseSettings, connectionAllows: connectionAllows, finishAlertPlan: finishAlertPlan,
+        legacyProgressMessage: legacyProgressMessage, legacyDoneMessage: legacyDoneMessage,
         publicJob: publicJob, createMutex: createMutex, createDownloadManager: createDownloadManager,
         createMemoryStore: createMemoryStore
     };
