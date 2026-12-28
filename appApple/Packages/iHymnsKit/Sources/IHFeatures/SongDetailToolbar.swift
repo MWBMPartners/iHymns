@@ -81,7 +81,7 @@ struct SongDetailToolbarContent: ToolbarContent {
         if more.showsExtrasInBar {
             group(.medium) { more.extraButtons }
         }
-        if !(more.showsExtrasInBar && SongButtonPlan.menuIsEmptyWhenButtonsShown(on: SongButtonPlan.current)) {
+        if SongButtonPlan.showsMoreMenu(on: SongButtonPlan.current, extrasInBar: more.showsExtrasInBar) {
             group(.low) { more }
         }
     }
@@ -109,7 +109,7 @@ struct SongMoreMenu: View {
     let onCompare: () -> Void
     let presentation: SongPresentationState
     /// D-104: Compare, Share and Save for Offline are drawn in the bar (Mac, iPad), so the menu leaves them out.
-    let showsExtrasInBar: Bool = SongButtonPlan.showsMoreButtons(on: SongButtonPlan.current)
+    let showsExtrasInBar: Bool
 
     var body: some View {
         #if os(watchOS)
@@ -157,6 +157,11 @@ struct SongMoreMenu: View {
                 }
                 .help("Share")
             }
+        } else {
+            // Kept in place (greyed out) while the song loads, so the bar does not shift when the link arrives (review round 2).
+            Button {} label: { Label("Share", systemImage: "square.and.arrow.up") }
+                .disabled(true)
+                .help("Share")
         }
         #endif
     }

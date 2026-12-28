@@ -18,8 +18,19 @@ enum SongButtonPlan {
     /// Mac and iPad show more buttons directly; iPhone, Apple TV and Vision keep the four.
     static func showsMoreButtons(on device: Device) -> Bool { device == .pad || device == .mac }
 
+    /// The same, taking the window's width into account: an iPad squeezed into a narrow window
+    /// (Slide Over, a thin split) has no more room than an iPhone, so it keeps the four.
+    static func showsMoreButtons(on device: Device, isCompactWidth: Bool) -> Bool {
+        showsMoreButtons(on: device) && (device == .mac || !isCompactWidth)
+    }
+
     /// True when the "..." menu would hold nothing else (the Mac has no second screen or window items).
     static func menuIsEmptyWhenButtonsShown(on device: Device) -> Bool { device == .mac }
+
+    /// Whether the "..." menu is drawn at all: not on a Mac that already shows every extra in the bar.
+    static func showsMoreMenu(on device: Device, extrasInBar: Bool) -> Bool {
+        !(extrasInBar && menuIsEmptyWhenButtonsShown(on: device))
+    }
 
     @MainActor
     static var current: Device {

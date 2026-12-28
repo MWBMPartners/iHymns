@@ -21,4 +21,21 @@ struct SongButtonPlanTests {
         #expect(!SongButtonPlan.menuIsEmptyWhenButtonsShown(on: .pad))
         #expect(!SongButtonPlan.menuIsEmptyWhenButtonsShown(on: .phone))
     }
+
+    @Test("an iPad in a narrow window (Slide Over, a thin split) keeps the four like an iPhone; the Mac never narrows (review round 2)")
+    func narrowWindows() {
+        #expect(!SongButtonPlan.showsMoreButtons(on: .pad, isCompactWidth: true))
+        #expect(SongButtonPlan.showsMoreButtons(on: .pad, isCompactWidth: false))
+        #expect(SongButtonPlan.showsMoreButtons(on: .mac, isCompactWidth: true))
+        #expect(!SongButtonPlan.showsMoreButtons(on: .phone, isCompactWidth: false))
+        #expect(!SongButtonPlan.showsMoreButtons(on: .other, isCompactWidth: false))
+    }
+
+    @Test("the \"...\" menu is hidden only on a Mac that shows the extras in the bar (review round 2)")
+    func menuShown() {
+        #expect(!SongButtonPlan.showsMoreMenu(on: .mac, extrasInBar: true))
+        #expect(SongButtonPlan.showsMoreMenu(on: .mac, extrasInBar: false))
+        #expect(SongButtonPlan.showsMoreMenu(on: .pad, extrasInBar: true))
+        #expect(SongButtonPlan.showsMoreMenu(on: .phone, extrasInBar: false))
+    }
 }

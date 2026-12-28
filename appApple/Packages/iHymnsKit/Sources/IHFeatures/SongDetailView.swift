@@ -167,7 +167,8 @@ public struct SongDetailView: View {
                     isSavedOffline: viewModel.isSavedOffline,
                     onToggleOfflineSave: { Task { await viewModel.toggleOfflineSave() } },
                     onCompare: { isPresentingComparePicker = true },
-                    presentation: presentation
+                    presentation: presentation,
+                    showsExtrasInBar: SongButtonPlan.showsMoreButtons(on: SongButtonPlan.current, isCompactWidth: horizontalSizeClass == .compact)
                 )
             )
         }
