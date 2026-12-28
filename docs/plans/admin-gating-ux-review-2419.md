@@ -100,6 +100,8 @@ One menu entry, **Access**, grown from today's Content Access page. Old addresse
 | **Special rules** | Each rule as a sentence: "*Song A* needs a CCLI licence, for everyone". Choices that do nothing are hidden. | Content Restrictions |
 | **Check a person** | See 3.2. | the wizard's song test |
 
+**Permissions stay as they are.** Today, ordinary admins can open membership levels and user groups, while Content Access is for global admins only. Each tab keeps its page's current permission, for viewing and for saving, and a person sees only the tabs they may use. Merging the pages gives nobody new powers.
+
 Role Permissions stays separate, renamed **Staff permissions**, because it answers a different question.
 
 ### 3.2 "What would this person see?"
@@ -153,7 +155,7 @@ Abilities stay in one list each. Growing word lists are `VARCHAR`, never `ENUM`.
 
 ## 4. Audit of every admin page
 
-Made from the file tree: 56 pages in `manage/`, plus the three editor pages. The menu has 49 entries in 7 named groups (Songs 8, Song Library 12, Live Services 3, People 5, Access & Permissions 6, System & Reports 12, Help 2) and the Dashboard.
+Made from the file tree: 56 pages in `manage/`, plus the three editor pages. The menu has 50 entries in 7 named groups (Songs 8, Song Library 12, Live Services 3, People 5, Access & Permissions 6, System & Reports 13, Help 2) and the Dashboard.
 
 ### 4.1 Faults shared by many pages
 
@@ -180,7 +182,7 @@ Codes are from 4.1; a number is how many places a text scan found (approximate).
 |---|---|---|---|---|---|
 | Dashboard (`index`) | T3 N | Hand-typed cards miss key pages; build from the menu list in D-030's sections | Medium | M | 7 |
 | **Songs** | | | | | |
-| Song editor (`editor/editor2`) | A2 | Own top bar with no way back to the menu except the logo and links; keep, add a clear "Back to admin" | Low | S | 7 |
+| Song editor (`editor/editor2`) | A2 | Has its own top bar (with a back button) instead of the admin menu; deliberate, keep | Low | S | 7 |
 | Classic editor (`editor/index`) | W | Two editors confuse; label this one "Classic" everywhere | Low | S | 7 |
 | Import (`editor/import2`) | W | None beyond shared | Low | S | 7 |
 | Song requests (`requests`) | A2 P1 | None beyond shared | Low | S | 7 |
@@ -200,10 +202,11 @@ Codes are from 4.1; a number is how many places a text scan found (approximate).
 | Tunes | A4 E1 S | None beyond shared | Low | S | 7 |
 | Works | A2 T2 E1 J S | Shows a table name when not set up | Low | S | 7 |
 | Publishers | A2 E1 J S | Shares its icon with Organisations | Low | S | 7 |
-| Themes (`tags`) | M W A1 P2 E1 | None beyond shared | Low | S | 7 |
+| Tags and themes (`tags`) | M W A1 P2 E1 | None beyond shared | Low | S | 7 |
 | Languages | M W P2 J | None beyond shared | Low | S | 7 |
-| External link types | A2 E2 J | None beyond shared | Low | S | 7 |
-| Internet Archive matching (`ia-reconcile`) | A2 T1 | None beyond shared | Low | S | 7 |
+| Link types (`external-link-types`) | A2 E2 J | None beyond shared | Low | S | 7 |
+| Print templates | A2 | None beyond shared | Low | S | 7 |
+| Scan import (`ia-reconcile`) | A2 T1 | None beyond shared | Low | S | 7 |
 | **Live services** | | | | | |
 | Venues | A5 E1 | Church admins cannot open it; already planned in #2386 | Medium | – | #2386 |
 | Projector screen (`service-projection`) | A4 T1 N | Lead page still calls it "Service Projection" | Low | S | 0 |
@@ -213,7 +216,7 @@ Codes are from 4.1; a number is how many places a text scan found (approximate).
 | User groups | A2 P1 | Promises early-site access it does not give (P1); becomes Groups and testers | **Serious** | M | 0, 2 |
 | Organisations | A3 P3 E3 | Licence, coverage and members are far apart; add "What members can see" | Medium | M | 6 |
 | My Organisations | A3 P2 T1 E2 | Dark table in the light theme | Medium | S | 7 |
-| Notifications | M W A3 P1 E1 | None beyond shared | Low | S | 7 |
+| My CCLI report | A2 | None beyond shared | Low | S | 7 |
 | **Access & permissions** | | | | | |
 | Content Access (`gating`) | T1 J | Untrue sentence, broken jump, fixed test levels (P2, P4, P10) | **Serious** | L | 0, 1, 3, 4 |
 | Content Restrictions | A3 P1 E2 | Dead choices; priority numbers hard to follow; show sentences | Medium | M | 0, 3 |
@@ -226,16 +229,15 @@ Codes are from 4.1; a number is how many places a text scan found (approximate).
 | Database setup | M A13 T2 E12 J | Most technical page; dark tables in light theme; put the "nothing to do / N updates waiting" line first | Medium | M | 7 |
 | Database structure check (`schema-audit`) | A2 T1 E1 J N | Called "Schema Audit" on the dashboard | Low | S | 0 |
 | Data health | A3 P1 E1 J | None beyond shared | Low | S | 7 |
-| Diagnostics | A3 T1 E1 | None beyond shared | Low | S | 7 |
+| Database query tool (`diagnostics`) | A3 T1 E1 | None beyond shared | Low | S | 7 |
 | Content lock safety check (`gating-noop-verify`) | A5 E2 J | Belongs in Access, Advanced | Low | S | 3 |
 | Activity log | P1 | Clean-up settings have no edit screen (#2401) | Medium | S | 5 |
+| Notifications | M W A3 P1 E1 | None beyond shared | Low | S | 7 |
 | Analytics | T3 J | Footer lists database tables | Low | S | 0 |
 | API keys | M W A1 P2 E1 | Shares its icon with Role Permissions | Low | S | 7 |
 | Webhooks | M W J | Its switch is on Settings, not here; add a status line and link | Medium | S | 5 |
-| IntApps status | A6 T1 | None beyond shared | Low | S | 7 |
-| Print templates | A2 | None beyond shared | Low | S | 7 |
+| Connected apps (`intapps-status`) | A6 T1 | None beyond shared | Low | S | 7 |
 | CCLI report | A2 E1 | None beyond shared | Low | S | 7 |
-| My CCLI report | A2 | None beyond shared | Low | S | 7 |
 | **Help and start** | | | | | |
 | Help | M A6 J | Wrong facts about membership levels (P6) | **Serious** | S | 0 |
 | API docs | M W | None beyond shared | Low | S | 7 |
@@ -280,7 +282,7 @@ Reader-access cards move to Access, leaving a link. Saving stays per card, with 
 | **2a. Groups: storage** | Many groups per person; `GROUP_CAPS`; the two empty groups | Sonnet | Adds one table and columns; copies current group membership; removes nothing | Schema checks; running twice changes nothing | Q1 |
 | **2b. Screenshot exception** | The setting, its global-admin-only rule, "Add a tester" steps, the API answer | Sonnet | Starts with nobody allowed | Page **and** API refuse an ordinary admin; any error means "not allowed" | Q2–Q4 |
 | **Review** | Opus, security focus, on 2a and 2b | Opus | – | – | 2b |
-| **3. Access area** | Tabs, redirects, sentences for rules, one safe switch | Sonnet | None changed | Every old address still lands correctly; menu and page permissions match | Q6, Q8 |
+| **3. Access area** | Tabs, redirects, sentences for rules, one safe switch | Sonnet | None changed | Every old address still lands correctly; each tab, its saving code and the menu use the same permission as before | Q6, Q8 |
 | **4. Ready-made choices** | Preview, apply, undo; per-site content locking; close #1774, #1775, #1776, #1777 | Sonnet | New setting starts equal to today's value | Off = identical replies on every site; undo restores exact values | Q7, Q11 |
 | **Review** | Opus, on 3 and 4 | Opus | – | – | 4 |
 | **5. Settings** | 4.3 | Sonnet | None changed | Every save action still has a card; every setting appears in search | Q9 |
