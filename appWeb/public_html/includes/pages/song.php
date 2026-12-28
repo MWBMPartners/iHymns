@@ -258,6 +258,15 @@ $fullyPublicDomain  = $lyricsPublicDomain && $musicPublicDomain;
    ON the fragment is viewer-dependent, so api.php excludes page=song from the shared
    ETag/SW cache and sends Cache-Control: private, no-store (#1769 P3 Commit E) —
    never personalise the shared cache (rule #6). Off, the whole block is skipped. */
+/* #2418 — the screenshot notices for this song (a notice only; nothing is blocked). They depend ONLY on the
+   song's confirmed public-domain facts, never on who is reading, so they are safe in the shared page copy. */
+$captureNotices = ['words' => null, 'music' => null];
+try {
+    require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'capture_protection.php';
+    $captureNotices = captureNoticesFor(getDbMysqli(), (string)($song['id'] ?? $songId ?? ''));
+} catch (\Throwable $captureErr) {
+    $captureNotices = ['words' => null, 'music' => null];   /* a notice is never worth an error page */
+}
 $lyricsGated = false;
 $gateReason  = '';
 $serviceCcliNumber = null;   /* #1335 — set when a present congregant rides the org's CCLI licence; drives the per-song CCL notice. */
@@ -1595,6 +1604,11 @@ try {
             </div>
         <?php endforeach; ?>
     </div>
+    <?php if (!$lyricsGated && $captureNotices['words'] !== null && !empty($components)): ?>
+        <p class="capture-notice small text-body-secondary mt-2 mb-0" role="note" id="capture-notice-words">
+            <i class="fa-regular fa-copyright me-1" aria-hidden="true"></i><?= htmlspecialchars($captureNotices['words']) ?>
+        </p>
+    <?php endif; ?>
 
     <!-- Credits + copyright footer at end of lyrics (#601). Mirrors the
          hymnal / projection convention: a small right-aligned block
@@ -1862,6 +1876,12 @@ try {
             <i class="fa-solid fa-music me-1 text-muted" aria-hidden="true"></i>
             Recordings &amp; resources
         </h2>
+
+        <?php if (!empty($mediaByKind['sheet-music']) && $captureNotices['music'] !== null): ?>
+            <p class="capture-notice small text-body-secondary mb-3" role="note" id="capture-notice-music">
+                <i class="fa-regular fa-copyright me-1" aria-hidden="true"></i><?= htmlspecialchars($captureNotices['music']) ?>
+            </p>
+        <?php endif; ?>
 
         <?php if (!empty($mediaByKind['audio'])): ?>
             <div class="song-media-audio mb-3">

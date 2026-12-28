@@ -223,6 +223,15 @@ $appUrl = $app["Application"]["Website"]["URL"];
                 you sign in again within that time.
             </p>
 
+            <p>
+                <strong>Testers and team members.</strong> If we allow your account to take screenshots of copyrighted
+                songs in our apps, we keep which group gives you this, who added you, when, and any end date. When we
+                allow one account directly instead of through a group, we keep the end date, the site it applies to,
+                who allowed it, when, and a short reason that only administrators can see. It ends when you leave the
+                group or the end date passes, and it goes when your account is erased. Our apps are told only until
+                when you are allowed, never which group or why.
+            </p>
+
             <h3 class="small fw-bold mt-3">2.3 Server Logs &amp; Security Data</h3>
             <p>To keep the service secure and available, our servers process a limited amount of technical data:</p>
             <ul>

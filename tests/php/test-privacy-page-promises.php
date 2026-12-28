@@ -300,4 +300,18 @@ chk('the page says the clean-up is not switched on: only the command-line job ca
     && !str_contains((string)file_get_contents($repo . '/appWeb/.sql/cleanup.php'), 'activityLogRetentionRun'), implode(', ', $callers));
 chk('the page no longer says the address is "not logged" under Do Not Track, and no longer says it is used only "transiently"', stripos($text, 'is anonymised') === false && stripos($text, 'used transiently') === false);
 
+echo "10. the testers and screenshot-exception paragraph (#2418)\n";
+/* Each sentence is tied to what makes it true: the columns the schema really stores, the way the exception ends, and the
+   rule that an app is told only a time (never a group or a reason). */
+$schemaSql = (string)file_get_contents($repo . '/appWeb/.sql/schema.sql');
+chk('the page has the "Testers and team members" paragraph', stripos($text, 'Testers and team members.') !== false);
+$memTable = preg_match('/CREATE TABLE IF NOT EXISTS tblUserGroupMemberships \((.*?)\)\s*ENGINE/s', $schemaSql, $mm) ? $mm[1] : '';
+chk('"who added you, when, and any end date" is really stored for a group membership (AddedBy, AddedAt, EndsAt)', $memTable !== '' && str_contains($memTable, 'AddedBy') && str_contains($memTable, 'AddedAt') && str_contains($memTable, 'EndsAt'));
+$capTable = preg_match('/CREATE TABLE IF NOT EXISTS tblCaptureExceptions \((.*?)\)\s*ENGINE/s', $schemaSql, $cm2) ? $cm2[1] : '';
+chk('"the end date, the site, who allowed it, when, and a short reason" is really stored for a direct exception', $capTable !== '' && preg_match('/EndsAt\\s+DATETIME\\s+NOT NULL/', $capTable) === 1 && str_contains($capTable, 'Site') && str_contains($capTable, 'AddedBy') && str_contains($capTable, 'AddedAt') && str_contains($capTable, 'Reason'));
+chk('...and the person\'s own record is removed with the account (the table is linked to the account and cascades)', str_contains($capTable, 'ON DELETE CASCADE'));
+$capSrc = (string)file_get_contents($web . '/includes/capture_protection.php');
+$statusSrc = (string)file_get_contents($web . '/api.php');
+chk('"Our apps are told only until when" is true: app_status sends captureAllowedUntil and never a group name or a reason', str_contains($statusSrc, "captureStatusPayload['captureAllowedUntil']") && preg_match("/captureStatusPayload\['(?:captureGroup|captureReason|captureWhy)/", $statusSrc) !== 1);
+
 exit($fail === 0 ? 0 : 1);
