@@ -10353,7 +10353,7 @@ if ($action !== null) {
                     'auth.username_change',
                     'user',
                     (string)$authUser['Id'],
-                    ['reason' => 'invalid_format', 'attempted' => $newUsername],
+                    ['reason' => 'invalid_format', 'attempted' => mb_substr($newUsername, 0, 100)],
                     'failure',
                     (int)$authUser['Id']
                 );
@@ -10398,7 +10398,7 @@ if ($action !== null) {
                     'auth.username_change',
                     'user',
                     (string)$authUserId,
-                    ['reason' => 'taken', 'attempted' => $newUsername],
+                    ['reason' => 'taken', 'attempted' => mb_substr($newUsername, 0, 100)],
                     'failure',
                     $authUserId
                 );

@@ -366,7 +366,7 @@ function logActivity(
         /* #2401 — scheme, host and path only: another site's search words or login
            details in the Referer must not be stored next to the account and address. */
         $referrerClean = activityLogScrubReferrer((string)($_SERVER['HTTP_REFERER'] ?? ''));
-        $referrer    = $referrerClean !== '' ? substr($referrerClean, 0, 2048) : null;
+        $referrer    = $referrerClean !== '' ? substr($referrerClean, 0, 512) : null;   /* capped like the path: a very long unbroken Referer is never useful */
 
         /* #1208 — country snapshot AT log time. Cache + MaxMind-local ONLY on the
            write path (never an external API call — that would add network latency
