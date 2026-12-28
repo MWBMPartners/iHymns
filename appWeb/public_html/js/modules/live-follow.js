@@ -27,6 +27,7 @@
    out of sync with what user-auth.js actually dispatches. */
 import { EVT_AUTH_CHANGED } from '../constants.js';
 import { apiFetch } from '../utils/api-client.js';
+import { classifyJoinCode, joinMessage } from '../utils/join-reasons.js';
 /* #1770 C5 — shared anonymous-follower identity (device id + the same-origin
    presence cookie the Phase-3 gate reads). Extracted from service-follow.js
    so a Quick "Go Live" follower unlocks the host's CCLI licence the SAME way
@@ -45,7 +46,6 @@ const LF_POLL_MS      = 2500;   // follower poll cadence
 const LF_HEARTBEAT_MS = 30000;  // host keepalive — comfortably inside the 180 s join/poll freshness window (api.php)
 const LF_HOST_KEY     = 'ihymns_lf_host';     // sessionStorage: active host session code
 const LF_FOLLOW_KEY   = 'ihymns_lf_follow';   // sessionStorage: joined follow state {code, token} (#1377); legacy = bare code string
-const LF_CODE_RE      = /^[A-Z0-9]{4,12}$/;
 
 export class LiveFollow {
     constructor(app) {
@@ -378,15 +378,22 @@ export class LiveFollow {
            so tolerate spaces, hyphens, NBSP and iOS smart-punctuation ("ABC 234",
            "abc-234") instead of rejecting them before we ever try. Case is already
            folded server-side + by the CI collation; we upper here for a clean match. */
-        const code = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
-        if (!LF_CODE_RE.test(code)) {
-            this.app.showToast('That doesn’t look like a valid session code.', 'warning');
-            return;
-        }
+        const { code, reason } = classifyJoinCode(raw);
+        if (reason) { this.app.showToast(joinMessage(reason), 'warning', 6000); return; }
         await this._doJoin(code);
     }
 
-    async _doJoin(code) {
+    /**
+     * Join a Go Live session by code. (#2423) Reads the server's HTTP status plus `reason` word;
+     * a church-service code typed into this box is handed to the service join once, instead of
+     * showing "session not found" for a code that works.
+     *
+     * @param {string} code tidy upper-case code
+     * @param {{fromService?: boolean}} [opts] fromService: the service join sent us here; stay silent
+     *        (it shows the combined message) and do not send the code back
+     * @returns {Promise<{joined: boolean, reason: (string|null)}>}
+     */
+    async _doJoin(code, opts = {}) {
         try {
             /* #1770 C3/C5 (req #3/#6) — POST with a presenceDeviceId opts this
                join into presence-minting server-side (live_follow_join's
@@ -409,11 +416,16 @@ export class LiveFollow {
             if (r.status === 503 || (r.data && r.data.maintenance)) {
                 const why = (r.data && r.data.maintenance) ? 'down for maintenance' : 'briefly unavailable';
                 this.app.showToast('iHymns is ' + why + ' — try the code again in a minute. The leader’s code is fine.', 'warning', 6000);
-                return;
+                return { joined: false, reason: 'unavailable' };
             }
             if (!r.httpOk || !r.data.ok) {
-                this.app.showToast(r.data.error || 'Session not found. Check the code, and that the leader’s screen still shows “Live”.', 'danger');
-                return;
+                const reason = r.data.reason || (r.status === 429 ? 'rate_limited' : 'not_found');
+                if (opts.fromService) { return { joined: false, reason }; }
+                if (reason === 'service_code' && this.app.serviceFollow && typeof this.app.serviceFollow._doJoin === 'function') {
+                    return this.app.serviceFollow._doJoin(code, { fromLive: true });
+                }
+                this.app.showToast(joinMessage(reason, r.data.error), 'danger', 7000);
+                return { joined: false, reason };
             }
             this.followCode = code;
             /* Per-follower poll-bucket token (#1377). Stateless server-side — it
@@ -433,8 +445,10 @@ export class LiveFollow {
             this.app.showToast('Following ' + (this.followHost ? ('“' + this.followHost + '”') : 'the leader') + '.', 'success');
             showFollowerRun(r.data.state && r.data.state.run);
             this._applyFollowState(r.data.currentSongId, r.data.componentIndex, r.data.songUnavailable === true);
+            return { joined: true, reason: null };
         } catch (_e) {
-            this.app.showToast('Could not join the session (network error).', 'danger');
+            if (!opts.fromService) { this.app.showToast('Could not join the session (network error). Check your connection and try again.', 'danger'); }
+            return { joined: false, reason: 'network' };
         }
     }
 

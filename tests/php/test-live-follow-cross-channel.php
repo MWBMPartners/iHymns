@@ -125,7 +125,7 @@ foreach (['live_follow_join', 'service_join'] as $action) {
         "A3 case '$action' calls serviceMode_codeOnOtherChannel() before its generic failure message (#1792)"
     );
     xcc(
-        strpos($block, 'SERVICE_MODE_WRONG_CHANNEL_MESSAGE') !== false,
+        (strpos($block, 'SERVICE_MODE_WRONG_CHANNEL_MESSAGE') !== false || strpos($block, "serviceMode_joinFailBody('wrong_channel')") !== false),
         "A3 case '$action' emits the shared SERVICE_MODE_WRONG_CHANNEL_MESSAGE on a cross-channel hit"
     );
 }

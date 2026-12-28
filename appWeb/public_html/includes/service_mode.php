@@ -907,7 +907,7 @@ function serviceMode_resolveJoin(\mysqli $db, string $code, int $venueId, string
     $freshness = (int) LIVE_SESSION_FRESHNESS_SECONDS;
     $live      = serviceMode_codeLiveStatusSql();
     $stmt = $db->prepare(
-        "SELECT s.Id, s.OrgId, s.VenueId, s.ScheduleId, s.OccurrenceDate, s.Channel
+        "SELECT s.Id, s.OrgId, s.VenueId, s.ScheduleId, s.OccurrenceDate, s.Channel, s.ExpiresAt AS SessionExpiresAt
            FROM tblLiveFollowJoinCodes c
            JOIN tblLiveFollowSessions s ON s.Id = c.SessionId
           WHERE c.Code = ?
@@ -965,6 +965,85 @@ const SERVICE_MODE_WRONG_CHANNEL_MESSAGE =
     'That code belongs to a different iHymns environment (for example the live '
     . 'site vs a preview). Make sure both devices are using the same web '
     . 'address, then try again.';
+
+/**
+ * #2423 (owner report: "Join Live never accepted the code") — every way a join can
+ * fail has its OWN machine word (`reason`) and its own plain-English sentence, so
+ * the screen can say what is actually wrong instead of one generic line.
+ *
+ * ELI5: before this, a code typed into the wrong box, a code with a letter that can
+ * never appear in a code, a service that had already finished, and a code that had
+ * simply rotated all showed "Session not found or ended." or all showed "That code
+ * has expired." Now each says its own thing, and the app picks the message from
+ * the reason word (rule #35: branch on the HTTP status plus the reason word, never
+ * on the sentence).
+ *
+ * DETAILED — the words are a closed list defined ONCE here. js/utils/join-reasons.js
+ * carries the same list for the screen; tests/php/test-live-join-reasons.php derives
+ * both from the tree and fails if they drift. `bad_characters`/`wrong_length`/`empty`
+ * are decided from the typed text alone (no database, no rate-limit cost): a code
+ * never contains I, L, O, U, 0 or 1 and always has SERVICE_MODE_JOIN_CODE_LENGTH
+ * characters, so a typed code that breaks either rule can never be right, and saying
+ * so leaks nothing about any session.
+ */
+const SERVICE_MODE_JOIN_CODE_LENGTH = 6;
+const SERVICE_MODE_JOIN_MESSAGES = [
+    'empty'           => 'Type the code shown on the screen.',
+    'wrong_length'    => 'A code has 6 letters and numbers. Check what you typed.',
+    'bad_characters'  => 'Codes never use the letters I, L, O or U, or the numbers 0 and 1. Check what you typed.',
+    'code_not_active' => 'That code has expired. Check the screen for the new code.',
+    'not_found'       => 'No live session has that code. Check the code, and that the leader’s screen still shows “Live”. A session that has been quiet for a while closes by itself.',
+    'wrong_channel'   => SERVICE_MODE_WRONG_CHANNEL_MESSAGE,
+    'service_ended'   => 'That service has ended.',
+    'service_code'    => 'That code is for a church service, not a Go Live session.',
+    'rate_limited'    => 'Too many join attempts from this network. Please wait a moment and try again.',
+];
+
+/** The plain-English sentence for one join failure word (unknown word → the generic expired line). */
+function serviceMode_joinMessage(string $reason): string
+{
+    return SERVICE_MODE_JOIN_MESSAGES[$reason] ?? SERVICE_MODE_JOIN_MESSAGES['code_not_active'];
+}
+
+/**
+ * Tidy a typed join code and say whether it can possibly be right.
+ *
+ * @return array{0:string,1:?string} [tidy upper-case code, null when plausible else a reason word]
+ */
+function serviceMode_classifyJoinCode(string $raw): array
+{
+    $code = strtoupper((string)preg_replace('/[^A-Za-z0-9]/', '', $raw));
+    if ($code === '') { return [$code, 'empty']; }
+    if (preg_match('/[ILOU01]/', $code)) { return [$code, 'bad_characters']; }
+    if (strlen($code) !== SERVICE_MODE_JOIN_CODE_LENGTH) { return [$code, 'wrong_length']; }
+    return [$code, null];
+}
+
+/** A join-failure reply body: `ok:false`, the sentence, and the reason word. */
+function serviceMode_joinFailBody(string $reason): array
+{
+    return ['ok' => false, 'reason' => $reason, 'error' => serviceMode_joinMessage($reason)];
+}
+
+/**
+ * Is this code a LIVE church-service code on THIS channel? (Used only to tell a
+ * person who typed a service code into the Go Live box where it belongs — it
+ * answers nothing a successful service join would not.)
+ */
+function serviceMode_serviceCodeHere(\mysqli $db, string $code, string $channel): bool
+{
+    $live = serviceMode_codeLiveStatusSql();
+    $q = $db->prepare(
+        "SELECT 1 FROM tblLiveFollowJoinCodes c JOIN tblLiveFollowSessions s ON s.Id = c.SessionId
+          WHERE c.Code = ? AND c.Status IN ({$live}) AND c.ExpiresAt > UTC_TIMESTAMP()
+            AND s.Channel = ? AND s.SessionKind = 'service' AND s.IsActive = 1 AND s.ExpiresAt > UTC_TIMESTAMP() LIMIT 1"
+    );
+    $q->bind_param('ss', $code, $channel);
+    $q->execute();
+    $hit = (bool)$q->get_result()->fetch_row();
+    $q->close();
+    return $hit;
+}
 
 /**
  * #1792 — is this join code live on a channel OTHER than the caller's?

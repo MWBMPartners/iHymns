@@ -15,6 +15,7 @@
  */
 
 import { apiFetch } from '../utils/api-client.js';
+import { classifyJoinCode, joinMessage, JOIN_MESSAGE_NEITHER, JOIN_STOP_REASONS } from '../utils/join-reasons.js';
 import { announce } from '../utils/announce.js';
 import { prefersReducedMotion } from '../utils/motion.js';
 /* #1770 C5 — device id + presence-cookie set/clear extracted into the
@@ -49,7 +50,6 @@ const SF_SCROLL_TIMEOUT_MS = 5000;
 
 const SF_POLL_MS      = 2500;                       // follower poll cadence
 const SF_PRESENCE_KEY = 'ihymns_sf_presence';       // sessionStorage: {token, rev}
-const SF_CODE_RE      = /^[A-Z0-9]{4,12}$/;
 /* #2073 — per-DEVICE (not per-session) so a congregant's usual seat in the
    choir keeps their pick across services, the same durability class as
    `deviceId()` itself. Holds a voice NUMBER as a string, or is absent for
@@ -162,8 +162,13 @@ export class ServiceFollow {
             window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
         } catch (_e) { /* ignore — worst case the param lingers in the bar */ }
 
-        const code = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
-        if (!SF_CODE_RE.test(code)) { return; }
+        const { code, reason } = classifyJoinCode(raw);
+        if (reason) {
+            /* #2423 — a link whose code can never be right used to do nothing at all (rule #33:
+               an unread instruction fails silently). Say so, in the reason's own words. */
+            this.app.showToast('That link’s code didn’t work. ' + joinMessage(reason), 'warning', 6000);
+            return;
+        }
         this._confirmJoinFromDeepLink(code);
     }
 
@@ -189,15 +194,22 @@ export class ServiceFollow {
         if (raw === null) { return; }
         /* Strip-then-validate (see live-follow.js): tolerate spaces, hyphens, NBSP
            and iOS smart-punctuation in a re-typed code rather than rejecting it. */
-        const code = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
-        if (!SF_CODE_RE.test(code)) {
-            this.app.showToast('That doesn’t look like a valid service code.', 'warning');
-            return;
-        }
+        const { code, reason } = classifyJoinCode(raw);
+        if (reason) { this.app.showToast(joinMessage(reason), 'warning', 6000); return; }
         await this._doJoin(code);
     }
 
-    async _doJoin(code) {
+    /**
+     * Join a church service by code. (#2423) Every refusal is read by its HTTP status plus the
+     * server's `reason` word and shown in its own plain sentence. A code that is not a live
+     * church-service code may be a Go Live code, so it is tried as one — once, and the two
+     * answers are combined so a rotated service code is never shown as "session not found".
+     *
+     * @param {string} code      tidy upper-case code
+     * @param {{fromLive?: boolean}} [opts] fromLive: the Go Live box sent us here, so do not send it back
+     * @returns {Promise<{joined: boolean, reason: (string|null)}>}
+     */
+    async _doJoin(code, opts = {}) {
         try {
             const r = await this._api('service_join', { method: 'POST', body: { code: code, presenceDeviceId: deviceId() } });
             /* Maintenance/unavailable env (503) — the anonymous congregant doesn't
@@ -205,30 +217,26 @@ export class ServiceFollow {
             if (r.status === 503 || (r.data && r.data.maintenance)) {
                 const why = (r.data && r.data.maintenance) ? 'down for maintenance' : 'briefly unavailable';
                 this.app.showToast('iHymns is ' + why + ' — try the code again in a minute. The code is fine.', 'warning', 6000);
-                return;
+                return { joined: false, reason: 'unavailable' };
             }
             if (!r.httpOk || !r.data || !r.data.ok) {
-                /* No Service-Mode (#1335) session matched this code. It may be a
-                   worship-team "Go Live" (#1268) code instead: the two systems are
-                   distinct, but a congregant only ever sees this one prominent
-                   "Join a live service" button (the #1268 "Join Live" lives per-song
-                   on the song page), so transparently fall back to the Live-Follow
-                   join. live-follow.js#_doJoin starts following on success and shows
-                   its own "session not found" toast on a genuinely bad code, so we
-                   don't double-toast here. (#1386 — unify the discoverable join.) */
-                if (this.app.liveFollow && typeof this.app.liveFollow._doJoin === 'function') {
-                    await this.app.liveFollow._doJoin(code);
-                    return;
+                const reason = (r.data && r.data.reason) || (r.status === 429 ? 'rate_limited' : 'code_not_active');
+                /* Only a "this is not a live service code" answer may be a Go Live code; every other
+                   refusal (wrong site, ended, too many tries, a typo) is final and says so. */
+                if (reason === 'code_not_active' && !opts.fromLive
+                    && this.app.liveFollow && typeof this.app.liveFollow._doJoin === 'function') {
+                    const lf = await this.app.liveFollow._doJoin(code, { fromService: true });
+                    if (lf && lf.joined) { return lf; }
+                    const lfReason = lf && lf.reason;
+                    if (lfReason && JOIN_STOP_REASONS.includes(lfReason)) {
+                        this.app.showToast(joinMessage(lfReason), 'danger', 7000);
+                    } else {
+                        this.app.showToast(JOIN_MESSAGE_NEITHER, 'danger', 8000);
+                    }
+                    return { joined: false, reason: 'neither' };
                 }
-                /* Fallback wording matches the server's single join-failure
-                   message (#1621). The server always sends `error` on this
-                   path, so this only renders if that ever changes — but a
-                   congregant seeing two different explanations for the same
-                   refusal, depending on which layer answered, is exactly the
-                   kind of inconsistency nobody notices until they are standing
-                   in a service trying to join. */
-                this.app.showToast((r.data && r.data.error) || 'That code has expired. Check the screen for the new code.', 'danger');
-                return;
+                this.app.showToast(joinMessage(reason, r.data && r.data.error), 'danger', 7000);
+                return { joined: false, reason };
             }
             this.token = r.data.presenceToken;
             this.rev = (typeof r.data.revision === 'number') ? r.data.revision : 0;
@@ -240,8 +248,10 @@ export class ServiceFollow {
             this._syncRoundState(r.data.state);
             showFollowerRun(r.data.state && r.data.state.run);
             this._applyState(r.data.currentSongId, r.data.componentIndex, r.data.songUnavailable === true);
+            return { joined: true, reason: null };
         } catch (_e) {
-            this.app.showToast('Could not join the service (network error).', 'danger');
+            this.app.showToast('Could not join the service (network error). Check your connection and try again.', 'danger');
+            return { joined: false, reason: 'network' };
         }
     }
 

@@ -23039,10 +23039,14 @@ paths:
         Mints a STATELESS per-follower token (nothing persisted
         server-side) purely so `live_follow_poll` can bucket its rate
         limiter per follower instead of per shared NAT IP; the session
-        CODE remains the real access control. Rate-limited to 120 / 60s
-        per IP (generous — a whole congregation joins over a minute or
-        two behind one church-wifi IP). Missing/expired/wrong code all
-        return the SAME 404 message (anti-probe). Byte-identical for every
+        CODE remains the real access control. Only FAILED joins count
+        towards the 300 / 60s per-IP limit (#2423), so a whole congregation
+        joining behind one church-wifi IP is never throttled by its own
+        successes. Every refusal carries a machine `reason` word (400
+        `empty` / `wrong_length` / `bad_characters`; 404 `service_code`
+        = this is a church-service code, `wrong_channel`, `not_found`;
+        429 `rate_limited`) plus a plain sentence in `error`; clients
+        branch on status + reason, never the sentence. Byte-identical for every
         client — see the `post` operation on this SAME path for the #1770
         additive presence-minting mode.
       parameters:
@@ -23076,10 +23080,13 @@ paths:
                   revision: { type: integer }
         "400":
           description: Invalid session code
-          content: { application/json: { schema: { type: object, properties: { ok: { type: boolean, example: false }, error: { type: string } } } } }
+          content: { application/json: { schema: { type: object, properties: { ok: { type: boolean, example: false }, reason: { type: string, enum: [empty, wrong_length, bad_characters] }, error: { type: string } } } } }
         "404":
-          description: Session not found, expired, or the code is wrong (identical message for all three)
-          content: { application/json: { schema: { type: object, properties: { ok: { type: boolean, example: false }, error: { type: string } } } } }
+          description: No such session. `reason` is `service_code` (a church-service code), `wrong_channel` (a code from another environment) or `not_found`.
+          content: { application/json: { schema: { type: object, properties: { ok: { type: boolean, example: false }, reason: { type: string, enum: [service_code, wrong_channel, not_found] }, error: { type: string } } } } }
+        "429":
+          description: Too many FAILED join attempts from this network address (`reason` rate_limited)
+          content: { application/json: { schema: { type: object, properties: { ok: { type: boolean, example: false }, reason: { type: string }, error: { type: string } } } } }
     post:
       operationId: liveFollowJoinPresence
       tags: [Live Follow]
@@ -23592,11 +23599,17 @@ paths:
                         type: string
                         description: Same, for a light backdrop. Absent when the church has no picture suitable for one (for example only a white-on-dark `reversed` logo).
         "400":
-          description: Missing/invalid code or presenceDeviceId
-          content: { application/json: { schema: { type: object, properties: { ok: { type: boolean, example: false }, error: { type: string } } } } }
+          description: Refused from the text alone. `reason` is `empty`, `wrong_length`, `bad_characters` (codes never use I, L, O, U, 0, 1) or `bad_request` (no device id).
+          content: { application/json: { schema: { type: object, properties: { ok: { type: boolean, example: false }, reason: { type: string }, error: { type: string } } } } }
         "404":
-          description: Code not active — expired, unknown, or wrong (identical message for all three)
-          content: { application/json: { schema: { type: object, properties: { ok: { type: boolean, example: false }, error: { type: string } } } } }
+          description: Code not usable. `reason` is `wrong_channel` (a code from another environment) or `code_not_active` (expired, rotated away or unknown).
+          content: { application/json: { schema: { type: object, properties: { ok: { type: boolean, example: false }, reason: { type: string, enum: [wrong_channel, code_not_active] }, error: { type: string } } } } }
+        "410":
+          description: The service's planned end has passed (`reason` service_ended). Added so a person is not let in and then dropped on their first check.
+          content: { application/json: { schema: { type: object, properties: { ok: { type: boolean, example: false }, reason: { type: string, example: service_ended }, error: { type: string } } } } }
+        "429":
+          description: Too many FAILED join attempts from this network address (`reason` rate_limited)
+          content: { application/json: { schema: { type: object, properties: { ok: { type: boolean, example: false }, reason: { type: string }, error: { type: string } } } } }
         "405":
           description: POST method required
 

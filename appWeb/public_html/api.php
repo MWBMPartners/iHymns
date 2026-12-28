@@ -28017,9 +28017,12 @@ if ($action !== null) {
         }
 
         case 'live_follow_join': {
-            $code = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string)($_GET['code'] ?? '')));
-            if (!preg_match('/^[A-Z0-9]{4,12}$/', $code)) { sendJson(['ok' => false, 'error' => 'Invalid session code.'], 400); break; }
             require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'service_mode.php';
+            /* #2423 — a typed code that can never be right (a letter or number no code
+               contains, or the wrong length) is refused from the text alone, with its own
+               reason word, before any database work or rate-limit cost. */
+            [$code, $codeProblem] = serviceMode_classifyJoinCode((string)($_GET['code'] ?? ''));
+            if ($codeProblem !== null) { sendJson(serviceMode_joinFailBody($codeProblem), 400); break; }
             $liveIp = $_SERVER['REMOTE_ADDR'] ?? '';
 
             /* Join is infrequent (once per follower) but a whole congregation
@@ -28031,8 +28034,14 @@ if ($action !== null) {
                service_join/service_poll (rule #26 / #1377). Unchanged by
                #1770 C3 — this is still the pre-token, correct rate-limit
                class (I2). */
-            checkRateLimit('live_follow_join', $liveIp, 120, 60, true);
-            recordRateLimitHit('live_follow_join', $liveIp);
+            /* #2423 (R12) — like service_join (#1636), ONLY FAILED joins spend this budget. It used
+               to record every attempt, so a church of more than 120 people joining behind one
+               wifi address in a minute was locked out by its own successes. A correct code
+               never costs anything; a code-guesser produces only failures and is throttled. */
+            if (!checkRateLimit('live_follow_join', $liveIp, 300, 60, false)) {
+                logActivity('live.session.join', 'live_session', '', ['reason' => 'rate_limited'], 'failure');
+                sendJson(serviceMode_joinFailBody('rate_limited'), 429); break;
+            }
 
             /* #1770 C3 — ADDITIVE POST mode (req #3/#6): a POST body carrying
                a valid presenceDeviceId opts a follower into a
@@ -28090,6 +28099,14 @@ if ($action !== null) {
             /* Identical message for missing / expired / wrong code so liveness
                can't be probed cheaply (combined with the rate limit). */
             if (!$row) {
+                /* #2423 (R12) — the failure is what spends the join budget (see the check above). */
+                recordRateLimitHit('live_follow_join', $liveIp, false);
+                /* #2423 — a church-service code typed into the Go Live box: say so, because the
+                   person has a real, working code and only the box is wrong. */
+                if (serviceMode_serviceCodeHere($db, $code, $channel)) {
+                    logActivity('live.session.join', 'live_session', '', ['reason' => 'service_code'], 'failure');
+                    sendJson(serviceMode_joinFailBody('service_code'), 404); break;
+                }
                 /* #1792 — before the deliberately-opaque generic message, check
                    whether this well-formed code is live on ANOTHER channel: the
                    "host on my laptop's dev URL, join on my phone's live PWA"
@@ -28101,13 +28118,13 @@ if ($action !== null) {
                    above (recordRateLimitHit), so this adds no free oracle. */
                 if (serviceMode_codeOnOtherChannel($db, $code, $channel)) {
                     logActivity('live.session.join', 'live_session', '', ['reason' => 'wrong_channel'], 'failure');
-                    sendJson(['ok' => false, 'error' => SERVICE_MODE_WRONG_CHANNEL_MESSAGE], 404); break;
+                    sendJson(serviceMode_joinFailBody('wrong_channel'), 404); break;
                 }
                 /* §3.2 breadcrumb — no numeric id to log (nothing matched); the
                    reason is generic on purpose (never the code, never "wrong
                    code" vs "expired" — that would re-open the anti-probe leak). */
                 logActivity('live.session.join', 'live_session', '', ['reason' => 'not_found_or_stale'], 'failure');
-                sendJson(['ok' => false, 'error' => 'Session not found or ended.'], 404); break;
+                sendJson(serviceMode_joinFailBody('not_found'), 404); break;
             }
 
             /* Mint a per-follower token (16 random bytes → 32 hex chars). It is
@@ -28745,20 +28762,22 @@ if ($action !== null) {
                requires instead of exiting silently inside the helper. */
             if (!checkRateLimit('service_join', $svcIp, 300, 60, false, null)) {
                 logActivity('service.presence.join', 'organisation', '', ['reason' => 'rate_limited'], 'failure');
-                sendJson(['ok' => false, 'error' => 'Too many join attempts from this network. Please wait a moment and try again.'], 429);
+                sendJson(serviceMode_joinFailBody('rate_limited'), 429);
                 break;
             }
 
             $body = json_decode(file_get_contents('php://input'), true);
             if (!is_array($body)) { $body = []; }
-            $code   = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string)($body['code'] ?? '')));
+            /* #2423 — see live_follow_join: a typed code that can never be right gets its own reason word. */
+            [$code, $codeProblem] = serviceMode_classifyJoinCode((string)($body['code'] ?? ''));
             $venueId = (int)($body['venueId'] ?? 0);  /* OPTIONAL — 0 = resolve by code+channel alone (congregant typed it off the screen). */
             $deviceId = preg_replace('/[^A-Za-z0-9\-]/', '', (string)($body['presenceDeviceId'] ?? ''));
             $deviceId = mb_substr($deviceId, 0, 64);
             /* #1406 — optional client-declared role (congregant | projector),
                fail-open to 'congregant' on anything unrecognised or absent. */
             $joinRole = serviceMode_cleanPresenceRole($body['role'] ?? null);
-            if ($code === '' || $deviceId === '') { sendJson(['ok' => false, 'error' => 'Invalid join request.'], 400); break; }
+            if ($codeProblem !== null) { sendJson(serviceMode_joinFailBody($codeProblem), 400); break; }
+            if ($deviceId === '') { sendJson(['ok' => false, 'reason' => 'bad_request', 'error' => 'Invalid join request.'], 400); break; }
 
             $db = getDbMysqli();
             $channel = serviceMode_channel();
@@ -28797,14 +28816,22 @@ if ($action !== null) {
                    (anti-probe opacity preserved; see the helper's doc-block). */
                 if (serviceMode_codeOnOtherChannel($db, $code, $channel)) {
                     logActivity('service.presence.join', 'organisation', '', ['reason' => 'wrong_channel', 'channel' => $channel], 'failure');
-                    sendJson(['ok' => false, 'error' => SERVICE_MODE_WRONG_CHANNEL_MESSAGE], 404);
+                    sendJson(serviceMode_joinFailBody('wrong_channel'), 404);
                     break;
                 }
                 logActivity('service.presence.join', 'organisation', '', ['reason' => $joinFailReason ?? 'code_not_active', 'channel' => $channel], 'failure');
-                sendJson(['ok' => false, 'error' => 'That code has expired. Check the screen for the new code.'], 404);
+                sendJson(serviceMode_joinFailBody('code_not_active'), 404);
                 break;
             }
             $sessionId = (int)$sess['Id'];
+            /* #2423 — a service past its planned end used to ACCEPT the join (the code was still
+               "live" and the leader's screen still beating) and then drop the person on their very
+               first check, because their pass was born already expired. Say so plainly instead. */
+            if (!empty($sess['SessionExpiresAt']) && strtotime((string)$sess['SessionExpiresAt'] . ' UTC') <= time()) {
+                logActivity('service.presence.join', 'organisation', '', ['reason' => 'service_ended', 'channel' => $channel, 'session_id' => $sessionId], 'failure');
+                sendJson(serviceMode_joinFailBody('service_ended'), 410);
+                break;
+            }
 
             /* Resolve the session's ExpiresAt (the resolved-UTC occurrence end) +
                its current broadcast state for an immediate follow. */

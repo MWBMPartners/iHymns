@@ -1,0 +1,124 @@
+<?php
+/**
+ * iHymns - live services, start to finish, over real HTTP (#2423, phase 0)
+ *
+ * ELI5: starts two real copies of the site (alpha and live) on a throw-away database
+ * and plays both kinds of live session the way people do: a leader starts, phones join
+ * with the code, the leader changes song, the phones see it, the leader ends. It also
+ * tries the wrong turns (wrong kind of code, bad letters, old code, the other site)
+ * and checks that each one gets a plain message with a machine reason word.
+ *
+ * Needs IHYMNS_TEST_DSN; prints SKIP loudly without it.
+ * USAGE: IHYMNS_TEST_DSN="host=127.0.0.1;port=43811;user=root;pass=" php tests/php/test-live-services-e2e.php
+ */
+require_once __DIR__ . '/lib/live_http_harness.php';
+
+$pass = 0; $fail = 0;
+function ok(bool $c, string $m): void { global $pass, $fail; if ($c) { $pass++; } else { $fail++; echo "FAIL: $m\n"; } }
+
+$ctx = lh_boot('ihymns_t2423_e2e');
+if ($ctx === null) { echo "SKIP (NOT RUN): no IHYMNS_TEST_DSN or database unreachable.\n"; exit(0); }
+$seed = lh_seed($ctx);
+$T = $seed['token'];
+$today = gmdate('Y-m-d');
+try {
+    /* ---- Go Live (quick) ---- */
+    $c = lh_call($ctx, 'alpha', 'live_follow_create', ['bearer' => $T, 'body' => ['songId' => 'CP-1']]);
+    $goCode = (string)($c['data']['code'] ?? '');
+    ok($c['status'] === 200 && strlen($goCode) === 6, 'Go Live: create gives a 6-character code');
+    $j = lh_call($ctx, 'alpha', 'live_follow_join', ['query' => '&code=' . rawurlencode($goCode), 'ip' => '10.1.1.1']);
+    ok($j['status'] === 200 && !empty($j['data']['ok']), 'Go Live: a phone joins with the code');
+    $jl = lh_call($ctx, 'alpha', 'live_follow_join', ['query' => '&code=' . rawurlencode(' ' . strtolower(substr($goCode, 0, 3)) . ' ' . strtolower(substr($goCode, 3))), 'ip' => '10.1.1.2']);
+    ok($jl['status'] === 200, 'Go Live: lower case and spaces are accepted');
+    $u = lh_call($ctx, 'alpha', 'live_follow_update', ['bearer' => $T, 'body' => ['code' => $goCode, 'songId' => 'CP-2']]);
+    ok($u['status'] === 200, 'Go Live: the leader changes song');
+    $p = lh_call($ctx, 'alpha', 'live_follow_poll', ['query' => '&code=' . $goCode . '&since=0', 'ip' => '10.1.1.1']);
+    ok(($p['data']['currentSongId'] ?? '') === 'CP-2', 'Go Live: the phone sees the new song');
+    $wc = lh_call($ctx, 'production', 'live_follow_join', ['query' => '&code=' . rawurlencode($goCode), 'ip' => '10.1.1.3']);
+    ok($wc['status'] === 404 && ($wc['data']['reason'] ?? '') === 'wrong_channel', 'Go Live: a code from the other site says wrong site');
+    $e = lh_call($ctx, 'alpha', 'live_follow_leave', ['bearer' => $T, 'body' => ['code' => $goCode]]);
+    $after = lh_call($ctx, 'alpha', 'live_follow_join', ['query' => '&code=' . rawurlencode($goCode), 'ip' => '10.1.1.4']);
+    ok($after['status'] === 404, 'Go Live: joining after the end fails');
+
+    /* ---- Church service ---- */
+    $s = lh_call($ctx, 'alpha', 'service_session_start', ['bearer' => $T, 'body' => ['venueId' => 1, 'occurrenceDate' => $today]]);
+    $sid = (int)($s['data']['sessionId'] ?? 0); $svcCode = (string)($s['data']['code'] ?? '');
+    ok($s['status'] === 200 && $sid > 0 && strlen($svcCode) === 6, 'Service: start gives a session and a 6-character code');
+    $dev1 = 'dev-aaaaaaaa-0001'; $dev2 = 'dev-aaaaaaaa-0002';
+    $a = lh_call($ctx, 'alpha', 'service_join', ['body' => ['code' => $svcCode, 'presenceDeviceId' => $dev1], 'ip' => '10.2.2.2']);
+    $b = lh_call($ctx, 'alpha', 'service_join', ['body' => ['code' => $svcCode, 'presenceDeviceId' => $dev2], 'ip' => '10.2.2.2']);
+    $tokA = (string)($a['data']['presenceToken'] ?? ''); $tokB = (string)($b['data']['presenceToken'] ?? '');
+    ok($a['status'] === 200 && strlen($tokA) === 43 && $b['status'] === 200 && strlen($tokB) === 43, 'Service: two phones on one network address both join');
+    $bc = lh_call($ctx, 'alpha', 'service_broadcast', ['bearer' => $T, 'body' => ['sessionId' => $sid, 'songId' => 'CP-3']]);
+    ok($bc['status'] === 200, 'Service: the leader changes song (status ' . $bc['status'] . ')');
+    foreach ([[$tokA, 'A'], [$tokB, 'B']] as [$tk, $n]) {
+        $pp = lh_call($ctx, 'alpha', 'service_poll', ['query' => '&presenceToken=' . $tk . '&since=0', 'ip' => '10.2.2.2']);
+        ok(($pp['data']['currentSongId'] ?? '') === 'CP-3', "Service: phone $n sees the new song");
+    }
+    $x = lh_call($ctx, 'production', 'service_poll', ['query' => '&presenceToken=' . $tokA . '&since=0', 'ip' => '10.2.2.2']);
+    ok(($x['data']['active'] ?? null) === false, 'Service: the other site cannot follow this session');
+    $xj = lh_call($ctx, 'production', 'service_join', ['body' => ['code' => $svcCode, 'presenceDeviceId' => 'dev-aaaaaaaa-0009'], 'ip' => '10.2.2.9']);
+    ok($xj['status'] === 404 && ($xj['data']['reason'] ?? '') === 'wrong_channel', 'Service: the other site says wrong site');
+
+    /* per-phone poll limit: one phone cannot use up another phone's budget on the same network address */
+    $last = 0;
+    for ($i = 0; $i < 45; $i++) { $r = lh_call($ctx, 'alpha', 'service_poll', ['query' => '&presenceToken=' . $tokA . '&since=0', 'ip' => '10.2.2.2']); $last = $r['status']; }
+    $other = lh_call($ctx, 'alpha', 'service_poll', ['query' => '&presenceToken=' . $tokB . '&since=0', 'ip' => '10.2.2.2']);
+    ok($last === 429 && $other['status'] === 200, 'Service: polling limit is per phone, not per network address');
+
+    /* ---- wrong turns ---- */
+    $cases = [
+        ['', 400, 'empty'], ['ABC', 400, 'wrong_length'], ['ABCDEFG', 400, 'wrong_length'], ['AB1OIL', 400, 'bad_characters'],
+    ];
+    foreach ($cases as [$code, $st, $why]) {
+        $g = lh_call($ctx, 'alpha', 'live_follow_join', ['query' => '&code=' . rawurlencode($code), 'ip' => '10.3.3.3']);
+        $v = lh_call($ctx, 'alpha', 'service_join', ['body' => ['code' => $code, 'presenceDeviceId' => 'dev-bbbbbbbb-0001'], 'ip' => '10.3.3.3']);
+        ok($g['status'] === $st && ($g['data']['reason'] ?? '') === $why && ($g['data']['error'] ?? '') !== '', "Go Live join, code '$code' -> $why");
+        ok($v['status'] === $st && ($v['data']['reason'] ?? '') === $why && ($v['data']['error'] ?? '') !== '', "Service join, code '$code' -> $why");
+    }
+    $cross = lh_call($ctx, 'alpha', 'live_follow_join', ['query' => '&code=' . rawurlencode($svcCode), 'ip' => '10.3.3.4']);
+    ok($cross['status'] === 404 && ($cross['data']['reason'] ?? '') === 'service_code', 'A church-service code typed into Go Live is recognised');
+    $nope = lh_call($ctx, 'alpha', 'service_join', ['body' => ['code' => 'ZZZZZZ', 'presenceDeviceId' => 'dev-bbbbbbbb-0002'], 'ip' => '10.3.3.5']);
+    ok($nope['status'] === 404 && ($nope['data']['reason'] ?? '') === 'code_not_active', 'An unknown church-service code says it is not active');
+
+    /* an old code after two rotations */
+    $r1 = lh_call($ctx, 'alpha', 'service_code_rotate', ['bearer' => $T, 'body' => ['sessionId' => $sid]]);
+    $r2 = lh_call($ctx, 'alpha', 'service_code_rotate', ['bearer' => $T, 'body' => ['sessionId' => $sid]]);
+    $old = lh_call($ctx, 'alpha', 'service_join', ['body' => ['code' => $svcCode, 'presenceDeviceId' => 'dev-bbbbbbbb-0003'], 'ip' => '10.3.3.6']);
+    ok($old['status'] === 404 && ($old['data']['reason'] ?? '') === 'code_not_active', 'Service: an old rotated-away code says it is not active');
+    $newCode = (string)($r2['data']['code'] ?? '');
+    $okNew = lh_call($ctx, 'alpha', 'service_join', ['body' => ['code' => $newCode, 'presenceDeviceId' => 'dev-bbbbbbbb-0004'], 'ip' => '10.3.3.7']);
+    ok($okNew['status'] === 200, 'Service: the current code still works after rotating');
+
+    /* a service past its planned end */
+    $pastEnd = gmdate('Y-m-d H:i:s', time() - 600);
+    $ctx['db']->query("UPDATE tblLiveFollowSessions SET ExpiresAt = '$pastEnd' WHERE Id = $sid");
+    $late = lh_call($ctx, 'alpha', 'service_join', ['body' => ['code' => $newCode, 'presenceDeviceId' => 'dev-bbbbbbbb-0005'], 'ip' => '10.3.3.8']);
+    ok($late['status'] === 410 && ($late['data']['reason'] ?? '') === 'service_ended', 'Service: joining past the planned end says the service has ended');
+    $ctx['db']->query("UPDATE tblLiveFollowSessions SET ExpiresAt = DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 HOUR) WHERE Id = $sid");
+
+    /* many successful joins from one network address never use up the limit (R12) */
+    $allOk = true;
+    for ($i = 0; $i < 130; $i++) {
+        $g = lh_call($ctx, 'alpha', 'service_join', ['body' => ['code' => $newCode, 'presenceDeviceId' => sprintf('dev-cccccccc-%04d', $i)], 'ip' => '10.4.4.4']);
+        if ($g['status'] !== 200) { $allOk = false; break; }
+    }
+    ok($allOk, 'Service: 130 phones on one network address all join');
+    $c2 = lh_call($ctx, 'alpha', 'live_follow_create', ['bearer' => $T, 'body' => ['songId' => 'CP-1']]);
+    $code2 = (string)($c2['data']['code'] ?? '');
+    $allOk = true;
+    for ($i = 0; $i < 130; $i++) {
+        $g = lh_call($ctx, 'alpha', 'live_follow_join', ['query' => '&code=' . rawurlencode($code2), 'ip' => '10.5.5.5']);
+        if ($g['status'] !== 200) { $allOk = false; break; }
+    }
+    ok($allOk, 'Go Live: 130 phones on one network address all join');
+
+    $end = lh_call($ctx, 'alpha', 'service_session_end', ['bearer' => $T, 'body' => ['sessionId' => $sid]]);
+    ok($end['status'] === 200, 'Service: the leader ends the service');
+    $pe = lh_call($ctx, 'alpha', 'service_poll', ['query' => '&presenceToken=' . $tokB . '&since=0', 'ip' => '10.2.2.8']);
+    ok(($pe['data']['active'] ?? null) === false, 'Service: phones see that it ended');
+} finally {
+    lh_stop($ctx);
+}
+echo "live services e2e: $pass passed, $fail failed\n";
+exit($fail === 0 ? 0 : 1);
