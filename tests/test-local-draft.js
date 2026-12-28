@@ -37,6 +37,7 @@ for (const k of ['window', 'document', 'Event', 'HTMLElement']) {
 const C = await import(pathToFileURL(path.join(JS, 'constants.js')).href);
 const M = await import(pathToFileURL(path.join(JS, 'modules', 'local-draft.js')).href);
 const PFX = C.STORAGE_ADMIN_DRAFT_PREFIX;
+const T = M.currentTabId(window);   /* this tab's id (re-check finding 12) */
 
 function memStore(limitBytes = Infinity) {
     const m = new Map();
@@ -140,7 +141,7 @@ ok('a Restore banner is offered and says so in text', !!bar && /unsaved changes/
 bar.querySelector('button.btn-outline-secondary').click();
 ok('Delete removes the draft and the banner', M.readDraft(ts, 3, 'tunes', 'new') === null && !window.document.querySelector('[data-draft-banner]'));
 tf.querySelector('[name=title]').value = 'C'; h.flush();
-tf.dispatchEvent(new window.Event('submit', { cancelable: true }));
+tf.dispatchEvent(new window.Event('submit', { cancelable: true, bubbles: true }));
 /* #2395: Submit is not a confirmed save — the draft is kept and only marked "sent". */
 ok('submitting the form keeps the draft (not yet a confirmed save)', M.readDraft(ts, 3, 'tunes', 'new') !== null);
 ok('...and marks it as sent', typeof M.readDraft(ts, 3, 'tunes', 'new').sentAt === 'number');
@@ -148,7 +149,7 @@ ok('...and marks it as sent', typeof M.readDraft(ts, 3, 'tunes', 'new').sentAt =
    never later from whatever message happens to be on screen. */
 const bodyNow = window.document.body;
 const back1 = mkForm('<input name="title" value="A"><button type="submit">Save</button>');
-M.settleSentDrafts(ts, 3, window.document);
+M.settleSentDrafts(ts, 3, window.document, T);
 ok('a first page with no success message keeps the draft', M.readDraft(ts, 3, 'tunes', 'new') !== null);
 ok('...and it is no longer marked as sent', M.readDraft(ts, 3, 'tunes', 'new').sentAt === undefined);
 const h2 = M.trackDraft(back1, 'tunes:new', { storage: ts, userId: 3, now: () => 9 });
@@ -156,15 +157,15 @@ const bar2 = h2.offer();
 ok('...and is offered back', !!bar2);
 bar2 && bar2.remove();
 const errBox = window.document.createElement('div'); errBox.className = 'alert alert-danger'; errBox.textContent = 'Save failed'; bodyNow.appendChild(errBox);
-back1.dispatchEvent(new window.Event('submit', { cancelable: true }));
-M.settleSentDrafts(ts, 3, window.document);
+back1.dispatchEvent(new window.Event('submit', { cancelable: true, bubbles: true }));
+M.settleSentDrafts(ts, 3, window.document, T);
 const h3 = M.trackDraft(back1, 'tunes:new', { storage: ts, userId: 3, now: () => 10 });
 const bar3 = h3.offer();
 ok('a page showing an error keeps the draft and offers it', !!bar3 && M.readDraft(ts, 3, 'tunes', 'new') !== null);
 bar3 && bar3.remove(); errBox.remove();
-back1.dispatchEvent(new window.Event('submit', { cancelable: true }));
+back1.dispatchEvent(new window.Event('submit', { cancelable: true, bubbles: true }));
 const okBox = window.document.createElement('div'); okBox.className = 'alert alert-success'; okBox.textContent = 'Saved'; bodyNow.appendChild(okBox);
-M.settleSentDrafts(ts, 3, window.document);
+M.settleSentDrafts(ts, 3, window.document, T);
 ok('a first page showing a success message deletes the draft', M.readDraft(ts, 3, 'tunes', 'new') === null);
 okBox.remove();
 
@@ -203,15 +204,15 @@ const es = memStore();
 const ef = mkForm('<input name="title" value="A"><button type="submit">Save</button>');
 const eh = M.trackDraft(ef, 'tunes:7', { storage: es, userId: 3, now: () => 20 });
 ef.querySelector('[name=title]').value = 'typed'; eh.flush();
-ef.dispatchEvent(new window.Event('submit', { cancelable: true }));
-M.settleSentDrafts(es, 3, docWith('<div class="alert alert-success">Saved</div>'));
+ef.dispatchEvent(new window.Event('submit', { cancelable: true, bubbles: true }));
+M.settleSentDrafts(es, 3, docWith('<div class="alert alert-success">Saved</div>'), T);
 ok('S4 case 1: after a good save the draft is gone at the first page load', M.readDraft(es, 3, 'tunes', '7') === null);
 /* Case 2: refused save, then (at open time) an unrelated success message is on screen. */
 const ef2 = mkForm('<input name="title" value="A"><button type="submit">Save</button>');
 const eh2 = M.trackDraft(ef2, 'tunes:8', { storage: es, userId: 3, now: () => 21 });
 ef2.querySelector('[name=title]').value = 'precious typing'; eh2.flush();
-ef2.dispatchEvent(new window.Event('submit', { cancelable: true }));
-M.settleSentDrafts(es, 3, docWith('<div class="alert alert-danger">The save was refused</div>'));
+ef2.dispatchEvent(new window.Event('submit', { cancelable: true, bubbles: true }));
+M.settleSentDrafts(es, 3, docWith('<div class="alert alert-danger">The save was refused</div>'), T);
 ok('S4 case 2: a refused save keeps the typing', M.readDraft(es, 3, 'tunes', '8') !== null && M.readDraft(es, 3, 'tunes', '8').sentAt === undefined);
 const later = M.trackDraft(ef2, 'tunes:8', { storage: es, userId: 3, now: () => 22 });
 window.document.body.insertAdjacentHTML('beforeend', '<div class="alert alert-success">Something else saved</div>');
@@ -223,9 +224,61 @@ const eh3 = M.trackDraft(ef3, 'tunes:9', { storage: es, userId: 3, now: () => 23
 ef3.querySelector('[name=title]').value = 'x'; eh3.flush();
 M.writeDraft(es, 3, 'tunes', '9', { page: '/manage/other', entries: M.snapshotForm(ef3, { title: 'A' }) });
 { const d = M.readDraft(es, 3, 'tunes', '9'); d.sentAt = 1; es.setItem(M.draftKey(3, 'tunes', '9'), JSON.stringify(d)); }
-M.settleSentDrafts(es, 3, docWith('<div class="alert alert-success">Saved</div>'));
+M.settleSentDrafts(es, 3, docWith('<div class="alert alert-success">Saved</div>'), T);
 ok('a draft sent from a different page is kept, not settled by this page\'s message', M.readDraft(es, 3, 'tunes', '9') !== null);
 ok('an explicit remove() (a confirmed AJAX save) deletes the draft', (() => { tf.querySelector('[name=title]').value = 'D'; h.flush(); h.remove(); return M.readDraft(ts, 3, 'tunes', 'new') === null; })());
+
+
+/* Re-check finding 11: a submit that another handler cancelled (no request is sent) must NOT mark the draft sent. */
+{
+    const cs = memStore();
+    const cf = mkForm('<input name="title" value="A"><button type="submit">Save</button>');
+    const ch = M.trackDraft(cf, 'tunes:c1', { storage: cs, userId: 3, now: () => 30 });
+    cf.querySelector('[name=title]').value = 'typed'; ch.flush();
+    cf.addEventListener('submit', (e) => e.preventDefault());   /* registered AFTER the draft's own listener */
+    cf.dispatchEvent(new window.Event('submit', { cancelable: true, bubbles: true }));
+    ok('F11: a cancelled submit (a handler registered later called preventDefault) does not mark the draft sent', M.readDraft(cs, 3, 'tunes', 'c1').sentAt === undefined);
+    const cf2 = mkForm('<input name="title" value="A"><button type="submit">Save</button>');
+    const ch2 = M.trackDraft(cf2, 'tunes:c2', { storage: cs, userId: 3, now: () => 31 });
+    cf2.querySelector('[name=title]').value = 'typed'; ch2.flush();
+    cf2.dispatchEvent(new window.Event('submit', { cancelable: true, bubbles: true }));
+    ok('F11: an ordinary submit still marks it sent', typeof M.readDraft(cs, 3, 'tunes', 'c2').sentAt === 'number');
+    ch.stop(); ch2.stop();
+}
+
+/* Re-check finding 12: "sent" belongs to the tab that sent it; another tab's page load must not settle it. */
+{
+    const xs = memStore();
+    const xf = mkForm('<input name="title" value="A"><button type="submit">Save</button>');
+    const xh = M.trackDraft(xf, 'tunes:t1', { storage: xs, userId: 3, now: () => 40 });
+    xf.querySelector('[name=title]').value = 'typed'; xh.flush();
+    xf.dispatchEvent(new window.Event('submit', { cancelable: true, bubbles: true }));
+    const sent = M.readDraft(xs, 3, 'tunes', 't1');
+    ok('F12: the sent mark records which tab sent it', typeof sent.sentTab === 'string' && sent.sentTab === T);
+    const r = M.settleSentDrafts(xs, 3, docWith('<div class="alert alert-success">Saved</div>'), 'another-tab');
+    ok('F12: another tab\'s page load neither deletes nor un-marks it', r.removed === 0 && r.kept === 0 && M.readDraft(xs, 3, 'tunes', 't1') !== null && typeof M.readDraft(xs, 3, 'tunes', 't1').sentAt === 'number');
+    const r2 = M.settleSentDrafts(xs, 3, docWith('<div class="alert alert-success">Saved</div>'), T);
+    ok('F12: the sending tab settles it', r2.removed === 1 && M.readDraft(xs, 3, 'tunes', 't1') === null);
+    ok('F12: with no tab id nothing is ever deleted', (() => {
+        const ys = memStore(); M.writeDraft(ys, 3, 'tunes', 'u', { page: '', entries: [{ key: 'a', base: 'x', value: 'y' }] }, 1);
+        const d = M.readDraft(ys, 3, 'tunes', 'u'); d.sentAt = 1; d.sentTab = ''; ys.setItem(M.draftKey(3, 'tunes', 'u'), JSON.stringify(d));
+        M.settleSentDrafts(ys, 3, docWith('<div class="alert alert-success">Saved</div>'), '');
+        return M.readDraft(ys, 3, 'tunes', 'u') !== null;
+    })());
+}
+
+/* Re-check finding 14: only a draft MARKED sent is ever settled; a typed-but-never-sent draft survives any success message. */
+{
+    const ns = memStore();
+    const nf = mkForm('<input name="title" value="A">');
+    const nh = M.trackDraft(nf, 'tunes:n1', { storage: ns, userId: 3, now: () => 50 });
+    nf.querySelector('[name=title]').value = 'precious'; nh.flush();
+    const r = M.settleSentDrafts(ns, 3, docWith('<div class="alert alert-success">Saved</div>'), T);
+    ok('F14: a draft that was never sent is not touched by a success message', r.removed === 0 && M.readDraft(ns, 3, 'tunes', 'n1') !== null);
+    { const d = M.readDraft(ns, 3, 'tunes', 'n1'); d.sentTab = T; ns.setItem(M.draftKey(3, 'tunes', 'n1'), JSON.stringify(d)); }
+    const r3 = M.settleSentDrafts(ns, 3, docWith('<div class="alert alert-success">Saved</div>'), T);
+    ok('F14: even carrying this tab\'s id, a draft with no sent mark is never settled', r3.removed === 0 && M.readDraft(ns, 3, 'tunes', 'n1') !== null);
+}
 
 /* wiring derived from the tree (review S4): settling happens once at page load, never inside offer() */
 {
@@ -234,7 +287,7 @@ ok('an explicit remove() (a confirmed AJAX save) deletes the draft', (() => { tf
     const um = strip(fs.readFileSync(path.join(JS, 'modules', 'unsaved-changes.js'), 'utf8'));
     const offerBody = ld.slice(ld.indexOf('const offer = () =>'), ld.indexOf('const stop = () =>'));
     ok('offer() never settles a draft from whatever message is on screen', offerBody.length > 50 && !/sentAt|saveConfirmed/.test(offerBody));
-    ok('the page-load arming settles sent drafts once, before offering any', /settleSentDrafts\(st, userId, doc\)/.test(um) && um.indexOf('settleSentDrafts(st') < um.indexOf('trackDraft(f'));
+    ok('the page-load arming settles sent drafts once, before offering any', /settleSentDrafts\(st, userId, doc, currentTabId\(win\)\)/.test(um) && um.indexOf('settleSentDrafts(st') < um.indexOf('trackDraft(f'));
 }
 
 /* wiring derived from the tree */

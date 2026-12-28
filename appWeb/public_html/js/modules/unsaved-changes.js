@@ -21,7 +21,7 @@
 
 import { chooseDialog } from '../utils/confirm-dialog.js';
 import { formatInstant } from '../utils/datetime.js';
-import { trackDraft, purgeDrafts, settleSentDrafts } from './local-draft.js';
+import { trackDraft, purgeDrafts, settleSentDrafts, currentTabId } from './local-draft.js';
 
 /** sessionStorage key holding the link a person meant to follow when they chose Save on a plain form. */
 export const CONTINUE_KEY = 'ihymns_unsaved_continue';
@@ -343,7 +343,7 @@ export function armDocument(doc = document, win = window, { toast = null, userId
     if (st) {
         purgeDrafts(st, userId);
         /* Review S4: drafts "sent" with a form submit are settled HERE, once, on the first page load after. */
-        settleSentDrafts(st, userId, doc);
+        settleSentDrafts(st, userId, doc, currentTabId(win));
         for (const f of Array.from(doc.querySelectorAll('form[data-draft]:not([data-draft="off"])'))) {
             if (!userId) continue;
             trackDraft(f, f.getAttribute('data-draft'), { storage: st, userId }).offer();

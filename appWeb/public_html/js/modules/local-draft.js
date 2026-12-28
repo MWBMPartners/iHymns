@@ -237,17 +237,40 @@ export function saveConfirmed(doc, want = {}) {
 }
 
 /**
+ * A short random id for THIS browser tab, kept in session storage (which is per tab). '' when session storage is
+ * unavailable. Used to tie a "sent" mark to the tab that sent it (re-check finding 12, #2395).
+ */
+export function currentTabId(win) {
+    try {
+        const st = (win || (typeof window !== 'undefined' ? window : null)).sessionStorage;
+        let id = st.getItem('ihymns_tab_id');
+        if (!id) {
+            id = Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
+            st.setItem('ihymns_tab_id', id);
+        }
+        return id;
+    } catch (_e) {
+        return '';
+    }
+}
+
+/**
  * Settle every draft that was "sent" with a form submit, ONCE, on the first page load after it
  * (review S4). A draft whose save is confirmed on this page is deleted; any other is kept and
  * offered back (its "sent" mark is removed). Never called later from an unrelated message:
  * deleting typing wrongly is data loss, offering an old draft wrongly is only a nuisance.
  * Returns { removed, kept }.
  */
-export function settleSentDrafts(storage, userId, doc) {
+export function settleSentDrafts(storage, userId, doc, tabId = currentTabId(doc && doc.defaultView)) {
     let removed = 0; let kept = 0;
     if (!userId) return { removed, kept };
     for (const e of listDrafts(storage, userId)) {
+        /* Only a draft MARKED sent is ever settled (typing that was never sent is never touched). */
         if (typeof e.draft.sentAt !== 'number') continue;
+        /* Re-check finding 12: "sent" belongs to the TAB that sent it. Another tab's page load must not delete
+           (or un-mark) it. With no tab id (session storage blocked) nothing is ever deleted; the draft is
+           offered back instead, which is only a nuisance, never a loss. */
+        if (!tabId || e.draft.sentTab !== tabId) continue;
         if (saveConfirmed(doc, { scope: e.scope, record: e.record, page: e.draft.page })) {
             removeDraft(storage, userId, e.scope, e.record); removed++;
         } else {
@@ -288,7 +311,7 @@ export function applyDraft(form, draft) {
  * Returns { flush(), remove(), offer(), stop() }. offer() shows the Restore banner
  * if a draft exists. Timers are injectable for tests.
  */
-export function trackDraft(form, spec, { storage, userId, setTimer = setTimeout, clearTimer = clearTimeout, now = () => Date.now(), beforeRestore = null } = {}) {
+export function trackDraft(form, spec, { storage, userId, setTimer = setTimeout, clearTimer = clearTimeout, now = () => Date.now(), beforeRestore = null, tabId = currentTabId(form.ownerDocument && form.ownerDocument.defaultView) } = {}) {
     const i = String(spec).indexOf(':');
     const scope = i < 0 ? String(spec) : String(spec).slice(0, i);
     const record = i < 0 ? 'new' : String(spec).slice(i + 1);
@@ -312,14 +335,19 @@ export function trackDraft(form, spec, { storage, userId, setTimer = setTimeout,
        send the person to sign in again. So Submit only marks the draft "sent"; it is
        settled ONCE, on the first page load after (settleSentDrafts()), or deleted when
        a caller reports a confirmed save by calling remove(). */
-    const markSent = () => {
+    const markSent = (e) => {
+        /* Re-check finding 11: this runs at the END of the event's travel (window, bubble phase, below), so a
+           handler that cancelled the submit (no request is sent) is seen. Another form's submit is ignored. */
+        if (e && (e.defaultPrevented || e.target !== form)) return;
         if (timer !== null) { clearTimer(timer); timer = null; flush(); }
         const d = readDraft(storage, userId, scope, record);
         if (!d) return;
         d.sentAt = now();
+        d.sentTab = tabId;
         try { storage.setItem(draftKey(userId, scope, record), JSON.stringify(d)); } catch (_e) { /* keep the draft as it was */ }
     };
-    form.addEventListener('submit', markSent);
+    const submitHost = (form.ownerDocument && form.ownerDocument.defaultView) || form.ownerDocument;
+    submitHost.addEventListener('submit', markSent);
     const offer = () => {
         const d = readDraft(storage, userId, scope, record);
         if (!d) return null;
@@ -348,12 +376,12 @@ export function trackDraft(form, spec, { storage, userId, setTimer = setTimeout,
     const stop = () => {
         form.removeEventListener('input', onChange);
         form.removeEventListener('change', onChange);
-        form.removeEventListener('submit', markSent);
+        submitHost.removeEventListener('submit', markSent);
         if (timer !== null) { clearTimer(timer); timer = null; }
     };
     return { flush, remove, offer, stop };
 }
 
 if (typeof window !== 'undefined') {
-    window.iHymnsLocalDraft = Object.assign(window.iHymnsLocalDraft || {}, { clearAdminDrafts, purgeDrafts, settleSentDrafts, trackDraft, listDrafts, removeDraft });
+    window.iHymnsLocalDraft = Object.assign(window.iHymnsLocalDraft || {}, { clearAdminDrafts, purgeDrafts, settleSentDrafts, currentTabId, trackDraft, listDrafts, removeDraft });
 }
