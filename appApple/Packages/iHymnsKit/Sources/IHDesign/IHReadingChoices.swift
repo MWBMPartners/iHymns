@@ -93,6 +93,8 @@ public enum IHReadingKeys {
     public static let lineSpacing = "ihLyricsLineSpacing"
     /// Device-only: whether the song buttons hide while scrolling down (D-094). On unless turned off.
     public static let fadeButtons = "ihFadeSongButtons"
+    /// Device-only: whether the screen stays awake while a song is open (D-102). On unless turned off.
+    public static let keepAwake = "ihKeepScreenAwakeOnSong"
 }
 
 /// Sizes of a song's words.

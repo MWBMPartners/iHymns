@@ -224,6 +224,25 @@ const RULES = [
         },
         breakIt: (f) => mapFile(f, 'struct SongKeepAwakeModifier', (s) => s.replace('.onDisappear { KeepAwakeLedger.shared.release(owner) }', '')),
     },
+    {
+        name: 'D-102 "Keep Screen Awake on a Song" is a device-only Settings switch, on by default, read by the song screen',
+        check(files) {
+            const p = [];
+            const keys = fileDeclaring(files, 'enum IHReadingKeys')?.[1] ?? '';
+            if (!/keepAwake = "ihKeepScreenAwakeOnSong"/.test(keys)) p.push('the device-only switch key is missing');
+            const ka = fileDeclaring(files, 'struct SongKeepAwakeModifier')?.[1] ?? '';
+            if (!/@AppStorage\(IHReadingKeys\.keepAwake\) private var switchOn = true/.test(ka)) p.push('the song screen does not read the switch (on by default)');
+            if (!/shouldHold\(switchOn: switchOn/.test(ka)) p.push('the hold ignores the switch');
+            const st = fileDeclaring(files, 'struct SettingsView')?.[1] ?? '';
+            if (!/Toggle\("Keep Screen Awake on a Song"/.test(st)) p.push('Settings has no switch for keeping the screen awake');
+            const map = fileDeclaring(files, 'enum ProfileSettingBindings')?.[1] ?? '';
+            if (/ihKeepScreenAwakeOnSong/.test(map)) p.push('a device-only switch was bound to the shared registry without a registry entry');
+            const rules = fileDeclaring(files, 'enum SongKeepAwakeRules')?.[1] ?? '';
+            if (!/holdsAgainAfterReset/.test(rules) || !/holdsAgainAfterReset/.test(ka)) p.push('a sign-in no longer takes the hold again while the song is on screen');
+            return p;
+        },
+        breakIt: (f) => mapFile(f, 'struct SongKeepAwakeModifier', (s) => s.replace('shouldHold(switchOn: switchOn', 'shouldHold(switchOn: true')),
+    },
 ];
 
 /** Replace the source of the file declaring `decl` using `fn`. */

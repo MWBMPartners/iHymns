@@ -70,6 +70,8 @@ public struct SettingsView: View {
     private let rootViewModel: AppRootViewModel
     /// D-094: device-only switch for hiding the song buttons while reading.
     @AppStorage(IHReadingKeys.fadeButtons) private var fadeSongButtons = true
+    /// D-102: device-only switch for keeping the screen awake while a song is open.
+    @AppStorage(IHReadingKeys.keepAwake) private var keepScreenAwake = true
     /// D-075: device-only switch for the "Show on TV" button on songs.
     @AppStorage(ShowOnTVButton.showButtonKey) private var showTVButton = true
 
@@ -203,6 +205,8 @@ public struct SettingsView: View {
             ReadingLineSpacingPicker()
             Toggle("Show the TV Button on Songs", isOn: $showTVButton)
                 .accessibilityHint("Turn this off if you do not use an Apple TV. The TV Remote stays under Live.")
+            Toggle("Keep Screen Awake on a Song", isOn: $keepScreenAwake)
+                .accessibilityHint("Stops the screen going dark while a song is open. It lets go when you leave the song or put the app away.")
             Toggle("Hide Buttons While Reading", isOn: $fadeSongButtons)
                 .accessibilityHint("Slides the song buttons away as you scroll down. Tap the words to bring them back. It never happens while VoiceOver is on.")
             Toggle("Swipe to Change Song", isOn: $settings.swipeToChangeSong)
@@ -210,7 +214,7 @@ public struct SettingsView: View {
         } header: {
             Text("Accessibility")
         } footer: {
-            Text("Letter Style sets the letters used for the words of songs: Plain, Book (a printed-hymnbook look) or Dyslexia-Friendly (a special font with extra spacing). The Dyslexia-Friendly choice follows you to your other devices when you are signed in; Book, Line Spacing, Hide Buttons While Reading and the TV button switch are saved on this device only. You can also change them from the Aa button on any song. Swipe to Change Song lets you move through a set list with a sideways swipe; the Previous and Next buttons always work.")
+            Text("Letter Style sets the letters used for the words of songs: Plain, Book (a printed-hymnbook look) or Dyslexia-Friendly (a special font with extra spacing). The Dyslexia-Friendly choice follows you to your other devices when you are signed in; Book, Line Spacing, Keep Screen Awake on a Song, Hide Buttons While Reading and the TV button switch are saved on this device only. You can also change them from the Aa button on any song. Swipe to Change Song lets you move through a set list with a sideways swipe; the Previous and Next buttons always work.")
         }
     }
 
