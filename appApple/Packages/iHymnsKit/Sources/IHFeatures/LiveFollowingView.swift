@@ -30,19 +30,24 @@ struct LiveFollowingView: View {
     @State private var loadError: String?
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                content
-                    .padding()
-                    .frame(maxWidth: .infinity, alignment: .leading)
+        // #2283 step 12: the status line floats over the words (overlay), so a
+        // wide or folded screen can place it clear of the fold.
+        IHAdaptivePair(style: .overlay) {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    content
+                        .padding()
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .onChange(of: rootViewModel.liveSnapshot?.componentIndex) { _, newIndex in
+                    guard let newIndex else { return }
+                    withAnimation { proxy.scrollTo(newIndex, anchor: .top) }
+                }
             }
-            .onChange(of: rootViewModel.liveSnapshot?.componentIndex) { _, newIndex in
-                guard let newIndex else { return }
-                withAnimation { proxy.scrollTo(newIndex, anchor: .top) }
-            }
+        } secondary: {
+            header
         }
         .navigationTitle("Following")
-        .safeAreaInset(edge: .top) { header }
         .task(id: rootViewModel.liveSnapshot?.songId) { await load() }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {

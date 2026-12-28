@@ -119,17 +119,19 @@ CI_KEYCHAIN_PATH     = File.expand_path("~/Library/Keychains/#{CI_KEYCHAIN_NAME}
 #
 # ELI5: tells Xcode exactly ONE target device to build for, in exactly ONE
 # place, instead of two different places that used to disagree.
-def archive_scheme(scheme:, destination:)
+def archive_scheme(scheme:, destination:, channel:, output_name: nil)
   build_app(
     project: XCODEPROJ_PATH,
     scheme: scheme,
     configuration: "Release",
     export_method: "app-store",   # correct for BOTH TestFlight and App Store archives
     output_directory: BUILDS_DIR,
-    output_name: "#{scheme}.ipa",
+    output_name: output_name || "#{scheme}.ipa",
     clean: true,
     destination: destination,     # gym now emits exactly ONE -destination (#1579 fix 1)
-    xcargs: signing_xcargs        # -allowProvisioningUpdates + the ASC auth-key trio (#1579 fix 2)
+    # -allowProvisioningUpdates + the ASC auth-key trio (#1579 fix 2), plus the release channel word (alpha, beta,
+    # rc or main) that tells the app which server to use (decision D-015, issue #2278; Config/Shared.xcconfig).
+    xcargs: "#{signing_xcargs} IH_API_CHANNEL=#{channel.shellescape}"
   )
   # `build_app` (gym) returns the absolute path to the produced .ipa.
 end
@@ -206,16 +208,33 @@ end
 def upload_testflight_build(ipa:, api_key:, external:, groups:)
   options = {
     api_key: api_key,
-    ipa: ipa,
     skip_waiting_for_build_processing: true,
     distribute_external: external,
     notify_external_testers: external
   }
-  # Internal builds go to whatever internal testers are already configured
-  # in App Store Connect (owner runbook §D.7 "iHymns Team") — no `groups:`
-  # needed. External builds target the named per-platform Beta group.
-  options[:groups] = groups if external
+  # A Mac build is a .pkg, every other platform an .ipa; pilot takes them under different names.
+  options[ipa.end_with?(".pkg") ? :pkg : :ipa] = ipa
+  # The group names are named by the caller, who reads them from the owner's settings (see `group_names`).
+  options[:groups] = groups if groups && !groups.empty?
   upload_to_testflight(**options)   # `upload_to_testflight` is the modern alias for `pilot`
+end
+
+# Reads TestFlight group names from the environment (the local release script fills them from
+# ~/.config/ihymns/apple-release.env). They are never typed into this file (decision D-016). A missing name stops
+# the lane BEFORE anything is built or uploaded.
+def group_names(*env_names)
+  env_names.map do |name|
+    value = ENV[name].to_s.strip
+    UI.user_error!("#{name} is not set. Add it to ~/.config/ihymns/apple-release.env (the name of the TestFlight group in App Store Connect).") if value.empty?
+    value
+  end
+end
+
+# Uploads every platform's build of one release to TestFlight.
+def upload_all_platforms(archives, external:, groups:)
+  archives[:builds].each do |build|
+    upload_testflight_build(ipa: build, api_key: archives[:api_key], external: external, groups: groups)
+  end
 end
 
 # ---------------------------------------------------------------------------
@@ -309,12 +328,16 @@ private_lane :asc_api_key do
   )
 end
 
-# Shared setup for every "build the real app" lane (alpha/beta/release):
-# check the tracked project files, stamp the build number, sign, import the cert,
-# mint the API key, then archive BOTH the iOS scheme (embeds Watch +
-# Widgets automatically) and the tvOS scheme. Returns the two .ipa paths +
-# the api_key object so each public lane only has to decide WHERE to upload.
-private_lane :prepare_signed_archives do
+# Shared setup for every "build the real app" lane (alpha/beta/rc/release): check the tracked project files, stamp
+# the build number, sign, import the cert, mint the API key, then archive every platform the owner ships:
+#   - iPhone and iPad (the .ipa embeds the Watch app and the widgets),
+#   - Apple TV,
+#   - Apple Vision (the same `iHymns` scheme, built for visionOS),
+#   - Mac (the same scheme built for macOS, exported for the Mac App Store as a .pkg).
+# `channel` (alpha, beta, rc or main) is stamped into every build so it talks to the right server (D-015).
+# Returns the list of built files plus the api_key object, so each public lane only has to decide WHERE to upload.
+private_lane :prepare_signed_archives do |options|
+  channel = options[:channel]
   validate_native_project
   bump_build
 
@@ -334,10 +357,14 @@ private_lane :prepare_signed_archives do
   import_distribution_certificate
   api_key = asc_api_key
 
-  ios_ipa = archive_scheme(scheme: "iHymns",   destination: "generic/platform=iOS")
-  tv_ipa  = archive_scheme(scheme: "iHymnsTV", destination: "generic/platform=tvOS")
+  builds = [
+    archive_scheme(scheme: "iHymns",   destination: "generic/platform=iOS",      channel: channel),
+    archive_scheme(scheme: "iHymnsTV", destination: "generic/platform=tvOS",     channel: channel),
+    archive_scheme(scheme: "iHymns",   destination: "generic/platform=visionOS", channel: channel, output_name: "iHymns-visionOS.ipa"),
+    archive_scheme(scheme: "iHymns",   destination: "generic/platform=macOS",    channel: channel, output_name: "iHymns-macOS.pkg")
+  ]
 
-  { ios_ipa: ios_ipa, tv_ipa: tv_ipa, api_key: api_key }
+  { builds: builds, api_key: api_key }
 end
 
 # ---------------------------------------------------------------------------
@@ -351,27 +378,31 @@ lane :test do
   sh("cd #{KIT_DIR.shellescape} && swift test")
 end
 
-desc "Build + archive iOS (with embedded Watch/Widgets) and tvOS, upload both to TestFlight INTERNAL. Triggered by pushes to `alpha`."
+desc "Build every platform (iPhone/iPad+Watch, Apple TV, Vision, Mac) for the alpha server (dev.ihymns.app) and upload to TestFlight: the internal group AND the private external group (D-016). Group names come from the settings."
 lane :alpha do
-  archives = prepare_signed_archives
-  upload_testflight_build(ipa: archives[:ios_ipa], api_key: archives[:api_key], external: false, groups: nil)
-  upload_testflight_build(ipa: archives[:tv_ipa],  api_key: archives[:api_key], external: false, groups: nil)
+  internal, external = group_names("TESTFLIGHT_ALPHA_INTERNAL_GROUP", "TESTFLIGHT_ALPHA_EXTERNAL_GROUP")
+  archives = prepare_signed_archives(channel: "alpha")
+  # One upload per platform, put in both groups. The external group gets Apple's light beta review; it has no public link.
+  upload_all_platforms(archives, external: true, groups: [internal, external])
 end
 
-desc "Build + archive iOS (with embedded Watch/Widgets) and tvOS, upload both to TestFlight EXTERNAL group(s). Triggered by pushes to `beta`."
+desc "Build every platform for the beta server (beta.ihymns.app) and upload to the public external TestFlight group named in the settings."
 lane :beta do
-  archives = prepare_signed_archives
-  # Group names match the owner runbook §D.7 App Store Connect setup
-  # ("iOS Beta" / "tvOS Beta" external TestFlight groups). If a group
-  # doesn't exist yet in App Store Connect, `pilot` creates it automatically
-  # on first upload.
-  upload_testflight_build(ipa: archives[:ios_ipa], api_key: archives[:api_key], external: true, groups: ["iOS Beta"])
-  upload_testflight_build(ipa: archives[:tv_ipa],  api_key: archives[:api_key], external: true, groups: ["tvOS Beta"])
+  (group,) = group_names("TESTFLIGHT_BETA_GROUP")
+  archives = prepare_signed_archives(channel: "beta")
+  upload_all_platforms(archives, external: true, groups: [group])
 end
 
-desc "Build + archive iOS (with embedded Watch/Widgets) and tvOS, upload both to the App Store. Triggered by pushes to `main`."
+desc "Build every platform for the release-candidate server (rc.ihymns.app) and upload to the public external TestFlight group named in the settings."
+lane :rc do
+  (group,) = group_names("TESTFLIGHT_RC_GROUP")
+  archives = prepare_signed_archives(channel: "rc")
+  upload_all_platforms(archives, external: true, groups: [group])
+end
+
+desc "Build every platform for the live server (ihymns.app) and upload to the App Store (not submitted for review). Run from main only."
 lane :release do
-  archives = prepare_signed_archives
+  archives = prepare_signed_archives(channel: "main")
 
   # `submit_for_review: false` — the App Review dossier (rights statement,
   # demo account, screen-recording notes for Service Mode) is Phase 4 work
@@ -393,8 +424,13 @@ lane :release do
     force: true   # skip deliver's interactive HTML-diff confirmation prompt (non-interactive CI)
   }
 
-  upload_to_app_store(**common_options.merge(ipa: archives[:ios_ipa], platform: "ios"))
-  upload_to_app_store(**common_options.merge(ipa: archives[:tv_ipa], platform: "appletvos"))
+  # deliver names the platforms ios, appletvos, xros and osx. NOT RUN: the xros and osx values have not been
+  # exercised against App Store Connect here; if deliver refuses one, upload that build with Transporter.
+  ios, tv, vision, mac = archives[:builds]
+  upload_to_app_store(**common_options.merge(ipa: ios, platform: "ios"))
+  upload_to_app_store(**common_options.merge(ipa: tv, platform: "appletvos"))
+  upload_to_app_store(**common_options.merge(ipa: vision, platform: "xros"))
+  upload_to_app_store(**common_options.merge(pkg: mac, platform: "osx"))
 end
 
 # ---------------------------------------------------------------------------

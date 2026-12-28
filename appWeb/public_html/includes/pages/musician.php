@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+/* #2280 — the public-domain audience predicate (songAudienceSql). */
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'pd_scope.php';
+
 /**
  * iHymns — Musician Public Page (#588, #1741 P2-B, P4a, P4a-3)
  *
@@ -381,7 +384,7 @@ foreach ($roleTables as $roleKey => $cfg) {
               JOIN tblSongs s ON s.SongId = c.SongId
               LEFT JOIN tblSongbooks sb ON sb.Abbreviation = s.SongbookAbbr
              WHERE c.Name IN ($creditPh) AND " . songVisibleSql($db, 's') . "
-               AND " . songServableSql($db, 's') . "
+               AND " . songServableSql($db, 's') . ' AND ' . songAudienceSql($db, 's') . "
              ORDER BY s.SongbookAbbr, s.Number";   /* #1694/#1765 — visible songs only, in a non-disabled songbook */
     try {
         $stmt = $db->prepare($sql);

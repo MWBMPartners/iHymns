@@ -21,5 +21,8 @@ extension Endpoint {
     /// `?action=app_status` — the small bag of dormant/optional app-wide
     /// flags this package models as `IHModels.AppStatus` (today: only
     /// `captcha`). No auth required.
-    public static let appStatus = Endpoint(action: "app_status")
+    ///
+    /// #2280: the answer also says which kind of reader this is (`contentScope`), and that depends on
+    /// who is asking. So the sign-in is attached when there is one (`optionalAuth`), never required.
+    public static let appStatus = Endpoint(action: "app_status", optionalAuth: true)
 }

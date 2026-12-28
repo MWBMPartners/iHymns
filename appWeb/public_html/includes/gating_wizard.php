@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+/* @pd-scope-exempt-file: staff gating wizard that plans over the whole catalogue (#2280). */
+
 /**
  * iHymns — Content-gating activation wizard: shared core (#2006, epic #2002)
  * =============================================================================

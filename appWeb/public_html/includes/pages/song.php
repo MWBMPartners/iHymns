@@ -37,6 +37,16 @@ if (!isset($song) || !is_array($song)) {
     $song = $songData->getSongById($songId);
 }
 
+/* #2280 — public-domain rule: strip the music (chords, tune, media, arrangements,
+   audio/sheet flags) from a words-only song for a restricted viewer, so this HTML
+   page agrees with the JSON API. A failure inside the strip yields the "not
+   available" stub, which is treated as not found (fails closed). No-op for licensed
+   viewers and when the rule is off. */
+if (is_array($song) && function_exists('pdScopeApplyForGating')) {
+    $song = pdScopeApplyForGating($song);
+    if (!empty($song['contentRestricted'])) { $song = null; }
+}
+
 /* Handle song not found. */
 if ($song === null) {
     /* #1343 — a merged/deleted/renamed permalink should RESOLVE, not 404. Try the
@@ -426,7 +436,7 @@ try {
                JOIN tblSongbooks sb    ON sb.Abbreviation = s.SongbookAbbr
               WHERE self.SongId = ?
                 AND ' . songVisibleSql($translationsDb, 's') . '
-                AND ' . songServableSql($translationsDb, 's') . '
+                AND ' . songServableSql($translationsDb, 's') . ' AND ' . songAudienceSql($translationsDb, 's') . '
               ORDER BY s.SongbookAbbr ASC, s.Number ASC'
         );   /* #1694/#1765 — a hidden counterpart, or one in a disabled songbook, stays off the panel */
         if ($stmt !== false) {

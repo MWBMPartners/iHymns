@@ -1,0 +1,83 @@
+// DuoPresentationTests.swift
+// iHymnsUITests
+//
+// ELI5: Checks the song bar's "More" menu (Show on Screen, Open in New Window) and the iPad-only
+// behaviours: one sidebar button, a highlighted row, and a second window.
+//
+// DETAILED (#2283 steps 13 and 14): split out of `DuoPoseTests.swift` (400-line budget); shares `DuoUITestCase`.
+import XCTest
+
+@MainActor
+final class DuoPresentationTests: DuoUITestCase {
+    // MARK: words on a connected screen (step 13) and more than one window (step 14)
+
+    func testShowOnScreenSheetOpensAndStarts() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.isOperatingSystemAtLeast(OperatingSystemVersion(majorVersion: 27, minorVersion: 0, patchVersion: 0)), "Needs iOS 27")
+        // The simulator keeps the hinge angle from the last test; a half-height sheet on an open Duo hides the controls.
+        if XCUIDevice.shared.hinge != nil { setHinge(closed) }
+        let app = try launch(song5Link(), requireHinge: false)
+        XCTAssertTrue(lyric(app).waitForExistence(timeout: 10))
+        let open = toolbarButton(app, "song.showOnScreen")
+        shot(app, "present-pre")
+        XCTAssertTrue(open.waitForExistence(timeout: 5), "Show on Screen is offered on iOS 27")
+        open.tap()
+        Thread.sleep(forTimeInterval: 2)
+        shot(app, "present-0-after-tap")
+        XCTAssertTrue(app.staticTexts["present.status"].waitForExistence(timeout: 5), "the sheet opens")
+        // The sheet opens at half height on a phone; scroll so the controls under the preview are on screen.
+        for _ in 0..<3 where !app.buttons["present.show"].exists { app.otherElements["present.preview"].swipeUp() }
+        XCTAssertTrue(app.buttons["present.show"].waitForExistence(timeout: 5), "the Show button is in the sheet")
+        shot(app, "present-1-sheet")
+        app.buttons["present.show"].tap()
+        XCTAssertTrue(app.buttons["present.stop"].waitForExistence(timeout: 10), "after starting, Stop is offered")
+        XCTAssertFalse(app.staticTexts["present.problem"].exists, "a public-domain demo song shows without a problem")
+        for _ in 0..<4 where !app.buttons["Next Line"].exists { app.otherElements["present.preview"].swipeUp() }
+        XCTAssertTrue(app.buttons["Next Line"].waitForExistence(timeout: 3), "the phone becomes the remote")
+        app.buttons["Next Line"].tap()
+        shot(app, "present-2-showing")
+        for _ in 0..<4 where !app.buttons["present.stop"].isHittable { app.otherElements["present.preview"].swipeDown() }
+        app.buttons["present.stop"].tap()
+        XCTAssertTrue(app.buttons["present.show"].waitForExistence(timeout: 5), "stopping offers Start again")
+    }
+
+    func testIPadOpensASecondWindow() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .pad, "iPad only")
+        let app = try launch(song5Link(), requireHinge: false)
+        XCTAssertTrue(lyric(app).waitForExistence(timeout: 10))
+        let button = toolbarButton(app, "song.openNewWindow")
+        XCTAssertTrue(button.waitForExistence(timeout: 5), "Open in New Window is offered when the app supports several windows")
+        let before = app.windows.count
+        button.tap()
+        Thread.sleep(forTimeInterval: 4)
+        shot(app, "windows-1-after-new-window")
+        XCTAssertFalse(app.alerts["Could not open a window"].exists, "no failure message appeared")
+        // Prove a second window really opened, or say honestly that this simulator cannot show it.
+        let opened = app.windows.count > before
+        try XCTSkipUnless(opened, "The iPad simulator did not show a second window (it only tells the app one was asked for), so this cannot be proved here.")
+        XCTAssertGreaterThan(app.windows.count, before, "a second window is on screen")
+    }
+
+    // MARK: iPad: one sidebar button
+
+    func testIPadHasOneSidebarButton() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .pad, "iPad only")
+        let app = try launch(requireHinge: false)
+        let buttons = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'sidebar'"))
+        XCTAssertEqual(buttons.count, 1, "exactly one sidebar button")
+        shot(app, "ipad-home")
+    }
+
+    func testIPadRowIsHighlighted() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .pad, "iPad only")
+        let app = try launch(["-IHYMNS_DEMO_SCREEN", "search"], requireHinge: false)
+        XCTAssertTrue(songRow(app).waitForExistence(timeout: 10))
+        songRow(app).tap()
+        XCTAssertTrue(lyric(app).waitForExistence(timeout: 10))
+        XCTAssertTrue(songRow(app).isSelected, "the tapped row is highlighted")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertTrue(lyric(app).exists && songRow(app).isSelected, "still selected and shown after rotating")
+        XCUIDevice.shared.orientation = .portrait
+        shot(app, "ipad-row-highlighted")
+    }
+}

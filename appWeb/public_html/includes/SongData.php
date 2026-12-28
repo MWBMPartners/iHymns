@@ -386,6 +386,15 @@ class SongData
         if ($this->publicVisibility) {
             require_once __DIR__ . DIRECTORY_SEPARATOR . 'songbook_visibility.php';
             $sql .= ' AND ' . songServableSql($this->db, $alias);
+            /* #2280 (D-017/D-018) — a RESTRICTED viewer (signed out, or without the right to
+               see copyrighted songs) sees only songs whose lyrics a person CONFIRMED are public
+               domain. Appended ONLY when restricted, so the query text — and so every answer —
+               is byte-identical when the rule is off or the viewer is licensed. Fails closed
+               ('0=1') if the confirmation columns are missing. */
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'pd_scope.php';
+            if (pdScopeRequestRestricted()) {
+                $sql .= ' AND ' . songAudienceSql($this->db, $alias, true);
+            }
         }
         return $sql;
     }
@@ -750,7 +759,47 @@ class SongData
             }
             unset($_b);
         }
-        return $books;
+        return $this->_pdRestrictBooks($books);
+    }
+
+    /**
+     * #2280 — for a RESTRICTED viewer only: keep songbooks that hold at least one visible
+     * (confirmed public-domain) song and replace the saved count with the live count of visible
+     * songs. Returned unchanged (same array, same order) when the rule is off or the viewer is
+     * licensed, or in admin mode. Fails closed: if the count cannot be read, no songbook is listed.
+     *
+     * @param array<int,array<string,mixed>> $books
+     * @return array<int,array<string,mixed>>
+     */
+    private function _pdRestrictBooks(array $books): array
+    {
+        if (!$this->publicVisibility) {
+            return $books;
+        }
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'pd_scope.php';
+        if (!pdScopeRequestRestricted()) {
+            return $books;
+        }
+        $counts = [];
+        try {
+            $res = $this->db->query(
+                'SELECT s.`SongbookAbbr`, COUNT(*) FROM `tblSongs` s WHERE ' . $this->_visible('s') . ' GROUP BY s.`SongbookAbbr`'
+            );
+            while ($res && ($r = $res->fetch_row())) {
+                $counts[(string)$r[0]] = (int)$r[1];
+            }
+        } catch (\Throwable $e) {
+            return [];
+        }
+        $out = [];
+        foreach ($books as $b) {
+            $n = $counts[(string)($b['id'] ?? '')] ?? 0;
+            if ($n > 0) {
+                $b['songCount'] = $n;
+                $out[] = $b;
+            }
+        }
+        return $out;
     }
 
     /**
@@ -4646,6 +4695,7 @@ class SongData
            claim we can't prove; rule #28-C shape). It is a hardcoded constant
            from PHP source (rule #5 clause a), safe to embed. */
         require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_soft_delete.php';
+        /* @pd-scope-exempt: staff missing-numbers report; curators see every song (#2280). */
         $liveExpr = songVisibleSql($this->db, '');
 
         $stmt = $this->db->prepare(

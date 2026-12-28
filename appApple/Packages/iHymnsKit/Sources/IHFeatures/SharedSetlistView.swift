@@ -64,7 +64,7 @@ public struct SharedSetlistView: View {
                 await rootViewModel.loadCatalogueIfNeeded()
             }
             .sheet(isPresented: $isPresentingLogin) {
-                LoginView(rootViewModel: rootViewModel)
+                LoginView(rootViewModel: rootViewModel).ihSheetScope()
             }
             .alert(
                 "Shared Set List",

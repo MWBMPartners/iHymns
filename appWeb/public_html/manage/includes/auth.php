@@ -917,6 +917,19 @@ function createUser(string $username, string $password, string $displayName, str
         throw new \RuntimeException('Username already exists.');
     }
 
+    /* One account per address, as sign-up and address changes require. */
+    if (trim($email) !== '') {
+        $emailToCheck = trim($email);
+        $stmt = $db->prepare('SELECT Id FROM tblUsers WHERE Email = ? LIMIT 1');
+        $stmt->bind_param('s', $emailToCheck);
+        $stmt->execute();
+        $emailTaken = $stmt->get_result()->fetch_row() !== null;
+        $stmt->close();
+        if ($emailTaken) {
+            throw new \RuntimeException('That email address is already registered.');
+        }
+    }
+
     $stmt = $db->prepare('INSERT INTO tblUsers (Username, PasswordHash, DisplayName, Role, Email) VALUES (?, ?, ?, ?, ?)');
     $passHash = password_hash($password, PASSWORD_BCRYPT, ['cost' => 12]);
     $displayTrim = trim($displayName);
@@ -1132,6 +1145,10 @@ function resetPassword(string $token, string $newPassword): bool
     $stmt->bind_param('si', $hash, $resetUserId);
     $stmt->execute();
     $stmt->close();
+
+    /* A new password cancels a requested, unconfirmed address change. */
+    require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'email_change.php';
+    emailChangeCancelPending($db, $resetUserId);
 
     /* Mark token as used */
     $hashedToken = hash('sha256', $token);
@@ -1431,6 +1448,9 @@ function changeUserPassword(int $userId, string $newPassword): bool
     $stmt->execute();
     $stmt->close();
 
+    require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'email_change.php';
+    emailChangeCancelPending($db, $userId);
+
     /* Invalidate all API tokens (force re-login). PR 3 H4: the ONE door (also cancels automatic sign-in keys + push). */
     require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'api_tokens.php';
     apiTokenRevokeAllForUser($db, $userId, null, 'password_change_admin');
@@ -1458,15 +1478,70 @@ function changeUserPassword(int $userId, string $newPassword): bool
 }
 
 /**
- * Update a user's profile fields (display name, email).
+ * Mail for an administrator's change: a link to the new address, a notice to
+ * the old one.
  *
- * @param int    $userId      Target user ID
- * @param string $displayName New display name
- * @param string $email       New email address
- * @return bool
+ * An account with a password gets a link that needs a signed-in click. One
+ * without a password cannot sign in until the address is verified, so it gets
+ * the sign-up kind of link; the administrator vouched for the address.
  */
-function updateUserProfile(int $userId, string $displayName, string $email): bool
+function emailChangeSendAdminMessages(\mysqli $db, int $userId, string $oldEmail, string $newEmail): void
 {
+    $stmt = $db->prepare('SELECT Username, PasswordHash FROM tblUsers WHERE Id = ?');
+    $stmt->bind_param('i', $userId);
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    $username = (string)($row['Username'] ?? '');
+
+    if ($newEmail !== '' && emailVerificationTableExists($db) && EmailService::isConfigured()) {
+        if ((string)($row['PasswordHash'] ?? '') !== '') {
+            emailConfirmSend($newEmail, $username, emailConfirmIssue($db, $userId, $newEmail), false);
+        } else {
+            $verify = generateEmailVerificationToken($userId, $newEmail);
+            if ($verify !== null) {
+                emailChangeSend('email-verification', $newEmail, [
+                    'link'         => emailLinkBase() . '/login?verify_token=' . rawurlencode((string)$verify['token']),
+                    'expiresInMin' => 1440,
+                    'displayName'  => '',
+                    'accountName'  => $username,
+                    'isChange'     => false,
+                ]);
+            }
+        }
+    }
+    emailChangeSend('email-changed', $oldEmail, ['displayName' => '', 'newEmail' => emailChangeMask($newEmail)]);
+}
+
+/**
+ * Update a user's display name and email from the admin paths
+ * (/manage/users.php and the admin_user_update API).
+ *
+ * A changed address follows includes/email_change.php: applied at once but
+ * stored unverified, old codes and links stop working, both addresses are
+ * written to. Changing your OWN address is refused here, because this path does
+ * not ask you to confirm it is you; the account settings page does.
+ *
+ * @param int         $userId       Target user ID
+ * @param string      $displayName  New display name
+ * @param string|null $email        New email address, '' to remove it, or
+ *                                  null to leave it as it is
+ * @param int         $actingUserId The signed-in user making the change
+ * @param string|null $error        Set to a readable message on refusal
+ * @param int         $status       Set to the matching HTTP status on refusal
+ * @return bool False when refused; nothing is changed in that case.
+ */
+function updateUserProfile(
+    int $userId,
+    string $displayName,
+    ?string $email,
+    int $actingUserId,
+    ?string &$error = null,
+    int &$status = 200
+): bool {
+    require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes'
+        . DIRECTORY_SEPARATOR . 'email_change.php';
+
     $db = getDbMysqli();
 
     /* Capture the before state for the audit row (#535) so admins
@@ -1479,17 +1554,39 @@ function updateUserProfile(int $userId, string $displayName, string $email): boo
     $beforeStmt->close();
 
     $newDisplayName = trim($displayName);
-    $newEmail       = trim($email);
+    $oldEmail       = (string)($before['email'] ?? '');
+    $newEmail       = $email === null ? $oldEmail : mb_strtolower(trim($email));
+    $emailChanged   = emailChangeIsNewAddress($oldEmail, $newEmail);
 
-    $stmt = $db->prepare('UPDATE tblUsers SET DisplayName = ?, Email = ?, UpdatedAt = CURRENT_TIMESTAMP WHERE Id = ?');
-    $stmt->bind_param('ssi', $newDisplayName, $newEmail, $userId);
-    $stmt->execute();
-    $stmt->close();
+    if ($emailChanged) {
+        if ($userId === $actingUserId) {
+            $error  = 'To change your own email address, use the account settings page in iHymns.';
+            $status = 403;
+            return false;
+        }
+        if ($newEmail !== '' && !filter_var($newEmail, FILTER_VALIDATE_EMAIL)) {
+            $error  = 'Invalid email address.';
+            $status = 400;
+            return false;
+        }
+        if (!emailChangeApply($db, $userId, $newEmail, $newDisplayName)['ok']) {
+            $error  = EMAIL_CHANGE_IN_USE_MESSAGE;
+            $status = 409;
+            return false;
+        }
+        emailChangeSendAdminMessages($db, $userId, $oldEmail, $newEmail);
+    } else {
+        $newEmail = $oldEmail;
+        $stmt = $db->prepare('UPDATE tblUsers SET DisplayName = ?, UpdatedAt = CURRENT_TIMESTAMP WHERE Id = ?');
+        $stmt->bind_param('si', $newDisplayName, $userId);
+        $stmt->execute();
+        $stmt->close();
+    }
 
     /* Build a fields-changed list so the audit row is concise. */
     $changed = [];
     if ($before['display_name'] !== $newDisplayName) $changed[] = 'DisplayName';
-    if ($before['email']        !== $newEmail)       $changed[] = 'Email';
+    if ($emailChanged)                               $changed[] = 'Email';
 
     if (!empty($changed)) {
         logActivity(
@@ -1498,7 +1595,7 @@ function updateUserProfile(int $userId, string $displayName, string $email): boo
             (string)$userId,
             [
                 'fields' => $changed,
-                'before' => array_intersect_key($before, array_flip(array_map('strtolower', $changed))),
+                'before' => array_intersect_key($before, ['display_name' => 1, 'email' => 1]),
                 'after'  => [
                     'display_name' => $newDisplayName,
                     'email'        => $newEmail,
@@ -2025,9 +2122,13 @@ function verifyEmailLoginToken(string $token): ?array
        Raw tokens never enter the table; storing only the sha256 hex
        means a DB dump can't be replayed against the verify endpoint. */
     $tokenHash = hash('sha256', $token);
+    /* A code or link issued for an account only works while that account
+       still has the address it was sent to. */
     $stmt = $db->prepare(
-        'SELECT Id, Email, UserId FROM tblEmailLoginTokens
-         WHERE Token = ? AND Used = 0 AND ExpiresAt > NOW()'
+        'SELECT t.Id, t.Email, t.UserId FROM tblEmailLoginTokens t
+         WHERE t.Token = ? AND t.Used = 0 AND t.ExpiresAt > NOW()
+           AND (t.UserId IS NULL OR EXISTS
+                (SELECT 1 FROM tblUsers u WHERE u.Id = t.UserId AND u.Email = t.Email))'
     );
     $stmt->bind_param('s', $tokenHash);
     $stmt->execute();
@@ -2038,12 +2139,16 @@ function verifyEmailLoginToken(string $token): ?array
         return null;
     }
 
-    /* Mark as used */
+    /* Mark as used; only one of two simultaneous requests gets it. */
     $rowId = (int)$row['Id'];
-    $stmt = $db->prepare('UPDATE tblEmailLoginTokens SET Used = 1 WHERE Id = ?');
+    $stmt = $db->prepare('UPDATE tblEmailLoginTokens SET Used = 1 WHERE Id = ? AND Used = 0');
     $stmt->bind_param('i', $rowId);
     $stmt->execute();
+    $claimed = $stmt->affected_rows === 1;
     $stmt->close();
+    if (!$claimed) {
+        return null;
+    }
 
     return [
         'userId' => $row['UserId'] ? (int)$row['UserId'] : null,
@@ -2068,10 +2173,14 @@ function verifyEmailLoginCode(string $email, string $code): ?array
     }
 
     $db = getDbMysqli();
+    /* Same rule as verifyEmailLoginToken(): the account must still have the
+       address the code was sent to. */
     $stmt = $db->prepare(
-        'SELECT Id, Email, UserId FROM tblEmailLoginTokens
-         WHERE Email = ? AND Code = ? AND Used = 0 AND ExpiresAt > NOW()
-         ORDER BY CreatedAt DESC LIMIT 1'
+        'SELECT t.Id, t.Email, t.UserId FROM tblEmailLoginTokens t
+         WHERE t.Email = ? AND t.Code = ? AND t.Used = 0 AND t.ExpiresAt > NOW()
+           AND (t.UserId IS NULL OR EXISTS
+                (SELECT 1 FROM tblUsers u WHERE u.Id = t.UserId AND u.Email = t.Email))
+         ORDER BY t.CreatedAt DESC LIMIT 1'
     );
     $stmt->bind_param('ss', $email, $code);
     $stmt->execute();
@@ -2082,12 +2191,16 @@ function verifyEmailLoginCode(string $email, string $code): ?array
         return null;
     }
 
-    /* Mark as used */
+    /* Mark as used; only one of two simultaneous requests gets it. */
     $rowId = (int)$row['Id'];
-    $stmt = $db->prepare('UPDATE tblEmailLoginTokens SET Used = 1 WHERE Id = ?');
+    $stmt = $db->prepare('UPDATE tblEmailLoginTokens SET Used = 1 WHERE Id = ? AND Used = 0');
     $stmt->bind_param('i', $rowId);
     $stmt->execute();
+    $claimed = $stmt->affected_rows === 1;
     $stmt->close();
+    if (!$claimed) {
+        return null;
+    }
 
     return [
         'userId' => $row['UserId'] ? (int)$row['UserId'] : null,
@@ -2110,6 +2223,8 @@ function verifyEmailLoginCode(string $email, string $code): ?array
  * @param string|null $installId   PR 3 step H1: OPTIONAL install id; mints inside the login transaction so
  *                                 the same install's older sign-in is replaced atomically.
  * @return array{token: string, user: array} Bearer token and user info
+ * @throws EmailLoginAddressMoved when the address has moved since the code or
+ *         link was issued; the caller refuses the sign-in.
  */
 function completeEmailLogin(string $email, ?int $userId, ?string $deviceName = null, ?string $platform = null, ?string $appVersion = null, ?string $installId = null): array
 {
@@ -2123,13 +2238,20 @@ function completeEmailLogin(string $email, ?int $userId, ?string $deviceName = n
        missing post-upsert row raises a clear exception instead of
        indexing a null record. (InnoDB; on a MyISAM build begin/commit are
        no-ops but the explicit null-guard still prevents the crash.) */
-    $db->begin_transaction();
-    try {
-        $result = _completeEmailLoginTxn($db, $email, $userId, $installId);
-        $db->commit();
-    } catch (\Throwable $e) {
-        try { $db->rollback(); } catch (\Throwable $_ignore) { /* best-effort */ }
-        throw $e;
+    for ($attempt = 1; ; $attempt++) {
+        $db->begin_transaction();
+        try {
+            $result = _completeEmailLoginTxn($db, $email, $userId, $installId);
+            $db->commit();
+            break;
+        } catch (\Throwable $e) {
+            try { $db->rollback(); } catch (\Throwable $_ignore) { /* best-effort */ }
+            /* Deadlock with another account taking the same address: go again. */
+            if ($attempt < 4 && $e instanceof \mysqli_sql_exception && $e->getCode() === 1213) {
+                continue;
+            }
+            throw $e;
+        }
     }
 
     /* #1409 — OPTIONAL device metadata, written OUTSIDE the login
@@ -2147,6 +2269,11 @@ function completeEmailLogin(string $email, ?int $userId, ?string $deviceName = n
     return $result;
 }
 
+/** The address a sign-in code or link was issued for is no longer the account's. */
+class EmailLoginAddressMoved extends \RuntimeException
+{
+}
+
 /**
  * Inner body of completeEmailLogin(), executed inside the transaction
  * opened by the wrapper above. Returns { token, user } on success or
@@ -2157,6 +2284,16 @@ function completeEmailLogin(string $email, ?int $userId, ?string $deviceName = n
 function _completeEmailLoginTxn(\mysqli $db, string $email, ?int $userId, ?string $installId = null): array
 {
     if ($userId === null) {
+        /* An account may have taken the address since the code was issued. */
+        $stmt = $db->prepare('SELECT Id FROM tblUsers WHERE Email = ? AND IsActive = 1 LIMIT 1 FOR UPDATE');
+        $stmt->bind_param('s', $email);
+        $stmt->execute();
+        $moved = $stmt->get_result()->fetch_row() !== null;
+        $stmt->close();
+        if ($moved) {
+            throw new EmailLoginAddressMoved('address taken since the code was issued');
+        }
+
         /* Create a new user from the email address */
         $username = strstr($email, '@', true); /* Part before @ */
         $username = preg_replace('/[^a-z0-9_.\-]/', '', mb_strtolower($username));
@@ -2214,9 +2351,18 @@ function _completeEmailLoginTxn(\mysqli $db, string $email, ?int $userId, ?strin
         $userId = (int)$db->insert_id;
         $stmt->close();
     } else {
-        /* Existing user — mark email as verified */
-        $stmt = $db->prepare('UPDATE tblUsers SET EmailVerified = 1 WHERE Id = ?');
+        /* Existing user — mark email as verified, only if the account still
+           has the address. The row stays locked until the sign-in commits. */
+        $stmt = $db->prepare('SELECT Email FROM tblUsers WHERE Id = ? FOR UPDATE');
         $stmt->bind_param('i', $userId);
+        $stmt->execute();
+        $current = (string)($stmt->get_result()->fetch_row()[0] ?? '');
+        $stmt->close();
+        if (mb_strtolower(trim($current)) !== mb_strtolower(trim($email))) {
+            throw new EmailLoginAddressMoved('address moved since the code was issued');
+        }
+        $stmt = $db->prepare('UPDATE tblUsers SET EmailVerified = 1 WHERE Id = ? AND Email = ?');
+        $stmt->bind_param('is', $userId, $email);
         $stmt->execute();
         $stmt->close();
     }
@@ -2287,10 +2433,12 @@ function _completeEmailLoginTxn(\mysqli $db, string $email, ?int $userId, ?strin
  * 'email-verification', ...). Any prior unused tokens for this user
  * are invalidated to keep one outstanding token per user at a time.
  *
+ * @param string|null $expectedEmail The address the caller is about to mail
+ *         the token to. Nothing is issued if the account no longer has it.
  * @return array{token:string, expiresAt:string}|null Null if the user
- *         doesn't exist or has no email on file.
+ *         doesn't exist, has no email on file, or it is not the expected one.
  */
-function generateEmailVerificationToken(int $userId): ?array
+function generateEmailVerificationToken(int $userId, ?string $expectedEmail = null): ?array
 {
     $db = getDbMysqli();
 
@@ -2304,6 +2452,9 @@ function generateEmailVerificationToken(int $userId): ?array
         return null;
     }
     $email = (string)$row['Email'];
+    if ($expectedEmail !== null && mb_strtolower($email) !== mb_strtolower(trim($expectedEmail))) {
+        return null;
+    }
 
     /* 48-char hex (24 random bytes) raw token; SHA-256 hash on disk. */
     $token = bin2hex(random_bytes(24));
@@ -2313,7 +2464,7 @@ function generateEmailVerificationToken(int $userId): ?array
     /* Drop any prior outstanding tokens for this user. Single-token
        invariant matches the password-reset table's
        DELETE-then-INSERT pattern. */
-    $stmt = $db->prepare('DELETE FROM tblEmailVerificationTokens WHERE UserId = ?');
+    $stmt = $db->prepare('DELETE FROM tblEmailVerificationTokens WHERE UserId = ? AND Used = 0');
     $stmt->bind_param('i', $userId);
     $stmt->execute();
     $stmt->close();
@@ -2368,15 +2519,40 @@ function consumeEmailVerificationToken(string $token): ?array
     }
 
     $userId = (int)$row['UserId'];
-    $stmt = $db->prepare('UPDATE tblUsers SET EmailVerified = 1 WHERE Id = ?');
-    $stmt->bind_param('i', $userId);
-    $stmt->execute();
-    $stmt->close();
+    /* The address can move between the read above and the write, so the write
+       names it too. */
+    $email = (string)$row['TokenEmail'];
+    $db->begin_transaction();
+    try {
+        $stmt = $db->prepare('SELECT Email FROM tblUsers WHERE Id = ? FOR UPDATE');
+        $stmt->bind_param('i', $userId);
+        $stmt->execute();
+        $now = (string)($stmt->get_result()->fetch_row()[0] ?? '');
+        $stmt->close();
+        if (mb_strtolower($now) !== mb_strtolower($email)) {
+            $db->rollback();
+            return null;
+        }
 
-    $stmt = $db->prepare('UPDATE tblEmailVerificationTokens SET Used = 1 WHERE TokenHash = ?');
-    $stmt->bind_param('s', $tokenHash);
-    $stmt->execute();
-    $stmt->close();
+        $stmt = $db->prepare('UPDATE tblEmailVerificationTokens SET Used = 1 WHERE TokenHash = ? AND Used = 0');
+        $stmt->bind_param('s', $tokenHash);
+        $stmt->execute();
+        $claimed = $stmt->affected_rows === 1;
+        $stmt->close();
+        if (!$claimed) {
+            $db->rollback();
+            return null;
+        }
+
+        $stmt = $db->prepare('UPDATE tblUsers SET EmailVerified = 1 WHERE Id = ? AND Email = ?');
+        $stmt->bind_param('is', $userId, $email);
+        $stmt->execute();
+        $stmt->close();
+        $db->commit();
+    } catch (\Throwable $e) {
+        try { $db->rollback(); } catch (\Throwable $_ignore) { /* best-effort */ }
+        throw $e;
+    }
 
     return ['userId' => $userId, 'email' => (string)$row['CurrentEmail']];
 }

@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+/* #2280 — the public-domain audience predicate (songAudienceSql). */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'pd_scope.php';
+
 /**
  * my_most_viewed.php - "Your most viewed": a person's own most-opened songs
  * ============================================================================
@@ -113,7 +116,7 @@ function myMostViewedRows(\mysqli $db, int $userId, string $period): array
          WHERE h.UserId = ?
            ' . $window . '
            AND ' . songVisibleSql($db, 's') . '
-           AND ' . songServableSql($db, 's') . '
+           AND ' . songServableSql($db, 's') . ' AND ' . songAudienceSql($db, 's') . '
          GROUP BY h.SongId, s.Title, s.Number, s.SongbookAbbr, sb.Name, s.Language
          ORDER BY views DESC, MAX(h.ViewedAt) DESC, h.SongId ASC
          LIMIT ' . (int)$limit

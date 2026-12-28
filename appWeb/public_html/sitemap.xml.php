@@ -380,6 +380,13 @@ function sitemapIfNoneMatchHits(string $ifNoneMatch, string $etag): bool
  * ONE section to an empty list, never a fatal for the whole file.
  * ========================================================================= */
 
+/** #2280 — extra song filter: only confirmed public-domain songs are listed when the rule is in force. Empty otherwise. */
+function sitemapPdScopeClause(\mysqli $db): string
+{
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pd_scope.php';
+    return pdScopeRequestRestricted() ? ' AND ' . songAudienceSql($db, 's', true) : '';
+}
+
 /**
  * How many songs are actually advertised — feeds pagination for BOTH the
  * index (how many `/sitemap-songs-N.xml` entries to list) and the `songs`
@@ -408,6 +415,7 @@ function sitemapVisibleSongsCount(\mysqli $db): int
     $visible  = songVisibleSql($db, 's');
     $servable = songServableSql($db, 's');
     $pdOnly   = (APP_CONFIG['features']['public_domain_only'] ?? false) ? ' AND s.LyricsPublicDomain = 1' : '';
+    $pdOnly  .= sitemapPdScopeClause($db);   /* #2280 — crawlers are anonymous, so restricted whenever the rule is on */
     $res = $db->query("SELECT COUNT(*) AS c FROM tblSongs s WHERE {$visible} AND {$servable}{$pdOnly}");
     return (int)(($res instanceof \mysqli_result ? $res->fetch_assoc() : null)['c'] ?? 0);
 }
@@ -479,13 +487,16 @@ function sitemapSectionSongbooks(\mysqli $db, string $baseUrl): array
     $freshest = null;
     try {
         $visibleB  = songbookVisibleSql($db, 'b');
-        $visibleS  = songVisibleSql($db, 's');
+        $visibleS  = songVisibleSql($db, 's') . sitemapPdScopeClause($db);   /* #2280 — public-domain rule: only confirmed songs count */
+        /* #2280 — when the rule is on, a songbook with no visible song is not advertised (its page is a 404). */
+        $pdHaving  = sitemapPdScopeClause($db) !== '' ? 'HAVING COUNT(s.SongId) > 0' : '';
         $sql = "SELECT b.Abbreviation AS abbr,
                        GREATEST(b.UpdatedAt, COALESCE(MAX(s.UpdatedAt), b.UpdatedAt)) AS lastTouched
                   FROM tblSongbooks b
                   LEFT JOIN tblSongs s ON s.SongbookAbbr = b.Abbreviation AND {$visibleS}
                  WHERE {$visibleB}
                  GROUP BY b.Abbreviation, b.UpdatedAt
+                 {$pdHaving}
                  ORDER BY b.Abbreviation";
         $res = $db->query($sql);
         while ($row = $res->fetch_assoc()) {
@@ -537,6 +548,7 @@ function sitemapSectionSongs(\mysqli $db, string $baseUrl, int $page): array
         $visible  = songVisibleSql($db, 's');
         $servable = songServableSql($db, 's');
         $pdOnly   = (APP_CONFIG['features']['public_domain_only'] ?? false) ? ' AND s.LyricsPublicDomain = 1' : '';
+        $pdOnly  .= sitemapPdScopeClause($db);   /* #2280 */
         $limit    = IHYMNS_SITEMAP_PAGE_SIZE;
         $offset   = ($page - 1) * IHYMNS_SITEMAP_PAGE_SIZE;
         /* List each song under the SAME address its page names as preferred

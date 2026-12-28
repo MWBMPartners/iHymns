@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+/* @pd-scope-exempt-file: staff collection administration (#2280). */
+
 /**
  * iHymns — Catalogue ("Collection") admin CRUD shared cores (#941/#1765, API-coverage batch 4b-i A4)
  * ================================================================================

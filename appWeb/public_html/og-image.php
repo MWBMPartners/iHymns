@@ -41,6 +41,7 @@ declare(strict_types=1);
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'config.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'db_mysql.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'SongData.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pd_scope.php';   /* #2280 — public-domain rule (O5 wording) */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'content_access.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'activity_log.php';
 /* #1840 §7 — Share Card Option B (the branded setlist band). Both
@@ -663,6 +664,9 @@ elseif ($mode === 'setlist') {
                 $resolved = $songData->getSongById($sid);
                 if ($resolved) {
                     $previewTitle = ($i + 1) . '. ' . $resolved['title'];
+                } elseif (function_exists('pdScopeRuleOn') && pdScopeRuleOn()) {
+                    /* #2280 (O5) — a song this (anonymous) viewer may not see: neutral wording, not the id. */
+                    $previewTitle = ($i + 1) . '. Song not available';
                 } else {
                     $previewTitle = ($i + 1) . '. ' . $sid;
                 }

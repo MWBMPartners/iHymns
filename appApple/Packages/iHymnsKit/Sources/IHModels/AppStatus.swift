@@ -56,16 +56,23 @@ public struct AppStatus: Decodable, Sendable, Equatable {
     /// unsent changes (step I5).
     public let profileSync: Bool
 
-    public init(captcha: CaptchaConfig? = nil, deviceSignin: Bool = false, profileSync: Bool = false) {
+    /// Which kind of reader the server says this is (#2280): `nil` while the public-domain rule
+    /// is off (the key is absent), otherwise `.publicDomain` or `.licensed`. An unknown word
+    /// also reads as `nil`, never an error.
+    public let contentScope: ContentScope?
+
+    public init(captcha: CaptchaConfig? = nil, deviceSignin: Bool = false, profileSync: Bool = false, contentScope: ContentScope? = nil) {
         self.captcha = captcha
         self.deviceSignin = deviceSignin
         self.profileSync = profileSync
+        self.contentScope = contentScope
     }
 
     private enum CodingKeys: String, CodingKey {
         case captcha
         case deviceSignin
         case profileSync
+        case contentScope
     }
 
     /// Hand-written only because the two new flags must default to `false`
@@ -77,6 +84,7 @@ public struct AppStatus: Decodable, Sendable, Equatable {
         self.captcha = try container.decodeIfPresent(CaptchaConfig.self, forKey: .captcha)
         self.deviceSignin = try container.decodeIfPresent(Bool.self, forKey: .deviceSignin) ?? false
         self.profileSync = try container.decodeIfPresent(Bool.self, forKey: .profileSync) ?? false
+        self.contentScope = (try? container.decodeIfPresent(String.self, forKey: .contentScope)).flatMap { $0 }.flatMap(ContentScope.init(rawValue:))
     }
 }
 

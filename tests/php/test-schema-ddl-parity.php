@@ -828,13 +828,11 @@ $transformFilesByTable = ddlScanTransformFiles($migrationFiles);
  * table, and the drift being tolerated is a property of the table's shape,
  * not of the file). Every entry was verified by hand against schema.sql
  * before being added here — none of these are "probably fine", each is a
- * specific, named difference (see 'why'). Three of the six are a single
+ * specific, named difference (see 'why'). Three of the four are a single
  * missing `ON UPDATE CASCADE` on one FK each (harmless on a running install
  * — MySQL just won't cascade a SongId rename, which this app never does —
  * but still worth a follow-up ALTER so a fresh install and a migrated one
- * agree). tblLyricLineVocalParts/tblLyricWordVocalParts are in a migration
- * this task was explicitly told not to touch (a sibling piece of work
- * already has it open) — grandfathering, not fixing, is deliberate there.
+ * agree).
  * (tblOrganisationLicences — the entry that WAS here and was genuinely
  * risky, a DATE-vs-DATETIME expiry that gates CCLI access — is resolved:
  * #2078's migrate-reconcile-organisation-licences-schema.php is a LATER,
@@ -861,14 +859,6 @@ $allow = [
     'tblSongArtists' => [
         'count' => 2,
         'why'   => "migrate-song-artists.php's SortOrder is SMALLINT (schema.sql: INT) and CreatedAt is DATETIME (schema.sql: TIMESTAMP). Both are real type drifts on a live install; narrowing/widening a column safely needs its own reviewed ALTER, not a mechanical comment fix.",
-    ],
-    'tblLyricLineVocalParts' => [
-        'count' => 2,
-        'why'   => 'migrate-vocal-parts.php is mid-flight work on this same branch (#2073) and was explicitly out of scope to edit here — its LyricsId and IsBackground COMMENT text is a few words shorter than schema.sql\'s. Leave it for that work to reconcile.',
-    ],
-    'tblLyricWordVocalParts' => [
-        'count' => 1,
-        'why'   => 'migrate-vocal-parts.php is mid-flight work on this same branch (#2073) and was explicitly out of scope to edit here — its LyricsId COMMENT text is a few words shorter than schema.sql\'s. Leave it for that work to reconcile.',
     ],
 ];
 

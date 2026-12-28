@@ -9,6 +9,7 @@ xcuserdata/
 Apps/**/Generated/*
 !Apps/iHymns/Generated/Info.plist
 !Apps/iHymns/Generated/iHymns.entitlements
+!Apps/iHymns/Generated/iHymns-macOS.entitlements
 !Apps/iHymnsWidgets/Generated/Info.plist
 
 # SwiftPM build output for the iHymnsKit package (`swift build`/`swift

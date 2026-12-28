@@ -46,9 +46,16 @@ struct IHymnsTVApp: App {
     /// Built once via `@State`'s default-value expression, exactly like
     /// `IHymnsApp.swift`'s own `rootViewModel` — see that file's header for
     /// why the environment is read once at launch, not re-checked live.
+    #if DEBUG
+    // Screenshot mode (issue #2275): Debug builds only.
+    @State private var rootViewModel = ScreenshotDemo.isEnabled
+        ? ScreenshotDemo.makeViewModel()
+        : AppRootViewModel.makeLive(environment: IHSettingsStore().apiEnvironmentOverride ?? .defaultForBuild)
+    #else
     @State private var rootViewModel = AppRootViewModel.makeLive(
         environment: IHSettingsStore().apiEnvironmentOverride ?? .defaultForBuild
     )
+    #endif
 
     var body: some Scene {
         WindowGroup {

@@ -1,3 +1,9 @@
+# ============================================================================================================
+# DO NOT USE - see D-013 and D-015 (docs/decisions/). Apple builds are signed and uploaded ONLY from the owner's
+# own Mac with `appApple/Scripts/check.sh release`. This file is kept for reference and is switched off: it has no
+# automatic trigger any more (only a manual run, which is still blocked by the kill-switch variable below).
+# Do not set the variable and do not add a push or tag trigger back (issue #2278, owner decision D6).
+# ============================================================================================================
 # Apple macOS DMG — signed + notarized direct distribution (#1510)
 #
 # ELI5: The `iHymns` target in `appApple/iHymns.xcodeproj` builds a real Mac
@@ -115,13 +121,7 @@ on:
         description: 'Release tag to attach the DMG to (e.g. v0.2500.0-macos). Ignored for tag-triggered runs (uses the pushed tag); if left blank on a manual run, a timestamped tag is generated.'
         required: false
         type: string
-  push:
-    tags:
-      - 'v*'
-    # Deliberately NO path filter on the tag trigger (unlike apple-deploy.yml's
-    # push-to-branch filter) — a tag is a deliberate "cut a release" act
-    # regardless of which files the tagged commit touches, and the
-    # `APPLE_DMG_ENABLED` kill-switch below is the real safety gate.
+  # The tag trigger (v*) was removed on 2026-12-21: D-013 forbids building releases on GitHub.
 
 permissions:
   contents: write   # required to create/update the GitHub Release + upload the asset
@@ -166,10 +166,22 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
 
-      - name: Select Xcode 26
+      - name: Select the newest stable Xcode 27.1 or later
         run: |
-          # Same pinned OS-26 toolchain as apple.yml/apple-deploy.yml.
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | head -1)"
+          # iPhone Duo support (#2283, D-022 OD-1) needs a STABLE Xcode 27.1 or newer (same rule as apple.yml):
+          # only /Applications/Xcode_27.<minor>[.<patch>].app with minor 1 or higher, or any later major version (28, 29 ...), highest version wins, no beta
+          # names. This workflow stays manual-only (D-013; releases are built on the owner's Mac, rule A22).
+          XCODE_APP=""
+          for app in $(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V); do
+            name="$(basename "$app" .app)"
+            if echo "$name" | grep -Eq '^Xcode_(27\.([1-9][0-9]*)|(2[89]|[3-9][0-9])(\.[0-9]+)?)(\.[0-9]+)?$'; then XCODE_APP="$app"; fi
+          done
+          if [ -z "$XCODE_APP" ]; then
+            echo "::error::No stable Xcode 27.1 or later is installed on this runner."
+            ls -d /Applications/Xcode*.app || true
+            exit 1
+          fi
+          sudo xcode-select -s "$XCODE_APP"
           xcodebuild -version
 
       # -- Install the platform runtimes this archive needs --

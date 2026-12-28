@@ -1196,6 +1196,31 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 error_log('[manage configuration save_search_visibility] ' . $e->getMessage());
                 $saveError = 'Save failed: ' . $e->getMessage();
             }
+        } elseif ($action === 'save_pd_scope') {
+            /* Per-channel public-domain rule (#2280, D-018): the ticked subset of
+               {alpha,beta,production} on which EVERY visitor follows the rule. Same shape as
+               search visibility above: CSV in one tblAppSettings row, 'none' = nothing ticked
+               (never ''). Store builds apply the rule through a request header regardless of
+               this setting; this only widens it to the web. Never turns anything off for them. */
+            require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pd_scope.php';
+            try {
+                $pdChansOut = [];
+                foreach ((array)($_POST['pd_scope_channel_list'] ?? []) as $c) {
+                    $c = trim((string)$c);
+                    if (in_array($c, ['alpha', 'beta', 'production'], true) && !in_array($c, $pdChansOut, true)) {
+                        $pdChansOut[] = $c;
+                    }
+                }
+                $pdCsv = $pdChansOut === [] ? 'none' : implode(',', $pdChansOut);
+                $saveSetting($db, PD_SCOPE_SETTING_KEY, $pdCsv);
+                if (function_exists('logActivity')) {
+                    logActivity('app_setting.update', 'app_setting', PD_SCOPE_SETTING_KEY, ['channels' => $pdCsv], 'success');
+                }
+                $saveSuccess = 'Saved. Public-domain-only rule applies on: ' . ($pdChansOut === [] ? 'no site (store apps still follow it)' : implode(', ', $pdChansOut)) . '.';
+            } catch (\Throwable $e) {
+                error_log('[manage configuration save_pd_scope] ' . $e->getMessage());
+                $saveError = 'Save failed: ' . $e->getMessage();
+            }
         } elseif ($action === 'save_cross_site_sync') {
             /* Per-channel switch for the cross-site settings sync (#2143). ONE
                setting: the ticked subset of {alpha,beta,production} it is ON for,
@@ -1426,6 +1451,12 @@ $envCurrent          = ihymns_environment();   // #1233 — per-env maintenance 
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'search_visibility.php';
 $searchVisChannels = ihymns_parse_channels_csv(
     (string)(getAppSetting(SEARCH_VISIBILITY_SETTING_KEY, SEARCH_VISIBILITY_DEFAULT_CSV) ?? SEARCH_VISIBILITY_DEFAULT_CSV)
+);
+
+/* Public-domain rule per channel (#2280) — read through the SAME constant the runtime uses. */
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pd_scope.php';
+$pdScopeChannels = ihymns_parse_channels_csv(
+    (string)(getAppSetting(PD_SCOPE_SETTING_KEY, PD_SCOPE_DEFAULT_CSV) ?? PD_SCOPE_DEFAULT_CSV)
 );
 
 /* Cross-site settings sync (#2143) — read through the SAME constant and parse the
@@ -1812,6 +1843,46 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                 <button type="submit" class="btn btn-primary">
                     <i aria-hidden="true" class="bi bi-save me-1"></i>Save search engine visibility
                 </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- ===========================
+         PUBLIC-DOMAIN-ONLY RULE (#2280, D-018)
+         =========================== -->
+    <div class="card bg-body-tertiary border-secondary mb-4" id="pd-scope">
+        <div class="card-header d-flex align-items-center justify-content-between admin-card-header">
+            <h2 class="h5 mb-0"><i aria-hidden="true" class="bi bi-book me-2"></i>Public-domain songs only</h2>
+            <span class="badge <?= $pdScopeChannels === [] ? 'bg-secondary' : 'bg-warning text-dark' ?>">
+                <?= $pdScopeChannels === [] ? 'Off for the web' : 'On for ' . count($pdScopeChannels) . ' of 3 sites' ?>
+            </span>
+        </div>
+        <div class="card-body">
+            <p class="small text-secondary mb-2">
+                Where this is on, anyone who is not signed in &mdash; and anyone signed in without the right to see copyrighted
+                songs &mdash; sees only songs a person has <strong>confirmed</strong> are public domain
+                (<a href="/manage/public-domain-review">review page</a>). Songs whose words are confirmed but whose music is not show
+                their words only. Signed-in people with the right keep seeing everything.
+            </p>
+            <p class="small text-secondary mb-3">
+                The store apps follow this rule on every site whatever you tick here. Ticking <strong>Production</strong> also hides
+                copyrighted songs from signed-out web visitors and search engines.
+                Whether an account can see copyrighted songs is set per tier on <a href="/manage/tiers">/manage/tiers</a>
+                (&ldquo;Copyrighted&rdquo;); set it <strong>off</strong> for the Free tier on each site.
+            </p>
+            <form method="post">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
+                <input type="hidden" name="action" value="save_pd_scope">
+                <div class="d-flex flex-column gap-2 mb-3" role="group" aria-label="Sites where the public-domain-only rule applies to everyone">
+                    <?php foreach (['production' => 'Production (ihymns.app)', 'beta' => 'Beta (beta.ihymns.app)', 'alpha' => 'Alpha &mdash; dev (dev.ihymns.app)'] as $pdOpt => $pdLabel): ?>
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" role="switch" name="pd_scope_channel_list[]"
+                                   value="<?= $pdOpt ?>" id="pds_ch_<?= $pdOpt ?>"<?= in_array($pdOpt, $pdScopeChannels, true) ? ' checked' : '' ?>>
+                            <label class="form-check-label" for="pds_ch_<?= $pdOpt ?>"><?= $pdLabel /* fixed strings */ ?></label>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+                <button type="submit" class="btn btn-primary"><i aria-hidden="true" class="bi bi-save me-1"></i>Save</button>
             </form>
         </div>
     </div>

@@ -78,6 +78,9 @@ $_adminLinks = [
        matches the page's own gate — test-admin-gate-parity.php derives this
        pairing and fails the build if they drift (#1587 class). */
     ['deleted-songs',        '/manage/deleted-songs',        'bi-trash3',            'Deleted Songs',            'delete_songs',                'Songs'               ],
+    /* Public-domain review (#2280, D-018) — confirm that flagged songs really are public domain.
+       Nav entitlement == the page's own gate (test-admin-gate-parity.php, #1587). */
+    ['public-domain-review', '/manage/public-domain-review', 'bi-patch-check',       'Public-domain review',     'confirm_public_domain',       'Songs'               ],
 
     /* Song Library — songbooks and the reference lists behind songs */
     ['songbooks',            '/manage/songbooks',            'bi-book',              'Songbooks',                'manage_songbooks',            'Song Library'        ],
@@ -158,6 +161,7 @@ $_adminLinks = [
     ['ccli-report',          '/manage/ccli-report',          'bi-receipt',           'CCLI Usage Report',        'view_ccli_report',            'System & Reports'    ],
     ['data-health',          '/manage/data-health',          'bi-activity',          'Data Health',              'drop_legacy_tables',          'System & Reports'    ],
     ['activity-log',         '/manage/activity-log',         'bi-journal-text',      'Activity Log',             'view_activity_log',           'System & Reports'    ],
+    ['email-reverify',       '/manage/email-reverify',       'bi-envelope-check',    'Re-verify Email Addresses','manage_configuration',        'System & Reports'    ],
     ['schema-audit',         '/manage/schema-audit',         'bi-clipboard2-data',   'Database Structure Check', 'drop_legacy_tables',          'System & Reports'    ],
     ['diagnostics',          '/manage/diagnostics',          'bi-terminal',          'Database Query Tool',      'view_diagnostics',            'System & Reports'    ],
     ['setup-database',       '/manage/setup-database',       'bi-database-gear',     'Database Setup',           'run_db_install',              'System & Reports'    ],

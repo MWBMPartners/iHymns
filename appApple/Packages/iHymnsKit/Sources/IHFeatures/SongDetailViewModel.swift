@@ -160,6 +160,28 @@ public final class SongDetailViewModel {
         _ = await (detail, links, related, saved)
     }
 
+    /// Loads ONLY the song's own record, for a read-only companion page (#2283: the other-language
+    /// version beside the words). Unlike `load()` it records nothing: no "recently viewed" entry, no
+    /// server song view, no analytics event, no media revalidation, no related-songs or links calls.
+    /// A song nobody opened must never appear as opened. Falls back to a saved offline copy in the
+    /// same two cases `loadPrimaryDetail()` does.
+    public func loadForReadingOnly() async {
+        guard case .idle = loadState else { return }
+        loadState = .loading
+        do {
+            loadState = .loaded(try await rootViewModel.songDetail(id: songId))
+        } catch let error as APIError {
+            if Self.isOfflineLikeFailure(error), let cached = await rootViewModel.savedSongDetail(songId) {
+                loadState = .loaded(cached)
+                isServingCachedCopy = true
+                return
+            }
+            loadState = .error(error.userFacingMessage)
+        } catch {
+            loadState = .error("Something went wrong loading this song. Please try again.")
+        }
+    }
+
     private func loadPrimaryDetail() async {
         do {
             let detail = try await rootViewModel.songDetail(id: songId)

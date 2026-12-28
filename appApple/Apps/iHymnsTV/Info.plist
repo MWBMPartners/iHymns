@@ -3,6 +3,10 @@
 <!-- Merged with the keys Xcode generates from build settings. Holds only what a build setting cannot express (#2220). -->
 <plist version="1.0">
 <dict>
+	<key>IHAPIChannel</key>
+	<string>$(IH_API_CHANNEL)</string>
+	<key>IHContentScope</key>
+	<string>$(IH_CONTENT_SCOPE)</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
