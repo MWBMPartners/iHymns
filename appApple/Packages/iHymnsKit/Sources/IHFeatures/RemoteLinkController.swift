@@ -75,6 +75,19 @@ public final class RemoteLinkController {
         return made
     }
 
+    /// The ONE "also mirror to web congregants" controller (review S3). Every remote screen (the TV
+    /// Remote section, the sheet from a song, the sheet from the bar) reads this same object, so
+    /// opening a second one never forgets that mirroring is switched on. `make` runs only the first time.
+    @ObservationIgnored private var mirrorStorage: ServiceMirrorController?
+
+    public func serviceMirror(making make: () -> ServiceMirrorController) -> ServiceMirrorController {
+        if let mirrorStorage { return mirrorStorage }
+        let made = make()
+        mirrorStorage = made
+        coordinator.serviceMirror = made
+        return made
+    }
+
     /// Whether a coordinator has been built yet (a scene change never builds one).
     var hasCoordinator: Bool { coordinatorStorage != nil }
 

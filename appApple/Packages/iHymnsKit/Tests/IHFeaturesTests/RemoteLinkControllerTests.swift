@@ -87,4 +87,19 @@ struct RemoteLinkControllerTests {
         guard case .needs(.chooseTV(let choices, _)) = result else { Issue.record("expected chooseTV, got \(result)"); return }
         #expect(choices.count == 2)
     }
+
+    @Test("S3: every remote screen shares ONE service mirror, and the coordinator uses it")
+    func oneServiceMirror() async {
+        let (controller, _) = await makeController()
+        var made = 0
+        let make: () -> ServiceMirrorController = {
+            made += 1
+            return ServiceMirrorController(send: { _, _, _, _ in 1 })
+        }
+        let first = controller.serviceMirror(making: make)
+        let second = controller.serviceMirror(making: make)
+        #expect(first === second)
+        #expect(made == 1)
+        #expect(controller.coordinator.serviceMirror === first)
+    }
 }

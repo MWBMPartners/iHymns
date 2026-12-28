@@ -28,7 +28,6 @@ public struct RemoteControlView: View {
     /// R1 (#2345): the ONE app-wide link, owned by `RemoteLinkController`. This screen shows it
     /// and drives it; leaving the screen does NOT end it. Only "Disconnect" does.
     private var coordinator: RemoteControlCoordinator { RemoteLinkController.shared.coordinator }
-    @State private var serviceMirror: ServiceMirrorController
     @State private var isPresentingPairingSheet = false
     /// #1424 — presents `ManualConnectSheet` ("Connect by Address").
     @State private var isPresentingManualSheet = false
@@ -36,27 +35,27 @@ public struct RemoteControlView: View {
 
     public init(rootViewModel: AppRootViewModel) {
         self.rootViewModel = rootViewModel
-        // Captures the LOCAL `rootViewModel` parameter (not `self
-        // .rootViewModel`, which isn't assignable-from yet at this point in
-        // `init`) — `[weak rootViewModel]` is legal here the same way
-        // `RemoteControlCoordinator`'s own `discoveryTask`/`eventsTask`
-        // capture `[weak self]` inside a `@Sendable` `Task {}` closure: a
-        // reference to a `@MainActor`-isolated class is safe to hold and
-        // `await`-call from any concurrency domain, isolation is enforced
-        // at the call, not the capture.
-        _serviceMirror = State(initialValue: ServiceMirrorController(send: { [weak rootViewModel] sessionId, songId, componentIndex, displayState in
-            guard let rootViewModel, await rootViewModel.isSignedInNow() else { throw APIError.unauthorized }
-            return try await rootViewModel.apiClient.serviceBroadcast(
-                sessionId: sessionId, songId: songId, componentIndex: componentIndex, displayState: displayState
-            )
-        }))
+    }
+
+    /// The one mirror controller for the whole app (review S3): built the first time any remote screen
+    /// needs it, then shared, so a second remote screen never replaces an armed mirror with a fresh one.
+    private var serviceMirror: ServiceMirrorController {
+        let root = rootViewModel
+        return RemoteLinkController.shared.serviceMirror {
+            ServiceMirrorController(send: { [weak root] sessionId, songId, componentIndex, displayState in
+                guard let root, await root.isSignedInNow() else { throw APIError.unauthorized }
+                return try await root.apiClient.serviceBroadcast(
+                    sessionId: sessionId, songId: songId, componentIndex: componentIndex, displayState: displayState
+                )
+            })
+        }
     }
 
     public var body: some View {
         content
             .navigationTitle("TV Remote")
             .task {
-                coordinator.serviceMirror = serviceMirror
+                _ = serviceMirror
                 await RemoteLinkController.shared.startLink()
             }
             .onChange(of: coordinator.savedTVs.count) { _, _ in RemoteLinkController.shared.refreshPairedFlag() }

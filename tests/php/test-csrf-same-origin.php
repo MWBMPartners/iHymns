@@ -103,16 +103,17 @@ if (!function_exists('validateCsrfRequest')) {
  * @param string|null $referer Referer header, or null for "not sent".
  * @param bool        $xrw     Whether X-Requested-With was sent.
  */
-function csrfCase(string $host, ?string $origin, ?string $referer, bool $xrw): bool
+function csrfCase(string $host, ?string $origin, ?string $referer, bool $xrw, bool $https = true, string $method = 'POST'): bool
 {
     /* Rebuild the request environment from scratch each time so a previous
        case's header can never leak into the next one — the failure mode that
        makes a table test quietly assert less than it claims. */
-    foreach (['HTTP_HOST', 'HTTP_ORIGIN', 'HTTP_REFERER', 'HTTP_X_REQUESTED_WITH'] as $k) {
+    foreach (['HTTP_HOST', 'HTTP_ORIGIN', 'HTTP_REFERER', 'HTTP_X_REQUESTED_WITH', 'HTTPS', 'HTTP_X_FORWARDED_PROTO'] as $k) {
         unset($_SERVER[$k]);
     }
     $_SERVER['HTTP_HOST']       = $host;
-    $_SERVER['REQUEST_METHOD']  = 'POST';
+    $_SERVER['REQUEST_METHOD']  = $method;
+    if ($https) { $_SERVER['HTTPS'] = 'on'; }
     $_SERVER['REQUEST_URI']     = '/manage/editor/api2.php';
     if ($origin  !== null) { $_SERVER['HTTP_ORIGIN']  = $origin; }
     if ($referer !== null) { $_SERVER['HTTP_REFERER'] = $referer; }
@@ -135,7 +136,7 @@ $TABLE = [
     /*  5 */ ['Referer with a path matches',            'example.com',      null, 'https://example.com/manage/x',    true,  true],
     /*  6 */ ['#1709 non-standard port (Referer)',      'example.com:8080', null, 'http://example.com:8080/manage/x', true, true],
     /*  7 */ ['no Origin AND no Referer is rejected',   'example.com',      null, null,                              true,  false],
-    /*  8 */ ['missing X-Requested-With is rejected',   'example.com',      'https://example.com',      null, false, false],
+    /*  8 */ ['#2395 ordinary form: exact Origin, no X-Requested-With, accepted', 'example.com', 'https://example.com', null, false, true],
     /*  9 */ ['unparseable Origin is rejected',         'example.com',      'garbage',                  null, true,  false],
     /* 10 */ ['different PORT, same host, rejected',    'example.com',      'https://example.com:9090', null, true,  false],
     /* 11 */ ['host compare is case-insensitive',       'example.com',      'https://EXAMPLE.COM',      null, true,  true],
@@ -165,6 +166,49 @@ foreach ($TABLE as $i => [$label, $host, $origin, $referer, $xrw, $expected]) {
     }
 }
 
+/* ---------------------------------------------------------------------------
+ * #2395 — ORDINARY FORM POSTs (no X-Requested-With). The Origin header alone,
+ * and only when it is EXACTLY our own scheme + host + port, is the proof.
+ *   [ label, Host, Origin, Referer, https?, method, expected ]
+ * ------------------------------------------------------------------------- */
+$FORMS = [
+    ['exact https origin',                    'example.com',      'https://example.com',        null, true,  'POST', true],
+    ['uppercase host in Origin',              'example.com',      'https://EXAMPLE.COM',        null, true,  'POST', true],
+    ['explicit default port 443',             'example.com',      'https://example.com:443',    null, true,  'POST', true],
+    ['non-default port, both sides',          'example.com:8443', 'https://example.com:8443',   null, true,  'POST', true],
+    ['Referer also ours is fine',             'example.com',      'https://example.com', 'https://example.com/manage/x', true, 'POST', true],
+    ['no Origin at all',                      'example.com',      null,                         null, true,  'POST', false],
+    ['Referer only, no Origin',               'example.com',      null, 'https://example.com/manage/x', true, 'POST', false],
+    ['Origin "null" (sandbox / redirect)',    'example.com',      'null',                       null, true,  'POST', false],
+    ['empty Origin',                          'example.com',      '',                           null, true,  'POST', false],
+    ['different site',                        'example.com',      'https://evil.com',           null, true,  'POST', false],
+    ['lookalike: our name as a prefix',       'example.com',      'https://example.com.evil.com', null, true, 'POST', false],
+    ['lookalike: our name as a suffix',       'example.com',      'https://evilexample.com',    null, true,  'POST', false],
+    ['subdomain of ours',                     'example.com',      'https://sub.example.com',    null, true,  'POST', false],
+    ['parent of ours',                        'sub.example.com',  'https://example.com',        null, true,  'POST', false],
+    ['userinfo trick evil@ours',              'example.com',      'https://evil.com@example.com', null, true, 'POST', false],
+    ['userinfo trick ours@evil',              'example.com',      'https://example.com@evil.com', null, true, 'POST', false],
+    ['http Origin on an https site',          'example.com',      'http://example.com',         null, true,  'POST', false],
+    ['https Origin on a plain http site',     'example.com',      'https://example.com',        null, false, 'POST', false],
+    ['port differs',                          'example.com',      'https://example.com:9090',   null, true,  'POST', false],
+    ['port on Host only',                     'example.com:8443', 'https://example.com',        null, true,  'POST', false],
+    ['trailing dot on the host',              'example.com',      'https://example.com.',       null, true,  'POST', false],
+    ['Origin carries a path',                 'example.com',      'https://example.com/x',      null, true,  'POST', false],
+    ['Origin with trailing space',            'example.com',      'https://example.com ',       null, true,  'POST', false],
+    ['non-http scheme',                       'example.com',      'ftp://example.com',          null, true,  'POST', false],
+    ['empty Host header',                     '',                 'https://example.com',        null, true,  'POST', false],
+    ['Referer from elsewhere vetoes',         'example.com',      'https://example.com', 'https://evil.com/x', true, 'POST', false],
+    ['GET never uses the Origin route',       'example.com',      'https://example.com',        null, true,  'GET',  false],
+];
+foreach ($FORMS as $i => [$label, $host, $origin, $referer, $https, $method, $expected]) {
+    $got = csrfCase($host, $origin, $referer, false, $https, $method);
+    if ($got !== $expected) {
+        $failures[] = sprintf("form case %d (%s): Host %s Origin %s — expected %s, got %s",
+            $i + 1, $label, var_export($host, true), var_export($origin, true),
+            $expected ? 'ACCEPT' : 'REJECT', $got ? 'ACCEPT' : 'REJECT');
+    }
+}
+
 if ($failures) {
     fwrite(STDERR, "FAIL: validateCsrfRequest() same-origin matching (#1709):\n\n");
     foreach ($failures as $f) { fwrite(STDERR, "  - {$f}\n\n"); }
@@ -173,5 +217,5 @@ if ($failures) {
     exit(1);
 }
 
-printf("PASS: %d validateCsrfRequest() same-origin cases (#1709).\n", count($TABLE));
+printf("PASS: %d same-origin cases (#1709) + %d ordinary-form Origin cases (#2395).\n", count($TABLE), count($FORMS));
 exit(0);
