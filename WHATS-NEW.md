@@ -10,6 +10,10 @@ with none of the behind-the-scenes technical detail.
 > `## <version> — <date>` heading style and `- ` bullets so the app can display
 > it. See `.claude/whats-new-style.md` for the full house style.
 
+## 1.8.0 — 24 December 2026
+
+- **Changing your email address** — We now ask you to confirm it is you, and your account keeps your current address until you open the link we send to the new one and confirm it.
+
 ## 1.4.0 — 28 September 2026
 
 - **Your place is kept on iPhone Duo** — The song you tapped stays on screen when you open or close the phone, and when you leave the app and come back (but not after you force-quit it). On a closed phone, Back takes you to the list and forgets the song; on an open phone, Back takes you to the songbook's songs and keeps your place.

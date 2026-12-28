@@ -708,6 +708,13 @@ $MAPPING = [
         'update'        => 'api:admin_group_update',
     ],
 
+    /* A one-off clean-up a global administrator runs while reading the list
+       on screen; deliberately not offered to apps. */
+    'email-reverify.php' => [
+        'apply' => 'web_only:one-off-account-cleanup',
+        'undo'  => 'web_only:one-off-account-cleanup',
+    ],
+
     'ia-reconcile.php' => [
         'run' => 'api:admin_ia_reconcile_run',
     ],

@@ -153,7 +153,8 @@ chk('there are gated tables to protect', count($gated) >= 10);
 echo "2. writer functions are derived\n";
 $usersCols = 'Settings|PreferredLanguagesJson|DisplayName|Email|AvatarService|Username|PasswordHash';
 $writeRe = '/(INSERT\s+(?:IGNORE\s+)?INTO|UPDATE|DELETE\s+FROM|REPLACE\s+INTO)\s+(' . implode('|', $gated) . ')\b/i';
-$usersRe = '/UPDATE\s+tblUsers\s+SET\s+[^;"\']*?\b(' . $usersCols . ')\s*=/is';
+/* Only the SET list counts: a column named after WHERE is read, not written. */
+$usersRe = '/UPDATE\s+tblUsers\s+SET\s+(?:(?!\bWHERE\b)[^;"\'])*?\b(' . $usersCols . ')\s*=/is';
 $funcs = [];
 foreach (array_merge(glob($web . '/includes/*.php'), glob($web . '/manage/includes/*.php')) as $f) {
     $src = stripc((string)file_get_contents($f));
