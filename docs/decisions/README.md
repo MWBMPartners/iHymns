@@ -145,8 +145,8 @@ machine-detectable:
 | [D-099](099-first-start-notice-on-every-app.md) | 2026-12-27 | Every app shows the website's first-start notice (worship aid; CCLI licence and/or physical songbooks), from one shared source | In force, not yet built (#2389) |
 | [D-100](100-codex-review-only-at-the-end-of-the-queue.md) | 2026-12-27 | Codex reviews run once at the end of all queued tasks, not after each work item | In force |
 | [D-101](101-apple-and-google-sign-in-keep-the-local-password.md) | 2026-12-28 | Apple or Google sign-in keeps the account's own password; Google confirms only Gmail and Google-hosted addresses; ask before creating a new account; Google in apps later | In force, not yet built (#2371) |
-| [D-102](102-keep-screen-awake-has-a-settings-switch.md) | 2026-12-28 | Keeping the screen awake on a song has a Settings switch, on by default | In force, not yet built (#2380) |
+| [D-102](102-keep-screen-awake-has-a-settings-switch.md) | 2026-12-28 | Keeping the screen awake on a song has a Settings switch, on by default | In force, built (#2380) |
 | [D-103](103-song-header-title-large-details-on-one-line.md) | 2026-12-28 | Song header keeps a large title with number, songbook and writer on one line beneath | In force, built (#2380) |
-| [D-104](104-large-screens-show-more-song-buttons.md) | 2026-12-28 | Mac and iPad show more song buttons directly than iPhone | In force, not yet built (#2380) |
+| [D-104](104-large-screens-show-more-song-buttons.md) | 2026-12-28 | Mac and iPad show more song buttons directly than iPhone | In force, built (#2380) |
 | [D-105](105-admin-stays-signed-in-30-days-since-last-use-as-a-setting.md) | 2026-12-28 | Admin area stays signed in 30 days since last use, length as a setting; the 30-minute idle wipe goes | In force, not yet built (#2395) |
 | [D-106](106-signing-out-on-one-site-signs-out-all-sites.md) | 2026-12-28 | Signing out on one iHymns site signs out the admin area on the others | In force (#2395) |
