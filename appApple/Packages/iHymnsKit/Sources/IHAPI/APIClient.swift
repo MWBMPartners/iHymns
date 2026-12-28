@@ -217,6 +217,12 @@ public actor APIClient {
         // that never sends this keeps receiving legacy bare payloads.
         request.setValue("2", forHTTPHeaderField: "X-API-Version")
 
+        // #2280 (D-017/D-018) — store builds say "public-domain songs only". The server treats this as a way to
+        // show LESS, never more, so leaving it out gives nothing extra. Release builds only (`nil` in Debug).
+        if let scope = APIEnvironment.currentContentScopeHeaderValue {
+            request.setValue(scope, forHTTPHeaderField: "X-iHymns-Content-Scope")
+        }
+
         if endpoint.requiresAuth || endpoint.optionalAuth, let bearerToken {
             request.setValue("Bearer \(bearerToken)", forHTTPHeaderField: "Authorization")
         }

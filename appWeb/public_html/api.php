@@ -706,6 +706,19 @@ if ($action === 'health') {
     }
 }
 
+/* #2280 public-domain scope — when the rule is in force for this request, say which kind of
+   answer this is (clients empty their caches when it changes) and tell every cache that the
+   answer differs by it. Resolves the viewer once (memoised). Silent when the rule is off. */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pd_scope.php';
+try {
+    if (pdScopeRuleOn()) {
+        header('X-iHymns-Content-Scope: ' . pdScopeContentScopeLabel());
+        header('Vary: X-iHymns-Content-Scope', false);
+    }
+} catch (\Throwable $_pdE) {
+    header('X-iHymns-Content-Scope: public-domain');
+}
+
 /* Initialise the song data handler */
 try {
     $songData = new SongData();
@@ -778,6 +791,13 @@ if ($page !== null) {
         $_gatedSongFragment = function_exists('contentGatingEnabled') && contentGatingEnabled();
     }
     if ($_gatedSongFragment) {
+        $_shouldCachePage = false;
+        header('Cache-Control: private, no-store');
+    }
+    /* #2280 — a LICENSED viewer's fragment (rule in force) holds copyrighted titles and
+       numbers, so it must never enter a shared cache. A restricted viewer's keeps today's
+       caching: it only ever shows less, and its ETag is a hash of its own body. */
+    if (pdScopeRuleOn() && !pdScopeRequestRestricted()) {
         $_shouldCachePage = false;
         header('Cache-Control: private, no-store');
     }
@@ -1582,6 +1602,12 @@ if ($action !== null) {
                 $bid = strtoupper((string)($b['id'] ?? $b['abbreviation'] ?? ''));
                 if ($bid === $abbr) { $sbSongbook = $b; break; }
             }
+            /* #2280 — public-domain rule: a words-only song loses its music in an
+               export too (same pre-pass the single-song reads use). Visibility is
+               already applied by getSongs(). No-op for licensed viewers / rule off. */
+            if ($sbSongs && function_exists('pdScopeApplyForGating')) {
+                $sbSongs = array_values(array_map('pdScopeApplyForGating', $sbSongs));
+            }
             /* #1120/#1141 — per-action EXPORT gating (dormant unless the flag is on). */
             if ($sbSongs && function_exists('getAppSetting')
                 && getAppSetting('content_gating_enabled', '0') === '1') {
@@ -1695,7 +1721,7 @@ if ($action !== null) {
                   . "s.SongbookAbbr AS songbook, b.Name AS songbookName "
                   . "FROM tblSongs s LEFT JOIN tblSongbooks b ON b.Abbreviation = s.SongbookAbbr "
                   . "WHERE {$whereMatch} AND " . songVisibleSql($db, 's')   /* #1694 — hidden songs don't resolve */
-                  . " AND " . songServableSql($db, 's')   /* #1765 — nor songs in a disabled songbook */
+                  . " AND " . songServableSql($db, 's') . ' AND ' . songAudienceSql($db, 's')   /* #1765 — nor songs in a disabled songbook */
                   . " ORDER BY s.SongbookAbbr, s.Number LIMIT 50"
                 );
                 if ($useIsrcStore) {
@@ -1839,7 +1865,7 @@ if ($action !== null) {
                           WHERE l.GroupId = ?
                             AND l.SongId  <> ?
                             AND ' . songVisibleSql($db, 's') . '
-                            AND ' . songServableSql($db, 's') . '
+                            AND ' . songServableSql($db, 's') . ' AND ' . songAudienceSql($db, 's') . '
                           ORDER BY s.SongbookAbbr ASC, s.Number ASC'
                     );   /* #1694/#1765 — hidden counterparts, and counterparts in a disabled book, stay off the panel */
                     $stmt->bind_param('is', $groupId, $songId);
@@ -2149,7 +2175,11 @@ if ($action !== null) {
                     $siEtag = songsIndexEtag(
                         $siSignal,
                         apiContractVersion(),
-                        (string)($app["Application"]["Version"]["Repo"]["Commit"]["SHA"]["Short"] ?? ''),
+                        (string)($app["Application"]["Version"]["Repo"]["Commit"]["SHA"]["Short"] ?? '')
+                            /* #2280 — the viewer type is part of the tag when the rule is in force, so a
+                               device that cached the full index while licensed can never get a 304 for it
+                               after signing out. Nothing is appended when the rule is off. */
+                            . (pdScopeRuleOn() ? '|scope:' . pdScopeContentScopeLabel() : ''),
                         $songData->slimIndexShapeToken()
                     );
                     header('ETag: ' . $siEtag);
@@ -2488,6 +2518,12 @@ if ($action !== null) {
                 break;
             }
 
+            /* #2280 — public-domain rule: strip music from words-only songs before
+               rendering (visibility was applied inside getSongs()). Licensed viewers
+               and rule-off are untouched. */
+            if (function_exists('pdScopeApplyForGating')) {
+                $bulkSongs = array_values(array_map('pdScopeApplyForGating', $bulkSongs));
+            }
             $rendered = [];
             /* #1598 — this comment used to claim the loop below "already
                avoids getSongById() per song" and left it at that. That claim
@@ -2618,6 +2654,27 @@ if ($action !== null) {
                 foreach ($songData->getAudioMediaStreamUrls($audioAllSongIds) as $regEntry) {
                     $manifest[] = $regEntry;
                 }
+            }
+
+            /* #2280 public-domain scope — a restricted viewer is only ever handed audio for
+               songs whose lyrics AND music are confirmed public domain. Fails closed: if the
+               facts cannot be read the manifest is emptied. A no-op otherwise. */
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pd_scope.php';
+            if (pdScopeRequestRestricted()) {
+                $pdAudioKept = [];
+                try {
+                    $pdMusicSql = songMusicAudienceSql(getDbMysqli(), 's', true);
+                    foreach (array_values(array_unique(array_column($manifest, 'songId'))) as $pdSid) {
+                        $pdSt = getDbMysqli()->prepare("SELECT 1 FROM tblSongs s WHERE s.SongId = ? AND {$pdMusicSql} LIMIT 1");   /* @deleted-visible: @disabled-visible: audio manifest, ids come from an already-filtered list */
+                        $pdSt->bind_param('s', $pdSid);
+                        $pdSt->execute();
+                        if ($pdSt->get_result()->fetch_row()) { $pdAudioKept[$pdSid] = true; }
+                        $pdSt->close();
+                    }
+                } catch (\Throwable $_pdE) {
+                    $pdAudioKept = [];
+                }
+                $manifest = array_values(array_filter($manifest, static fn($m) => isset($pdAudioKept[$m['songId']])));
             }
 
             /* #1353 media protection — when content gating is ON, drop the audio
@@ -3246,6 +3303,22 @@ if ($action !== null) {
             if (!empty($wire['arrangements'])) {
                 $response['arrangements'] = $wire['arrangements'];
             }
+            /* #2280 (O5) — under the public-domain rule, songs this viewer may not see are
+               named so the client shows "Song not available" with no title or number.
+               The key is added ONLY when there is something to name, so the answer is
+               byte-identical for licensed viewers and when the rule is off. A title a
+               writer's detailed list carries for such a song is blanked. */
+            $pdUnavailable = pdScopeUnavailableSongIds($db, array_map('strval', (array)$wire['songs']));
+            if ($pdUnavailable !== []) {
+                $response['unavailableSongs'] = $pdUnavailable;
+                if (!empty($wire['songsDetailed'])) {
+                    $wire['songsDetailed'] = array_map(
+                        static fn(array $d): array => in_array((string)($d['id'] ?? ''), $pdUnavailable, true)
+                            ? ['id' => (string)$d['id'], 'unavailable' => true] : $d,
+                        $wire['songsDetailed']
+                    );
+                }
+            }
             /* The editable OBJECT shape is handed over ONLY to a writer — same
                data the view already exposes, so no new disclosure, but no reason
                to ship it to read-only holders. */
@@ -3572,7 +3645,7 @@ if ($action !== null) {
                 require_once __DIR__ . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
                 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'EmailService.php';
                 if (EmailService::isConfigured()) {
-                    $verifyData = generateEmailVerificationToken($userId);
+                    $verifyData = generateEmailVerificationToken($userId, $regEmail);
                     if ($verifyData !== null) {
                         $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
                         $host   = appCanonicalHost(); // SECURITY: allow-listed host, never raw HTTP_HOST — prevents Host-header injection / reset-link poisoning (CWE-640, security audit)
@@ -3975,10 +4048,13 @@ if ($action !== null) {
             }
 
             sendJson([
+                ...(pdScopeRuleOn() ? ['contentScope' => pdScopeContentScopeLabel()] : []),   /* #2280 */
                 'user' => [
                     'id'             => $authUser['Id'],
                     'username'       => $authUser['Username'],
                     'display_name'   => $authUser['DisplayName'],
+                    'email'          => $authUser['Email'],
+                    'email_verified' => (int)($authUser['EmailVerified'] ?? 0) === 1,
                     'role'           => $authUser['Role'],
                     'avatar_service' => $authUser['AvatarService'] ?? null,   /* #616 */
                 ],
@@ -5281,6 +5357,67 @@ if ($action !== null) {
 
             $consumed = consumeEmailVerificationToken($verifyToken);
             if ($consumed === null) {
+                /* A "confirm" link: a requested new address, or verifying the
+                   current one again. It only acts for the signed-in owner of
+                   the account, on a POST that says so, so that opening a
+                   message cannot do it for somebody else. */
+                require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'email_change.php';
+                $db      = getDbMysqli();
+                $pending = emailConfirmFind($db, $verifyToken);
+                if ($pending !== null) {
+                    $viewer = getAuthenticatedUser();
+                    if ($viewer === null || (int)$viewer['Id'] !== $pending['userId']) {
+                        sendJson([
+                            'error'           => 'Sign in to the account this link was sent for, then open the link again.',
+                            'signin_required' => true,
+                        ], 403);
+                        break;
+                    }
+                    $moves = emailChangeIsNewAddress($pending['currentEmail'], $pending['email']);
+                    if ($_SERVER['REQUEST_METHOD'] !== 'POST' || ($body['confirm'] ?? false) !== true) {
+                        sendJson([
+                            'ok'               => false,
+                            'confirm_required' => true,
+                            'email'            => $pending['email'],
+                            'username'         => $pending['username'],
+                            'change'           => $moves,
+                        ]);
+                        break;
+                    }
+                    /* Confirming changes the account, so the per-channel account-writes
+                       brake applies (409 account_writes_off_here). */
+                    if (accountWritesRefuseIfOff()) { break; }
+                    $applied = emailConfirmApply($db, $verifyToken, $pending['userId']);
+                    if ($applied['status'] === 'taken') {
+                        sendJson(['error' => EMAIL_CHANGE_IN_USE_MESSAGE], 409);
+                        break;
+                    }
+                    if ($applied['status'] === 'applied') {
+                        if ($moves) {
+                            emailChangeSend('email-changed', $applied['oldEmail'], [
+                                'displayName' => '',
+                                'newEmail'    => emailChangeMask($applied['newEmail']),
+                            ]);
+                        }
+                        logActivity(
+                            'auth.email_verification',
+                            'user',
+                            (string)$pending['userId'],
+                            ['method' => 'confirm_link', 'changed' => $moves,
+                             'before' => ['email' => $applied['oldEmail']], 'after' => ['email' => $applied['newEmail']]],
+                            'success',
+                            $pending['userId']
+                        );
+                        sendJson([
+                            'ok'      => true,
+                            'message' => 'Email verified successfully.',
+                            'user_id' => $pending['userId'],
+                            'email'   => $applied['newEmail'],
+                        ]);
+                        break;
+                    }
+                }
+
                 logActivity(
                     'auth.email_verification',
                     'user',
@@ -5306,6 +5443,46 @@ if ($action !== null) {
                 'message' => 'Email verified successfully.',
                 'user_id' => (int)$consumed['userId'],
             ]);
+            break;
+
+        /* -----------------------------------------------------------------
+         * Ask for a link that verifies the address already on your account
+         *
+         * POST, signed in. Confirming the link needs the same sign-in.
+         * ----------------------------------------------------------------- */
+        case 'auth_request_email_verification':
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) {
+                sendJson(['error' => 'Not authenticated.'], 401);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'email_change.php';
+
+            $db         = getDbMysqli();
+            $authUserId = (int)$authUser['Id'];
+            $address    = mb_strtolower(trim((string)$authUser['Email']));
+            if ($address === '' || (int)($authUser['EmailVerified'] ?? 0) === 1) {
+                sendJson(['error' => 'There is no address waiting to be verified.'], 409);
+                break;
+            }
+            if (!EmailService::isConfigured() || !emailVerificationTableExists($db)) {
+                sendJson(['error' => 'Email addresses cannot be verified at the moment.'], 503);
+                break;
+            }
+            if (reserveRateLimitSlot('auth_email_verify_send', rateLimitKey('', $authUserId), 3, 3600) === 0) {
+                sendJson(['error' => 'Too many attempts. Please try again later.'], 429);
+                break;
+            }
+            $linkToken = emailConfirmIssue($db, $authUserId, $address);
+            if (!emailConfirmSend($address, (string)$authUser['Username'], $linkToken, false)) {
+                sendJson(['error' => 'The message could not be sent. Please try again later.'], 502);
+                break;
+            }
+            sendJson(['ok' => true]);
             break;
 
         /* =================================================================
@@ -5520,18 +5697,12 @@ if ($action !== null) {
                REMOTE_ADDR is the non-spoofable key. */
             $verifyIp   = (string)($_SERVER['REMOTE_ADDR'] ?? '');
             $isCodeMode = ($verifyEmail !== '' && $verifyCode !== '');
+            $attemptSlot = 0;
             if ($isCodeMode && $verifyIp !== '') {
-                $db = getDbMysqli();
-                $bf = $db->prepare(
-                    "SELECT COUNT(*) FROM tblLoginAttempts
-                      WHERE IpAddress = ? AND Success = 0 AND Username = 'email_verify'
-                        AND AttemptedAt > DATE_SUB(NOW(), INTERVAL 15 MINUTE)"
-                );
-                $bf->bind_param('s', $verifyIp);
-                $bf->execute();
-                $verifyFails = (int)($bf->get_result()->fetch_row()[0] ?? 0);
-                $bf->close();
-                if ($verifyFails >= 10) {
+                /* The attempt takes its place BEFORE the code is judged, so
+                   simultaneous guesses cannot exceed the limit. */
+                $attemptSlot = reserveRateLimitSlot('email_verify', $verifyIp, 10, 900, false);
+                if ($attemptSlot === 0) {
                     logActivity('auth.login_email_verify', '', '',
                         ['mode' => 'code', 'email' => $verifyEmail, 'reason' => 'rate_limited'], 'failure');
                     sendJson(['error' => 'Too many attempts. Please request a new code and try again later.'], 429);
@@ -5553,12 +5724,20 @@ if ($action !== null) {
             $verifyEmailKey = ($isCodeMode && $verifyEmail !== '')
                 ? 'evc:' . substr(hash('sha256', mb_strtolower(trim($verifyEmail))), 0, 40)
                 : '';
-            if ($verifyEmailKey !== ''
-                && !checkRateLimit('email_verify_id', $verifyEmailKey, 10, 900, false)) {
-                logActivity('auth.login_email_verify', '', '',
-                    ['mode' => 'code', 'email' => $verifyEmail, 'reason' => 'rate_limited_email'], 'failure');
-                sendJson(['error' => 'Too many attempts. Please request a new code and try again later.'], 429);
-                break;
+            /* As with the per-IP cap, the attempt takes its place BEFORE the
+               code is judged. */
+            $emailSlot = 0;
+            if ($verifyEmailKey !== '') {
+                $emailSlot = reserveRateLimitSlot('email_verify_id', $verifyEmailKey, 10, 900, false);
+                if ($emailSlot === 0) {
+                    if ($attemptSlot !== 0) {
+                        releaseRateLimitSlot($attemptSlot);
+                    }
+                    logActivity('auth.login_email_verify', '', '',
+                        ['mode' => 'code', 'email' => $verifyEmail, 'reason' => 'rate_limited_email'], 'failure');
+                    sendJson(['error' => 'Too many attempts. Please request a new code and try again later.'], 429);
+                    break;
+                }
             }
 
             $verified = null;
@@ -5575,19 +5754,6 @@ if ($action !== null) {
             }
 
             if ($verified === null) {
-                /* SECURITY: record a code-mode miss so the per-IP throttle above
-                   sees it (the counter reads Success=0, Username='email_verify').
-                   #1929 — Action='email_verify' via the shared primitive
-                   (includes/rate_limit.php). */
-                if ($isCodeMode && $verifyIp !== '') {
-                    $db = getDbMysqli();
-                    loginAttemptsInsert($db, $verifyIp, 'email_verify', false, 'email_verify');
-                }
-                /* SECURITY (#1906): and spend the PER-EMAIL failure budget so the
-                   distributed-across-IPs cap above fills regardless of source IP. */
-                if ($isCodeMode && $verifyEmailKey !== '') {
-                    recordRateLimitHit('email_verify_id', $verifyEmailKey, false);
-                }
                 logActivity(
                     'auth.login_email_verify',
                     '',
@@ -5608,7 +5774,19 @@ if ($action !== null) {
                way as auth_login/auth_apple above (never required, best-
                effort, never blocks sign-in). */
             $deviceMeta = apiTokenDeviceMetaFromBody($body);
-            $loginResult = completeEmailLogin($verified['email'], $verified['userId'], $deviceMeta['deviceName'], $deviceMeta['platform'], $deviceMeta['appVersion'], $deviceMeta['deviceInstallId']);   /* H1: the install id travels with this sign-in too */
+            try {
+                $loginResult = completeEmailLogin($verified['email'], $verified['userId'], $deviceMeta['deviceName'], $deviceMeta['platform'], $deviceMeta['appVersion'], $deviceMeta['deviceInstallId']);   /* H1: the install id travels with this sign-in too */
+            } catch (EmailLoginAddressMoved $_moved) {
+                sendJson(['error' => 'Invalid or expired login code. Please request a new one.'], 401);
+                break;
+            }
+            /* A right code is not a failed attempt. */
+            if ($attemptSlot !== 0) {
+                releaseRateLimitSlot($attemptSlot);
+            }
+            if ($emailSlot !== 0) {
+                releaseRateLimitSlot($emailSlot);
+            }
 
             /* Cross-subdomain auth cookie (#390) — completeEmailLogin()
                issues a 30-day token in tblApiTokens; mirror that lifetime
@@ -8323,7 +8501,7 @@ if ($action !== null) {
                  FROM tblSongTranslations t
                  JOIN tblSongs s ON s.SongId = t.TranslatedSongId
                  WHERE t.SourceSongId = ? AND ' . songVisibleSql($db, 's') . '
-                   AND ' . songServableSql($db, 's') . '
+                   AND ' . songServableSql($db, 's') . ' AND ' . songAudienceSql($db, 's') . '
                  ORDER BY t.Id'
             );   /* #1694/#1765 — a hidden translation target, or one in a
                     disabled songbook, is not offered (the sibling pass below
@@ -8358,7 +8536,7 @@ if ($action !== null) {
                                 s.Title AS title, s.Number AS number
                          FROM tblSongs s
                          WHERE s.SongId = ? AND ' . songVisibleSql($db, 's') . '
-                           AND ' . songServableSql($db, 's')
+                           AND ' . songServableSql($db, 's') . ' AND ' . songAudienceSql($db, 's')
                     );   /* #1694/#1765 — a hidden source song, or one in a
                             disabled songbook, is not offered */
                     $stmtSrc->bind_param('s', $sourceId);
@@ -8488,7 +8666,7 @@ if ($action !== null) {
                            JOIN tblSongs s ON s.SongId = ws.SongId
                           WHERE ws.WorkId IN ($placeholders)
                             AND " . songVisibleSql($db, 's') . "
-                            AND " . songServableSql($db, 's')
+                            AND " . songServableSql($db, 's') . ' AND ' . songAudienceSql($db, 's')
                     );   /* #1694/#1765 — hidden Works members, or ones in a
                             disabled songbook, are not offered as translations */
                     $stmt->bind_param($types, ...$allWorkIds);
@@ -8725,6 +8903,9 @@ if ($action !== null) {
                    decide between a "lyrics protected" surface and a full
                    fetch (#1010 forward-looking content_gating_enabled flag). */
                 'contentGatingEnabled' => ($settings['content_gating_enabled'] ?? '0') === '1',
+                /* #2280 — 'public-domain' | 'licensed'. Present ONLY when the public-domain rule is in
+                   force for this request. Clients branch on this value, never on wording (rule #35). */
+                ...(pdScopeRuleOn() ? ['contentScope' => pdScopeContentScopeLabel()] : []),
                 /* #1470 W1 — whether Sign in with Apple for WEB is enabled on
                    THIS channel (Services ID configured AND channel allow-
                    listed). Dormant/false until manage/configuration.php's
@@ -8848,7 +9029,7 @@ if ($action !== null) {
                            FROM tblSongs
                           WHERE Language IS NOT NULL AND Language <> ''
                             AND " . songVisibleSql($db, '') . "
-                            AND " . songServableSql($db, '')
+                            AND " . songServableSql($db, '') . ' AND ' . songAudienceSql($db, '')
                     );
                     if ($res) {
                         while ($r = $res->fetch_row()) {
@@ -8888,8 +9069,18 @@ if ($action !== null) {
          * Update authenticated user's profile
          *
          * POST body (JSON):
-         *   { "display_name": "...", "email": "..." }
+         *   { "display_name": "...",
+         *     "email": "..."            // optional; omit or "" to keep the current one
+         *     "remove_email": true      // optional; take the address off the account
+         *     // needed only when the address changes, per the account:
+         *     "current_password": "..." | "email_code": "123456" }
          * Requires: Authorization: Bearer <token>
+         *
+         * A change that needs confirming answers 403 with
+         * "confirm": "password" | "email_code" | "unavailable".
+         * A new address is only REQUESTED here: the account keeps its current
+         * one until the link sent to the new one is confirmed.
+         * The rules live in includes/email_change.php.
          * ----------------------------------------------------------------- */
         case 'auth_update_profile':
             if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -8907,29 +9098,152 @@ if ($action !== null) {
                change is made. Reads, sign-in and sign-out are never gated. */
             if (accountWritesRefuseIfOff()) { break; }
 
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'email_change.php';
+
             $rawBody = file_get_contents('php://input');
             $body = json_decode($rawBody, true);
+            if (!is_array($body)) { $body = []; }
+            /* Non-string values count as absent. */
+            $bodyText = static fn(string $k): string => is_string($body[$k] ?? null) ? $body[$k] : '';
 
-            $newDisplayName = mb_substr(trim($body['display_name'] ?? ''), 0, 100);
-            $newEmail       = mb_substr(trim($body['email'] ?? ''), 0, 255);
+            $newDisplayName = mb_substr(trim($bodyText('display_name')), 0, 100);
+            $requestedEmail = mb_strtolower(mb_substr(trim($bodyText('email')), 0, 255));
+            $removeEmail    = ($body['remove_email'] ?? false) === true;
 
             if ($newDisplayName === '') {
                 sendJson(['error' => 'Display name cannot be empty.'], 400);
                 break;
             }
-            if ($newEmail !== '' && !filter_var($newEmail, FILTER_VALIDATE_EMAIL)) {
-                sendJson(['error' => 'Invalid email address.'], 400);
-                break;
-            }
 
             $db = getDbMysqli();
-            $stmt = $db->prepare(
-                'UPDATE tblUsers SET DisplayName = ?, Email = ?, UpdatedAt = NOW() WHERE Id = ?'
-            );
             $authUserId = (int)$authUser['Id'];
-            $stmt->bind_param('ssi', $newDisplayName, $newEmail, $authUserId);
+            $stmt = $db->prepare('SELECT Email, EmailVerified, PasswordHash FROM tblUsers WHERE Id = ?');
+            $stmt->bind_param('i', $authUserId);
             $stmt->execute();
+            $current = $stmt->get_result()->fetch_assoc();
             $stmt->close();
+            if (!$current) {
+                sendJson(['error' => 'Not authenticated.'], 401);
+                break;
+            }
+            $currentEmail  = (string)$current['Email'];
+            $emailVerified = (int)$current['EmailVerified'] === 1;
+
+            /* An empty "email" is not a request to remove it: older clients
+               send "" when they simply do not know the address. */
+            if ($removeEmail) {
+                $newEmail = '';
+            } else {
+                $newEmail = $requestedEmail !== '' ? $requestedEmail : $currentEmail;
+            }
+            $emailChanged     = emailChangeIsNewAddress($currentEmail, $newEmail);
+            $verificationSent = false;
+            $pendingEmail     = null;
+            $removed          = false;
+
+            $saveName = static function () use ($db, $newDisplayName, $authUserId): void {
+                $stmt = $db->prepare('UPDATE tblUsers SET DisplayName = ?, UpdatedAt = NOW() WHERE Id = ?');
+                $stmt->bind_param('si', $newDisplayName, $authUserId);
+                $stmt->execute();
+                $stmt->close();
+            };
+
+            if (!$emailChanged) {
+                $saveName();
+            } else {
+                if ($newEmail !== '' && !filter_var($newEmail, FILTER_VALIDATE_EMAIL)) {
+                    sendJson(['error' => 'Invalid email address.'], 400);
+                    break;
+                }
+
+                $hasAppleLink  = _accountDeleteHasAppleLink($db, $authUserId);
+                $confirmMethod = emailChangeConfirmMethod(
+                    $db, $authUserId, (string)$current['PasswordHash'], $currentEmail, $hasAppleLink
+                );
+
+                /* Without a password or a linked provider, taking the address
+                   off would leave no way back into the account. */
+                if ($newEmail === '' && (string)$current['PasswordHash'] === '' && !$hasAppleLink) {
+                    sendJson(['error' => 'Removing your email address would leave your account with no way to sign in.'], 409);
+                    break;
+                }
+
+                $password  = $bodyText('current_password');
+                $emailCode = trim($bodyText('email_code'));
+                $attempted = ($confirmMethod === 'password' && $password !== '')
+                    || ($confirmMethod === 'email_code' && $emailCode !== '');
+
+                /* A place is taken BEFORE the proof is judged, so simultaneous
+                   guesses cannot exceed the limit. */
+                if (($attempted || $confirmMethod === 'none')
+                    && reserveRateLimitSlot('auth_email_change', rateLimitKey('', $authUserId), 10, 3600) === 0) {
+                    sendJson(['error' => 'Too many attempts. Please try again later.'], 429);
+                    break;
+                }
+
+                $confirmed = ($confirmMethod === 'none');
+                if ($attempted && $confirmMethod === 'password') {
+                    $confirmed = password_verify($password, (string)$current['PasswordHash']);
+                } elseif ($attempted) {
+                    $verified  = verifyEmailLoginCode($currentEmail, $emailCode);
+                    $confirmed = $verified !== null && $verified['userId'] === $authUserId;
+                }
+
+                if (!$confirmed) {
+                    if ($attempted) {
+                        logActivity('auth.email_change', 'user', (string)$authUserId,
+                            ['reason' => 'wrong_confirmation', 'confirmed_by' => $confirmMethod],
+                            'failure', $authUserId);
+                    }
+                    $messages = [
+                        'password'    => $attempted ? 'Current password is incorrect.' : 'Enter your current password to change your email address.',
+                        'email_code'  => $attempted ? 'Invalid or expired code.' : 'To change your email address, enter a code sent to your current address.',
+                        'unavailable' => 'Your email address cannot be changed from here. Please contact an administrator.',
+                    ];
+                    sendJson(['error' => $messages[$confirmMethod], 'confirm' => $confirmMethod], 403);
+                    break;
+                }
+
+                if ($newEmail === '') {
+                    emailChangeApply($db, $authUserId, '', $newDisplayName);
+                    $removed       = true;
+                    $emailVerified = false;
+                    emailChangeSend('email-changed', $currentEmail, ['displayName' => '', 'newEmail' => '']);
+                } else {
+                    /* The new address has to be able to receive the link. */
+                    if (!EmailService::isConfigured() || !emailVerificationTableExists($db)) {
+                        sendJson(['error' => 'Email addresses cannot be changed at the moment. Please contact an administrator.'], 503);
+                        break;
+                    }
+                    if (emailChangeAddressTaken($db, $newEmail, $authUserId)) {
+                        sendJson(['error' => EMAIL_CHANGE_IN_USE_MESSAGE], 409);
+                        break;
+                    }
+                    $saveName();
+                    $linkToken        = emailConfirmIssue($db, $authUserId, $newEmail);
+                    $verificationSent = emailConfirmSend($newEmail, (string)$authUser['Username'], $linkToken, true);
+                    if ($verificationSent) {
+                        $pendingEmail = $newEmail;
+                        emailChangeSend('email-changed', $currentEmail, [
+                            'displayName' => '',
+                            'newEmail'    => emailChangeMask($newEmail),
+                            'requested'   => true,
+                        ]);
+                    } else {
+                        emailDiscardUnusedLinks($db, $authUserId);
+                    }
+                }
+
+                logActivity(
+                    'auth.email_change',
+                    'user',
+                    (string)$authUserId,
+                    ['before' => ['email' => $currentEmail], 'after' => ['email' => $newEmail],
+                     'confirmed_by' => $confirmMethod, 'pending' => $newEmail !== ''],
+                    $newEmail === '' || $verificationSent ? 'success' : 'failure',
+                    $authUserId
+                );
+            }
 
             sendJson([
                 'ok'   => true,
@@ -8937,10 +9251,15 @@ if ($action !== null) {
                     'id'             => $authUser['Id'],
                     'username'       => $authUser['Username'],
                     'display_name'   => $newDisplayName,
-                    'email'          => $newEmail,
+                    'email'          => $removed ? '' : $currentEmail,
+                    'email_verified' => $emailVerified,
                     'role'           => $authUser['Role'],
                     'avatar_service' => $authUser['AvatarService'] ?? null,   /* #616 */
                 ],
+                'email_changed'           => $removed,
+                'email_change_pending'    => $pendingEmail !== null,
+                'pending_email'           => $pendingEmail,
+                'verification_email_sent' => $verificationSent,
             ]);
             break;
 
@@ -9078,6 +9397,8 @@ if ($action !== null) {
             $stmt->bind_param('si', $newHash, $authUserId);
             $stmt->execute();
             $stmt->close();
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'email_change.php';
+            emailChangeCancelPending($db, $authUserId);
 
             /* Invalidate all OTHER tokens (keep the current one) */
             $currentToken = getAuthBearerToken();
@@ -11214,7 +11535,7 @@ if ($action !== null) {
                      WHERE h.ViewedAt > DATE_SUB(NOW(), INTERVAL ? DAY)
                        AND ' . songHistoryCountableSql($db, 'h') . '
                        AND ' . songVisibleSql($db, 's') . '
-                       AND ' . songServableSql($db, 's') . '
+                       AND ' . songServableSql($db, 's') . ' AND ' . songAudienceSql($db, 's') . '
                      GROUP BY h.SongId, s.Title, s.Number, s.SongbookAbbr, sb.Name, s.Language
                      ORDER BY views DESC
                      LIMIT ?'
@@ -11285,7 +11606,7 @@ if ($action !== null) {
                      LEFT JOIN tblSongbooks sb ON sb.Abbreviation = s.SongbookAbbr
                      WHERE h.UserId = ?
                        AND ' . songVisibleSql($db, 's') . '
-                       AND ' . songServableSql($db, 's') . '
+                       AND ' . songServableSql($db, 's') . ' AND ' . songAudienceSql($db, 's') . '
                      GROUP BY h.SongId, s.Title, s.Number, s.SongbookAbbr, sb.Name, s.Language
                      ORDER BY MAX(h.ViewedAt) DESC
                      LIMIT 50'
@@ -11562,6 +11883,7 @@ if ($action !== null) {
                    songVisibleSql() (soft-DELETE) stays — that IS the endpoint's
                    purpose (above) — only the #1765 disabled-book predicate is
                    deliberately withheld. */
+                /* @pd-scope-exempt: songs_exist: a person's own saved ids; pruning must not delete favourites of songs they may not see (#2280). */
                 $stmt  = $db->prepare("SELECT SongId FROM tblSongs WHERE SongId IN ($ph) AND " . songVisibleSql($db, ''));
                 $stmt->bind_param($types, ...$existIds);
                 $stmt->execute();
@@ -12005,7 +12327,7 @@ if ($action !== null) {
                      FROM tblSongTagMap tm
                      JOIN tblSongs s ON s.SongId = tm.SongId
                      WHERE tm.TagId = ? AND ' . songVisibleSql($db, 's') . '
-                       AND ' . songServableSql($db, 's') . '
+                       AND ' . songServableSql($db, 's') . ' AND ' . songAudienceSql($db, 's') . '
                      ORDER BY s.Title ASC'
                 );   /* #1694/#1765 — a theme page lists visible songs only,
                         and only from songbooks that aren't disabled */
@@ -12440,7 +12762,7 @@ if ($action !== null) {
                #1694 — filtered: related-songs FOR a hidden song answers 404,
                matching the song page itself. #1765 — same for a song in a
                disabled songbook. */
-            $stmt = $db->prepare('SELECT SongId, SongbookAbbr FROM tblSongs WHERE SongId = ? AND ' . songVisibleSql($db, '') . ' AND ' . songServableSql($db, ''));
+            $stmt = $db->prepare('SELECT SongId, SongbookAbbr FROM tblSongs WHERE SongId = ? AND ' . songVisibleSql($db, '') . ' AND ' . songServableSql($db, '') . ' AND ' . songAudienceSql($db, ''));
             $stmt->bind_param('s', $songId);
             $stmt->execute();
             $sourceSong = $stmt->get_result()->fetch_assoc();
@@ -12461,7 +12783,7 @@ if ($action !== null) {
                  JOIN tblSongWriters w2 ON w2.Name = w1.Name AND w2.SongId != w1.SongId
                  JOIN tblSongs s ON s.SongId = w2.SongId
                  WHERE w1.SongId = ? AND ' . songVisibleSql($db, 's') . '
-                   AND ' . songServableSql($db, 's') . '
+                   AND ' . songServableSql($db, 's') . ' AND ' . songAudienceSql($db, 's') . '
                  LIMIT 20'
             );   /* #1694/#1765 — hidden songs, or ones in a disabled songbook, are never recommended */
             $stmt->bind_param('s', $songId);
@@ -12483,7 +12805,7 @@ if ($action !== null) {
                  JOIN tblSongComposers c2 ON c2.Name = c1.Name AND c2.SongId != c1.SongId
                  JOIN tblSongs s ON s.SongId = c2.SongId
                  WHERE c1.SongId = ? AND ' . songVisibleSql($db, 's') . '
-                   AND ' . songServableSql($db, 's') . '
+                   AND ' . songServableSql($db, 's') . ' AND ' . songAudienceSql($db, 's') . '
                  LIMIT 20'
             );   /* #1694/#1765 — hidden songs, or ones in a disabled songbook, are never recommended */
             $stmt->bind_param('s', $songId);
@@ -12506,7 +12828,7 @@ if ($action !== null) {
                  JOIN tblSongs s ON s.SongId = tm2.SongId
                  JOIN tblSongTags t ON t.Id = tm1.TagId
                  WHERE tm1.SongId = ? AND ' . songVisibleSql($db, 's') . '
-                   AND ' . songServableSql($db, 's') . '
+                   AND ' . songServableSql($db, 's') . ' AND ' . songAudienceSql($db, 's') . '
                  LIMIT 20'
             );   /* #1694/#1765 — hidden songs, or ones in a disabled songbook, are never recommended */
             $stmt->bind_param('s', $songId);
@@ -12533,7 +12855,7 @@ if ($action !== null) {
                      FROM tblSongs s
                      WHERE s.SongbookAbbr = ? AND s.SongId NOT IN ($placeholders)
                        AND " . songVisibleSql($db, 's') . "
-                       AND " . songServableSql($db, 's') . "
+                       AND " . songServableSql($db, 's') . ' AND ' . songAudienceSql($db, 's') . "
                      ORDER BY RAND()
                      LIMIT " . (int)$remaining
                 );   /* #1694/#1765 — hidden songs, or ones in a disabled songbook, are never recommended */
@@ -12808,6 +13130,7 @@ if ($action !== null) {
                         SUM(HasAudio = 1) AS withAudio,
                         SUM(HasSheetMusic = 1) AS withSheetMusic,
                         SUM(Copyright != \'\') AS withCopyright
+                     /* @pd-scope-exempt: staff songbook health / work members; curators see every song (#2280). */
                      FROM tblSongs WHERE SongbookAbbr = ? AND ' . songVisibleSql($db, '')
                 );   /* #1694 — health counts describe the VISIBLE catalogue a
                         curator can act on (missing-numbers below is the
@@ -12824,6 +13147,7 @@ if ($action !== null) {
                     'SELECT COUNT(DISTINCT s.SongId)
                      FROM tblSongs s
                      JOIN tblSongWriters w ON w.SongId = s.SongId
+                     /* @pd-scope-exempt: staff songbook health / work members; curators see every song (#2280). */
                      WHERE s.SongbookAbbr = ? AND ' . songVisibleSql($db, 's')
                 );   /* #1694 — visible songs only, matching totalSongs above */
                 $stmt->bind_param('s', $abbr);
@@ -12837,6 +13161,7 @@ if ($action !== null) {
                     'SELECT COUNT(DISTINCT s.SongId)
                      FROM tblSongs s
                      JOIN tblSongComposers c ON c.SongId = s.SongId
+                     /* @pd-scope-exempt: staff songbook health / work members; curators see every song (#2280). */
                      WHERE s.SongbookAbbr = ? AND ' . songVisibleSql($db, 's')
                 );   /* #1694 — visible songs only, matching totalSongs above */
                 $stmt->bind_param('s', $abbr);
@@ -14442,7 +14767,7 @@ if ($action !== null) {
                    see; the current-value read below runs only past this gate).
                    #1765 — nor may a correction be filed against a song whose
                    songbook has been disabled. */
-                $stmt = $db->prepare('SELECT Title, SongbookAbbr FROM tblSongs WHERE SongId = ? AND ' . songVisibleSql($db, '') . ' AND ' . songServableSql($db, '') . ' LIMIT 1');
+                $stmt = $db->prepare('SELECT Title, SongbookAbbr FROM tblSongs WHERE SongId = ? AND ' . songVisibleSql($db, '') . ' AND ' . songServableSql($db, '') . ' AND ' . songAudienceSql($db, '') . ' LIMIT 1');
                 $stmt->bind_param('s', $cSongId);
                 $stmt->execute();
                 $songRow = $stmt->get_result()->fetch_assoc();
@@ -16509,7 +16834,7 @@ if ($action !== null) {
                 /* createUser throws on duplicate username — surface as
                    409 Conflict so native UIs can render a sensible
                    "username already taken" prompt. */
-                $status = stripos($e->getMessage(), 'already exists') !== false ? 409 : 400;
+                $status = preg_match('/already (exists|registered)/i', $e->getMessage()) ? 409 : 400;
                 sendJson(['error' => $e->getMessage()], $status);
             } catch (\Throwable $e) {
                 logActivityError('api.admin.user.create', 'user', '', $e, ['username' => $username]);
@@ -16572,7 +16897,8 @@ if ($action !== null) {
             $body        = json_decode((string)file_get_contents('php://input'), true) ?: [];
             $targetId    = (int)($body['user_id']      ?? 0);
             $displayName = trim((string)($body['display_name'] ?? ''));
-            $email       = trim((string)($body['email']        ?? ''));
+            /* An absent email leaves the address as it is. */
+            $email       = isset($body['email']) ? trim((string)$body['email']) : null;
 
             if ($targetId <= 0) {
                 sendJson(['error' => 'user_id required.'], 400);
@@ -16598,7 +16924,12 @@ if ($action !== null) {
             }
 
             try {
-                updateUserProfile($targetId, $displayName, $email);
+                $profileError  = null;
+                $profileStatus = 200;
+                if (!updateUserProfile($targetId, $displayName, $email, $actingId, $profileError, $profileStatus)) {
+                    sendJson(['error' => $profileError], $profileStatus);
+                    break;
+                }
                 sendJson(['ok' => true, 'id' => $targetId, 'username' => (string)$target['username']]);
             } catch (\Throwable $e) {
                 logActivityError('api.admin.user.update', 'user', (string)$targetId, $e);
@@ -22001,6 +22332,7 @@ if ($action !== null) {
                             s.Title AS SongTitle, s.SongbookAbbr, s.Number
                        FROM tblWorkSongs ws
                        JOIN tblSongs s ON s.SongId = ws.SongId
+                      /* @pd-scope-exempt: staff songbook health / work members; curators see every song (#2280). */
                       WHERE ws.WorkId = ? AND ' . songVisibleSql($db, 's') . '
                       ORDER BY ws.SortOrder ASC, s.SongbookAbbr ASC, s.Number ASC'
                 );
@@ -24768,6 +25100,48 @@ if ($action !== null) {
          * shared with the page — no new core needed here.
          * ----------------------------------------------------------------- */
 
+        /* -----------------------------------------------------------------
+         * #2280 — public-domain confirmation (mirrors manage/public-domain-review.php).
+         * GET  ?action=admin_pd_confirm[&songbook=ABBR][&limit=][&offset=]  -> the review queue
+         * POST { op: confirm|unconfirm|confirm_songbook, song_ids[]|songbook+confirm, which }
+         * Gate: confirm_public_domain (the page's own gate). One core, includes/pd_confirm.php.
+         * ----------------------------------------------------------------- */
+        case 'admin_pd_confirm': {
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('confirm_public_domain', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The confirm_public_domain entitlement is required.'], 403);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pd_confirm.php';
+            $db = getDbMysqli();
+            $pdUid = (int)($authUser['Id'] ?? 0);
+            try {
+                if ($_SERVER['REQUEST_METHOD'] === 'GET') {
+                    sendJson(['songs' => pdConfirmReviewList($db, trim((string)($_GET['songbook'] ?? '')), (int)($_GET['limit'] ?? 200), (int)($_GET['offset'] ?? 0))]);
+                    break;
+                }
+                if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                    sendJson(['error' => 'GET or POST required.'], 405);
+                    break;
+                }
+                if (!validateCsrfRequest(null) && getAuthBearerToken() === null) {
+                    sendJson(['error' => 'CSRF check failed.'], 403);
+                    break;
+                }
+                $pdBody = json_decode((string)file_get_contents('php://input'), true) ?: [];
+                $pdRes  = pdConfirmRunOp($db, (string)($pdBody['op'] ?? ''), $pdBody, $pdUid);
+                if (!$pdRes['ok']) {
+                    sendJson(['error' => $pdRes['error'] ?? 'Failed.'], $pdRes['http']);
+                    break;
+                }
+                sendJson(['ok' => true, 'changed' => $pdRes['changed']]);
+            } catch (\Throwable $e) {
+                error_log('[admin_pd_confirm] ' . $e->getMessage());
+                sendJson(['error' => 'Failed.'], 500);
+            }
+            break;
+        }
+
         /* POST body: { song_id } */
         case 'admin_song_restore': {
             if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -25922,6 +26296,7 @@ if ($action !== null) {
                    (congregants would poll an id that 410s). An in-flight
                    session's CurrentSongId is untouched. #1765 — same for a
                    song whose songbook has been disabled. */
+                /* @pd-scope-exempt: a host (licensed church or operator) may broadcast any song; a follower's copy comes through the gated song read and shows "Song not available" when not allowed (#2280, O5). */
                 $chkSong = $db->prepare('SELECT 1 FROM tblSongs WHERE SongId = ? AND ' . songVisibleSql($db, '') . ' AND ' . songServableSql($db, '') . ' LIMIT 1');
                 $chkSong->bind_param('s', $songId);
                 $chkSong->execute();
@@ -26068,6 +26443,7 @@ if ($action !== null) {
             /* Reject an unknown songId before the CurrentSongId FK throws 1452 → 500.
                #1694 — filtered: a hidden song cannot be NEWLY broadcast.
                #1765 — same for a song whose songbook has been disabled. */
+            /* @pd-scope-exempt: a host (licensed church or operator) may broadcast any song; a follower's copy comes through the gated song read and shows "Song not available" when not allowed (#2280, O5). */
             $chkSong = $db->prepare('SELECT 1 FROM tblSongs WHERE SongId = ? AND ' . songVisibleSql($db, '') . ' AND ' . songServableSql($db, '') . ' LIMIT 1');
             $chkSong->bind_param('s', $songId);
             $chkSong->execute();
@@ -26555,7 +26931,7 @@ if ($action !== null) {
                 'componentIndex'  => $row['CurrentComponentIndex'] !== null ? (int)$row['CurrentComponentIndex'] : null,
                 'state'           => $row['StateJson'] !== null ? json_decode($row['StateJson'], true) : null,
                 'revision'        => (int)$row['StateRevision'],
-            ]);
+            ] + pdScopeFollowerSongFlag(getDbMysqli(), $row['CurrentSongId']));
             break;
         }
 
@@ -26621,7 +26997,7 @@ if ($action !== null) {
                 'componentIndex' => $row['CurrentComponentIndex'] !== null ? (int)$row['CurrentComponentIndex'] : null,
                 'state'          => $row['StateJson'] !== null ? json_decode($row['StateJson'], true) : null,
                 'revision'       => $rev,
-            ]);
+            ] + pdScopeFollowerSongFlag(getDbMysqli(), $row['CurrentSongId']));
             break;
         }
 
@@ -27038,6 +27414,7 @@ if ($action !== null) {
             if ($songId !== null) {
                 /* #1694 — filtered: a hidden song cannot be NEWLY broadcast.
                    #1765 — same for a song whose songbook has been disabled. */
+                /* @pd-scope-exempt: a host (licensed church or operator) may broadcast any song; a follower's copy comes through the gated song read and shows "Song not available" when not allowed (#2280, O5). */
                 $chk = $db->prepare('SELECT 1 FROM tblSongs WHERE SongId = ? AND ' . songVisibleSql($db, '') . ' AND ' . songServableSql($db, '') . ' LIMIT 1');
                 $chk->bind_param('s', $songId);
                 $chk->execute();
@@ -27241,7 +27618,7 @@ if ($action !== null) {
                 'componentIndex' => isset($m['CurrentComponentIndex']) ? (int)$m['CurrentComponentIndex'] : null,
                 'state' => isset($m['StateJson']) && $m['StateJson'] !== null ? json_decode((string)$m['StateJson'], true) : null,
                 'revision' => (int)($m['StateRevision'] ?? 0),
-            ]);
+            ] + pdScopeFollowerSongFlag(getDbMysqli(), $m['CurrentSongId'] ?? null));
             break;
         }
 
@@ -27321,7 +27698,7 @@ if ($action !== null) {
                 'componentIndex' => isset($row['CurrentComponentIndex']) ? (int)$row['CurrentComponentIndex'] : null,
                 'state' => isset($row['StateJson']) && $row['StateJson'] !== null ? json_decode((string)$row['StateJson'], true) : null,
                 'revision' => $revision,
-            ]);
+            ] + pdScopeFollowerSongFlag(getDbMysqli(), $row['CurrentSongId'] ?? null));
             break;
         }
 
@@ -27628,6 +28005,7 @@ if ($action !== null) {
             if ($driveSongId === '') {
                 $effectiveSongId = $driveSess['CurrentSongId'] !== null ? (string)$driveSess['CurrentSongId'] : null;
             } else {
+                /* @pd-scope-exempt: a host (licensed church or operator) may broadcast any song; a follower's copy comes through the gated song read and shows "Song not available" when not allowed (#2280, O5). */
                 $chkDrive = $db->prepare('SELECT 1 FROM tblSongs WHERE SongId = ? AND ' . songVisibleSql($db, '') . ' AND ' . songServableSql($db, '') . ' LIMIT 1');
                 $chkDrive->bind_param('s', $driveSongId);
                 $chkDrive->execute();
@@ -29256,7 +29634,7 @@ function getAuthenticatedUser(): ?array
         if ($r) $r->close();
     }
     $avatarSvcCol = $hasAvatarSvcCol ? ', u.AvatarService' : ', NULL AS AvatarService';
-    $emailCol     = ', u.Email';
+    $emailCol     = ', u.Email, u.EmailVerified';
     /* #2137 review round 9 — is the 30-day slide due (under 29 days left)?
        The SAME comparison slideAuthTokenExpiry()'s UPDATE makes, read here
        with the user so the slide (and its "is a transaction open?" question)

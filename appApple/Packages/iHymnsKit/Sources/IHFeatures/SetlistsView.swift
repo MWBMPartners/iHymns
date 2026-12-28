@@ -41,7 +41,9 @@ public struct SetlistsView: View {
     public var body: some View {
         content
             .navigationTitle("Setlists")
-            .navigationDestination(for: Setlist.self) { setlist in
+            // #2283 — a list screen keeps the tab bar when the side strip is full.
+            .ihToolbarPrefers(.tabBar)
+            .ihStandaloneDestination(for: Setlist.self) { setlist in
                 SetlistDetailView(setlistId: setlist.id, rootViewModel: rootViewModel)
             }
             .toolbar {
@@ -75,7 +77,7 @@ public struct SetlistsView: View {
                 }
             }
             .sheet(isPresented: $isPresentingLogin) {
-                LoginView(rootViewModel: rootViewModel)
+                LoginView(rootViewModel: rootViewModel).ihSheetScope()
             }
             .task {
                 await rootViewModel.loadSetlistsIfNeeded()
@@ -90,7 +92,7 @@ public struct SetlistsView: View {
         } else if rootViewModel.setlists.isEmpty {
             emptyView
         } else {
-            List(rootViewModel.setlists) { setlist in
+            IHSectionList(rootViewModel.setlists) { setlist in
                 // `.swipeActions` is UNAVAILABLE on tvOS (D-1, #1504's
                 // tvOS-build gate) — no touch/swipe gesture there, so
                 // explicit, always-visible Rename/Delete buttons replace the
@@ -113,7 +115,7 @@ public struct SetlistsView: View {
                     }
                 }
                 #else
-                NavigationLink(value: setlist) {
+                IHSectionLink(.setlist(setlist.id), legacy: setlist, kind: .row) {
                     setlistRow(setlist)
                 }
                 .swipeActions(edge: .trailing) {

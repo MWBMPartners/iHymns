@@ -37,6 +37,8 @@ export const STORAGE_OWNER_ID       = 'ihymns_owner_id';
 export const STORAGE_HISTORY_BACKFILLED = 'ihymns_history_backfilled';
 
 /* User preferences */
+/* #2280 — which kind of viewer the server last said this browser is ('public-domain' | 'licensed'); not personal data. */
+export const STORAGE_CONTENT_SCOPE      = 'ihymns_content_scope';
 export const STORAGE_THEME              = 'ihymns_theme';
 export const STORAGE_FONT_SIZE          = 'ihymns_fontSize';
 export const STORAGE_REDUCE_MOTION      = 'ihymns_reduceMotion';

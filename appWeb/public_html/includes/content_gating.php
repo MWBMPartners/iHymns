@@ -212,6 +212,11 @@ function contentGating_userHasCcli(?int $userId): bool
  */
 function contentGatingApply(array $song, ?int $userId, string $platform = 'PWA', ?string $presenceToken = null): array
 {
+    /* (0) #2280 public-domain pre-pass: runs even with gating off; a no-op unless the rule is in
+       force and the viewer is restricted; fails CLOSED (see pdScopeApplyForGating()). */
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'pd_scope.php';
+    $song = pdScopeApplyForGating($song);
+
     /* (A) Master switch — the deliberate dormant default (rule A). Bail BEFORE
        loading or touching the pipeline, so a 3-arg OR 4-arg call returns
        byte-identical data when the flag is off. */

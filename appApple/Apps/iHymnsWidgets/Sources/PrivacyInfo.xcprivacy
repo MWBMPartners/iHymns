@@ -8,10 +8,8 @@
   Connect's manifest tooling checks as its OWN bundle (a widget extension
   is a separate `.appex`, not just more code inside the host app).
 
-  DETAILED: `IHymnsWidgetsBundle.swift` renders ONLY `PhaseZeroWidget` — a
-  static placeholder `TimelineProvider` that always returns "now"
-  (`PhaseZeroEntry(date: .now)`, `.never` reload policy) and a `Text("iHymns")`
-  view. It doesn't `import IHFeatures` at all (only `IHDesign`/`WidgetKit`),
+  DETAILED: `IHymnsWidgetsBundle.swift` holds ONLY the "Now Singing" Live Activity widget (the old placeholder Home Screen
+  widget was removed, #2278). It doesn't `import IHFeatures` at all (only `IHDesign`/`WidgetKit`),
   so it has zero reachable path to `IHSettingsStore`/`AppRootViewModel`/any
   `UserDefaults` usage, and (independently re-checked) zero use of any
   file-timestamp/disk-space/system-boot-time/active-keyboard API either.

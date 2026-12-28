@@ -23,11 +23,11 @@ getting it right.
   script) to help plan and do the work where that helps. The owner has given standing permission
   for this in this repo.
 - **Deep analysis and deep planning → Opus agents, one after another** (in sequence, *not* several
-  running at the same time). Each agent builds on the last one's result. If Opus is unavailable, use the
-  next best available model for that run (Fable, for example), then go back to Opus next time.
+  running at the same time). Each agent builds on the last one's result. If Opus is unavailable, ask the owner:
+  premium models such as Fable need the owner's consent, for one task only (D-012).
 - **Implementation → Sonnet or Haiku**, whichever fits: Haiku for mechanical, low‑thought work,
   Sonnet for ordinary implementation.
-- **Complex implementation → Opus.**
+- **Complex work is planned on Opus, then built in small steps by Sonnet or Haiku** (D-012: building is never Opus).
 - **The aim is GIRFT**: top‑quality, correct code the first time. Check it, prove the tests can
   actually fail (rule #34), and never call something "done" without checking it.
 
@@ -96,14 +96,14 @@ The moment a piece of work is complete:
 
 ## 4. Keep the Handoff live
 
-Maintain `.claude/sessions/<date>-HANDOFF.md` **continuously as work progresses**, not just at
+Maintain `docs/HANDOFF.md` (moved there 2026-12-21, D-011; older dated files in `.claude/sessions/` are history only) **continuously as work progresses**, not just at
 session end — so any session can pick up exactly where the last left off if interrupted. It
 records: what's done (with SHAs), what's in flight, what's blocked/deferred and why, open owner
 decisions, and the next steps in order.
 
 Update it **up to the minute**, not in batches. From 2026‑09‑23 it also records **which AI tool is
 doing the work** and any switch between tools (§14). A handoff that is an hour stale is what turns a
-tool switch or a restarted session into lost work. The newest `…-HANDOFF.md` should open with a
+tool switch or a restarted session into lost work. `docs/HANDOFF.md` should open with a
 "Current state" section, so a fresh session with no chat history can resume from that one file.
 
 ## 5. Autonomy
@@ -304,3 +304,35 @@ this way on purpose, so it does not need updating when the tools change.
 This rule also belongs in the **computer‑wide** settings, so it applies in every project, not just
 this one. `.claude/device-level-rules.md` holds that text, and `tools/install-device-rules.sh` adds it
 to `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md` on the computer where you run it.
+
+## 15. Dependency updates: ONE pull request per branch, never several (owner-stated 2026-12-14)
+
+When GitHub Security, Dependabot or anyone else brings dependency updates (version updates, security
+fixes, lockfile refreshes), **all the updates aimed at one branch go into a single pull request.**
+Do not open or leave open several separate update PRs against the same branch.
+
+**Why:** two update PRs usually touch the same lockfile. Whichever merges first leaves the other
+conflicted or stale, and a merge that races ahead of CI can land a fix that was never tested with its
+neighbours. One PR removes the race, gives one CI run and one deploy, and makes a bad update easy to
+find.
+
+**How, in practice:**
+- `.github/dependabot.yml` puts every update for an ecosystem and branch into one group
+  (`patterns: ["*"]`, version updates and security updates both). Do not add a second group, an
+  `ignore`-based split, or separate entries that would create more than one PR per ecosystem per branch.
+- If several update PRs already exist for one branch (Dependabot's, or ones you made), fold them into
+  one consolidated PR, then close the originals with a comment pointing at it. This is what was done for
+  the 2026-12-08 security batch (#2238).
+- The same applies to hand-made security work: one PR per branch, with several commits inside it.
+- A different branch is a different PR (alpha, beta and main each get their own), because a PR has one
+  target. Merge them one at a time.
+- Genuinely unrelated work (not dependency updates) may still be its own PR.
+
+This rule also belongs in the **computer-wide** settings (`.claude/device-level-rules.md`, installed by
+`tools/install-device-rules.sh`), so it applies in every project, not just this one.
+
+## 16. Apple native apps: built on the owner's Mac, shipped by branch (owner-stated 2026-12-21, D-013)
+
+The full rule is A22 in `.llm-rules/00-core-rules.md`. In short for this repo: Apple builds are made, signed and uploaded from the owner's Mac (`appApple/Scripts/check.sh`), not on GitHub. `alpha` builds go only to TestFlight accounts the owner adds by hand; `beta` and `release-candidate` go to public TestFlight groups; `main` goes to the App Store. Icons, screenshots and store text are prepared with each release and checked against App Review Guidelines. Every supported Apple platform (iPhone including dual-screen layouts, iPad, Mac, Apple TV, Watch, Vision) must be ready for TestFlight. Commit after each phase and update `docs/HANDOFF.md` in the same step. Tracker upkeep: issues, milestones and the iHymns project board (https://github.com/orgs/MWBMPartners/projects/18) are updated as the work goes.
+
+**Store apps show only confirmed public-domain songs (owner-stated 2026-12-21, D-017, #2280).** Any app build submitted to a store or store-run beta (Apple TestFlight/App Store, Google Play, Amazon Appstore) must show and play only songs whose public-domain status is *confirmed* (not merely suggested). Store text, screenshots and review notes must use only such songs. The web site is unaffected.

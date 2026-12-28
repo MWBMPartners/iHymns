@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+/* @pd-scope-exempt-file: a staff batch tool that scores every song pair for curators (#2280). */
+
 /**
  * iHymns — Similar-titled-song suggestion builder (#808)
  *

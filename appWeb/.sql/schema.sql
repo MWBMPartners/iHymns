@@ -322,6 +322,10 @@ CREATE TABLE IF NOT EXISTS tblSongs (
     DeletedBy           INT UNSIGNED    NULL DEFAULT NULL COMMENT 'FK to tblUsers.Id — who soft-deleted it (#1694). ON DELETE SET NULL so attribution resolves to the account tombstone if the deleter is later erased (#1698)',
     DeletedReason       VARCHAR(50)     NULL DEFAULT NULL COMMENT 'Why it was deleted (#1694) — app-validated vocabulary from songDeleteReasons() in includes/song_soft_delete.php; VARCHAR not ENUM so the vocabulary grows without an ALTER (rule #20)',
     DeleteNote          VARCHAR(255)    NOT NULL DEFAULT '' COMMENT 'Free-text curator note accompanying the delete (#1694). Empty string when none — NOT NULL so reads never juggle NULL vs empty',
+    LyricsPdConfirmedAt DATETIME NULL DEFAULT NULL COMMENT 'UTC instant a person confirmed the LYRICS are public domain (#2280, D-018). DATETIME not TIMESTAMP (rule #20). NULL = not confirmed. A song counts as lyrics-confirmed only when LyricsPublicDomain = 1 AND this is NOT NULL; a date-based suggestion (LyricsPdFromYear) never sets it',
+    LyricsPdConfirmedBy INT UNSIGNED NULL DEFAULT NULL COMMENT 'FK to tblUsers.Id: who confirmed the lyrics are public domain (#2280). ON DELETE SET NULL so erasing the curator account keeps the confirmation but drops the attribution',
+    MusicPdConfirmedAt  DATETIME NULL DEFAULT NULL COMMENT 'UTC instant a person confirmed the MUSIC is public domain (#2280, D-018). NULL = not confirmed. Music-confirmed only when MusicPublicDomain = 1 AND this is NOT NULL',
+    MusicPdConfirmedBy  INT UNSIGNED NULL DEFAULT NULL COMMENT 'FK to tblUsers.Id: who confirmed the music is public domain (#2280). ON DELETE SET NULL (see LyricsPdConfirmedBy)',
 
     INDEX idx_Songbook          (SongbookAbbr),
     INDEX idx_SongbookNumber    (SongbookAbbr, Number),
@@ -337,6 +341,7 @@ CREATE TABLE IF NOT EXISTS tblSongs (
     INDEX idx_LyricsRightsLicence (LyricsRightsLicenceKey),
     INDEX idx_MusicRightsLicence  (MusicRightsLicenceKey),
     INDEX idx_IsDeleted         (IsDeleted, DeletedAt),
+    INDEX idx_Songs_PdServe     (LyricsPublicDomain, LyricsPdConfirmedAt),
     UNIQUE KEY uniq_PublicId    (PublicId),
     UNIQUE KEY uq_IlId          (IlId),
     FULLTEXT idx_TitleFt        (Title),
@@ -4041,6 +4046,14 @@ ALTER TABLE tblSongComponents
 ALTER TABLE tblSongs
     ADD CONSTRAINT fk_Songs_DeletedBy
         FOREIGN KEY (DeletedBy) REFERENCES tblUsers(Id) ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- Public-domain confirmation attribution FKs (#2280, D-018); same reason as above.
+ALTER TABLE tblSongs
+    ADD CONSTRAINT fk_Songs_LyricsPdConfirmedBy
+        FOREIGN KEY (LyricsPdConfirmedBy) REFERENCES tblUsers(Id) ON DELETE SET NULL ON UPDATE CASCADE;
+ALTER TABLE tblSongs
+    ADD CONSTRAINT fk_Songs_MusicPdConfirmedBy
+        FOREIGN KEY (MusicPdConfirmedBy) REFERENCES tblUsers(Id) ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- ============================================================================
 -- FAMILY: PUBLISHERS (#93 / epic #1765) — the songbook Publisher promoted from

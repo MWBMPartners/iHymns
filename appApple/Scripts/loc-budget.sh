@@ -22,7 +22,7 @@ while IFS= read -r f; do
         echo "LOC-BUDGET FAIL: ${f#"$ROOT"/} has ${lines} lines (budget ${BUDGET}) — split it into iHymnsKit."
         fail=1
     fi
-done < <(find "$ROOT" -name '*.swift' \
+done < <(find "$ROOT" -type f -name '*.swift' \
             -not -path '*/.build/*' \
             -not -path '*/DerivedData/*' \
             -not -path '*/*.xcodeproj/*')

@@ -229,8 +229,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 } elseif ($displayName === '') {
                     $error = 'Display name cannot be empty.';
                 } else {
-                    updateUserProfile($targetId, $displayName, $email);
-                    $success = 'Profile updated for "' . $target['username'] . '".';
+                    $profileError = null;
+                    if (updateUserProfile($targetId, $displayName, $email, (int)$currentUser['id'], $profileError)) {
+                        $success = 'Profile updated for "' . $target['username'] . '".';
+                    } else {
+                        $error = $profileError;
+                    }
                 }
                 break;
 

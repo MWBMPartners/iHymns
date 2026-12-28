@@ -757,7 +757,7 @@ $pdSuggestForJs = [
            is separate from the song scalars. structure-tab.js's per-component
            enrichment panel (enrichment-panel.js) reads + writes these two
            slices directly. */
-        const store = createStore({ song: {}, components: [], credits: {}, tags: [], links: [], media: [], lineTranslations: [], lineAnnotations: [], vocalParts: null, songbookRightsDefaults: null, pendingDuplicate: false });
+        const store = createStore({ song: {}, components: [], credits: {}, tags: [], links: [], media: [], lineTranslations: [], lineAnnotations: [], vocalParts: null, songbookRightsDefaults: null, pdConfirmation: null, pendingDuplicate: false });
         let teardowns = [];
         /* #1846 — flush functions registered by whichever mounted tabs hold a
            pending DEBOUNCED save (metadata / structure / credits / links /
@@ -896,6 +896,8 @@ $pdSuggestForJs = [
                    for the Metadata tab's rights panel (D4). null on an
                    un-migrated install, so the panel simply shows no hint. */
                 store.set('songbookRightsDefaults', data.songbookRightsDefaults || null);
+                /* #2280 — who confirmed each public-domain tick (null when the install has no migration). */
+                store.set('pdConfirmation', data.pdConfirmation || null);
                 /* #1783 — a not-yet-assigned duplicate lives in the hidden staging
                    book; the Metadata tab reads this to render the Songbook + Number
                    fields EMPTY (the "Assign to songbook" panel). */

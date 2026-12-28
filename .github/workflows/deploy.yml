@@ -994,6 +994,12 @@ jobs:
             echo "SFTP_PRIVATE_PATH not set — skipping private_html deployment"
             exit 0
           fi
+          # GitHub hides the secret only exactly as stored. Also hide the same
+          # path without its trailing slash, which is how a tool such as lftp
+          # may print it (#2125). Done after the check above, so that an unset
+          # path is never registered as an empty value.
+          echo "::add-mask::$REMOTE_PATH"
+          echo "::add-mask::${REMOTE_PATH%/}"
           cat > /tmp/lftp_private.txt <<LFTP_EOF
           set sftp:connect-program "ssh -o StrictHostKeyChecking=no -i $HOME/.ssh/deploy_key -p ${SFTP_PORT}"
           open sftp://${SFTP_USER}@${SFTP_HOST}:${SFTP_PORT}
@@ -1001,7 +1007,7 @@ jobs:
           bye
           LFTP_EOF
           lftp -f /tmp/lftp_private.txt
-          echo "Private HTML deployed to ${REMOTE_PATH}"
+          echo "Private HTML deployed (server-only files, stored outside the web root)"
 
       # -- Deploy private_html/ via SFTP (password) --
       - name: Deploy private_html via SFTP (password)
@@ -1020,13 +1026,19 @@ jobs:
             echo "SFTP_PRIVATE_PATH not set — skipping private_html deployment"
             exit 0
           fi
+          # GitHub hides the secret only exactly as stored. Also hide the same
+          # path without its trailing slash, which is how a tool such as lftp
+          # may print it (#2125). Done after the check above, so that an unset
+          # path is never registered as an empty value.
+          echo "::add-mask::$REMOTE_PATH"
+          echo "::add-mask::${REMOTE_PATH%/}"
           lftp -u "${SFTP_USER},${SFTP_PASS}" \
             -e "set sftp:auto-confirm yes; set ssl:verify-certificate no; \
             mirror --reverse --delete --verbose ${{ steps.changes.outputs.mirror_newer_flag }} --no-empty-dirs \
             $LFTP_EXCLUDES \
             appWeb/private_html/ ${REMOTE_PATH}; bye" \
             "sftp://${SFTP_HOST}:${SFTP_PORT}"
-          echo "Private HTML deployed to ${REMOTE_PATH}"
+          echo "Private HTML deployed (server-only files, stored outside the web root)"
 
       # ================================================================
       # DATA_SHARE DEPLOYMENT (#154)

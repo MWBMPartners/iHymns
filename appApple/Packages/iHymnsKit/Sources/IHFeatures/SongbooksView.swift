@@ -36,7 +36,28 @@ public struct SongbooksView: View {
     @State private var viewModel: SongbooksViewModel
     private let rootViewModel: AppRootViewModel
 
-    private static let columns = [GridItem(.adaptive(minimum: 160), spacing: 12)]
+    private static let minimumTileWidth: CGFloat = 160
+    private static let tileSpacing: CGFloat = 12
+
+    /// #2283 — where the iPhone Duo's fold is (none on every other device), and how wide the grid is.
+    @State private var fold = IHFoldInfo.none
+    @State private var gridWidth: CGFloat = 0
+
+    /// The tile columns. With no fold this is the same adaptive grid as always. With a fold (even when
+    /// the phone is fully open and the fold has no width, so the count does not jump as it folds) an
+    /// EVEN number of fixed columns is used, so the fold falls between two tiles and never through one.
+    private var columns: [GridItem] {
+        guard fold.hasDivision, gridWidth > 0 else {
+            return [GridItem(.adaptive(minimum: Self.minimumTileWidth), spacing: Self.tileSpacing)]
+        }
+        let count = IHAdaptivePairRules.gridColumnCount(
+            availableWidth: gridWidth,
+            minimumColumnWidth: Self.minimumTileWidth,
+            spacing: Self.tileSpacing,
+            hasDivision: true
+        )
+        return Array(repeating: GridItem(.flexible(), spacing: Self.tileSpacing), count: count)
+    }
 
     public init(rootViewModel: AppRootViewModel) {
         self.rootViewModel = rootViewModel
@@ -46,7 +67,9 @@ public struct SongbooksView: View {
     public var body: some View {
         content
             .navigationTitle("Songbooks")
-            .navigationDestination(for: Songbook.self) { songbook in
+            // #2283 — a list screen keeps the tab bar when the side strip is full.
+            .ihToolbarPrefers(.tabBar)
+            .ihStandaloneDestination(for: Songbook.self) { songbook in
                 SongbookSongsView(songbook: songbook, rootViewModel: rootViewModel)
             }
             // Two SongID-family destinations, kept SIDE BY SIDE (#185): a
@@ -59,10 +82,10 @@ public struct SongbooksView: View {
             // nearest registered destination, so removing this would silently
             // break them). `SongPagerRequest` is the new swipe/keyboard
             // -paged destination `SongbookSongsView`'s own rows push instead.
-            .navigationDestination(for: SongID.self) { songId in
+            .ihStandaloneDestination(for: SongID.self) { songId in
                 SongDetailView(songId: songId, rootViewModel: rootViewModel)
             }
-            .navigationDestination(for: SongPagerRequest.self) { request in
+            .ihStandaloneDestination(for: SongPagerRequest.self) { request in
                 SongPagerView(initialSongId: request.songId, context: request.context, rootViewModel: rootViewModel)
             }
             .task { await viewModel.loadIfNeeded() }
@@ -114,14 +137,16 @@ public struct SongbooksView: View {
                 // instead of swiping every tile (WCAG 1.3.1 / 2.4.1).
                 .accessibilityAddTraits(.isHeader)
 
-            LazyVGrid(columns: Self.columns, spacing: 12) {
+            LazyVGrid(columns: columns, spacing: Self.tileSpacing) {
                 ForEach(group.songbooks) { book in
-                    NavigationLink(value: book) {
+                    IHSectionLink(.songbook(book), legacy: book) {
                         SongbookTileView(songbook: book)
                     }
                     .buttonStyle(.plain)
                 }
             }
+            .ihReadFold(into: $fold)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { gridWidth = $0 }
         }
     }
 }

@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+/* @pd-scope-exempt-file: the person's own saved markup list; opening a song goes through the gated song read (plan row 18) (#2280). */
+
 /**
  * iHymns — per-user song markup / notes: vocab + pure validators (#1266 Phase 1)
  *

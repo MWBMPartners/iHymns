@@ -183,16 +183,30 @@ public final class WatchRemoteController {
         }
 
         let data = WatchRelayCodec.encode(command: command)
-        WCSession.default.sendMessage(
+        Self.sendOverWatchConnectivity(
             [WatchRelayCodec.commandKey: data],
-            replyHandler: { [continuation] reply in
-                // `nonisolated` callback — ONLY translates + yields, per
-                // this file's header idiom; `handleReply` itself runs on
-                // the ONE ordered consumer loop below, never here.
+            continuation: continuation
+        )
+    }
+
+    /// Hands one message to WatchConnectivity. `nonisolated` ON PURPOSE (#2282):
+    /// a closure written inside a `@MainActor` method is itself `@MainActor`, and
+    /// Swift 6 then asserts "am I on the main queue?" the moment WatchConnectivity
+    /// calls it from its own queue. That assertion killed the watch app at launch
+    /// (EXC_BREAKPOINT in `dispatch_assert_queue`) whenever the iPhone was not
+    /// reachable. Built here, the two handlers carry no actor and only yield a
+    /// plain value into the stream.
+    private nonisolated static func sendOverWatchConnectivity(
+        _ message: [String: Any],
+        continuation: AsyncStream<WatchRelayInbound>.Continuation?
+    ) {
+        WCSession.default.sendMessage(
+            message,
+            replyHandler: { reply in
                 continuation?.yield(.replyData(reply[WatchRelayCodec.replyKey] as? Data ?? Data()))
             },
-            errorHandler: { [continuation] error in
-                continuation?.yield(.sendFailed(Self.wcErrorCaseName(error)))
+            errorHandler: { error in
+                continuation?.yield(.sendFailed(wcErrorCaseName(error)))
             }
         )
     }
@@ -213,7 +227,7 @@ public final class WatchRemoteController {
     /// adds) falls back to the numeric `wcError(<rawValue>)` form — the
     /// same honest fallback `@unknown default` would have given, with zero
     /// branching.
-    private static let wcErrorCodeNames: [WCError.Code: String] = [
+    private nonisolated static let wcErrorCodeNames: [WCError.Code: String] = [
         .genericError: "genericError",
         .sessionNotSupported: "sessionNotSupported",
         .sessionMissingDelegate: "sessionMissingDelegate",
@@ -235,7 +249,7 @@ public final class WatchRemoteController {
         .watchOnlyApp: "watchOnlyApp"
     ]
 
-    private static func wcErrorCaseName(_ error: any Error) -> String {
+    private nonisolated static func wcErrorCaseName(_ error: any Error) -> String {
         guard let code = (error as? WCError)?.code else { return "unknown" }
         return wcErrorCodeNames[code] ?? "wcError(\(code.rawValue))"
     }

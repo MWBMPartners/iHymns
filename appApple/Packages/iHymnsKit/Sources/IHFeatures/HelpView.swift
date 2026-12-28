@@ -45,6 +45,9 @@ public struct HelpView: View {
             Section("Live Sessions") {
                 Text("Open the Live tab to follow along in real time. Tap \"Join with a Code…\" and enter the code from the venue screen or your worship leader — no sign-in needed. If you're signed in, tap \"Go Live\" to broadcast the songs you open, then share the code shown with your group.")
             }
+            Section("Show on a Screen & Two Windows") {
+                Text("On an iPhone or iPad, open a song, tap More at the bottom, then \"Show on Screen\" to put the words on a projector, TV or AirPlay screen while your phone stays the remote. Only confirmed public-domain songs can be shown this way. On an iPad or an open iPhone Duo, \"Open in New Window\" shows another song or a set list beside the first.")
+            }
             Section("Offline Songs") {
                 Text("Tap the download icon on a song to save it for offline reading. Manage everything you've saved from Settings → Storage & Offline.")
             }

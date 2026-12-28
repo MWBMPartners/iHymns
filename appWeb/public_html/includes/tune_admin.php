@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+/* @pd-scope-exempt-file: staff tune administration; curators see every song (#2280). */
+
 /**
  * iHymns — Tune admin CRUD shared cores (#1748)
  * ================================================================================

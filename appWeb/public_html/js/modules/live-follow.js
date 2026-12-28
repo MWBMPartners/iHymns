@@ -411,7 +411,7 @@ export class LiveFollow {
             this._showFollowBanner();
             this._startPolling();
             this.app.showToast('Following ' + (this.followHost ? ('“' + this.followHost + '”') : 'the leader') + '.', 'success');
-            this._applyFollowState(r.data.currentSongId, r.data.componentIndex);
+            this._applyFollowState(r.data.currentSongId, r.data.componentIndex, r.data.songUnavailable === true);
         } catch (_e) {
             this.app.showToast('Could not join the session (network error).', 'danger');
         }
@@ -470,7 +470,7 @@ export class LiveFollow {
             }
             if (typeof d.revision === 'number') { this.followRev = d.revision; }
             if (d.changed === true) {
-                this._applyFollowState(d.currentSongId, d.componentIndex);
+                this._applyFollowState(d.currentSongId, d.componentIndex, d.songUnavailable === true);
             }
         } catch (_e) {
             /* Transient network blip — keep the session, retry next tick. */
@@ -480,7 +480,13 @@ export class LiveFollow {
     }
 
     /* Navigate to the leader's song (if different) + scroll to the section. */
-    _applyFollowState(songId, componentIndex) {
+    _applyFollowState(songId, componentIndex, songUnavailable = false) {
+        /* #2280 (O5) — the leader is on a song this device may not see (public-domain rule).
+           The server says so with `songUnavailable`; never navigate to a page that would 404. */
+        if (songUnavailable) {
+            this.app.showToast('Song not available here.', 'info');
+            return;
+        }
         const idx = (typeof componentIndex === 'number' && componentIndex >= 0) ? componentIndex : null;
         if (!songId) { return; }
         const page = document.querySelector('.page-song');

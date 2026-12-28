@@ -1,0 +1,108 @@
+// WindowRootView.swift
+// iHymns (IHFeatures)
+//
+// ELI5: The content of ONE app window. Each window has its own place in the app (its own tab, its own open
+// song, its own reading spread), so two windows on an iPad or an open iPhone Duo do not move together.
+//
+// DETAILED (#2283 step 14, plan 6.4; step 13 for the screen): `IHymnsApp` used to build one
+// `AppNavigationState` and one pending-link slot for the whole app. They now live here, per window, in
+// `@State`; the app-wide pieces (`AppRootViewModel`, the `WindowRegistry` mailbox, the `PhonePresenter`) are
+// passed in. A window:
+//  - registers itself with the registry (so Siri / Shortcuts requests reach the window used last) and
+//    marks itself active when its scene becomes active;
+//  - handles the links aimed at it (`onOpenURL`, web-link and Spotlight activities, and `pendingDeepLink`),
+//    exactly as `IHymnsApp` did, so a new window opened for a song (`NewWindowRequest`) shows that song;
+//  - keeps its own saved place (`@SceneStorage` in `AdaptiveTabShell` is already per scene);
+//  - publishes its state as a focused scene value so Mac menu commands act on the focused window;
+//  - on iPhone/iPad (iOS 27.0+) registers the outside-screen content, enabled only in the active window;
+//  - empties the outside screen when what the reader may see changes (content scope, sign-in): D-017.
+#if os(iOS) || os(macOS) || os(visionOS)
+import CoreSpotlight
+#endif
+import IHAppSupport
+import SwiftUI
+
+/// The focused window's navigation state, for Mac menu commands.
+public struct WindowNavigationKey: FocusedValueKey {
+    public typealias Value = AppNavigationState
+}
+
+extension FocusedValues {
+    public var ihWindowNavigation: AppNavigationState? {
+        get { self[WindowNavigationKey.self] }
+        set { self[WindowNavigationKey.self] = newValue }
+    }
+}
+
+public struct WindowRootView: View {
+    private let rootViewModel: AppRootViewModel
+    private let registry: WindowRegistry
+    private let presenter: PhonePresenter?
+
+    @State private var windowId = UUID()
+    @State private var navigationState = AppNavigationState()
+    @State private var incomingDeepLink: DeepLink?
+    @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
+
+    public init(rootViewModel: AppRootViewModel, registry: WindowRegistry, presenter: PhonePresenter?) {
+        self.rootViewModel = rootViewModel
+        self.registry = registry
+        self.presenter = presenter
+    }
+
+    public var body: some View {
+        RootContainerView(viewModel: rootViewModel, navigationState: navigationState, incomingDeepLink: $incomingDeepLink)
+            .environment(presenter)
+            .phonePresentAccessory(presenter, isActiveWindow: registry.isActive(id: windowId))
+            .focusedSceneValue(\.ihWindowNavigation, navigationState)
+            .onOpenURL { handle(url: $0) }
+            .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+                guard let url = activity.webpageURL else { return }
+                handle(url: url)
+            }
+            .modifier(SpotlightTapModifier { handle(url: $0) })
+            .onChange(of: navigationState.pendingDeepLink) { _, newValue in
+                guard let newValue else { return }
+                incomingDeepLink = newValue
+                navigationState.pendingDeepLink = nil
+            }
+            .onChange(of: registry.mailbox.pendingDeepLink) { _, _ in registry.drainMailbox() }
+            .onChange(of: registry.mailbox.selectedSection) { _, _ in registry.drainMailbox() }
+            .onChange(of: scenePhase, initial: true) { _, phase in
+                if phase == .active { registry.markActive(id: windowId) }
+            }
+            .onChange(of: rootViewModel.appStatus?.contentScope) { _, _ in presenter?.clear() }
+            .onChange(of: rootViewModel.sessionState.isSignedIn) { _, _ in presenter?.clear() }
+            .onAppear {
+                registry.register(id: windowId, state: navigationState)
+                if scenePhase == .active { registry.markActive(id: windowId) }
+            }
+            .onDisappear { registry.unregister(id: windowId) }
+    }
+
+    /// Resolves `url` through the router and either presents it in this window or hands it to the system browser.
+    private func handle(url: URL) {
+        guard let link = DeepLinkRouter.resolve(url) else {
+            openURL(url)
+            return
+        }
+        incomingDeepLink = link
+    }
+}
+
+/// Spotlight tap handling, on the platforms that have Spotlight (iOS, macOS, visionOS).
+private struct SpotlightTapModifier: ViewModifier {
+    let onURL: (URL) -> Void
+
+    func body(content: Content) -> some View {
+        #if os(iOS) || os(macOS) || os(visionOS)
+        content.onContinueUserActivity(CSSearchableItemActionType) { activity in
+            guard let url = SpotlightIndexer.tapURL(fromActivityUserInfo: activity.userInfo) else { return }
+            onURL(url)
+        }
+        #else
+        content
+        #endif
+    }
+}

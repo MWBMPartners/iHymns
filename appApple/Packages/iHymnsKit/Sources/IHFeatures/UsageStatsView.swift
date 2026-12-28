@@ -55,7 +55,7 @@ public struct UsageStatsView: View {
             .padding()
         }
         .navigationTitle("Your Activity")
-        .navigationDestination(for: SongID.self) { songId in
+        .ihStandaloneDestination(for: SongID.self) { songId in
             SongDetailView(songId: songId, rootViewModel: rootViewModel)
         }
         .task { await viewModel.loadIfNeeded() }

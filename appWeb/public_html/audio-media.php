@@ -124,6 +124,20 @@ if ($base === false
     exit;
 }
 
+/* (2b) #2280 public-domain scope — see song-media.php Gate 0. The static /data/audio files
+   cannot be gated this way (risk R3); the apps are never given those URLs. */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pd_scope.php';
+pdScopeSetRequestUser(_audioMedia_resolveUserId());
+try {
+    $pdAllowed = pdScopeMediaAllowed(getDbMysqli(), $id);
+} catch (\Throwable $_e) {
+    $pdAllowed = false;
+}
+if (!$pdAllowed) {
+    http_response_code(404);
+    exit;
+}
+
 /* (3) When signing is ENABLED, require a valid signature AND a server-side
    access check before streaming. When it's OFF (the default), skip straight to
    the stream — byte-equivalent to Apache's static serve (dormancy).

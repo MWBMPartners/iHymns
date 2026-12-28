@@ -41,26 +41,15 @@ import SwiftUI
 /// screen, not just the one you started playback from.
 struct NowPlayingBar: View {
     let rootViewModel: AppRootViewModel
+    /// #2283 — true when shown inside the tab view's own bottom accessory slot, which already draws
+    /// the glass background and spacing; the bar then leaves those off to avoid a double frame.
+    var inTabAccessory = false
 
     @Environment(NowPlayingViewModel.self) private var nowPlayingViewModel
-    @State private var isPresentingSongDetail = false
 
     var body: some View {
         if let song = nowPlayingViewModel.currentSong {
             bar(for: song)
-                .sheet(isPresented: $isPresentingSongDetail) {
-                    // A fresh `NavigationStack` (mirroring
-                    // `DeepLinkDestinationView`'s identical "present the
-                    // destination in its OWN stack inside a sheet" shape,
-                    // `RootContainerView.swift`'s own header) — the simplest
-                    // way to reach "that song's page" regardless of which
-                    // of the SEVEN independent per-section `NavigationStack`s
-                    // happens to be active right now, without this bar
-                    // needing to know (or reach into) any of them.
-                    NavigationStack {
-                        SongDetailView(songId: song.songId, rootViewModel: rootViewModel)
-                    }
-                }
         }
     }
 
@@ -70,9 +59,7 @@ struct NowPlayingBar: View {
             playPauseButton(song: song)
             stopButton
         }
-        .ihGlassCard(cornerRadius: 16)
-        .padding(.horizontal, 12)
-        .padding(.bottom, 4)
+        .modifier(NowPlayingChrome(inTabAccessory: inTabAccessory))
     }
 
     /// The tappable "title + songbook, tap to return" area — a plain tap
@@ -92,7 +79,7 @@ struct NowPlayingBar: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
-        .onTapGesture { isPresentingSongDetail = true }
+        .onTapGesture { nowPlayingViewModel.isPresentingSongDetail = true }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel("Now playing: \(song.title), \(song.songbookAbbreviation). Tap to return to the song.")
@@ -139,5 +126,21 @@ struct NowPlayingBar: View {
         }
         .foregroundStyle(.secondary)
         .accessibilityLabel("Stop playback")
+    }
+}
+
+/// The standalone bar draws its own glass card; inside the tab accessory the system does it.
+private struct NowPlayingChrome: ViewModifier {
+    let inTabAccessory: Bool
+
+    func body(content: Content) -> some View {
+        if inTabAccessory {
+            content.padding(.horizontal, 12)
+        } else {
+            content
+                .ihGlassCard(cornerRadius: 16)
+                .padding(.horizontal, 12)
+                .padding(.bottom, 4)
+        }
     }
 }

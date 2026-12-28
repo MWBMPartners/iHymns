@@ -69,6 +69,9 @@ public struct TVRootView: View {
     /// composition root's responsibility, exactly like `coordinator` above.
     @State private var followCoordinator: TVServiceFollowCoordinator
 
+    /// Which tab is showing. Only the Debug screenshot mode (#2275) ever sets it from outside.
+    @State private var selectedTab = 0
+
     /// PR-15: forwards app-level backgrounding to `followCoordinator` —
     /// the `RemoteControlView.swift`/`AppRootViewModel.setLiveScenePhaseActive(_:)`
     /// precedent, applied to this SECOND engine.
@@ -98,30 +101,35 @@ public struct TVRootView: View {
             // systemImage:)` builder) — matches `RootContainerView.tabbedRoot`'s
             // existing convention exactly (this repo's modularity rule: one
             // established pattern, not two competing ones for the same thing).
-            TabView {
+            TabView(selection: $selectedTab) {
                 ProjectionSceneView(rootViewModel: viewModel, viewModel: projectionViewModel)
                     .tabItem { Label("Project", systemImage: "tv") }
+                    .tag(0)
 
                 NavigationStack {
                     SongbooksView(rootViewModel: viewModel)
                 }
                 .tabItem { Label("Songbooks", systemImage: "books.vertical") }
+                    .tag(1)
 
                 NavigationStack {
                     CatalogueListView(viewModel: viewModel)
                 }
                 .tabItem { Label("Search", systemImage: "magnifyingglass") }
+                    .tag(2)
 
                 // PR-15 (#1428) — the server-following projector tab. No
                 // `NavigationStack` (matches "Project" above, also a
                 // full-bleed surface with no navigation chrome of its own).
                 TVServiceFollowView(projectionViewModel: projectionViewModel, coordinator: followCoordinator)
                     .tabItem { Label("Live", systemImage: "dot.radiowaves.left.and.right") }
+                    .tag(3)
 
                 NavigationStack {
                     TVSettingsRemoteView(coordinator: coordinator)
                 }
                 .tabItem { Label("Settings", systemImage: "gear") }
+                    .tag(4)
             }
 
             // The pairing ceremony overlay — a full-bleed layer ABOVE the

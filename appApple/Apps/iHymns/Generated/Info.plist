@@ -18,6 +18,10 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>IHAPIChannel</key>
+	<string>$(IH_API_CHANNEL)</string>
+	<key>IHContentScope</key>
+	<string>$(IH_CONTENT_SCOPE)</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_ihymns-remote._tcp</string>
@@ -28,6 +32,13 @@
 	<string>iHymns looks for iHymns on your Apple TV over your local network so this device can act as its remote control.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<true/>
+		<key>UISceneConfigurations</key>
+		<dict/>
+	</dict>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>

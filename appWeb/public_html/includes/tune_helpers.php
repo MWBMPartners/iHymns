@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+/* #2280 — the public-domain audience predicate (songAudienceSql). */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'pd_scope.php';
+
 /**
  * iHymns — Tune registry find-or-create helper (#1741 P4b §2.4.3)
  * ================================================================================
@@ -781,7 +784,7 @@ function tuneResolveDisplayData(\mysqli $db, string $rawSlug, ?int $tuneId = nul
                        FROM tblSongs
                       WHERE TuneName IS NOT NULL AND TuneName <> ''
                         AND " . songVisibleSql($tdb, '') . "
-                        AND " . songServableSql($tdb, '')
+                        AND " . songServableSql($tdb, '') . ' AND ' . songMusicAudienceSql($tdb, '')
                 );   /* #1694/#1765 — a tune carried only by hidden songs, or only
                         by songs in a disabled songbook, does not resolve */
                 $stmt->execute();
@@ -811,7 +814,7 @@ function tuneResolveDisplayData(\mysqli $db, string $rawSlug, ?int $tuneId = nul
                            FROM tblSongs s
                            LEFT JOIN tblSongbooks sb ON sb.Abbreviation = s.SongbookAbbr
                           WHERE (s.TuneId = ? OR s.TuneName = ?) AND " . songVisibleSql($tdb, 's') . "
-                            AND " . songServableSql($tdb, 's') . "
+                            AND " . songServableSql($tdb, 's') . ' AND ' . songMusicAudienceSql($tdb, 's') . "
                           ORDER BY s.SongbookAbbr ASC, s.Number ASC, s.Title ASC"
                     );   /* #1694/#1765 visible songs only, in a non-disabled songbook */
                     $tuneIdForRows = (int)$tune['Id'];
@@ -822,7 +825,7 @@ function tuneResolveDisplayData(\mysqli $db, string $rawSlug, ?int $tuneId = nul
                            FROM tblSongs s
                            LEFT JOIN tblSongbooks sb ON sb.Abbreviation = s.SongbookAbbr
                           WHERE s.TuneName = ? AND " . songVisibleSql($tdb, 's') . "
-                            AND " . songServableSql($tdb, 's') . "
+                            AND " . songServableSql($tdb, 's') . ' AND ' . songMusicAudienceSql($tdb, 's') . "
                           ORDER BY s.SongbookAbbr ASC, s.Number ASC, s.Title ASC"
                     );   /* #1694/#1765 visible songs only, in a non-disabled songbook */
                     $stmt->bind_param('s', $canonicalTune);

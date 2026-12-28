@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  iHymns-macOS.entitlements (issue #2278, audit findings 3 and 5)
+
+  Plain English: this is the Mac's own permission list. The Mac App Store and Mac TestFlight only accept an app
+  that runs inside Apple's walled-off "App Sandbox", so the sandbox is switched on here, and only the two things
+  the Mac app really does are opened up: talking to the iHymns server over the internet, and saving or opening a
+  file the person picks themselves.
+
+  Left out on purpose: `aps-environment`. The iPhone/Vision file (iHymns.entitlements) carries it, and on a Mac
+  that key is spelled differently and could stop signing. Live Activities, the only thing that uses push, do not
+  exist on the Mac. No `network.server`: only the Apple TV app listens for phone remotes.
+
+  The notarised DMG route (decision D-015) reuses these same permissions with the hardened runtime on.
+-->
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
+	<key>com.apple.security.network.client</key>
+	<true/>
+	<key>com.apple.security.files.user-selected.read-write</key>
+	<true/>
+	<key>com.apple.developer.associated-domains</key>
+	<array>
+		<string>applinks:ihymns.app</string>
+		<string>applinks:www.ihymns.app</string>
+		<string>applinks:beta.ihymns.app</string>
+		<string>applinks:dev.ihymns.app</string>
+		<string>activitycontinuation:ihymns.app</string>
+		<string>activitycontinuation:www.ihymns.app</string>
+		<string>activitycontinuation:beta.ihymns.app</string>
+		<string>activitycontinuation:dev.ihymns.app</string>
+	</array>
+</dict>
+</plist>

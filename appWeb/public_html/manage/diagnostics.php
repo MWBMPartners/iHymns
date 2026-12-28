@@ -66,6 +66,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'db_mysql.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'csv_safe.php'; // ihymns_fputcsv() / ihymns_csv_output_begin() — shared CSV helpers
 
 /* Auth gate — mirror /manage/configuration.php: authenticate, then
    require the entitlement (rather than hardcoding requireGlobalAdmin())
@@ -432,6 +433,37 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         }
     }
 }
+
+/* =========================================================================
+ * DOWNLOAD THE RESULT AS CSV / TSV (#2285)
+ * -------------------------------------------------------------------------
+ * The same validated, read-only, capped run as the page (nothing above is
+ * bypassed); only the output differs. Uses the shared CSV helpers
+ * (includes/csv_safe.php): UTF-8 byte-order mark so Excel reads accents,
+ * and a leading ' on any cell that starts with = + - @ so a spreadsheet
+ * cannot run it as a formula. NULL is an empty cell.
+ * ========================================================================= */
+$exportFormat = (string)($_POST['export'] ?? '');
+if ($queryError === null && $elapsedMs !== null && in_array($exportFormat, ['csv', 'tsv'], true)) {
+    $isTsv = ($exportFormat === 'tsv');
+    header('Content-Type: ' . ($isTsv ? 'text/tab-separated-values' : 'text/csv') . '; charset=UTF-8');
+    header('Content-Disposition: attachment; filename="ihymns-diagnostics-' . date('Ymd-His') . '.' . $exportFormat . '"');
+    header('Cache-Control: no-store');
+    $out = ihymns_csv_output_begin();
+    $put = static function (array $cells) use ($out, $isTsv): void {
+        if ($isTsv) {
+            fputcsv($out, array_map('ihymns_csv_cell', $cells), "\t");
+        } else {
+            ihymns_fputcsv($out, $cells);
+        }
+    };
+    $put($columns);
+    foreach ($rows as $row) {
+        $put($row);
+    }
+    fclose($out);
+    exit;
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -494,6 +526,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             <div class="d-flex align-items-center gap-2 mb-4">
                 <button type="submit" class="btn btn-primary">
                     <i class="bi bi-play-fill me-1" aria-hidden="true"></i>Run query
+                </button>
+                <button type="submit" name="export" value="csv" class="btn btn-outline-secondary">
+                    <i class="bi bi-download me-1" aria-hidden="true"></i>Run &amp; download CSV
+                </button>
+                <button type="submit" name="export" value="tsv" class="btn btn-outline-secondary">
+                    <i class="bi bi-download me-1" aria-hidden="true"></i>Run &amp; download TSV
                 </button>
                 <?php if ($elapsedMs !== null && $queryError === null): ?>
                     <span class="text-secondary small">

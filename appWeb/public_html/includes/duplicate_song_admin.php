@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+/* @pd-scope-exempt-file: staff duplicate review; curators see every song (#2280). */
+
 /**
  * iHymns — Duplicate-songs admin core: merge / rebuild-suggestions /
  * auto-link (API-coverage Batch 5, A10, `.claude/api-coverage-2026-08-28.md`

@@ -99,7 +99,17 @@ struct SongDetailToolbarContent: ToolbarContent {
     }
 
     var body: some ToolbarContent {
-        ToolbarItemGroup(placement: placement) {
+        // #2283 — three groups by priority, so a full side strip on the iPhone Duo's outer
+        // screen drops Share and Save Offline into Apple's own overflow menu first and keeps
+        // the reading controls. See `DuoToolbarSupport.swift`.
+        readingControls
+        yourSongControls
+        saveAndShareControls
+    }
+
+    @ToolbarContentBuilder
+    private var readingControls: some ToolbarContent {
+        group(.high) {
             Button {
                 textScale = max(Self.minTextScale, textScale - Self.textScaleStep)
             } label: {
@@ -122,19 +132,12 @@ struct SongDetailToolbarContent: ToolbarContent {
                     )
                 }
             }
+        }
+    }
 
-            Button {
-                onToggleOfflineSave()
-            } label: {
-                Label(
-                    isSavedOffline ? "Remove Downloaded Copy" : "Save for Offline",
-                    systemImage: isSavedOffline ? "checkmark.circle.fill" : "arrow.down.circle"
-                )
-            }
-            .help(isSavedOffline
-                ? "Remove the downloaded copy of this song."
-                : "Save this song so you can read it without an internet connection.")
-
+    @ToolbarContentBuilder
+    private var yourSongControls: some ToolbarContent {
+        group(.medium) {
             Button {
                 onToggleFavorite()
             } label: {
@@ -155,11 +158,24 @@ struct SongDetailToolbarContent: ToolbarContent {
             }
             .disabled(!isSignedIn)
             .help(isSignedIn ? "Add to Setlist" : "Sign in to use setlists.")
+        }
+    }
 
-            // `ShareLink`/`SharePreview` are UNAVAILABLE on tvOS (D-1,
-            // #1504's tvOS-build gate) — no share-sheet destination there,
-            // so the whole share affordance is omitted rather than forking
-            // a second toolbar.
+    @ToolbarContentBuilder
+    private var saveAndShareControls: some ToolbarContent {
+        group(.low) {
+            Button {
+                onToggleOfflineSave()
+            } label: {
+                Label(
+                    isSavedOffline ? "Remove Downloaded Copy" : "Save for Offline",
+                    systemImage: isSavedOffline ? "checkmark.circle.fill" : "arrow.down.circle"
+                )
+            }
+            .help(isSavedOffline
+                ? "Remove the downloaded copy of this song."
+                : "Save this song so you can read it without an internet connection.")
+
             #if !os(tvOS)
             if let shareURL {
                 if let shareTitle {
@@ -174,5 +190,15 @@ struct SongDetailToolbarContent: ToolbarContent {
             }
             #endif
         }
+    }
+
+    /// A toolbar group at `placement`, carrying a priority on iOS 27+ (a plain group elsewhere).
+    @ToolbarContentBuilder
+    private func group<C: View>(_ priority: SongToolbarPriority, @ViewBuilder content: @escaping () -> C) -> some ToolbarContent {
+        #if os(iOS)
+        PrioritisedToolbarGroup(priority: priority, placement: placement, content: content)
+        #else
+        ToolbarItemGroup(placement: placement, content: content)
+        #endif
     }
 }

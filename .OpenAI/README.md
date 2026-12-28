@@ -11,7 +11,7 @@ the owner's request.
 
 ## What deliberately is NOT here
 
-- **The handoff.** There is one handoff, in `.claude/sessions/<date>-HANDOFF.md`, and Claude and
+- **The handoff.** There is one handoff, `docs/HANDOFF.md`, and Claude and
   Codex both read and update it. A second copy here would drift out of step with the first.
 - **The rules themselves.** Those live in `AGENTS.md` (repo root), `.claude/CLAUDE.md` and
   `.claude/standing-directives.md`. This folder points at them rather than repeating them, for the

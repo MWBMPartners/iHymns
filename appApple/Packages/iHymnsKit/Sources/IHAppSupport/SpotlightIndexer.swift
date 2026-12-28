@@ -114,6 +114,17 @@ public struct SpotlightIndexer: @unchecked Sendable {
         await reindex(summaries)
     }
 
+    /// Removes every entry this app put in the system search index and forgets the fingerprint, so
+    /// the next `reindexIfNeeded(_:)` rebuilds from exactly what the server served (#2280: a
+    /// licensed reader's titles must not stay searchable once the reader is no longer licensed).
+    ///
+    /// ELI5: "Wipe what Spotlight knows about our songs."
+    public func removeAll() async {
+        try? await index.deleteDomain(Self.domainIdentifier)
+        defaults.removeObject(forKey: Self.fingerprintDefaultsKey)
+        defaults.removeObject(forKey: Self.indexedAtDefaultsKey)
+    }
+
     /// Unconditionally deletes every previously indexed entry in
     /// `domainIdentifier`, then re-indexes `summaries` in batches of
     /// `batchSize`, then persists the new fingerprint/date — best-effort

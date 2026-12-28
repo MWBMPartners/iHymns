@@ -68,6 +68,7 @@ struct SongbookSongsView: View {
             }
             .sheet(isPresented: $isPresentingBulkSaveSheet) {
                 SongbookBulkSaveView(songbookName: songbook.name, songs: songsInBook, rootViewModel: rootViewModel)
+                    .ihSheetScope()
             }
     }
 

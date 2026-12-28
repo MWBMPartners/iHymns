@@ -2759,30 +2759,6 @@ if ($hasExtLinksSchema) {
     }
 }
 
-/* ----- Active languages for the songbook editor's optional
- *       Language dropdown (#673). Sourced from tblLanguages so the
- *       admin doesn't have to hard-code ISO codes. We pull this
- *       once per page-load and pass it through to both the create
- *       form and the edit modal. Best-effort — if tblLanguages is
- *       missing (very old install) we fall back to a minimal English
- *       option so the dropdown at least has something selectable.
- * ----- */
-$languages = [];
-try {
-    $stmt = $db->prepare(
-        'SELECT Code, Name, NativeName
-           FROM tblLanguages
-          WHERE IsActive = 1
-          ORDER BY Name ASC'
-    );
-    $stmt->execute();
-    $languages = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
-    $stmt->close();
-} catch (\Throwable $e) {
-    error_log('[manage/songbooks.php] could not load tblLanguages: ' . $e->getMessage());
-    $languages = [['Code' => 'en', 'Name' => 'English', 'NativeName' => 'English']];
-}
-
 /* ----- GET: list ----- */
 $rows = [];
 try {

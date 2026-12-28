@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+/* #2280 — the public-domain audience predicate (songAudienceSql). */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'pd_scope.php';
+
 /**
  * iHymns — Song of the Day (server-side, live MySQL) — WS-C #1015
  *
@@ -195,7 +198,7 @@ final class SongOfTheDay
         /* #1765 — the deterministic pool also excludes songs whose songbook
            has been disabled, for the same "pool must equal the visible set,
            or a hidden pick 404s on hydrate" reason #1694 gives above. */
-        $where  = songVisibleSql($this->db, '') . ' AND ' . songServableSql($this->db, '') . $extraWhere . $langWhere;
+        $where  = songVisibleSql($this->db, '') . ' AND ' . songServableSql($this->db, '') . ' AND ' . songAudienceSql($this->db, '', pdScopeRuleOn()) . $extraWhere . $langWhere;
         $types  = $extraTypes . $langTypes;
         $params = array_merge($extraParams, $langParams);
 
@@ -262,7 +265,7 @@ final class SongOfTheDay
                 FROM tblSongs s
                 LEFT JOIN tblSongbooks sb ON sb.Abbreviation = s.SongbookAbbr
                 WHERE s.SongId = ? AND " . songVisibleSql($this->db, 's') . "
-                  AND " . songServableSql($this->db, 's');
+                  AND " . songServableSql($this->db, 's') . ' AND ' . songAudienceSql($this->db, 's', pdScopeRuleOn());
         $stmt = $this->db->prepare($sql);
         $stmt->bind_param('s', $songId);
         $stmt->execute();

@@ -1999,11 +1999,19 @@ function ed2_applySongSnapshot(\mysqli $db, string $songId, array $snap): void {
                P4 rights-fact columns are nullable too ('' → NULL = no fact). */
             if (in_array($column, ['Iswc', 'OriginCity', 'Isrc', 'Subtitle', 'LyricsRightsLicenceKey', 'MusicRightsLicenceKey'], true) && $value === '') { $value = null; }
         }
+        /* #2280 — a revision restore never confirms: it keeps the stamp only if the flag
+           did not change (pdConfirmDecide with canConfirm=false). */
+        $ed2RestorePd = ($column === 'LyricsPublicDomain' || $column === 'MusicPublicDomain');
+        if ($ed2RestorePd) {
+            require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pd_confirm.php';
+            $ed2RestorePrev = pdConfirmFlagsFor($db, $songId);
+        }
         $u = $db->prepare("UPDATE tblSongs SET `{$column}` = ? WHERE SongId = ?");
         if ($value === null) { $np = null; $u->bind_param('ss', $np, $songId); }
         else { $u->bind_param($type . 's', $value, $songId); }
         $u->execute();
         $u->close();
+        if ($ed2RestorePd) { pdConfirmReconcileAfterFlagWrite($db, $songId, $ed2RestorePrev, null, false); }
         if ($column === 'Isrc') { $ed2WroteIsrc = true; }
     }
     if (array_key_exists('Title', $songRow)) {
@@ -2300,6 +2308,12 @@ try {
             'lineAnnotations'  => $enrichment['annotations'],
             'vocalParts'       => $vocalParts,
             'songbookRightsDefaults' => $songbookRightsDefaults,
+            /* #2280 — is each public-domain tick CONFIRMED by a person, and may this editor confirm it?
+               ready:false on an install without the migration (the editor then shows nothing). */
+            'pdConfirmation' => (function () use ($db, $songId, $currentUser) {
+                require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pd_confirm.php';
+                return pdConfirmStatus($db, $songId, pdConfirmActorCanConfirm(is_array($currentUser ?? null) ? $currentUser : null));
+            })(),
             /* #1783 — true when this is a not-yet-assigned duplicate (lives in
                the hidden staging book). The Metadata tab then renders the
                Songbook + Number fields EMPTY (the "Assign to songbook" panel).
@@ -2993,6 +3007,9 @@ try {
             if (in_array($column, ['Iswc', 'OriginCity', 'Isrc', 'Subtitle'], true) && $value === '') { $value = null; }
         }
 
+        /* #2280 — decided BEFORE the transaction opens (it reads the entitlement table). */
+        $ed2PdCan = in_array($column, ['LyricsPublicDomain', 'MusicPublicDomain'], true)
+            && (function () use ($currentUser) { require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pd_confirm.php'; return pdConfirmActorCanConfirm(is_array($currentUser ?? null) ? $currentUser : null); })();
         $db->begin_transaction();
         /* #1749 full unification — the mirror's PROJECTED echo (only set on
            the Isrc branch below); null everywhere else so the response
@@ -3000,6 +3017,14 @@ try {
            second flag. See that branch's own comment for why this exists. */
         $isrcFinal = null;
         try {
+            /* #2280 — public-domain flags: snapshot BEFORE, reconcile who/when AFTER
+               (the ONE core, includes/pd_confirm.php). Ticking 0->1 by someone holding
+               confirm_public_domain stamps the confirmation; anything else clears it. */
+            $ed2PdFlag = ($column === 'LyricsPublicDomain' || $column === 'MusicPublicDomain');
+            if ($ed2PdFlag) {
+                require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pd_confirm.php';
+                $ed2PdPrev = pdConfirmFlagsFor($db, $songId);
+            }
             /* Column name comes from the ED2_META_FIELDS constant only. */
             $u = $db->prepare("UPDATE tblSongs SET `{$column}` = ? WHERE SongId = ?");
             if ($value === null) {
@@ -3010,6 +3035,9 @@ try {
             }
             $u->execute();
             $u->close();
+            if ($ed2PdFlag) {
+                pdConfirmReconcileAfterFlagWrite($db, $songId, $ed2PdPrev, $ed2UserId, $ed2PdCan);
+            }
             /* #1749 P5d / full unification — dual-write the canonical ISRC
                into tblSongExternalIds, INSIDE this same transaction as the
                tblSongs UPDATE above (a rollback must never leave the mirror
