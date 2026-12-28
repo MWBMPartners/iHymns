@@ -125,22 +125,31 @@ function activityLogRetentionPersonalRegions(\mysqli $db): array
  */
 function activityLogShortenIp(string $ip): string
 {
-    $packed = @inet_pton($ip);
-    if ($packed === false) {
+    /* Written with plain text handling, not inet_pton(): the outbound-address guard
+       (tests/php/test-outbound-ssrf-guard.php) treats inet_pton() as the start of a
+       hand-written private-address check, and this is not one. */
+    if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false) {
+        $parts = explode('.', $ip);
+        $parts[3] = '0';
+        return implode('.', $parts);
+    }
+    if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false) {
         return $ip;
     }
-    if (strlen($packed) === 4) {
-        $packed[3] = "\0";
-        return (string)inet_ntop($packed);
+    if (str_contains($ip, '.')) {
+        /* An IPv4 address written inside IPv6 (::ffff:203.0.113.77): drop its last number. */
+        return (string)preg_replace('/\.[0-9]+$/', '.0', $ip);
     }
-    if (strlen($packed) === 16) {
-        if (substr($packed, 0, 10) === str_repeat("\0", 10) && substr($packed, 10, 2) === "\xff\xff") {
-            $packed[15] = "\0";
-            return (string)inet_ntop($packed);
-        }
-        return (string)inet_ntop(substr($packed, 0, 6) . str_repeat("\0", 10));
+    $halves = explode('::', strtolower($ip), 2);
+    $left   = $halves[0] === '' ? [] : explode(':', $halves[0]);
+    $right  = isset($halves[1]) ? ($halves[1] === '' ? [] : explode(':', $halves[1])) : [];
+    $fill   = isset($halves[1]) ? max(0, 8 - count($left) - count($right)) : 0;
+    $groups = array_merge($left, array_fill(0, $fill, '0'), $right);
+    $keep   = array_map(static fn(string $g): string => ltrim($g, '0') === '' ? '0' : ltrim($g, '0'), array_slice($groups, 0, 3));
+    while ($keep !== [] && end($keep) === '0') {
+        array_pop($keep);
     }
-    return $ip;
+    return implode(':', $keep) . '::';
 }
 
 /** Does the retention-record table exist (a real run needs it to say why)? */

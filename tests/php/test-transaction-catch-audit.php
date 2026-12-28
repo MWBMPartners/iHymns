@@ -228,8 +228,8 @@ const TCA_ALLOWED = [
        script (register_shutdown_function) or when an exception has escaped everything (set_exception_handler)
        — no save code runs after them, so swallowing there cannot let a save carry on. Giving them the guard
        would instead turn a failed end-of-request log row into an error after the response. */
-    ['appWeb/public_html/includes/activity_log.php', '{closure 1 in installRequestActivityLogger}', 1,
-        'The end-of-request "request.*" row, written by a shutdown function.'],
+    ['appWeb/public_html/includes/activity_log.php', 'activityLogWriteRequestLine', 1,
+        'The end-of-request "request.*" row, written by activityLogWriteRequestLine(), which a shutdown function calls (split out of the closure in #2401).'],
     ['appWeb/public_html/includes/activity_log.php', '{closure 2 in installGlobalActivityLogHandlers}', 1,
         'The uncaught-exception handler\'s own log row.'],
     ['appWeb/public_html/includes/activity_log.php', '{closure 2 in installGlobalActivityLogHandlers}', 2,
