@@ -102,4 +102,17 @@ struct RemoteLinkControllerTests {
         #expect(made == 1)
         #expect(controller.coordinator.serviceMirror === first)
     }
+
+    @Test("S5: only the newest screen on show asks the question; the one underneath takes over when it closes")
+    func newestPromptHostAsks() async {
+        let (controller, _) = await makeController()
+        let root = UUID(), sheet = UUID()
+        controller.registerPromptHost(root)
+        #expect(controller.isPromptHost(root))
+        controller.registerPromptHost(sheet)
+        #expect(controller.isPromptHost(sheet))
+        #expect(!controller.isPromptHost(root))
+        controller.unregisterPromptHost(sheet)
+        #expect(controller.isPromptHost(root))
+    }
 }

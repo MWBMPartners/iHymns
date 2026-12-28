@@ -49,7 +49,8 @@ extension View {
         #endif
     }
 
-    /// The questions "Show on TV" may ask. Applied ONCE, at the app root.
+    /// The questions "Show on TV" may ask. Applied at the app root AND inside each sheet that can show a
+    /// song; only the newest one on screen asks (review S5).
     func remoteLinkPrompts(rootViewModel: AppRootViewModel) -> some View { modifier(RemoteLinkPrompts(rootViewModel: rootViewModel)) }
 }
 
@@ -58,9 +59,13 @@ private struct RemoteLinkPrompts: ViewModifier {
     private let link = RemoteLinkController.shared
     /// "Pair a TV" from the no-TV question opens the pairing screen in a sheet (D-075).
     @State private var isPairing = false
+    /// This screen's place in the list of screens that can ask (`RemoteLinkController.promptHosts`).
+    @State private var hostId = UUID()
 
     func body(content: Content) -> some View {
         content
+            .onAppear { link.registerPromptHost(hostId) }
+            .onDisappear { link.unregisterPromptHost(hostId) }
             .sheet(isPresented: $isPairing) { TVRemoteSheet(rootViewModel: rootViewModel) }
             .confirmationDialog(
                 title, isPresented: isShowing, titleVisibility: .visible, presenting: link.prompt
@@ -72,7 +77,7 @@ private struct RemoteLinkPrompts: ViewModifier {
     }
 
     private var isShowing: Binding<Bool> {
-        Binding(get: { link.prompt != nil }, set: { if !$0 { link.dismissPrompt() } })
+        Binding(get: { link.prompt != nil && link.isPromptHost(hostId) }, set: { if !$0 { link.dismissPrompt() } })
     }
 
     private var title: String {

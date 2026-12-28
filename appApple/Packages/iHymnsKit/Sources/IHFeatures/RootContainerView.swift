@@ -192,12 +192,14 @@ public struct RootContainerView: View {
             .sheet(isPresented: $nowPlayingViewModel.isPresentingSongDetail) {
                 if let song = nowPlayingViewModel.currentSong {
                     NavigationStack { SongDetailView(songId: song.songId, rootViewModel: viewModel) }
+                        .remoteLinkPrompts(rootViewModel: viewModel)
                 }
             }
             // #186 — a deep link lands in its own sheet on Mac and Vision, and for every link that is not
             // one song on iPhone and iPad (#2283: one song is opened in place, see `openInPlace`).
             .sheet(item: $presentedDeepLink) { presentation in
                 DeepLinkDestinationView(link: presentation.link, rootViewModel: viewModel)
+                    .remoteLinkPrompts(rootViewModel: viewModel)
             }
             .onChange(of: incomingDeepLink) { _, newValue in
                 guard let newValue else { return }

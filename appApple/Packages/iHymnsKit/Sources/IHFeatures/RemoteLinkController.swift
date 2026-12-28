@@ -88,6 +88,22 @@ public final class RemoteLinkController {
         return made
     }
 
+    // MARK: - Where the questions are shown (review S5)
+
+    /// The screens that can show a "Show on TV" question, oldest first. A question is shown by the
+    /// NEWEST one only: when a song is open in a sheet, the sheet's host asks (a question hung on the
+    /// screen under a sheet cannot appear), and when the sheet closes the one underneath takes over.
+    public private(set) var promptHosts: [UUID] = []
+
+    public func registerPromptHost(_ id: UUID) {
+        if !promptHosts.contains(id) { promptHosts.append(id) }
+    }
+
+    public func unregisterPromptHost(_ id: UUID) { promptHosts.removeAll { $0 == id } }
+
+    /// True when `id` is the screen that should show the current question.
+    public func isPromptHost(_ id: UUID) -> Bool { promptHosts.last == id }
+
     /// Whether a coordinator has been built yet (a scene change never builds one).
     var hasCoordinator: Bool { coordinatorStorage != nil }
 
