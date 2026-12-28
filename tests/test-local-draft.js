@@ -144,27 +144,98 @@ tf.dispatchEvent(new window.Event('submit', { cancelable: true }));
 /* #2395: Submit is not a confirmed save — the draft is kept and only marked "sent". */
 ok('submitting the form keeps the draft (not yet a confirmed save)', M.readDraft(ts, 3, 'tunes', 'new') !== null);
 ok('...and marks it as sent', typeof M.readDraft(ts, 3, 'tunes', 'new').sentAt === 'number');
-/* The page comes back (reload after the POST). No success message, or an error: draft is offered back. */
+/* The page comes back (reload after the POST). Settling happens ONCE, at that first page load (review S4),
+   never later from whatever message happens to be on screen. */
 const bodyNow = window.document.body;
 const back1 = mkForm('<input name="title" value="A"><button type="submit">Save</button>');
+M.settleSentDrafts(ts, 3, window.document);
+ok('a first page with no success message keeps the draft', M.readDraft(ts, 3, 'tunes', 'new') !== null);
+ok('...and it is no longer marked as sent', M.readDraft(ts, 3, 'tunes', 'new').sentAt === undefined);
 const h2 = M.trackDraft(back1, 'tunes:new', { storage: ts, userId: 3, now: () => 9 });
 const bar2 = h2.offer();
-ok('after a page with no success message the draft is offered back', !!bar2 && M.readDraft(ts, 3, 'tunes', 'new') !== null);
-ok('...and is no longer marked as sent', M.readDraft(ts, 3, 'tunes', 'new').sentAt === undefined);
+ok('...and is offered back', !!bar2);
 bar2 && bar2.remove();
 const errBox = window.document.createElement('div'); errBox.className = 'alert alert-danger'; errBox.textContent = 'Save failed'; bodyNow.appendChild(errBox);
 back1.dispatchEvent(new window.Event('submit', { cancelable: true }));
+M.settleSentDrafts(ts, 3, window.document);
 const h3 = M.trackDraft(back1, 'tunes:new', { storage: ts, userId: 3, now: () => 10 });
 const bar3 = h3.offer();
 ok('a page showing an error keeps the draft and offers it', !!bar3 && M.readDraft(ts, 3, 'tunes', 'new') !== null);
 bar3 && bar3.remove(); errBox.remove();
 back1.dispatchEvent(new window.Event('submit', { cancelable: true }));
 const okBox = window.document.createElement('div'); okBox.className = 'alert alert-success'; okBox.textContent = 'Saved'; bodyNow.appendChild(okBox);
-const h4 = M.trackDraft(back1, 'tunes:new', { storage: ts, userId: 3, now: () => 11 });
-const bar4 = h4.offer();
-ok('a page showing a success message deletes the draft', bar4 === null && M.readDraft(ts, 3, 'tunes', 'new') === null);
+M.settleSentDrafts(ts, 3, window.document);
+ok('a first page showing a success message deletes the draft', M.readDraft(ts, 3, 'tunes', 'new') === null);
 okBox.remove();
+
+/* Review S3: hidden error boxes that real pages carry must never count as a failed save. Derived from the tree. */
+const MANAGE = path.join(ROOT, 'appWeb', 'public_html', 'manage');
+const hiddenBoxes = [];
+const visibleBoxes = [];
+for (const f of fs.readdirSync(MANAGE).filter((n) => n.endsWith('.php'))) {
+    const txt = fs.readFileSync(path.join(MANAGE, f), 'utf8');
+    for (const m of txt.matchAll(/<div\b[^>]*class="[^"]*alert-danger[^"]*"[^>]*>/g)) {
+        const tag = m[0].replace(/<\?[\s\S]*?\?>/g, '');
+        (/\shidden\b|d-none|display\s*:\s*none/.test(tag) ? hiddenBoxes : visibleBoxes).push({ f, tag });
+    }
+}
+ok('found hidden error boxes in the real pages to test against (derived from the tree)', hiddenBoxes.length >= 10, String(hiddenBoxes.length));
+const docWith = (html) => new JSDOM('<!doctype html><body>' + html + '</body>', { url: 'http://localhost/manage/musicians' }).window.document;
+let allIgnored = true; let firstBad = '';
+for (const { f, tag } of hiddenBoxes) {
+    const d = docWith(tag + '</div><div class="alert alert-success">Saved</div>');
+    if (!M.saveConfirmed(d)) { allIgnored = false; firstBad = f + ' ' + tag; break; }
+}
+ok('a hidden error box (hidden / d-none / display:none) never turns a good save into a failure', allIgnored, firstBad);
+ok('...but a VISIBLE error box still does', !M.saveConfirmed(docWith('<div class="alert alert-danger">No</div><div class="alert alert-success">Saved</div>')));
+ok('an error box inside a modal is ignored', M.saveConfirmed(docWith('<div class="modal"><div class="alert alert-danger">x</div></div><div class="alert alert-success">Saved</div>')));
+ok('an error box hidden by an inline display:none (itself or a parent) is ignored', M.saveConfirmed(docWith('<div style="display: none"><div class="alert alert-danger">x</div></div><div class="alert alert-danger" style="display:none">y</div><div class="alert alert-success">Saved</div>')));
+ok('a wizard alert is ignored even if not hidden', M.saveConfirmed(docWith('<div data-wiz-alert class="alert alert-danger">x</div><div class="alert alert-success">Saved</div>')));
+ok('the explicit marker counts without a success class', M.saveConfirmed(docWith('<p data-save-confirmed>Done</p>')));
+ok('a marker for ANOTHER scope or record does not confirm this draft',
+    !M.saveConfirmed(docWith('<p data-save-confirmed data-save-scope="tunes" data-save-record="5">Done</p>'), { scope: 'tunes', record: '9' })
+    && !M.saveConfirmed(docWith('<p data-save-confirmed data-save-scope="works" data-save-record="9">Done</p>'), { scope: 'tunes', record: '9' })
+    && M.saveConfirmed(docWith('<p data-save-confirmed data-save-scope="tunes" data-save-record="9">Done</p>'), { scope: 'tunes', record: '9' }));
+
+/* Review S4, case 1: an edit pop-up saved fine. The draft is settled at the NEXT page load, so opening the same
+   record later, with nothing on screen, offers nothing. */
+const es = memStore();
+const ef = mkForm('<input name="title" value="A"><button type="submit">Save</button>');
+const eh = M.trackDraft(ef, 'tunes:7', { storage: es, userId: 3, now: () => 20 });
+ef.querySelector('[name=title]').value = 'typed'; eh.flush();
+ef.dispatchEvent(new window.Event('submit', { cancelable: true }));
+M.settleSentDrafts(es, 3, docWith('<div class="alert alert-success">Saved</div>'));
+ok('S4 case 1: after a good save the draft is gone at the first page load', M.readDraft(es, 3, 'tunes', '7') === null);
+/* Case 2: refused save, then (at open time) an unrelated success message is on screen. */
+const ef2 = mkForm('<input name="title" value="A"><button type="submit">Save</button>');
+const eh2 = M.trackDraft(ef2, 'tunes:8', { storage: es, userId: 3, now: () => 21 });
+ef2.querySelector('[name=title]').value = 'precious typing'; eh2.flush();
+ef2.dispatchEvent(new window.Event('submit', { cancelable: true }));
+M.settleSentDrafts(es, 3, docWith('<div class="alert alert-danger">The save was refused</div>'));
+ok('S4 case 2: a refused save keeps the typing', M.readDraft(es, 3, 'tunes', '8') !== null && M.readDraft(es, 3, 'tunes', '8').sentAt === undefined);
+const later = M.trackDraft(ef2, 'tunes:8', { storage: es, userId: 3, now: () => 22 });
+window.document.body.insertAdjacentHTML('beforeend', '<div class="alert alert-success">Something else saved</div>');
+ok('...and an unrelated success message at open time does NOT delete it; it is offered back', !!later.offer() && M.readDraft(es, 3, 'tunes', '8') !== null);
+window.document.querySelector('.alert-success').remove();
+/* A draft sent from ANOTHER page is never confirmed by this page's message. */
+const ef3 = mkForm('<input name="title" value="A">');
+const eh3 = M.trackDraft(ef3, 'tunes:9', { storage: es, userId: 3, now: () => 23 });
+ef3.querySelector('[name=title]').value = 'x'; eh3.flush();
+M.writeDraft(es, 3, 'tunes', '9', { page: '/manage/other', entries: M.snapshotForm(ef3, { title: 'A' }) });
+{ const d = M.readDraft(es, 3, 'tunes', '9'); d.sentAt = 1; es.setItem(M.draftKey(3, 'tunes', '9'), JSON.stringify(d)); }
+M.settleSentDrafts(es, 3, docWith('<div class="alert alert-success">Saved</div>'));
+ok('a draft sent from a different page is kept, not settled by this page\'s message', M.readDraft(es, 3, 'tunes', '9') !== null);
 ok('an explicit remove() (a confirmed AJAX save) deletes the draft', (() => { tf.querySelector('[name=title]').value = 'D'; h.flush(); h.remove(); return M.readDraft(ts, 3, 'tunes', 'new') === null; })());
+
+/* wiring derived from the tree (review S4): settling happens once at page load, never inside offer() */
+{
+    const strip = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    const ld = strip(fs.readFileSync(path.join(JS, 'modules', 'local-draft.js'), 'utf8'));
+    const um = strip(fs.readFileSync(path.join(JS, 'modules', 'unsaved-changes.js'), 'utf8'));
+    const offerBody = ld.slice(ld.indexOf('const offer = () =>'), ld.indexOf('const stop = () =>'));
+    ok('offer() never settles a draft from whatever message is on screen', offerBody.length > 50 && !/sentAt|saveConfirmed/.test(offerBody));
+    ok('the page-load arming settles sent drafts once, before offering any', /settleSentDrafts\(st, userId, doc\)/.test(um) && um.indexOf('settleSentDrafts(st') < um.indexOf('trackDraft(f'));
+}
 
 /* wiring derived from the tree */
 const owner = fs.readFileSync(path.join(JS, 'modules', 'account-data-owner.js'), 'utf8');

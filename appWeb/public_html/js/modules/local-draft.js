@@ -198,14 +198,65 @@ export function conflictingKeys(draft, currentValues) {
         && !same(currentValues[e.key], e.base)).map((e) => e.key);
 }
 
+/** Is this element actually on screen for the person? Hidden boxes, wizard alerts and anything inside a pop-up do not count. */
+function visibleMessage(el) {
+    if (typeof el.closest === 'function' && el.closest('[hidden], .d-none, [data-wiz-alert], .modal, .offcanvas, template, [aria-hidden="true"]')) return false;
+    for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
+        if (/display\s*:\s*none/i.test(n.getAttribute('style') || '')) return false;
+    }
+    return true;
+}
+
 /**
- * Did the page we just arrived on report a successful save? (#2395) A success
- * message (.alert-success or [data-save-confirmed]) and no error message.
+ * Did the page we just arrived on report a successful save? (#2395, review S3)
+ *
+ * A VISIBLE error message (.alert-danger or [data-save-failed]) means no. A visible
+ * success message (.alert-success) or an explicit server marker ([data-save-confirmed],
+ * optionally data-save-scope / data-save-record) means yes. Hidden boxes, wizard alerts
+ * and anything inside a pop-up are ignored: real pages carry hidden error boxes that
+ * would otherwise make every good save look like a failure. When `want` names the
+ * draft (scope, record, the page it was sent from), a marker for another scope or record
+ * does not confirm it, and a plain message only confirms a draft sent from this same page.
  */
-export function saveConfirmed(doc) {
-    if (!doc || typeof doc.querySelector !== 'function') return false;
-    if (doc.querySelector('.alert-danger, [data-save-failed]')) return false;
-    return !!doc.querySelector('.alert-success, [data-save-confirmed]');
+export function saveConfirmed(doc, want = {}) {
+    if (!doc || typeof doc.querySelectorAll !== 'function') return false;
+    const shown = (sel) => Array.from(doc.querySelectorAll(sel)).filter(visibleMessage);
+    if (shown('.alert-danger, [data-save-failed]').length) return false;
+    const here = (doc.location || {}).pathname || '';
+    const samePage = !want.page || !here || want.page === here;
+    return shown('.alert-success, [data-save-confirmed]').some((el) => {
+        const sc = el.getAttribute('data-save-scope');
+        const rec = el.getAttribute('data-save-record');
+        if (sc !== null || rec !== null) {
+            if (sc !== null && want.scope && sc !== String(want.scope)) return false;
+            if (rec !== null && want.record && String(want.record) !== 'new' && rec !== String(want.record)) return false;
+            return true;
+        }
+        return samePage;
+    });
+}
+
+/**
+ * Settle every draft that was "sent" with a form submit, ONCE, on the first page load after it
+ * (review S4). A draft whose save is confirmed on this page is deleted; any other is kept and
+ * offered back (its "sent" mark is removed). Never called later from an unrelated message:
+ * deleting typing wrongly is data loss, offering an old draft wrongly is only a nuisance.
+ * Returns { removed, kept }.
+ */
+export function settleSentDrafts(storage, userId, doc) {
+    let removed = 0; let kept = 0;
+    if (!userId) return { removed, kept };
+    for (const e of listDrafts(storage, userId)) {
+        if (typeof e.draft.sentAt !== 'number') continue;
+        if (saveConfirmed(doc, { scope: e.scope, record: e.record, page: e.draft.page })) {
+            removeDraft(storage, userId, e.scope, e.record); removed++;
+        } else {
+            const d = e.draft; delete d.sentAt;
+            try { storage.setItem(e.key, JSON.stringify(d)); } catch (_e) { /* keep as it was */ }
+            kept++;
+        }
+    }
+    return { removed, kept };
 }
 
 /** Put draft values back into the form's controls. Leaves it dirty; never saves. Returns the number applied. */
@@ -259,8 +310,8 @@ export function trackDraft(form, spec, { storage, userId, setTimer = setTimeout,
     form.addEventListener('change', onChange);
     /* #2395 — pressing Save is NOT a confirmed save: the server may refuse it, or
        send the person to sign in again. So Submit only marks the draft "sent"; it is
-       deleted when the next page shows a success message (see offer()) or when a
-       caller reports a confirmed save by calling remove(). */
+       settled ONCE, on the first page load after (settleSentDrafts()), or deleted when
+       a caller reports a confirmed save by calling remove(). */
     const markSent = () => {
         if (timer !== null) { clearTimer(timer); timer = null; flush(); }
         const d = readDraft(storage, userId, scope, record);
@@ -273,12 +324,6 @@ export function trackDraft(form, spec, { storage, userId, setTimer = setTimeout,
         const d = readDraft(storage, userId, scope, record);
         if (!d) return null;
         const doc = form.ownerDocument;
-        if (typeof d.sentAt === 'number') {
-            if (saveConfirmed(doc)) { removeDraft(storage, userId, scope, record); return null; }
-            /* Not confirmed (error page, sign-in page, no message): keep it and offer it back. */
-            delete d.sentAt;
-            try { storage.setItem(draftKey(userId, scope, record), JSON.stringify(d)); } catch (_e) { /* ignore */ }
-        }
         const bar = doc.createElement('div');
         bar.className = 'alert alert-warning d-flex flex-wrap gap-2 align-items-center';
         bar.setAttribute('role', 'status');
@@ -310,5 +355,5 @@ export function trackDraft(form, spec, { storage, userId, setTimer = setTimeout,
 }
 
 if (typeof window !== 'undefined') {
-    window.iHymnsLocalDraft = Object.assign(window.iHymnsLocalDraft || {}, { clearAdminDrafts, purgeDrafts, trackDraft, listDrafts, removeDraft });
+    window.iHymnsLocalDraft = Object.assign(window.iHymnsLocalDraft || {}, { clearAdminDrafts, purgeDrafts, settleSentDrafts, trackDraft, listDrafts, removeDraft });
 }
