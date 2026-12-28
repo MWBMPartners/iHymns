@@ -374,13 +374,13 @@ final class DuoPresentationTests: DuoUITestCase {
         try checkStripAboveSetListBar(extra: [])
     }
 
-    /// The same at an accessibility text size (R1, D-133): the bar grows and the strip must still clear all of it.
+    /// The same at an accessibility text size (R1, D-134): the bar grows and the strip must still clear all of it.
     func testStripSitsAboveTheSetListBarAtAccessibilitySize() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom != .tv, "iPhone and iPad only")
         try checkStripAboveSetListBar(extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityM"])
     }
 
-    /// R1 (D-133): a phone turned sideways at the largest text size: the strip stays under the top bar (Back clear) and
+    /// R1 (D-134): a phone turned sideways at the largest text size: the strip stays under the top bar (Back clear) and
     /// above the set-list bar, whatever room is left.
     func testStripSidewaysAtLargestTextClearsTheTopBar() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "iPhone only")

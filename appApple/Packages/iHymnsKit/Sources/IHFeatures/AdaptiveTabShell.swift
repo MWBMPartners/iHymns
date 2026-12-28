@@ -54,7 +54,10 @@ struct AdaptiveTabShell: View {
                         // D-125 (#2403): how tall the tab bar is, measured from the room the tab leaves at the bottom
                         // (all of it minus the screen's own bottom edge), so the strip can sit just above it.
                         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { inset in
-                            guard section == navigationState.selectedSection, !(horizontalSizeClass == .compact && navigationState.songPageShowing) else { return }
+                            guard section == navigationState.selectedSection else { return }
+                            let inset = inset.rounded()
+                            navigationState.rawTabInset = inset
+                            guard !(horizontalSizeClass == .compact && navigationState.songPageShowing) else { return }
                             navigationState.tabContentBottomInset = inset
                         }
                 }
@@ -220,7 +223,7 @@ private struct ListAndSongSplit<Root: View>: View {
             // owner answer: keep one). Hiding the list for reading is the song screen's "Spread" button.
             root()
                 .toolbar(removing: .sidebarToggle)
-                // D-133 (#2403): with a song open beside the list, the list ends above the strip (the shell leaves no room then).
+                // D-134 (#2403): with a song open beside the list, the list ends above the strip (the shell leaves no room then).
                 .contentMargins(.bottom, navigationState.listColumnBottomMargin, for: .scrollContent)
                 .environment(\.sectionListContext, SectionListContext(section: section, state: navigationState))
         } detail: {
@@ -258,7 +261,7 @@ private struct BottomStatusHost: ViewModifier {
     let viewModel: AppRootViewModel
     let navigationState: AppNavigationState
     /// D-120 and D-125 (#2403): the strip sits just above whatever is at the bottom: the song's buttons, a set-list
-    /// bar, or the tab bar (`AppNavigationState.bottomLift`). The lift is capped to the real room (`AppNavigationState.liftRoom`, D-133) so the strip stays clear of the top bar in landscape with large text.
+    /// bar, or the tab bar (`AppNavigationState.bottomLift`). The lift is capped to the real room (`AppNavigationState.liftRoom`, D-134) so the strip stays clear of the top bar in landscape with large text.
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {

@@ -66,9 +66,11 @@ const RULES = [
             if (/maxBottomLift/.test(nav)) p.push('the fixed 120-point cap is back');
             if (!/max\(0, shellHeight - Self\.topRoomReserve - bottomStripHeight\)/.test(nav)) p.push('the room is not the shell height less the top reserve and the strip');
             if (!/var tabBarAtBottom: Bool \{ tabBarHeight >= Self\.tabBarAtBottomMinimum \}/.test(nav)) p.push('a tab bar at the bottom is not measured');
-            if (!/guard songPageShowing else \{ return 0 \}\s*return bottomStripHeight \+ max\(0, bottomLift - tabBarHeight\)/.test(nav)) p.push('a list beside a song does not leave room for the strip and its lift');
+            if (!/guard songPageShowing else \{ return bottomStripHeight \}\s*return bottomStripHeight \+ max\(0, bottomLift - tabBarHeight\)/.test(nav)) p.push('a list beside a song (or an ordinary page) does not leave room for the strip and its lift (S1)');
+            if (!/let inset = tabBarHiddenForSong \? tabContentBottomInset : rawTabInset\s*return max\(0, \(inset - screenBottomInset\)\.rounded\(\)\)/.test(nav)) p.push('the tab bar height ignores the latest report or is not rounded (S2)');
             const shell = src(files, 'struct AdaptiveTabShell');
             if (!/navigationState\.tabBarHiddenForSong = hidden/.test(shell)) p.push('the shell does not say when it hides the tab bar');
+            if (!/guard section == navigationState\.selectedSection else \{ return \}\s*let inset = inset\.rounded\(\)\s*navigationState\.rawTabInset = inset\s*guard !\(horizontalSizeClass/.test(shell)) p.push('the shell does not record the latest tab report before skipping (S2)');
             if (!/navigationState\.shellHeight = \$0/.test(shell)) p.push('the shell does not measure its height');
             if (!/\.contentMargins\(\.bottom, navigationState\.listColumnBottomMargin, for: \.scrollContent\)/.test(shell)) p.push('the list column leaves no room at its end beside an open song');
             return p;
@@ -79,7 +81,11 @@ const RULES = [
             (f) => mapFile(f, 'class AppNavigationState', (s) => s.replace('return min(lift, liftRoom)', 'return lift')),
             (f) => mapFile(f, 'class AppNavigationState', (s) => s.replace('return min(lift, liftRoom)', 'return min(lift, Self.maxBottomLift)')),
             (f) => mapFile(f, 'class AppNavigationState', (s) => s.replace('shellHeight - Self.topRoomReserve - bottomStripHeight', 'shellHeight - bottomStripHeight')),
-            (f) => mapFile(f, 'class AppNavigationState', (s) => s.replace('return bottomStripHeight + max(0, bottomLift - tabBarHeight)', 'return bottomStripHeight')),
+            (f) => mapFile(f, 'class AppNavigationState', (s) => s.replace('return bottomStripHeight + max(0, bottomLift - tabBarHeight)', 'return bottomStripHeight + 1')),
+            (f) => mapFile(f, 'class AppNavigationState', (s) => s.replace('guard songPageShowing else { return bottomStripHeight }', 'guard songPageShowing else { return 0 }')),
+            (f) => mapFile(f, 'class AppNavigationState', (s) => s.replace('tabBarHiddenForSong ? tabContentBottomInset : rawTabInset', 'tabContentBottomInset')),
+            (f) => mapFile(f, 'class AppNavigationState', (s) => s.replace('(inset - screenBottomInset).rounded()', '(inset - screenBottomInset)')),
+            (f) => mapFile(f, 'struct AdaptiveTabShell', (s) => s.replace('navigationState.rawTabInset = inset', '')),
             (f) => mapFile(f, 'struct AdaptiveTabShell', (s) => s.replace('.contentMargins(.bottom, navigationState.listColumnBottomMargin, for: .scrollContent)', '')),
             (f) => mapFile(f, 'struct SongDetailView', (s) => s.replace('tabBarAtBottom: navigationState?.tabBarAtBottom ?? false', 'tabBarAtBottom: false')),
             (f) => mapFile(f, 'struct SongComparisonView', (s) => s.replace('tabBarAtBottom: navigationState?.tabBarAtBottom ?? false', 'tabBarAtBottom: false')),

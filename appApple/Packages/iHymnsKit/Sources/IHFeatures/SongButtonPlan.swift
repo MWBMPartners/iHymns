@@ -32,7 +32,7 @@ enum SongButtonPlan {
         !(extrasInBar && menuIsEmptyWhenButtonsShown(on: device))
     }
 
-    /// S3 (#2403, D-130, D-133): whether the song's buttons sit in the bottom bar. A large iPhone turned sideways is wide
+    /// S3 (#2403, D-130, D-134): whether the song's buttons sit in the bottom bar. A large iPhone turned sideways is wide
     /// and short, and an open iPhone Duo held tall is wide with a tab bar at the bottom; in both the tab bar covers the
     /// bottom, so the buttons go to the top bar instead.
     static func usesBottomBar(widthIsRegular: Bool, heightIsCompact: Bool, tabBarAtBottom: Bool = false) -> Bool {

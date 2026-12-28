@@ -48,7 +48,7 @@ const RULES = [
             const host = src(files, 'struct BottomStatusHost');
             if (!/\.padding\(\.bottom, navigationState\.bottomLift\)/.test(host)) p.push('the strip is not lifted by the real bottom height (D-125)');
             if (!/var bottomLift: CGFloat[\s\S]*?songBottomButtonsShowing \? Self\.songButtonsHeight : 0\) \+ setlistBar[\s\S]*?lift = tabBarHeight/.test(nav)) p.push('the lift is not (song buttons + set-list bar) on a song page and the tab bar height elsewhere');
-            if (!/var tabBarHeight: CGFloat \{ max\(0, tabContentBottomInset - screenBottomInset\) \}/.test(nav)) p.push('the tab bar height is not measured');
+            if (!/var tabBarHeight: CGFloat \{[\s\S]*?max\(0, \(inset - screenBottomInset\)\.rounded\(\)\)/.test(nav)) p.push('the tab bar height is not measured');
             if (!/\.onGeometryChange\(for: CGFloat\.self\) \{ \$0\.safeAreaInsets\.bottom \} action: \{ navigationState\.screenBottomInset = \$0 \}/.test(host)) p.push('the screen bottom edge is not measured (outside the strip inset)');
             const shellSrcT = src(files, 'struct AdaptiveTabShell');
             if (!/navigationState\.tabContentBottomInset = inset/.test(shellSrcT) || !/\.environment\(\\\.hostSection, section\)/.test(shellSrcT)) p.push('each tab does not report its bottom room and its section');

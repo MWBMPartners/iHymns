@@ -118,7 +118,16 @@ public final class AppNavigationState {
     /// the tab bar's real height (0 when the tabs are not at the bottom, as on iPad or an open Duo).
     public var tabContentBottomInset: CGFloat = 0
     public var screenBottomInset: CGFloat = 0
-    public var tabBarHeight: CGFloat { max(0, tabContentBottomInset - screenBottomInset) }
+    /// S2 (#2403, D-134): the room the selected tab leaves at the bottom as last reported, whether or not the tab bar
+    /// is hidden for a song. Kept apart from `tabContentBottomInset` (which a narrow screen with a song open never
+    /// updates) so that opening an iPhone Duo wide re-measures instead of trusting a number taken while held tall.
+    public var rawTabInset: CGFloat = 0
+    /// The tab bar's real height, in whole points (a tiny change in the measurement must never re-run the layout).
+    /// While the shell hides the tab bar for a song, the number kept from before is used; otherwise the latest report.
+    public var tabBarHeight: CGFloat {
+        let inset = tabBarHiddenForSong ? tabContentBottomInset : rawTabInset
+        return max(0, (inset - screenBottomInset).rounded())
+    }
     private func inShownSection(_ token: UUID) -> Bool { (songPageSections[token] ?? selectedSection) == selectedSection }
 
     /// True while ANY open song page is drawing its bottom buttons. The now-playing strip lifts above them;
@@ -147,7 +156,7 @@ public final class AppNavigationState {
         }
         return min(lift, liftRoom)
     }
-    /// D-133 (#2403): the most the strip can be lifted: the screen's height, less the room kept clear at the top for
+    /// D-134 (#2403): the most the strip can be lifted: the screen's height, less the room kept clear at the top for
     /// the top bar, less the strip's own height. It follows the real sizes (text size, turned sideways), so the strip
     /// never reaches the top bar and never stops short of what it must clear. Not yet measured (0) means no limit.
     public var liftRoom: CGFloat {
@@ -158,15 +167,15 @@ public final class AppNavigationState {
     static let topRoomReserve: CGFloat = 80
     /// Measured: the height of the shell the strip sits in (set beside `screenBottomInset`).
     public var shellHeight: CGFloat = 0
-    /// D-133 (#2403): true while a tab bar is drawn at the bottom of a wide screen (an open iPhone Duo held tall).
+    /// D-134 (#2403): true while a tab bar is drawn at the bottom of a wide screen (an open iPhone Duo held tall).
     /// The song's buttons then go to the top bar, as they do on a large phone turned sideways.
     public var tabBarAtBottom: Bool { tabBarHeight >= Self.tabBarAtBottomMinimum }
     static let tabBarAtBottomMinimum: CGFloat = 20
-    /// D-133 (#2403): the room a scrolling LIST beside an open song leaves at its end: the strip's height plus whatever
-    /// the strip is lifted above the tab bar (the song's buttons, a set-list bar). Zero when no song page shows,
-    /// because then the whole shell already leaves the strip's room.
+    /// D-134 (#2403): the room a scrolling LIST beside an open song leaves at its end: the strip's height plus whatever
+    /// the strip is lifted above the tab bar (the song's buttons, a set-list bar). With no song page showing it is the strip's height
+    /// alone: the shell's own margin is replaced by this one (S1), so it must not be zero.
     public var listColumnBottomMargin: CGFloat {
-        guard songPageShowing else { return 0 }
+        guard songPageShowing else { return bottomStripHeight }
         return bottomStripHeight + max(0, bottomLift - tabBarHeight)
     }
     /// True while the shell hides the tab bar for an open song page (iPhone, narrow width). Set by the shell.

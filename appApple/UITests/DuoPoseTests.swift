@@ -302,7 +302,7 @@ final class DuoPoseTests: DuoUITestCase {
         XCTAssertFalse(app.buttons["Spread"].exists, "no empty second page is offered")
     }
 
-    // MARK: song buttons and the strip on a wide screen with a tab bar at the bottom (#2403, D-133)
+    // MARK: song buttons and the strip on a wide screen with a tab bar at the bottom (#2403, D-134)
 
     private func nowPlaying(_ app: XCUIApplication) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Now playing'")).firstMatch
@@ -346,6 +346,39 @@ final class DuoPoseTests: DuoUITestCase {
         guard let last else { return }
         NSLog("R3 last row \(last.frame) strip \(strip.frame)")
         XCTAssertLessThanOrEqual(last.frame.maxY, strip.frame.minY + 1, "the last row is clear of the strip")
+    }
+
+    /// S1: on an ordinary page (no song open) the last row scrolls clear of the strip, on every device.
+    func testOrdinaryPageLastRowScrollsClearOfTheStrip() throws {
+        let app = try launch(["-IHYMNS_DEMO_SCREEN", "search", "-IHYMNS_DEMO_NOWPLAYING"], requireHinge: false)
+        continueAfterFailure = true
+        let list = app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch : app.tables.firstMatch
+        XCTAssertTrue(list.waitForExistence(timeout: 10))
+        for _ in 0..<12 { list.swipeUp(velocity: .fast) }
+        Thread.sleep(forTimeInterval: 1); shot(app, "s1-last-row")
+        let last = list.cells.allElementsBoundByIndex.last, strip = nowPlaying(app)
+        XCTAssertTrue(strip.exists && last != nil, "strip and a last row exist")
+        if let last { XCTAssertLessThanOrEqual(last.frame.maxY, strip.frame.minY + 1, "the last row is clear of the strip") }
+    }
+
+    /// S2: held tall, closed, then open wide with a song and the strip showing froze the app (a layout loop). The
+    /// app must stay responsive, the buttons stay usable, and it must still work after folding back to tall.
+    func testFoldTallClosedWideTallDoesNotFreeze() throws {
+        try XCTSkipIf(XCUIDevice.shared.hinge == nil, "Needs an iPhone Duo simulator (hinge).")
+        let app = try launch(["-IHYMNS_DEMO_SCREEN", "search", "-IHYMNS_DEMO_NOWPLAYING"])
+        XCTAssertTrue(songRow(app).waitForExistence(timeout: 8)); songRow(app).tap(); Thread.sleep(forTimeInterval: 2)
+        defer { XCUIDevice.shared.orientation = .portrait }
+        continueAfterFailure = true
+        setHinge(flat); XCUIDevice.shared.orientation = .landscapeLeft; Thread.sleep(forTimeInterval: 3)   // tall
+        setHinge(closed); XCUIDevice.shared.orientation = .portrait; Thread.sleep(forTimeInterval: 3)      // closed
+        setHinge(flat); XCUIDevice.shared.orientation = .portrait; Thread.sleep(forTimeInterval: 3)        // wide
+        shot(app, "s2-wide")
+        XCTAssertTrue(app.buttons["song.readingOptions"].firstMatch.waitForExistence(timeout: 10), "still responding, buttons drawn (wide)")
+        XCTAssertTrue(nowPlaying(app).exists, "the strip is still there")
+        setHinge(flat); XCUIDevice.shared.orientation = .landscapeLeft; Thread.sleep(forTimeInterval: 3)   // tall again
+        let aa = app.buttons["song.readingOptions"].firstMatch
+        XCTAssertTrue(aa.waitForExistence(timeout: 10), "still responding (tall again)")
+        XCTAssertLessThan(aa.frame.maxY, app.tabBars.firstMatch.frame.minY, "Aa is above the tab bar")
     }
 
 }
