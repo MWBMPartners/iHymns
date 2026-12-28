@@ -1,0 +1,178 @@
+<?php
+/**
+ * #2395 / D-106 - the Opus re-check of the admin session fixes. Real database: a SKIP is a gap, never a pass.
+ *
+ *  1. (pure half is in test-admin-signed-out-response.php)
+ *  3. A sign-in whose new token row could not be saved must not bounce the person straight back out.
+ *  4. The migration gives existing sign-ins a last-used time so daily admins are not asked once.
+ *  5. Adopting a sign-in drops the form code made for nobody.
+ *  6. An admin resetting their OWN password stays signed in in this browser.
+ *  7. A person switching under an open session is told who they are now.
+ *  8. Both ended-session reasons are written to the activity log.
+ *  9. A password sign-in ends the old cookie's sign-in when it is the same person's.
+ * 14. A database error does not sign people out; a dropped session gets a new session id.
+ *
+ * Usage: IHYMNS_TEST_DSN="host=127.0.0.1;port=43811;user=root;pass=" php tests/php/test-admin-recheck-2395.php
+ */
+$repo = dirname(__DIR__, 2);
+$web  = $repo . '/appWeb/public_html';
+$_SERVER['SCRIPT_FILENAME'] = 'test';
+$_SERVER['HTTP_HOST'] = 'localhost';
+$_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+ob_start();
+session_save_path(sys_get_temp_dir());
+require_once $web . '/manage/includes/auth.php';
+
+$fail = 0;
+function say(string $s): void { fwrite(STDOUT, $s); }
+function chk(string $l, bool $c): void { global $fail; say(($c ? '  PASS  ' : '  FAIL  ') . $l . "\n"); if (!$c) { $fail++; } }
+
+$dsn = getenv('IHYMNS_TEST_DSN') ?: '';
+if ($dsn === '') { say("  SKIP  no database - NOTHING here ran (a gap, not a pass).\n"); exit(0); }
+$p = ['host' => '127.0.0.1', 'port' => '3306', 'user' => 'root', 'pass' => ''];
+foreach (explode(';', $dsn) as $kv) { [$k, $v] = array_pad(explode('=', $kv, 2), 2, ''); $p[$k] = $v; }
+mysqli_report(MYSQLI_REPORT_OFF);
+$db = @new mysqli($p['host'], $p['user'], $p['pass'], '', (int)$p['port']);
+if ($db->connect_errno) { say("  SKIP  database unreachable\n"); exit(0); }
+mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+$name = 'ihymns_t2395_recheck';
+$db->query("DROP DATABASE IF EXISTS `$name`");
+$db->query("CREATE DATABASE `$name` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+$db->select_db($name); $db->set_charset('utf8mb4');
+$db->multi_query((string)file_get_contents($repo . '/appWeb/.sql/schema.sql'));
+do { if ($r = $db->store_result()) { $r->free(); } } while ($db->more_results() && $db->next_result());
+$GLOBALS['_mysqliConnection'] = $db;
+
+$hash = password_hash('correct horse', PASSWORD_DEFAULT);
+$stmt = $db->prepare("INSERT INTO tblUsers (Id, Username, Email, PasswordHash, DisplayName, Role, IsActive) VALUES
+  (1,'ann','ann@example.test',?,'Ann','global_admin',1),(2,'bob','bob@example.test',?,'Bob','admin',1)");
+$stmt->bind_param('ss', $hash, $hash); $stmt->execute(); $stmt->close();
+
+function mkToken(int $uid, ?int $adminLastAgo, int $createdAgo = 0): string {
+    global $db;
+    $raw = bin2hex(random_bytes(32)); $h = hash('sha256', $raw);
+    $exp = gmdate('Y-m-d H:i:s', time() + 20 * 86400);
+    $created = gmdate('Y-m-d H:i:s', time() - $createdAgo);
+    $last = $adminLastAgo === null ? null : gmdate('Y-m-d H:i:s', time() - $adminLastAgo);
+    $s = $db->prepare('INSERT INTO tblApiTokens (UserId, Token, ExpiresAt, CreatedAt, AdminLastUsedAt) VALUES (?,?,?,?,?)');
+    $s->bind_param('issss', $uid, $h, $exp, $created, $last); $s->execute(); $s->close();
+    return $raw;
+}
+function fresh(?string $cookie): void {
+    initSession();
+    $_SESSION = [];
+    unset($_COOKIE['ihymns_auth']);
+    if ($cookie !== null) { $_COOKIE['ihymns_auth'] = $cookie; }
+}
+function signedInSession(int $uid, string $cookie, int $checkedAgo = 120): void {
+    fresh($cookie);
+    $_SESSION['user_id'] = $uid; $_SESSION['username'] = $uid === 1 ? 'ann' : 'bob';
+    $_SESSION['last_activity'] = time(); $_SESSION['admin_idle_limit'] = 30 * 86400;
+        $_SESSION['admin_token_checked'] = time() - $checkedAgo;
+    $_SESSION['csrf_token'] = 'formcode';
+}
+function tokenExists(string $raw): bool {
+    global $db; $h = hash('sha256', $raw);
+    $s = $db->prepare('SELECT 1 FROM tblApiTokens WHERE Token = ? AND ExpiresAt > UTC_TIMESTAMP()'); $s->bind_param('s', $h); $s->execute();
+    $r = $s->get_result()->fetch_row(); $s->close(); return $r !== null;
+}
+function logged(string $action, string $needle = ''): int {
+    global $db;
+    $s = $db->prepare('SELECT COUNT(*) FROM tblActivityLog WHERE Action = ? AND (? = \'\' OR Details LIKE ?)');
+    $like = '%' . $needle . '%';
+    $s->bind_param('sss', $action, $needle, $like); $s->execute();
+    $n = (int)$s->get_result()->fetch_row()[0]; $s->close(); return $n;
+}
+
+say("3 - a sign-in whose token row cannot be saved\n");
+fresh(null);
+$db->query('RENAME TABLE tblApiTokens TO tblApiTokens_gone');
+$u = attemptLogin('ann', 'correct horse');
+$db->query('RENAME TABLE tblApiTokens_gone TO tblApiTokens');
+chk('the correct password still signs in', $u !== null && ($_SESSION['user_id'] ?? 0) === 1);
+chk('the session is marked password-only with a short end time', ($_SESSION['admin_password_only_until'] ?? 0) > time() && ($_SESSION['admin_password_only_until'] ?? 0) <= time() + 4 * 3600);
+$_SESSION['admin_token_checked'] = time() - 600;
+chk('the next page after the minute is NOT bounced out for want of a token', isAuthenticated() && ($_SESSION['user_id'] ?? 0) === 1);
+$_SESSION['admin_password_only_until'] = time() - 1; $_SESSION['admin_token_checked'] = time() - 600;
+chk('...but once the short life is over the missing sign-in ends the session', !isAuthenticated());
+
+say("14 - a database error does not sign people out\n");
+$t = mkToken(1, 10);
+signedInSession(1, $t);
+$db->query('RENAME TABLE tblApiTokens TO tblApiTokens_gone');
+$still = adminSessionBacked(time());
+$db->query('RENAME TABLE tblApiTokens_gone TO tblApiTokens');
+chk('the check fails on a database error and the session is KEPT', $still === true && ($_SESSION['user_id'] ?? 0) === 1);
+
+say("14 - a dropped session gets a new session id\n");
+$t = mkToken(1, 10);
+signedInSession(1, $t);
+$before = session_id();
+$db->query("DELETE FROM tblApiTokens WHERE Token = '" . hash('sha256', $t) . "'");
+$ok = isAuthenticated();
+chk('the dead sign-in ends the session', !$ok && empty($_SESSION['user_id']));
+chk('...and the session id was changed', session_id() !== '' && session_id() !== $before);
+
+say("8 - both ended-session reasons are logged\n");
+chk('sign-in ended is logged', logged('auth.session_ended', 'sign_in_ended') >= 1);
+$t = mkToken(1, 600);
+signedInSession(1, $t);
+$_SESSION['last_activity'] = time() - 7200; $_SESSION['admin_idle_limit'] = 3600;
+$db->query("DELETE FROM tblApiTokens WHERE Token = '" . hash('sha256', $t) . "'");
+$timeouts = logged('auth.session_timeout');
+isAuthenticated();
+chk('timed out and could not be re-adopted is logged', logged('auth.session_timeout') === $timeouts + 1);
+
+say("5 - adopting drops the form code made for nobody\n");
+$t = mkToken(1, 10);
+fresh($t);
+$_SESSION['csrf_token'] = 'made-for-nobody.0';
+chk('adopted', isAuthenticated() && ($_SESSION['user_id'] ?? 0) === 1);
+chk('the stale code is gone', ($_SESSION['csrf_token'] ?? '') !== 'made-for-nobody.0');
+
+say("7 - switching person under an open session says so\n");
+$ta = mkToken(1, 10); $tb = mkToken(2, 10);
+signedInSession(1, $ta);
+$_COOKIE['ihymns_auth'] = $tb;
+chk('switched to bob', isAuthenticated() && ($_SESSION['user_id'] ?? 0) === 2);
+chk('a notice names the new person', str_contains((string)($_SESSION['admin_notice'] ?? ''), 'You are now signed in as bob'));
+signedInSession(1, $ta);
+isAuthenticated();
+chk('no notice when it is the same person', empty($_SESSION['admin_notice']));
+
+say("9 - a password sign-in ends the old cookie's sign-in for the same person only\n");
+$old = mkToken(1, 10); $other = mkToken(2, 10);
+fresh($old);
+$u = attemptLogin('ann', 'correct horse');
+chk('signed in', $u !== null);
+chk('the old sign-in of the same person is ended', !tokenExists($old));
+fresh($other);
+attemptLogin('ann', 'correct horse');
+chk("someone else's cookie sign-in is left alone", tokenExists($other));
+
+say("6 - an admin resetting their own password stays signed in\n");
+$t = mkToken(1, 10);
+signedInSession(1, $t);
+changeUserPassword(1, 'a brand new password');
+chk('the old sign-in is ended', !tokenExists($t));
+$h = hash('sha256', (string)($_COOKIE['ihymns_auth'] ?? ''));
+chk('this browser has a fresh sign-in recorded', preg_match('/^[a-f0-9]{64}$/', $h) === 1 && $h !== hash('sha256', $t));
+$_SESSION['admin_token_checked'] = time() - 600;
+chk('the next page is not signed out', adminSessionBacked(time()) === true);
+
+say("4 - the migration fills existing rows\n");
+$db->query('ALTER TABLE tblApiTokens DROP COLUMN AdminLastUsedAt');
+$tt = bin2hex(random_bytes(32)); $hh = hash('sha256', $tt);
+$exp = gmdate('Y-m-d H:i:s', time() + 86400); $seen = gmdate('Y-m-d H:i:s', time() - 3600);
+$s = $db->prepare('INSERT INTO tblApiTokens (UserId, Token, ExpiresAt, LastSeenAt) VALUES (1,?,?,?)'); $s->bind_param('sss', $hh, $exp, $seen); $s->execute(); $s->close();
+$mig = (string)file_get_contents($repo . '/appWeb/.sql/migrate-admin-token-last-used.php');
+chk('the migration backfills when it adds the column', str_contains($mig, 'UPDATE `tblApiTokens`') && str_contains($mig, 'AdminLastUsedAt'));
+chk('the migration passes the port when defined', str_contains($mig, 'DB_PORT'));
+/* Run its core statements the same way it does. */
+$db->query("ALTER TABLE `tblApiTokens` ADD COLUMN `AdminLastUsedAt` DATETIME NULL DEFAULT NULL");
+if (preg_match('/\$mysql->query\(\s*"(UPDATE `tblApiTokens`[^"]+)"\s*\)/s', $mig, $m)) { $db->query($m[1]); }
+$r = $db->query("SELECT AdminLastUsedAt FROM tblApiTokens WHERE Token = '$hh'")->fetch_row();
+chk('an existing sign-in gets its last-seen time as the admin last-used time', ($r[0] ?? null) !== null && abs(strtotime($r[0] . ' UTC') - strtotime($seen . ' UTC')) < 5);
+
+$db->query("DROP DATABASE `$name`");
+exit($fail ? 1 : 0);

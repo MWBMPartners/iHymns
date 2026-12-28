@@ -180,6 +180,13 @@ const ADMIN_IDLE_SETTING_KEY = 'admin_idle_timeout_minutes';
 /** How often (seconds) an open admin session re-checks that its sign-in still exists. */
 const ADMIN_TOKEN_RECHECK_SECONDS = 60;
 
+/**
+ * How long (seconds) an admin session lives WITHOUT a stored sign-in behind it. A correct password whose new
+ * sign-in row could not be saved (a database hiccup) still gets the person in, for this short time only; after
+ * it, the normal "is the sign-in still alive?" check applies again (re-check finding 3, #2395, D-106).
+ */
+const ADMIN_PASSWORD_ONLY_SECONDS = 7200;
+
 /** Turn the raw setting text into seconds — PURE (tested). Bad values → default; too long → 30 days. */
 function adminIdleLimitFromSetting(?string $raw): int
 {
@@ -371,13 +378,24 @@ function adminSessionTouch(): bool
            password change, an account switched off) or the cookie is gone or now belongs to someone else,
            drop the session. Whatever the cookie still legitimately says is then adopted below. */
         if (!adminSessionBacked($now)) {
+            $endedUserId = isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : 0;
+            $endedName   = (string)($_SESSION['username'] ?? '');
             $_SESSION = [];
             if (session_status() === PHP_SESSION_ACTIVE) {
                 session_regenerate_id(true);
             }
             if (adoptApiTokenSession()) {
+                /* Re-check finding 7: the cookie belongs to somebody else. Say so on the next page. */
+                $newId = (int)($_SESSION['user_id'] ?? 0);
+                if ($endedUserId > 0 && $newId !== $endedUserId) {
+                    $_SESSION['admin_notice'] = 'You are now signed in as ' . (string)($_SESSION['username'] ?? '')
+                        . ($endedName !== '' ? ' (the session for ' . $endedName . ' has ended).' : '.');
+                }
                 return true;
             }
+            /* Re-check finding 8: write down WHY the session ended. */
+            logActivity('auth.session_ended', 'user', (string)$endedUserId,
+                ['reason' => 'sign_in_ended'], 'success', $endedUserId ?: null);
             $_SESSION['login_notice'] = 'You have been signed out. Please sign in again.';
             return false;
         }
@@ -421,6 +439,7 @@ function adminSessionTouch(): bool
         $kickedUserId
     );
     $_SESSION['login_notice'] = 'Your session timed out. Please sign in again.';
+    $_SESSION['login_stale_logged'] = true;   /* the sign-in page must not write the same event again */
     return false;
 }
 
@@ -441,6 +460,11 @@ function adminSessionTouch(): bool
  */
 function adminSessionBacked(int $now): bool
 {
+    /* Re-check finding 3: a password sign-in whose token row could not be saved has no sign-in to look up.
+       It is trusted for a short, fixed time instead of being thrown out on the very next page. */
+    if ($now < (int)($_SESSION['admin_password_only_until'] ?? 0)) {
+        return true;
+    }
     if (($now - (int)($_SESSION['admin_token_checked'] ?? 0)) < ADMIN_TOKEN_RECHECK_SECONDS) {
         return true;
     }
@@ -455,7 +479,6 @@ function adminSessionBacked(int $now): bool
             return false;
         }
         $hash = hash('sha256', $cookie);
-        $_SESSION['admin_token_hash']    = $hash;
         $_SESSION['admin_token_checked'] = $now;
         adminTokenMarkUsed($db, $hash);
     } catch (\Throwable $e) {
@@ -560,6 +583,9 @@ function adoptApiTokenSession(): bool
         if (adminIdleDecision($lastTs, time(), adminIdleLimitFromSetting($idleRaw ?? null)) === 'stale') {
             if (session_status() === PHP_SESSION_ACTIVE) {
                 $_SESSION['login_notice'] = 'You have not used the admin area for a while. Please sign in again.';
+                /* Re-check finding 2: remember that a REAL sign-in was refused, so the sign-in page can offer
+                   a way out to someone who has no password (an account made by signing in with Apple). */
+                $_SESSION['login_stale_cookie'] = (int)$row['id'];
             }
             return false;
         }
@@ -582,11 +608,13 @@ function adoptApiTokenSession(): bool
        successful POST handler would. The rest of the admin surface
        reads $_SESSION['user_id'] / ['username'] and never touches the
        cookie directly, so this keeps the call sites unchanged. */
+    /* Re-check finding 5: the sign-in page's form code was made for nobody (".0"); drop it so the next form
+       code names this person. A caller that knows it is the same person puts its own code back. */
+    unset($_SESSION['csrf_token'], $_SESSION['login_stale_cookie'], $_SESSION['admin_password_only_until']);
     $_SESSION['user_id']       = (int)$row['id'];
     $_SESSION['username']      = (string)$row['username'];
     $_SESSION['last_activity'] = time();
     $_SESSION['admin_idle_limit'] = adminIdleLimitFromSetting($idleRaw ?? null);
-    $_SESSION['admin_token_hash']    = $hashedToken;      /* S2: which sign-in backs this session */
     $_SESSION['admin_token_checked'] = time();
     adminTokenMarkUsed($db, $hashedToken);
 
@@ -1021,6 +1049,10 @@ function attemptLogin(string $username, string $password): ?array
         return null;
     }
 
+    /* Re-check finding 9: the browser may still carry an older sign-in cookie. It is ended below if it is this
+       person's (the new one replaces it); it is read now because minting overwrites it. */
+    $oldCookie = (string)($_COOKIE['ihymns_auth'] ?? '');
+
     /* Set session */
     initSession();
     session_regenerate_id(true);
@@ -1035,15 +1067,23 @@ function attemptLogin(string $username, string $password): ?array
 
     /* Cross-surface sign-in (#1377/#1376) — ALSO mint an `ihymns_auth` API
        token + cookie so this admin is recognised as logged-in on the PUBLIC
-       app, not just inside the path-scoped /manage area. Best-effort: a mint
-       failure must NOT block the /manage login itself (the PHP session is
-       already set), so it is wrapped + logged, never thrown. The matching
+       app, not just inside the path-scoped /manage area. A mint failure does
+       not block the login (it is wrapped + logged, never thrown), but it is
+       NOT free: the admin session is checked against its stored sign-in once a
+       minute, so a session with none gets a short fixed life instead
+       (ADMIN_PASSWORD_ONLY_SECONDS, below). The matching
        revocation happens in logout() below, which already DELETEs the token
        row + clears the cookie — so login/logout are symmetric. */
-    $mintedHash = mintCrossSurfaceAuthToken((int)$user['Id']);
+    $mintedHash = mintCrossSurfaceAuthToken((int)$user['Id'], $oldCookie);
     if ($mintedHash !== '') {
-        $_SESSION['admin_token_hash']    = $mintedHash;
         $_SESSION['admin_token_checked'] = time();
+    } else {
+        /* Re-check finding 3: the password was right but the new sign-in could not be saved. Without a stored
+           sign-in the "is it still alive?" check would sign the person out on the very next page, every time.
+           Trust the password for a short fixed time instead (the check applies again after that). */
+        $_SESSION['admin_password_only_until'] = time() + ADMIN_PASSWORD_ONLY_SECONDS;
+        $_SESSION['admin_token_checked']       = time();
+        logActivity('auth.login', 'user', (string)$user['Id'], ['reason' => 'password_only_no_token'], 'success', (int)$user['Id']);
     }
 
     /* Successful login (#535). */
@@ -1080,14 +1120,18 @@ function attemptLogin(string $username, string $password): ?array
  * the SAME 30 days keeps a /manage sign-in indistinguishable from a public-app
  * sign-in (and lets the existing sliding-expiry logic treat them identically).
  *
- * Best-effort: ANY failure is logged and swallowed — the caller has already
- * established the /manage PHP session, so a token-mint hiccup must not break
- * the admin's ability to reach the dashboard. All SQL is bound (rule #5).
+ * Failure: ANY failure is logged and swallowed and '' is returned (never thrown). The caller
+ * (attemptLogin) then gives the session a short password-only life, because without a stored
+ * sign-in the admin session's own once-a-minute check would end it on the next page.
+ * All SQL is bound (rule #5).
+ *
+ * @param string $replacesCookie the browser's previous `ihymns_auth` value, if any; when it is this
+ *                               person's, that older sign-in is ended (a new one replaces it)
  *
  * @param int $userId The just-authenticated user's id (already validated).
  * @return string sha256 hash of the new sign-in, or '' if it could not be made.
  */
-function mintCrossSurfaceAuthToken(int $userId): string
+function mintCrossSurfaceAuthToken(int $userId, string $replacesCookie = ''): string
 {
     try {
         $db = getDbMysqli();
@@ -1109,15 +1153,30 @@ function mintCrossSurfaceAuthToken(int $userId): string
            up. Helper comes from includes/auth_cookie.php (required at top). */
         if (function_exists('setAuthTokenCookie')) {
             setAuthTokenCookie($rawToken, $expiresAtTs);
+            if (!headers_sent()) {
+                $_COOKIE['ihymns_auth'] = $rawToken;   /* this request now sees what the browser will send next */
+            }
         }
         /* S1/S2: the sign-in has just opened the admin area; remember that, and hand its hash back. */
         $mintedHash = hash('sha256', $rawToken);
         adminTokenMarkUsed($db, $mintedHash);
+        /* Re-check finding 9: the new sign-in replaces the cookie's old one, but only when the old one is THIS
+           person's (the end goes through the one function that ends sign-ins, which filters by person). */
+        if ($replacesCookie !== '' && preg_match('/^[a-f0-9]{64}$/i', $replacesCookie) === 1) {
+            $oldHash = hash('sha256', $replacesCookie);
+            if ($oldHash !== $mintedHash) {
+                try {
+                    apiTokenSignOutHashes($db, $userId, [$oldHash]);
+                } catch (\Throwable $e) {
+                    /* Not ending the old one is harmless (it expires by itself); it must not undo the new one. */
+                    error_log('[manage/auth] could not end the replaced sign-in: ' . $e->getMessage());
+                }
+            }
+        }
         return $mintedHash;
     } catch (\Throwable $e) {
-        /* Non-fatal: the /manage PHP session is already established, so a
-           cross-surface mint failure just means the admin is signed in on
-           /manage but not (yet) on the public app — degraded, not broken. */
+        /* Not thrown: the caller falls back to a short password-only session (see the
+           docblock), so a mint failure costs the public-app sign-in, not the admin login. */
         error_log('[manage/auth] mintCrossSurfaceAuthToken failed: ' . $e->getMessage());
     }
     return '';
@@ -2032,6 +2091,14 @@ function changeUserPassword(int $userId, string $newPassword): bool
     if ($isSelf) {
         initSession();
         session_regenerate_id(true);
+        /* Re-check finding 6: ending "all" sign-ins also ended THIS browser's, so the next page would sign the
+           person out right after a success message. Give this browser a fresh sign-in; if that cannot be
+           saved, the short password-only life applies (the password was just typed, so it is trusted). */
+        if (mintCrossSurfaceAuthToken($userId) !== '') {
+            $_SESSION['admin_token_checked'] = time();
+        } else {
+            $_SESSION['admin_password_only_until'] = time() + ADMIN_PASSWORD_ONLY_SECONDS;
+        }
     }
 
     /* Audit (#535). The new hash itself never enters Details per

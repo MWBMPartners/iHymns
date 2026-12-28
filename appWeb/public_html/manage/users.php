@@ -223,7 +223,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $error = 'Cannot reset password for a user at or above your role level.';
                 } else {
                     changeUserPassword($targetId, $newPassword);
-                    $success = 'Password reset successfully for "' . $target['username'] . '".';
+                    $success = 'Password reset successfully for "' . $target['username'] . '".'
+                        . ($targetId === (int)$currentUser['id'] ? ' Your other sign-ins were ended; this browser stays signed in.' : '');
                 }
                 break;
 

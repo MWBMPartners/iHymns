@@ -262,6 +262,15 @@ $_avatarHtmlLarge = userAvatarHtml($_avatarResolved, 40);
         </div>
     </nav>
 </header>
+<?php
+/* Re-check finding 7 (#2395): a one-time message saved by the sign-in check, e.g. "You are now signed in as bob". */
+$_adminNotice = (string)($_SESSION['admin_notice'] ?? '');
+unset($_SESSION['admin_notice']);
+if ($_adminNotice !== ''): ?>
+<div class="alert alert-info mb-0 rounded-0 py-2 text-center" role="status" id="admin-notice">
+    <i aria-hidden="true" class="bi bi-person-check me-1"></i><?= htmlspecialchars($_adminNotice, ENT_QUOTES, 'UTF-8') ?>
+</div>
+<?php endif; ?>
 
 <!-- ================================================================
      OFFCANVAS — Every admin surface, each entitlement-gated.

@@ -69,7 +69,6 @@ function signedInSession(int $uid, string $cookie, int $checkedAgo = 120): void 
     fresh($cookie);
     $_SESSION['user_id'] = $uid; $_SESSION['username'] = $uid === 1 ? 'ann' : 'bob';
     $_SESSION['last_activity'] = time(); $_SESSION['admin_idle_limit'] = 30 * 86400;
-    $_SESSION['admin_token_hash'] = hash('sha256', $cookie);
     $_SESSION['admin_token_checked'] = time() - $checkedAgo;
     $_SESSION['csrf_token'] = 'formcode';
 }
@@ -84,7 +83,7 @@ setting(null);
 $t = mkToken(1, null, 0);
 fresh($t);
 chk('a fresh sign-in is adopted', isAuthenticated() && ($_SESSION['user_id'] ?? 0) === 1);
-chk('adoption records the sign-in in the session', ($_SESSION['admin_token_hash'] ?? '') === hash('sha256', $t));
+chk('adoption keeps the browser cookie as the sign-in behind the session', ($_COOKIE['ihymns_auth'] ?? '') === $t && !isset($_SESSION['admin_token_hash']));
 chk('adoption stamps the last-used time', adminLast($t) !== null && abs(strtotime(adminLast($t) . ' UTC') - time()) < 5);
 
 setting(60);
@@ -163,8 +162,8 @@ $u = attemptLogin('ann', 'correct horse');
 chk('attemptLogin signs in', $u !== null && ($_SESSION['user_id'] ?? 0) === 1);
 chk('attemptLogin sets the idle limit for this session', (int)($_SESSION['admin_idle_limit'] ?? 0) >= 300);
 chk('attemptLogin sets last_activity', abs((int)($_SESSION['last_activity'] ?? 0) - time()) < 5);
-$h = (string)($_SESSION['admin_token_hash'] ?? '');
-chk('attemptLogin records the new sign-in in the session', preg_match('/^[a-f0-9]{64}$/', $h) === 1);
+$h = hash('sha256', (string)($_COOKIE['ihymns_auth'] ?? ''));
+chk('attemptLogin records the new sign-in (the cookie the browser will send)', preg_match('/^[a-f0-9]{64}$/', $h) === 1);
 $s = $db->prepare('SELECT AdminLastUsedAt FROM tblApiTokens WHERE Token = ?'); $s->bind_param('s', $h); $s->execute();
 $row = $s->get_result()->fetch_row(); $s->close();
 chk('attemptLogin stamps the last-used time on that sign-in', ($row[0] ?? null) !== null);

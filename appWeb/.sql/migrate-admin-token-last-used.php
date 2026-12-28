@@ -16,6 +16,9 @@ declare(strict_types=1);
  * using the public app). NULL = never used for admin; the sign-in's creation time is
  * used instead.
  *
+ * When the column is first added, the existing live sign-ins are given a starting value (their last-seen
+ * time, else now) so people who use the admin area every day are not asked for the password once.
+ *
  * Additive + IDEMPOTENT (column-existence guarded). The code that reads it checks the
  * column exists, so the site works whether or not this has run.
  *
@@ -56,7 +59,7 @@ _migALU_output("");
 _migALU_output("=== iHymns — Admin sign-in last-used time (#2395) ===");
 
 try {
-    $mysql = new mysqli(DB_HOST, DB_USER, DB_PASS, DB_NAME);
+    $mysql = new mysqli(DB_HOST, DB_USER, DB_PASS, DB_NAME, defined('DB_PORT') ? (int)DB_PORT : 3306);
     $mysql->set_charset('utf8mb4');
 } catch (\mysqli_sql_exception $e) { _migALU_output("ERROR: MySQL connection failed: " . $e->getMessage()); return; }
 _migALU_output("Connected to MySQL: " . DB_NAME);
@@ -71,6 +74,15 @@ try {
                 COMMENT 'Last time this sign-in opened an admin (/manage) page, UTC. Drives the admin sign-in length setting (#2395, D-105). NULL = never; CreatedAt is used instead.'"
         );
         _migALU_output("  [OK] Added tblApiTokens.AdminLastUsedAt.");
+        /* Re-check finding 4: a sign-in that already exists has no admin last-used time, so the code would use
+           its CREATION time and ask a daily admin for the password once. Start every existing one at the last
+           time it was seen (else now). Only when the column was just added, so a re-run never rewrites real data. */
+        $mysql->query(
+            "UPDATE `tblApiTokens`
+                SET `AdminLastUsedAt` = COALESCE(`LastSeenAt`, UTC_TIMESTAMP())
+              WHERE `AdminLastUsedAt` IS NULL AND `ExpiresAt` > UTC_TIMESTAMP()"
+        );
+        _migALU_output("  [OK] Gave the existing live sign-ins a starting last-used time.");
     }
     _migALU_output("Migration complete.");
 } catch (\mysqli_sql_exception $e) {

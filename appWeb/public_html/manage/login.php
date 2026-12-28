@@ -57,6 +57,16 @@ $notice = $_SESSION['login_notice'] ?? '';
 if ($notice !== '') {
     unset($_SESSION['login_notice']);
 }
+/* Re-check finding 2 (#2395, D-106): a real sign-in cookie was refused because it sat unused too long. An account
+   made by signing in with Apple (or any account with no password) cannot type one here, so the page also says how
+   to get back in. Written to the activity log once, unless the idle check already wrote the same event. */
+$staleUserId = (int)($_SESSION['login_stale_cookie'] ?? 0);
+unset($_SESSION['login_stale_cookie']);
+if ($staleUserId > 0 && empty($_SESSION['login_stale_logged'])) {
+    logActivity('auth.session_timeout', 'user', (string)$staleUserId,
+        ['reason' => 'cookie_unused_too_long'], 'success', $staleUserId);
+}
+unset($_SESSION['login_stale_logged']);
 
 /* Handle login form submission */
 $error = '';
@@ -125,6 +135,13 @@ $csrf = csrfToken();
             <div class="alert alert-warning py-2" role="status">
                 <i aria-hidden="true" class="bi bi-clock-history me-1"></i><?= htmlspecialchars($notice) ?>
             </div>
+        <?php endif; ?>
+        <?php if ($staleUserId > 0 && $error === ''): ?>
+            <p class="small text-secondary" id="login-nopassword-help">
+                No password for this account (for example, it was made with Sign in with Apple)?
+                <a href="/manage/logout">Sign out of iHymns</a>, sign in again in the iHymns app,
+                then open Admin again. Or choose a password with &ldquo;Forgot password?&rdquo; in the app.
+            </p>
         <?php endif; ?>
 
         <form method="POST" autocomplete="on">
