@@ -17,7 +17,7 @@ declare(strict_types=1);
  * DETAIL
  * ------
  *   - activityLogScrubPath():     `/setlist/shared/<secret>` becomes `/setlist/shared/[token]`. Also catches an
- *                                 encoded slash (`/setlist/shared%2F<secret>`) and doubled slashes.
+ *                                 encoded slash (`/setlist/shared%2F<secret>` or `/setlist%2Fshared/<secret>`) and doubled slashes.
  *   - activityLogScrubEntityId(): a secret-looking id is hashed ONLY when the row is about a set list (or a
  *                                 share) and the value is 40 or more characters. Long names such as
  *                                 `content_gating_enabled` on settings rows stay readable.
@@ -45,7 +45,10 @@ const ACTIVITY_LOG_SHARE_ID_KEYS = ['share_id' => 1, 'shareid' => 1];
  */
 function activityLogScrubPath(string $path): string
 {
-    return (string)preg_replace('~(/+setlist/+shared(?:/|%2[fF])+)[^/?#\s]+~i', '$1[token]', $path);
+    /* Starts at a fixed word (never a repeating part), so a long run of slashes cannot make it slow. Any slash between
+       the words may be written %2F, including the first one (m7 of the #2401 fifth check). Extra leading slashes are
+       left where they are. */
+    return (string)preg_replace('~(/setlist(?:/|%2[fF])+shared(?:/|%2[fF])+)[^/?#\s]+~i', '$1[token]', $path);
 }
 
 /**

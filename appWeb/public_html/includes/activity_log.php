@@ -300,7 +300,7 @@ function logActivity(
             : null;
         if ($proxyDetailJson === false) $proxyDetailJson = null;
 
-        $ua             = substr((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 500);
+        $ua             = mb_strcut(mb_scrub((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 'UTF-8'), 0, 500, 'UTF-8');
         $method         = strtoupper((string)($_SERVER['REQUEST_METHOD']  ?? ''));
         $rid            = activityLogRequestId();
 
@@ -348,12 +348,12 @@ function logActivity(
             }
         }
 
-        $actionTrim   = substr($action,     0, 50);
-        $entityTrim   = substr($entityType, 0, 50);
-        $entityIdTrim = substr(activityLogScrubEntityId($entityId, $entityType), 0, 50);
+        $actionTrim   = mb_strcut($action,     0, 50, 'UTF-8');
+        $entityTrim   = mb_strcut($entityType, 0, 50, 'UTF-8');
+        $entityIdTrim = mb_strcut(activityLogScrubEntityId($entityId, $entityType), 0, 50, 'UTF-8');
         $methodTrim   = substr($method,     0, 10);
         $duration     = $durationMs !== null ? max(0, $durationMs) : null;
-        $proxyChainTrim = $proxyChain !== null ? substr($proxyChain, 0, 255) : null;
+        $proxyChainTrim = $proxyChain !== null ? mb_strcut($proxyChain, 0, 255, 'UTF-8') : null;
         $proxyIndTrim   = $proxyInd   !== null ? substr($proxyInd,   0, 50)  : null;
 
         /* #1207 observability — environment, requested path, referrer. NULL on a
@@ -362,11 +362,11 @@ function logActivity(
         $reqUriRaw   = (string)($_SERVER['REQUEST_URI'] ?? '');
         $qPos        = strpos($reqUriRaw, '?');
         $pathOnly    = $qPos === false ? $reqUriRaw : substr($reqUriRaw, 0, $qPos);
-        $requestPath = $pathOnly !== '' ? substr(activityLogScrubPath($pathOnly), 0, 512) : null;
+        $requestPath = $pathOnly !== '' ? mb_strcut(mb_scrub(activityLogScrubPath($pathOnly), 'UTF-8'), 0, 512, 'UTF-8') : null;
         /* #2401 — scheme, host and path only: another site's search words or login
            details in the Referer must not be stored next to the account and address. */
         $referrerClean = activityLogScrubReferrer((string)($_SERVER['HTTP_REFERER'] ?? ''));
-        $referrer    = $referrerClean !== '' ? substr($referrerClean, 0, 512) : null;   /* capped like the path: a very long unbroken Referer is never useful */
+        $referrer    = $referrerClean !== '' ? mb_strcut(mb_scrub($referrerClean, 'UTF-8'), 0, 512, 'UTF-8') : null;   /* capped like the path (mb_strcut never splits a multi-byte character, so the INSERT cannot fail on a cut one) */
 
         /* #1208 — country snapshot AT log time. Cache + MaxMind-local ONLY on the
            write path (never an external API call — that would add network latency
@@ -971,13 +971,13 @@ function activityLogWriteRequestLine(string $source, float $startedAt): void
             '',
             [
                 'status'      => $statusInt,
-                'path'        => substr(activityLogScrubPath($path), 0, 255),
+                'path'        => mb_strcut(activityLogScrubPath($path), 0, 255, 'UTF-8'),
                 /* #1492 — scrub credential-bearing query params (session
                    codes, follow/presence tokens) BEFORE the 255-cap so a
                    secret truncated mid-value can never survive. #2401 — the
                    same call now also removes typed search words and every
                    other free-text value. */
-                'query'       => substr(activityLogScrubQuery($query), 0, 255),
+                'query'       => mb_strcut(activityLogScrubQuery($query), 0, 255, 'UTF-8'),
                 'duration_ms' => $duration,
             ],
             $result,

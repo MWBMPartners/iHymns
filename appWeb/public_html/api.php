@@ -3924,7 +3924,7 @@ if ($action !== null) {
                     $username,
                     [
                         'reason'   => $user ? 'wrong_password' : 'unknown_user',
-                        'username' => $username,
+                        'username' => mb_substr($username, 0, 100),
                     ],
                     'failure',
                     $user ? (int)$user['Id'] : null
@@ -19911,7 +19911,7 @@ if ($action !== null) {
                            duplicated) — the distinction is logged server-side
                            only, and the 404 wording is unchanged. */
                         logActivity('api.org_admin.member_add', 'organisation', (string)$orgId,
-                            ['identifier' => $identifier, 'reason' => $memberReason], 'failure');
+                            ['identifier' => mb_substr($identifier, 0, 255), 'reason' => $memberReason], 'failure');
                         sendJson(['error' => "User '{$identifier}' not found."], 404);
                         break;
                     }
@@ -19933,7 +19933,7 @@ if ($action !== null) {
 
                 logActivity('api.org_admin.member_add', 'organisation', (string)$orgId, [
                     'user_id'    => $targetUserId,
-                    'identifier' => $identifier,
+                    'identifier' => mb_substr($identifier, 0, 255),
                     'role'       => $role,
                 ]);
 
@@ -19945,7 +19945,7 @@ if ($action !== null) {
                 ]);
             } catch (\Throwable $e) {
                 logActivityError('api.org_admin.member_add', 'organisation', (string)$orgId, $e, [
-                    'identifier' => $identifier,
+                    'identifier' => mb_substr($identifier, 0, 255),
                 ]);
                 error_log('[org_admin_member_add] ' . $e->getMessage());
                 sendJson(['error' => 'Could not add member.'], 500);

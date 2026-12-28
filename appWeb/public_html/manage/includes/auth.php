@@ -1159,7 +1159,7 @@ function attemptLogin(string $username, string $password): ?array
             $normalised,
             [
                 'reason'   => $user ? 'wrong_password' : 'unknown_user',
-                'username' => $normalised,
+                'username' => mb_substr($normalised, 0, 100),
             ],
             'failure',
             $user ? (int)$user['Id'] : null
