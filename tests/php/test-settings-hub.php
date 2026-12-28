@@ -73,7 +73,7 @@ foreach (array_keys($registryCards) as $k) { $ok(in_array($k, $openKeys, true), 
 /* the id the registry promises must really exist on its block */
 foreach ($registryCards as $ck => [$tk, $anchor, $label]) {
     $body = $blocks[$ck] ?? '';
-    $ok(str_contains($body, 'id="' . $anchor . '"') || str_contains($pageSrc, '<div class="card bg-body-tertiary border-secondary mb-4" id="' . $anchor . '"'),
+    $ok(str_contains($body, 'id="' . $anchor . '"'),
         "block '$ck' has no element with id=\"$anchor\" for its link to land on");
 }
 
@@ -111,13 +111,54 @@ foreach ($blocks as $k => $body) {
 }
 
 /* ---- (6) plumbing untouched ----------------------------------------------- */
-$ok(str_contains($code, "userHasEntitlement('manage_configuration'"), 'the manage_configuration gate is gone');
-$ok(str_contains($code, 'validateCsrfRequest('), 'the CSRF check is gone');
-$ok(str_contains($code, "'integration_test'"), 'the integration_test reply is gone');
-$ok(substr_count($pageSrc, 'respond') >= 1, 'the respond=json envelope is gone');
-$gatePos = strpos($code, "adminDenyEntitlement('manage_configuration')");
+/* The handler cannot be run here (it needs a database and a session), so each
+   rule is pinned by WHERE it sits: the permission gate and the CSRF check must
+   come before the first handler, and the handlers must sit in the branch that
+   only runs after the CSRF check passed. Removing or moving any of them fails. */
+$gatePos   = strpos($code, "adminDenyEntitlement('manage_configuration')");
+$gateIf    = strpos($code, "if (!\$currentUser || !userHasEntitlement('manage_configuration', ");
+$firstHandler = strpos($code, "\$action === '");
+$firstPostUse = strpos($code, '$_POST');
+$csrfIf = preg_match('~if \(!validateCsrfRequest\(\(string\)\(\$_POST\[\'csrf_token\'\] \?\? \'\'\)\)\) \{\s*\$csrfFailed = true;(.*?)\} else \{\s*\$action = \(string\)\(\$_POST\[\'action\'\] \?\? \'\'\);~s', $code, $cm, PREG_OFFSET_CAPTURE) ? $cm[0][1] : false;
+$ok($gateIf !== false && $gatePos !== false && $gateIf < $gatePos, 'the manage_configuration permission check (with its denial) is gone');
+$ok($gateIf !== false && $firstPostUse !== false && $gateIf < $firstPostUse, 'the permission check must come before any posted value is read');
+$ok($csrfIf !== false, 'the CSRF check must wrap every handler: "if (!validateCsrfRequest(...)) { csrf failed } else { handlers }"');
+$ok($csrfIf !== false && $firstHandler !== false && $csrfIf < $firstHandler, 'a handler runs before the CSRF check');
+$ok($csrfIf !== false && $gateIf !== false && $gateIf < $csrfIf, 'the CSRF check must come after the permission check');
+$ok($csrfIf !== false && strpos($code, "\$action === 'save_email'") > $csrfIf, 'the first save handler is no longer inside the CSRF-passed branch');
+/* the json reply: only when the caller asks for it, and it answers with a json body */
+$respPos = strpos($code, "(\$_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && (string)(\$_POST['respond'] ?? '') === 'json'");
+$ok($respPos !== false, "the respond=json envelope (only for a POST that asks for 'json') is gone");
+$ok($respPos !== false && preg_match('~json_encode\(~', substr($code, $respPos, 1500)) === 1, 'the respond=json envelope no longer answers with json');
+$ok($respPos !== false && $csrfIf !== false && $respPos > $csrfIf, 'the respond=json envelope must come after the handlers it reports on');
+$ok(str_contains($code, "(string)(\$_POST['action'] ?? '') === 'integration_test'") && str_contains($code, 'integrationTestDispatch('), 'the integration_test reply is gone');
+$itPos = strpos($code, "=== 'integration_test'");
+$itCsrf = $itPos === false ? false : strpos($code, 'validateCsrfRequest(', $itPos);
+$itDispatch = $itPos === false ? false : strpos($code, 'integrationTestDispatch(', $itPos);
+$ok($itCsrf !== false && $itDispatch !== false && $itCsrf < $itDispatch, 'integration_test must check CSRF before it tests anything');
+$ok($gateIf !== false && $itPos !== false && $gateIf < $itPos, 'integration_test must come after the permission check');
 $hubPos  = strpos($code, 'settingsHubResolve(');
 $ok($gatePos !== false && $hubPos !== false && $gatePos < $hubPos, 'the hub must be resolved only after the permission check');
+
+/* a posted action must open its own topic, whatever address it was posted to */
+foreach ($handled as $a) {
+    if ($a === 'integration_test') { continue; }
+    $ok(isset(SETTINGS_HUB_ACTIONS[$a]), "the page handles '$a' but SETTINGS_HUB_ACTIONS does not say which block it belongs to");
+}
+foreach (SETTINGS_HUB_ACTIONS as $a => $blockKey) {
+    $ok(in_array($a, $handled, true), "SETTINGS_HUB_ACTIONS lists '$a' but the page does not handle it");
+    $ok(isset($registryCards[$blockKey]), "SETTINGS_HUB_ACTIONS sends '$a' to unknown block '$blockKey'");
+    /* the form for the action sits in the block the table names */
+    if (isset($formActions[$a])) { $ok(in_array($blockKey, $formActions[$a], true), "the form for '$a' is not in block '$blockKey'"); }
+    $ok(settingsHubTopicForAction($a) === ($registryCards[$blockKey][0] ?? null), "settingsHubTopicForAction('$a') is wrong");
+}
+$ok(settingsHubTopicForAction('nope') === null && settingsHubTopicForAction('') === null, 'an unknown action must not pick a topic');
+$ok(str_contains($code, "settingsHubTopicForAction((string)(\$_POST['action'] ?? ''))")
+    && $hubPos !== false && strpos($code, 'settingsHubTopicForAction(') > $hubPos
+    && strpos($code, 'settingsHubTopicForAction(') < strpos($code, 'settingsHubSetCurrent('), 'the page must choose the topic from the posted action before it picks the blocks to draw');
+
+/* the topic page must scroll a #link clear of the fixed top bar */
+$ok(preg_match('~\\.card\\[id\\]\\s*\\{[^}]*scroll-margin-top~', $pageSrc) === 1, 'cards with an id need scroll-margin-top so a #link does not hide the heading under the top bar');
 
 /* ---- (3) the hub lists every topic ---------------------------------------- */
 $ok(str_contains($pageSrc, 'foreach (SETTINGS_HUB_TOPICS as $_tk => $_tp)'), 'the hub front page no longer loops over every topic');
@@ -128,20 +169,59 @@ $ok(str_contains($pageSrc, '/manage/access'), 'the hub no longer links to the Ac
 $map = settingsHubAnchorMap();
 $ok(isset($map['captcha'], $map['feature-gating'], $map['pd-scope'], $map['email-instructions']), 'a known old anchor is missing from the jump map');
 $links = [];
+$topicLinks = 0;
 $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root . '/appWeb/public_html', FilesystemIterator::SKIP_DOTS));
 foreach ($it as $f) {
     if (!in_array($f->getExtension(), ['php', 'js', 'md'], true)) { continue; }
     $s = (string)file_get_contents($f->getPathname());
+    if (preg_match_all('~/manage/configuration\?topic=([a-z-]+)(?:#([A-Za-z0-9_-]+))?~', $s, $tm, PREG_SET_ORDER)) {
+        foreach ($tm as $t) {
+            $rel = substr($f->getPathname(), strlen($root) + 1);
+            $ok(isset(SETTINGS_HUB_TOPICS[$t[1]]), "link $t[0] in $rel names a topic that does not exist");
+            if (isset(SETTINGS_HUB_TOPICS[$t[1]]) && ($t[2] ?? '') !== '') {
+                $anchors = array_column(SETTINGS_HUB_TOPICS[$t[1]]['cards'], 1);
+                $ok(in_array($t[2], $anchors, true), "link $t[0] in $rel points at a block that is not in that topic");
+            }
+            $topicLinks++;
+        }
+    }
     if (preg_match_all('~/manage/configuration#([A-Za-z0-9_-]+)~', $s, $lm)) {
         foreach ($lm[1] as $a) { $links[$a][] = substr($f->getPathname(), strlen($root) + 1); }
     }
 }
-$ok($links !== [], 'found no old #anchor links to check - the scan is stale');
+$ok($topicLinks >= 8, "found only $topicLinks direct topic links - the scan is stale");
 foreach ($links as $a => $files) {
     $ok(isset($map[$a]), "old link /manage/configuration#$a (" . $files[0] . ') no longer lands in any topic');
 }
 /* the jump script is on the hub and sends to a topic address */
 $ok(str_contains($pageSrc, 'settingsHubAnchorMap()') && str_contains($pageSrc, "location.replace('/manage/configuration?topic='"), 'the hub lost its old-anchor jump script');
+$ok(str_contains($pageSrc, "encodeURIComponent(map[h][0]) + '#' + encodeURIComponent(map[h][1])"), 'the jump script must send map[h][0] as the topic and map[h][1] as the anchor');
+$ok(str_contains($pageSrc, "addEventListener('hashchange'"), 'the jump script must also react when the # part changes after the page has loaded');
+$ok(preg_match('~try \\{ h = decodeURIComponent\\(.*?\\} catch \\(e\\) \\{ return; \\}~s', $pageSrc) === 1, 'the jump script must ignore a broken # address instead of throwing');
+/* the map really sends every old address to the topic that holds it */
+foreach ($registryCards as $ck => [$tk, $anchor, $label]) {
+    $ok(($map[$anchor] ?? null) === [$tk, $anchor] && ($map[$ck] ?? null) === [$tk, $anchor], "the jump map sends '$ck' to the wrong place");
+}
+/* every topic tile must open its OWN topic (a tile that links to the hub is a dead end) */
+$tileUrls = [];
+foreach (array_keys(SETTINGS_HUB_TOPICS) as $tk) {
+    $u = settingsHubUrl($tk);
+    $ok(str_contains($u, 'topic=' . rawurlencode($tk)), "the address for topic '$tk' does not name the topic");
+    $tileUrls[$u] = true;
+}
+$ok(count($tileUrls) === count(SETTINGS_HUB_TOPICS), 'two topics share one address');
+$ok(str_contains($pageSrc, 'href="<?= htmlspecialchars(settingsHubUrl($_tk), ENT_QUOTES'), 'each hub tile must link to settingsHubUrl($_tk) (its own topic)');
+$ok(substr_count($pageSrc, 'settingsHubUrl($_tk)') === 1, 'only the hub tile loop may link with the loop topic');
+/* nothing with an id may sit on the page outside a topic block (a new card that no topic shows) */
+$outside = $pageSrc;
+foreach ($openKeys as $k) {
+    $a = strpos($outside, "settings-card:$k */ ?>");
+    $b = strpos($outside, "/settings-card:$k */ ?>");
+    if ($a !== false && $b !== false && $b > $a) { $outside = substr($outside, 0, $a) . substr($outside, $b); }
+}
+$outside = (string)preg_replace('~/\\*.*?\\*/~s', '', substr($outside, (int)strpos($outside, '<body>')));
+$ok(!preg_match('~<div[^>]*class="[^"]*\\bcard\\b[^"]*"[^>]*\\bid="~', $outside), 'a card with an id sits outside every topic block - no topic would ever show it');
+$ok(!preg_match('~<div[^>]*\\bid="[^"]*"[^>]*class="[^"]*\\bcard\\b~', $outside), 'a card with an id sits outside every topic block - no topic would ever show it');
 
 /* ---- (5) search ----------------------------------------------------------- */
 foreach ($registryCards as $ck => [$tk, $anchor, $label]) {

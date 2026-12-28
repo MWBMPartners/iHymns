@@ -570,7 +570,7 @@ $rulesActuallyLive   = $contentGatingOn && $featureRulesFlagOn;
             <span class="badge <?= $rulesActuallyLive ? 'bg-info text-dark' : 'bg-warning text-dark' ?>">
                 <?= $rulesActuallyLive ? 'Enforcement rules are LIVE' : 'Enforcement rules are DORMANT (need BOTH flags ON)' ?>
             </span>
-            <a href="/manage/configuration#feature-gating" class="text-info">Manage flags</a>
+            <a href="/manage/configuration?topic=content#feature-gating" class="text-info">Manage flags</a>
         </div>
 
         <div class="alert alert-secondary py-2 small mb-4" role="status">

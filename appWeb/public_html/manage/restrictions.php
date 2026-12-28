@@ -281,7 +281,7 @@ $csrf = csrfToken();
                 <i aria-hidden="true" class="bi bi-exclamation-triangle me-1"></i>
                 The master switch <code>content_gating_enabled</code> is <strong>OFF</strong>.
                 Rules here are saved but currently have no runtime effect.
-                Flip it in <a href="/manage/configuration#feature-gating" class="alert-link">Configuration &rarr; Feature gating</a>
+                Flip it in <a href="/manage/configuration?topic=content#feature-gating" class="alert-link">Configuration &rarr; Feature gating</a>
                 (#1481).
             </div>
         <?php endif; ?>

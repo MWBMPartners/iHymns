@@ -1533,7 +1533,7 @@ foreach ($sections as $s) {
                     </ul>
                     <h3 class="h6">Tiers are only enforced when content locking is on</h3>
                     <p>
-                        Until you switch it on, tiers are <em>advisory</em>: the app sends full song data and each app is trusted to self-limit what it shows. The switch itself lives on <a href="/manage/configuration#feature-gating">Settings &rarr; Feature Access</a> &mdash; <strong>not</strong> a permission and not something on the <a href="#entitlements">Role Permissions</a> page. With it turned on, the server holds back fields a tier isn't allowed to see (the lyric body for copyrighted songs, restricted media) from what it sends the app, and from the offline download manifest, based on the tier's live settings. At its default, off, the whole mechanism does nothing at all. A second, nested switch on the same panel additionally turns on any admin-defined <a href="/manage/feature-gating">enforcement rule</a>; it has no effect unless content locking is ALSO on.
+                        Until you switch it on, tiers are <em>advisory</em>: the app sends full song data and each app is trusted to self-limit what it shows. The switch itself lives on <a href="/manage/configuration?topic=content#feature-gating">Settings &rarr; Feature Access</a> &mdash; <strong>not</strong> a permission and not something on the <a href="#entitlements">Role Permissions</a> page. With it turned on, the server holds back fields a tier isn't allowed to see (the lyric body for copyrighted songs, restricted media) from what it sends the app, and from the offline download manifest, based on the tier's live settings. At its default, off, the whole mechanism does nothing at all. A second, nested switch on the same panel additionally turns on any admin-defined <a href="/manage/feature-gating">enforcement rule</a>; it has no effect unless content locking is ALSO on.
                     </p>
                     <div class="gotcha small">
                         <strong>Gotcha:</strong> A tier's machine name is set on creation and never changes. To &ldquo;rename&rdquo; a tier, create a new one, reassign users to it, then delete the old one.
@@ -1588,7 +1588,7 @@ foreach ($sections as $s) {
                              which only requires each existing section stay documented. */ ?>
                     <h3 class="h6">Turning on content locking (guided)</h3>
                     <p>
-                        The <strong>Guided setup&hellip;</strong> button on this page walks you through turning the switch on safely: it previews exactly what would change first (how many songs, how much audio and sheet music), checks that a licence is actually on file, lets you optionally add extra rules, and lets you try the result on one real song before you commit &mdash; then gives you a one-click way to undo it. This is the recommended way to switch it on. Prefer the plain switch? It still lives on <a href="/manage/configuration#feature-gating">Settings &rarr; Feature Access</a> too, for a quick manual flip or an emergency rollback &mdash; both doors save the same setting, so nothing can drift between them.
+                        The <strong>Guided setup&hellip;</strong> button on this page walks you through turning the switch on safely: it previews exactly what would change first (how many songs, how much audio and sheet music), checks that a licence is actually on file, lets you optionally add extra rules, and lets you try the result on one real song before you commit &mdash; then gives you a one-click way to undo it. This is the recommended way to switch it on. Prefer the plain switch? It still lives on <a href="/manage/configuration?topic=content#feature-gating">Settings &rarr; Feature Access</a> too, for a quick manual flip or an emergency rollback &mdash; both doors save the same setting, so nothing can drift between them.
                     </p>
 
                     <h3 class="h6 mt-3">Feature Access <span class="text-muted small fw-normal">(<code>/manage/feature-gating</code>)</span></h3>
@@ -2098,7 +2098,7 @@ foreach ($sections as $s) {
                         <span class="badge bg-danger">Global Admin</span>
                     </p>
                     <p>
-                        A card on <a href="/manage/configuration">Settings</a> that tells the site where each
+                        <a href="/manage/configuration">Settings</a> is now a front page with a search box and a short list of topics (Site status, Sign-in and security, Accounts and sync, Content and locking, Email, Connect a service, Apps, Live services, Song editor, Languages). Type what you want to change in the search box, or pick a topic. Old links with a <code>#</code> address still work. On <a href="/manage/configuration?topic=apps#card-native-apps">Settings &rarr; Apps</a>, a card tells the site where each
                         platform's native app is listed &mdash; Apple App Store, Google Play, and the Amazon
                         Appstore (Fire OS). It's just an address book entry: it doesn't publish anything, it only
                         tells the site what to link to once an app <em>is</em> published.
@@ -2114,11 +2114,11 @@ foreach ($sections as $s) {
                              file behind it; that's implementation detail, not user help. */ ?>
                     <h3 class="h6">Connect a service (guided)</h3>
                     <p>
-                        Several of the integration cards further down this same <a href="/manage/configuration">Settings</a> page &mdash; IntAppsAPI Gateway, CueRCode QR codes, CAPTCHA, Email, Sign in with Apple, and Partner webhooks &mdash; offer a <strong>&ldquo;Set up with a guide&rdquo;</strong> button. It walks you through what that particular service needs, one question at a time, saves what you enter, and tests the connection live before you finish &mdash; so you know it's actually working before you move on. Prefer filling in the fields yourself? Each card's own fields are still right there, unchanged.
+                        Several of the integration cards under <a href="/manage/configuration?topic=integrations">Settings &rarr; Connect a service</a> (and Email, CAPTCHA and Apps) &mdash; IntAppsAPI Gateway, CueRCode QR codes, CAPTCHA, Email, Sign in with Apple, and Partner webhooks &mdash; offer a <strong>&ldquo;Set up with a guide&rdquo;</strong> button. It walks you through what that particular service needs, one question at a time, saves what you enter, and tests the connection live before you finish &mdash; so you know it's actually working before you move on. Prefer filling in the fields yourself? Each card's own fields are still right there, unchanged.
                     </p>
                     <h3 class="h6">Editor auto-save</h3>
                     <p>
-                        The <strong>Song Editor</strong> card on <a href="/manage/configuration">Settings</a> has an <strong>Auto-save</strong> section. Editors save only when someone presses Save, so half-finished work never reaches the live database by accident. Tick Alpha, Beta or Production to let that site&rsquo;s editors also save by themselves a short while after the last change, and choose the wait (10 to 120 seconds, usually 15). The three sites share one database, so ticking Production changes the live site. A new song, tune, publisher or work is still only created when someone presses Save. The wait applies the next time an editor page loads.
+                        The <strong>Song Editor</strong> card on <a href="/manage/configuration?topic=editor">Settings &rarr; Song editor</a> has an <strong>Auto-save</strong> section. Editors save only when someone presses Save, so half-finished work never reaches the live database by accident. Tick Alpha, Beta or Production to let that site&rsquo;s editors also save by themselves a short while after the last change, and choose the wait (10 to 120 seconds, usually 15). The three sites share one database, so ticking Production changes the live site. A new song, tune, publisher or work is still only created when someone presses Save. The wait applies the next time an editor page loads.
                     </p>
                     <h3 class="h6">What to paste in each field</h3>
                     <ul>
@@ -2138,8 +2138,8 @@ foreach ($sections as $s) {
                     </div>
                     <h3 class="h6">Apple native app &amp; Sign in with Apple credentials</h3>
                     <p>
-                        The same <a href="/manage/configuration">Settings</a> page has an
-                        &ldquo;Apple native app&rdquo; card, below the Feature Access card, holding the
+                        The same <a href="/manage/configuration?topic=apps">Settings &rarr; Apps</a> topic has an
+                        &ldquo;Apple native app&rdquo; card, holding the
                         Apple Developer <strong>Team ID</strong> (for Universal Links), the
                         <strong>Sign in with Apple</strong> key (Key ID + <code>.p8</code> private key
                         &mdash; only needed for the refresh-token exchange and Apple-side revoke on
@@ -2200,7 +2200,7 @@ foreach ($sections as $s) {
                         <span class="badge bg-danger">Global Admin</span>
                     </p>
                     <p>
-                        A card on <a href="/manage/configuration#captcha">Settings</a> that can put a
+                        A card on <a href="/manage/configuration?topic=security#captcha">Settings</a> that can put a
                         &ldquo;prove you&rsquo;re human&rdquo; challenge in front of sign-up, sign-in,
                         password reset, email login and the song-request form. You pick a provider
                         (Cloudflare Turnstile, hCaptcha or Google reCAPTCHA v2), paste the two keys they
@@ -2393,7 +2393,7 @@ foreach ($sections as $s) {
                     </p>
                     <h3 class="h6">Turning it on (and the drain job)</h3>
                     <p>
-                        The whole feature is <strong>dormant</strong> until an admin enables it per channel on <a href="/manage/configuration">Configuration</a>. That card also holds the <strong>drain key</strong>: retries are pushed along by a tiny endpoint a scheduled job (cPanel cron or an uptime monitor) pokes every minute &mdash; <code>curl "/webhook-drain?key=&lt;drain key&gt;"</code>. Without that job, retries still make progress whenever the site has traffic, just more slowly; the Configuration card shows when the drain last ran so you can tell whether the job is wired.
+                        The whole feature is <strong>dormant</strong> until an admin enables it per channel on <a href="/manage/configuration?topic=integrations#card-webhooks">Settings &rarr; Connect a service</a>. That card also holds the <strong>drain key</strong>: retries are pushed along by a tiny endpoint a scheduled job (cPanel cron or an uptime monitor) pokes every minute &mdash; <code>curl "/webhook-drain?key=&lt;drain key&gt;"</code>. Without that job, retries still make progress whenever the site has traffic, just more slowly; the Configuration card shows when the drain last ran so you can tell whether the job is wired.
                     </p>
                     <div class="gotcha small">
                         <strong>Gotcha:</strong> a subscription is walled to the environment (alpha / beta / production) it was created on &mdash; the three share one database but never each other's webhook traffic. Test on alpha first; a production partner should be registered on production.

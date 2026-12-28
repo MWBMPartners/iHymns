@@ -540,7 +540,7 @@ function integrationRegistry(): array
                never a special case the projection singles out by key. */
             'formMetaFn' => 'integrationCaptchaFormMeta',
             'surfaces'   => [
-                ['label' => 'Provider health strip on the CAPTCHA card', 'href' => '/manage/configuration#captcha'],
+                ['label' => 'Provider health strip on the CAPTCHA card', 'href' => '/manage/configuration?topic=security#captcha'],
             ],
         ],
 
@@ -564,7 +564,7 @@ function integrationRegistry(): array
             'fields'     => $emailFieldsOut,
             'formMetaFn' => null,
             'surfaces'   => [
-                ['label' => 'Step-by-step provider guides (bottom of the Configuration page)', 'href' => '/manage/configuration#email-instructions'],
+                ['label' => 'Step-by-step provider guides (Settings → Email)', 'href' => '/manage/configuration?topic=email#card-email-guides'],
                 ['label' => 'Sign In — email code / magic-link login', 'href' => null],
             ],
         ],
@@ -692,7 +692,7 @@ function integrationRegistry(): array
             'formMetaFn' => 'integrationWebhookChannelMeta',
             'surfaces'   => [
                 ['label' => 'Manage webhook subscriptions', 'href' => '/manage/webhooks'],
-                ['label' => 'Delivery status strip on the Partner webhooks card', 'href' => '/manage/configuration'],
+                ['label' => 'Delivery status strip on the Partner webhooks card', 'href' => '/manage/configuration?topic=integrations#card-webhooks'],
             ],
         ],
     ];

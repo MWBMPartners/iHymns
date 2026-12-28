@@ -64,6 +64,16 @@ $activePage = 'configuration';
    back to this same address (topic included), so a save lands on its own topic. */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'settings-hub.php';
 $_hubReq = settingsHubResolve($_GET);
+/* A save posted to the hub, or to the wrong topic (a stale tab), still has to
+   draw its result and any one-time key on the block it belongs to, so the topic
+   comes from the posted action when it is known. */
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+    $_hubPostTopic = settingsHubTopicForAction((string)($_POST['action'] ?? ''));
+    if ($_hubPostTopic !== null) {
+        $_hubReq['topic'] = $_hubPostTopic;
+        $_hubReq['unknownTopic'] = false;
+    }
+}
 settingsHubSetCurrent($_hubReq['topic']);
 $_hubTopic = $_hubReq['topic'] !== null ? SETTINGS_HUB_TOPICS[$_hubReq['topic']] : null;
 
@@ -1790,6 +1800,10 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
              and syncs Bootstrap + Bootstrap-Icons versions with the rest
              of the admin area via APP_CONFIG['libraries']['bootstrap']. */ ?>
     <?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head-libs.php'; ?>
+    <style>
+        /* A link such as #captcha must not leave the card heading under the fixed top bar. */
+        .card[id] { scroll-margin-top: 5rem; }
+    </style>
 </head>
 <body>
 <?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-nav.php'; ?>
@@ -1833,36 +1847,37 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
         </div>
     <?php endif; ?>
 
+    <form method="get" action="/manage/configuration" role="search" class="mb-4" style="max-width: 36rem;">
+        <label for="settings-search" class="form-label">Find a setting</label>
+        <div class="input-group">
+            <input type="search" class="form-control" id="settings-search" name="q" maxlength="100"
+                   value="<?= htmlspecialchars($_hubReq['query'], ENT_QUOTES, 'UTF-8') ?>"
+                   placeholder="e.g. email, captcha, maintenance, google" autocomplete="off">
+            <button type="submit" class="btn btn-primary"><i aria-hidden="true" class="bi bi-search me-1"></i>Search</button>
+        </div>
+        <div class="form-text">Type what you want to change, in your own words.</div>
+    </form>
+    <?php if ($_hubReq['query'] !== ''): $_hubHits = settingsHubSearch($_hubReq['query']); ?>
+        <section aria-labelledby="settings-results" class="mb-4">
+            <h2 class="h5" id="settings-results">Results for &ldquo;<?= htmlspecialchars($_hubReq['query'], ENT_QUOTES, 'UTF-8') ?>&rdquo;</h2>
+            <?php if ($_hubHits === []): ?>
+                <p class="text-secondary">Nothing matched. Try a shorter or simpler word, or pick a topic below.</p>
+            <?php else: ?>
+                <ul class="list-group">
+                    <?php foreach ($_hubHits as $hit): ?>
+                        <li class="list-group-item">
+                            <a href="<?= htmlspecialchars(settingsHubUrl($hit['topic'], $hit['anchor']), ENT_QUOTES, 'UTF-8') ?>" class="fw-semibold"><?= htmlspecialchars($hit['label'], ENT_QUOTES, 'UTF-8') ?></a>
+                            <span class="text-secondary small d-block"><?= htmlspecialchars($hit['topicLabel'], ENT_QUOTES, 'UTF-8') ?></span>
+                        </li>
+                    <?php endforeach; ?>
+                </ul>
+            <?php endif; ?>
+        </section>
+    <?php endif; ?>
+
     <?php if ($_hubTopic === null): /* the hub front page: search + topic list */ ?>
         <?php if ($_hubReq['unknownTopic']): ?>
             <div class="alert alert-warning" role="alert">That settings topic does not exist. Pick one below.</div>
-        <?php endif; ?>
-        <form method="get" action="/manage/configuration" role="search" class="mb-4" style="max-width: 36rem;">
-            <label for="settings-search" class="form-label">Find a setting</label>
-            <div class="input-group">
-                <input type="search" class="form-control" id="settings-search" name="q" maxlength="100"
-                       value="<?= htmlspecialchars($_hubReq['query'], ENT_QUOTES, 'UTF-8') ?>"
-                       placeholder="e.g. email, captcha, maintenance, google" autocomplete="off">
-                <button type="submit" class="btn btn-primary"><i aria-hidden="true" class="bi bi-search me-1"></i>Search</button>
-            </div>
-            <div class="form-text">Type what you want to change, in your own words.</div>
-        </form>
-        <?php if ($_hubReq['query'] !== ''): $_hubHits = settingsHubSearch($_hubReq['query']); ?>
-            <section aria-labelledby="settings-results" class="mb-4">
-                <h2 class="h5" id="settings-results">Results for &ldquo;<?= htmlspecialchars($_hubReq['query'], ENT_QUOTES, 'UTF-8') ?>&rdquo;</h2>
-                <?php if ($_hubHits === []): ?>
-                    <p class="text-secondary">Nothing matched. Try a shorter or simpler word, or pick a topic below.</p>
-                <?php else: ?>
-                    <ul class="list-group">
-                        <?php foreach ($_hubHits as $hit): ?>
-                            <li class="list-group-item">
-                                <a href="<?= htmlspecialchars(settingsHubUrl($hit['topic'], $hit['anchor']), ENT_QUOTES, 'UTF-8') ?>" class="fw-semibold"><?= htmlspecialchars($hit['label'], ENT_QUOTES, 'UTF-8') ?></a>
-                                <span class="text-secondary small d-block"><?= htmlspecialchars($hit['topicLabel'], ENT_QUOTES, 'UTF-8') ?></span>
-                            </li>
-                        <?php endforeach; ?>
-                    </ul>
-                <?php endif; ?>
-            </section>
         <?php endif; ?>
         <div class="row g-3 mb-4" id="settings-topics">
             <?php foreach (SETTINGS_HUB_TOPICS as $_tk => $_tp): ?>
@@ -1885,10 +1900,15 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
         /* Old links such as /manage/configuration#captcha still work: jump to the topic that now holds that block. */
         (function () {
             var map = <?= json_encode(settingsHubAnchorMap(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
-            var h = decodeURIComponent((location.hash || '').replace(/^#/, ''));
-            if (h && Object.prototype.hasOwnProperty.call(map, h)) {
-                location.replace('/manage/configuration?topic=' + encodeURIComponent(map[h][0]) + '#' + encodeURIComponent(map[h][1]));
+            function jump() {
+                var h = '';
+                try { h = decodeURIComponent((location.hash || '').replace(/^#/, '')); } catch (e) { return; } /* a broken address is ignored */
+                if (h && Object.prototype.hasOwnProperty.call(map, h)) {
+                    location.replace('/manage/configuration?topic=' + encodeURIComponent(map[h][0]) + '#' + encodeURIComponent(map[h][1]));
+                }
             }
+            jump();
+            window.addEventListener('hashchange', jump);
         })();
         </script>
     <?php endif; ?>

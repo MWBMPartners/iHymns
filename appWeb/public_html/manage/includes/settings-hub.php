@@ -132,6 +132,41 @@ const SETTINGS_HUB_TOPICS = [
     ],
 ];
 
+/**
+ * Which block each save/test action belongs to (action => block key). A POST
+ * shows its result on that block's topic whatever address it was posted to.
+ * The guard derives the handled actions from the page and fails on a gap.
+ */
+const SETTINGS_HUB_ACTIONS = [
+    'save_email' => 'email', 'test_email' => 'email',
+    'save_maintenance' => 'maintenance',
+    'save_apple' => 'apple',
+    'save_native_apps' => 'native-apps',
+    'save_feature_gating' => 'feature-gating',
+    'save_editor_default' => 'editor', 'save_editor_autosave' => 'editor',
+    'save_intappsapi' => 'intappsapi',
+    'save_cuercode' => 'cuercode',
+    'save_captcha' => 'captcha', 'captcha_probe' => 'captcha',
+    'save_webhooks' => 'webhooks',
+    'save_language_registry_refresh' => 'language-registry',
+    'save_live_follow_idle' => 'live-follow-idle',
+    'save_admin_idle' => 'admin-idle',
+    'save_pd_publication_threshold' => 'pd-threshold',
+    'save_search_visibility' => 'search-visibility',
+    'save_pd_scope' => 'pd-scope',
+    'save_cross_site_sync' => 'cross-site-sync',
+    'save_profile_sync' => 'profile-sync',
+    'save_device_signin' => 'device-signin',
+    'save_account_deletion' => 'account-deletion',
+    'save_account_writes' => 'account-writes',
+];
+
+/** The topic a posted action belongs to, or null when the action is unknown. */
+function settingsHubTopicForAction(string $action): ?string
+{
+    return isset(SETTINGS_HUB_ACTIONS[$action]) ? settingsHubTopicOfCard(SETTINGS_HUB_ACTIONS[$action]) : null;
+}
+
 /** The block key that owns an old-style anchor or key, or null. */
 function settingsHubCardForAnchor(string $anchor): ?string
 {

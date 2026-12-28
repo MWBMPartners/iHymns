@@ -211,7 +211,7 @@ $csrf = csrfToken();
                         re-check before deciding anything.
                     <?php endif; ?>
                 <?php endif; ?>
-                <a href="/manage/configuration#captcha" class="alert-link">Open CAPTCHA settings</a>.
+                <a href="/manage/configuration?topic=security#captcha" class="alert-link">Open CAPTCHA settings</a>.
                 <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
             </div>
         <?php endif; ?>

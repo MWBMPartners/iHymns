@@ -175,7 +175,7 @@ $h = static fn(string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
                         <li><?= $h($s['sentence']) ?></li>
                     <?php endforeach; ?>
                 </ul>
-                <p class="small mb-0 mt-2"><a href="/manage/configuration#pd-scope">Public-domain rule (Settings)</a> &middot; <a href="/manage/public-domain-review">Public-domain review</a></p>
+                <p class="small mb-0 mt-2"><a href="/manage/configuration?topic=content#pd-scope">Public-domain rule (Settings)</a> &middot; <a href="/manage/public-domain-review">Public-domain review</a></p>
             </div>
 
             <div class="card-admin p-3 mb-3">

@@ -617,7 +617,7 @@ $adminWizardVer   = is_file($_adminWizardPath) ? (string)filemtime($_adminWizard
                             </button>
                         </form>
                     <?php endif; ?>
-                    <a href="/manage/configuration#feature-gating" class="btn btn-outline-secondary btn-sm text-nowrap">
+                    <a href="/manage/configuration?topic=content#feature-gating" class="btn btn-outline-secondary btn-sm text-nowrap">
                         <i aria-hidden="true" class="bi bi-sliders me-1"></i>Raw switch (Configuration)
                     </a>
                 </div>
