@@ -29,6 +29,13 @@ function sources(string $repo, array $roots, array $exts): array
 {
     $out = [];
     foreach ($roots as $root) {
+        if (is_file($repo . '/' . $root)) {
+            /* a single named file (the real service worker is a .js.php file, not a folder) */
+            $src = (string)file_get_contents($repo . '/' . $root);
+            $src = preg_replace('~/\*.*?\*/~s', '', $src);
+            $out[$root] = (string)preg_replace('~(?<![:\'"])//[^\n]*~', '', (string)$src);
+            continue;
+        }
         if (!is_dir($repo . '/' . $root)) { continue; }
         $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($repo . '/' . $root, FilesystemIterator::SKIP_DOTS));
         foreach ($it as $f) {
@@ -47,20 +54,26 @@ function sources(string $repo, array $roots, array $exts): array
 /** Words that mean "the device noticed a capture". */
 const NOTICES = '/userDidTakeScreenshot|sceneCaptureState|isCaptured|UIScreen\.capturedDidChange|screenCapture|FLAG_SECURE|ScreenCaptureCallback|registerScreenCaptureCallback|preventsCapture|contentCaptureProtected|isSceneCaptured|screenshot[_ ]?(taken|detected)|didTakeScreenshot/i';
 /** Words that mean "this file talks to the network or to analytics". */
+/** A name (an API action, a log name) that is about reporting a capture. Wide on purpose: in either word order, any of the capture words. */
+const CAPTURE_NAME = '/(screen_?shot|screen_?capture|screen_?record|capture(?:d)?_?(?:taken|event|report|log|detected|started|stopped|notice)|(?:report|log|track|notify|send)_?(?:screen_?shot|screen_?capture|capture|recording)|recording_?(?:started|stopped|event|report|log|detected|taken)|(?:screen_?shot|capture|recording)_?(?:report|log|event|taken|detected|started|stopped))/i';
 const TALKS = '/\bfetch\s*\(|apiFetch|sendBeacon|XMLHttpRequest|URLSession|\bEndpoint\b|APIClient|\banalytics\b|Analytics\.|OkHttp|Retrofit|HttpURLConnection|\.track\(|logEvent\(/';
 
-$web = sources($repo, ['appWeb/public_html/js', 'appWeb/public_html/sw.js'], ['js', 'mjs']);
+$web = sources($repo, ['appWeb/public_html/js', 'appWeb/public_html/service-worker.js.php'], ['js', 'mjs']);
 $app = sources($repo, ['appApple', 'appAndroid'], ['swift', 'kt', 'java']);
 
 echo "1. no API action is about reporting a capture\n";
 $api = (string)file_get_contents($repo . '/appWeb/public_html/api.php');
 preg_match_all('/^        case \'([a-z_0-9]+)\':/m', $api, $m);
-$bad = array_values(array_filter($m[1], static fn($n) => preg_match('/screenshot|screen_?capture|capture_(taken|event|report|log)|recording_(started|event|report)/i', $n) === 1));
+$bad = array_values(array_filter($m[1], static fn($n) => preg_match(CAPTURE_NAME, $n) === 1));
 ck('api.php has no action whose name is about a screenshot or recording being taken', count($m[1]) > 200 && $bad === [], implode(', ', $bad));
 $yaml = (string)file_get_contents($repo . '/appWeb/public_html/api-docs.yaml');
 preg_match_all('/^  \/api\.php\?action=([a-z_0-9]+):/m', $yaml, $ym);
-$yamlBad = array_values(array_filter($ym[1], static fn($n) => preg_match('/screenshot|screen_?capture|capture_(taken|event|report|log)|recording_(started|event|report)/i', $n) === 1));
+$yamlBad = array_values(array_filter($ym[1], static fn($n) => preg_match(CAPTURE_NAME, $n) === 1));
 ck('the API description has none either', count($ym[1]) > 100 && $yamlBad === [], implode(', ', $yamlBad));
+
+echo "1b. the scan really looks at the code (a floor, so an empty scan cannot pass)\n";
+ck('the web scan found the real service worker and plenty of modules', isset($web['appWeb/public_html/service-worker.js.php']) && count($web) >= 40, (string)count($web) . ' web files');
+ck('the Apple and Android scan found the app sources', count($app) >= 500, (string)count($app) . ' app files');
 
 echo "2. no file both notices a capture and talks to the network\n";
 $offenders = [];
@@ -76,7 +89,9 @@ echo "3. no capture notice is written to the activity log or the database\n";
 $php = sources($repo, ['appWeb/public_html'], ['php']);
 $logging = [];
 foreach ($php as $path => $src) {
-    if (preg_match('/logActivity(?:Error)?\(\s*[\'"][^\'"]*(screenshot|screen_capture|capture_taken|recording)[^\'"]*[\'"]/i', $src) === 1) { $logging[] = $path; }
+    if (preg_match_all('/logActivity(?:Error)?\(\s*[\'"]([^\'"]*)[\'"]/i', $src, $lm) > 0) {
+        foreach ($lm[1] as $logName) { if (preg_match(CAPTURE_NAME, $logName) === 1) { $logging[] = $path . ' (' . $logName . ')'; } }
+    }
 }
 ck('no PHP file logs an activity named for a screenshot or recording being taken', $logging === [], implode(', ', $logging));
 
@@ -84,7 +99,15 @@ echo "4. self-tests (each check fails on a broken copy)\n";
 $fake = 'class X { func f() { NotificationCenter.default.addObserver(forName: UIApplication.userDidTakeScreenshotNotification) { _ in URLSession.shared.data(from: u) } } }';
 ck('self-test: a Swift file that notices a screenshot AND uses URLSession is caught', preg_match(NOTICES, $fake) === 1 && preg_match(TALKS, $fake) === 1);
 ck('self-test: a web file with sceneCaptureState and fetch( is caught', preg_match(NOTICES, 'if (sceneCaptureState) fetch("/x")') === 1 && preg_match(TALKS, 'if (sceneCaptureState) fetch("/x")') === 1);
-ck('self-test: an action named screenshot_taken is caught', preg_match('/screenshot|screen_?capture/i', 'screenshot_taken') === 1);
+foreach (['screenshot_taken', 'report_capture', 'capture_report', 'report_screenshot', 'log_screen_capture', 'recording_started', 'screen_recording_event', 'capture_detected', 'notify_capture'] as $badName) {
+    ck("self-test: an action named $badName is caught", preg_match(CAPTURE_NAME, $badName) === 1);
+}
+foreach (['song_detail', 'app_status', 'admin_capture_exception_set', 'admin_capture_exceptions', 'offline_songs', 'service_session_start'] as $goodName) {
+    ck("self-test: the real action $goodName is NOT caught", preg_match(CAPTURE_NAME, $goodName) !== 1);
+}
+$swFake = ['appWeb/public_html/service-worker.js.php' => 'self.addEventListener("x", () => { if (sceneCaptureState) fetch("/y"); });'];
+$swOff = array_keys(array_filter($swFake, static fn($s) => preg_match(NOTICES, $s) === 1 && preg_match(TALKS, $s) === 1));
+ck('self-test: a service worker that notices a capture and fetches is caught', $swOff === ['appWeb/public_html/service-worker.js.php']);
 ck('self-test: a clean file is not caught', preg_match(NOTICES, 'function render() { return 1; }') !== 1);
 
 echo ($fail === 0 ? "\nPASS: capture no-reporting guard\n" : "\nFAIL: {$fail} check(s) failed\n");

@@ -79,10 +79,16 @@ function lh_call(array $ctx, string $channel, string $action, array $o = []): ar
         curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($o['body']));
     }
     curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
+    /* Response headers too (lower-case name => value), so a test can check Cache-Control. */
+    $respHeaders = [];
+    curl_setopt($ch, CURLOPT_HEADERFUNCTION, static function ($c, string $line) use (&$respHeaders): int {
+        if (str_contains($line, ':')) { [$k, $v] = explode(':', $line, 2); $respHeaders[strtolower(trim($k))] = trim($v); }
+        return strlen($line);
+    });
     $raw = (string)curl_exec($ch);
     $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
     $data = json_decode($raw, true);
-    return ['status' => $status, 'data' => is_array($data) ? $data : [], 'raw' => $raw];
+    return ['status' => $status, 'data' => is_array($data) ? $data : [], 'raw' => $raw, 'headers' => $respHeaders];
 }
 
 /** Seed: one church admin (token), one church, one venue, optional schedule, three songs. */

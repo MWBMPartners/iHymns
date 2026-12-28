@@ -68,6 +68,25 @@ try {
     $r = $post($gaTok, ['action' => 'set_capabilities', 'id' => $choir, 'cap_CanCaptureProtected' => '1']);
     ok($r['status'] === 400, 'the page refuses an ability with no site ticked (status ' . $r['status'] . ')');
 
+    echo "2b. renaming or deleting a group that carries the screenshot exception needs a global admin (plan 4.3, #2418 review)\n";
+    $nameOf = static fn(int $g): string => (string)$db->query("SELECT Name FROM tblUserGroups WHERE Id = $g")->fetch_row()[0];
+    $before = $nameOf($insiders);
+    $r = lh_call($ctx, 'alpha', 'admin_group_update', ['bearer' => $adminTok, 'body' => ['id' => $insiders, 'name' => 'Renamed by admin']]);
+    ok($r['status'] === 403 && $nameOf($insiders) === $before, 'API: an ordinary admin cannot rename the screenshot group (status ' . $r['status'] . ')');
+    $r = $post($adminTok, ['action' => 'update', 'id' => $insiders, 'name' => 'Renamed by admin']);
+    ok($r['status'] === 403 && $nameOf($insiders) === $before, 'page: an ordinary admin cannot rename the screenshot group (status ' . $r['status'] . ')');
+    $db->query("DELETE FROM tblUserGroupMemberships WHERE GroupId = $insiders");
+    $r = lh_call($ctx, 'alpha', 'admin_group_delete', ['bearer' => $adminTok, 'body' => ['id' => $insiders]]);
+    ok($r['status'] === 403 && (int)$db->query("SELECT COUNT(*) FROM tblUserGroups WHERE Id = $insiders")->fetch_row()[0] === 1, 'API: an ordinary admin cannot delete the screenshot group even when it is empty (status ' . $r['status'] . ')');
+    $r = $post($adminTok, ['action' => 'delete', 'id' => $insiders]);
+    ok($r['status'] === 403 && (int)$db->query("SELECT COUNT(*) FROM tblUserGroups WHERE Id = $insiders")->fetch_row()[0] === 1, 'page: an ordinary admin cannot delete the screenshot group even when it is empty (status ' . $r['status'] . ')');
+    $r = lh_call($ctx, 'alpha', 'admin_group_update', ['bearer' => $adminTok, 'body' => ['id' => $choir, 'name' => 'Choir renamed']]);
+    ok($r['status'] === 200 && $nameOf($choir) === 'Choir renamed', 'API: the same admin CAN rename an ordinary group (status ' . $r['status'] . ')');
+    $r = lh_call($ctx, 'alpha', 'admin_group_update', ['bearer' => $gaTok, 'body' => ['id' => $insiders, 'name' => 'Insiders renamed']]);
+    ok($r['status'] === 200 && $nameOf($insiders) === 'Insiders renamed', 'API: a global admin can rename the screenshot group (status ' . $r['status'] . ')');
+    $r = $post($gaTok, ['action' => 'delete', 'id' => $insiders]);
+    ok($r['status'] === 200 && (int)$db->query("SELECT COUNT(*) FROM tblUserGroups WHERE Id = $insiders")->fetch_row()[0] === 0, 'page: a global admin can delete the (empty) screenshot group (status ' . $r['status'] . ')');
+
     echo "3. the Access page (manage/access.php): each tab needs its own permission\n";
     $acc = static fn(string $tok, string $q) => lh_page($ctx, 'alpha', '/manage/access.php', ['cookie' => $tok, 'query' => $q]);
     $r = $acc($adminTok, '?tab=overview');

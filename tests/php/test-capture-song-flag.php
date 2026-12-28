@@ -19,6 +19,7 @@ declare(strict_types=1);
  *   M2 remove captureSongFlagsPrime() from the offline_songs case                 -> check 3 fails
  *   M3 add a new `case` that calls getSongById() with no flag and no allow-list   -> check 4 fails
  *   M4 delete the captureProtection property from api-docs.yaml                    -> check 5 fails
+ *   M5 remove captureAttachFlags() from random or songbook_export                   -> check 4 / 4b fails
  */
 
 $repo = dirname(__DIR__, 2);
@@ -60,27 +61,36 @@ $core = (string)file_get_contents($web . '/includes/capture_protection.php');
 chk('the song facts come from the ONE public-domain core (no second copy of the rule)',
     str_contains($core, 'pdScopeSongFactsMany(') && !preg_match('/PdConfirmedAt/', $core));
 
+chk('bulk_songs primes the facts of the whole book before the page loop (not one query per song)',
+    isset($cases['bulk_songs']) && preg_match('/captureSongFlagsPrime\(getDbMysqli\(\), .*?\);.*?foreach \(\$bulkSongs as \$bulkSong\)/s', $cases['bulk_songs']) === 1);
+chk('the one-statement reader reads in chunks, so a big book cannot break it', preg_match('/array_chunk\(.*?500\)/s', (string)file_get_contents($web . '/includes/pd_scope.php')) === 1);
+
 echo "4. every OTHER reply that reads song bodies is named, with a reason\n";
 /* Replies that read song bodies WITHOUT the builder. Plan section 3 puts the flag on the single-song reply and the offline
    batch, because those are what the apps read words from. Each other one is named here with why it is not flagged; a new one
    fails until somebody decides. Count-exact: a stale entry also fails. */
 $allow = [
-    'random'          => 'plain song of the day / random pick: a single opening line on a menu card, never protected (plan section 3)',
-    'songbook_export' => 'the website export of one songbook; the web gets a notice, not blocking, and apps read words through song_data and offline_songs',
-    'songs'           => 'a songbook song list for the website pages',
-    'bulk_songs'      => 'the website offline-save bundle of finished HTML pages, which carry the notice themselves',
+    'songs'           => 'a songbook list of SUMMARIES only (number, title, songbook): no words, so nothing to protect',
+    'bulk_songs'      => 'the website offline-save bundle of finished HTML pages (made by the song page itself), which carry the copyright notice themselves',
     'bulk_audio'      => 'a manifest of audio files, no words',
 ];
 $readers = '/->getSongById\(|->getSongs\(|->getRandomSong\(/';
 $unflagged = [];
 foreach ($cases as $name => $body) {
-    if (preg_match($readers, $body) === 1 && !str_contains($body, 'songDetailBuildForReader(')) { $unflagged[] = $name; }
+    if (preg_match($readers, $body) === 1 && !str_contains($body, 'songDetailBuildForReader(') && !str_contains($body, 'captureAttachFlags(')) { $unflagged[] = $name; }
 }
 sort($unflagged);
 $new   = array_values(array_diff($unflagged, array_keys($allow)));
 $stale = array_values(array_diff(array_keys($allow), $unflagged));
 chk('no reply reads song bodies without the flag unless it is named above', $new === [], 'unnamed: ' . implode(', ', $new));
 chk('no stale entry in the named list', $stale === [], 'stale: ' . implode(', ', $stale));
+
+echo "4b. the replies that hand over words by another route attach the flag through the ONE helper\n";
+chk('random attaches the flag with captureAttachFlags()', isset($cases['random']) && str_contains($cases['random'], 'captureAttachFlags('));
+chk('songbook_export attaches the flag with captureAttachFlags() AFTER the gating (so it is not stripped away)',
+    isset($cases['songbook_export']) && ($p1 = strrpos($cases['songbook_export'], 'accessApplySong')) !== false && ($p2 = strpos($cases['songbook_export'], 'captureAttachFlags(')) !== false && $p2 > $p1);
+chk('captureAttachFlags() asks for the facts of the whole list in one query (prime) and falls back to protected',
+    preg_match('/function captureAttachFlags\(.*?captureSongFlagsPrime\(.*?\x27words\x27 => true, \x27music\x27 => true/s', $core) === 1);
 
 echo "5. the API description\n";
 chk('api-docs.yaml documents captureProtection (words and music)', preg_match('/captureProtection:.*?words:.*?music:/s', $yaml) === 1);

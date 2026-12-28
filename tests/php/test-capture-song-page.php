@@ -42,6 +42,10 @@ try {
     ok($words($h), 'the words notice shows');
     ok($music($h), 'the sheet-music notice shows');
 
+    echo "2b. the offline bundle (bulk_songs) pages carry the notice too\n";
+    $bulk = (string)@file_get_contents($ctx['servers']['alpha'] . '/api.php?action=bulk_songs&songbook=CP', false, stream_context_create(['http' => ['header' => "X-Requested-With: XMLHttpRequest\r\nX-Test-Remote-Addr: 10.0.0.1\r\n"]]));
+    ok(str_contains($bulk, 'capture-notice-words'), 'a bulk_songs bundle contains the words notice (the bundle is made from the real song page; it carries no media, so no sheet-music notice)');
+
     echo "3. words ticked public domain but NOT confirmed: no copyright notice for the words\n";
     $db->query("UPDATE tblSongs SET LyricsPublicDomain = 1, LyricsPdConfirmedAt = NULL WHERE SongId = 'CP-1'");
     $h = $page();

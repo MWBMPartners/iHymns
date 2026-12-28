@@ -47,6 +47,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $roles = $submitted[$name] ?? [];
         if (!is_array($roles)) $roles = [];
         $newMap[$name] = array_values(array_intersect($ROLES, $roles));
+        /* #2418 review: some permissions stay global-admin only whatever is posted (the box is locked on the page,
+           and a hand-made request cannot change it either). */
+        if (in_array($name, ENTITLEMENTS_GLOBAL_ADMIN_ONLY, true)) {
+            $newMap[$name] = ['global_admin'];
+        }
         /* Safety: manage_entitlements must always retain at least one
            global_admin, otherwise the edit page becomes unreachable. */
         if ($name === 'manage_entitlements' && !in_array('global_admin', $newMap[$name], true)) {
@@ -332,6 +337,7 @@ $isGlobalAdmin = ($currentUser['role'] ?? '') === 'global_admin';
                                                name="ent[<?= htmlspecialchars($ent) ?>][]"
                                                value="<?= htmlspecialchars($r) ?>"
                                                <?= $checked ?>
+                                               <?= in_array($ent, ENTITLEMENTS_GLOBAL_ADMIN_ONLY, true) ? 'disabled' : '' ?>
                                                aria-label="<?= htmlspecialchars(roleLabel($r) . ' — ' . $entLbl) ?>">
                                     </td>
                                 <?php endforeach; ?>

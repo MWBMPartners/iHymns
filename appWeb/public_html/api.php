@@ -1329,6 +1329,9 @@ if ($action !== null) {
                    not "finish migrating" this to accessViewerContext — it would
                    only re-copy the delegate's bail/try/fail-open surface. */
                 $song    = contentGatingApply($song, $rndUid, $rndPlat, $rndPresence);
+                /* #2418 review: this reply carries the words, so it carries the screenshot flag too (the apps read it). */
+                require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'capture_protection.php';
+                $song = captureAttachFlags(getDbMysqli(), [$song])[0];
                 sendJson(['song' => $song]);
             }
             break;
@@ -1687,6 +1690,9 @@ if ($action !== null) {
                     }
                 }
             }
+            /* #2418 review: an export carries the words, so every song carries the screenshot flag (one query for the book). */
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'capture_protection.php';
+            $sbSongs = captureAttachFlags(getDbMysqli(), is_array($sbSongs) ? array_values($sbSongs) : []);
             sendJson(['songs' => $sbSongs, 'songbook' => $sbSongbook]);
             break;
 
@@ -2570,6 +2576,12 @@ if ($action !== null) {
                request (down from 1 + N), and ZERO getSongById() calls
                (down from N) — O(N) total, not O(N²). */
             $bulkIdIndex = array_flip(array_column($bulkSongs, 'id'));
+            /* #2418 review: each page shows the copyright notice, which needs the song's public-domain facts. Ask for the
+               whole book's facts in a few queries (in chunks) now, instead of one query per page inside the loop. */
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'capture_protection.php';
+            try {
+                captureSongFlagsPrime(getDbMysqli(), array_map('strval', array_column($bulkSongs, 'id')));
+            } catch (\Throwable $_capPrime) { /* the pages ask one by one if this fails: slower, never wrong */ }
             foreach ($bulkSongs as $bulkSong) {
                 $songId = $bulkSong['id'];
                 $song = $bulkSong;
@@ -18790,6 +18802,15 @@ if ($action !== null) {
                     break;
                 }
 
+                /* #2418 review / plan 4.3: renaming a group that carries the screenshot exception needs
+                   `manage_capture_exceptions`. The SAME check the page makes (userGroupRenameOrDeleteAllowed). */
+                require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'user_groups.php';
+                $renameAllowed = userGroupRenameOrDeleteAllowed($db, $authUser['Role'] ?? null, $id);
+                if (!$renameAllowed['ok']) {
+                    sendJson(['error' => $renameAllowed['error']], $renameAllowed['status']);
+                    break;
+                }
+
                 $stmt = $db->prepare('SELECT Id FROM tblUserGroups WHERE Name = ? AND Id <> ?');
                 $stmt->bind_param('si', $name, $id);
                 $stmt->execute();
@@ -18868,6 +18889,13 @@ if ($action !== null) {
                 }
 
                 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'user_groups.php';
+                /* #2418 review / plan 4.3: deleting a group that carries the screenshot exception needs
+                   `manage_capture_exceptions`. The SAME check the page makes (userGroupRenameOrDeleteAllowed). */
+                $deleteAllowed = userGroupRenameOrDeleteAllowed($db, $authUser['Role'] ?? null, $id);
+                if (!$deleteAllowed['ok']) {
+                    sendJson(['error' => $deleteAllowed['error']], $deleteAllowed['status']);
+                    break;
+                }
                 $members = userGroupMemberCount($db, $id);   // #2419: counts every membership, not only the old single column
                 if ($members > 0) {
                     sendJson([
@@ -19080,7 +19108,7 @@ if ($action !== null) {
 
         /* -----------------------------------------------------------------
          * Admin: screenshot exceptions given straight to one person (#2418, D-136)
-         * GET  admin_capture_exceptions            -> { exceptions: [...], pausedHere: bool }
+         * GET  admin_capture_exceptions            -> { exceptions: [...], holders: [...everyone who can capture], pausedHere: bool }
          * POST admin_capture_exception_set    { user_id, site, ends_at, reason? }   (ends_at REQUIRED, YYYY-MM-DD)
          * POST admin_capture_exception_remove { user_id, site? }                    (no site = every site)
          * All three need `manage_capture_exceptions` (global admins). Web twin: manage/capture-exceptions.php.
@@ -19095,7 +19123,14 @@ if ($action !== null) {
             try {
                 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'capture_protection.php';
                 $db = getDbMysqli();
-                sendJson(['exceptions' => captureExceptionList($db), 'ready' => captureExceptionsReady($db), 'pausedHere' => capturePausedHere()], 200, 'private, no-store');
+                $cxList = captureExceptionList($db);
+                $cxHolders = captureExceptionHolders($db);
+                if ($cxList === null || $cxHolders === null) {
+                    /* rule #35: a failed read is a 500, never an empty list that reads as "nobody" */
+                    sendJson(['error' => 'Could not read the exceptions.'], 500);
+                    break;
+                }
+                sendJson(['exceptions' => $cxList, 'holders' => $cxHolders, 'ready' => captureExceptionsReady($db), 'pausedHere' => capturePausedHere()], 200, 'private, no-store');
             } catch (\Throwable $e) {
                 error_log('[admin_capture_exceptions] ' . $e->getMessage());
                 sendJson(['error' => 'Could not read the exceptions.'], 500);

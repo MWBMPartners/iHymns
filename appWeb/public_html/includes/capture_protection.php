@@ -117,6 +117,38 @@ function captureSongFlag(\mysqli $db, string $songId): array
     return $cache[$songId] ?? ['words' => true, 'music' => true];
 }
 
+/**
+ * Put `captureProtection` on each song of a list that carries its words (songbook export, random pick): the facts of
+ * ALL the songs are asked for in ONE query, and an error means protected (both parts). A song with no id is left as
+ * it is. The apps read this flag to decide what to hide, so every reply that hands over words must carry it.
+ *
+ * @param list<array<string,mixed>> $songs
+ * @return list<array<string,mixed>>
+ */
+function captureAttachFlags(\mysqli $db, array $songs): array
+{
+    $ids = [];
+    foreach ($songs as $s) {
+        $id = is_array($s) ? (string)($s['id'] ?? '') : '';
+        if ($id !== '') { $ids[] = $id; }
+    }
+    try {
+        captureSongFlagsPrime($db, $ids);
+    } catch (\Throwable $e) {
+        /* any error: captureSongFlag() below answers protected for what it cannot read */
+    }
+    foreach ($songs as $i => $s) {
+        $id = is_array($s) ? (string)($s['id'] ?? '') : '';
+        if ($id === '') { continue; }
+        try {
+            $songs[$i]['captureProtection'] = captureSongFlag($db, $id);
+        } catch (\Throwable $e) {
+            $songs[$i]['captureProtection'] = ['words' => true, 'music' => true];
+        }
+    }
+    return $songs;
+}
+
 /** The plain words shown on the website under protected words (#2418, plan section 6). */
 const CAPTURE_NOTICE_WORDS = 'These words are under copyright. Please don\'t copy or share them without permission.';
 
@@ -298,8 +330,13 @@ function captureExceptionEndsAtParse(string $raw, ?int $now = null): array
         $d = \DateTimeImmutable::createFromFormat($fmt, str_replace('T', ' ', $raw), $utc);
     }
     /* createFromFormat() quietly rolls an impossible date (2026-02-31) forward; only the date as typed is accepted. */
-    if ($d === null || $d === false || $d->format('Y-m-d') !== substr(str_replace('T', ' ', $raw), 0, 10)) {
-        return ['ok' => false, 'value' => '', 'error' => 'The end date must look like 2026-12-31.'];
+    $typed = str_replace('T', ' ', $raw);
+    /* The date AND the clock as typed must come back unchanged: "12:75" would otherwise roll into the next hour, and
+       "24:30" into the next day, quietly giving a different end time from the one the admin meant. A time with no
+       seconds has :00. */
+    $expect = strlen($typed) === 10 ? $typed . ' 23:59:59' : (strlen($typed) === 16 ? $typed . ':00' : $typed);
+    if ($d === null || $d === false || $d->format('Y-m-d H:i:s') !== $expect) {
+        return ['ok' => false, 'value' => '', 'error' => 'The end date must be a real date and time, like 2026-12-31 or 2026-12-31 18:00.'];
     }
     $ts = $d->getTimestamp();
     if ($ts <= $now) {
@@ -392,10 +429,12 @@ function captureExceptionRemove(\mysqli $db, int $userId, ?string $site = null):
 
 /**
  * Everyone with a direct exception that has not ended, newest end date first (for the admin list).
+ * Returns null when the list cannot be read, so the page can SAY so; [] means there really are none (or the storage is
+ * not set up yet, which the page reports separately).
  *
- * @return list<array{userId:int,username:string,displayName:string,site:string,endsAt:string,reason:string,addedAt:string,addedBy:?int}>
+ * @return list<array{userId:int,username:string,displayName:string,site:string,endsAt:string,reason:string,addedAt:string,addedBy:?int}>|null
  */
-function captureExceptionList(\mysqli $db): array
+function captureExceptionList(\mysqli $db): ?array
 {
     if (!captureExceptionsReady($db)) { return []; }
     try {
@@ -416,6 +455,47 @@ function captureExceptionList(\mysqli $db): array
         }
         return $out;
     } catch (\Throwable $e) {
-        return [];
+        return null;
     }
+}
+
+/**
+ * EVERYONE who may take screenshots of protected songs right now, by every route, for the admin's read-only list
+ * (#2418 review, plan 4.3: "the page lists everyone with an exception, through which group, since when and until when"):
+ * global admins (active accounts), people in a group that carries the ability (memberships not ended), and direct
+ * exceptions. Each person has one entry with every way they hold it. Null = the list could not be read (say so; do NOT
+ * show "nobody").
+ *
+ * @return list<array{userId:int,username:string,displayName:string,ways:list<array{kind:string,label:string,sites:list<string>,since:?string,until:?string}>}>|null
+ */
+function captureExceptionHolders(\mysqli $db): ?array
+{
+    $people = [];
+    $add = static function (int $id, string $user, string $display, array $way) use (&$people): void {
+        $people[$id] ??= ['userId' => $id, 'username' => $user, 'displayName' => $display, 'ways' => []];
+        $people[$id]['ways'][] = $way;
+    };
+    try {
+        $r = $db->query("SELECT `Id`, `Username`, `DisplayName` FROM `tblUsers` WHERE `Role` = 'global_admin' AND `IsActive` = 1 ORDER BY `Username` ASC");
+        foreach ($r->fetch_all(MYSQLI_ASSOC) as $u) {
+            $add((int)$u['Id'], (string)$u['Username'], (string)$u['DisplayName'],
+                 ['kind' => 'admin', 'label' => 'Global admin', 'sites' => USER_GROUP_SITES, 'since' => null, 'until' => null]);
+        }
+    } catch (\Throwable $e) {
+        return null;
+    }
+    $groups = userGroupCapabilityHolders($db, 'CanCaptureProtected');
+    if ($groups === null) { return null; }
+    foreach ($groups as $g) {
+        $add($g['userId'], $g['username'], $g['displayName'],
+             ['kind' => 'group', 'label' => 'Group: ' . $g['groupName'], 'sites' => $g['sites'], 'since' => $g['addedAt'], 'until' => $g['endsAt']]);
+    }
+    $direct = captureExceptionList($db);
+    if ($direct === null) { return null; }
+    foreach ($direct as $x) {
+        $add($x['userId'], $x['username'], $x['displayName'],
+             ['kind' => 'person', 'label' => 'Given directly', 'sites' => $x['site'] === 'all' ? USER_GROUP_SITES : [$x['site']], 'since' => $x['addedAt'], 'until' => $x['endsAt']]);
+    }
+    uasort($people, static fn(array $a, array $b): int => strcasecmp($a['username'], $b['username']));
+    return array_values($people);
 }

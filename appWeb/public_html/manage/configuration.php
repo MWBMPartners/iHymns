@@ -187,6 +187,9 @@ $testResult  = null;   /* ['ok' => bool, 'message' => string]|null */
    from "the handler ran and rejected the input" (422) without regex-matching
    $saveError's prose (rule #35 — branch on a status/flag, never a sentence). */
 $csrfFailed  = false;
+/* #2418 review — set when a handler refuses because the person lacks the permission it needs (the screenshot pause),
+   so the respond=json envelope answers 403 and not 422 (rule #35: the status says the KIND of failure). */
+$entitlementDenied = false;
 
 /* #1304 — defence-in-depth: does an SMTP host resolve to a private/reserved
    network address? Used to WARN (never block) on save — an admin pointing the
@@ -1295,6 +1298,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             try {
                 if (!userHasEntitlement('manage_capture_exceptions', $currentUser['role'] ?? null)) {
                     http_response_code(403);
+                    $entitlementDenied = true;
                     $saveError = 'Only a global admin can pause screenshot protection.';
                 } else {
                     $cpOut = [];
@@ -1558,7 +1562,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
    prose, never a second copy of either message. */
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && (string)($_POST['respond'] ?? '') === 'json') {
     header('Content-Type: application/json; charset=UTF-8');
-    if ($csrfFailed) {
+    if ($csrfFailed || $entitlementDenied) {
         http_response_code(403);
     } elseif ($saveError !== '') {
         http_response_code(422);

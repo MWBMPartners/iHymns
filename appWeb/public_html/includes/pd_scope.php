@@ -372,20 +372,27 @@ function pdScopeSongFactsMany(\mysqli $db, array $songIds): array
     if ($out === []) { return $out; }
     try {
         if (!pdScopeColsReady($db)) { return $out; }
-        $ids = array_keys($out);
-        $ph  = implode(',', array_fill(0, count($ids), '?'));
-        /* @deleted-visible: @disabled-visible: reads the confirmation facts of already-identified songs to decide how much of each a restricted viewer may see (#2280) */
-        $st = $db->prepare(
-            "SELECT `SongId`, (`LyricsPublicDomain` = 1 AND `LyricsPdConfirmedAt` IS NOT NULL),
-                    (`MusicPublicDomain` = 1 AND `MusicPdConfirmedAt` IS NOT NULL)
-               FROM `tblSongs` WHERE `SongId` IN ({$ph})"
-        );
-        $st->bind_param(str_repeat('s', count($ids)), ...$ids);
-        $st->execute();
-        foreach ($st->get_result()->fetch_all(MYSQLI_NUM) as $row) {
-            $out[(string)$row[0]] = ['lyrics' => (int)$row[1] === 1, 'music' => (int)$row[2] === 1];
+        /* Song ids match without regard to capital letters (the database's own collation, as the one-song lookup always
+           did), so the answer is filed under every spelling that was asked for. */
+        $byLower = [];
+        foreach (array_keys($out) as $asked) { $byLower[mb_strtolower((string)$asked)][] = (string)$asked; }
+        foreach (array_chunk(array_keys($byLower), 500) as $chunk) {
+            $ph = implode(',', array_fill(0, count($chunk), '?'));
+            /* @deleted-visible: @disabled-visible: reads the confirmation facts of already-identified songs to decide how much of each a restricted viewer may see (#2280) */
+            $st = $db->prepare(
+                "SELECT `SongId`, (`LyricsPublicDomain` = 1 AND `LyricsPdConfirmedAt` IS NOT NULL),
+                        (`MusicPublicDomain` = 1 AND `MusicPdConfirmedAt` IS NOT NULL)
+                   FROM `tblSongs` WHERE `SongId` IN ({$ph})"
+            );
+            $st->bind_param(str_repeat('s', count($chunk)), ...$chunk);
+            $st->execute();
+            foreach ($st->get_result()->fetch_all(MYSQLI_NUM) as $row) {
+                foreach ($byLower[mb_strtolower((string)$row[0])] ?? [] as $asked) {
+                    $out[$asked] = ['lyrics' => (int)$row[1] === 1, 'music' => (int)$row[2] === 1];
+                }
+            }
+            $st->close();
         }
-        $st->close();
         return $out;
     } catch (\Throwable $e) {
         $bad = [];

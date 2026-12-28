@@ -277,6 +277,50 @@ function userGroupCapabilityGrants(\mysqli $db, int $userId, string $cap, string
 }
 
 /**
+ * Everyone who holds an ability through a group right now (active accounts, memberships that have not ended, groups that
+ * carry the ability), with the group, its sites and since when (#2418 review: the exceptions page lists them). Read-only.
+ * Only THIS file reads the membership table. Returns null when it cannot be read (the caller says so; it is NOT "nobody").
+ *
+ * @return list<array{userId:int,username:string,displayName:string,groupName:string,sites:list<string>,addedAt:string,endsAt:?string}>|null
+ */
+function userGroupCapabilityHolders(\mysqli $db, string $cap): ?array
+{
+    if (!isset(GROUP_CAPS[$cap])) {
+        return [];
+    }
+    try {
+        if (!userGroupsReady($db)) {
+            return [];
+        }
+        $st = $db->prepare(
+            'SELECT u.`Id` AS UserId, u.`Username`, u.`DisplayName`, g.`Name`, g.`Capabilities`, g.`CapSites`, m.`AddedAt`, m.`EndsAt`
+               FROM `tblUserGroupMemberships` m
+               JOIN `tblUserGroups` g ON g.`Id` = m.`GroupId`
+               JOIN `tblUsers` u ON u.`Id` = m.`UserId`
+              WHERE ' . userGroupsLiveSql('m') . ' AND g.`Capabilities` IS NOT NULL AND u.`IsActive` = 1
+              ORDER BY u.`Username` ASC, g.`Name` ASC'
+        );
+        $st->execute();
+        $rows = $st->get_result()->fetch_all(MYSQLI_ASSOC);
+        $st->close();
+        $out = [];
+        foreach ($rows as $r) {
+            $caps = userGroupCapsParse($r['Capabilities']);
+            if (empty($caps[$cap])) { continue; }
+            $out[] = [
+                'userId' => (int)$r['UserId'], 'username' => (string)$r['Username'], 'displayName' => (string)$r['DisplayName'],
+                'groupName' => (string)$r['Name'],
+                'sites' => userGroupSitesParse($r['CapSites'] !== null ? (string)$r['CapSites'] : null),
+                'addedAt' => (string)$r['AddedAt'], 'endsAt' => $r['EndsAt'] !== null ? (string)$r['EndsAt'] : null,
+            ];
+        }
+        return $out;
+    } catch (\Throwable $e) {
+        return null;
+    }
+}
+
+/**
  * Is the person in a group that has this site ticked (Alpha / Beta)? Used by the invite-only gate (#2419, D-133).
  * Looks at memberships that have not ended. Before the several-groups migration it falls back to the person's one
  * old group. FAILS CLOSED: any error means "no".
@@ -436,6 +480,29 @@ function userGroupCapsIncludeProtected(array $caps): bool
  */
 function userGroupMembershipChangeAllowed(\mysqli $db, ?string $actorRole, int $groupId): array
 {
+    return userGroupProtectedChangeAllowed($db, $actorRole, $groupId, 'add people to it');
+}
+
+/**
+ * May this actor rename or delete this group, or change its access ticks? Same rule as adding a member (plan 4.3,
+ * D-131): a group that carries the screenshot exception needs `manage_capture_exceptions`, because deleting or
+ * renaming it quietly changes who has the exception. One rule for the page and the API.
+ *
+ * @return array{ok:bool,status:int,error:string}
+ */
+function userGroupRenameOrDeleteAllowed(\mysqli $db, ?string $actorRole, int $groupId): array
+{
+    return userGroupProtectedChangeAllowed($db, $actorRole, $groupId, 'rename it, change it or delete it');
+}
+
+/**
+ * The ONE check behind both: a group that carries a protected ability may only be changed by someone with
+ * `manage_capture_exceptions`. A group that cannot be read is refused (fail closed).
+ *
+ * @return array{ok:bool,status:int,error:string}
+ */
+function userGroupProtectedChangeAllowed(\mysqli $db, ?string $actorRole, int $groupId, string $what): array
+{
     try {
         $st = $db->prepare('SELECT `Id` FROM `tblUserGroups` WHERE `Id` = ?');
         $st->bind_param('i', $groupId);
@@ -454,7 +521,7 @@ function userGroupMembershipChangeAllowed(\mysqli $db, ?string $actorRole, int $
     }
     if (userGroupCapsIncludeProtected($groupCaps) && !userHasEntitlement('manage_capture_exceptions', $actorRole)) {
         return ['ok' => false, 'status' => 403,
-                'error' => 'This group gives the screenshot exception, so only a global admin can add people to it.'];
+                'error' => 'This group gives the screenshot exception, so only a global admin can ' . $what . '.'];
     }
     return ['ok' => true, 'status' => 200, 'error' => ''];
 }

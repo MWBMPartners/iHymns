@@ -41,6 +41,13 @@ try {
     foreach (($r['data']['results'] ?? []) as $row) { $flags[$row['id'] ?? ''] = $row['song']['captureProtection'] ?? null; }
     ok(($flags['CP-1'] ?? null) === ['words' => true, 'music' => true] && ($flags['CP-2'] ?? null) === ['words' => false, 'music' => true], 'the offline batch carries the flag for every song');
 
+    $r = lh_call($ctx, 'alpha', 'songbook_export', ['query' => '&abbr=CP']);
+    $ex = [];
+    foreach (($r['data']['songs'] ?? []) as $row) { $ex[$row['id'] ?? ''] = $row['captureProtection'] ?? null; }
+    ok($r['status'] === 200 && ($ex['CP-1'] ?? null) === ['words' => true, 'music' => true] && ($ex['CP-2'] ?? null) === ['words' => false, 'music' => true] && count($ex) === 3, 'songbook_export carries the flag on every song: ' . json_encode($ex));
+    $r = lh_call($ctx, 'alpha', 'random', ['query' => '&songbook=CP']);
+    ok($r['status'] === 200 && is_array($r['data']['song']['captureProtection'] ?? null) && array_keys($r['data']['song']['captureProtection']) === ['words', 'music'], 'random carries the flag: ' . substr($r['raw'], 0, 100));
+
     echo "2. app_status\n";
     $r = lh_call($ctx, 'alpha', 'app_status');
     ok($r['status'] === 200 && !array_key_exists('captureAllowedUntil', $r['data']) && !array_key_exists('captureProtectionPaused', $r['data']), 'anonymous: no capture fields at all');
@@ -49,6 +56,10 @@ try {
     $r = lh_call($ctx, 'alpha', 'app_status', ['bearer' => $adminTok]);
     ok(!array_key_exists('captureAllowedUntil', $r['data']), 'an ordinary admin: not allowed, field absent');
     $r = lh_call($ctx, 'alpha', 'app_status', ['bearer' => $gaTok]);
+    $cc = strtolower((string)($r['headers']['cache-control'] ?? ''));
+    ok(isset($r['data']['captureAllowedUntil']) && str_contains($cc, 'private') && str_contains($cc, 'no-store'), "a reply that names a person's end time is private and not stored (Cache-Control: $cc)");
+    $r2 = lh_call($ctx, 'alpha', 'app_status');
+    ok(!str_contains(strtolower((string)($r2['headers']['cache-control'] ?? '')), 'no-store'), 'the anonymous reply is still shareable (no no-store added)');
     $until = (string)($r['data']['captureAllowedUntil'] ?? '');
     $secs = $until !== '' ? strtotime($until) - time() : -1;
     ok($secs > 3 * 86400 - 120 && $secs <= 3 * 86400 + 5, "a global admin is told three days ahead ($until)");
@@ -87,7 +98,54 @@ try {
     $r = lh_call($ctx, 'alpha', 'app_status');
     ok(!array_key_exists('captureProtectionPaused', $r['data']), 'not paused: field absent');
 
-    /* The song-page notice itself is guarded by test-capture-song-flag.php (source level): the seeded songs have no lyric lines, and the notice only shows beside lyrics. */
+    echo "5. the exceptions page, the pause and the permissions page, over real requests (#2418 review)\n";
+    /* Give ordinary admins the right to open the Configuration and Staff permissions pages (a global admin may do this),
+       and try to hand them the screenshot permission as well: that one must stay global-admin only. */
+    $db->query("INSERT INTO tblAppSettings (SettingKey, SettingValue) VALUES ('entitlements_overrides', '{\"manage_configuration\":[\"admin\",\"global_admin\"],\"manage_entitlements\":[\"admin\",\"global_admin\"],\"manage_capture_exceptions\":[\"admin\",\"global_admin\"]}')");
+    $countEx = static fn(): int => (int)$db->query('SELECT COUNT(*) FROM tblCaptureExceptions')->fetch_row()[0];
+    $r = lh_page($ctx, 'alpha', '/manage/capture-exceptions.php', ['cookie' => $adminTok, 'post' => ['action' => 'set', 'user_id' => 2, 'site' => 'alpha', 'ends_at' => $tomorrow, 'reason' => 'x']]);
+    ok($r['status'] === 403 && $countEx() === 0, 'PAGE: an ordinary admin posting an exception gets 403 and nothing is saved, even with a saved list that names admins (status ' . $r['status'] . ')');
+    $r = lh_page($ctx, 'alpha', '/manage/capture-exceptions.php', ['cookie' => $adminTok]);
+    ok($r['status'] === 403, 'PAGE: an ordinary admin cannot even open the exceptions page (status ' . $r['status'] . ')');
+    $r = lh_page($ctx, 'alpha', '/manage/capture-exceptions.php', ['cookie' => $gaTok, 'post' => ['action' => 'set', 'user_id' => 2, 'site' => 'alpha', 'ends_at' => $tomorrow, 'reason' => 'x']]);
+    ok($r['status'] === 200 && $countEx() === 1, 'PAGE: a global admin can save one (status ' . $r['status'] . ')');
+    $r = lh_page($ctx, 'alpha', '/manage/capture-exceptions.php', ['cookie' => $adminTok, 'post' => ['action' => 'remove', 'user_id' => 2, 'site' => 'alpha']]);
+    ok($r['status'] === 403 && $countEx() === 1, 'PAGE: an ordinary admin cannot end one (status ' . $r['status'] . ')');
+    $db->query('DELETE FROM tblCaptureExceptions');
+    $r = lh_call($ctx, 'alpha', 'admin_capture_exception_set', ['bearer' => $adminTok, 'body' => $body]);
+    ok($r['status'] === 403, 'API: a saved permissions list naming admins does not open the exception API (status ' . $r['status'] . ')');
+
+    $pauseVal = static fn(): string => (string)($db->query("SELECT SettingValue FROM tblAppSettings WHERE SettingKey = 'capture_protection_paused_channels'")->fetch_row()[0] ?? '');
+    $r = lh_page($ctx, 'alpha', '/manage/configuration.php', ['cookie' => $adminTok, 'post' => ['action' => 'save_capture_pause', 'respond' => 'json', 'capture_pause_ch' => ['alpha']]]);
+    $j = json_decode($r['raw'], true);
+    ok($r['status'] === 403 && ($j['ok'] ?? null) === false && $pauseVal() === 'none', 'PAUSE: an ordinary admin who may open Configuration still cannot pause protection: 403 as JSON, setting unchanged (status ' . $r['status'] . ', value ' . $pauseVal() . ')');
+    $r = lh_page($ctx, 'alpha', '/manage/configuration.php', ['cookie' => $adminTok, 'post' => ['action' => 'save_capture_pause', 'capture_pause_ch' => ['alpha']]]);
+    ok($r['status'] === 403 && $pauseVal() === 'none', 'PAUSE: the same refusal from the normal form post (status ' . $r['status'] . ')');
+    $r = lh_page($ctx, 'alpha', '/manage/configuration.php', ['cookie' => $gaTok, 'post' => ['action' => 'save_capture_pause', 'respond' => 'json', 'capture_pause_ch' => ['alpha']]]);
+    $j = json_decode($r['raw'], true);
+    ok($r['status'] === 200 && ($j['ok'] ?? null) === true && $pauseVal() === 'alpha', 'PAUSE: a global admin can pause (status ' . $r['status'] . ')');
+    $db->query("UPDATE tblAppSettings SET SettingValue = 'none' WHERE SettingKey = 'capture_protection_paused_channels'");
+
+    /* The staff permissions page cannot hand the screenshot permission to anyone else. */
+    $r = lh_page($ctx, 'alpha', '/manage/entitlements.php', ['cookie' => $adminTok, 'post' => ['ent' => ['manage_capture_exceptions' => ['admin', 'global_admin'], 'manage_entitlements' => ['admin', 'global_admin']]]]);
+    $saved = json_decode((string)$db->query("SELECT SettingValue FROM tblAppSettings WHERE SettingKey = 'entitlements_overrides'")->fetch_row()[0], true);
+    ok(($saved['manage_capture_exceptions'] ?? null) === ['global_admin'], 'PERMISSIONS: saving the permissions list always keeps the screenshot permission global-admin only (saved: ' . json_encode($saved['manage_capture_exceptions'] ?? null) . ', status ' . $r['status'] . ')');
+    $r = lh_call($ctx, 'alpha', 'admin_capture_exceptions', ['bearer' => $adminTok]);
+    ok($r['status'] === 403, 'PERMISSIONS: and an ordinary admin is still refused (status ' . $r['status'] . ')');
+
+    echo "6. the page lists everyone, and says so when it cannot read\n";
+    $r = lh_page($ctx, 'alpha', '/manage/capture-exceptions.php', ['cookie' => $gaTok]);
+    ok($r['status'] === 200 && str_contains($r['raw'], 'id="capture-holders"') && str_contains($r['raw'], 'Global admin') && str_contains($r['raw'], 'gadmin'), 'the page lists the global admin under "Everyone who can take screenshots now"');
+    $r = lh_call($ctx, 'alpha', 'admin_capture_exceptions', ['bearer' => $gaTok]);
+    $hold = array_column($r['data']['holders'] ?? [], null, 'username');
+    ok($r['status'] === 200 && isset($hold['gadmin']) && ($hold['gadmin']['ways'][0]['kind'] ?? '') === 'admin', 'the API list carries the same everyone-list');
+    $db->query('ALTER TABLE tblCaptureExceptions DROP COLUMN Reason');   /* break the read on purpose */
+    $r = lh_page($ctx, 'alpha', '/manage/capture-exceptions.php', ['cookie' => $gaTok]);
+    ok($r['status'] === 200 && str_contains($r['raw'], 'could not be read') && !str_contains($r['raw'], 'Nobody has a direct exception') && !str_contains($r['raw'], 'Nobody can take screenshots'), 'a list that cannot be read shows an error, never "Nobody has a direct exception"');
+    $r = lh_call($ctx, 'alpha', 'admin_capture_exceptions', ['bearer' => $gaTok]);
+    ok($r['status'] === 500, 'the API answers 500, not an empty list, when it cannot read (status ' . $r['status'] . ')');
+
+    /* The song-page notice itself is proved by test-capture-song-page.php, which renders the real page with words and sheet music. */
 } finally {
     lh_stop($ctx);
 }

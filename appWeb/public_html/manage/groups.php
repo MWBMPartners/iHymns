@@ -78,6 +78,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $aW   = !empty($_POST['access_rtw'])   ? 1 : 0;
                 if ($id <= 0) { $error = 'Group id missing.'; break; }
                 if ($name === '') { $error = 'Name is required.'; break; }
+                /* #2418 review / plan 4.3: renaming a group that carries the screenshot exception needs a global admin. */
+                $allowedRename = userGroupRenameOrDeleteAllowed($db, $currentUser['role'] ?? null, $id);
+                if (!$allowedRename['ok']) { $error = $allowedRename['error']; http_response_code((int)$allowedRename['status']); break; }
 
                 $stmt = $db->prepare('SELECT Id FROM tblUserGroups WHERE Name = ? AND Id <> ?');
                 $stmt->bind_param('si', $name, $id);
@@ -101,6 +104,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             case 'delete': {
                 $id = (int)($_POST['id'] ?? 0);
+                /* #2418 review / plan 4.3: deleting a group that carries the screenshot exception needs a global admin. */
+                $allowedDelete = userGroupRenameOrDeleteAllowed($db, $currentUser['role'] ?? null, $id);
+                if (!$allowedDelete['ok']) { $error = $allowedDelete['error']; http_response_code((int)$allowedDelete['status']); break; }
 
                 $stmt = $db->prepare('SELECT Name FROM tblUserGroups WHERE Id = ?');
                 $stmt->bind_param('i', $id);

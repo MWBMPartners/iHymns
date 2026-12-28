@@ -59,6 +59,13 @@ function caseBlocks(string $src): array
     return $o;
 }
 
+/** Source with block comments, line comments and `*` doc lines removed, so only real code is compared. */
+function codeOnly(string $src): string
+{
+    $src = (string)preg_replace('~/\*.*?\*/~s', '', $src);
+    return (string)preg_replace('~(?<![:\'"])//[^\n]*~', '', $src);
+}
+
 const CALLS = '/\bcaptureException(?:Set|Remove)\(/';
 const GATE  = "/userHasEntitlement\\('manage_capture_exceptions'/";
 
@@ -87,15 +94,20 @@ foreach ($apiCases as $name => $body) {
 sort($apiCalling);
 ck('the API actions that call the writes are found', $apiCalling === ['admin_capture_exception_remove', 'admin_capture_exception_set'], implode(', ', $apiCalling));
 foreach ($apiCalling as $name) {
-    $body = (string)$apiCases[$name];
+    $body = codeOnly((string)$apiCases[$name]);
     $posGate = preg_match(GATE, $body, $gm, PREG_OFFSET_CAPTURE) ? $gm[0][1] : -1;
     $posCall = preg_match(CALLS, $body, $cm2, PREG_OFFSET_CAPTURE) ? $cm2[0][1] : -1;
     ck("api action {$name} asks for manage_capture_exceptions BEFORE it writes", $posGate >= 0 && $posCall > $posGate);
 }
-$page = $files['appWeb/public_html/manage/capture-exceptions.php'];
+$page = codeOnly($files['appWeb/public_html/manage/capture-exceptions.php']);
 $pgGate = preg_match(GATE, $page, $pm, PREG_OFFSET_CAPTURE) ? $pm[0][1] : -1;
-$pgCall = preg_match(CALLS, preg_replace('~/\*.*?\*/~s', '', $page), $pc, PREG_OFFSET_CAPTURE) ? $pc[0][1] : -1;
-ck('the manage page gates the whole page on manage_capture_exceptions before any write', $pgGate >= 0 && $pgCall >= 0 && str_contains(substr($page, 0, 2500), "manage_capture_exceptions") );
+$pgCall = preg_match(CALLS, $page, $pc, PREG_OFFSET_CAPTURE) ? $pc[0][1] : -1;
+$pgPost = strpos($page, "REQUEST_METHOD'] === 'POST'");
+$pgDeny = strpos($page, "adminDenyEntitlement('manage_capture_exceptions')");
+/* ORDER, not "near the top": the check comes first, then it refuses (exits), and only after that is the form handled and any write called. */
+ck('the manage page: the entitlement check, its refusal, the POST handling and the first write come in that order',
+    $pgGate >= 0 && $pgDeny !== false && $pgPost !== false && $pgCall >= 0 && $pgGate < $pgDeny && $pgDeny < $pgPost && $pgPost < $pgCall,
+    "gate=$pgGate deny=" . var_export($pgDeny, true) . " post=" . var_export($pgPost, true) . " call=$pgCall");
 ck('the entitlement is global-admin only', preg_match("/'manage_capture_exceptions'\s*=>\s*\['global_admin'\]/", $files['appWeb/public_html/includes/entitlements.php']) === 1);
 $listing = $apiCases['admin_capture_exceptions'] ?? '';
 ck('even the READ action (the list) needs manage_capture_exceptions', preg_match(GATE, $listing) === 1);
@@ -104,15 +116,35 @@ echo "3. the pause is global-admin only and web-only\n";
 $cfg = $files['appWeb/public_html/manage/configuration.php'];
 preg_match("/elseif \\(\\\$action === 'save_capture_pause'\\) \\{(.*?)\\} elseif \\(\\\$action ===/s", $cfg, $pz);
 ck('the save_capture_pause handler asks for manage_capture_exceptions', isset($pz[1]) && preg_match(GATE, $pz[1]) === 1);
+$setKeyFiles = [];
 $setKeyWriters = [];
 foreach ($files as $path => $src) {
-    if (str_contains($path, '/tests/') ) { continue; }
-    if (preg_match('/CAPTURE_PAUSE_SETTING_KEY|capture_protection_paused_channels/', $src) === 1) { $setKeyWriters[] = $path; }
+    if (str_contains($path, '/tests/')) { continue; }
+    $code = codeOnly($src);
+    if (preg_match('/CAPTURE_PAUSE_SETTING_KEY|capture_protection_paused_channels/', $code) !== 1) { continue; }
+    $setKeyFiles[] = $path;
+    /* a WRITE: the key and a settings-write call (the page's closure, the shared core or a raw statement) in one file */
+    if (preg_match('/\$saveSetting\(|setAppSetting\(|saveAppSetting\(|updateAppSetting\(|INSERT\s+INTO\s+`?tblAppSettings|UPDATE\s+`?tblAppSettings/i', $code) === 1) { $setKeyWriters[] = $path; }
 }
-sort($setKeyWriters);
-ck('the pause setting is written only by the configuration page (never an API action)', !in_array('appWeb/public_html/api.php', $setKeyWriters, true)
-    && !preg_match('/saveSetting\(|setAppSetting\(/', (string)preg_replace('~/\*.*?\*/~s', '', $files['appWeb/public_html/api.php'] ? (preg_match('/case \'app_status\':(.*?)case \'/s', $files['appWeb/public_html/api.php'], $as) ? $as[1] : '') : '')),
-    implode(', ', $setKeyWriters));
+sort($setKeyFiles); sort($setKeyWriters);
+ck('the files that name the pause setting are exactly the core and the configuration page',
+    $setKeyFiles === ['appWeb/public_html/includes/capture_protection.php', 'appWeb/public_html/manage/configuration.php'], implode(', ', $setKeyFiles));
+ck('only the configuration page writes the pause setting (never an API action, never the core)',
+    $setKeyWriters === ['appWeb/public_html/manage/configuration.php'], implode(', ', $setKeyWriters));
+/* the page's write comes AFTER its entitlement check inside the one handler (order, not presence) */
+$cfgCode = codeOnly($cfg);
+preg_match("/elseif \\(\\\$action === 'save_capture_pause'\\) \\{(.*?)\\} elseif \\(\\\$action ===/s", $cfgCode, $pz2);
+$pzBody = $pz2[1] ?? '';
+$pzGate = preg_match(GATE, $pzBody, $g2, PREG_OFFSET_CAPTURE) ? $g2[0][1] : -1;
+$pzWrite = strpos($pzBody, '$saveSetting(');
+ck('inside the pause handler the entitlement check comes before the write', $pzGate >= 0 && $pzWrite !== false && $pzGate < $pzWrite, "gate=$pzGate write=" . var_export($pzWrite, true));
+
+echo "3b. the admin help explains the exceptions page and the pause\n";
+$helpSrc = (string)file_get_contents($web . '/manage/help.php');
+preg_match('/<section id="capture-exceptions".*?<\/section>/s', $helpSrc, $hs);
+$hsText = $hs[0] ?? '';
+ck('help.php has a "capture-exceptions" section in its table of contents and body', str_contains($helpSrc, "'id'    => 'capture-exceptions'") && $hsText !== '');
+ck('...that explains the end date, ending one, the three-day limit and the pause', $hsText !== '' && str_contains($hsText, 'end date') && str_contains($hsText, 'three days') && stripos($hsText, 'pause') !== false && stripos($hsText, 'everyone who can take screenshots') !== false);
 
 echo "4. migration and schema.sql agree\n";
 $mig = (string)file_get_contents($repo . '/appWeb/.sql/migrate-capture-exceptions.php');
@@ -136,5 +168,10 @@ $driftMig = str_replace('EndsAt     DATETIME     NOT NULL', 'EndsAt     DATETIME
 preg_match('/CREATE TABLE tblCaptureExceptions \((.*?)\) ENGINE/s', $driftMig, $dm);
 ck('self-test: a drifted migration is noticed', !isset($dm[1], $sm[1]) || $norm($dm[1]) !== $norm($sm[1]));
 
+/* (the page-order check is proved on the REAL file by moving a write above the gate, and by removing the pause check: both go red) */
+$rogueSet = $files; $rogueSet['appWeb/public_html/api.php'] .= "\n\$saveSetting(\$db, 'capture_protection_paused_channels', 'none');";
+$rogueWriters = [];
+foreach ($rogueSet as $path => $src) { $c = codeOnly($src); if (preg_match('/capture_protection_paused_channels/', $c) === 1 && preg_match('/\$saveSetting\(|setAppSetting\(/', $c) === 1) { $rogueWriters[] = $path; } }
+ck('self-test: a second writer of the pause setting is noticed', in_array('appWeb/public_html/api.php', $rogueWriters, true));
 echo ($fail === 0 ? "\nPASS: capture exception gates\n" : "\nFAIL: {$fail} check(s) failed\n");
 exit($fail === 0 ? 0 : 1);

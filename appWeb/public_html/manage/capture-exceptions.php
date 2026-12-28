@@ -74,6 +74,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $ready      = captureExceptionsReady($db);
 $exceptions = captureExceptionList($db);
+$holders    = captureExceptionHolders($db);
+/* null = the list could not be read: say so, never "nobody" (a wrong "nobody" would hide who has the exception). */
+$listFailed = $exceptions === null;
+$holdersFailed = $holders === null;
+$exceptions = $exceptions ?? [];
+$holders = $holders ?? [];
 $csrf       = csrfToken();
 $siteLabels = ['alpha' => 'Alpha (dev)', 'beta' => 'Beta', 'production' => 'Live', 'all' => 'All three sites'];
 ?>
@@ -113,7 +119,9 @@ $siteLabels = ['alpha' => 'Alpha (dev)', 'beta' => 'Beta', 'production' => 'Live
 
         <div class="card-admin p-3 mb-4">
             <h2 class="h6 mb-3"><i aria-hidden="true" class="bi bi-people me-2"></i>People allowed now (<?= count($exceptions) ?>)</h2>
-            <?php if (!$exceptions): ?>
+            <?php if ($listFailed): ?>
+                <div class="alert alert-danger mb-0" role="alert">The list of direct exceptions could not be read, so this page cannot say who has one. Nothing was changed. Try again, and check the server logs if it keeps happening.</div>
+            <?php elseif (!$exceptions): ?>
                 <p class="text-muted small mb-0">Nobody has a direct exception.</p>
             <?php else: ?>
                 <div class="table-responsive">
@@ -151,6 +159,43 @@ $siteLabels = ['alpha' => 'Alpha (dev)', 'beta' => 'Beta', 'production' => 'Live
                                 </td>
                             </tr>
                         <?php endforeach; ?>
+                    </tbody>
+                </table>
+                </div>
+            <?php endif; ?>
+        </div>
+
+        <!-- Everyone who can take screenshots, by every route (read-only; plan 4.3) -->
+        <div class="card-admin p-3 mb-4" id="capture-holders">
+            <h2 class="h6 mb-2"><i aria-hidden="true" class="bi bi-camera me-2"></i>Everyone who can take screenshots now (<?= $holdersFailed ? '?' : count($holders) ?>)</h2>
+            <p class="small text-secondary mb-3">Read-only. It adds up all three ways: global admins, people in a group that has the ability, and the direct exceptions above. To change a group, use <a href="/manage/access?tab=groups">Groups and testers</a>.</p>
+            <?php if ($holdersFailed): ?>
+                <div class="alert alert-danger mb-0" role="alert">This list could not be read, so the page cannot say who can take screenshots. Nothing was changed. Try again, and check the server logs if it keeps happening.</div>
+            <?php elseif (!$holders): ?>
+                <p class="text-muted small mb-0">Nobody can take screenshots of protected songs at the moment.</p>
+            <?php else: ?>
+                <div class="table-responsive">
+                <table class="table table-sm mb-0 align-middle cp-sortable admin-table-responsive">
+                    <thead>
+                        <tr>
+                            <th scope="col" data-col-priority="primary" data-sort-key="person" data-sort-type="text">Person</th>
+                            <th scope="col" data-col-priority="primary" data-sort-key="how" data-sort-type="text">How</th>
+                            <th scope="col" data-col-priority="secondary" data-sort-key="sites" data-sort-type="text">Sites</th>
+                            <th scope="col" data-col-priority="secondary" data-sort-key="since" data-sort-type="number">Since</th>
+                            <th scope="col" data-col-priority="primary" data-sort-key="until" data-sort-type="number">Until</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($holders as $h): foreach ($h['ways'] as $w): ?>
+                            <tr>
+                                <td data-col-priority="primary"><code><?= htmlspecialchars($h['username']) ?></code>
+                                    <small class="text-muted"><?= htmlspecialchars($h['displayName']) ?></small></td>
+                                <td data-col-priority="primary"><?= htmlspecialchars($w['label']) ?></td>
+                                <td data-col-priority="secondary"><?= htmlspecialchars(count($w['sites']) === count(USER_GROUP_SITES) ? 'All three sites' : implode(', ', array_map(static fn($x) => $siteLabels[$x] ?? $x, $w['sites']))) ?></td>
+                                <td data-col-priority="secondary" data-sort-value="<?= $w['since'] !== null ? (int)(strtotime($w['since'] . ' UTC') ?: 0) : 0 ?>"><?= $w['since'] !== null ? ihymnsTimeHtml($w['since']) : '<span class="text-muted">&mdash;</span>' ?></td>
+                                <td data-col-priority="primary" data-sort-value="<?= $w['until'] !== null ? (int)(strtotime($w['until'] . ' UTC') ?: 0) : PHP_INT_MAX ?>"><?= $w['until'] !== null ? ihymnsTimeHtml($w['until']) : '<span class="text-muted">No end date</span>' ?></td>
+                            </tr>
+                        <?php endforeach; endforeach; ?>
                     </tbody>
                 </table>
                 </div>

@@ -105,6 +105,22 @@ chk('the website notice: both for a plain copyright song', $notices['words'] ===
 $many = pdScopeSongFactsMany($db, ['T-1', 'NOPE-1']);
 chk('the many-song reader answers for every asked id, unknown ones false', array_keys($many) === ['T-1', 'NOPE-1'] && $many['NOPE-1'] === ['lyrics' => false, 'music' => false] && $many['T-1'] === ['lyrics' => true, 'music' => true]);
 
+/* #2418 review: song ids match without regard to capital letters, as the one-song lookup always did. */
+$lower = pdScopeSongFactsMany($db, ['t-1', 'T-2', 't-3']);
+chk('a lower-case id finds the song (cp-1 vs CP-1 style)', ($lower['t-1'] ?? null) === ['lyrics' => true, 'music' => true] && ($lower['t-3'] ?? null) === ['lyrics' => false, 'music' => false] && ($lower['T-2'] ?? null) === ['lyrics' => true, 'music' => false], json_encode($lower));
+chk('the one-song reader finds a lower-case id too', pdScopeSongFacts($db, 't-1') === ['lyrics' => true, 'music' => true]);
+$cache = &captureSongFlagCache(); $cache = [];
+chk('the website flag for a lower-case id is the real one, not "protected by default"', captureSongFlag($db, 't-1') === ['words' => false, 'music' => false] && captureSongFlag($db, 't-2') === ['words' => false, 'music' => true]);
+$dup = pdScopeSongFactsMany($db, ['T-1', 't-1']);
+chk('the same song asked for in two spellings answers both', ($dup['T-1'] ?? null) === ($dup['t-1'] ?? 0) && ($dup['T-1']['lyrics'] ?? false) === true);
+
+/* a big batch is read in chunks (many ids must not break the one statement) */
+$cache = &captureSongFlagCache(); $cache = [];
+$bigIds = ['T-1', 'T-4'];
+for ($k = 0; $k < 1500; $k++) { $bigIds[] = 'NONE-' . $k; }
+captureSongFlagsPrime($db, $bigIds);
+chk('a 1,500-song batch is primed (in chunks) and the real songs are right', ($cache['T-1'] ?? null) === ['words' => false, 'music' => false] && ($cache['T-4'] ?? null) === ['words' => true, 'music' => true] && count($cache) >= 1502, (string)count($cache));
+
 /* ===== 2. people ===== */
 echo "2. who may take captures\n";
 function mkUser(\mysqli $db, int $id, string $role, int $active = 1): void
@@ -199,6 +215,23 @@ captureExceptionSet($db, 6, 'alpha', gmdate('Y-m-d', $now + 10 * 86400), 'renewe
 chk('giving it again replaces the end date, not a second row', (int)one($db, 'SELECT COUNT(*) FROM tblCaptureExceptions WHERE UserId = 6 AND Site = \'alpha\'') === 1
     && (string)one($db, 'SELECT Reason FROM tblCaptureExceptions WHERE UserId = 6 AND Site = \'alpha\'') === 'renewed');
 chk('the list shows the live ones', count(captureExceptionList($db)) === 2);
+/* the read-only list of EVERYONE who may capture (#2418 review, plan 4.3) */
+$holders = captureExceptionHolders($db);
+$byUser = [];
+foreach (($holders ?? []) as $h) { $byUser[$h['userId']] = $h; }
+$kinds = static fn(int $u): array => array_map(static fn(array $w): string => $w['kind'], $byUser[$u]['ways'] ?? []);
+chk('the holders list is read (not null)', $holders !== null);
+chk('a global admin is listed, with no end date', in_array('admin', $kinds(1), true) && array_key_exists('until', $byUser[1]['ways'][0] ?? []) && $byUser[1]['ways'][0]['until'] === null);
+chk('an inactive global admin is NOT listed', !isset($byUser[5]));
+chk('a person in a group with the ability is listed through that group, with since and until', in_array('group', $kinds(4), true)
+    && (($byUser[4]['ways'][0]['label'] ?? '') !== '') && ($byUser[4]['ways'][0]['since'] ?? '') !== '');
+chk('a person whose membership ended is NOT listed through it', !isset($byUser[3]));
+chk('a person with a direct exception is listed as "Given directly"', in_array('person', $kinds(6), true));
+chk('a person in an ordinary group, or only the old one-group column, is not listed', !isset($byUser[7]));
+chk('nobody is listed twice', count($holders ?? []) === count($byUser));
+$broken = new mysqli($hh, $us, $pw, $name, $pt); $broken->close();
+chk('a list that cannot be read is null (so the page can say so), never "nobody"', captureExceptionHolders($broken) === null && captureExceptionList($broken) === null);
+
 /* an ended direct exception */
 $db->query("UPDATE tblCaptureExceptions SET EndsAt = '{$past}' WHERE UserId = 6");
 chk('an ended direct exception gives nothing', !captureExceptionFor($db, 6, 'alpha', $now)['allowed']);
@@ -247,6 +280,10 @@ chk('an unreadable setting means NOT paused (protection stays on)', capturePause
 echo "6. end dates\n";
 chk('a plain date means the end of that UTC day', captureExceptionEndsAtParse(gmdate('Y-m-d', $now + 86400), $now)['value'] === gmdate('Y-m-d', $now + 86400) . ' 23:59:59');
 chk('a date and time is accepted', captureExceptionEndsAtParse(gmdate('Y-m-d H:i', $now + 7200), $now)['ok']);
+foreach (['12:75', '25:00', '24:01', '12:60', '23:59:60', '23:59:61', '99:99'] as $badClock) {
+    chk("an impossible time ($badClock) is refused, not rolled into the next day", !captureExceptionEndsAtParse(gmdate('Y-m-d', $now + 86400) . ' ' . $badClock, $now)['ok'] && !captureExceptionEndsAtParse(gmdate('Y-m-d', $now + 86400) . 'T' . $badClock, $now)['ok']);
+}
+chk('a good time is still accepted, and the seconds default to :00', captureExceptionEndsAtParse(gmdate('Y-m-d', $now + 86400) . ' 12:45', $now)['value'] === gmdate('Y-m-d', $now + 86400) . ' 12:45:00' && captureExceptionEndsAtParse(gmdate('Y-m-d', $now + 86400) . ' 23:59:59', $now)['ok']);
 chk('an impossible date is refused, not rolled forward', !captureExceptionEndsAtParse('2026-13-45', $now)['ok'] && !captureExceptionEndsAtParse(gmdate('Y', $now + 86400) . '-02-31', $now)['ok']);
 
 echo ($fail === 0 ? "\nPASS: capture protection core\n" : "\nFAIL: {$fail} check(s) failed\n");

@@ -378,6 +378,14 @@ function entitlementLockChipHtml(?string $key): string
 }
 
 /**
+ * Entitlements that stay global-admin only whatever the staff permissions page saves (#2418 review, D-131).
+ * `manage_capture_exceptions` decides who may take screenshots of copyrighted songs, so the permission to hand it out
+ * must not itself be hand-out-able: otherwise somebody with only `manage_entitlements` could give it to ordinary
+ * admins. The page never saves a different list for these, and effectiveEntitlements() ignores any saved list.
+ */
+const ENTITLEMENTS_GLOBAL_ADMIN_ONLY = ['manage_capture_exceptions'];
+
+/**
  * Return the effective entitlement map, applying any admin overrides
  * saved under `tblAppSettings.SettingKey = 'entitlements_overrides'`.
  *
@@ -418,7 +426,7 @@ function effectiveEntitlements(): array
                 $decoded = json_decode($raw, true);
                 if (is_array($decoded)) {
                     foreach ($decoded as $ent => $roles) {
-                        if (isset($map[$ent]) && is_array($roles)) {
+                        if (isset($map[$ent]) && is_array($roles) && !in_array($ent, ENTITLEMENTS_GLOBAL_ADMIN_ONLY, true)) {
                             $map[$ent] = array_values(array_filter($roles, 'is_string'));
                         }
                     }
