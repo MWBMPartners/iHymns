@@ -224,7 +224,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 } else {
                     changeUserPassword($targetId, $newPassword);
                     $success = 'Password reset successfully for "' . $target['username'] . '".'
-                        . ($targetId === (int)$currentUser['id'] ? ' Your other sign-ins were ended; this browser stays signed in.' : '');
+                        . ($targetId === (int)$currentUser['id'] ? ' Every other sign-in was ended, including the public app on this device, which will ask you to sign in again. You stay signed in to the admin area.' : '');
                 }
                 break;
 

@@ -463,6 +463,27 @@ function adminSessionBacked(int $now): bool
     /* Re-check finding 3: a password sign-in whose token row could not be saved has no sign-in to look up.
        It is trusted for a short, fixed time instead of being thrown out on the very next page. */
     if ($now < (int)($_SESSION['admin_password_only_until'] ?? 0)) {
+        /* Review round 3, item 5: with no sign-in row to look up, the password itself is what is trusted. If it
+           has changed since (a password change or "sign out everywhere"), or the account was switched off, the
+           session ends. Checked at the same once-a-minute pace as the sign-in check. */
+        if (($now - (int)($_SESSION['admin_token_checked'] ?? 0)) >= ADMIN_TOKEN_RECHECK_SECONDS) {
+            $fp = (string)($_SESSION['admin_password_fp'] ?? '');
+            try {
+                $stmt = getDbMysqli()->prepare('SELECT `PasswordHash`, `IsActive` FROM `tblUsers` WHERE `Id` = ?');
+                $uid  = (int)($_SESSION['user_id'] ?? 0);
+                $stmt->bind_param('i', $uid);
+                $stmt->execute();
+                $u = $stmt->get_result()->fetch_assoc();
+                $stmt->close();
+                if (!$u || (int)$u['IsActive'] !== 1 || $fp === '' || !hash_equals($fp, adminPasswordFingerprint((string)$u['PasswordHash']))) {
+                    return false;
+                }
+                $_SESSION['admin_token_checked'] = $now;
+            } catch (\Throwable $e) {
+                if (songRelocateIsTransactionFatal($e)) { throw $e; }
+                error_log('[manage/auth] password-only check could not run: ' . $e->getMessage());
+            }
+        }
         return true;
     }
     if (($now - (int)($_SESSION['admin_token_checked'] ?? 0)) < ADMIN_TOKEN_RECHECK_SECONDS) {
@@ -755,9 +776,9 @@ function requireAuth(): void
  * ELI5: a script that is saving something needs a plain "401, you are signed out" it can read; a person who
  * clicked a link needs the sign-in page.
  *
- * Detail (#2395, review small item 7): JSON only when the request says X-Requested-With: XMLHttpRequest (the
- * value every admin script sends) AND the browser does not say it is a page navigation (Sec-Fetch-Mode:
- * navigate). Any other value, or a navigation, is answered with a redirect.
+ * Detail (#2395, review small item 7 and re-check finding 1): a page navigation (Sec-Fetch-Mode: navigate) is
+ * always a redirect. Any other fetch mode is JSON even without X-Requested-With. With no fetch-mode header at all
+ * (an old browser) JSON is used only when X-Requested-With is XMLHttpRequest (the value every admin script sends).
  *
  * @param array<string,mixed> $server $_SERVER or a test copy
  */
@@ -790,17 +811,45 @@ function adminSignedOutDecision(array $server): string
  */
 function adminRememberPageDecision(array $server, array $get): bool
 {
-    if (!in_array(strtoupper((string)($server['REQUEST_METHOD'] ?? 'GET')), ['GET', 'HEAD'], true)) {
-        return false;
+    return adminRememberPageTarget($server, $get) !== null;
+}
+
+/**
+ * The address to come back to after sign-in, or null for "do not remember" — PURE (tested; review round 3, item 9).
+ *
+ * ELI5: a page load is worth coming back to. For a form that was posted, come back to the form's page (not
+ * the posted address, which cannot be re-sent), so a saved draft can be offered there.
+ *
+ * Detail: background requests (X-Requested-With, or any fetch mode other than navigate) are never remembered. A
+ * POST page load and a GET page link carrying `?action=` (only when the browser says "navigate"; with no fetch
+ * header an `?action=` GET is still taken for a lookup) are remembered by PATH only, with no query string. A
+ * plain GET keeps its whole address.
+ *
+ * @param array<string,mixed> $server $_SERVER or a test copy
+ * @param array<string,mixed> $get    $_GET or a test copy
+ */
+function adminRememberPageTarget(array $server, array $get): ?string
+{
+    $method = strtoupper((string)($server['REQUEST_METHOD'] ?? 'GET'));
+    if (!in_array($method, ['GET', 'HEAD', 'POST'], true)) {
+        return null;
     }
     if (strtolower((string)($server['HTTP_X_REQUESTED_WITH'] ?? '')) === 'xmlhttprequest') {
-        return false;
+        return null;
     }
     $mode = strtolower((string)($server['HTTP_SEC_FETCH_MODE'] ?? ''));
     if ($mode !== '' && $mode !== 'navigate') {
-        return false;
+        return null;
     }
-    return !isset($get['action']);
+    $uri  = (string)($server['REQUEST_URI'] ?? '/manage/');
+    $path = (string)(parse_url($uri, PHP_URL_PATH) ?? '/manage/');
+    if ($method === 'POST') {
+        return $path;
+    }
+    if (isset($get['action'])) {
+        return $mode === 'navigate' ? $path : null;
+    }
+    return $uri;
 }
 
 /**
@@ -816,10 +865,11 @@ function adminSignedOutResponse(bool $rememberPage): never
         echo json_encode(['success' => false, 'error' => 'You have been signed out.', 'reason' => 'signed_out']);
         exit;
     }
-    if ($rememberPage && adminRememberPageDecision($_SERVER, $_GET)) {
-        /* Store the requested URL so we can redirect back after login */
+    $target = $rememberPage ? adminRememberPageTarget($_SERVER, $_GET) : null;
+    if ($target !== null) {
+        /* Store the requested page so we can redirect back after login (a posted form returns to its page) */
         initSession();
-        $_SESSION['redirect_after_login'] = $_SERVER['REQUEST_URI'] ?? '/manage/';
+        $_SESSION['redirect_after_login'] = $target;
     }
     header('Location: /manage/login');
     exit;
@@ -1074,16 +1124,25 @@ function attemptLogin(string $username, string $password): ?array
        (ADMIN_PASSWORD_ONLY_SECONDS, below). The matching
        revocation happens in logout() below, which already DELETEs the token
        row + clears the cookie — so login/logout are symmetric. */
-    $mintedHash = mintCrossSurfaceAuthToken((int)$user['Id'], $oldCookie);
+    /* Review round 3, R1: when the browser's cookie is THIS person's own live sign-in, it is the very one the
+       public app keeps and sends as its Bearer token. Ending it signed the app out the moment the person typed
+       their password here. So it is KEPT (and stamped as used in the admin area); nothing new is made. */
+    $mintedHash = adminReuseOwnLiveSignIn($db, (int)$user['Id'], $oldCookie);
+    if ($mintedHash === '') {
+        $mintedHash = mintCrossSurfaceAuthToken((int)$user['Id']);
+    }
     if ($mintedHash !== '') {
         $_SESSION['admin_token_checked'] = time();
+        unset($_SESSION['admin_password_only_until'], $_SESSION['admin_password_fp'], $_SESSION['login_stale_logged_uid']);
     } else {
+        unset($_SESSION['login_stale_logged_uid']);
         /* Re-check finding 3: the password was right but the new sign-in could not be saved. Without a stored
            sign-in the "is it still alive?" check would sign the person out on the very next page, every time.
-           Trust the password for a short fixed time instead (the check applies again after that). */
+           Trust the password for a short fixed time instead (the check applies again after that). The
+           password's fingerprint is kept so a password change or "sign out everywhere" still ends it. */
         $_SESSION['admin_password_only_until'] = time() + ADMIN_PASSWORD_ONLY_SECONDS;
+        $_SESSION['admin_password_fp']         = adminPasswordFingerprint((string)$user['PasswordHash']);
         $_SESSION['admin_token_checked']       = time();
-        logActivity('auth.login', 'user', (string)$user['Id'], ['reason' => 'password_only_no_token'], 'success', (int)$user['Id']);
     }
 
     /* Successful login (#535). */
@@ -1091,12 +1150,46 @@ function attemptLogin(string $username, string $password): ?array
         'auth.login',
         'user',
         (string)$user['Id'],
-        ['username' => $user['Username']],
+        $mintedHash === '' ? ['username' => $user['Username'], 'reason' => 'password_only_no_token'] : ['username' => $user['Username']],
         'success',
         (int)$user['Id']
     );
 
     return $user;
+}
+
+/**
+ * If the browser's `ihymns_auth` cookie is this person's own LIVE sign-in, keep it and stamp it (R1, round 3).
+ *
+ * ELI5: the browser and the public app share ONE sign-in. Typing the password at /manage proves who you are;
+ * it must not tear up the sign-in the app is using.
+ *
+ * @return string sha256 of the kept sign-in, or '' when there is none to keep
+ */
+function adminReuseOwnLiveSignIn(\mysqli $db, int $userId, string $cookie): string
+{
+    if (preg_match('/^[a-f0-9]{64}$/i', $cookie) !== 1) {
+        return '';
+    }
+    try {
+        $owner = adminUserFromAuthCookie($db, $cookie);
+        if ($owner === null || $owner['id'] !== $userId) {
+            return '';
+        }
+        $hash = hash('sha256', $cookie);
+        adminTokenMarkUsed($db, $hash);
+        return $hash;
+    } catch (\Throwable $e) {
+        if (songRelocateIsTransactionFatal($e)) { throw $e; }
+        error_log('[manage/auth] adminReuseOwnLiveSignIn failed: ' . $e->getMessage());
+        return '';
+    }
+}
+
+/** A short fingerprint of a password hash, kept in the session during the password-only window (item 5). */
+function adminPasswordFingerprint(string $passwordHash): string
+{
+    return hash('sha256', 'admin-pw-fp|' . $passwordHash);
 }
 
 /**
@@ -1125,13 +1218,10 @@ function attemptLogin(string $username, string $password): ?array
  * sign-in the admin session's own once-a-minute check would end it on the next page.
  * All SQL is bound (rule #5).
  *
- * @param string $replacesCookie the browser's previous `ihymns_auth` value, if any; when it is this
- *                               person's, that older sign-in is ended (a new one replaces it)
- *
  * @param int $userId The just-authenticated user's id (already validated).
  * @return string sha256 hash of the new sign-in, or '' if it could not be made.
  */
-function mintCrossSurfaceAuthToken(int $userId, string $replacesCookie = ''): string
+function mintCrossSurfaceAuthToken(int $userId): string
 {
     try {
         $db = getDbMysqli();
@@ -1160,19 +1250,6 @@ function mintCrossSurfaceAuthToken(int $userId, string $replacesCookie = ''): st
         /* S1/S2: the sign-in has just opened the admin area; remember that, and hand its hash back. */
         $mintedHash = hash('sha256', $rawToken);
         adminTokenMarkUsed($db, $mintedHash);
-        /* Re-check finding 9: the new sign-in replaces the cookie's old one, but only when the old one is THIS
-           person's (the end goes through the one function that ends sign-ins, which filters by person). */
-        if ($replacesCookie !== '' && preg_match('/^[a-f0-9]{64}$/i', $replacesCookie) === 1) {
-            $oldHash = hash('sha256', $replacesCookie);
-            if ($oldHash !== $mintedHash) {
-                try {
-                    apiTokenSignOutHashes($db, $userId, [$oldHash]);
-                } catch (\Throwable $e) {
-                    /* Not ending the old one is harmless (it expires by itself); it must not undo the new one. */
-                    error_log('[manage/auth] could not end the replaced sign-in: ' . $e->getMessage());
-                }
-            }
-        }
         return $mintedHash;
     } catch (\Throwable $e) {
         /* Not thrown: the caller falls back to a short password-only session (see the
@@ -2096,8 +2173,10 @@ function changeUserPassword(int $userId, string $newPassword): bool
            saved, the short password-only life applies (the password was just typed, so it is trusted). */
         if (mintCrossSurfaceAuthToken($userId) !== '') {
             $_SESSION['admin_token_checked'] = time();
+            unset($_SESSION['admin_password_only_until'], $_SESSION['admin_password_fp']);
         } else {
             $_SESSION['admin_password_only_until'] = time() + ADMIN_PASSWORD_ONLY_SECONDS;
+            $_SESSION['admin_password_fp']         = adminPasswordFingerprint($hash);
         }
     }
 

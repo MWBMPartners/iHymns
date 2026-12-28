@@ -59,12 +59,15 @@ if ($notice !== '') {
 }
 /* Re-check finding 2 (#2395, D-106): a real sign-in cookie was refused because it sat unused too long. An account
    made by signing in with Apple (or any account with no password) cannot type one here, so the page also says how
-   to get back in. Written to the activity log once, unless the idle check already wrote the same event. */
+   to get back in. Written to the activity log ONCE per cookie: a session marker holds the person's id until they
+   sign in (or until the idle check has already written the same event), so a refresh or the next page does not
+   add rows. */
 $staleUserId = (int)($_SESSION['login_stale_cookie'] ?? 0);
 unset($_SESSION['login_stale_cookie']);
-if ($staleUserId > 0 && empty($_SESSION['login_stale_logged'])) {
+if ($staleUserId > 0 && empty($_SESSION['login_stale_logged']) && (int)($_SESSION['login_stale_logged_uid'] ?? 0) !== $staleUserId) {
     logActivity('auth.session_timeout', 'user', (string)$staleUserId,
         ['reason' => 'cookie_unused_too_long'], 'success', $staleUserId);
+    $_SESSION['login_stale_logged_uid'] = $staleUserId;
 }
 unset($_SESSION['login_stale_logged']);
 

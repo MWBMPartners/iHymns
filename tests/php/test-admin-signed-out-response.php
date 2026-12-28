@@ -46,7 +46,11 @@ chk('remember: an old browser page load (no fetch mode)', adminRememberPageDecis
 chk('do not remember: X-Requested-With script', adminRememberPageDecision(['REQUEST_METHOD' => 'GET', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest'], []) === false);
 chk('do not remember: fetch mode cors', adminRememberPageDecision(['REQUEST_METHOD' => 'GET', 'HTTP_SEC_FETCH_MODE' => 'cors'], []) === false);
 chk('do not remember: a lookup (?action=) even from an old browser', adminRememberPageDecision(['REQUEST_METHOD' => 'GET'], ['action' => 'search']) === false);
-chk('do not remember: a POST', adminRememberPageDecision(['REQUEST_METHOD' => 'POST', 'HTTP_SEC_FETCH_MODE' => 'navigate'], []) === false);
+chk('a POST page load is remembered by its PATH only (the form page, where the draft is offered)', adminRememberPageTarget(['REQUEST_METHOD' => 'POST', 'HTTP_SEC_FETCH_MODE' => 'navigate', 'REQUEST_URI' => '/manage/users?id=5&x=1'], []) === '/manage/users');
+chk('a POST made by a script is not remembered', adminRememberPageTarget(['REQUEST_METHOD' => 'POST', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest', 'REQUEST_URI' => '/manage/users'], []) === null);
+chk('a GET page link with ?action= (a real navigation) is remembered by its path', adminRememberPageTarget(['REQUEST_METHOD' => 'GET', 'HTTP_SEC_FETCH_MODE' => 'navigate', 'REQUEST_URI' => '/manage/setup-database?action=install'], ['action' => 'install']) === '/manage/setup-database');
+chk('a GET with ?action= and no fetch mode is still treated as a lookup', adminRememberPageTarget(['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/manage/x?action=search'], ['action' => 'search']) === null);
+chk('a plain GET page load keeps its whole address', adminRememberPageTarget(['REQUEST_METHOD' => 'GET', 'HTTP_SEC_FETCH_MODE' => 'navigate', 'REQUEST_URI' => '/manage/users?id=5'], []) === '/manage/users?id=5');
 chk('do not remember: a frame', adminRememberPageDecision(['REQUEST_METHOD' => 'GET', 'HTTP_SEC_FETCH_MODE' => 'nested-navigate'], []) === false);
 
 echo "8 and 9 - the one shared gate\n";
