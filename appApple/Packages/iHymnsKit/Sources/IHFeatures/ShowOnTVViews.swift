@@ -147,12 +147,12 @@ struct TVRemoteSheet: View {
 
 // MARK: - Which window a screen is in
 
-private struct PromptWindowKey: EnvironmentKey { static let defaultValue = UUID() }
+private struct PromptWindowKey: EnvironmentKey { static let defaultValue: UUID? = nil }
 
 extension EnvironmentValues {
     /// One id per window (set at the app root of each window), so a "Show on TV" question is asked in the
     /// window that was tapped (review round 2).
-    var ihPromptWindow: UUID {
+    var ihPromptWindow: UUID? {
         get { self[PromptWindowKey.self] }
         set { self[PromptWindowKey.self] = newValue }
     }

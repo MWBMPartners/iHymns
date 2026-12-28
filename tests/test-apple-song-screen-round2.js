@@ -75,9 +75,28 @@ const RULES = [
             const root = src(files, 'struct RootContainerView');
             const n = (root.match(/\.environment\(\\\.ihPromptWindow, promptWindowId\)/g) ?? []).length;
             if (n < 3) p.push('the window id is not set at the root and inside both sheets (found ' + n + ')');
+            // Review round 3: the root's question host reads the id from where it hangs, so the id must be applied AFTER (outside) the last root-level remoteLinkPrompts.
+            const lastPrompts = root.lastIndexOf('.remoteLinkPrompts(');
+            const lastWindow = root.lastIndexOf('.environment(\\.ihPromptWindow, promptWindowId)');
+            if (lastPrompts < 0 || lastWindow < lastPrompts) p.push('the root window id is applied before (inside) the root question host, so the host reads the default id');
             return p;
         },
         breakIt: (f) => mapFile(f, 'struct ShowOnTVButton', (s) => s.replace('link.showOnTV(songId, from: window)', 'link.showOnTV(songId)')),
+    },
+    {
+        name: 'review round 3: moving the root window id back above the root question host is caught',
+        check: (files) => {
+            const root = src(files, 'struct RootContainerView');
+            const lastPrompts = root.lastIndexOf('.remoteLinkPrompts(');
+            const lastWindow = root.lastIndexOf('.environment(\\.ihPromptWindow, promptWindowId)');
+            return lastPrompts < 0 || lastWindow < lastPrompts ? ['root window id is above the root question host'] : [];
+        },
+        breakIt: (f) => mapFile(f, 'struct RootContainerView', (s) => {
+            const line = '            .environment(\\.ihPromptWindow, promptWindowId)\n';
+            const i = s.lastIndexOf(line);
+            const j = s.lastIndexOf('            .remoteLinkPrompts(');
+            return s.slice(0, j) + line + s.slice(j, i) + s.slice(i + line.length);
+        }),
     },
     {
         name: 'both app sheets state the player (the song page needs it) and the navigation state themselves',

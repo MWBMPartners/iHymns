@@ -189,7 +189,6 @@ public struct RootContainerView: View {
             // environment value set before it, which crashed the app at launch.
             .environment(nowPlayingViewModel)
             .environment(navigationState)
-            .environment(\.ihPromptWindow, promptWindowId)
             // The "go to the playing song" page, presented ONCE for the whole app (#2283): the bar can be
             // drawn in more than one place at the same time, so it only sets a flag and does not own the sheet.
             .sheet(isPresented: $nowPlayingViewModel.isPresentingSongDetail) {
@@ -258,6 +257,9 @@ public struct RootContainerView: View {
             // the now-playing sheet and the deep-link sheet would draw in the default look.
             // #1412/#1438: reading mode + theme-derived contrast boost (`ihAppearanceEnvironment`).
             .modifier(AppearanceEnvironment(theme: settingsViewModel.theme))
+            // The window id is applied ONCE, AFTER (outside) the root's `remoteLinkPrompts`: the host reads
+            // the id from where it hangs, so an id set before it is invisible to it (review round 3).
+            .environment(\.ihPromptWindow, promptWindowId)
     }
     /// #2283 — on iPhone and iPad a link to one song opens it in the song side of the current list
     /// section (or Search if the current section is not a list), so the saved place, the layout and

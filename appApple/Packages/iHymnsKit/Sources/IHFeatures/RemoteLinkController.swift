@@ -98,21 +98,29 @@ public final class RemoteLinkController {
     /// The window whose button was tapped last; the question is asked there (nil: any window).
     public private(set) var askingWindow: UUID?
 
-    public func registerPromptHost(_ id: UUID, window: UUID) {
+    /// The place hosts are kept when a screen has no window id (a wiring slip): "any window".
+    static let anyWindow = UUID(uuidString: "00000000-0000-0000-0000-000000000000")!
+
+    public func registerPromptHost(_ id: UUID, window: UUID?) {
+        let window = window ?? Self.anyWindow
         var hosts = promptHostsByWindow[window] ?? []
         if !hosts.contains(id) { hosts.append(id) }
         promptHostsByWindow[window] = hosts
     }
 
-    public func unregisterPromptHost(_ id: UUID, window: UUID) {
+    public func unregisterPromptHost(_ id: UUID, window: UUID?) {
+        let window = window ?? Self.anyWindow
         var hosts = promptHostsByWindow[window] ?? []
         hosts.removeAll { $0 == id }
         promptHostsByWindow[window] = hosts.isEmpty ? nil : hosts
     }
 
     /// True when `id` is the screen that should show the current question.
-    public func isPromptHost(_ id: UUID, window: UUID) -> Bool {
-        if let askingWindow, askingWindow != window { return false }
+    /// A missing window id on either side means "any window", so a wiring slip falls back to the newest
+    /// host instead of failing silently.
+    public func isPromptHost(_ id: UUID, window: UUID?) -> Bool {
+        let window = window ?? Self.anyWindow
+        if let askingWindow, window != Self.anyWindow, askingWindow != window { return false }
         return promptHostsByWindow[window]?.last == id
     }
 

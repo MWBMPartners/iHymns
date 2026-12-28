@@ -8,6 +8,7 @@
 // Keychain, rule #60). Building the controller starts no networking; a scene change before anyone
 // asked for a link builds nothing.
 import Foundation
+import SwiftUI
 import IHLive
 import IHModels
 import Testing
@@ -142,5 +143,33 @@ struct RemoteLinkControllerTests {
         controller.unregisterPromptHost(host, window: window)
         #expect(!controller.isPromptHost(host, window: window))
         #expect(controller.promptHostsByWindow[window] == nil)
+    }
+    @Test("review round 3: a screen with no window id still asks (nil on either side means any window)")
+    func missingWindowIdFallsBackToAnyWindow() async {
+        let (controller, _) = await makeController()
+        let host = UUID(), window = UUID()
+        // Host hung where no id was set; the button has a real id.
+        controller.registerPromptHost(host, window: nil)
+        controller.showOnTV(SongID(songbookAbbreviation: "CP", number: 1), from: window)
+        #expect(controller.isPromptHost(host, window: nil))
+        // Button with no id; host with a real id.
+        let (second, _) = await makeController()
+        second.registerPromptHost(host, window: window)
+        second.showOnTV(SongID(songbookAbbreviation: "CP", number: 1), from: nil)
+        #expect(second.isPromptHost(host, window: window))
+        // Both missing.
+        let (third, _) = await makeController()
+        third.registerPromptHost(host, window: nil)
+        third.showOnTV(SongID(songbookAbbreviation: "CP", number: 1))
+        #expect(third.isPromptHost(host, window: nil))
+    }
+
+    @Test("review round 3: the window id has NO default, so a screen that is not given one is visible, not silently wrong")
+    func windowEnvironmentDefaultIsNil() {
+        #expect(EnvironmentValues().ihPromptWindow == nil)
+        var values = EnvironmentValues()
+        let id = UUID()
+        values.ihPromptWindow = id
+        #expect(values.ihPromptWindow == id)
     }
 }
