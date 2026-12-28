@@ -62,7 +62,7 @@ function judgePager(src) {
     const swBody = sw && braceBlock(code, sw.index + sw[0].length - 1);
     if (!swBody || (swBody.text.match(/swipeToChangeSong/g) || []).length < 2) p.push('the swipe (drag and end) does not both honour swipeToChangeSong');
     if (!/ServicePaging\.visibleTitle\(/.test(code)) p.push('titles are not filtered through visibleTitle');
-    if (!/onAppear \{ if isService \{ KeepAwakeLedger\.shared\.hold\(awakeOwner\)/.test(code) || !/KeepAwakeLedger\.shared\.release\(awakeOwner\)/.test(code) || /ServiceKeepAwake\.forThisPlatform/.test(code) || !/phase == \.background \{\s*KeepAwakeLedger\.shared\.release/.test(code)) p.push('keep-awake is not held on the shared ledger under its own owner name, released on leaving and in the background, and resumed');
+    if (!/onAppear \{ onScreen = true; if isService \{ KeepAwakeLedger\.shared\.hold\(awakeOwner\)/.test(code) || !/KeepAwakeLedger\.shared\.release\(awakeOwner\)/.test(code) || /ServiceKeepAwake\.forThisPlatform/.test(code) || !/phase == \.background \{\s*KeepAwakeLedger\.shared\.release/.test(code)) p.push('keep-awake is not held on the shared ledger under its own owner name, released on leaving and in the background, and resumed');
     if (!/sensoryFeedback\(/.test(code)) p.push('no haptics');
     return p;
 }

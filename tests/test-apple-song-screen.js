@@ -213,7 +213,7 @@ const RULES = [
             const view = fileDeclaring(files, 'struct SongDetailView\\b: View')?.[1] ?? '';
             if (!/\.keepScreenAwakeWhileOpen\(\)/.test(view)) p.push('the song screen does not keep the screen awake');
             const ka = fileDeclaring(files, 'struct SongKeepAwakeModifier')?.[1] ?? '';
-            if (!/KeepAwakeLedger\.shared\.hold\(owner\)/.test(ka) || !/\.onDisappear \{ KeepAwakeLedger\.shared\.release\(owner\) \}/.test(ka)) p.push('the awake switch is not held and released');
+            if (!/KeepAwakeLedger\.shared\.hold\(owner\)/.test(ka) || !/\.onDisappear \{ onScreen = false; KeepAwakeLedger\.shared\.release\(owner\) \}/.test(ka)) p.push('the awake switch is not held and released');
             if (!/scenePhase == \.active/.test(ka) || !/ihContentScopeDidReset/.test(ka)) p.push('the awake switch is not let go on background or sign-out');
             if (!/owner = "song-" \+ UUID\(\)\.uuidString/.test(ka)) p.push('two open song screens would share one awake owner');
             const app = fileDeclaring(files, 'struct IHymnsApp')?.[1] ?? '';
@@ -222,7 +222,7 @@ const RULES = [
             if (!/CommandGroup\(after: \.toolbar\)/.test(app)) p.push('the size commands are not in the View menu');
             return p;
         },
-        breakIt: (f) => mapFile(f, 'struct SongKeepAwakeModifier', (s) => s.replace('.onDisappear { KeepAwakeLedger.shared.release(owner) }', '')),
+        breakIt: (f) => mapFile(f, 'struct SongKeepAwakeModifier', (s) => s.replace('.onDisappear { onScreen = false; KeepAwakeLedger.shared.release(owner) }', '')),
     },
     {
         name: 'D-102 "Keep Screen Awake on a Song" is a device-only Settings switch, on by default, read by the song screen',

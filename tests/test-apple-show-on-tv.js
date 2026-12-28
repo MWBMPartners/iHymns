@@ -106,7 +106,7 @@ export function checkAll(files) {
     // Review S5: the root AND each sheet that can hold a song (now playing, deep link) can ask; the newest asks.
     if (!root || (root.match(/\.remoteLinkPrompts\(rootViewModel: viewModel\)/g) ?? []).length < 3) p6.push('the Show-on-TV questions are not available at the root and inside both song sheets');
     const showViews = get('ShowOnTVViews');
-    if (!showViews || !/link\.prompt != nil && link\.isPromptHost\(hostId\)/.test(showViews)) p6.push('only the newest screen on show may ask the Show-on-TV question');
+    if (!showViews || !/link\.prompt != nil && link\.isPromptHost\(hostId, window: window\)/.test(showViews)) p6.push('only the newest screen on show may ask the Show-on-TV question');
     if (!root || !/\.task\s*\{\s*await RemoteLinkController\.shared\.prepare\(\)/.test(root)) p6.push('the saved TVs are not read in the first-screen task');
     if (!root || !/RemoteLinkController\.shared\.setScenePhaseActive/.test(root)) p6.push('the scene phase does not reach the link');
     out['bar, questions and scene wiring'] = p6;
@@ -159,7 +159,7 @@ const cases = [
     ['the flow touches no network type', () => mutate('ShowOnTVFlow', (s) => s + '\nlet x = URLSession.shared\n')],
     ['bar, questions and scene wiring', () => mutate('RootContainerView', (s) => s.replaceAll('.remoteLinkPrompts(rootViewModel: viewModel)', ''))],
     ['bar, questions and scene wiring', () => mutate('RootContainerView', (s) => s.replace('.remoteLinkPrompts(rootViewModel: viewModel)\n            .mergeAskDialog', '.mergeAskDialog'))],
-    ['bar, questions and scene wiring', () => mutate('ShowOnTVViews', (s) => s.replace(' && link.isPromptHost(hostId)', ''))],
+    ['bar, questions and scene wiring', () => mutate('ShowOnTVViews', (s) => s.replace(' && link.isPromptHost(hostId, window: window)', ''))],
     ['bar, questions and scene wiring', () => mutate('AdaptiveTabShell', (s) => s.replace('TVNowShowingBar(', 'Text('))],
     ['Show on TV is offered where people read songs', () => mutate('SongDetailToolbar', (s) => s.replace('ShowOnTVButton(', 'Text('))],
     ['Show on TV is offered where people read songs', () => mutate('SongSummaryRow', (s) => s.replace('.showOnTVContextMenu(', '.accessibilityHint('))],
