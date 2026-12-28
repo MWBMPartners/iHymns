@@ -32,6 +32,8 @@ if (!$currentUser || !userHasEntitlement('manage_access_tiers', $currentUser['ro
     adminDenyEntitlement('manage_access_tiers');
 }
 $activePage = 'tiers';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'access-area.php';
+accessAreaLegacyRedirect('tiers'); /* #2419: the old address opens its tab in /manage/access */
 
 $error   = '';
 $success = '';
@@ -310,7 +312,7 @@ $tierTableCols = 3 + count(tierCapsEffective()) + 2;
 
         <!-- Tier matrix -->
         <div class="card-admin p-3 mb-4">
-            <h2 class="h6 mb-3">All tiers</h2>
+            <h2 class="h6 mb-3">All membership levels</h2>
             <div class="table-responsive">
                 <table class="table table-sm align-middle mb-0 cp-sortable admin-table-responsive" data-default-sort-key="level" data-default-sort-dir="asc">
                     <thead>
@@ -360,8 +362,8 @@ $tierTableCols = 3 + count(tierCapsEffective()) + 2;
                                 <td class="text-center"><?= (int)$t['UserCount'] ?></td>
                                 <td class="text-end">
                                     <button type="button" class="btn btn-sm btn-outline-info"
-                                            title="Edit tier"
-                                            aria-label="Edit tier <?= htmlspecialchars($t['Name'], ENT_QUOTES) ?>"
+                                            title="Edit membership level"
+                                            aria-label="Edit membership level <?= htmlspecialchars($t['Name'], ENT_QUOTES) ?>"
                                             onclick='openEditTier(<?= json_encode($t, JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_TAG | JSON_HEX_AMP) ?>)'>
                                         <i class="bi bi-pencil" aria-hidden="true"></i>
                                     </button>
@@ -394,7 +396,7 @@ $tierTableCols = 3 + count(tierCapsEffective()) + 2;
                         <?php endforeach; ?>
                         <?php if (!$tiers): ?>
                             <tr><td colspan="<?= $tierTableCols ?>" class="text-muted text-center py-4">
-                                No tiers defined. Run the DB installer or add one below.
+                                No membership levels defined. Run the DB installer or add one below.
                             </td></tr>
                         <?php endif; ?>
                     </tbody>
@@ -406,7 +408,7 @@ $tierTableCols = 3 + count(tierCapsEffective()) + 2;
         <form data-unsaved data-draft="tier:new" method="POST" class="card-admin p-3 mb-4">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
             <input type="hidden" name="action" value="create">
-            <h2 class="h6 mb-3"><i aria-hidden="true" class="bi bi-plus-circle me-2"></i>Add a tier</h2>
+            <h2 class="h6 mb-3"><i aria-hidden="true" class="bi bi-plus-circle me-2"></i>Add a membership level</h2>
             <div class="row g-2 mb-2">
                 <div class="col-sm-3">
                     <label class="form-label small" for="create-tier-name">Name (machine)</label>
@@ -443,7 +445,7 @@ $tierTableCols = 3 + count(tierCapsEffective()) + 2;
                 <?php endforeach; ?>
             </div>
             <button type="submit" class="btn btn-amber-solid btn-sm mt-3">
-                <i aria-hidden="true" class="bi bi-plus me-1"></i>Create tier
+                <i aria-hidden="true" class="bi bi-plus me-1"></i>Create membership level
             </button>
         </form>
 
@@ -459,7 +461,7 @@ $tierTableCols = 3 + count(tierCapsEffective()) + 2;
                     <input type="hidden" name="id" id="edit-tier-id">
                     <div class="modal-header" style="border-color: var(--ih-border);">
                         <h5 class="modal-title" id="editTierModalLabel">
-                            <i class="bi bi-pencil me-2" aria-hidden="true"></i>Edit tier — <code id="edit-tier-name"></code>
+                            <i class="bi bi-pencil me-2" aria-hidden="true"></i>Edit membership level — <code id="edit-tier-name"></code>
                         </h5>
                         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                     </div>
@@ -493,7 +495,7 @@ $tierTableCols = 3 + count(tierCapsEffective()) + 2;
                             <?php endforeach; ?>
                         </div>
                         <p class="form-text mt-3 mb-0">
-                            Tier name (machine key) cannot be changed — it's referenced by
+                            Membership level name (machine key) cannot be changed — it's referenced by
                             <code>tblUsers.AccessTier</code> and the <code>tier_check</code> API.
                         </p>
                     </div>

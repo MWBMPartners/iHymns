@@ -31,6 +31,8 @@ if (!$currentUser || !userHasEntitlement('view_users', $currentUser['role'] ?? n
     adminDenyEntitlement('view_users');
 }
 $activePage = 'access-check';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'access-area.php';
+accessAreaLegacyRedirect('access-check'); /* #2419: the old address opens its tab in /manage/access */
 
 $q        = trim((string)($_GET['q'] ?? ''));
 $userId   = (int)($_GET['user'] ?? 0);

@@ -69,6 +69,8 @@ if (!$currentUser || !userHasEntitlement('manage_feature_gating', $currentUser['
     adminDenyEntitlement('manage_feature_gating');
 }
 $activePage = 'feature-gating';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'access-area.php';
+accessAreaLegacyRedirect('feature-gating'); /* #2419: the old address opens its tab in /manage/access */
 
 $error   = '';
 $success = '';
@@ -543,7 +545,7 @@ $rulesActuallyLive   = $contentGatingOn && $featureRulesFlagOn;
             Add your own <strong>extra</strong> permissions — beyond the standard set
             (Lyrics / Copyrighted / Audio / MIDI / PDF / Offline / Needs&nbsp;CCLI) — without needing a
             developer. Each one you add here appears as a new tick-box on
-            <a href="/manage/tiers" class="text-info">Membership Tiers</a>, where you choose which
+            <a href="/manage/tiers" class="text-info">Membership levels</a>, where you choose which
             levels get it. This page only defines <em>what</em> a permission is — not which
             levels grant it.
         </p>
@@ -771,7 +773,7 @@ $rulesActuallyLive   = $contentGatingOn && $featureRulesFlagOn;
             <p class="text-muted small mb-3">
                 Map a <strong>DB-defined</strong> capability (never one of the built-in seven) to a
                 code-registered behaviour: <strong>strip payload keys</strong> or
-                <strong>drop media kinds</strong>. A rule fires only for a tier that LACKS the
+                <strong>drop media kinds</strong>. A rule fires only for a membership level that LACKS the
                 capability — this is deny-only, it can never grant anything a tier didn't already have.
             </p>
 
@@ -984,7 +986,7 @@ $rulesActuallyLive   = $contentGatingOn && $featureRulesFlagOn;
                         </div>
                         <p class="form-text mt-3 mb-0">
                             The capability key (machine name) cannot be changed — it's the key inside
-                            every tier's <code>tblAccessTiers.Capabilities</code> JSON and (if used by a
+                            every membership level's <code>tblAccessTiers.Capabilities</code> JSON and (if used by a
                             future rule) <code>tblGatingRules.CapKey</code>. Uncheck <strong>Enabled</strong>
                             to soft-disable without losing history; deleting is only available while no
                             rule references this key.

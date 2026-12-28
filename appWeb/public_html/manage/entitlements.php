@@ -22,7 +22,7 @@ if (!$currentUser || !userHasEntitlement('manage_entitlements', $currentUser['ro
     adminDenyEntitlement('manage_entitlements');
 }
 
-$activePage = 'entitlements';
+$activePage = 'access'; /* Staff permissions are reached from the Access page (#2419) */
 
 $ROLES = ['user', 'editor', 'admin', 'global_admin'];
 $saved = false;

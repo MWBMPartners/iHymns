@@ -44,6 +44,8 @@ if (!$currentUser || !userHasEntitlement('manage_content_restrictions', $current
     adminDenyEntitlement('manage_content_restrictions');
 }
 $activePage = 'restrictions';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'access-area.php';
+accessAreaLegacyRedirect('restrictions'); /* #2419: the old address opens its tab in /manage/access */
 
 $error   = '';
 $success = '';
@@ -304,6 +306,7 @@ $csrf = csrfToken();
 
         <!-- Filters -->
         <form method="GET" class="card-admin p-3 mb-3">
+            <?= accessAreaHiddenInputs() /* keeps the filter inside its Access tab (#2419) */ ?>
             <div class="row g-2 align-items-end">
                 <div class="col-sm-4">
                     <label class="form-label small mb-1" for="filter-entity-type">Entity type</label>

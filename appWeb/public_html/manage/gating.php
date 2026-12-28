@@ -92,6 +92,8 @@ if (!$currentUser || !userHasEntitlement('manage_configuration', $currentUser['r
     adminDenyEntitlement('manage_configuration');
 }
 $activePage = 'gating';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'access-area.php';
+accessAreaLegacyRedirect('gating'); /* #2419: the old address opens its tab in /manage/access */
 
 $db   = getDbMysqli();
 $csrf = csrfToken();
@@ -449,7 +451,7 @@ try {
    Kept as data so the render is a single loop (no five copy-pasted cards). */
 $gatingFamily = [
     ['Content Restrictions', '/manage/restrictions',   'manage_content_restrictions', 'bi-shield-lock',  'Per-entity restriction rows (require_licence:ccli, …) — nothing is gated without one.'],
-    ['Access Tiers',         '/manage/tiers',          'manage_access_tiers',         'bi-diagram-3',    'The capability registry (TIER_CAPS): which tier may view lyrics, play audio, download, offline-save.'],
+    ['Membership levels',         '/manage/tiers',          'manage_access_tiers',         'bi-diagram-3',    'The capability registry (TIER_CAPS): which membership level may view lyrics, play audio, download, offline-save.'],
     ['Licence Types',        '/manage/licence-types',  'manage_licence_types',        'bi-patch-check',  'The licence vocabulary (ccli, mrl, …) an organisation can hold.'],
     ['Feature Gating',       '/manage/feature-gating', 'manage_feature_gating',       'bi-toggles',      'Admin-configurable additional capabilities (tblGatingCapabilities).'],
     ['Entitlements',         '/manage/entitlements',   'manage_entitlements',         'bi-key',          'Which role may perform which admin action — the operator-side permission map.'],
@@ -584,7 +586,7 @@ $adminWizardVer   = is_file($_adminWizardPath) ? (string)filemtime($_adminWizard
                 <li class="list-group-item bg-transparent d-flex align-items-start gap-2">
                     <i aria-hidden="true" class="bi <?= $tierCapsReady ? 'bi-check-circle-fill text-success' : 'bi-x-circle-fill text-danger' ?>"></i>
                     <div>
-                        <strong>Tier-capabilities registry column</strong>
+                        <strong>Membership-level abilities column</strong>
                         <div class="small text-secondary"><code>tblAccessTiers.Capabilities</code> (the JSON cap store, rule #28)
                             <?= $tierCapsReady ? 'is present' : 'is MISSING — run its migration card' ?>.</div>
                     </div>
@@ -899,7 +901,7 @@ $adminWizardVer   = is_file($_adminWizardPath) ? (string)filemtime($_adminWizard
                         </div>
                         <p class="small">
                             You can always come back — <a href="/manage/restrictions">Content Restrictions</a>,
-                            <a href="/manage/tiers">Access Tiers</a>, and the "Switch enforcement off (rollback)"
+                            <a href="/manage/tiers">Membership levels</a>, and the "Switch enforcement off (rollback)"
                             button on this page (outside this window) all stay available after you close this wizard.
                         </p>
                     </section>
@@ -931,7 +933,7 @@ $adminWizardVer   = is_file($_adminWizardPath) ? (string)filemtime($_adminWizard
 
         const csrfToken = <?= json_encode($csrf, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
         const canEditRestrictions = <?= $canEditRestrictions ? 'true' : 'false' ?>;
-        const pageUrl = window.location.pathname;
+        const pageUrl = '/manage/gating'; /* absolute, so it still works inside the Access page (#2419) */
 
         const STEP_UNDERSTAND = 0;
         const STEP_PREVIEW    = 1;

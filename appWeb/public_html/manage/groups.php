@@ -24,6 +24,8 @@ if (!$currentUser || !userHasEntitlement('manage_user_groups', $currentUser['rol
     adminDenyEntitlement('manage_user_groups');
 }
 $activePage = 'groups';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'access-area.php';
+accessAreaLegacyRedirect('groups'); /* #2419: the old address opens its tab in /manage/access */
 
 $error   = '';
 $success = '';
@@ -317,7 +319,7 @@ $csrf = csrfToken();
                                 <?php endforeach; ?>
                                 <td class="text-center"><?= (int)$g['MemberCount'] ?></td>
                                 <td class="text-end">
-                                    <a href="?edit=<?= (int)$g['Id'] ?>" class="btn btn-sm btn-outline-info" title="Edit and manage members"
+                                    <a href="/manage/groups?edit=<?= (int)$g['Id'] ?>" class="btn btn-sm btn-outline-info" title="Edit and manage members"
                                        aria-label="Edit and manage members of <?= htmlspecialchars($g['Name'], ENT_QUOTES) ?>">
                                         <i class="bi bi-pencil" aria-hidden="true"></i>
                                     </a>

@@ -33,6 +33,8 @@ if (!$currentUser || !userHasEntitlement('manage_licence_types', $currentUser['r
     adminDenyEntitlement('manage_licence_types');
 }
 $activePage = 'licence-types';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'access-area.php';
+accessAreaLegacyRedirect('licence-types'); /* #2419: the old address opens its tab in /manage/access */
 
 $error   = '';
 $success = '';
@@ -145,8 +147,8 @@ $coverageKinds = LICENCE_COVERAGE_KINDS; // slug => human label
         </p>
         <div class="alert alert-warning py-2 small" role="note">
             <i aria-hidden="true" class="bi bi-exclamation-triangle me-1"></i>
-            Changing a licence’s <strong>Confers-tier</strong> or <strong>Enabled</strong> state affects members’
-            effective access tier <strong>immediately</strong> — even while content gating is switched off.
+            Changing a licence’s <strong>Confers-membership-level</strong> or <strong>Enabled</strong> state affects members’
+            effective membership level <strong>immediately</strong> — even while content gating is switched off.
         </div>
 
         <?php if (!$gates['hasTable']): ?>
@@ -174,7 +176,7 @@ $coverageKinds = LICENCE_COVERAGE_KINDS; // slug => human label
                         <tr class="text-muted small">
                             <th scope="col" data-col-priority="primary"   data-sort-key="key">Key</th>
                             <th scope="col" data-col-priority="primary"   data-sort-key="label">Label</th>
-                            <th scope="col" data-col-priority="secondary" data-sort-key="confers">Confers tier</th>
+                            <th scope="col" data-col-priority="secondary" data-sort-key="confers">Confers membership level</th>
                             <th scope="col" data-col-priority="secondary" data-sort-key="covers" data-sort-type="text">Covers</th>
                             <th scope="col" data-col-priority="tertiary"  data-sort-key="number">Needs number</th>
                             <th scope="col" data-col-priority="tertiary"  data-sort-key="source">Source</th>
@@ -249,7 +251,7 @@ $coverageKinds = LICENCE_COVERAGE_KINDS; // slug => human label
                         <input type="text" class="form-control form-control-sm" id="lt-label" name="label" maxlength="100" required>
                     </div>
                     <div class="col-md-4">
-                        <label class="form-label small" for="lt-confers">Confers tier</label>
+                        <label class="form-label small" for="lt-confers">Confers membership level</label>
                         <select class="form-select form-select-sm" id="lt-confers" name="confers_tier">
                             <option value="">— none —</option>
                             <?php foreach ($tierNames as $tn): ?>
