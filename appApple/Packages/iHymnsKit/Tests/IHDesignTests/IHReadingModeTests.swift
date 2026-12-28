@@ -100,4 +100,14 @@ struct IHReadingModeTests {
         values.ihReadingMode = .dyslexiaFriendly
         #expect(values.ihReadingMode == .dyslexiaFriendly)
     }
+
+    @Test("S1: when the size already follows the device text size, the dyslexia font is fixed so it is not scaled twice")
+    func dyslexiaFixedWhenAlreadyScaled() {
+        let scaledAgain = IHReadingMode.dyslexiaFriendly.lyricFont(baseSize: 20, sizeAlreadyFollowsDeviceTextSize: false)
+        let fixed = IHReadingMode.dyslexiaFriendly.lyricFont(baseSize: 20, sizeAlreadyFollowsDeviceTextSize: true)
+        #expect(scaledAgain != fixed)
+        // The system fonts do not scale by themselves, so the flag changes nothing for them.
+        #expect(IHReadingMode.plain.lyricFont(baseSize: 20, sizeAlreadyFollowsDeviceTextSize: true)
+            == IHReadingMode.plain.lyricFont(baseSize: 20, sizeAlreadyFollowsDeviceTextSize: false))
+    }
 }

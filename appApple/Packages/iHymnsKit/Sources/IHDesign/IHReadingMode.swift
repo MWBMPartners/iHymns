@@ -113,7 +113,11 @@ public enum IHReadingMode: String, Sendable, Equatable, CaseIterable {
     /// to `false` so every pre-existing call site keeps compiling and
     /// behaving identically. Either way the spacing below still applies, so
     /// the mode is never a silent no-op.
-    public func lyricFont(baseSize: CGFloat = IHReadingMode.baseLyricSize, textScale: CGFloat = 1.0, italic: Bool = false) -> Font {
+    ///
+    /// `sizeAlreadyFollowsDeviceTextSize`: the caller has already multiplied `baseSize` by the person's
+    /// own text size (D-027). The system fonts never grow by themselves when given a size, but a named
+    /// font (the dyslexia one) does, so without this the words would grow twice. Then a fixed size is used.
+    public func lyricFont(baseSize: CGFloat = IHReadingMode.baseLyricSize, textScale: CGFloat = 1.0, italic: Bool = false, sizeAlreadyFollowsDeviceTextSize: Bool = false) -> Font {
         let size = baseSize * textScale
         switch self {
         case .plain:
@@ -122,7 +126,7 @@ public enum IHReadingMode: String, Sendable, Equatable, CaseIterable {
             return .system(size: size, weight: .regular, design: .serif)
         case .dyslexiaFriendly:
             let fontName = italic ? IHReadingMode.dyslexiaItalicFontName : IHReadingMode.dyslexiaFontName
-            return .custom(fontName, size: size)
+            return sizeAlreadyFollowsDeviceTextSize ? .custom(fontName, fixedSize: size) : .custom(fontName, size: size)
         }
     }
 }

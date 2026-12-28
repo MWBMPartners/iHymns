@@ -110,7 +110,7 @@ private struct LyricLineStyleModifier: ViewModifier {
         let isItalic = IHLyricTypography.isItalic(componentType: componentType)
         content
             .italic(readingMode != .dyslexiaFriendly && isItalic)
-            .font(readingMode.lyricFont(baseSize: baseSize, textScale: textScale, italic: isItalic))
+            .font(readingMode.lyricFont(baseSize: baseSize, textScale: textScale, italic: isItalic, sizeAlreadyFollowsDeviceTextSize: followsDeviceTextSize))
             .lineSpacing(readingMode.lineSpacing + (followsDeviceTextSize ? lineSpacing.extraPoints : 0))
             .tracking(readingMode.letterTracking)
     }
