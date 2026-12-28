@@ -359,9 +359,10 @@ function logActivity(
         $qPos        = strpos($reqUriRaw, '?');
         $pathOnly    = $qPos === false ? $reqUriRaw : substr($reqUriRaw, 0, $qPos);
         $requestPath = $pathOnly !== '' ? substr($pathOnly, 0, 512) : null;
-        $referrer    = isset($_SERVER['HTTP_REFERER']) && $_SERVER['HTTP_REFERER'] !== ''
-                     ? substr((string)$_SERVER['HTTP_REFERER'], 0, 2048)
-                     : null;
+        /* #2401 — scheme, host and path only: another site's search words or login
+           details in the Referer must not be stored next to the account and address. */
+        $referrerClean = activityLogScrubReferrer((string)($_SERVER['HTTP_REFERER'] ?? ''));
+        $referrer    = $referrerClean !== '' ? substr($referrerClean, 0, 2048) : null;
 
         /* #1208 — country snapshot AT log time. Cache + MaxMind-local ONLY on the
            write path (never an external API call — that would add network latency
@@ -840,17 +841,133 @@ function activityLogScrubQuery(string $query): string
         if ($pair === '') {
             continue;
         }
-        $eq = strpos($pair, '=');
-        if ($eq === false) {
-            continue; // a bare flag like `debug` — no value to leak
+        $eq    = strpos($pair, '=');
+        $name  = $eq === false ? $pair : substr($pair, 0, $eq);
+        $value = $eq === false ? '' : substr($pair, $eq + 1);
+        if ($eq !== false && $value === '') {
+            continue; // `name=` holds nothing, so there is nothing to keep out
         }
-        $name  = substr($pair, 0, $eq);
-        $value = substr($pair, $eq + 1);
-        if ($value !== '' && preg_match($secretName, $name)) {
+        if ($eq !== false && preg_match($secretName, $name)) {
             $pairs[$i] = $name . '=[redacted]';
+            continue;
         }
+        /* #2401 — typed words and every other free-text value are kept OUT of the
+           log. Only a parameter whose name is on the short allow-list of harmless
+           ones, with a short plain value, is kept; everything else (a search box's
+           `q`, a name, an email address, a bare word) is replaced. The log stays
+           useful for fault-finding (which action, which page, which song) without
+           holding what a person typed next to their account and network address. */
+        $nameKey = strtolower($name);
+        if ($eq !== false
+            && isset(ACTIVITY_LOG_QUERY_KEEP[$nameKey])
+            && preg_match('/^[A-Za-z0-9_.:,\-]{1,64}$/', $value) === 1
+            && preg_match('/[0-9]{7,}/', $value) !== 1) {
+            continue;
+        }
+        $pairs[$i] = $eq === false ? '[removed]' : $name . '=[removed]';
     }
     return implode('&', $pairs);
+}
+
+/**
+ * The only request parameters whose values the request log keeps (#2401). Names
+ * are lower-case. Every one carries an id, a page name, a number or a fixed word,
+ * never something a person typed. A new parameter is one line here. Keys are the
+ * names; the value is unused.
+ */
+const ACTIVITY_LOG_QUERY_KEEP = [
+    'action' => 1, 'page' => 1, 'id' => 1, 'slug' => 1, 'songbook' => 1, 'abbr' => 1, 'number' => 1,
+    'song_id' => 1, 'songid' => 1, 'setlistid' => 1, 'limit' => 1, 'offset' => 1, 'since' => 1,
+    'range' => 1, 'period' => 1, 'sort' => 1, 'type' => 1, 'platform' => 1, 'scope' => 1,
+    'status' => 1, 'surface' => 1, 'source' => 1, 'result' => 1, 'format' => 1, 'include' => 1,
+    'lyrics' => 1, 'hemisphere' => 1, 'namespace' => 1, 'entity_type' => 1, 'entity_id' => 1,
+    'request_id' => 1, 'ids' => 1, 'date' => 1, 'country' => 1,
+];
+
+/**
+ * Reduce a Referer header to scheme, host and path (#2401). The query and fragment
+ * can hold another site's search words, and login details in the address are never
+ * wanted. Returns '' for anything that is not a plain web address.
+ *
+ * @param string $referrer The raw Referer header value.
+ * @return string          `scheme://host[:port]/path`, or ''.
+ * @link https://www.php.net/manual/en/function.parse-url.php
+ */
+function activityLogScrubReferrer(string $referrer): string
+{
+    if ($referrer === '') {
+        return '';
+    }
+    $parts = parse_url($referrer);
+    if (!is_array($parts) || !isset($parts['scheme'], $parts['host'])) {
+        return '';
+    }
+    $scheme = strtolower((string)$parts['scheme']);
+    if ($scheme !== 'http' && $scheme !== 'https') {
+        return '';
+    }
+    $out = $scheme . '://' . $parts['host'];
+    if (isset($parts['port'])) {
+        $out .= ':' . (int)$parts['port'];
+    }
+    $out .= (string)($parts['path'] ?? '');
+    return $out;
+}
+
+/**
+ * Write the one per-request line (#535). Split out of the shutdown function so a
+ * test can run it against a real database (#2401). Never throws.
+ *
+ * @param string $source    Which front door this is ('api', 'web', ...).
+ * @param float  $startedAt microtime(true) when the request began.
+ */
+function activityLogWriteRequestLine(string $source, float $startedAt): void
+{
+    try {
+        $status = http_response_code();
+        if ($status === false) $status = 200;
+        $statusInt = (int)$status;
+        $action = match (true) {
+            $statusInt >= 500 => 'request.error',
+            $statusInt >= 400 => 'request.failure',
+            default            => 'request.success',
+        };
+        $result = match (true) {
+            $statusInt >= 500 => 'error',
+            $statusInt >= 400 => 'failure',
+            default            => 'success',
+        };
+        $duration = (int)round((microtime(true) - $startedAt) * 1000);
+        $path = (string)($_SERVER['REQUEST_URI'] ?? '');
+        /* Strip query string for the `path` field; preserve in
+           its own field so common queries are filterable. */
+        $qpos  = strpos($path, '?');
+        $query = $qpos !== false ? substr($path, $qpos + 1) : '';
+        $path  = $qpos !== false ? substr($path, 0, $qpos)   : $path;
+
+        logActivity(
+            $action,
+            $source,
+            '',
+            [
+                'status'      => $statusInt,
+                'path'        => substr($path,  0, 255),
+                /* #1492 — scrub credential-bearing query params (session
+                   codes, follow/presence tokens) BEFORE the 255-cap so a
+                   secret truncated mid-value can never survive. #2401 — the
+                   same call now also removes typed search words and every
+                   other free-text value. */
+                'query'       => substr(activityLogScrubQuery($query), 0, 255),
+                'duration_ms' => $duration,
+            ],
+            $result,
+            null,
+            $duration
+        );
+    } catch (\Throwable $_e) {
+        /* Per-request logger must never compound an existing
+           failure. Best-effort. */
+    }
 }
 
 function installRequestActivityLogger(string $source): void
@@ -861,49 +978,7 @@ function installRequestActivityLogger(string $source): void
 
     $startedAt = microtime(true);
     register_shutdown_function(function () use ($source, $startedAt): void {
-        try {
-            $status = http_response_code();
-            if ($status === false) $status = 200;
-            $statusInt = (int)$status;
-            $action = match (true) {
-                $statusInt >= 500 => 'request.error',
-                $statusInt >= 400 => 'request.failure',
-                default            => 'request.success',
-            };
-            $result = match (true) {
-                $statusInt >= 500 => 'error',
-                $statusInt >= 400 => 'failure',
-                default            => 'success',
-            };
-            $duration = (int)round((microtime(true) - $startedAt) * 1000);
-            $path = (string)($_SERVER['REQUEST_URI'] ?? '');
-            /* Strip query string for the `path` field; preserve in
-               its own field so common queries are filterable. */
-            $qpos  = strpos($path, '?');
-            $query = $qpos !== false ? substr($path, $qpos + 1) : '';
-            $path  = $qpos !== false ? substr($path, 0, $qpos)   : $path;
-
-            logActivity(
-                $action,
-                $source,
-                '',
-                [
-                    'status'      => $statusInt,
-                    'path'        => substr($path,  0, 255),
-                    /* #1492 — scrub credential-bearing query params (session
-                       codes, follow/presence tokens) BEFORE the 255-cap so a
-                       secret truncated mid-value can never survive. */
-                    'query'       => substr(activityLogScrubQuery($query), 0, 255),
-                    'duration_ms' => $duration,
-                ],
-                $result,
-                null,
-                $duration
-            );
-        } catch (\Throwable $_e) {
-            /* Per-request logger must never compound an existing
-               failure. Best-effort. */
-        }
+        activityLogWriteRequestLine($source, $startedAt);
     });
 }
 

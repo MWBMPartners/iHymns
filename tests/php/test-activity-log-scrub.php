@@ -72,8 +72,8 @@ _alsEq(
 foreach (['token', 'code', 'presenceToken', 'state', 'secret', 'password', 'passwd',
           'apiKey', 'api_key', 'csrf_token', 'signature', 'otp', 'nonce', 'authToken'] as $k) {
     _alsEq(
-        activityLogScrubQuery("a=1&{$k}=SECRETVALUE&b=2"),
-        "a=1&{$k}=[redacted]&b=2",
+        activityLogScrubQuery("page=1&{$k}=SECRETVALUE&limit=2"),
+        "page=1&{$k}=[redacted]&limit=2",
         "redacts credential param '{$k}'"
     );
 }
@@ -83,16 +83,34 @@ _alsEq(activityLogScrubQuery('Token=X'),        'Token=[redacted]',        'case
 _alsEq(activityLogScrubQuery('CODE=X'),         'CODE=[redacted]',         'case-insensitive: CODE');
 _alsEq(activityLogScrubQuery('PresenceToken=X'), 'PresenceToken=[redacted]', 'case-insensitive: PresenceToken');
 
-/* ---- 4. Benign params pass through unchanged -------------------------- */
+/* ---- 4. Only an allow-list of harmless parameters is kept (#2401) ------ */
 _alsEq(
-    activityLogScrubQuery('action=songs_index&since=41&id=1008&page=2&q=amazing'),
-    'action=songs_index&since=41&id=1008&page=2&q=amazing',
-    'benign query is byte-identical (no over-redaction of action/since/id/page/q)'
+    activityLogScrubQuery('action=songs_index&since=41&id=1008&page=2'),
+    'action=songs_index&since=41&id=1008&page=2',
+    'harmless parameters (action/since/id/page) pass through unchanged'
 );
+/* The real search request the site makes (api.php case 'search'): the typed words must go,
+   the rest of the line stays useful for fault-finding. */
+_alsEq(
+    activityLogScrubQuery('page=search&q=amazing%20grace&songbook=MP&limit=50&offset=0'),
+    'page=search&q=[removed]&songbook=MP&limit=50&offset=0',
+    'typed search words (q) are removed, songbook/limit/offset kept'
+);
+_alsEq(activityLogScrubQuery('q=Amazing+Grace'), 'q=[removed]', 'a plain typed search is removed');
+_alsEq(activityLogScrubQuery('query=how+great+thou+art&term=x&search=y&text=z&name=Pat'),
+    'query=[removed]&term=[removed]&search=[removed]&text=[removed]&name=[removed]',
+    'every other free-text parameter name is removed, not just q');
+_alsEq(activityLogScrubQuery('id=pat@example.org'), 'id=[removed]', 'an email-like value is removed even under an allowed name');
+_alsEq(activityLogScrubQuery('id=01632960123'), 'id=[removed]', 'a long number (phone-like) is removed even under an allowed name');
+_alsEq(activityLogScrubQuery('id=has%20space'), 'id=[removed]', 'a value with spaces or encoded characters is removed under an allowed name');
+_alsEq(activityLogScrubQuery('id=' . str_repeat('a', 80)), 'id=[removed]', 'an over-long value is removed under an allowed name');
+_alsEq(activityLogScrubQuery('amazing'), '[removed]', 'a bare word (could be a typed search) is removed');
+_alsEq(activityLogScrubQuery('q='), 'q=', 'an empty value holds nothing, left as is');
+$noWords = activityLogScrubQuery('page=search&q=secret+hymn+words&name=Pat+Smith&id=a@b.co');
+_alsAssert(!preg_match('/secret|hymn|words|Smith|a@b/i', $noWords), 'none of the typed words survive anywhere in the output');
 
 /* ---- 5. Structural edge cases ---------------------------------------- */
-_alsEq(activityLogScrubQuery(''), '', 'empty query → empty');
-_alsEq(activityLogScrubQuery('debug'), 'debug', 'bare flag (no "=") left as-is');
+_alsEq(activityLogScrubQuery(''), '', 'empty query -> empty');
 _alsEq(activityLogScrubQuery('token='), 'token=', 'empty value not rewritten to [redacted] (nothing to leak)');
 _alsEq(
     activityLogScrubQuery('state=eyJhbGciOiJ9.payload=='),
@@ -100,8 +118,8 @@ _alsEq(
     'value containing "=" (base64 padding) fully redacted'
 );
 _alsEq(
-    activityLogScrubQuery('token=aaa&x=1&token=bbb'),
-    'token=[redacted]&x=1&token=[redacted]',
+    activityLogScrubQuery('token=aaa&page=1&token=bbb'),
+    'token=[redacted]&page=1&token=[redacted]',
     'duplicate credential params each redacted'
 );
 _alsEq(
@@ -109,6 +127,13 @@ _alsEq(
     '&&token=[redacted]&&',
     'empty segments preserved, credential still redacted'
 );
+
+/* ---- 5b. Referrer: no query, fragment or login details ---------------- */
+_alsEq(activityLogScrubReferrer('https://example.org/search?q=amazing+grace#top'), 'https://example.org/search', 'referrer query and fragment dropped');
+_alsEq(activityLogScrubReferrer('https://user:pw@example.org/a/b?x=1'), 'https://example.org/a/b', 'referrer login details dropped');
+_alsEq(activityLogScrubReferrer('https://ihymns.app/'), 'https://ihymns.app/', 'a plain referrer is unchanged');
+_alsEq(activityLogScrubReferrer(''), '', 'empty referrer stays empty');
+_alsEq(activityLogScrubReferrer('not a url ?q=hello'), '', 'a referrer that is not a web address is dropped');
 
 /* ---- 6. The secret VALUE never survives anywhere in the output -------- */
 $leaky = 'presenceToken=SUPERSECRET_DO_NOT_LEAK_0123456789&code=SESSIONCODE99';
