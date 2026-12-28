@@ -11279,39 +11279,24 @@ if ($action !== null) {
         }
 
         /* -----------------------------------------------------------------
-         * #2419 (D-132) — the ready-made access choices: the API twin of the
-         * "Ready-made choices" card on /manage/access (Overview tab).
-         *
+         * #2419 (D-132, D-137) — the ready-made access choices: READ-ONLY twin of
+         * the "Ready-made choices" card on /manage/access. APPLYING and UNDOING a
+         * choice are web-page-only (D-137, the same rule as the other gating
+         * switches): there is deliberately NO access_preset_apply/_undo here.
          * Same gate as the page (manage_configuration, rule #1587) and the SAME
-         * core, includes/access_presets.php — never a second copy of the rules
-         * (rule #22). One shared guard for the four actions:
-         *   - the person must hold manage_configuration;
-         *   - a cookie-signed-in request must be same-origin (validateCsrfRequest,
-         *     rule #29); a request that proves itself with an Authorization
-         *     header is immune to cross-site forgery and skips that check
-         *     (rule #48).
-         * Failures answer an HTTP status AND a one-word `reason` (rule #35).
+         * core, includes/access_presets.php (rule #22). Failures answer an HTTP
+         * status AND a one-word `reason` (rule #35).
          * ----------------------------------------------------------------- */
         case 'access_preset_overview':
-        case 'access_preset_preview':
-        case 'access_preset_apply':
-        case 'access_preset_undo': {
-            $apWrite = $action === 'access_preset_apply' || $action === 'access_preset_undo';
-            if ($_SERVER['REQUEST_METHOD'] !== ($apWrite ? 'POST' : 'GET')) {
-                sendJson(['error' => ($apWrite ? 'POST' : 'GET') . ' method required.', 'reason' => 'wrong_method'], 405);
+        case 'access_preset_preview': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+                sendJson(['error' => 'GET method required.', 'reason' => 'wrong_method'], 405);
                 break;
             }
             $authUser = getAuthenticatedUser();
             if (!$authUser || !userHasEntitlement('manage_configuration', $authUser['Role'] ?? null)) {
                 sendJson(['error' => 'Admin access required.', 'reason' => 'not_allowed'], 403);
                 break;
-            }
-            if ($apWrite && apiTokenBearerHeaderValue() === null) {
-                require_once __DIR__ . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
-                if (!validateCsrfRequest(null)) {
-                    sendJson(['error' => 'Cross-origin request rejected.', 'reason' => 'not_allowed'], 403);
-                    break;
-                }
             }
             header('Cache-Control: no-store');
             require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'access_presets.php';
@@ -11321,21 +11306,12 @@ if ($action !== null) {
                     sendJson(accessPresetOverview());
                     break;
                 }
-                $apBody  = $apWrite ? (json_decode((string)file_get_contents('php://input'), true) ?: []) : $_GET;
-                $apSites = $apBody['sites'] ?? [];
+                $apSites = $_GET['sites'] ?? [];
                 if (is_string($apSites)) {
                     $apSites = preg_split('/[\s,]+/', $apSites, -1, PREG_SPLIT_NO_EMPTY) ?: [];
                 }
                 $apSites = is_array($apSites) ? array_map('strval', $apSites) : [];
-                $apPreset = (string)($apBody['preset'] ?? '');
-                $apUserId = (int)($authUser['Id'] ?? $authUser['id'] ?? 0) ?: null;
-                if ($action === 'access_preset_preview') {
-                    $apRes = accessPresetPreview($apDb, $apPreset, $apSites);
-                } elseif ($action === 'access_preset_apply') {
-                    $apRes = accessPresetApply($apDb, $apPreset, $apSites, $apUserId, trim((string)($apBody['confirm'] ?? '')), !empty($apBody['ack_warnings']), isset($apBody['fingerprint']) ? (string)$apBody['fingerprint'] : null);
-                } else {
-                    $apRes = accessPresetUndo($apDb, $apUserId);
-                }
+                $apRes = accessPresetPreview($apDb, (string)($_GET['preset'] ?? ''), $apSites);
             } catch (\Throwable $apE) {
                 error_log('[' . $action . '] ' . $apE->getMessage());
                 sendJson(['error' => 'The request could not be completed.', 'reason' => 'error'], 500);

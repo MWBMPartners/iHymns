@@ -53,17 +53,31 @@ $linksSrc = (string)file_get_contents($web . '/manage/includes/admin-links.php')
 
 echo "Part 1: wiring and the planner\n";
 
+/* D-137: nothing reachable by the API may call the apply/undo core. Derived from the tree: every
+   PHP file under appWeb except the core itself and the two web-page files that own the buttons. */
+$webOnlyOwners = ['includes/access_presets.php', 'manage/gating.php', 'manage/includes/access-presets-card.php'];
+$leaks = [];
+$it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(dirname($web), FilesystemIterator::SKIP_DOTS));
+foreach ($it as $f) {
+    if ($f->getExtension() !== 'php') { continue; }
+    $rel = ltrim(str_replace($web, '', $f->getPathname()), '/');
+    if (in_array($rel, $webOnlyOwners, true)) { continue; }
+    $code = stripC((string)file_get_contents($f->getPathname()));
+    if (preg_match('/accessPreset(Apply|Undo)\s*\(/', $code)) { $leaks[] = $rel; }
+}
+chk('D-137: no API/other file calls accessPresetApply/Undo (web page only)' . ($leaks ? ' - leaked in ' . implode(', ', $leaks) : ''), $leaks === []);
+chk('D-137: api.php names no access_preset_apply/_undo action', !preg_match("/case\\s+'access_preset_(apply|undo)'/", $apiSrc));
+
 /* The twin's block, cut from the real source (never a typed copy). */
 $apiStart = strpos($apiSrc, "case 'access_preset_overview':");
 $apiEnd   = $apiStart === false ? false : strpos($apiSrc, "case 'admin_groups':", $apiStart);
 $apiBlock = $apiStart === false || $apiEnd === false ? '' : substr($apiSrc, $apiStart, $apiEnd - $apiStart);
-chk('the API twin handles all four actions', $apiBlock !== ''
+chk('the API twin handles the two read actions only (D-137: apply/undo are web-only)', $apiBlock !== ''
     && str_contains($apiBlock, "case 'access_preset_preview':")
-    && str_contains($apiBlock, "case 'access_preset_apply':")
-    && str_contains($apiBlock, "case 'access_preset_undo':"));
+    && !str_contains($apiBlock, "case 'access_preset_apply':")
+    && !str_contains($apiBlock, "case 'access_preset_undo':"));
 chk('the API twin gates on manage_configuration, the same as the page', str_contains($apiBlock, "userHasEntitlement('manage_configuration'") && str_contains($pageSrc, "userHasEntitlement('manage_configuration'"));
-chk('the API twin calls the shared core for every action', preg_match_all('/accessPreset(Overview|Preview|Apply|Undo)\(/', $apiBlock) >= 4);
-chk('the API twin checks same-origin for cookie writes and skips it only for an Authorization header', str_contains($apiBlock, 'validateCsrfRequest(null)') && str_contains($apiBlock, 'apiTokenBearerHeaderValue()'));
+chk('the API twin calls the shared core for both read actions', preg_match_all('/accessPreset(Overview|Preview)\(/', $apiBlock) >= 2);
 chk('the API twin answers a reason word with the status (rule #35)', str_contains($apiBlock, "'reason' =>"));
 
 $pageStart = strpos($pageSrc, "in_array(\$postAction, ['access_preset_apply', 'access_preset_undo']");
@@ -274,7 +288,7 @@ chk('when the settings cannot be read, Apply and the preview refuse (503 unreada
 
 /* The page's form carries the fingerprint and the handler passes it on. */
 chk('the card sends the preview fingerprint with Apply', str_contains($cardSrc, 'name="fingerprint"'));
-chk('the page handler and the API twin pass the fingerprint to the core', str_contains($pageSrc, "\$_POST['fingerprint']") && str_contains($apiBlock, "\$apBody['fingerprint']"));
+chk('the page handler passes the fingerprint to the core (the API has no apply, D-137)', str_contains($pageSrc, "\$_POST['fingerprint']"));
 
 $db->query("DROP DATABASE `{$name}`");
 echo $fail === 0 ? "\nOK\n" : "\n$fail FAILED\n";
