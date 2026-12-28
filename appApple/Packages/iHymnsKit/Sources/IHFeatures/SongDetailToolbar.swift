@@ -36,6 +36,7 @@ struct SongDetailToolbarContent: ToolbarContent {
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(AppNavigationState.self) private var navigationState: AppNavigationState?
     #endif
 
     private var placement: ToolbarItemPlacement {
@@ -43,7 +44,7 @@ struct SongDetailToolbarContent: ToolbarContent {
         .primaryAction
         #elseif os(iOS)
         // S3 (#2403, D-130): wide and short (a large iPhone sideways) keeps the tab bar over the bottom, so the buttons go up.
-        SongButtonPlan.usesBottomBar(widthIsRegular: horizontalSizeClass == .regular, heightIsCompact: verticalSizeClass == .compact) ? .bottomBar : .primaryAction
+        SongButtonPlan.usesBottomBar(widthIsRegular: horizontalSizeClass == .regular, heightIsCompact: verticalSizeClass == .compact, tabBarAtBottom: navigationState?.tabBarAtBottom ?? false) ? .bottomBar : .primaryAction
         #else
         .bottomBar
         #endif

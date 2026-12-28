@@ -220,6 +220,8 @@ private struct ListAndSongSplit<Root: View>: View {
             // owner answer: keep one). Hiding the list for reading is the song screen's "Spread" button.
             root()
                 .toolbar(removing: .sidebarToggle)
+                // D-133 (#2403): with a song open beside the list, the list ends above the strip (the shell leaves no room then).
+                .contentMargins(.bottom, navigationState.listColumnBottomMargin, for: .scrollContent)
                 .environment(\.sectionListContext, SectionListContext(section: section, state: navigationState))
         } detail: {
             NavigationStack(path: navigationState.pathBinding(for: section)) {
@@ -256,7 +258,7 @@ private struct BottomStatusHost: ViewModifier {
     let viewModel: AppRootViewModel
     let navigationState: AppNavigationState
     /// D-120 and D-125 (#2403): the strip sits just above whatever is at the bottom: the song's buttons, a set-list
-    /// bar, or the tab bar (`AppNavigationState.bottomLift`). The lift is capped (`AppNavigationState.maxBottomLift`) so the strip stays clear of the top bar in landscape with large text.
+    /// bar, or the tab bar (`AppNavigationState.bottomLift`). The lift is capped to the real room (`AppNavigationState.liftRoom`, D-133) so the strip stays clear of the top bar in landscape with large text.
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
@@ -275,6 +277,7 @@ private struct BottomStatusHost: ViewModifier {
             // Measured OUTSIDE the strip's own inset, so it is the screen's real bottom edge (home indicator) and
             // does not grow when the strip appears.
             .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { navigationState.screenBottomInset = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { navigationState.shellHeight = $0 }
     }
 }
 #endif

@@ -145,10 +145,30 @@ public final class AppNavigationState {
         } else {
             lift = tabBarHeight
         }
-        return min(lift, Self.maxBottomLift)
+        return min(lift, liftRoom)
     }
-    /// The strip is never lifted higher than this, so it cannot reach the top bar sideways at the largest text sizes.
-    public static let maxBottomLift: CGFloat = 120
+    /// D-133 (#2403): the most the strip can be lifted: the screen's height, less the room kept clear at the top for
+    /// the top bar, less the strip's own height. It follows the real sizes (text size, turned sideways), so the strip
+    /// never reaches the top bar and never stops short of what it must clear. Not yet measured (0) means no limit.
+    public var liftRoom: CGFloat {
+        guard shellHeight > 0 else { return .greatestFiniteMagnitude }
+        return max(0, shellHeight - Self.topRoomReserve - bottomStripHeight)
+    }
+    /// The room kept clear at the top of the screen for the top bar (Back and the song's buttons when they sit up there).
+    static let topRoomReserve: CGFloat = 80
+    /// Measured: the height of the shell the strip sits in (set beside `screenBottomInset`).
+    public var shellHeight: CGFloat = 0
+    /// D-133 (#2403): true while a tab bar is drawn at the bottom of a wide screen (an open iPhone Duo held tall).
+    /// The song's buttons then go to the top bar, as they do on a large phone turned sideways.
+    public var tabBarAtBottom: Bool { tabBarHeight >= Self.tabBarAtBottomMinimum }
+    static let tabBarAtBottomMinimum: CGFloat = 20
+    /// D-133 (#2403): the room a scrolling LIST beside an open song leaves at its end: the strip's height plus whatever
+    /// the strip is lifted above the tab bar (the song's buttons, a set-list bar). Zero when no song page shows,
+    /// because then the whole shell already leaves the strip's room.
+    public var listColumnBottomMargin: CGFloat {
+        guard songPageShowing else { return 0 }
+        return bottomStripHeight + max(0, bottomLift - tabBarHeight)
+    }
     /// True while the shell hides the tab bar for an open song page (iPhone, narrow width). Set by the shell.
     public var tabBarHiddenForSong = false
     /// The song page's bottom buttons are about 36 points high and never grow with text size (checked at the largest sizes).

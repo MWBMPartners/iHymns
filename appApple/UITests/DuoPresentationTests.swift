@@ -368,18 +368,50 @@ final class DuoPresentationTests: DuoUITestCase {
         XCTAssertTrue(app.tabBars.buttons["Home"].firstMatch.isSelected, "tapping Home opens Home, not the playing song")
     }
 
-    /// S-C: with a set list open, the strip is above Previous, List and Next.
+    /// S-C: with a set list open, the strip is above Previous, List and Next, and above the "Song 1 of 3" line.
     func testStripSitsAboveTheSetListBar() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom != .tv, "iPhone and iPad only")
-        let app = try launch(["-IHYMNS_DEMO_SCREEN", "search", "-IHYMNS_DEMO_NOWPLAYING", "-IHYMNS_DEMO_SERVICE"], requireHinge: false)
+        try checkStripAboveSetListBar(extra: [])
+    }
+
+    /// The same at an accessibility text size (R1, D-133): the bar grows and the strip must still clear all of it.
+    func testStripSitsAboveTheSetListBarAtAccessibilitySize() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom != .tv, "iPhone and iPad only")
+        try checkStripAboveSetListBar(extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityM"])
+    }
+
+    /// R1 (D-133): a phone turned sideways at the largest text size: the strip stays under the top bar (Back clear) and
+    /// above the set-list bar, whatever room is left.
+    func testStripSidewaysAtLargestTextClearsTheTopBar() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "iPhone only")
+        XCUIDevice.shared.orientation = .landscapeLeft; Thread.sleep(forTimeInterval: 2)
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = try launch(["-IHYMNS_DEMO_SCREEN", "search", "-IHYMNS_DEMO_NOWPLAYING", "-IHYMNS_DEMO_SERVICE", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"], requireHinge: false)
+        continueAfterFailure = true
+        XCTAssertTrue(app.buttons["service-next"].firstMatch.waitForExistence(timeout: 15)); Thread.sleep(forTimeInterval: 2); shot(app, "r1-sideways-xxxl")
+        NSLog("R1 strip \(strip(app).frame) screen \(app.frame) next \(app.buttons["service-next"].firstMatch.frame)")
+        XCTAssertGreaterThanOrEqual(strip(app).frame.minY, 70 - 1, "the strip stays under the top bar")
+        for id in ["service-previous", "service-list", "service-next"] {
+            let b = app.buttons[id].firstMatch
+            if b.exists, strip(app).frame.maxY > b.frame.minY + 1 { XCTAssertGreaterThanOrEqual(b.frame.maxY, app.frame.height - 1, "\(id) is not covered") }
+        }
+    }
+
+    private func checkStripAboveSetListBar(extra: [String]) throws {
+        let app = try launch(["-IHYMNS_DEMO_SCREEN", "search", "-IHYMNS_DEMO_NOWPLAYING", "-IHYMNS_DEMO_SERVICE"] + extra, requireHinge: false)
         continueAfterFailure = true
         let next = app.buttons["service-next"].firstMatch
         XCTAssertTrue(next.waitForExistence(timeout: 15)); Thread.sleep(forTimeInterval: 2); shot(app, "c-service")
+        let line = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Song 1 of'")).firstMatch
         for id in ["service-previous", "service-list", "service-next"] {
             let b = app.buttons[id].firstMatch
             guard b.exists else { continue }
+            NSLog("S-C \(id) \(b.frame) strip \(strip(app).frame)")
             XCTAssertLessThanOrEqual(strip(app).frame.maxY, b.frame.minY + 1, "the strip is above \(id)")
         }
+        XCTAssertTrue(line.exists, "the 'Song 1 of' line is drawn")
+        NSLog("S-C line \(line.frame) strip \(strip(app).frame)")
+        if line.exists { XCTAssertLessThanOrEqual(strip(app).frame.maxY, line.frame.minY + 1, "the strip is above the 'Song 1 of' line") }
         next.tap(); Thread.sleep(forTimeInterval: 2); shot(app, "c-service-next")
         XCTAssertLessThanOrEqual(strip(app).frame.maxY, app.buttons["service-next"].firstMatch.frame.minY + 1, "still above after Next")
     }

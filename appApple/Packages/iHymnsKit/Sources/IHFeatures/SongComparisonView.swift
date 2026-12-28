@@ -50,6 +50,7 @@ public struct SongComparisonView: View {
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(AppNavigationState.self) private var navigationState: AppNavigationState?
     #endif
 
     /// Which page is showing in the compact/paged layout — irrelevant, and
@@ -328,7 +329,7 @@ public struct SongComparisonView: View {
 
     #if os(iOS)
     private var buttonsAtBottom: Bool {
-        SongButtonPlan.usesBottomBar(widthIsRegular: horizontalSizeClass == .regular, heightIsCompact: verticalSizeClass == .compact)
+        SongButtonPlan.usesBottomBar(widthIsRegular: horizontalSizeClass == .regular, heightIsCompact: verticalSizeClass == .compact, tabBarAtBottom: navigationState?.tabBarAtBottom ?? false)
     }
     #endif
 }

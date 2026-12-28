@@ -13,3 +13,5 @@
 **Supersedes:** Nothing.
 
 **Related:** D-118, D-120, D-124, D-125, #2403.
+
+**Superseded in part by:** D-134 (the 120-point cap)

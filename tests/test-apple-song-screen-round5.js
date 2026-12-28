@@ -46,11 +46,14 @@ const RULES = [
         breakIt: (f) => mapFile(f, 'func compactColumnBinding', (s) => s.replace('if isCollapsed, self.depth(of: section) > 0 { return }', '')),
     },
     {
-        name: 'S3 wide-and-short phones put the song buttons in the top bar and the lift follows what is drawn',
+        name: 'S3 wide-and-short phones, and wide screens with a tab bar at the bottom, put the song buttons in the top bar; the lift follows what is drawn and the real room',
         check(files) {
             const p = [];
             const plan = src(files, 'enum SongButtonPlan');
-            if (!/static func usesBottomBar\(widthIsRegular: Bool, heightIsCompact: Bool\) -> Bool \{ !\(widthIsRegular && heightIsCompact\) \}/.test(plan)) p.push('the placement rule is missing');
+            if (!/static func usesBottomBar\(widthIsRegular: Bool, heightIsCompact: Bool, tabBarAtBottom: Bool = false\) -> Bool \{\s*!\(widthIsRegular && \(heightIsCompact \|\| tabBarAtBottom\)\)/.test(plan)) p.push('the placement rule is missing (wide and short, or wide with a tab bar at the bottom)');
+            for (const [decl, label] of [['struct SongDetailToolbarContent', 'the song toolbar'], ['struct SongComparisonView', 'Compare'], ['struct SongDetailView', 'the song page']]) {
+                if (!/tabBarAtBottom: navigationState\?\.tabBarAtBottom \?\? false/.test(src(files, decl))) p.push(label + ' does not ask whether a tab bar sits at the bottom');
+            }
             const tb = src(files, 'struct SongDetailToolbarContent');
             if (!/SongButtonPlan\.usesBottomBar\([^)]*\) \? \.bottomBar : \.primaryAction/.test(tb)) p.push('the song toolbar does not move up when wide and short');
             const cmp = src(files, 'struct SongComparisonView');
@@ -59,15 +62,28 @@ const RULES = [
             if (!/registersAsSongPage\(buttonsShown: !buttonsHidden && SongButtonPlan\.usesBottomBar/.test(det)) p.push('the song page counts bottom buttons it does not draw');
             const nav = src(files, 'class AppNavigationState');
             if (!/let tab = tabBarHiddenForSong \? 0 : tabBarHeight/.test(nav) || !/lift = max\(tab, songBottomButtonsShowing/.test(nav)) p.push('the lift is not the larger of the tab bar and the song buttons');
-            if (!/return min\(lift, Self\.maxBottomLift\)/.test(nav)) p.push('the lift is not capped');
+            if (!/return min\(lift, liftRoom\)/.test(nav)) p.push('the lift is not capped to the real room');
+            if (/maxBottomLift/.test(nav)) p.push('the fixed 120-point cap is back');
+            if (!/max\(0, shellHeight - Self\.topRoomReserve - bottomStripHeight\)/.test(nav)) p.push('the room is not the shell height less the top reserve and the strip');
+            if (!/var tabBarAtBottom: Bool \{ tabBarHeight >= Self\.tabBarAtBottomMinimum \}/.test(nav)) p.push('a tab bar at the bottom is not measured');
+            if (!/guard songPageShowing else \{ return 0 \}\s*return bottomStripHeight \+ max\(0, bottomLift - tabBarHeight\)/.test(nav)) p.push('a list beside a song does not leave room for the strip and its lift');
             const shell = src(files, 'struct AdaptiveTabShell');
             if (!/navigationState\.tabBarHiddenForSong = hidden/.test(shell)) p.push('the shell does not say when it hides the tab bar');
+            if (!/navigationState\.shellHeight = \$0/.test(shell)) p.push('the shell does not measure its height');
+            if (!/\.contentMargins\(\.bottom, navigationState\.listColumnBottomMargin, for: \.scrollContent\)/.test(shell)) p.push('the list column leaves no room at its end beside an open song');
             return p;
         },
         breaks: [
-            (f) => mapFile(f, 'enum SongButtonPlan', (s) => s.replace('!(widthIsRegular && heightIsCompact)', 'true')),
+            (f) => mapFile(f, 'enum SongButtonPlan', (s) => s.replace('!(widthIsRegular && (heightIsCompact || tabBarAtBottom))', 'true')),
             (f) => mapFile(f, 'struct SongDetailToolbarContent', (s) => s.replace('? .bottomBar : .primaryAction', '? .bottomBar : .bottomBar')),
-            (f) => mapFile(f, 'class AppNavigationState', (s) => s.replace('return min(lift, Self.maxBottomLift)', 'return lift')),
+            (f) => mapFile(f, 'class AppNavigationState', (s) => s.replace('return min(lift, liftRoom)', 'return lift')),
+            (f) => mapFile(f, 'class AppNavigationState', (s) => s.replace('return min(lift, liftRoom)', 'return min(lift, Self.maxBottomLift)')),
+            (f) => mapFile(f, 'class AppNavigationState', (s) => s.replace('shellHeight - Self.topRoomReserve - bottomStripHeight', 'shellHeight - bottomStripHeight')),
+            (f) => mapFile(f, 'class AppNavigationState', (s) => s.replace('return bottomStripHeight + max(0, bottomLift - tabBarHeight)', 'return bottomStripHeight')),
+            (f) => mapFile(f, 'struct AdaptiveTabShell', (s) => s.replace('.contentMargins(.bottom, navigationState.listColumnBottomMargin, for: .scrollContent)', '')),
+            (f) => mapFile(f, 'struct SongDetailView', (s) => s.replace('tabBarAtBottom: navigationState?.tabBarAtBottom ?? false', 'tabBarAtBottom: false')),
+            (f) => mapFile(f, 'struct SongComparisonView', (s) => s.replace('tabBarAtBottom: navigationState?.tabBarAtBottom ?? false', 'tabBarAtBottom: false')),
+            (f) => mapFile(f, 'enum SongButtonPlan', (s) => s.replace('(heightIsCompact || tabBarAtBottom)', 'heightIsCompact')),
             (f) => mapFile(f, 'class AppNavigationState', (s) => s.replace('max(tab, songBottomButtonsShowing', '(songBottomButtonsShowing')),
         ],
     },

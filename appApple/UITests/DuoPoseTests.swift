@@ -302,4 +302,50 @@ final class DuoPoseTests: DuoUITestCase {
         XCTAssertFalse(app.buttons["Spread"].exists, "no empty second page is offered")
     }
 
+    // MARK: song buttons and the strip on a wide screen with a tab bar at the bottom (#2403, D-133)
+
+    private func nowPlaying(_ app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Now playing'")).firstMatch
+    }
+
+    /// R2: an open iPhone Duo held tall (669 by 951; the simulator calls this landscape) has the tab bar at the bottom,
+    /// so the song's buttons sit in the top bar and work.
+    func testOpenDuoTallSongButtonsAreInTheTopBar() throws {
+        try XCTSkipIf(XCUIDevice.shared.hinge == nil, "Needs an iPhone Duo simulator (hinge).")
+        let app = try launch(["-IHYMNS_DEMO_SCREEN", "search", "-IHYMNS_DEMO_NOWPLAYING"])
+        XCTAssertTrue(songRow(app).waitForExistence(timeout: 8)); songRow(app).tap(); Thread.sleep(forTimeInterval: 2)
+        setHinge(flat); XCUIDevice.shared.orientation = .landscapeLeft; Thread.sleep(forTimeInterval: 3); shot(app, "r2-open-tall")
+        defer { XCUIDevice.shared.orientation = .portrait }
+        continueAfterFailure = true
+        let aa = app.buttons["song.readingOptions"].firstMatch
+        XCTAssertTrue(aa.waitForExistence(timeout: 10), "Aa is drawn")
+        let tabBar = app.tabBars.firstMatch
+        XCTAssertTrue(tabBar.exists, "a tab bar is drawn at the bottom")
+        NSLog("R2 Aa \(aa.frame) tabbar \(tabBar.frame) window \(app.windows.firstMatch.frame)")
+        XCTAssertLessThan(aa.frame.maxY, tabBar.frame.minY, "Aa is above the tab bar, not under it")
+        XCTAssertLessThan(aa.frame.minY, 120, "Aa is in the top bar")
+        aa.tap(); Thread.sleep(forTimeInterval: 1.5); shot(app, "r2-aa-opened")
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label == 'Favourites' AND isSelected == true")).firstMatch.exists, "Aa did not open Favourites")
+        XCTAssertTrue(app.buttons["Done"].firstMatch.exists || app.sliders.firstMatch.exists || app.steppers.firstMatch.exists || app.switches.firstMatch.exists, "the reading options panel opened")
+    }
+
+    /// R3: with the list beside an open song, the list's last row can be scrolled clear of the strip.
+    func testListBesideSongScrollsClearOfTheStrip() throws {
+        try XCTSkipIf(XCUIDevice.shared.hinge == nil && UIDevice.current.userInterfaceIdiom != .pad, "Needs a Duo (hinge) or an iPad.")
+        let app = try launch(["-IHYMNS_DEMO_SCREEN", "search", "-IHYMNS_DEMO_NOWPLAYING"], requireHinge: false)
+        if XCUIDevice.shared.hinge != nil { setHinge(flat); XCUIDevice.shared.orientation = .portrait }
+        continueAfterFailure = true
+        XCTAssertTrue(songRow(app).waitForExistence(timeout: 8)); songRow(app).tap(); Thread.sleep(forTimeInterval: 2)
+        let list = app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch : app.tables.firstMatch
+        XCTAssertTrue(list.exists, "the list is beside the song")
+        for _ in 0..<12 { list.swipeUp(velocity: .fast) }
+        Thread.sleep(forTimeInterval: 1); shot(app, "r3-list-end")
+        let last = list.cells.allElementsBoundByIndex.last
+        let strip = nowPlaying(app)
+        XCTAssertTrue(strip.exists && last != nil, "strip and a last row exist")
+        guard let last else { return }
+        NSLog("R3 last row \(last.frame) strip \(strip.frame)")
+        XCTAssertLessThanOrEqual(last.frame.maxY, strip.frame.minY + 1, "the last row is clear of the strip")
+    }
+
 }
