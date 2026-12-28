@@ -974,6 +974,117 @@ async function notifyClients(data) {
 }
 
 /* =========================================================================
+ * DOWNLOAD MANAGER (#2416 W2) — songbooks saved for offline use
+ *
+ * ELI5: saving a songbook is owned by ONE manager that lives here, in the
+ * worker, not by any page. Pages only send it commands (start, pause, resume,
+ * cancel) and listen for its progress. It remembers what it has saved, so if the
+ * browser stops the worker half-way the next page load carries on from song 51,
+ * not from song 1.
+ *
+ * Detail: the rules are in js/sw/download-core.js and the saved state in
+ * js/sw/download-store-idb.js, both pulled in with importScripts() inside a
+ * try/catch so a missing file can never stop the worker installing (the old
+ * CACHE_ALL_SONGS path below stays as the fallback). Every long run is wrapped in
+ * event.waitUntil() so the browser knows the worker is still busy (fault F3).
+ * ========================================================================= */
+try {
+    importScripts('/js/sw/download-core.js?v=<?= $swCacheKey ?>', '/js/sw/download-store-idb.js?v=<?= $swCacheKey ?>');
+} catch (e) {
+    console.warn('[SW] download manager files not loaded; using the basic path', e);
+}
+
+let swDownloadMgr = null;
+
+/** Build the manager once per worker lifetime; null when its files did not load. */
+function swDownloads() {
+    if (swDownloadMgr) return swDownloadMgr;
+    if (typeof IHYMNS_DOWNLOADS === 'undefined' || typeof IHYMNS_DOWNLOADS_IDB === 'undefined' || typeof indexedDB === 'undefined') return null;
+    const D = IHYMNS_DOWNLOADS;
+    const songUrl = (id) => `/api?page=song&id=${encodeURIComponent(id)}`;
+    const readJson = async (resp) => { try { return await resp.json(); } catch (e) { return null; } };
+    const hdrScope = (resp) => resp.headers.get('X-iHymns-Content-Scope');
+    const retryAfter = (resp) => { const n = parseInt(resp.headers.get('Retry-After') || '', 10); return Number.isFinite(n) ? n : null; };
+    const lock = (typeof navigator !== 'undefined' && navigator.locks)
+        ? (fn) => navigator.locks.request('ihymns-downloads', fn)
+        : D.createMutex();
+
+    swDownloadMgr = D.createDownloadManager({
+        store: IHYMNS_DOWNLOADS_IDB.createIdbStore(),
+        lock,
+        now: () => Date.now(),
+        sleep: (ms, signal) => new Promise((resolve) => {
+            const t = setTimeout(resolve, ms);
+            if (signal) signal.addEventListener('abort', () => { clearTimeout(t); resolve(); }, { once: true });
+        }),
+        freeSpace: async () => {
+            try {
+                const est = await navigator.storage.estimate();
+                return (est && typeof est.quota === 'number' && typeof est.usage === 'number') ? est.quota - est.usage : null;
+            } catch (e) { return null; }
+        },
+        notify: (msg) => {
+            notifyClients(msg);
+            /* Older pages (settings.js, offline-ui.js) still listen for the old progress message; keep sending it,
+               now naming the songbook so one button cannot react to another book's progress. */
+            if (msg && msg.type === D.MSG.STATE) {
+                const jobs = msg.jobs || [];
+                const active = jobs.find((j) => D.isRunnable(j.state)) || jobs[jobs.length - 1];
+                const finished = jobs.length === 0 || jobs.every((j) => D.isFinal(j.state) || j.state === D.STATE.PAUSED);
+                notifyClients({
+                    type: 'CACHE_ALL_SONGS_PROGRESS',
+                    songbook: active ? active.songbook : null,
+                    songbookName: active ? active.name : null,
+                    completed: jobs.reduce((n, j) => n + j.done, 0),
+                    failed: jobs.reduce((n, j) => n + j.failed, 0),
+                    total: jobs.reduce((n, j) => n + j.total, 0),
+                    status: active ? `Downloading ${active.name}...` : undefined,
+                    done: finished,
+                });
+            }
+        },
+        fetchManifest: async (songbook, signal) => {
+            const resp = await fetch(`/api?action=offline_manifest&songbook=${encodeURIComponent(songbook)}`, { cache: 'no-store', signal });
+            return { status: resp.status, scope: hdrScope(resp), retryAfter: retryAfter(resp), body: resp.status === 200 ? await readJson(resp) : null };
+        },
+        fetchBatch: async (songbook, ids, signal) => {
+            const resp = await fetch(`/api?action=offline_songs&songbook=${encodeURIComponent(songbook)}&ids=${encodeURIComponent(ids.join(','))}&as=html`, { cache: 'no-store', signal });
+            return { status: resp.status, scope: hdrScope(resp), retryAfter: retryAfter(resp), body: resp.status === 200 ? await readJson(resp) : null };
+        },
+        saveSong: async (id, html) => {
+            /* A deliberate save goes in the untrimmed bucket (#1597 RC1). */
+            const cache = await caches.open(SAVED_CACHE);
+            await cache.put(songUrl(id), new Response(html, {
+                status: 200,
+                headers: { 'Content-Type': 'text/html; charset=UTF-8', 'X-Bulk-Cached': 'true' },
+            }));
+            /* A leftover recency copy would shadow the fresh one (caches.match returns the first bucket that has it). */
+            try { await (await caches.open(RECENT_CACHE)).delete(songUrl(id)); } catch (e) { /* non-fatal */ }
+        },
+        removeSong: async (id) => { await (await caches.open(SAVED_CACHE)).delete(songUrl(id)); },
+        onJobDone: async (job) => {
+            /* #1962 G4 — warm this songbook's own page too, so browsing INTO it works offline. Best effort. */
+            try {
+                const pageUrl = `/api?page=songbook&id=${encodeURIComponent(job.songbook)}`;
+                const pageResp = await fetch(pageUrl, { cache: 'no-store' });
+                if (pageResp.ok && swResponseCacheable(pageResp)) await (await caches.open(PAGES_CACHE)).put(pageUrl, pageResp);
+            } catch (e) { /* the songs themselves are what was asked for */ }
+        },
+    });
+    return swDownloadMgr;
+}
+
+/** Keep the worker alive for as long as the manager is working, then report. */
+function swKeepAliveFor(event, work) {
+    event.waitUntil((async () => {
+        const mgr = swDownloads();
+        if (!mgr) return;
+        await work(mgr);
+        await mgr.whenIdle();
+    })());
+}
+
+/* =========================================================================
  * INSTALL EVENT — Pre-cache essential assets
  * ========================================================================= */
 
@@ -1309,6 +1420,10 @@ self.addEventListener('activate', (event) => {
                its songbook page re-warmed too, on the very activation that
                promoted it. */
             .then(() => swRewarmSavedSongbookPages())
+            /* #2416 W2 — pick unfinished downloads back up. Started, NOT awaited: activation must never
+               wait for a download to finish. A page's DOWNLOAD_STATUS message also resumes them, inside
+               its own waitUntil. */
+            .then(() => { const mgr = swDownloads(); if (mgr) { mgr.resumeAll(); } })
     );
 });
 
@@ -2139,15 +2254,50 @@ self.addEventListener('message', (event) => {
      */
     if (event.data.type === 'CLEAR_SONG_CACHES') {
         event.waitUntil((async () => {
-            for (const name of [INDEX_CACHE, PAGES_CACHE, RECENT_CACHE, SAVED_CACHE, MEDIA_CACHE]) {
-                try {
-                    await caches.delete(name);
-                } catch (err) {
-                    console.warn('[SW] CLEAR_SONG_CACHES failed for', name, err);
+            const clearContent = async () => {
+                for (const name of [INDEX_CACHE, PAGES_CACHE, RECENT_CACHE, SAVED_CACHE, MEDIA_CACHE]) {
+                    try {
+                        await caches.delete(name);
+                    } catch (err) {
+                        console.warn('[SW] CLEAR_SONG_CACHES failed for', name, err);
+                    }
                 }
+            };
+            /* #2416 W2 (fault F2) — ORDER MATTERS: stop every download and cancel its requests, raise the
+               generation number (so a reply still on its way is thrown away), and only THEN clear. */
+            const mgr = swDownloads();
+            if (mgr) {
+                await mgr.clearAll('reading-rights-changed', clearContent);
+            } else {
+                await clearContent();
             }
             swLog('[SW] Song caches cleared (viewer type changed)');
         })());
+    }
+
+    /*
+     * Download manager commands (#2416 W2). Pages send these; the manager in this worker does the work.
+     *   { type: 'DOWNLOAD_START',  songbook, name, includeFiles? }
+     *   { type: 'DOWNLOAD_PAUSE' | 'DOWNLOAD_RESUME' | 'DOWNLOAD_CANCEL', jobId }
+     *   { type: 'DOWNLOAD_STATUS' }   → answers with the job list AND resumes unfinished jobs
+     * Every answer is a { type: 'DOWNLOAD_STATE', jobs: [...] } message that names each job's songbook.
+     * The names are the DOWNLOAD_* constants in js/constants.js (a test keeps the two in step).
+     */
+    if (event.data.type === 'DOWNLOAD_START' && typeof event.data.songbook === 'string') {
+        const d = event.data;
+        swKeepAliveFor(event, (mgr) => mgr.start({ songbook: d.songbook, name: typeof d.name === 'string' ? d.name : d.songbook, includeFiles: !!d.includeFiles }));
+    }
+    if (event.data.type === 'DOWNLOAD_PAUSE' && typeof event.data.jobId === 'string') {
+        swKeepAliveFor(event, (mgr) => mgr.pause(event.data.jobId));
+    }
+    if (event.data.type === 'DOWNLOAD_RESUME' && typeof event.data.jobId === 'string') {
+        swKeepAliveFor(event, (mgr) => mgr.resume(event.data.jobId));
+    }
+    if (event.data.type === 'DOWNLOAD_CANCEL' && typeof event.data.jobId === 'string') {
+        swKeepAliveFor(event, (mgr) => mgr.cancel(event.data.jobId));
+    }
+    if (event.data.type === 'DOWNLOAD_STATUS') {
+        swKeepAliveFor(event, async (mgr) => { await mgr.publish(); await mgr.resumeAll(); });
     }
 
     /*
@@ -2176,11 +2326,23 @@ self.addEventListener('message', (event) => {
 
         if (!Array.isArray(songbooks) || songbooks.length === 0) return;
 
+        /* #2416 W2 — the download manager takes over: one job per songbook, saved state, resume, all inside
+           waitUntil. Only if its files did not load does the basic path below run (unchanged). */
+        if (swDownloads()) {
+            const names = (event.data.names && typeof event.data.names === 'object') ? event.data.names : {};
+            swKeepAliveFor(event, async (mgr) => {
+                for (const songbook of songbooks) {
+                    await mgr.start({ songbook, name: typeof names[songbook] === 'string' ? names[songbook] : songbook, includeFiles: !!event.data.includeFiles });
+                }
+            });
+            return;
+        }
+
         /* Self-invoking async wrapper so a rejection from caches.open(),
            fetch() or cache.put() surfaces as a progress message with an
            error string rather than silently stalling the UI at
            "Downloading <book>…" indefinitely (#452). */
-        (async () => {
+        event.waitUntil((async () => {
             let completed = 0;
             let failed = 0;
             const total = totalSongs;
@@ -2317,7 +2479,7 @@ self.addEventListener('message', (event) => {
                 completed, failed, total,
                 done: true,
             });
-        })();
+        })());   /* #2416 F3 — inside waitUntil so the browser knows the worker is busy */
     }
 
     /* Legacy per-song download (fallback if bulk not available) */

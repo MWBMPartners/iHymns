@@ -526,3 +526,17 @@ export function songbookIsOfficial(abbr) {
     if (!entry || typeof entry.isOfficial !== 'boolean') return true;
     return entry.isOfficial;
 }
+
+/* ── Offline download manager messages (#2416 W2) ──────────────────────────
+   The names pages and the service worker use to talk about downloads. The worker cannot import this
+   file (it is a classic script), so js/sw/download-core.js repeats them; tests/test-download-messages.js
+   checks the two lists are identical, so they cannot drift (rule #35). A page sends START / PAUSE /
+   RESUME / CANCEL / STATUS and listens for STATE; every STATE names each job's songbook. */
+export const DOWNLOAD_MSG = Object.freeze({
+    START:  'DOWNLOAD_START',
+    PAUSE:  'DOWNLOAD_PAUSE',
+    RESUME: 'DOWNLOAD_RESUME',
+    CANCEL: 'DOWNLOAD_CANCEL',
+    STATUS: 'DOWNLOAD_STATUS',
+    STATE:  'DOWNLOAD_STATE',
+});

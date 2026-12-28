@@ -19,6 +19,7 @@ import {
     STORAGE_OFFLINE_INCLUDE_AUDIO,
     STORAGE_OFFLINE_INCLUDE_AUDIO_LEGACY,
     EVT_OFFLINE_SETTINGS_CHANGED,
+    DOWNLOAD_MSG,
 } from '../constants.js';
 import { apiFetch } from '../utils/api-client.js';
 
@@ -172,10 +173,12 @@ async function activeWorker() {
 }
 
 /** Post a CACHE_ALL_SONGS message targeting a single songbook. */
-async function cacheSongbook(songbookId, totalSongs) {
+async function cacheSongbook(songbookId, totalSongs, name) {
     (await activeWorker()).postMessage({
         type: 'CACHE_ALL_SONGS',
         songbooks: [songbookId],
+        /* #2416 — the worker's download manager shows the book's NAME, not just its code. */
+        names: { [songbookId]: name || songbookId },
         totalSongs,
     });
 }
@@ -340,7 +343,7 @@ export function bootOfflineUi() {
                    writing megabytes the browser might otherwise evict
                    (#1597 RC6). Never blocks the download. */
                 await requestPersistentStorage();
-                await cacheSongbook(songbookId, totalSongs);
+                await cacheSongbook(songbookId, totalSongs, card?.querySelector?.('.songbook-name, .card-title, h2, h3')?.textContent?.trim());
                 /* #1597 RC7 — the tile path now honours the Settings audio
                    preference. It previously ignored it entirely, so "include
                    audio in offline downloads" did nothing outside Settings. */
@@ -393,23 +396,24 @@ export function bootOfflineUi() {
     if (_globalListenersBound) return;
     _globalListenersBound = true;
 
-    /* Listen to SW progress to flip songbook buttons to `cached` when
-       their download finishes. */
+    /* Listen to the download manager (#2416 W2). Every STATE message names each job's songbook, so one
+       button can no longer react to another book's progress (it used to flip every "downloading" button
+       when any download ended). Also ask for the current state now: that is what makes a download the
+       browser stopped carry on after a reload. */
     if (navigator.serviceWorker) {
         navigator.serviceWorker.addEventListener('message', (ev) => {
             const msg = ev.data || {};
-            if (msg.type !== 'CACHE_ALL_SONGS_PROGRESS') return;
-            if (!msg.done) return;
-            /* Mark every songbook-download button that's in-flight as
-               cached; we don't get back the exact songbook ID in the
-               current SW message shape, so flip any that are currently
-               `downloading`. */
-            for (const btn of document.querySelectorAll('[data-songbook-download]')) {
-                if (btn.dataset.state === 'downloading') {
-                    setButtonState(btn, msg.failed > 0 ? 'error' : 'cached');
-                }
+            if (msg.type !== DOWNLOAD_MSG.STATE || !Array.isArray(msg.jobs)) return;
+            for (const job of msg.jobs) {
+                const btn = document.querySelector(`[data-songbook-download="${CSS.escape(job.songbook)}"]`);
+                if (!btn) continue;
+                if (job.state === 'finished') setButtonState(btn, 'cached');
+                else if (job.state === 'finished-problems' || job.state === 'cancelled') setButtonState(btn, job.done > 0 && job.state === 'cancelled' ? 'idle' : 'error');
+                else if (job.state === 'paused') setButtonState(btn, 'idle');
+                else setButtonState(btn, 'downloading');
             }
         });
+        activeWorker().then((w) => w.postMessage({ type: DOWNLOAD_MSG.STATUS })).catch(() => { /* no worker yet: nothing to resume */ });
     }
 
     /* Include-audio preference changed in Settings (#1597 RC7).

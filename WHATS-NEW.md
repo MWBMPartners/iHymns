@@ -12,6 +12,7 @@ with none of the behind-the-scenes technical detail.
 
 ## 1.4.0 — 28 September 2026
 
+- **Saving a songbook carries on where it stopped** — On the website, saving a whole songbook for offline use now remembers which songs are already saved. If your browser stops it part-way, or you close the page, it picks up from the next song the next time you open iHymns, instead of starting again. It also now says which songbook it is saving.
 - **Empty songbooks stay out of sight** — A songbook with no songs you can see is no longer listed in the apps, and a web link to one now says it is not available, the same as a songbook that does not exist.
 - **The screen stays on while you read a song** — On iPhone, iPad and Mac the screen no longer dims while a song is open, and a new switch in Settings, **Keep Screen Awake on a Song**, lets you turn that off. On the Mac, the **View** menu has **Bigger Text**, **Smaller Text** and **Actual Size** for the words of a song. On Mac and iPad, Compare, Share and Save for Offline now sit in the song's button bar.
 - **Show on TV is always there** — The **Show on TV** button is now on every song, even before you have paired a TV; tapping it explains what to do and takes you to pairing. Tap the little "now showing" bar at the bottom to open the full TV remote. If you have no Apple TV, switch the button off in Settings.
