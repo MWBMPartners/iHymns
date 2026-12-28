@@ -22,13 +22,14 @@ public struct ShowOnTVButton: View {
 
     let songId: SongID
     private let link = RemoteLinkController.shared
+    @Environment(\.ihPromptWindow) private var window
     @AppStorage(ShowOnTVButton.showButtonKey) private var showButton = true
 
     public init(songId: SongID) { self.songId = songId }
 
     public var body: some View {
         if showButton {
-            Button { link.showOnTV(songId) } label: {
+            Button { link.showOnTV(songId, from: window) } label: {
                 Label("Show on TV", systemImage: "appletv")
             }
             .disabled(link.isShowing)
@@ -61,11 +62,13 @@ private struct RemoteLinkPrompts: ViewModifier {
     @State private var isPairing = false
     /// This screen's place in the list of screens that can ask (`RemoteLinkController.promptHosts`).
     @State private var hostId = UUID()
+    /// The window this screen is in; the question is asked in the window that was tapped.
+    @Environment(\.ihPromptWindow) private var window
 
     func body(content: Content) -> some View {
         content
-            .onAppear { link.registerPromptHost(hostId) }
-            .onDisappear { link.unregisterPromptHost(hostId) }
+            .onAppear { link.registerPromptHost(hostId, window: window) }
+            .onDisappear { link.unregisterPromptHost(hostId, window: window) }
             .sheet(isPresented: $isPairing) { TVRemoteSheet(rootViewModel: rootViewModel) }
             .confirmationDialog(
                 title, isPresented: isShowing, titleVisibility: .visible, presenting: link.prompt
@@ -77,7 +80,7 @@ private struct RemoteLinkPrompts: ViewModifier {
     }
 
     private var isShowing: Binding<Bool> {
-        Binding(get: { link.prompt != nil && link.isPromptHost(hostId) }, set: { if !$0 { link.dismissPrompt() } })
+        Binding(get: { link.prompt != nil && link.isPromptHost(hostId, window: window) }, set: { if !$0 { link.dismissPrompt() } })
     }
 
     private var title: String {
@@ -103,7 +106,7 @@ private struct RemoteLinkPrompts: ViewModifier {
             Button("Replace") { link.confirmReplace(songId: songId) }
             Button("Cancel", role: .cancel) { link.dismissPrompt() }
         case .notConfirmed(_, let songId):
-            Button("Try again") { link.dismissPrompt(); link.showOnTV(songId) }
+            Button("Try again") { link.dismissPrompt(); link.showOnTV(songId, from: window) }
             Button("Cancel", role: .cancel) { link.dismissPrompt() }
         case .noTV:
             Button("Pair a TV") { link.dismissPrompt(); isPairing = true }
@@ -139,5 +142,18 @@ struct TVRemoteSheet: View {
                 }
         }
         .ihSheetScope()
+    }
+}
+
+// MARK: - Which window a screen is in
+
+private struct PromptWindowKey: EnvironmentKey { static let defaultValue = UUID() }
+
+extension EnvironmentValues {
+    /// One id per window (set at the app root of each window), so a "Show on TV" question is asked in the
+    /// window that was tapped (review round 2).
+    var ihPromptWindow: UUID {
+        get { self[PromptWindowKey.self] }
+        set { self[PromptWindowKey.self] = newValue }
     }
 }

@@ -90,19 +90,31 @@ public final class RemoteLinkController {
 
     // MARK: - Where the questions are shown (review S5)
 
-    /// The screens that can show a "Show on TV" question, oldest first. A question is shown by the
-    /// NEWEST one only: when a song is open in a sheet, the sheet's host asks (a question hung on the
-    /// screen under a sheet cannot appear), and when the sheet closes the one underneath takes over.
-    public private(set) var promptHosts: [UUID] = []
+    /// The screens that can show a "Show on TV" question, oldest first, kept PER WINDOW (an iPad or Mac
+    /// can have several). The question is shown by the newest screen of the window that was tapped: when
+    /// a song is open in a sheet, the sheet's host asks (a question hung on the screen under a sheet
+    /// cannot appear), and when the sheet closes the one underneath takes over.
+    public private(set) var promptHostsByWindow: [UUID: [UUID]] = [:]
+    /// The window whose button was tapped last; the question is asked there (nil: any window).
+    public private(set) var askingWindow: UUID?
 
-    public func registerPromptHost(_ id: UUID) {
-        if !promptHosts.contains(id) { promptHosts.append(id) }
+    public func registerPromptHost(_ id: UUID, window: UUID) {
+        var hosts = promptHostsByWindow[window] ?? []
+        if !hosts.contains(id) { hosts.append(id) }
+        promptHostsByWindow[window] = hosts
     }
 
-    public func unregisterPromptHost(_ id: UUID) { promptHosts.removeAll { $0 == id } }
+    public func unregisterPromptHost(_ id: UUID, window: UUID) {
+        var hosts = promptHostsByWindow[window] ?? []
+        hosts.removeAll { $0 == id }
+        promptHostsByWindow[window] = hosts.isEmpty ? nil : hosts
+    }
 
     /// True when `id` is the screen that should show the current question.
-    public func isPromptHost(_ id: UUID) -> Bool { promptHosts.last == id }
+    public func isPromptHost(_ id: UUID, window: UUID) -> Bool {
+        if let askingWindow, askingWindow != window { return false }
+        return promptHostsByWindow[window]?.last == id
+    }
 
     /// Whether a coordinator has been built yet (a scene change never builds one).
     var hasCoordinator: Bool { coordinatorStorage != nil }
@@ -177,7 +189,8 @@ public final class RemoteLinkController {
     // MARK: - Show on TV
 
     /// "Show on TV" from a button. Returns at once; the result is `prompt` (or nothing, on success).
-    public func showOnTV(_ songId: SongID) {
+    public func showOnTV(_ songId: SongID, from window: UUID? = nil) {
+        askingWindow = window
         // No TV paired: explain and offer pairing straight away, WITHOUT starting any networking, so the
         // phone's local-network question never appears before the person has chosen to pair (D-075).
         if !hasPairedTV {

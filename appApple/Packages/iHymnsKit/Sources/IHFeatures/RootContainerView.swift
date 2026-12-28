@@ -137,6 +137,8 @@ public struct RootContainerView: View {
     /// so re-presenting an identical link is never suppressed by
     /// `Identifiable`-based sheet diffing.
     @State private var presentedDeepLink: DeepLinkPresentation?
+    /// This window's id, so a "Show on TV" question is asked in the window that was tapped (review round 2).
+    @State private var promptWindowId = UUID()
 
     /// The ONE `SettingsViewModel` for this app run (#182) — held here, not
     /// in the app shell, per `SettingsViewModel`'s own header ("`RootContainerView`
@@ -187,6 +189,7 @@ public struct RootContainerView: View {
             // environment value set before it, which crashed the app at launch.
             .environment(nowPlayingViewModel)
             .environment(navigationState)
+            .environment(\.ihPromptWindow, promptWindowId)
             // The "go to the playing song" page, presented ONCE for the whole app (#2283): the bar can be
             // drawn in more than one place at the same time, so it only sets a flag and does not own the sheet.
             .sheet(isPresented: $nowPlayingViewModel.isPresentingSongDetail) {

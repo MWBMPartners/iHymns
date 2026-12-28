@@ -106,13 +106,41 @@ struct RemoteLinkControllerTests {
     @Test("S5: only the newest screen on show asks the question; the one underneath takes over when it closes")
     func newestPromptHostAsks() async {
         let (controller, _) = await makeController()
+        let window = UUID()
         let root = UUID(), sheet = UUID()
-        controller.registerPromptHost(root)
-        #expect(controller.isPromptHost(root))
-        controller.registerPromptHost(sheet)
-        #expect(controller.isPromptHost(sheet))
-        #expect(!controller.isPromptHost(root))
-        controller.unregisterPromptHost(sheet)
-        #expect(controller.isPromptHost(root))
+        controller.registerPromptHost(root, window: window)
+        controller.showOnTV(SongID(songbookAbbreviation: "CP", number: 1), from: window)
+        #expect(controller.isPromptHost(root, window: window))
+        controller.registerPromptHost(sheet, window: window)
+        #expect(controller.isPromptHost(sheet, window: window))
+        #expect(!controller.isPromptHost(root, window: window))
+        controller.unregisterPromptHost(sheet, window: window)
+        #expect(controller.isPromptHost(root, window: window))
+    }
+
+    @Test("review round 2: with two windows the question is asked in the window that was tapped, not the newest window")
+    func questionGoesToTheTappedWindow() async {
+        let (controller, _) = await makeController()
+        let windowA = UUID(), windowB = UUID()
+        let hostA = UUID(), hostB = UUID()
+        controller.registerPromptHost(hostA, window: windowA)
+        controller.registerPromptHost(hostB, window: windowB)   // the newer window
+        controller.showOnTV(SongID(songbookAbbreviation: "CP", number: 1), from: windowA)
+        #expect(controller.isPromptHost(hostA, window: windowA))
+        #expect(!controller.isPromptHost(hostB, window: windowB))
+        controller.dismissPrompt()
+        controller.showOnTV(SongID(songbookAbbreviation: "CP", number: 1), from: windowB)
+        #expect(controller.isPromptHost(hostB, window: windowB))
+        #expect(!controller.isPromptHost(hostA, window: windowA))
+    }
+
+    @Test("review round 2: closing a window forgets it, so a later question is not left waiting for it")
+    func closedWindowIsForgotten() async {
+        let (controller, _) = await makeController()
+        let window = UUID(), host = UUID()
+        controller.registerPromptHost(host, window: window)
+        controller.unregisterPromptHost(host, window: window)
+        #expect(!controller.isPromptHost(host, window: window))
+        #expect(controller.promptHostsByWindow[window] == nil)
     }
 }
