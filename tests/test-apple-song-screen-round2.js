@@ -58,6 +58,7 @@ const RULES = [
             const pager = src(files, 'struct SongPagerView');
             if (!/\.onAppear \{ onScreen = true/.test(pager) || !/onScreen = false/.test(pager)) p.push('the pager does not track being on screen');
             if (!/SongKeepAwakeRules\.holdsAgainAfterReset\(reasonRaw:[^)]*\)?[^\n]*onScreen: onScreen\)/.test(pager)) p.push('the pager does not hold again after a sign-in or scope change');
+            if (!/if isService, scenePhase == \.active, SongKeepAwakeRules\.holdsAgainAfterReset/.test(pager)) p.push('the pager holds again after a sign-in even when the app is in the background');
             if (!/phase == \.active, onScreen/.test(pager)) p.push('the pager holds again on foreground even when it is not on screen');
             return p;
         },
@@ -84,6 +85,21 @@ const RULES = [
         breakIt: (f) => mapFile(f, 'struct ShowOnTVButton', (s) => s.replace('link.showOnTV(songId, from: window)', 'link.showOnTV(songId)')),
     },
     {
+        name: 'review round 3: song rows in picker sheets (no question host) do not offer Show on TV',
+        check(files) {
+            const p = [];
+            for (const decl of ['struct SongComparisonPickerView', 'struct RemoteSongPickerView', 'struct SetlistCatalogueBrowserView']) {
+                const t = src(files, decl);
+                if (!t) p.push(decl + ' not found');
+                else if (/SongSummaryRow\(song\)/.test(t) || !/SongSummaryRow\(song, offersShowOnTV: false\)/.test(t)) p.push(decl + ' offers Show on TV in a sheet with no question host');
+            }
+            const row = src(files, 'struct SongSummaryRow');
+            if (!/showOnTVContextMenu\(songId: summary\.songId, isOffered: offersShowOnTV\)/.test(row)) p.push('the row ignores offersShowOnTV');
+            return p;
+        },
+        breakIt: (f) => mapFile(f, 'struct RemoteSongPickerView', (s) => s.replace('offersShowOnTV: false', 'offersShowOnTV: true').replace('SongSummaryRow(song, offersShowOnTV: true)', 'SongSummaryRow(song)')),
+    },
+    {
         name: 'review round 3: moving the root window id back above the root question host is caught',
         check: (files) => {
             const root = src(files, 'struct RootContainerView');
@@ -107,6 +123,7 @@ const RULES = [
                 const body = root.match(re)?.[0] ?? '';
                 if (!body) p.push(label + ' not found');
                 else if (!/\.environment\(nowPlayingViewModel\)/.test(body)) p.push(label + ' does not carry the player (SongMediaSection would crash)');
+                else if (!/\.environment\(navigationState\)/.test(body)) p.push(label + ' does not carry the navigation state');
             }
             return p;
         },

@@ -30,4 +30,10 @@ struct SettingsFooterTextTests {
         #expect(text.contains("Letter Style and Line Spacing can also be changed from the Aa button"))
         #expect(!text.contains("Hide Buttons While Reading and the TV button switch are saved on this device only. You can also change them from the Aa"))
     }
+
+    @Test("review round 3: the small print says a set-list service keeps the screen awake, only where the switch exists")
+    func serviceSentenceFollowsTheSwitch() {
+        #expect(SettingsFooterText.accessibility(hasHideButtons: false, hasKeepAwake: true).contains("A set-list service keeps the screen awake whatever this switch says."))
+        #expect(!SettingsFooterText.accessibility(hasHideButtons: false, hasKeepAwake: false).contains("set-list service"))
+    }
 }

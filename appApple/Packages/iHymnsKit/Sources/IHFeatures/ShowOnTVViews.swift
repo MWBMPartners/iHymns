@@ -42,11 +42,11 @@ public struct ShowOnTVButton: View {
 extension View {
     /// Adds "Show on TV" to a song row's long-press menu.
     @ViewBuilder
-    public func showOnTVContextMenu(songId: SongID) -> some View {
+    public func showOnTVContextMenu(songId: SongID, isOffered: Bool = true) -> some View {
         #if os(tvOS) || os(watchOS)
         self
         #else
-        contextMenu { ShowOnTVButton(songId: songId) }
+        if isOffered { contextMenu { ShowOnTVButton(songId: songId) } } else { self }
         #endif
     }
 

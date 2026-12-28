@@ -123,7 +123,7 @@ public struct SongComparisonPickerView: View {
             onSelect(song.songId)
             dismiss()
         } label: {
-            SongSummaryRow(song)
+            SongSummaryRow(song, offersShowOnTV: false)
         }
         .buttonStyle(.plain)
     }

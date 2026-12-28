@@ -141,7 +141,7 @@ public struct RemoteSongPickerView: View {
             onSelect(song.songId)
             dismiss()
         } label: {
-            SongSummaryRow(song)
+            SongSummaryRow(song, offersShowOnTV: false)
         }
         .buttonStyle(.plain)
         .accessibilityHint("Shows this song on the TV")

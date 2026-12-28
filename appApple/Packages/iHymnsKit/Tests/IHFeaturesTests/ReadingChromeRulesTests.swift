@@ -63,20 +63,21 @@ struct ReadingChromeRulesTests {
 
     @Test("The furthest the words can scroll is content height minus the visible height (review round 2)")
     func maxOffsetIsIndependentOfInsets() {
-        // Bars at the top and bottom (insets) must not move the end: 3000 of words in 800 of room can
-        // be scrolled 2200 points, whatever the bars take.
-        #expect(ReadingChromeRules.maxOffset(contentHeight: 3000, containerHeight: 800) == 2200)
+        // Measured on a real phone: content 3000, container 672 (the bars at top 116 and bottom 86 are
+        // already left out of it), so the real end is 2328 whatever the bars take.
+        #expect(ReadingChromeRules.maxOffset(contentHeight: 3000, containerHeight: 672) == 2328)
         // Words shorter than the room cannot scroll at all.
         #expect(ReadingChromeRules.maxOffset(contentHeight: 500, containerHeight: 800) == 0)
     }
 
-    @Test("Bounce past the real end is ignored when the end comes from content and container sizes")
+    @Test("Bounce past the real end is ignored when the end comes from content and container sizes (fixed measured numbers)")
     func bounceAtTheRealEnd() {
-        let end = ReadingChromeRules.maxOffset(contentHeight: 3000, containerHeight: 800)
-        var t = run([100, 200, 2000, end], max: end)
+        let end = 2328.0   // measured, not computed by the function under test
+        #expect(ReadingChromeRules.maxOffset(contentHeight: 3000, containerHeight: 672) == end)
+        var t = run([100, 200, 2000, 2328], max: end)
         #expect(t.hidden)
         // Pulled past the end (rubber band) by 60 points and springing back must not show the buttons.
-        t = run([end + 30, end + 60, end + 30, end], max: end, tracker: t)
+        t = run([2358, 2388, 2358, 2328], max: end, tracker: t)
         #expect(t.hidden)
     }
 }

@@ -117,7 +117,7 @@ public struct SongPagerView: View {
             .onReceive(NotificationCenter.default.publisher(for: .ihContentScopeDidReset)) { note in
                 KeepAwakeLedger.shared.release(awakeOwner)
                 // The same reason rule as the single song screen: a sign-in or scope change leaves the service on screen.
-                if isService, SongKeepAwakeRules.holdsAgainAfterReset(reasonRaw: note.userInfo?[ContentScopeReset.reasonKey] as? String, onScreen: onScreen) {
+                if isService, scenePhase == .active, SongKeepAwakeRules.holdsAgainAfterReset(reasonRaw: note.userInfo?[ContentScopeReset.reasonKey] as? String, onScreen: onScreen) {
                     KeepAwakeLedger.shared.hold(awakeOwner)
                 }
             }

@@ -25,9 +25,13 @@ import SwiftUI
 /// ELI5: Draws one line like "1008 — Amazing Grace (MP)".
 public struct SongSummaryRow: View {
     private let summary: SongSummary
+    private let offersShowOnTV: Bool
 
-    public init(_ summary: SongSummary) {
+    /// `offersShowOnTV: false` for rows in a picker sheet: those sheets have no place to ask the
+    /// "Show on TV" questions, so the long-press item would do nothing (review round 3).
+    public init(_ summary: SongSummary, offersShowOnTV: Bool = true) {
         self.summary = summary
+        self.offersShowOnTV = offersShowOnTV
     }
 
     public var body: some View {
@@ -55,7 +59,7 @@ public struct SongSummaryRow: View {
         // §3.3, CLAUDE.md rule #24's a11y pattern for badges).
         .accessibilityElement(children: .combine)
         // R1 (#2345): "Show on TV" in the row's long-press menu when a TV is paired.
-        .showOnTVContextMenu(songId: summary.songId)
+        .showOnTVContextMenu(songId: summary.songId, isOffered: offersShowOnTV)
     }
 }
 

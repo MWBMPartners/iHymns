@@ -89,7 +89,7 @@ public struct SetlistCatalogueBrowserView: View {
             onAdd(song)
         } label: {
             HStack {
-                SongSummaryRow(song)
+                SongSummaryRow(song, offersShowOnTV: false)
                 if existingSongIds.contains(song.songId) {
                     Image(systemName: "checkmark.circle.fill")
                         .foregroundStyle(IHColorTokens.accent)
