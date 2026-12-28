@@ -292,9 +292,19 @@ export class ServiceFollow {
             this._maintNotified = false;
             const d = r.data || {};
             if (d.active === false) {
-                this.app.showToast('The service has ended.', 'info');
+                /* #2423: a service that is over says so, and does not look like a glitch. A phone that had already
+                   left (reason 'left') gets no second message. */
+                this.app.showToast(d.reason === 'left' ? 'You are no longer following the service.' : 'The service has ended.', 'info');
                 this.leaveService(true);
                 return;
+            }
+            /* #2423 (D-135): a clear heads-up shortly before the end, once, instead of a silent drop. The leader may
+               add time, in which case the next answer simply stops saying "ending soon". */
+            if (d.endingSoon === true && !this._endingSoonShown) {
+                this._endingSoonShown = true;
+                this.app.showToast('This service is about to end. If the leader adds time, you will keep following.', 'warning', 8000);
+            } else if (d.endingSoon === false) {
+                this._endingSoonShown = false;
             }
             if (typeof d.revision === 'number') {
                 this.rev = d.revision;

@@ -234,6 +234,8 @@ export class LiveFollow {
         const code = this.hostCode;
         this.hostCode = null;
         this._lastBroadcast = '';
+        clearTimeout(this._rebroadcastTimer);
+        this._rebroadcastTries = 0;
         this._stopHeartbeat();
         try { sessionStorage.removeItem(LF_HOST_KEY); } catch (_e) {}
         const page = document.querySelector('.page-song');
@@ -277,18 +279,41 @@ export class LiveFollow {
                 method: 'POST', auth: true,
                 body,
             });
-            if (r.status === 409 || (!r.httpOk && r.status !== 0)) {
+            if (r.status === 409) {
                 /* Session was superseded / ended / expired server-side — OR,
                    since #1770 C2, idle-closed. ONE message covers all three
                    (I6 anti-probe opacity — a host cannot distinguish "someone
                    else closed it" from "it timed out" from this alone, and
-                   isn't meant to). */
+                   isn't meant to). #2423 (R5): ONLY this answer ends the session. */
                 this.app.showToast('Your live session ended (closed or timed out after inactivity).', 'warning');
                 this.endHost(true);
                 return;
             }
-            if (r.data && r.data.ok) { this._lastBroadcast = key; }
-        } catch (_e) { /* transient — next navigation retries */ }
+            if (r.data && r.data.ok) { this._lastBroadcast = key; this._rebroadcastTries = 0; return; }
+            /* #2423 (R5/R6/R7): any OTHER failure (offline, busy, a refused request, signed out) must not end
+               the session or close the controls. Say so plainly and send the newest change again shortly. */
+            this._retryBroadcastLater(r.status === 401
+                ? 'You are signed out, so your change was not sent. Sign in again to carry on.'
+                : 'Your change was not sent. Trying again…');
+        } catch (_e) {
+            this._retryBroadcastLater('Your change was not sent. Trying again…');
+        }
+    }
+
+    /* #2423 (R7): send the newest change again after a short, growing wait (at most 6 tries, then stop and say so). */
+    _retryBroadcastLater(message) {
+        this._rebroadcastTries = (this._rebroadcastTries || 0) + 1;
+        clearTimeout(this._rebroadcastTimer);
+        if (this._rebroadcastTries > 6) {
+            this.app.showToast('Your changes are not reaching followers. Check your connection, then change song again.', 'warning');
+            this._rebroadcastTries = 0;
+            return;
+        }
+        if (this._rebroadcastTries === 1) { this.app.showToast(message, 'warning'); }
+        const wait = Math.min(15000, 2000 * Math.pow(2, this._rebroadcastTries - 1));
+        this._rebroadcastTimer = setTimeout(() => {
+            if (this.hostCode && this._lastSongId) { this._broadcast(this._lastSongId, this._lastIndex || 0); }
+        }, wait);
     }
 
     _startHeartbeat() {

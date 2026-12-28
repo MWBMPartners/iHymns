@@ -16,9 +16,9 @@ iHymns has **two separate** ways to follow along live. They look similar — bot
 | Who can join | Anyone — no account needed | Anyone — no account needed |
 | What follows | Just the song | The song **and** which verse/chorus is showing |
 | The banner | **Blue** — "Following … live" | **Green** — "Following the service live" |
-| How long it lasts | Up to 4 hours | Until the service finishes (capped at 4 hours) |
+| How long it lasts | The length you pick when you go live (up to 4 hours), and it closes itself after a quiet spell | Until the planned end. If the leader is still changing songs it carries on, and it ends after 30 quiet minutes. It always stops 3 hours after the planned end |
 
-**They are different features with different codes — a Go Live code will not appear on a church screen, and a church-screen code doesn't come from the song page.**
+**They are different features with different codes — a Go Live code will not appear on a church screen, and a church-screen code doesn't come from the song page.** Either box now accepts either kind of code: if you type a church-service code into **Join Live** (or a Go Live code into **Join a live service**), iHymns finds the right one for you. If the code is for neither, it tells you so.
 
 ---
 
@@ -82,7 +82,7 @@ Or scan a QR code shown by the leader/venue screen — you'll land on iHymns wit
 confirm** prompt showing the code, so nothing joins automatically just from opening a link (a link
 preview or an accidental tap can never drop you into someone else's session).
 
-Codes aren't case-sensitive, and spaces or dashes don't matter — type it however's comfortable. A real code never contains the letters **0, 1, O, I, L or U**, so if one of those turns up while you're typing, you've probably misread the screen.
+Codes aren't case-sensitive, and spaces or dashes don't matter — type it however's comfortable. Every code is exactly **6** letters and numbers, and never contains the letters **0, 1, O, I, L or U**, so if one of those turns up while you're typing, you've probably misread the screen. iHymns tells you which of these is wrong before it even asks the server.
 
 Once you're in, a bar appears at the bottom of the screen:
 
@@ -103,7 +103,7 @@ No account needed — just:
 
 Codes rotate roughly every 30 seconds, so if one is refused, just read the **current** code off the screen and try again — the latest one on the screen always works.
 
-**For church leaders:** before your congregation can use Service Mode, your site administrator needs to run a one-off setup step (a couple of buttons under Database Setup — this only needs doing once per site), and your church needs a venue set up in the admin console. Once that's done, an administrator starts and projects the code from Projector Screen, or drives it from a phone with Lead a Service. If you start an ad-hoc (unscheduled) service in the evening and it shows as finished right away, pick a real scheduled service time that covers now instead — ad-hoc services are only reliable in the morning for now.
+**For church leaders:** before your congregation can use Service Mode, your site administrator needs to run a one-off setup step (a couple of buttons under Database Setup — this only needs doing once per site), and your church needs a venue set up in the admin console. Once that's done, an administrator starts and projects the code from Projector Screen, or drives it from a phone with Lead a Service. A service started without a scheduled time runs for 2 hours (or the length you choose, 15 minutes to 8 hours). A scheduled service ends at its planned end, but carries on while you keep changing songs, and ends after 30 quiet minutes, or 3 hours after the planned end at the latest. The leader's screen shows when it ends and has an **Add 30 minutes** button; people following are warned shortly before it ends rather than being dropped without a word. You cannot start a service whose time has already passed.
 
 ---
 
@@ -124,10 +124,12 @@ If the leader is using a set list in **Service mode**, you also see where they a
 |---|---|---|
 | Tapping **Go Live** gives *"Could not start the session: Unknown column 'Channel'…"* (or a similar error) | Your site administrator hasn't run the one-off setup step yet | Ask them to run the two Database Setup cards for live sessions |
 | No **Go Live** button at all | You're signed out — it only appears when you're signed in | Sign in, then reload the page |
-| *"That doesn't look like a valid session code."* | The code isn't 4–12 letters/digits once spaces and dashes are stripped out | Re-type the code. Remember it never contains 0, 1, O, I, L or U |
-| *"That code isn't active. Check the screen and try again."* | The code has moved on, or you're on the wrong site | Read the **current** code straight off the screen |
+| *"A code has 6 letters and numbers."* or *"Codes never use the letters I, L, O or U…"* | What you typed cannot be a code | Re-type it from the screen |
+| *"That code is for a church service, not a Go Live session."* | You typed a church code into Go Live | Nothing to do: iHymns now passes it on to the service for you |
+| *"That service has ended."* | The planned end passed and the leader was no longer active | Ask the leader for a new service |
+| *"That code has expired. Check the screen for the new code."* | A church-service code moved on (they change about every minute) | Read the **current** code straight off the screen |
 | *"That code belongs to a different iHymns environment…"* | You and the leader are on **different iHymns site addresses** (for example the live site vs a preview/test site). iHymns now recognises this case and tells you directly instead of just saying "not found" | Make sure **both** devices use exactly the same web address — both on `ihymns.app`, or both on the same test/preview site — then re-join |
-| *"Session not found or ended."* even though the leader's screen shows LIVE | You're on the same address, but the leader's screen fell asleep, the code was mistyped, or the 4-hour limit was reached | Ask the leader to wake their screen (it revives automatically), then read the current code and re-join |
+| *"Session not found or ended."* even though the leader's screen shows LIVE | You're on the same address, but the leader's screen fell asleep, the code was mistyped, or the 4-hour limit was reached | Check the code, and that the leader's screen still shows LIVE. A Go Live session that has been quiet for a while closes itself |
 | *"The live session has ended."* / *"The service has ended."* mid-way through | The leader ended it, signed out, went live again, their screen slept, or time ran out | Get the new code and re-join |
 | *"Your live session ended (closed or timed out after inactivity)."* — seen by the **leader** | The session auto-closed because there was no genuine interaction for a while (having the app merely open doesn't count) | Tap **Go Live** again for a fresh code; pick a longer "keep live for" option, or use **Extend** next time |
 | Tapping **Extend** says *"This iHymns install hasn't been updated for session lengths yet…"* | Your site administrator hasn't run the one-off setup step for this feature yet | Ask them to run the Database Setup card for Live Follow idle timeouts |

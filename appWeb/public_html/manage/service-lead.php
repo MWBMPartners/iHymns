@@ -185,6 +185,7 @@ $joinBase = ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https
                     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
                         <div>
                             <div class="small text-secondary" id="svc-lead-label"></div>
+                            <div id="svc-lead-endbar" class="mt-1"></div>
                             <div class="d-flex align-items-center gap-2">
                                 <span class="text-secondary small">Join code:</span>
                                 <span class="svc-lead-code" id="svc-lead-code">······</span>
@@ -207,6 +208,7 @@ $joinBase = ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https
         /* Shared broadcaster core (#1335 rule #26) — identical driver to the
            projection laptop; this page just connects to an existing session. */
         import { ServiceBroadcaster } from '/js/modules/service-broadcast.js';
+        import { createServiceEndBar } from '/js/modules/service-end-bar.js';
 
         /* JSON_HEX_* so an org-admin-controlled venue/schedule name containing a
            script-closing sequence (or < > & ' ") in a session label can't break
@@ -242,6 +244,21 @@ $joinBase = ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https
 
         function showCode(code) { codeEl.textContent = code || '······'; }
 
+        /* #2423 (D-135): when the service ends, and Add time. The server owns the end; this only shows it. */
+        const endBar = createServiceEndBar({
+            mount: document.getElementById('svc-lead-endbar'),
+            apiCall: apiCall,
+            getSessionId: function () { return session ? session.sessionId : 0; },
+            onEnded: function () { teardown('The service has ended.'); }
+        });
+
+        /* One place that reads a code/rotate/current answer: only the reason word session_ended means the
+           service is over (#2423 R5/R6). Anything else keeps the screen and tries again next time. */
+        function applyCodeAnswer(d) {
+            if (d && d.reason === 'session_ended') { teardown('The service has ended.'); return; }
+            if (d && d.ok && d.code) { showCode(d.code); endBar.update(d.endsAt); }
+        }
+
         /* Keepalive: rotating the code doubles as a session heartbeat (per the
            api.php service_code_rotate comment), keeping the session fresh even if
            no projection laptop is open and no song has changed in a while. */
@@ -250,7 +267,7 @@ $joinBase = ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https
             keepaliveTimer = setInterval(function () {
                 if (!session) return;
                 apiCall('service_code_rotate', { method: 'POST', body: { sessionId: session.sessionId } })
-                    .then(function (d) { if (d && d.ok && d.code) showCode(d.code); })
+                    .then(applyCodeAnswer)
                     .catch(function () {});
             }, KEEPALIVE_MS);
         }
@@ -259,6 +276,7 @@ $joinBase = ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https
             if (keepaliveTimer) { clearInterval(keepaliveTimer); keepaliveTimer = null; }
             if (broadcaster) { broadcaster.destroy(); broadcaster = null; }
             session = null;
+            endBar.setEnded();
             driveCard.classList.add('d-none');
             connectCard.classList.remove('d-none');
             connectErr.textContent = message || '';
@@ -272,11 +290,12 @@ $joinBase = ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https
             /* Verify the session is still live + grab the current code. */
             apiCall('service_code_current', { method: 'GET', query: '&sessionId=' + sid }).then(function (d) {
                 connectBtn.disabled = false;
-                if (!d || !d.ok) { connectErr.textContent = (d && d.error) || 'That service is no longer active.'; return; }
+                if (!d || !d.ok) { connectErr.textContent = (d && d.reason === 'session_ended') ? 'That service has ended.' : ((d && d.error) || 'Could not reach that service. Try again.'); return; }
                 session = { sessionId: sid };
                 const opt = SESSIONS.find(function (x) { return x.sessionId === sid; });
                 labelEl.textContent = opt ? opt.label : '';
                 showCode(d.code);
+                endBar.update(d.endsAt);
                 connectCard.classList.add('d-none');
                 driveCard.classList.remove('d-none');
                 startKeepalive();
@@ -299,7 +318,15 @@ $joinBase = ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https
             if (!session) { return; }
             if (!(await window.iHymnsConfirm.confirm({ body: 'End the service for everyone following it?', confirmLabel: 'End' }))) { return; }
             const sid = session.sessionId;
-            apiCall('service_session_end', { method: 'POST', body: { sessionId: sid } }).catch(function () {});
+            /* #2423: only say it ended when the server says so. A failed End keeps the controls and says why. */
+            let endAnswer = null;
+            try { endAnswer = await apiCall('service_session_end', { method: 'POST', body: { sessionId: sid } }); } catch (_e) { endAnswer = null; }
+            if (!endAnswer || !endAnswer.ok) {
+                connectErr.textContent = '';
+                const msg = document.getElementById('svc-lead-label');
+                if (msg) { msg.textContent = 'The service could not be ended just now. Check your connection and try again.'; }
+                return;
+            }
             teardown('Service ended.');
             /* Drop the ended session from the picker so it can't be re-selected. */
             const opt = sessionSel.querySelector('option[value="' + sid + '"]');
@@ -311,7 +338,7 @@ $joinBase = ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https
         document.addEventListener('visibilitychange', function () {
             if (!document.hidden && session) {
                 apiCall('service_code_current', { method: 'GET', query: '&sessionId=' + session.sessionId })
-                    .then(function (d) { if (d && d.ok && d.code) showCode(d.code); }).catch(function () {});
+                    .then(applyCodeAnswer).catch(function () {});
             }
         });
     </script>

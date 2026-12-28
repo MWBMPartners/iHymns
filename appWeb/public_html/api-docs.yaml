@@ -23263,6 +23263,11 @@ paths:
                   type: string
                   pattern: '^\d{4}-\d{2}-\d{2}$'
                   example: "2026-07-12"
+                durationMins:
+                  type: integer
+                  minimum: 15
+                  maximum: 480
+                  description: Ad-hoc starts only (no `scheduleId`). How long the service is planned to run, counted from now. Default 120 (2 hours).
       responses:
         "200":
           description: Session started
@@ -23295,6 +23300,9 @@ paths:
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "405":
           description: POST method required
+        "422":
+          description: The service time has already passed (its planned end plus the three-hour hard stop is over, or an unplanned start for a date before yesterday). `reason` is `occurrence_past`.
+          content: { application/json: { schema: { type: object, properties: { ok: { type: boolean, example: false }, reason: { type: string, example: occurrence_past }, error: { type: string } } } } }
         "503":
           description: Could not start the session (session-code collision after 6 attempts) — retry
 
@@ -23401,6 +23409,62 @@ paths:
         "409":
           description: Session is not active (and no current code could be minted)
           content: { application/json: { schema: { type: object, properties: { ok: { type: boolean, example: false }, error: { type: string } } } } }
+
+  /api.php?action=service_session_extend:
+    post:
+      operationId: serviceSessionExtend
+      tags: [Service Mode]
+      summary: Add time to a running service (operator)
+      description: |
+        "Add time". Moves the end of a running service on by `minutes` (5 to
+        120, default 30), never later than the hard stop (three hours after
+        the planned end). Joined phones move with it. Same operator gate as
+        `service_session_end`. An ended service answers 409 with reason
+        `session_ended`. The end also moves by itself while the leader is
+        changing songs close to or past the planned end.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [service_session_extend] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sessionId]
+              properties:
+                sessionId: { type: integer }
+                minutes: { type: integer, minimum: 5, maximum: 120, default: 30 }
+      responses:
+        "200":
+          description: Extended
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  endsAt: { type: string, format: date-time }
+                  atHardStop: { type: boolean, description: True when the end could not be moved further. }
+        "400":
+          description: Missing sessionId (`reason` bad_request)
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "401":
+          description: Not authenticated
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "403":
+          description: Not authorised (`reason` not_authorised)
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: Unknown session (`reason` session_ended)
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: The service has ended (`reason` session_ended)
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 
   /api.php?action=service_session_end:
     post:
@@ -23622,10 +23686,15 @@ paths:
         Anonymous, gated by the opaque `presenceToken` from `service_join`.
         Rate-limited PER TOKEN (40 / 60s, ~2.5s polling) rather than per
         IP, so a whole congregation behind one NAT IP each gets its own
-        budget. A session is only "active" while its host/operator has
-        heartbeated within the shared live-session freshness window
-        (180s). A malformed token returns `{active: false}` rather than
-        an error (never an existence oracle).
+        budget. A session stays active until its end time: the planned
+        end, moved on in 30-minute steps while the leader is active (a
+        song change within 2 minutes of the end), never past three hours
+        after the planned end. A leader's device being quiet does NOT end
+        it. `endsAt`, `endsInSeconds` and `endingSoon` (true in
+        the last two minutes) are returned with every active answer. A
+        malformed token returns `{active: false}` rather than an error
+        (never an existence oracle); `{active: false}` carries `reason`
+        `service_ended` or `left`.
       parameters:
         - name: action
           in: query
@@ -23655,6 +23724,10 @@ paths:
                 type: object
                 properties:
                   active: { type: boolean }
+                  reason: { type: string, enum: [service_ended, left], description: Only with active false. }
+                  endsAt: { type: string, format: date-time, description: When the service is currently due to end. }
+                  endsInSeconds: { type: integer }
+                  endingSoon: { type: boolean, description: True in the last two minutes before the end. }
                   changed: { type: boolean }
                   currentSongId: { type: string, nullable: true }
                   songUnavailable: { type: boolean, description: "Present and true only when the current song may not be shown to this viewer under the public-domain rule (#2280); the client shows a notice and does not open the song." }

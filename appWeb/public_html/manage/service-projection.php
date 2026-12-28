@@ -220,6 +220,9 @@ if ($driverKeysReady && $venues) {
     <?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head-favicon.php'; ?>
     <style>
         /* Full-bleed projection overlay — high-contrast, theme-independent. */
+        /* #2423: the End confirmation is a Bootstrap dialog (z-index 1055); the full-screen overlay below is 2000, so lift the dialog above it. */
+        .modal { z-index: 2100; }
+        .modal-backdrop { z-index: 2090; }
         #svc-projection { position: fixed; inset: 0; z-index: 2000; background: #0b1020; color: #fff;
             display: none; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 4vmin; }
         #svc-projection.active { display: flex; }
@@ -428,6 +431,9 @@ if ($driverKeysReady && $venues) {
              the typed code above keeps working on its own either way. -->
         <div id="svc-proj-qr-fallback" class="svc-proj-qr-fallback d-none" role="status"></div>
         <div class="svc-proj-foot">The code changes regularly — the latest one always works.</div>
+        <!-- #2423 (D-135): when this service ends, with Add time. Server-owned; shown to the operator only. -->
+        <div id="svc-end-bar-mount" class="svc-proj-foot"></div>
+        <div id="svc-end-err" class="svc-proj-foot" role="alert"></div>
 
         <!-- Operator console (#1335): drive the congregation's current song from
              the projection laptop. Mounts the shared ServiceBroadcaster. -->
@@ -473,6 +479,7 @@ if ($driverKeysReady && $venues) {
         /* Module so it can import the shared broadcaster (#1335 rule #26 — the
            projection laptop + the leader device share ONE driver core). */
         import { ServiceBroadcaster } from '/js/modules/service-broadcast.js';
+        import { createServiceEndBar } from '/js/modules/service-end-bar.js';
         /* #2073 — rounds/canon "drive a round" strip. Reuses the SAME pure
            timeline function present-mode.js's own projector uses (rule
            #22 — never a third hand-written copy of this maths); see
@@ -890,6 +897,20 @@ if ($driverKeysReady && $venues) {
             img.src = src;
         }
 
+        /* #2423 (D-135): the end time and Add time. The server owns the end; this only shows what it last said. */
+        const endBar = createServiceEndBar({
+            mount: document.getElementById('svc-end-bar-mount'),
+            apiCall: apiCall,
+            getSessionId: function () { return session ? session.sessionId : 0; },
+            onEnded: function () { teardown(); }
+        });
+
+        /* Reads a code answer: ONLY the reason word session_ended means the service is over (#2423 R5/R6). */
+        function applyCodeAnswer(d) {
+            if (d && d.reason === 'session_ended') { startErr.textContent = 'The service has ended.'; teardown(); return; }
+            if (d && d.ok && d.code) { showCode(d.code); endBar.update(d.endsAt); }
+        }
+
         function showCode(code) {
             document.getElementById('svc-proj-code').textContent = code || '······';
             document.getElementById('svc-proj-url').textContent = JOIN_BASE.replace(/^https?:\/\//, '') + '  ·  Join service';
@@ -899,9 +920,7 @@ if ($driverKeysReady && $venues) {
             if (rotateTimer) clearInterval(rotateTimer);
             rotateTimer = setInterval(function () {
                 if (!session) return;
-                apiCall('service_code_rotate', { method: 'POST', body: { sessionId: session.sessionId } }).then(function (d) {
-                    if (d && d.ok && d.code) showCode(d.code);
-                });
+                apiCall('service_code_rotate', { method: 'POST', body: { sessionId: session.sessionId } }).then(applyCodeAnswer).catch(function () {});
             }, ROTATE_MS);
         }
 
@@ -926,6 +945,7 @@ if ($driverKeysReady && $venues) {
             roundLastSongId = null;
             roundLastComponentIndex = null;
             session = null;
+            endBar.setEnded();
             overlay.classList.remove('active');
             /* #1840 — clear the corner bug with everything else; the NEXT
                session re-applies logoApplyForVenue() for its own venue. */
@@ -945,6 +965,7 @@ if ($driverKeysReady && $venues) {
                 startBtn.disabled = false;
                 if (!d || !d.ok) { startErr.textContent = (d && d.error) || 'Could not start the service.'; return; }
                 session = d;
+                endBar.update(d.occurrenceEnd ? d.occurrenceEnd.replace(' ', 'T') + 'Z' : '');
                 document.getElementById('svc-proj-venue').textContent = (v ? v.Name : '');
                 /* #1425 — surface the numeric session id for the app mirror. */
                 document.getElementById('svc-op-session').textContent = 'Session #' + session.sessionId;
@@ -979,8 +1000,18 @@ if ($driverKeysReady && $venues) {
             toggleBtn.textContent = collapsed ? 'Drive songs' : 'Hide';
         });
 
-        document.getElementById('svc-end-btn').addEventListener('click', function () {
-            if (session) apiCall('service_session_end', { method: 'POST', body: { sessionId: session.sessionId } });
+        document.getElementById('svc-end-btn').addEventListener('click', async function () {
+            if (!session) { teardown(); return; }
+            /* #2423: ask first (a stray tap used to end the service for everyone), and only close the screen when
+               the server confirms, so the leader's screen never looks ended while the service is still live. */
+            if (!(await window.iHymnsConfirm.confirm({ body: 'End the service for everyone following it?', confirmLabel: 'End service' }))) { return; }
+            document.getElementById('svc-end-err').textContent = '';
+            let answer = null;
+            try { answer = await apiCall('service_session_end', { method: 'POST', body: { sessionId: session.sessionId } }); } catch (_e) { answer = null; }
+            if (!answer || !answer.ok) {
+                document.getElementById('svc-end-err').textContent = 'The service could not be ended just now. Check your connection and try again.';
+                return;
+            }
             teardown();
         });
 
@@ -988,7 +1019,7 @@ if ($driverKeysReady && $venues) {
         document.addEventListener('visibilitychange', function () {
             if (!document.hidden && session) {
                 apiCall('service_code_current', { method: 'GET', query: '&sessionId=' + session.sessionId })
-                    .then(function (d) { if (d && d.ok && d.code) showCode(d.code); }).catch(function () {});
+                    .then(applyCodeAnswer).catch(function () {});
             }
         });
 

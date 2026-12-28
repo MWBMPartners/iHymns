@@ -28336,7 +28336,22 @@ if ($action !== null) {
             }
             /* #1576 — $isAdHoc floors the result so an ad-hoc evening start
                is never born already-expired; an explicit schedule stays honest. */
-            $endUtc = serviceMode_occurrenceEndUtc($occDate, $startTime, $duration, $schedTz, $isAdHoc);
+            /* #2423 (R1/R3): an ad-hoc start counts its length from NOW (the leader may ask for 15 to 480
+               minutes, default 2 hours); a scheduled one keeps its honest planned end. */
+            $askedMins = isset($body['durationMins']) ? (int)$body['durationMins'] : 0;
+            $askedMins = $askedMins > 0 ? max(SERVICE_MODE_ADHOC_MIN_MINUTES, min(480, $askedMins)) : 0;
+            $endUtc = serviceMode_occurrenceEndUtc($occDate, $startTime, $isAdHoc ? $askedMins : $duration, $schedTz, $isAdHoc);
+
+            /* #2423 (R4): refuse a service whose time is already over (its end plus the three-hour hard stop is
+               past), and an ad-hoc start for a date before yesterday. Said in plain words, with a reason word. */
+            $endTs = strtotime($endUtc . ' UTC');
+            $tooOld = $isAdHoc
+                ? ($occDate < gmdate('Y-m-d', time() - 86400))
+                : ($endTs + SERVICE_MODE_HARD_STOP_HOURS * 3600 <= time());
+            if ($tooOld) {
+                sendJson(['ok' => false, 'reason' => 'occurrence_past', 'error' => 'That service time has already passed. Pick today’s date, or a service that has not finished yet.'], 422);
+                break;
+            }
 
             /* #1429 — capture the OLD session's Id BEFORE deactivating (same
                rationale as live_follow_create's supersede, above) so its
@@ -28401,6 +28416,15 @@ if ($action !== null) {
             }
             $ins->close();
             if ($newSessionId === 0) { sendJson(['error' => 'Could not start the session, please retry.'], 503); break; }
+
+            /* #2423 (D-135): remember the planned end, so the service can run on while the leader is active
+               but never past three hours after it. Skipped quietly until the migration has been applied. */
+            if (serviceMode_plannedEndColumnExists($db)) {
+                $pe = $db->prepare('UPDATE tblLiveFollowSessions SET PlannedEndAt = ? WHERE Id = ?');
+                $pe->bind_param('si', $endUtc, $newSessionId);
+                $pe->execute();
+                $pe->close();
+            }
 
             $code = serviceMode_mintCode($db, $newSessionId);
             logActivity('service.session.start', 'organisation', (string)$orgId, [
@@ -28485,6 +28509,17 @@ if ($action !== null) {
                 sendJson(['error' => 'Not authorised.'], 403); break;
             }
 
+            /* #2423: a service past its end is closed here, and the answer says so with a reason word. */
+            if (!$isEnd && (int)$sess['IsActive'] === 1 && serviceMode_closeIfPastEnd($db, $sessionId, $channel)) {
+                $sess['IsActive'] = 0;
+            }
+            $svcEndsAt = static function () use ($db, $sessionId): ?string {
+                $q = $db->prepare('SELECT ExpiresAt FROM tblLiveFollowSessions WHERE Id = ?');
+                $q->bind_param('i', $sessionId); $q->execute();
+                $r = $q->get_result()->fetch_assoc(); $q->close();
+                return ($r && $r['ExpiresAt'] !== null) ? gmdate('Y-m-d\TH:i:s\Z', (int)strtotime($r['ExpiresAt'] . ' UTC')) : null;
+            };
+
             if ($isEnd) {
                 $db->begin_transaction();
                 try {
@@ -28522,13 +28557,13 @@ if ($action !== null) {
             if ($isRotate) {
                 if ((int)$sess['IsActive'] !== 1) {
                     logActivity('service.code.rotate', 'organisation', (string)$orgId, ['session_id' => $sessionId, 'reason' => 'session_not_active'], 'failure');
-                    sendJson(['error' => 'Session is not active.'], 409); break;
+                    sendJson(['ok' => false, 'reason' => 'session_ended', 'error' => 'This service has ended.'], 409); break;
                 }
                 /* The rotate doubles as a heartbeat keeping the session fresh. */
                 $hb = $db->prepare('UPDATE tblLiveFollowSessions SET LastHeartbeatAt = UTC_TIMESTAMP() WHERE Id = ?');
                 $hb->bind_param('i', $sessionId); $hb->execute(); $hb->close();
                 $code = serviceMode_mintCode($db, $sessionId);
-                sendJson(['ok' => true, 'code' => $code]);
+                sendJson(['ok' => true, 'code' => $code, 'endsAt' => $svcEndsAt()]);
                 break;
             }
 
@@ -28554,14 +28589,55 @@ if ($action !== null) {
                 /* Current expired (e.g. tab slept) — mint a fresh one if the session's still active. */
                 if ((int)$sess['IsActive'] === 1) {
                     $code = serviceMode_mintCode($db, $sessionId);
-                    sendJson(['ok' => true, 'code' => $code]);
+                    sendJson(['ok' => true, 'code' => $code, 'endsAt' => $svcEndsAt()]);
                 } else {
                     logActivity('service.code.current', 'organisation', (string)$orgId, ['session_id' => $sessionId, 'reason' => 'session_not_active'], 'failure');
-                    sendJson(['ok' => false, 'error' => 'Session not active.'], 409);
+                    sendJson(['ok' => false, 'reason' => 'session_ended', 'error' => 'This service has ended.'], 409);
                 }
                 break;
             }
-            sendJson(['ok' => true, 'code' => (string)$row['Code']]);
+            sendJson(['ok' => true, 'code' => (string)$row['Code'], 'endsAt' => $svcEndsAt()]);
+            break;
+        }
+
+        /* #2423 (D-135): "Add time" — the leader moves a running service's end on (5 to 120 minutes), never past
+           the hard stop (three hours after the planned end). Same operator gate as End and Rotate. */
+        case 'service_session_extend': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') { sendJson(['error' => 'POST method required.'], 405); break; }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) { sendJson(['ok' => false, 'reason' => 'not_authenticated', 'error' => 'Please sign in again.'], 401); break; }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'service_mode.php';
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'entitlements.php';
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'session_control_token.php';
+            $userId = (int)$authUser['Id'];
+            $role   = (string)($authUser['Role'] ?? '');
+            $svcIp  = $_SERVER['REMOTE_ADDR'] ?? '';
+            checkRateLimit('service_operator', $svcIp, 600, 60, true, $userId);
+            recordRateLimitHit('service_operator', rateLimitKey($svcIp, $userId));
+            $body = json_decode(file_get_contents('php://input'), true);
+            if (!is_array($body)) { $body = []; }
+            $sessionId = (int)($body['sessionId'] ?? 0);
+            if ($sessionId <= 0) { sendJson(['ok' => false, 'reason' => 'bad_request', 'error' => 'Missing service.'], 400); break; }
+            $db = getDbMysqli();
+            $channel = serviceMode_channel();
+            $sstmt = $db->prepare("SELECT OrgId, HostUserId, IsActive FROM tblLiveFollowSessions WHERE Id = ? AND SessionKind = 'service' AND Channel = ?");
+            $sstmt->bind_param('is', $sessionId, $channel);
+            $sstmt->execute();
+            $sess = $sstmt->get_result()->fetch_assoc();
+            $sstmt->close();
+            if (!$sess) { sendJson(['ok' => false, 'reason' => 'session_ended', 'error' => 'This service has ended.'], 404); break; }
+            if (!serviceMode_userCanOperate($userId, $role, (int)$sess['OrgId'], (int)$sess['HostUserId'])) {
+                sendJson(['ok' => false, 'reason' => 'not_authorised', 'error' => 'You cannot control this service from this device.'], 403); break;
+            }
+            $res = (int)$sess['IsActive'] === 1
+                ? serviceMode_addTime($db, $sessionId, (int)($body['minutes'] ?? 30))
+                : ['ok' => false, 'reason' => 'session_ended'];
+            if (empty($res['ok'])) {
+                serviceMode_closeIfPastEnd($db, $sessionId, $channel);
+                sendJson(['ok' => false, 'reason' => 'session_ended', 'error' => 'This service has ended.'], 409); break;
+            }
+            logActivity('service.session.extend', 'organisation', (string)$sess['OrgId'], ['session_id' => $sessionId]);
+            sendJson(['ok' => true, 'endsAt' => gmdate('Y-m-d\TH:i:s\Z', (int)strtotime($res['endsAt'] . ' UTC')), 'atHardStop' => !empty($res['atHardStop'])]);
             break;
         }
 
@@ -28618,7 +28694,7 @@ if ($action !== null) {
             $channel = serviceMode_channel();
             /* CurrentSongId added to the SELECT (§3.2) so a genuine song change
                can be detected below without a second round-trip. */
-            $sstmt = $db->prepare("SELECT OrgId, HostUserId, CurrentSongId FROM tblLiveFollowSessions WHERE Id = ? AND SessionKind = 'service' AND Channel = ? AND IsActive = 1");
+            $sstmt = $db->prepare("SELECT OrgId, HostUserId, CurrentSongId FROM tblLiveFollowSessions WHERE Id = ? AND SessionKind = 'service' AND Channel = ? AND IsActive = 1 AND (ExpiresAt IS NULL OR ExpiresAt > UTC_TIMESTAMP())");
             $sstmt->bind_param('is', $sessionId, $channel);
             $sstmt->execute();
             $sess = $sstmt->get_result()->fetch_assoc();
@@ -28626,7 +28702,10 @@ if ($action !== null) {
             if (!$sess) {
                 /* OrgId is unresolved (no matching session) — entityId empty. */
                 logActivity('service.broadcast.song', 'organisation', '', ['session_id' => $sessionId, 'reason' => 'unknown_or_ended'], 'failure');
-                sendJson(['error' => 'Unknown or ended session.'], 404); break;
+                /* #2423 (R5/R6): a reason word, so the leader's screen only treats THIS answer as "the service has
+                   ended" and never a refusal for some other reason. A service past its end is closed here too. */
+                serviceMode_closeIfPastEnd($db, $sessionId, $channel);
+                sendJson(['ok' => false, 'reason' => 'session_ended', 'error' => 'This service has ended.'], 404); break;
             }
             $orgId = (int)$sess['OrgId'];
 
@@ -28672,7 +28751,7 @@ if ($action !== null) {
 
             if (!$canOperate) {
                 logActivity('service.broadcast.song', 'organisation', (string)$orgId, ['session_id' => $sessionId, 'reason' => 'not_authorised'], 'failure');
-                sendJson(['error' => 'Not authorised.'], 403); break;
+                sendJson(['ok' => false, 'reason' => 'not_authorised', 'error' => 'You cannot control this service from this device.'], 403); break;
             }
 
             if ($songId !== null) {
@@ -28686,7 +28765,7 @@ if ($action !== null) {
                 $chk->close();
                 if (!$ok) {
                     logActivity('service.broadcast.song', 'organisation', (string)$orgId, ['session_id' => $sessionId, 'reason' => 'unknown_song'], 'failure');
-                    sendJson(['error' => 'Unknown song.'], 400); break;
+                    sendJson(['ok' => false, 'reason' => 'unknown_song', 'error' => 'That song could not be found.'], 400); break;
                 }
             }
 
@@ -28945,23 +29024,47 @@ if ($action !== null) {
             recordRateLimitHit('service_poll', $svcPollKey);
 
             $channel = serviceMode_channel();
-            /* Unified freshness window (was 120s — aligned to Live Follow's 180s,
-               #1386). Trusted int constant, interpolated (not a bound value). */
-            $freshness = (int) LIVE_SESSION_FRESHNESS_SECONDS;
+            /* #2423 (R8, D-135): a service no longer drops because the leader's device was quiet for 3 minutes (a
+               leader whose phone sleeps, or a projector tab the browser slowed, used to end the service for every
+               phone). It lasts until its end time: the planned end, moved on while the leader is active, with a
+               hard stop. The phone's own end (p.ExpiresAt) and the session's (s.ExpiresAt) are both checked. */
             $stmt = $db->prepare(
-                "SELECT s.CurrentSongId, s.CurrentComponentIndex, s.StateJson, s.StateRevision
+                "SELECT s.Id AS SessionId, s.CurrentSongId, s.CurrentComponentIndex, s.StateJson, s.StateRevision, s.ExpiresAt AS SessionEnds
                    FROM tblServicePresence p
                    JOIN tblLiveFollowSessions s ON s.Id = p.SessionId
                   WHERE p.PresenceToken = ? AND p.IsActive = 1 AND p.ExpiresAt > UTC_TIMESTAMP()
                     AND s.IsActive = 1 AND s.Channel = ?
-                    AND s.LastHeartbeatAt > DATE_SUB(UTC_TIMESTAMP(), INTERVAL {$freshness} SECOND)
+                    AND (s.ExpiresAt IS NULL OR s.ExpiresAt > UTC_TIMESTAMP())
                   LIMIT 1"
             );
             $stmt->bind_param('ss', $token, $channel);
             $stmt->execute();
             $row = $stmt->get_result()->fetch_assoc();
             $stmt->close();
-            if (!$row) { sendJson(['active' => false]); break; }
+            if (!$row) {
+                /* #2423: say WHY it is not active, so the phone can show "the service has ended" rather than nothing. */
+                $why = 'left';
+                try {
+                    $w = $db->prepare(
+                        "SELECT s.IsActive, s.ExpiresAt FROM tblServicePresence p JOIN tblLiveFollowSessions s ON s.Id = p.SessionId
+                          WHERE p.PresenceToken = ? AND s.Channel = ? LIMIT 1"
+                    );
+                    $w->bind_param('ss', $token, $channel);
+                    $w->execute();
+                    $wr = $w->get_result()->fetch_assoc();
+                    $w->close();
+                    if ($wr) { $why = 'service_ended'; }
+                } catch (\Throwable $_e) { /* the reason word is a courtesy; the answer stays active:false */ }
+                sendJson(['active' => false, 'reason' => $why]);
+                break;
+            }
+            $endsTs = $row['SessionEnds'] !== null ? (int)strtotime($row['SessionEnds'] . ' UTC') : 0;
+            $endsIn = $endsTs > 0 ? max(0, $endsTs - time()) : null;
+            $endInfo = $endsTs > 0 ? [
+                'endsAt'      => gmdate('Y-m-d\TH:i:s\Z', $endsTs),
+                'endsInSeconds' => $endsIn,
+                'endingSoon'  => $endsIn !== null && $endsIn <= SERVICE_MODE_ENDING_SOON_SECONDS,
+            ] : [];
 
             /* Touch liveness (best-effort; not every poll needs it but cheap). */
             $touch = $db->prepare('UPDATE tblServicePresence SET LastSeenAt = UTC_TIMESTAMP() WHERE PresenceToken = ?');
@@ -28970,8 +29073,8 @@ if ($action !== null) {
             $touch->close();
 
             $revision = (int)$row['StateRevision'];
-            if ($revision <= $since) { sendJson(['active' => true, 'changed' => false, 'revision' => $revision]); break; }
-            sendJson([
+            if ($revision <= $since) { sendJson(['active' => true, 'changed' => false, 'revision' => $revision] + $endInfo); break; }
+            sendJson($endInfo + [
                 'active' => true,
                 'changed' => true,
                 'currentSongId' => $row['CurrentSongId'] ?? null,

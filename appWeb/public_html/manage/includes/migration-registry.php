@@ -5450,4 +5450,22 @@ return [
             }
         },
     ],
+    /* #2423 / D-135: the planned end of a church service, so a service can run on while the leader is active but
+       never past three hours after its plan. Additive column, normal (non-manual) card, safe in "Apply all".
+       Pure DDL, no include (rule #41). Until applied the service ends at its first end time, as before. */
+    'live-service-planned-end' => [
+        'script' => 'migrate-live-service-planned-end.php',
+        'card' => [
+            'title'  => 'Church service planned end (#2423)',
+            'body'   => 'Adds one optional column, <code>tblLiveFollowSessions.PlannedEndAt</code>, that remembers when'
+                      . ' a church service was planned to end. A service can then keep running while its leader is'
+                      . ' active, up to a fixed limit after that time. Additive and idempotent. Until it is applied a'
+                      . ' service simply ends at its first end time, as before. Safe to re-run.',
+            'button' => 'Run Church Service Planned End Migration',
+        ],
+        /* Read from the live schema (rule #19), never `=> true`. */
+        'probe' => static function (\mysqli $db): bool {
+            return !_migProbe_columnExists($db, 'tblLiveFollowSessions', 'PlannedEndAt');
+        },
+    ],
 ];

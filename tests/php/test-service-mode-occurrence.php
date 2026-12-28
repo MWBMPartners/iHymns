@@ -142,22 +142,17 @@ foreach (['UTC', 'Pacific/Auckland', 'America/Los_Angeles'] as $tz) {
     );
 }
 
-/* Ad-hoc floor must still respect the existing hard ceiling — a huge
-   duration doesn't let an ad-hoc session escape SERVICE_MODE_HARD_CEILING_HOURS. */
+/* #2423 (R1): an ad-hoc start with no length asked for runs the default 2 hours from NOW, whatever the clock says,
+   and a long length is honoured (the old 4-hour "from now" ceiling is gone). */
 {
     [$occDate, $startTime] = _smoStartHoursAgo(2, 'UTC');
-    $before  = _smoNowUtc();
-    $endStr  = serviceMode_occurrenceEndUtc($occDate, $startTime, 600, 'UTC', true); /* 10h duration */
-    $end     = _smoParse($endStr);
-    $ceiling = (clone $before)->modify('+' . SERVICE_MODE_HARD_CEILING_HOURS . ' hours');
-    _smoAssert(
-        $end <= $ceiling->modify('+5 seconds'),
-        "ad-hoc floor: a 10h duration is still capped at the " . SERVICE_MODE_HARD_CEILING_HOURS . "h hard ceiling (end {$endStr})"
-    );
-    _smoAssert(
-        $end > $before,
-        "ad-hoc floor: the ceiling-capped result is still in the future (end {$endStr})"
-    );
+    $before = _smoNowUtc();
+    $endStr = serviceMode_occurrenceEndUtc($occDate, $startTime, 0, 'UTC', true);
+    $drift  = abs(_smoParse($endStr)->getTimestamp() - (clone $before)->modify('+' . SERVICE_MODE_ADHOC_DEFAULT_MINUTES . ' minutes')->getTimestamp());
+    _smoAssert($drift <= 5, "ad-hoc default: no length asked for -> " . SERVICE_MODE_ADHOC_DEFAULT_MINUTES . " minutes from now (drift {$drift}s)");
+    $endStr = serviceMode_occurrenceEndUtc($occDate, $startTime, 600, 'UTC', true);
+    $drift  = abs(_smoParse($endStr)->getTimestamp() - (clone $before)->modify('+600 minutes')->getTimestamp());
+    _smoAssert($drift <= 5, "ad-hoc: a 10h length is honoured, not cut to the old 4h ceiling (drift {$drift}s)");
 }
 
 /* =========================================================================
@@ -206,23 +201,21 @@ foreach (['UTC', 'Pacific/Auckland', 'America/Los_Angeles'] as $tz) {
     );
 }
 {
-    /* Scheduled path's own hard ceiling still applies (unrelated to the
-       ad-hoc floor — this is pre-existing behaviour, asserted for
-       completeness alongside the new isAdHoc branch): an occurrence whose
-       computed end is beyond SERVICE_MODE_HARD_CEILING_HOURS from now
-       — whether because it's far in the future or the duration is huge —
-       is still capped, exactly as it was before this fix. */
+    /* #2423 (R3): a scheduled service set up EARLY keeps its honest end (the old 4h "from now" ceiling cut it
+       short); only a sanity limit on how far ahead applies. */
     $future = new \DateTime('now', new \DateTimeZone('UTC'));
-    $future->modify('+2 days');
-    $occDate = $future->format('Y-m-d');
-    $before  = _smoNowUtc();
-    $endStr  = serviceMode_occurrenceEndUtc($occDate, '14:00:00', 60, 'UTC', false);
-    $end     = _smoParse($endStr);
-    $ceiling = (clone $before)->modify('+' . SERVICE_MODE_HARD_CEILING_HOURS . ' hours');
-    _smoAssert(
-        $end <= $ceiling->modify('+5 seconds'),
-        "scheduled: an occurrence 2 days out is still capped at the {$endStr} hard ceiling (unchanged pre-existing behaviour)"
-    );
+    $future->modify('+6 hours');
+    $endStr = serviceMode_occurrenceEndUtc($future->format('Y-m-d'), $future->format('H:i:s'), 60, 'UTC', false);
+    $expected = (clone $future)->modify('+60 minutes')->format('Y-m-d H:i:s');
+    _smoAssert($endStr === $expected, "scheduled: a service 6h away keeps its real end (expected {$expected}, got {$endStr})");
+    $far = new \DateTime('now', new \DateTimeZone('UTC'));
+    $far->modify('+5 days');
+    $endStr = serviceMode_occurrenceEndUtc($far->format('Y-m-d'), '14:00:00', 60, 'UTC', false);
+    $limit  = _smoNowUtc()->modify('+' . SERVICE_MODE_MAX_LEAD_HOURS . ' hours');
+    _smoAssert(_smoParse($endStr) <= $limit->modify('+5 seconds'), "scheduled: a service days away is limited to " . SERVICE_MODE_MAX_LEAD_HOURS . "h ahead ({$endStr})");
+    /* an injected 'now' makes the rule testable at any hour */
+    $fixed = new \DateTimeImmutable('2030-01-01 12:00:00', new \DateTimeZone('UTC'));
+    _smoAssert(serviceMode_occurrenceEndUtc('2030-01-01', '09:00:00', 0, 'UTC', true, $fixed) === '2030-01-01 14:00:00', 'ad-hoc end uses the injected now (+2h)');
 }
 
 /* ----------------------------------------------------------------------- */

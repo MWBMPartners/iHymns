@@ -35,8 +35,8 @@ Both features are built on the same schema (`tblLiveFollowSessions`, `tblLiveFol
 ### Technical notes
 
 - Heartbeat: host beats every 30s, plus an immediate beat on `visibilitychange`/`focus` (recovers a throttled/backgrounded tab).
-- Freshness: join/poll require a heartbeat within the last **180 seconds** (`LIVE_SESSION_FRESHNESS_SECONDS`, unified across both features by #1386 — it used to be split 180s/90s, which is why an older stale-comment reference to "90s" survived on `service-lead.php` until #1386's follow-up cleaned it up).
-- Session lifetime: hard-expires after **4 hours**. Also ends on an explicit **End**, a sign-out (the host's session can no longer authenticate), or starting a *new* Go Live session (which supersedes the old one and mints a brand-new code).
+- Freshness (Go Live only since #2423; a church service's poll no longer needs a leader heartbeat — it lasts until its end time): join/poll require a heartbeat within the last **180 seconds** (`LIVE_SESSION_FRESHNESS_SECONDS`, unified across both features by #1386 — it used to be split 180s/90s, which is why an older stale-comment reference to "90s" survived on `service-lead.php` until #1386's follow-up cleaned it up).
+- Session lifetime: Go Live hard-expires after **4 hours**. A church service (#2423, D-135) runs to its planned end (an unplanned start: 2 hours, or `durationMins` 15–480), moves on 30 minutes at a time while the leader changes songs within 2 minutes of the end (`serviceMode_extendOnLeaderActivity`), can be extended by `service_session_extend` ("Add time"), and never passes `PlannedEndAt` + 3 hours. Phones see `endsAt` / `endingSoon` from `service_poll` and a `reason` word when it is over. Also ends on an explicit **End**, a sign-out (the host's session can no longer authenticate), or starting a *new* Go Live session (which supersedes the old one and mints a brand-new code).
 
 ---
 

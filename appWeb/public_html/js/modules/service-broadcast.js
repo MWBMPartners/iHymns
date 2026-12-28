@@ -109,6 +109,8 @@ export class ServiceBroadcaster {
     /** Tear down timers/handlers + clear the DOM (host calls on end / unload). */
     destroy() {
         this._destroyed = true;
+        clearTimeout(this._retryTimer);
+        if (this._onlineHook && typeof window !== 'undefined') { window.removeEventListener('online', this._onlineHook); }
         if (this.mount) { this.mount.innerHTML = ''; }
     }
 
@@ -173,25 +175,80 @@ export class ServiceBroadcaster {
 
     /**
      * POST one broadcast. De-dupes unchanged state so a re-render can't re-POST.
-     * A 404 (session ended/superseded server-side) tears the console down via the
-     * onSessionEnded callback — matching live-follow.js's host 409/404 handling.
+     *
+     * #2423 (R5/R6/R7): ONLY an answer that says the service itself is over (reason word
+     * `session_ended`, sent with a 404/409) closes the console. Every other failure (the
+     * connection dropped, the server was busy, a rate limit, a refused song) keeps the
+     * controls open, says so in plain words in the status line, and — for the failures
+     * that can pass — tries again, newest change only. Nothing is decided from the
+     * server's sentence (rule #35); the reason word is the contract.
      */
     async broadcast(songId, componentIndex) {
         if (this._destroyed || !songId) { return; }
         const key = songId + '|' + componentIndex;
-        if (key === this._lastKey) { return; }
+        if (key === this._lastKey && !this._pending) { return; }
+        this._pending = { songId: songId, componentIndex: componentIndex, key: key };
+        await this._flush();
+    }
+
+    /** Send the newest waiting change; on a passable failure schedule another try. */
+    async _flush() {
+        if (this._destroyed || !this._pending || this._sending) { return; }
+        this._sending = true;
+        clearTimeout(this._retryTimer);
+        const sent = this._pending;
+        let verdict = 'retry';
+        let reason = '';
         try {
             const d = await this.apiCall('service_broadcast', {
                 method: 'POST',
-                body: { sessionId: this.sessionId, songId: songId, componentIndex: componentIndex },
+                body: { sessionId: this.sessionId, songId: sent.songId, componentIndex: sent.componentIndex },
             });
-            if (d && d.ok) {
-                this._lastKey = key;
-            } else if (d && d.error) {
-                /* "Unknown or ended session" → the session is gone; stop driving. */
-                this.onSessionEnded();
+            if (d && d.ok) { verdict = 'ok'; }
+            else if (d && d.reason === 'session_ended') { verdict = 'ended'; }
+            else {
+                reason = (d && d.reason) || '';
+                verdict = (reason === 'not_authorised' || reason === 'unknown_song') ? 'stop' : 'retry';
             }
-        } catch (_e) { /* transient network blip — the next change retries */ }
+        } catch (_e) { verdict = 'retry'; }
+        this._sending = false;
+        if (this._destroyed) { return; }
+
+        if (verdict === 'ok') {
+            this._lastKey = sent.key;
+            if (this._pending && this._pending.key === sent.key) { this._pending = null; }
+            this._retryCount = 0;
+            this._setStatus('');
+        } else if (verdict === 'ended') {
+            this._pending = null;
+            this._setStatus('');
+            this.onSessionEnded();
+            return;
+        } else if (verdict === 'stop') {
+            if (this._pending && this._pending.key === sent.key) { this._pending = null; }
+            this._setStatus(reason === 'not_authorised'
+                ? 'This device cannot control the service. Sign in again, or ask a church admin.'
+                : 'That song could not be sent. Choose another.');
+        } else {
+            this._retryCount = (this._retryCount || 0) + 1;
+            const wait = Math.min(15000, 2000 * Math.pow(2, Math.min(this._retryCount - 1, 3)));
+            this._setStatus('Not sent yet. Trying again\u2026');
+            this._retryTimer = setTimeout(() => this._flush(), wait);
+            if (!this._onlineHook && typeof window !== 'undefined' && window.addEventListener) {
+                this._onlineHook = () => { clearTimeout(this._retryTimer); this._flush(); };
+                window.addEventListener('online', this._onlineHook);
+            }
+        }
+        /* A newer change that arrived while this one was in flight goes straight out. */
+        if (this._pending && this._pending.key !== sent.key) { await this._flush(); }
+    }
+
+    /** A short plain-words line under the controls; empty hides it. Announced politely to screen readers. */
+    _setStatus(text) {
+        const el = this._els && this._els.status;
+        if (!el) { return; }
+        el.textContent = text;
+        el.hidden = text === '';
     }
 
     /* --------------------------------------------------------------- render -- */
@@ -287,7 +344,13 @@ export class ServiceBroadcaster {
         this.mount.appendChild(controls);
         this.mount.appendChild(picker);
 
-        this._els = { title, sections, picker, search, results };
+        const status = document.createElement('div');
+        status.className = 'sb-status small text-warning-emphasis mt-1';
+        status.setAttribute('role', 'status');
+        status.setAttribute('aria-live', 'polite');
+        status.hidden = true;
+        this.mount.insertBefore(status, picker);
+        this._els = { title, sections, picker, search, results, status };
     }
 
     _btn(variant, html, onClick) {

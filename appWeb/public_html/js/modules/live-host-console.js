@@ -155,11 +155,14 @@ export class LiveHostConsole {
                     auth: true,
                     body: { code: lf.hostCode, songId: b.songId, componentIndex: b.componentIndex },
                 });
-                if (r.status === 409 || (!r.httpOk && r.status !== 0)) {
-                    /* Session ended/idle-closed mid-drive — let the console's
-                       own onSessionEnded callback tear everything down through
-                       the SAME path _broadcast()'s 409 branch uses. */
-                    return { ok: false, error: 'Session ended.' };
+                if (r.status === 409) {
+                    /* Session ended/idle-closed mid-drive: the console's onSessionEnded tears everything down
+                       through the SAME path _broadcast()'s 409 branch uses. #2423: ONLY this answer means ended. */
+                    return { ok: false, reason: 'session_ended', error: 'Session ended.' };
+                }
+                if (!r.httpOk) {
+                    /* Offline, busy, signed out, refused: the console keeps its controls and retries (R5/R6/R7). */
+                    return { ok: false, reason: r.status === 401 ? 'not_authorised' : 'retry', error: (r.data && r.data.error) || '' };
                 }
                 if (r.data && r.data.ok) {
                     lf._lastBroadcast = String(b.songId) + '|' + String(b.componentIndex);

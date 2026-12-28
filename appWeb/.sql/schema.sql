@@ -4590,6 +4590,7 @@ CREATE TABLE IF NOT EXISTS tblLiveFollowSessions (
     ExpiresAt            DATETIME     NULL DEFAULT NULL COMMENT 'Cleanup horizon for the prune job',
     LastLeaderSeenAt DATETIME NULL DEFAULT NULL COMMENT 'UTC instant of the last GENUINE leader interaction (broadcast/create/console action, or a leaderActive heartbeat) — NOT bumped by the automated 30s keepalive alone. NULL = pre-#1770 row or not yet stamped; idle enforcement skips it (#1770)',
     IdleTimeoutMins SMALLINT UNSIGNED NULL DEFAULT NULL COMMENT 'Resolved idle-timeout (minutes) stamped at session create from the app→org→user precedence chain (serviceMode_resolveIdleTimeoutMins). NULL = no idle enforcement (service sessions, legacy rows, un-migrated writers) (#1770)',
+    PlannedEndAt DATETIME NULL DEFAULT NULL COMMENT 'UTC planned end of a church service, fixed when it starts. The hard stop is this plus 3 hours; ExpiresAt moves forward from it while the leader is active (#2423, D-135)',
     CreatedAt            TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UpdatedAt            TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 

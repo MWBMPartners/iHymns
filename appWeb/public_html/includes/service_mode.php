@@ -202,6 +202,18 @@ function serviceMode_codeLiveStatusSql(): string
  * notice + restart if they really did mean to run a near-instant session.
  */
 const SERVICE_MODE_ADHOC_MIN_MINUTES = 15;
+/** #2423 (R1, D-135): a service started with no planned time runs 2 hours by default (the leader can add time). */
+const SERVICE_MODE_ADHOC_DEFAULT_MINUTES = 120;
+/** #2423 (R3): an early set-up is allowed this far ahead of its planned time (hours). */
+const SERVICE_MODE_MAX_LEAD_HOURS = 48;
+/** #2423 (D-135): while the leader is active past the planned end, the service is kept open this many minutes at a time. */
+const SERVICE_MODE_QUIET_MINUTES = 30;
+/** #2423 (D-135): the service is moved on when it is this close to its end and the leader acts. */
+const SERVICE_MODE_EXTEND_WINDOW_MINUTES = 2;
+/** #2423 (D-135): the hard stop, in hours after the planned end. */
+const SERVICE_MODE_HARD_STOP_HOURS = 3;
+/** #2423: followers are told a service is "ending soon" this many seconds before it ends. */
+const SERVICE_MODE_ENDING_SOON_SECONDS = 120;
 
 /**
  * Broadcast payload v2 (#1405) — the closed `displayState` vocabulary. VARCHAR
@@ -611,7 +623,7 @@ function serviceMode_followerState(\mysqli $db, mixed $stateJson): ?array
  *                                original honest-end behaviour for every other
  *                                (scheduled) caller.
  */
-function serviceMode_occurrenceEndUtc(string $occurrenceDate, string $startTime, int $durationMins, string $tz, bool $isAdHoc = false): string
+function serviceMode_occurrenceEndUtc(string $occurrenceDate, string $startTime, int $durationMins, string $tz, bool $isAdHoc = false, ?\DateTimeInterface $nowIn = null): string
 {
     $utc = new \DateTimeZone('UTC');
     try {
@@ -620,32 +632,164 @@ function serviceMode_occurrenceEndUtc(string $occurrenceDate, string $startTime,
         $local = $utc;
     }
 
+    $now = $nowIn !== null ? \DateTime::createFromInterface($nowIn)->setTimezone($utc) : new \DateTime('now', $utc);
+
+    /* #2423 (R1): no planned time = a real, honest length counted from NOW. The old placeholder clock (10:00
+       plus 90 minutes, then a 4-hour ceiling) is gone: it ended an evening service at 90 minutes. */
+    if ($isAdHoc) {
+        $mins = $durationMins > 0 ? max($durationMins, SERVICE_MODE_ADHOC_MIN_MINUTES) : SERVICE_MODE_ADHOC_DEFAULT_MINUTES;
+        $end = clone $now;
+        $end->modify('+' . $mins . ' minutes');
+        return $end->format('Y-m-d H:i:s');
+    }
+
     $hhmmss = strlen($startTime) >= 8 ? substr($startTime, 0, 8) : substr($startTime, 0, 5);
     $fmt    = strlen($hhmmss) >= 8 ? 'Y-m-d H:i:s' : 'Y-m-d H:i';
     $start  = \DateTime::createFromFormat($fmt, $occurrenceDate . ' ' . $hhmmss, $local);
 
-    $now     = new \DateTime('now', $utc);
-    $ceiling = clone $now;
-    $ceiling->modify('+' . SERVICE_MODE_HARD_CEILING_HOURS . ' hours');
-
     if ($start === false) {
-        /* Unparseable schedule → fall back to the hard ceiling from now. */
-        return $ceiling->format('Y-m-d H:i:s');
+        /* Unparseable schedule → a default length from now. */
+        $end = clone $now;
+        $end->modify('+' . SERVICE_MODE_ADHOC_DEFAULT_MINUTES . ' minutes');
+        return $end->format('Y-m-d H:i:s');
     }
 
     $end = clone $start;
     $end->modify('+' . max(1, $durationMins) . ' minutes');
     $end->setTimezone($utc);
 
-    /* #1576 — ad-hoc floor: never born already-expired. A genuinely
-       scheduled occurrence is left honest (no floor) — see the doc-block. */
-    if ($isAdHoc && $end <= $now) {
-        $floorMinutes = max($durationMins, SERVICE_MODE_ADHOC_MIN_MINUTES);
-        $end = clone $now;
-        $end->modify('+' . $floorMinutes . ' minutes');
-    }
+    /* #2423 (R3): the end is the schedule's honest end. Setting up early used to be CUT SHORT by a 4-hour
+       "from now" ceiling (a service that ends 5 hours from now was ended at 4). The only cap now is a sanity
+       limit on how far ahead a service may be set up. */
+    $limit = clone $now;
+    $limit->modify('+' . SERVICE_MODE_MAX_LEAD_HOURS . ' hours');
+    return ($end > $limit ? $limit : $end)->format('Y-m-d H:i:s');
+}
 
-    return ($end > $ceiling ? $ceiling : $end)->format('Y-m-d H:i:s');
+/** #2423: memoised probe, does tblLiveFollowSessions.PlannedEndAt exist yet (migrations are web-run, rule #19)? */
+function serviceMode_plannedEndColumnExists(\mysqli $db): bool
+{
+    static $cached = null;
+    if ($cached !== null) { return $cached; }
+    try {
+        $st = $db->prepare("SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblLiveFollowSessions' AND COLUMN_NAME = 'PlannedEndAt' LIMIT 1");
+        $st->execute();
+        $cached = $st->get_result()->fetch_row() !== null;
+        $st->close();
+    } catch (\Throwable $_e) { $cached = false; }
+    return $cached;
+}
+
+/**
+ * #2423 (D-135): keep a church service open while its leader is active.
+ *
+ * ELI5: the leader changing a song is the sign they are still running the service. If that happens
+ * within two minutes of the planned end (or after it), the end moves on to 30 minutes from now, but never
+ * to later than three hours after the planned end. Joined phones are moved with it, in step, so nobody is
+ * dropped while the leader is still going. Quiet for 30 minutes and it ends.
+ *
+ * Does nothing (and never fails the caller) when the column is not there yet, for a session that has
+ * already ended, or for a session that is not a church service.
+ *
+ * @return ?string The new UTC end ('Y-m-d H:i:s') when the end was moved, else null.
+ */
+function serviceMode_extendOnLeaderActivity(\mysqli $db, int $sessionId): ?string
+{
+    if (!serviceMode_plannedEndColumnExists($db)) { return null; }
+    try {
+        $win = SERVICE_MODE_EXTEND_WINDOW_MINUTES; $quiet = SERVICE_MODE_QUIET_MINUTES; $hard = SERVICE_MODE_HARD_STOP_HOURS;
+        $u = $db->prepare(
+            "UPDATE tblLiveFollowSessions
+                SET ExpiresAt = LEAST(DATE_ADD(UTC_TIMESTAMP(), INTERVAL {$quiet} MINUTE), DATE_ADD(PlannedEndAt, INTERVAL {$hard} HOUR))
+              WHERE Id = ? AND SessionKind = 'service' AND IsActive = 1 AND PlannedEndAt IS NOT NULL
+                AND ExpiresAt > UTC_TIMESTAMP()
+                AND ExpiresAt <= DATE_ADD(UTC_TIMESTAMP(), INTERVAL {$win} MINUTE)
+                AND ExpiresAt < DATE_ADD(PlannedEndAt, INTERVAL {$hard} HOUR)"
+        );
+        $u->bind_param('i', $sessionId);
+        $u->execute();
+        $moved = $u->affected_rows > 0;
+        $u->close();
+        if (!$moved) { return null; }
+        return serviceMode_syncPresenceToSessionEnd($db, $sessionId);
+    } catch (\Throwable $e) {
+        error_log('[service_mode] extend failed: ' . $e->getMessage());
+        return null;
+    }
+}
+
+/** #2423: give every joined phone of a session the session's current end, then return that end. */
+function serviceMode_syncPresenceToSessionEnd(\mysqli $db, int $sessionId): ?string
+{
+    $p = $db->prepare(
+        "UPDATE tblServicePresence p JOIN tblLiveFollowSessions s ON s.Id = p.SessionId
+            SET p.ExpiresAt = s.ExpiresAt
+          WHERE p.SessionId = ? AND p.IsActive = 1 AND p.ExpiresAt > UTC_TIMESTAMP()"
+    );
+    $p->bind_param('i', $sessionId);
+    $p->execute();
+    $p->close();
+    $r = $db->prepare('SELECT ExpiresAt FROM tblLiveFollowSessions WHERE Id = ?');
+    $r->bind_param('i', $sessionId);
+    $r->execute();
+    $row = $r->get_result()->fetch_assoc();
+    $r->close();
+    return $row ? (string)$row['ExpiresAt'] : null;
+}
+
+/**
+ * #2423 (D-135): the leader chooses "Add time". Moves the end on by $minutes (5 to 120), never later than the
+ * hard stop (three hours after the planned end). Only a service that has not ended can be extended.
+ *
+ * @return array{ok:bool, endsAt?:string, atHardStop?:bool, reason?:string}
+ */
+function serviceMode_addTime(\mysqli $db, int $sessionId, int $minutes): array
+{
+    $minutes = max(5, min(120, $minutes));
+    $hard = SERVICE_MODE_HARD_STOP_HOURS;
+    $hasPlanned = serviceMode_plannedEndColumnExists($db);
+    /* Without the planned-end column the cap is "four hours from now", the old ceiling. */
+    $cap = $hasPlanned
+        ? "COALESCE(DATE_ADD(PlannedEndAt, INTERVAL {$hard} HOUR), DATE_ADD(UTC_TIMESTAMP(), INTERVAL " . SERVICE_MODE_HARD_CEILING_HOURS . ' HOUR))'
+        : 'DATE_ADD(UTC_TIMESTAMP(), INTERVAL ' . SERVICE_MODE_HARD_CEILING_HOURS . ' HOUR)';
+    $u = $db->prepare(
+        "UPDATE tblLiveFollowSessions
+            SET ExpiresAt = LEAST(DATE_ADD(ExpiresAt, INTERVAL ? MINUTE), {$cap})
+          WHERE Id = ? AND SessionKind = 'service' AND IsActive = 1 AND ExpiresAt > UTC_TIMESTAMP()"
+    );
+    $u->bind_param('ii', $minutes, $sessionId);
+    $u->execute();
+    $u->close();
+    $endsAt = serviceMode_syncPresenceToSessionEnd($db, $sessionId);
+    if ($endsAt === null) { return ['ok' => false, 'reason' => 'session_ended']; }
+    $stillLive = strtotime($endsAt . ' UTC') > time();
+    if (!$stillLive) { return ['ok' => false, 'reason' => 'session_ended']; }
+    $atHard = false;
+    if ($hasPlanned) {
+        $q = $db->prepare("SELECT (ExpiresAt >= DATE_ADD(PlannedEndAt, INTERVAL {$hard} HOUR)) AS AtHard FROM tblLiveFollowSessions WHERE Id = ? AND PlannedEndAt IS NOT NULL");
+        $q->bind_param('i', $sessionId);
+        $q->execute();
+        $atHard = (int)($q->get_result()->fetch_assoc()['AtHard'] ?? 0) === 1;
+        $q->close();
+    }
+    return ['ok' => true, 'endsAt' => $endsAt, 'atHardStop' => $atHard];
+}
+
+/** #2423: a service whose end has passed is closed in the same way an operator End does (session, phones, codes). */
+function serviceMode_closeIfPastEnd(\mysqli $db, int $sessionId, string $channel): bool
+{
+    $q = $db->prepare("SELECT 1 FROM tblLiveFollowSessions WHERE Id = ? AND SessionKind = 'service' AND IsActive = 1 AND ExpiresAt IS NOT NULL AND ExpiresAt <= UTC_TIMESTAMP()");
+    $q->bind_param('i', $sessionId);
+    $q->execute();
+    $past = $q->get_result()->fetch_row() !== null;
+    $q->close();
+    if (!$past) { return false; }
+    $e1 = $db->prepare('UPDATE tblLiveFollowSessions SET IsActive = 0 WHERE Id = ?');
+    $e1->bind_param('i', $sessionId); $e1->execute(); $e1->close();
+    $e2 = $db->prepare('UPDATE tblServicePresence SET IsActive = 0 WHERE SessionId = ?');
+    $e2->bind_param('i', $sessionId); $e2->execute(); $e2->close();
+    serviceMode_retireSessionCodes($db, $sessionId, $channel);
+    return true;
 }
 
 /**
@@ -2366,6 +2510,11 @@ function serviceMode_applyBroadcast(\mysqli $db, int $sessionId, ?string $songId
 
     if (function_exists('liveActivitySessionPush')) {
         liveActivitySessionPush($db, $sessionId, 'update');
+    }
+
+    /* #2423 (D-135): the leader acting near or past the planned end keeps the service open. Never fails the broadcast. */
+    if ($pre !== null && (string)($pre['SessionKind'] ?? '') === 'service') {
+        serviceMode_extendOnLeaderActivity($db, $sessionId);
     }
 
     /* #1897 W2 — projected-usage log. AFTER the write + push (log only what was
