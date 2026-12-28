@@ -136,8 +136,11 @@ extension AppRootViewModel {
     /// model rather than holding an `APIClient` of its own.
     ///
     /// ELI5: "Give me the list of hymnals."
+    ///
+    /// #2410 (D-122): books with no songs the reader can see are dropped HERE, through the one
+    /// rule `SongbookListing.listed`, so every list (Songbooks tab, TV shelf, deep link) agrees.
     public func songbooks() async throws -> [Songbook] {
-        try await apiClient.songbooks()
+        SongbookListing.listed(try await apiClient.songbooks())
     }
 
     /// Fetches today's Song of the Day (#183) — `HomeViewModel`'s only

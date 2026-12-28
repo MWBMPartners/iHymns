@@ -165,3 +165,4 @@ machine-detectable:
 | [D-119](119-a-copied-sign-in-cookie-counts-as-used-when-the-real-person-types-their-password.md) | 2026-12-28 | A copied sign-in cookie also counts as recently used when the real person types their password (accepted trade-off) | In force, built (#2408) |
 | [D-120](120-lift-the-now-playing-strip-above-the-song-buttons-on-song-pages.md) | 2026-12-28 | The now-playing strip is lifted above the song buttons on song pages | In force, built (#2403) |
 | [D-121](121-add-command-bracket-as-the-mac-go-back-shortcut.md) | 2026-12-28 | Command-[ is the Mac keyboard shortcut for going back (Escape stays for closing sheets) | In force, built (#2404) |
+| [D-122](122-apple-apps-hide-songbooks-that-have-no-songs.md) | 2026-12-28 | The Apple apps hide songbooks that have no songs in them (counted against what the reader can see) | In force, built (#2410) |
