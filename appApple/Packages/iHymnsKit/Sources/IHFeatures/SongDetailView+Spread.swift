@@ -18,7 +18,7 @@ extension SongDetailView {
         if let detail = loadedDetail, isSpread {
             IHAdaptivePair {
                 ScrollView { wordsColumn(detail).padding().frame(maxWidth: .infinity, alignment: .leading) }
-                    .trackTitleScroll($scrollOffset)
+                    .trackReading(offset: $scrollOffset, buttonsHidden: $buttonsHidden)
                     .pinchToResize($textScale)
             } secondary: {
                 SongCompanionView(
@@ -33,7 +33,7 @@ extension SongDetailView {
                     .frame(maxWidth: horizontalSizeClass == .regular ? 720 : .infinity, alignment: .leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .trackTitleScroll($scrollOffset)
+            .trackReading(offset: $scrollOffset, buttonsHidden: $buttonsHidden)
             .pinchToResize($textScale)
         }
     }

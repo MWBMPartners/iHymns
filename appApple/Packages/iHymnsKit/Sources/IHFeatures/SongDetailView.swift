@@ -130,6 +130,8 @@ public struct SongDetailView: View {
     @State var companionKind: SongCompanionKind = .sheetMusic
     /// How far the words have scrolled; drives when the top bar may show the title (`SongHeaderRules`).
     @State var scrollOffset: Double = 0
+    /// D-094: the bottom buttons slide away while the words are scrolled down (never with VoiceOver).
+    @State var buttonsHidden = false
 
     public init(songId: SongID, rootViewModel: AppRootViewModel) {
         _viewModel = State(initialValue: SongDetailViewModel(songId: songId, rootViewModel: rootViewModel))
@@ -175,6 +177,9 @@ public struct SongDetailView: View {
                 ))
             }
         }
+        #endif
+        #if os(iOS)
+        .toolbarVisibility(buttonsHidden ? .hidden : .visible, for: .bottomBar)
         #endif
         // #2283 — on a full side strip (iPhone Duo outer screen) keep the reading controls.
         .ihToolbarPrefers(.toolbarItems)

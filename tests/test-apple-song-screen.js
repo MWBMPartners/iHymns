@@ -46,7 +46,7 @@ const RULES = [
             if (!/\.navigationTitle\(\s*SongHeaderRules\.barShowsTitle\(scrollOffset:\s*scrollOffset\)\s*\?\s*navigationTitleText\s*:\s*""\s*\)/.test(view[1])) p.push('the navigation title is not gated by SongHeaderRules.barShowsTitle');
             if (/\.navigationTitle\(\s*navigationTitleText\s*\)/.test(view[1])) p.push('the navigation title is always the song title (drawn twice)');
             const spread = fileDeclaring(files, 'var readingLayout')?.[1] ?? '';
-            if ((spread.match(/\.trackTitleScroll\(\$scrollOffset\)/g) ?? []).length < 2) p.push('both reading layouts must report their scroll position');
+            if ((spread.match(/\.trackReading\(offset: \$scrollOffset, buttonsHidden: \$buttonsHidden\)/g) ?? []).length < 2) p.push('both reading layouts must report their scroll position');
             return p;
         },
         breakIt: (f) => mapFile(f, 'struct SongDetailView\\b: View', (s) => s.replace('SongHeaderRules.barShowsTitle(scrollOffset: scrollOffset) ? navigationTitleText : ""', 'navigationTitleText')),
@@ -159,6 +159,28 @@ const RULES = [
             return p;
         },
         breakIt: (f) => mapFile(f, 'struct LyricLineStyleModifier', (s) => s.replace('@ScaledMetric(relativeTo: .body)', '@State')),
+    },
+    {
+        name: 'D-094 buttons hide while scrolling down, return on tap, switch in Settings, never while VoiceOver runs',
+        check(files) {
+            const p = [];
+            const rules = fileDeclaring(files, 'enum ReadingChromeRules')?.[1] ?? '';
+            if (!/guard enabled, !voiceOverRunning else \{ return false \}/.test(rules)) p.push('the rule can hide the buttons while VoiceOver is running or with the switch off');
+            const tracker = fileDeclaring(files, 'struct ReadingScrollTracker')?.[1] ?? '';
+            if (!/accessibilityVoiceOverEnabled/.test(tracker) || !/voiceOverRunning: voiceOverRunning/.test(tracker)) p.push('the tracker does not read whether VoiceOver is running');
+            if (!/TapGesture\(\)\.onEnded \{ set\(false\) \}/.test(tracker)) p.push('tapping the words does not bring the buttons back');
+            if (!/accessibilityReduceMotion/.test(tracker)) p.push('the slide ignores Reduce Motion');
+            const view = fileDeclaring(files, 'struct SongDetailView\\b: View')?.[1] ?? '';
+            if (!/\.toolbarVisibility\(buttonsHidden \? \.hidden : \.visible, for: \.bottomBar\)/.test(view)) p.push('the song screen does not hide its bottom bar from the state');
+            const st = fileDeclaring(files, 'struct SettingsView')?.[1] ?? '';
+            if (!/Toggle\("Hide Buttons While Reading"/.test(st)) p.push('Settings has no switch for hiding the buttons');
+            const keys = fileDeclaring(files, 'enum IHReadingKeys')?.[1] ?? '';
+            if (!/fadeButtons = "ihFadeSongButtons"/.test(keys)) p.push('the device-only switch key is missing');
+            const map = fileDeclaring(files, 'enum ProfileSettingBindings')?.[1] ?? '';
+            if (/ihFadeSongButtons/.test(map)) p.push('a device-only switch was bound to the shared registry without a registry entry');
+            return p;
+        },
+        breakIt: (f) => mapFile(f, 'enum ReadingChromeRules', (s) => s.replace('guard enabled, !voiceOverRunning else { return false }', 'guard enabled else { return false }')),
     },
 ];
 

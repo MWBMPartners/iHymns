@@ -68,6 +68,8 @@ public struct SettingsView: View {
     /// this row when the session changes — no `@Bindable` needed for a
     /// read-only reference.
     private let rootViewModel: AppRootViewModel
+    /// D-094: device-only switch for hiding the song buttons while reading.
+    @AppStorage(IHReadingKeys.fadeButtons) private var fadeSongButtons = true
 
     /// The settings the pickers/toggles below bind to. `@Bindable` so
     /// `$settings.theme` etc. yield the two-way bindings `Picker`/`Toggle`
@@ -197,12 +199,14 @@ public struct SettingsView: View {
             ReadingStylePicker()
                 .accessibilityHint("Plain, Book or Dyslexia-Friendly letters for the words of songs.")
             ReadingLineSpacingPicker()
+            Toggle("Hide Buttons While Reading", isOn: $fadeSongButtons)
+                .accessibilityHint("Slides the song buttons away as you scroll down. Tap the words to bring them back. It never happens while VoiceOver is on.")
             Toggle("Swipe to Change Song", isOn: $settings.swipeToChangeSong)
                 .accessibilityHint("Lets you move through a set list with a sideways swipe. The Previous and Next buttons always work.")
         } header: {
             Text("Accessibility")
         } footer: {
-            Text("Letter Style sets the letters used for the words of songs: Plain, Book (a printed-hymnbook look) or Dyslexia-Friendly (a special font with extra spacing). The Dyslexia-Friendly choice follows you to your other devices when you are signed in; Book and Line Spacing are saved on this device only. You can also change them from the Aa button on any song. Swipe to Change Song lets you move through a set list with a sideways swipe; the Previous and Next buttons always work.")
+            Text("Letter Style sets the letters used for the words of songs: Plain, Book (a printed-hymnbook look) or Dyslexia-Friendly (a special font with extra spacing). The Dyslexia-Friendly choice follows you to your other devices when you are signed in; Book, Line Spacing and Hide Buttons While Reading are saved on this device only. You can also change them from the Aa button on any song. Swipe to Change Song lets you move through a set list with a sideways swipe; the Previous and Next buttons always work.")
         }
     }
 

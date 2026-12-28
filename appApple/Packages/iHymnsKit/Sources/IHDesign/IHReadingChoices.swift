@@ -91,6 +91,8 @@ public enum IHReadingKeys {
     public static let bookStyle = "ihLyricsBookStyle"
     /// Device-only: the extra line spacing.
     public static let lineSpacing = "ihLyricsLineSpacing"
+    /// Device-only: whether the song buttons hide while scrolling down (D-094). On unless turned off.
+    public static let fadeButtons = "ihFadeSongButtons"
 }
 
 /// Sizes of a song's words.

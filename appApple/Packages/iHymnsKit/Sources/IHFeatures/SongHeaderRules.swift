@@ -32,14 +32,3 @@ enum SongHeaderRules {
         return parts.joined(separator: " · ")
     }
 }
-
-extension View {
-    /// Reports how far this scroll view has scrolled, so the top bar knows when to show the title.
-    func trackTitleScroll(_ offset: Binding<Double>) -> some View {
-        onScrollGeometryChange(for: Double.self) { geometry in
-            Double(geometry.contentOffset.y + geometry.contentInsets.top)
-        } action: { _, new in
-            offset.wrappedValue = new
-        }
-    }
-}
