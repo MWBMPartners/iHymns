@@ -314,4 +314,16 @@ $capSrc = (string)file_get_contents($web . '/includes/capture_protection.php');
 $statusSrc = (string)file_get_contents($web . '/api.php');
 chk('"Our apps are told only until when" is true: app_status sends captureAllowedUntil and never a group name or a reason', str_contains($statusSrc, "captureStatusPayload['captureAllowedUntil']") && preg_match("/captureStatusPayload\['(?:captureGroup|captureReason|captureWhy)/", $statusSrc) !== 1);
 
+chk('the page says an exception that runs out is kept, with its reason, until the account is erased, and one ended early is deleted',
+    stripos($text, 'we keep the record, including the private reason, until your account is erased') !== false && stripos($text, 'ends it early we delete that record') !== false);
+/* ...and the code does exactly that: the ONLY delete from the exceptions table is the admin's "end it" (captureExceptionRemove); nothing clears runs-out rows. */
+$capCode = (string)preg_replace('~/\*.*?\*/~s', '', $capSrc);
+preg_match_all('/function\s+(\w+)\s*\([^)]*\)[^{]*\{((?:(?!\nfunction\s).)*)/s', $capCode, $fm, PREG_SET_ORDER);
+$deleters = [];
+foreach ($fm as $f) { if (preg_match('/DELETE\s+FROM\s+`?tblCaptureExceptions/i', $f[2]) === 1) { $deleters[] = $f[1]; } }
+chk('only captureExceptionRemove() deletes exception rows (so an ended-by-date row is kept, as the page says)', $deleters === ['captureExceptionRemove'], implode(', ', $deleters));
+$cleanup = (string)file_get_contents($repo . '/appWeb/.sql/cleanup.php');
+chk('no clean-up job deletes runs-out exception rows', stripos($cleanup, 'tblCaptureExceptions') === false);
+chk('the page says the reason is private to administrators and the export leaves it out', stripos($text, 'a short reason that only administrators can see') !== false && isset(accountExportOmitColumns()['tblcaptureexceptions']['reason']));
+
 exit($fail === 0 ? 0 : 1);

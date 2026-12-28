@@ -228,7 +228,8 @@ $appUrl = $app["Application"]["Website"]["URL"];
                 songs in our apps, we keep which group gives you this, who added you, when, and any end date. When we
                 allow one account directly instead of through a group, we keep the end date, the site it applies to,
                 who allowed it, when, and a short reason that only administrators can see. It ends when you leave the
-                group or the end date passes, and it goes when your account is erased. Our apps are told only until
+                group or the end date passes. If an administrator ends it early we delete that record. If it simply runs out,
+                we keep the record, including the private reason, until your account is erased. Our apps are told only until
                 when you are allowed, never which group or why.
             </p>
 

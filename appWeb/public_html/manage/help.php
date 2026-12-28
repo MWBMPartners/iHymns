@@ -243,6 +243,13 @@ $sections = [
         'title' => 'User Groups',
         'group' => 'People',
     ],
+    /* #2418 — screenshot exceptions + the pause. No sidebar entry of its own: it is a tab of the Access page. */
+    [
+        'id'    => 'capture-exceptions',
+        'icon'  => 'bi-camera',
+        'title' => 'Screenshot exceptions & the pause',
+        'group' => 'People',
+    ],
     [
         'id'    => 'organisations',
         'icon'  => 'bi-building',
@@ -1665,6 +1672,36 @@ foreach ($sections as $s) {
                             <li><strong>User Group</strong> controls which release channel a user sees on the public site (Alpha / Beta / RC / RTW). Group membership is freely admin-managed via this page.</li>
                         </ul>
                         Don't expect adding a User Group to grant Manage access — for that, change the user's Role from Users.
+                    </div>
+                </section>
+
+                <section id="capture-exceptions" class="help-section card-admin mb-4">
+                    <h2><i aria-hidden="true" class="bi bi-camera me-2"></i>Screenshot exceptions &amp; the pause</h2>
+                    <p class="role-badges">
+                        <span class="badge bg-danger">Global Admin</span>
+                    </p>
+                    <p>
+                        In the iPhone and iPad apps, the words and sheet music of a song that is <strong>not confirmed public domain</strong> are hidden from screenshots and recordings. These pages decide <em>who is allowed</em> to take them anyway. This server only says who is allowed and which songs are protected; the apps do the hiding. The website shows a plain reminder but blocks nothing.
+                    </p>
+                    <h3 class="h6">Who is allowed</h3>
+                    <ul>
+                        <li><strong>Global admins</strong>, on all three sites, with no end date.</li>
+                        <li><strong>People in a group that has the ability</strong> (set on <em>Groups and testers</em>), on the sites ticked for that group, until their membership or the group's own end date passes.</li>
+                        <li><strong>One person directly</strong>, on the <em>Screenshot exceptions</em> tab: choose a person (search by name), a site (or all three), an <strong>end date (required, at most a year away)</strong> and, if you like, a private reason.</li>
+                    </ul>
+                    <p>
+                        The page also lists <strong>everyone who can take screenshots right now</strong>, by every route, with the group or &ldquo;Given directly&rdquo;, since when and until when. It is read-only. If the list cannot be read, the page says so instead of saying nobody has one.
+                    </p>
+                    <h3 class="h6">Ending an exception</h3>
+                    <p>
+                        Press the cross beside a direct exception. The app stops allowing it the next time it contacts the server, and within <strong>three days at most</strong> if the device stays offline. Ending one deletes its row; an exception that simply runs out keeps its row, with its reason, until the person's account is erased (this is also said on the privacy page).
+                    </p>
+                    <h3 class="h6">The emergency pause</h3>
+                    <p>
+                        On <em>Configuration</em>, the <strong>Pause screenshot protection</strong> card lets a global admin switch protection off for one site, as a brake if the protection itself causes a fault. Nothing is paused by default. It is <strong>not</strong> a way to give people exceptions, it is not available through the API, and it applies to every person on that site until you untick it.
+                    </p>
+                    <div class="gotcha small">
+                        <strong>Who can change this:</strong> only a global admin. Ordinary admins cannot add people to a group that carries the ability, rename or delete that group, or give anyone an exception, and the staff permissions page cannot hand that permission out.
                     </div>
                 </section>
 

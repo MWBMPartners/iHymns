@@ -8823,6 +8823,27 @@ paths:
                 properties:
                   ready: { type: boolean, description: "false until the 'Screenshot exceptions for one person' database card is applied" }
                   pausedHere: { type: boolean }
+                  holders:
+                    type: array
+                    description: |
+                      EVERYONE who may take screenshots of protected songs right now, by every route (global admins, people in a
+                      group that carries the ability, and direct exceptions), one entry per person with every way they hold it.
+                    items:
+                      type: object
+                      properties:
+                        userId: { type: integer }
+                        username: { type: string }
+                        displayName: { type: string }
+                        ways:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              kind: { type: string, enum: [admin, group, person] }
+                              label: { type: string, description: "plain words, e.g. 'Group: MWBM Insiders'" }
+                              sites: { type: array, items: { type: string, enum: [alpha, beta, production] } }
+                              since: { type: string, nullable: true, description: UTC "Y-m-d H:i:s" }
+                              until: { type: string, nullable: true, description: 'UTC "Y-m-d H:i:s"; null = no end date' }
                   exceptions:
                     type: array
                     items:
@@ -8836,6 +8857,8 @@ paths:
                         reason: { type: string }
                         addedAt: { type: string }
                         addedBy: { type: integer, nullable: true }
+        "500":
+          description: The list could not be read (never an empty list that would read as "nobody")
         "403":
           description: Needs `manage_capture_exceptions`
 
@@ -28876,6 +28899,8 @@ components:
             public-domain rule is on. A missing field, or an error, means protected. The server blocks
             nothing: apps do the hiding, and skip it for a person with `captureAllowedUntil` in the future
             (see `app_status`). Do not use `lyricsPublicDomain` for this: that is the unconfirmed tick.
+            Every reply that hands over song words carries it: `song_detail`, `song_data`, `offline_songs`,
+            `random` and every song of `songbook_export`.
           required: [words, music]
           properties:
             words: { type: boolean, description: "true = the words are not confirmed public domain" }
