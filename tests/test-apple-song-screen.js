@@ -165,10 +165,10 @@ const RULES = [
         check(files) {
             const p = [];
             const rules = fileDeclaring(files, 'enum ReadingChromeRules')?.[1] ?? '';
-            if (!/guard enabled, !voiceOverRunning else \{ return false \}/.test(rules)) p.push('the rule can hide the buttons while VoiceOver is running or with the switch off');
+            if (!/guard enabled, !voiceOverRunning else \{ reset\(at: offset\); hidden = false; return false \}/.test(rules)) p.push('the rule can hide the buttons while VoiceOver is running or with the switch off');
             const tracker = fileDeclaring(files, 'struct ReadingScrollTracker')?.[1] ?? '';
             if (!/accessibilityVoiceOverEnabled/.test(tracker) || !/voiceOverRunning: voiceOverRunning/.test(tracker)) p.push('the tracker does not read whether VoiceOver is running');
-            if (!/TapGesture\(\)\.onEnded \{ set\(false\) \}/.test(tracker)) p.push('tapping the words does not bring the buttons back');
+            if (!/TapGesture\(\)\.onEnded \{ tracker\.show\(\); set\(false\) \}/.test(tracker)) p.push('tapping the words does not bring the buttons back');
             if (!/accessibilityReduceMotion/.test(tracker)) p.push('the slide ignores Reduce Motion');
             const view = fileDeclaring(files, 'struct SongDetailView\\b: View')?.[1] ?? '';
             if (!/\.toolbarVisibility\(buttonsHidden \? \.hidden : \.visible, for: \.bottomBar\)/.test(view)) p.push('the song screen does not hide its bottom bar from the state');
@@ -180,7 +180,7 @@ const RULES = [
             if (/ihFadeSongButtons/.test(map)) p.push('a device-only switch was bound to the shared registry without a registry entry');
             return p;
         },
-        breakIt: (f) => mapFile(f, 'enum ReadingChromeRules', (s) => s.replace('guard enabled, !voiceOverRunning else { return false }', 'guard enabled else { return false }')),
+        breakIt: (f) => mapFile(f, 'enum ReadingChromeRules', (s) => s.replace('guard enabled, !voiceOverRunning else { reset(at: offset); hidden = false; return false }', 'guard enabled else { return false }')),
     },
     {
         name: 'D-075 Show on TV is always visible; with no TV it explains in two lines and opens pairing; the bar opens the remote and says "Connected" in words',

@@ -17,14 +17,42 @@ enum ReadingChromeRules {
     /// Smaller movements than this (a finger resting, a bounce) change nothing.
     static let minimumMove: Double = 12
 
-    /// Whether the buttons should be hidden after the words scrolled from `previousOffset` to `newOffset`.
-    static func nextHidden(current: Bool, previousOffset: Double, newOffset: Double, enabled: Bool, voiceOverRunning: Bool) -> Bool {
-        guard enabled, !voiceOverRunning else { return false }
-        guard newOffset > hideBelow else { return false }
-        let move = newOffset - previousOffset
-        if move > minimumMove { return true }
-        if move < -minimumMove { return false }
-        return current
+    /// Follows the words as they scroll and says whether the buttons should be hidden.
+    ///
+    /// DETAILED (review S2): the distance is added up from the point where the scroll last changed
+    /// direction, not measured between two neighbouring reports (a slow, steady scroll moves only a
+    /// few points per report and would never pass the minimum). Movement past either end of the words
+    /// (the rubber-band bounce) is ignored.
+    struct Tracker: Equatable {
+        private(set) var hidden = false
+        private var last: Double?
+        private var anchor: Double = 0
+        private var direction: Int = 0
+
+        init(hidden: Bool = false) { self.hidden = hidden }
+
+        /// Takes one scroll report and returns whether the buttons should now be hidden.
+        @discardableResult
+        mutating func scrolled(to offset: Double, maxOffset: Double, enabled: Bool, voiceOverRunning: Bool) -> Bool {
+            guard enabled, !voiceOverRunning else { reset(at: offset); hidden = false; return false }
+            if offset < 0 || offset > max(maxOffset, 0) { return hidden }
+            guard offset > ReadingChromeRules.hideBelow else { reset(at: offset); hidden = false; return false }
+            guard let previous = last else { last = offset; anchor = offset; return hidden }
+            let delta = offset - previous
+            guard delta != 0 else { return hidden }
+            let now = delta > 0 ? 1 : -1
+            if now != direction { direction = now; anchor = previous }
+            last = offset
+            let travel = offset - anchor
+            if travel > ReadingChromeRules.minimumMove { hidden = true }
+            else if travel < -ReadingChromeRules.minimumMove { hidden = false }
+            return hidden
+        }
+
+        /// A tap on the words, the switch turning off or VoiceOver starting: show the buttons and start counting afresh.
+        mutating func show() { hidden = false; direction = 0; anchor = last ?? 0 }
+
+        private mutating func reset(at offset: Double) { last = offset; anchor = offset; direction = 0 }
     }
 
     /// The hidden state must be cleared when the person turns the switch off or VoiceOver starts.
@@ -44,6 +72,7 @@ extension View {
 private struct ReadingScrollTracker: ViewModifier {
     @Binding var offset: Double
     @Binding var buttonsHidden: Bool
+    @State private var tracker = ReadingChromeRules.Tracker()
     @AppStorage(IHReadingKeys.fadeButtons) private var fadeEnabled = true
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverRunning
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -55,21 +84,26 @@ private struct ReadingScrollTracker: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onScrollGeometryChange(for: Double.self) { geometry in
-                Double(geometry.contentOffset.y + geometry.contentInsets.top)
-            } action: { old, new in
-                offset = new
-                set(ReadingChromeRules.nextHidden(
-                    current: buttonsHidden, previousOffset: old, newOffset: new,
-                    enabled: fadeEnabled, voiceOverRunning: voiceOverRunning
-                ))
+            .onScrollGeometryChange(for: ReadingScrollReport.self) { geometry in
+                let top = geometry.contentInsets.top
+                let end = geometry.contentSize.height + geometry.contentInsets.bottom - geometry.containerSize.height
+                return ReadingScrollReport(offset: Double(geometry.contentOffset.y + top), maxOffset: Double(end + top))
+            } action: { _, new in
+                offset = new.offset
+                set(tracker.scrolled(to: new.offset, maxOffset: new.maxOffset, enabled: fadeEnabled, voiceOverRunning: voiceOverRunning))
             }
             .onChange(of: fadeEnabled) { _, _ in
-                if ReadingChromeRules.visibleNow(enabled: fadeEnabled, voiceOverRunning: voiceOverRunning, hidden: buttonsHidden) { set(false) }
+                if ReadingChromeRules.visibleNow(enabled: fadeEnabled, voiceOverRunning: voiceOverRunning, hidden: buttonsHidden) { tracker.show(); set(false) }
             }
             .onChange(of: voiceOverRunning) { _, _ in
-                if ReadingChromeRules.visibleNow(enabled: fadeEnabled, voiceOverRunning: voiceOverRunning, hidden: buttonsHidden) { set(false) }
+                if ReadingChromeRules.visibleNow(enabled: fadeEnabled, voiceOverRunning: voiceOverRunning, hidden: buttonsHidden) { tracker.show(); set(false) }
             }
-            .simultaneousGesture(TapGesture().onEnded { set(false) })
+            .simultaneousGesture(TapGesture().onEnded { tracker.show(); set(false) })
     }
+}
+
+/// One scroll report: how far the words have moved, and how far they can move.
+private struct ReadingScrollReport: Equatable {
+    var offset: Double
+    var maxOffset: Double
 }
