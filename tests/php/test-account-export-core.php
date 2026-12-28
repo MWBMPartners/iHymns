@@ -111,8 +111,14 @@ try {
     /* #2418 review: the private reason on a screenshot exception is for admins only and must not be in "Download my data". */
     $db->query("INSERT INTO tblCaptureExceptions (UserId, Site, EndsAt, Reason, AddedBy) VALUES (1, 'alpha', DATE_ADD(UTC_TIMESTAMP(), INTERVAL 2 DAY), 'PRIVATE-ADMIN-REASON-XYZ', 2)");
 
+    $db->query("INSERT INTO tblUserGroups (Name) VALUES ('ExportGrp')");
+    $gid = (int)$db->insert_id;
+    $db->query("INSERT INTO tblUserGroupMemberships (UserId, GroupId, AddedBy) VALUES (1, $gid, 2)");
     $text = accountExportText($db, 1);
     $out  = json_decode($text, true);
+    $mrows = [];
+    foreach (($out['tables'] ?? []) as $k => $t) { if (stripos($k, 'tblUserGroupMemberships') === 0) { $mrows = array_merge($mrows, $t['rows'] ?? []); } }
+    chk('a group membership row is exported but not who added it (#2418)', $mrows !== [] && !array_key_exists('AddedBy', $mrows[0]));
     chk('a screenshot exception row is in the file but its private reason and who added it are not (#2418)',
         isset($out['tables']['tblCaptureExceptions.UserId']['rows'][0]['Site']) && strpos($text, 'PRIVATE-ADMIN-REASON-XYZ') === false
         && !array_key_exists('Reason', $out['tables']['tblCaptureExceptions.UserId']['rows'][0] ?? [])

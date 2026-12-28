@@ -216,19 +216,21 @@ chk('giving it again replaces the end date, not a second row', (int)one($db, 'SE
     && (string)one($db, 'SELECT Reason FROM tblCaptureExceptions WHERE UserId = 6 AND Site = \'alpha\'') === 'renewed');
 chk('the list shows the live ones', count(captureExceptionList($db)) === 2);
 /* the read-only list of EVERYONE who may capture (#2418 review, plan 4.3) */
+$db->query("INSERT INTO tblCaptureExceptions (UserId, Site, EndsAt, Reason, AddedBy) VALUES (5, 'alpha', DATE_ADD(UTC_TIMESTAMP(), INTERVAL 2 DAY), 'inactive account', 1)");
 $holders = captureExceptionHolders($db);
 $byUser = [];
 foreach (($holders ?? []) as $h) { $byUser[$h['userId']] = $h; }
 $kinds = static fn(int $u): array => array_map(static fn(array $w): string => $w['kind'], $byUser[$u]['ways'] ?? []);
 chk('the holders list is read (not null)', $holders !== null);
 chk('a global admin is listed, with no end date', in_array('admin', $kinds(1), true) && array_key_exists('until', $byUser[1]['ways'][0] ?? []) && $byUser[1]['ways'][0]['until'] === null);
-chk('an inactive global admin is NOT listed', !isset($byUser[5]));
+chk('an inactive global admin is NOT listed, and neither is a deactivated account with a direct exception', !isset($byUser[5]));
 chk('a person in a group with the ability is listed through that group, with since and until', in_array('group', $kinds(4), true)
     && (($byUser[4]['ways'][0]['label'] ?? '') !== '') && ($byUser[4]['ways'][0]['since'] ?? '') !== '');
 chk('a person whose membership ended is NOT listed through it', !isset($byUser[3]));
 chk('a person with a direct exception is listed as "Given directly"', in_array('person', $kinds(6), true));
 chk('a person in an ordinary group, or only the old one-group column, is not listed', !isset($byUser[7]));
 chk('nobody is listed twice', count($holders ?? []) === count($byUser));
+$db->query('DELETE FROM tblCaptureExceptions WHERE UserId = 5');
 $broken = new mysqli($hh, $us, $pw, $name, $pt); $broken->close();
 chk('a list that cannot be read is null (so the page can say so), never "nobody"', captureExceptionHolders($broken) === null && captureExceptionList($broken) === null);
 

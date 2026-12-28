@@ -118,7 +118,7 @@ $siteLabels = ['alpha' => 'Alpha (dev)', 'beta' => 'Beta', 'production' => 'Live
         <?php else: ?>
 
         <div class="card-admin p-3 mb-4">
-            <h2 class="h6 mb-3"><i aria-hidden="true" class="bi bi-people me-2"></i>People allowed now (<?= count($exceptions) ?>)</h2>
+            <h2 class="h6 mb-3"><i aria-hidden="true" class="bi bi-people me-2"></i>People allowed now (<?= $listFailed ? '?' : count($exceptions) ?>)</h2>
             <?php if ($listFailed): ?>
                 <div class="alert alert-danger mb-0" role="alert">The list of direct exceptions could not be read, so this page cannot say who has one. Nothing was changed. Try again, and check the server logs if it keeps happening.</div>
             <?php elseif (!$exceptions): ?>

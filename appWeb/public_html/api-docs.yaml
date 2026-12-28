@@ -7808,7 +7808,7 @@ paths:
                   sites: { type: array, items: { type: object, additionalProperties: true } }
                   undo: { type: object, nullable: true, additionalProperties: true }
         "403":
-          description: The `manage_configuration` permission is required (`reason: not_allowed`).
+          description: "The `manage_configuration` permission is required (`reason: not_allowed`)."
 
   /api.php?action=access_preset_preview:
     get:
@@ -7842,9 +7842,9 @@ paths:
             application/json:
               schema: { type: object, additionalProperties: true }
         "403":
-          description: The `manage_configuration` permission is required (`reason: not_allowed`).
+          description: "The `manage_configuration` permission is required (`reason: not_allowed`)."
         "422":
-          description: Unknown choice (`reason: unknown_preset`) or no site picked (`reason: no_sites`).
+          description: "Unknown choice (`reason: unknown_preset`) or no site picked (`reason: no_sites`)."
 
   /api.php?action=admin_users:
     get:
@@ -28900,7 +28900,8 @@ components:
             nothing: apps do the hiding, and skip it for a person with `captureAllowedUntil` in the future
             (see `app_status`). Do not use `lyricsPublicDomain` for this: that is the unconfirmed tick.
             Every reply that hands over song words carries it: `song_detail`, `song_data`, `offline_songs`,
-            `random` and every song of `songbook_export`.
+            `random` and every song of the public `songbook_export` (`/api.php`). The admin-only
+            `/manage/editor/api.php?action=songbook_export` does not carry it.
           required: [words, music]
           properties:
             words: { type: boolean, description: "true = the words are not confirmed public domain" }

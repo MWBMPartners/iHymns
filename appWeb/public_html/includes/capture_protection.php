@@ -439,7 +439,7 @@ function captureExceptionList(\mysqli $db): ?array
     if (!captureExceptionsReady($db)) { return []; }
     try {
         $r = $db->query(
-            'SELECT e.`UserId`, u.`Username`, u.`DisplayName`, e.`Site`, e.`EndsAt`, e.`Reason`, e.`AddedAt`, e.`AddedBy`
+            'SELECT e.`UserId`, u.`Username`, u.`DisplayName`, e.`Site`, e.`EndsAt`, e.`Reason`, e.`AddedAt`, e.`AddedBy`, u.`IsActive`
                FROM `tblCaptureExceptions` e
                JOIN `tblUsers` u ON u.`Id` = e.`UserId`
               WHERE e.`EndsAt` > UTC_TIMESTAMP()
@@ -450,7 +450,7 @@ function captureExceptionList(\mysqli $db): ?array
             $out[] = [
                 'userId' => (int)$row['UserId'], 'username' => (string)$row['Username'], 'displayName' => (string)$row['DisplayName'],
                 'site' => (string)$row['Site'], 'endsAt' => (string)$row['EndsAt'], 'reason' => (string)$row['Reason'],
-                'addedAt' => (string)$row['AddedAt'], 'addedBy' => $row['AddedBy'] !== null ? (int)$row['AddedBy'] : null,
+                'isActive' => (int)$row['IsActive'] === 1, 'addedAt' => (string)$row['AddedAt'], 'addedBy' => $row['AddedBy'] !== null ? (int)$row['AddedBy'] : null,
             ];
         }
         return $out;
@@ -493,6 +493,7 @@ function captureExceptionHolders(\mysqli $db): ?array
     $direct = captureExceptionList($db);
     if ($direct === null) { return null; }
     foreach ($direct as $x) {
+        if (empty($x['isActive'])) { continue; } /* a deactivated account cannot sign in, so it holds nothing now */
         $add($x['userId'], $x['username'], $x['displayName'],
              ['kind' => 'person', 'label' => 'Given directly', 'sites' => $x['site'] === 'all' ? USER_GROUP_SITES : [$x['site']], 'since' => $x['addedAt'], 'until' => $x['endsAt']]);
     }

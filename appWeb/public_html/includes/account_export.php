@@ -348,6 +348,8 @@ function accountExportOmitColumns(): array
         /* #2418 review: the reason a global admin gave for a screenshot exception is written for admins only (the
            admin page, the privacy page and the form all say so), so it is the admin's own note, not the person's data.
            The account number of the admin who added it is left out as well. */
+        /* #2418 review: who added a person to a group is another person's account number and the admin's own action. */
+        'tblusergroupmemberships' => ['addedby' => 'which admin added the person to the group: an account number, and the admin\'s own action'],
         'tblcaptureexceptions' => [
             'reason'  => 'the private reason a global admin wrote for the exception: only admins see it',
             'addedby' => 'which global admin gave the exception: an account number, and the admin\'s own action',

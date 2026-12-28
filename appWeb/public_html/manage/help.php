@@ -1663,7 +1663,7 @@ foreach ($sections as $s) {
                         <li>Two-pane membership editor: drag users between &ldquo;Available&rdquo; and &ldquo;In group.&rdquo;</li>
                     </ul>
                     <div class="gotcha small">
-                        <strong>Gotcha:</strong> One group per user. Re-assigning moves them; there's no &ldquo;in two groups at once.&rdquo;
+                        <strong>Good to know:</strong> A person can be in several groups at once. They get everything any of their groups gives, and leaving one group does not remove the others.
                     </div>
                     <div class="gotcha small">
                         <strong>Role vs Group:</strong> these names sound similar but they're independent concepts.

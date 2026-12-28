@@ -315,7 +315,11 @@ $csrf = csrfToken();
                         </tr>
                     </thead>
                     <tbody>
-                        <?php foreach ($groups as $g): ?>
+                        <?php foreach ($groups as $g):
+                            /* #2418 review: a group that gives the screenshot exception can only be changed by a global admin. */
+                            $gCaps = userGroupCapsOf($db, (int)$g['Id']);
+                            $gLocked = !$canExceptions && ($gCaps === null || userGroupCapsIncludeProtected($gCaps));
+                        ?>
                             <tr>
                                 <td><strong><?= htmlspecialchars($g['Name']) ?></strong></td>
                                 <td class="text-muted small"><?= htmlspecialchars(mb_substr((string)$g['Description'], 0, 120)) ?></td>
@@ -326,6 +330,12 @@ $csrf = csrfToken();
                                 <?php endforeach; ?>
                                 <td class="text-center"><?= (int)$g['MemberCount'] ?></td>
                                 <td class="text-end">
+                                    <?php if ($gLocked): ?>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" disabled title="This group gives the screenshot exception: only a global admin can change it"
+                                                aria-label="Edit <?= htmlspecialchars($g['Name'], ENT_QUOTES) ?> - disabled, only a global admin can change a group that gives the screenshot exception"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" disabled title="This group gives the screenshot exception: only a global admin can delete it"
+                                                aria-label="Delete group <?= htmlspecialchars($g['Name'], ENT_QUOTES) ?> - disabled, only a global admin can delete a group that gives the screenshot exception"><i class="bi bi-trash" aria-hidden="true"></i></button>
+                                    <?php else: ?>
                                     <a href="/manage/groups?edit=<?= (int)$g['Id'] ?>" class="btn btn-sm btn-outline-info" title="Edit and manage members"
                                        aria-label="Edit and manage members of <?= htmlspecialchars($g['Name'], ENT_QUOTES) ?>">
                                         <i class="bi bi-pencil" aria-hidden="true"></i>
@@ -341,6 +351,7 @@ $csrf = csrfToken();
                                     <?php else: ?>
                                         <button type="button" class="btn btn-sm btn-outline-secondary" disabled title="Group has members — move them first"
                                                 aria-label="Delete group <?= htmlspecialchars($g['Name'], ENT_QUOTES) ?> — disabled, it has members, move them first"><i class="bi bi-trash" aria-hidden="true"></i></button>
+                                    <?php endif; ?>
                                     <?php endif; ?>
                                 </td>
                             </tr>
