@@ -89,13 +89,15 @@ function controlValue(el) {
  * Entries for a form: one per storable control. A repeated name gets '#n' so
  * dynamic rows keep separate slots. `base` is filled from `bases` when given.
  */
-export function snapshotForm(form, bases = null) {
+export function snapshotForm(form, bases = null, { skipDisabled = false } = {}) {
     const seen = {};
     const out = [];
     for (const el of Array.from(form.elements || [])) {
         if (!fieldIsStorable(el)) continue;
         const n = (seen[el.name] = (seen[el.name] || 0) + 1);
         const key = n === 1 ? el.name : el.name + '#' + n;
+        /* A disabled control is not sent with the form (#2408 item 8); it still counts for the '#n' numbering above. */
+        if (skipDisabled && el.disabled) continue;
         const value = controlValue(el);
         /* A control that was not there when the baseline was taken (a row added since) counts as changed: base null. */
         const base = !bases ? value : (Object.prototype.hasOwnProperty.call(bases, key) ? bases[key] : null);
@@ -249,19 +251,35 @@ export function currentTabId(win) {
            claim: it stays with one tab across page loads but is empty in a newly opened one. An id is kept only
            when this window carries the matching claim; otherwise a new id is made and claimed. A duplicated tab
            that also copies the window name cannot be told apart (a known limit: the effect is only that a "sent"
-           mark may be settled by the wrong one of the two). */
-        let id = st.getItem('ihymns_tab_id');
-        const claim = 'ihymns-tab:' + id;
-        if (!id || w.name !== claim || (w.opener && w.name !== claim)) {
-            id = Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
-            st.setItem('ihymns_tab_id', id);
-            try { w.name = 'ihymns-tab:' + id; } catch (_e) { /* cannot claim: a new id every call, nothing is ever deleted wrongly */ }
+           mark may be settled by the wrong one of the two).
+           #2408 item 9: (a) a window name that is NOT ours (a page set it for its own use) is never overwritten:
+           the id is then only remembered for this page load, so a mark is not settled after a reload (the draft
+           is offered back, a nuisance, never a loss). (b) A browser clears the window name when a tab goes to
+           another site and back. A tab that has already been navigating (history longer than one entry) and has a
+           stored id but an EMPTY name is such a tab, so it keeps its id and claims it again, instead of
+           re-offering a saved draft once. A newly opened tab has a history of one entry, so it still gets its own. */
+        const stored = st.getItem('ihymns_tab_id');
+        const name = typeof w.name === 'string' ? w.name : '';
+        if (stored && name === 'ihymns-tab:' + stored) return stored;
+        if (name !== '' && !name.startsWith('ihymns-tab:')) {
+            if (!tabIdMemory.has(w)) tabIdMemory.set(w, randomTabId());
+            return tabIdMemory.get(w);
         }
+        if (stored && name === '' && w.history && w.history.length > 1) {
+            try { w.name = 'ihymns-tab:' + stored; } catch (_e) { /* cannot claim: still the same id this time */ }
+            return stored;
+        }
+        const id = randomTabId();
+        st.setItem('ihymns_tab_id', id);
+        try { w.name = 'ihymns-tab:' + id; } catch (_e) { /* cannot claim: a new id every call, nothing is ever deleted wrongly */ }
         return id;
     } catch (_e) {
         return '';
     }
 }
+
+const tabIdMemory = new WeakMap();
+const randomTabId = () => Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
 
 /** Remove every "sent" mark this tab put on its drafts (the page was restored, or the send did not happen). */
 export function clearSentMarks(storage, userId, tabId) {
@@ -338,11 +356,33 @@ export function trackDraft(form, spec, { storage, userId, setTimer = setTimeout,
     const record = i < 0 ? 'new' : String(spec).slice(i + 1);
     const bases = baseMap(snapshotForm(form));
     let timer = null;
+    /* #2408 item 6: keys the person has changed in THIS visit. An entry from an older draft that they have not
+       touched is carried forward; one they have touched (even if they put it back) is decided by the form alone. */
+    const touched = new Set();
     const flush = () => {
         if (timer !== null) { clearTimer(timer); timer = null; }
-        return writeDraft(storage, userId, scope, record, { page: (form.ownerDocument.location || {}).pathname || '', entries: snapshotForm(form, bases) }, now());
+        const current = snapshotForm(form, bases);
+        const changedKeys = new Set(changedEntries(current).map((e) => e.key));
+        for (const k of changedKeys) touched.add(k);
+        const entries = current.slice();
+        const old = readDraft(storage, userId, scope, record);
+        if (old) {
+            for (const e of old.entries) {
+                if (!touched.has(e.key) && !changedKeys.has(e.key)) entries.push(e);
+            }
+        }
+        return writeDraft(storage, userId, scope, record, { page: (form.ownerDocument.location || {}).pathname || '', entries }, now());
     };
-    const onChange = () => {
+    const onChange = (ev) => {
+        /* Note which control was edited (by the same '#n' key the snapshot uses). */
+        if (ev && ev.target && form.elements) {
+            const seen = {};
+            for (const el of Array.from(form.elements)) {
+                if (!fieldIsStorable(el)) continue;
+                const c = (seen[el.name] = (seen[el.name] || 0) + 1);
+                if (el === ev.target) { touched.add(c === 1 ? el.name : el.name + '#' + c); break; }
+            }
+        }
         if (timer !== null) clearTimer(timer);
         timer = setTimer(flush, DRAFT_WRITE_DELAY_MS);
     };
@@ -369,14 +409,17 @@ export function trackDraft(form, spec, { storage, userId, setTimer = setTimeout,
         /* Review round 3, item 3: a DIFFERENT form being sent in this tab means this form's earlier send did not
            lead to the page load that would settle it; drop its mark so the other form's result cannot delete it. */
         if (e && e.target !== form) { clearOwnMark(); return; }
-        if (timer !== null) { clearTimer(timer); timer = null; flush(); }
+        /* #2408 item 7: ALWAYS re-write the draft from the form as it is NOW (a row removed without a change event,
+           or a value a submit handler tidied, would otherwise leave the stored copy different from what is sent). */
+        flush();
         const d = readDraft(storage, userId, scope, record);
         if (!d) return;
         /* Review round 3, item 2: "sent" only when the stored draft IS what is being sent. An older draft the
            person ignored, a save that only added a file, or typing from another tab leaves entries that are not in
            this form: those must survive as an offer, never be deleted as if they had been saved. */
         const cur = {};
-        for (const c of snapshotForm(form)) cur[c.key] = c.value;
+        /* #2408 item 8: a disabled control is not sent, so it cannot count as sent. */
+        for (const c of snapshotForm(form, null, { skipDisabled: true })) cur[c.key] = c.value;
         if (!d.entries.every((en) => Object.prototype.hasOwnProperty.call(cur, en.key) && same(cur[en.key], en.value))) return;
         d.sentAt = now();
         d.sentTab = tabId;

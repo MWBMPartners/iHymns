@@ -359,6 +359,66 @@ ok('an explicit remove() (a confirmed AJAX save) deletes the draft', (() => { tf
     ok('R3-4: ...and keeps its own id on the next page load', M.currentTabId(copied) === idCopied);
 }
 
+/* #2408 items 6-9: merge an ignored draft, settle against what is really sent, tab id fixes. */
+{
+    const submit = (f) => f.dispatchEvent(new window.Event('submit', { cancelable: true, bubbles: true }));
+    const typed = (el, v) => { el.value = v; el.dispatchEvent(new window.Event('input', { bubbles: true })); };
+    /* item 6: an older draft the person ignored must survive typing in a DIFFERENT field */
+    const s6 = memStore();
+    M.writeDraft(s6, 3, 'tunes', 'm1', { page: '', entries: [{ key: 'title', base: 'A', value: 'old typing' }] }, 1);
+    const f6 = mkForm('<input name="title" value="A"><input name="note" value=""><button type="submit">Save</button>');
+    const h6 = M.trackDraft(f6, 'tunes:m1', { storage: s6, userId: 3, now: () => 60 });
+    typed(f6.querySelector('[name=note]'), 'new note'); h6.flush();
+    const d6 = M.readDraft(s6, 3, 'tunes', 'm1');
+    ok('#2408-6: typing in another field keeps the ignored draft\'s other entry', d6.entries.some((e) => e.key === 'title' && e.value === 'old typing') && d6.entries.some((e) => e.key === 'note' && e.value === 'new note'));
+    typed(f6.querySelector('[name=note]'), ''); h6.flush();
+    const d6b = M.readDraft(s6, 3, 'tunes', 'm1');
+    ok('#2408-6: a field typed in and then put back is dropped, not resurrected', d6b.entries.length === 1 && d6b.entries[0].key === 'title');
+    h6.stop();
+    /* item 7: a removed row and a handler that tidies a value */
+    const s7 = memStore();
+    const f7 = mkForm('<input name="title" value="A"><input name="row" value=""><input name="row" value=""><button type="submit">Save</button>');
+    const h7 = M.trackDraft(f7, 'tunes:m2', { storage: s7, userId: 3, now: () => 61 });
+    typed(f7.querySelector('[name=title]'), 'T');
+    typed(f7.querySelectorAll('[name=row]')[1], 'gone'); h7.flush();
+    f7.querySelectorAll('[name=row]')[1].remove();   /* removed with no change event */
+    submit(f7);
+    const d7 = M.readDraft(s7, 3, 'tunes', 'm2');
+    ok('#2408-7: a row removed before Save does not stop the draft being marked sent', d7 && typeof d7.sentAt === 'number' && d7.entries.every((e) => e.key !== 'row#2'));
+    h7.stop();
+    const s7b = memStore();
+    const f7b = mkForm('<input name="title" value="A"><button type="submit">Save</button>');
+    const h7b = M.trackDraft(f7b, 'tunes:m3', { storage: s7b, userId: 3, now: () => 62 });
+    typed(f7b.querySelector('[name=title]'), 'typed'); h7b.flush();
+    f7b.addEventListener('submit', () => { f7b.querySelector('[name=title]').value = 'tidied'; });
+    submit(f7b);
+    const d7b = M.readDraft(s7b, 3, 'tunes', 'm3');
+    ok('#2408-7: a submit handler that tidies a value is still settled (the draft is re-written at submit)', d7b && typeof d7b.sentAt === 'number' && d7b.entries[0].value === 'tidied');
+    h7b.stop();
+    /* item 8: a field disabled at submit is not sent, so its draft must stay */
+    const s8 = memStore();
+    const f8 = mkForm('<input name="title" value="A"><input name="note" value=""><button type="submit">Save</button>');
+    const h8 = M.trackDraft(f8, 'tunes:m4', { storage: s8, userId: 3, now: () => 63 });
+    typed(f8.querySelector('[name=title]'), 'T'); typed(f8.querySelector('[name=note]'), 'N'); h8.flush();
+    f8.querySelector('[name=note]').disabled = true;
+    submit(f8);
+    ok('#2408-8: a field disabled at submit keeps the draft (not marked sent)', M.readDraft(s8, 3, 'tunes', 'm4').sentAt === undefined);
+    h8.stop();
+    /* item 9: tab id */
+    const wn = new JSDOM('<!doctype html>', { url: 'http://localhost/manage/' }).window;
+    wn.name = 'someone-elses-name';
+    const idn = M.currentTabId(wn);
+    ok('#2408-9: an existing window name is never overwritten', wn.name === 'someone-elses-name' && idn !== '');
+    ok('#2408-9: ...and the id is steady within that window', M.currentTabId(wn) === idn);
+    const wc = new JSDOM('<!doctype html>', { url: 'http://localhost/manage/' }).window;
+    const idc = M.currentTabId(wc);
+    wc.history.pushState({}, '', '/manage/two');
+    wc.name = '';   /* a browser cleared the name between pages */
+    ok('#2408-9: a cleared window name in a tab that has been navigating keeps its id', M.currentTabId(wc) === idc);
+    const srcNoComments = fs.readFileSync(path.join(JS, 'modules', 'local-draft.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    ok('#2408-9: the dead opener test is gone', !/w\.opener/.test(srcNoComments));
+}
+
 /* wiring derived from the tree */
 const owner = fs.readFileSync(path.join(JS, 'modules', 'account-data-owner.js'), 'utf8');
 ok('sign-out sweep uses STORAGE_ADMIN_DRAFT_PREFIX from constants.js', /STORAGE_ADMIN_DRAFT_PREFIX/.test(owner) && /clearAdminDraftKeys\(storage\)/.test(owner));
