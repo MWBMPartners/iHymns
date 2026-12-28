@@ -313,6 +313,7 @@ $GATED = [
     'admin_group_delete'                   => ['manage_user_groups', 'groups'],
     'admin_group_member_add'               => ['manage_user_groups', 'groups'],
     'admin_group_member_remove'            => ['manage_user_groups', 'groups'],
+    'admin_group_capabilities_set'         => ['manage_user_groups', 'groups'],
     /* #1996 — admin_organisation_create is a NEW action (not a swap of a
        pre-existing bare-role check), added alongside the other nine
        admin_organisation_* siblings already in this list, gated on the

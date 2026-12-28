@@ -81,7 +81,7 @@ $groups = [
        written landed in the catch-all "Other" bucket, so an operator looking for
        "who can manage Works?" had to scan an unsorted list. Grouped here with
        the surfaces they sit beside in the admin nav. */
-    'Content structure'  => ['manage_songbooks', 'manage_user_groups', 'manage_organisations', 'manage_own_organisation', 'manage_musicians', 'manage_languages', 'manage_tags', 'manage_works', 'manage_tunes', 'manage_publishers', 'manage_external_link_types', 'manage_duplicate_songs'],
+    'Content structure'  => ['manage_songbooks', 'manage_user_groups', 'manage_capture_exceptions', 'manage_organisations', 'manage_own_organisation', 'manage_musicians', 'manage_languages', 'manage_tags', 'manage_works', 'manage_tunes', 'manage_publishers', 'manage_external_link_types', 'manage_duplicate_songs'],
     'Content gating'     => ['manage_content_restrictions', 'manage_access_tiers', 'assign_user_tier', 'manage_licence_types', 'manage_feature_gating'],
     'Licensing'          => ['manage_org_licences', 'manage_user_licences', 'view_licence_audit', 'view_ccli_report', 'view_org_ccli_report'],
     'API access'         => ['view_api_docs', 'request_api_keys', 'manage_api_keys', 'manage_webhooks'],
@@ -136,6 +136,7 @@ $ENTITLEMENT_LABELS = [
     'publish_public_templates'  => ['Publish public templates',      'Mark a set-list template public, so every user of the app can see it'],
     'manage_songbooks'          => ['Manage songbooks',              'CRUD over the songbook catalogue'],
     'manage_user_groups'        => ['Manage user groups',            'CRUD over groups + channel-access toggles'],
+    'manage_capture_exceptions' => ['Manage the screenshot exception', 'Add people to a group that may take screenshots of copyrighted lyrics, and choose which groups carry that exception'],
     'manage_organisations'      => ['Manage organisations',          'CRUD over orgs + licence metadata + members'],
     'manage_musicians'      => ['Manage musicians',                'Edit / merge / rename people credited on songs (#545, renamed by #1741 P2-B)'],
     'manage_languages'          => ['Manage languages',                'CRUD over the IETF BCP 47 language registry (tblLanguages)'],

@@ -39,6 +39,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'licence_registry.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'pd_scope.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'content_access.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'maintenance.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'user_groups.php';
 
 /**
  * Plain wording for each gateable action. Every key of TIER_ACTION_CAP_MAP must
@@ -168,13 +169,14 @@ function accessCheckPersonReport(\mysqli $db, int $userId, string $songId = '', 
         ? sprintf('%s holds the membership level "%s", and a church or licence they belong to brings the higher level "%s", which applies.', $who, $level['ownLabel'], $level['effectiveLabel'])
         : sprintf('%s holds the membership level "%s".', $who, $level['effectiveLabel']);
 
-    /* ---- groups (one per person today) ---- */
+    /* ---- groups (several per person since #2419; ONE reader: includes/user_groups.php) ---- */
     $groups = [];
-    if ($u['GroupId'] !== null && (string)$u['GroupName'] !== '') {
-        $groups[] = ['id' => (int)$u['GroupId'], 'name' => (string)$u['GroupName']];
+    foreach (userGroupsOf($db, $userId) as $g) {
+        $groups[] = ['id' => $g['id'], 'name' => $g['name']];
     }
+    $groupNames = array_map(static fn(array $g): string => '"' . $g['name'] . '"', $groups);
     $groupSentence = $groups
-        ? sprintf('%s is in the user group "%s". Groups do not change what songs they can see.', $who, $groups[0]['name'])
+        ? sprintf('%s is in the user %s %s. Groups do not change what songs they can see.', $who, count($groups) === 1 ? 'group' : 'groups', implode(', ', $groupNames))
         : sprintf('%s is not in any user group.', $who);
 
     /* ---- churches and licences ---- */

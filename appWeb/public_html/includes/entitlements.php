@@ -195,6 +195,10 @@ const ENTITLEMENTS = [
     /* Content structure — songbook/group/organisation admin surfaces */
     'manage_songbooks'     => ['admin', 'global_admin'],
     'manage_user_groups'   => ['admin', 'global_admin'],
+    /* #2419 phase 2a, D-131 — the screenshot exception. Adding a member to a group that carries a protected
+       ability, or changing which groups carry it, is global-admin only: an ordinary admin already holds
+       manage_user_groups and could otherwise grant the exception just by adding a person to the group. */
+    'manage_capture_exceptions' => ['global_admin'],
     'manage_organisations' => ['admin', 'global_admin'],
     'manage_musicians' => ['admin', 'global_admin'],
     /* Works (#840) — composition-grouping CRUD. Same gate as the rest

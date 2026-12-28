@@ -18803,12 +18803,8 @@ if ($action !== null) {
                     break;
                 }
 
-                $stmt = $db->prepare('SELECT COUNT(*) FROM tblUsers WHERE GroupId = ?');
-                $stmt->bind_param('i', $id);
-                $stmt->execute();
-                $row = $stmt->get_result()->fetch_row();
-                $stmt->close();
-                $members = (int)($row[0] ?? 0);
+                require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'user_groups.php';
+                $members = userGroupMemberCount($db, $id);   // #2419: counts every membership, not only the old single column
                 if ($members > 0) {
                     sendJson([
                         'error'        => "Cannot delete '{$name}': {$members} user(s) still belong to it.",
@@ -18864,37 +18860,26 @@ if ($action !== null) {
 
             try {
                 $db = getDbMysqli();
+                require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'user_groups.php';
 
-                /* Probe both rows so we can return the right 404. The
-                   web admin doesn't bother (typo → silent UPDATE 0
-                   rows), but a JSON API caller wants a definite
-                   answer. */
-                $stmt = $db->prepare('SELECT Id FROM tblUserGroups WHERE Id = ?');
-                $stmt->bind_param('i', $groupId);
-                $stmt->execute();
-                $hasGroup = $stmt->get_result()->fetch_row() !== null;
-                $stmt->close();
-                if (!$hasGroup) {
-                    sendJson(['error' => 'Group not found.'], 404);
+                /* #2419 / D-131: a group that carries the screenshot exception needs `manage_capture_exceptions`
+                   (global admins) to add to. The SAME check the page makes (userGroupMembershipChangeAllowed). */
+                $allowed = userGroupMembershipChangeAllowed($db, $authUser['Role'] ?? null, $groupId);
+                if (!$allowed['ok']) {
+                    sendJson(['error' => $allowed['error']], $allowed['status']);
                     break;
                 }
-                $stmt = $db->prepare('SELECT Id FROM tblUsers WHERE Id = ?');
-                $stmt->bind_param('i', $userId);
-                $stmt->execute();
-                $hasUser = $stmt->get_result()->fetch_row() !== null;
-                $stmt->close();
-                if (!$hasUser) {
-                    sendJson(['error' => 'User not found.'], 404);
+                /* Several groups per person: this ADDS, it no longer moves the person out of their other groups.
+                   An optional end date (ends_at, YYYY-MM-DD) ends the membership by itself. */
+                $added = userGroupAddMember($db, $groupId, $userId, isset($body['ends_at']) ? (string)$body['ends_at'] : null, (int)($authUser['Id'] ?? 0) ?: null);
+                if (!$added['ok']) {
+                    sendJson(['error' => $added['error']], $added['status']);
                     break;
                 }
-
-                $stmt = $db->prepare('UPDATE tblUsers SET GroupId = ?, UpdatedAt = CURRENT_TIMESTAMP WHERE Id = ?');
-                $stmt->bind_param('ii', $groupId, $userId);
-                $stmt->execute();
-                $stmt->close();
 
                 logActivity('api.admin.group.member_add', 'group', (string)$groupId, [
                     'user_id' => $userId,
+                    'ends_at' => isset($body['ends_at']) ? (string)$body['ends_at'] : null,
                 ]);
 
                 sendJson(['ok' => true, 'group_id' => $groupId, 'user_id' => $userId]);
@@ -18929,6 +18914,7 @@ if ($action !== null) {
 
             $body   = json_decode((string)file_get_contents('php://input'), true) ?: [];
             $userId = (int)($body['user_id'] ?? 0);
+            $fromGroup = (int)($body['group_id'] ?? 0);
             if ($userId <= 0) {
                 sendJson(['error' => 'user_id required.'], 400);
                 break;
@@ -18936,37 +18922,92 @@ if ($action !== null) {
 
             try {
                 $db = getDbMysqli();
-                $stmt = $db->prepare('SELECT GroupId FROM tblUsers WHERE Id = ?');
-                $stmt->bind_param('i', $userId);
-                $stmt->execute();
-                $row = $stmt->get_result()->fetch_row();
-                $stmt->close();
-                if ($row === null) {
-                    sendJson(['error' => 'User not found.'], 404);
+                require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'user_groups.php';
+                $before = array_column(userGroupsOf($db, $userId), 'id');
+
+                /* group_id given: leave that group only. Not given: leave every group (the old behaviour).
+                   Removing only ever takes an ability away, so it needs no extra permission (D-131). */
+                $removed = userGroupRemoveMember($db, $userId, $fromGroup > 0 ? $fromGroup : null);
+                if (!$removed['ok']) {
+                    sendJson(['error' => $removed['error']], $removed['status']);
                     break;
                 }
-                $oldGroupId = $row[0] !== null ? (int)$row[0] : null;
-
-                $stmt = $db->prepare('UPDATE tblUsers SET GroupId = NULL, UpdatedAt = CURRENT_TIMESTAMP WHERE Id = ?');
-                $stmt->bind_param('i', $userId);
-                $stmt->execute();
-                $stmt->close();
 
                 logActivity('api.admin.group.member_remove', 'group',
-                    $oldGroupId !== null ? (string)$oldGroupId : '', [
+                    $fromGroup > 0 ? (string)$fromGroup : '', [
                         'user_id'  => $userId,
+                        'previous_groups' => $before,
                     ]
                 );
 
                 sendJson([
                     'ok'              => true,
                     'user_id'         => $userId,
-                    'previous_group'  => $oldGroupId,
+                    'previous_group'  => $before[0] ?? null,
+                    'previous_groups' => $before,
                 ]);
             } catch (\Throwable $e) {
                 logActivityError('api.admin.group.member_remove', 'group', '', $e, ['user_id' => $userId]);
                 error_log('[admin_group_member_remove] ' . $e->getMessage());
                 sendJson(['error' => 'Could not remove member from group.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * Admin: set which abilities a group carries, and on which sites (#2419 phase 2a, D-131)
+         * POST body: { group_id, capabilities: { CanCaptureProtected: true }, sites?: ["alpha","beta"] }
+         * Gated by `manage_capture_exceptions` (global admins) whenever the group carries a protected ability
+         * now or would after the change, so an ordinary admin cannot hand out the screenshot exception.
+         * Web twin: manage/groups.php action set_capabilities. Same core: includes/user_groups.php.
+         * ----------------------------------------------------------------- */
+        case 'admin_group_capabilities_set': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            /* Same entitlement as the page's own gate for the whole screen (manage_user_groups), and the stricter one
+               the core checks when a protected ability is involved. */
+            if (!$authUser || !userHasEntitlement('manage_user_groups', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+            $body    = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $groupId = (int)($body['group_id'] ?? 0);
+            if ($groupId <= 0 || !isset($body['capabilities']) || !is_array($body['capabilities'])) {
+                sendJson(['error' => 'group_id and capabilities required.'], 400);
+                break;
+            }
+            try {
+                $db = getDbMysqli();
+                require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'user_groups.php';
+                $newCaps = userGroupCapsParse($body['capabilities']);
+                $sites   = isset($body['sites']) && is_array($body['sites']) ? array_values(array_filter($body['sites'], 'is_string')) : [];
+                $allowed = userGroupMembershipChangeAllowed($db, $authUser['Role'] ?? null, $groupId);
+                if (!$allowed['ok'] && $allowed['status'] === 404) {
+                    sendJson(['error' => $allowed['error']], 404);
+                    break;
+                }
+                $capsOk = userGroupCapsChangeAllowed($db, $authUser['Role'] ?? null, $groupId, $newCaps);
+                if (!$capsOk['ok']) {
+                    sendJson(['error' => $capsOk['error']], $capsOk['status']);
+                    break;
+                }
+                $saved = userGroupSetCapabilities($db, $groupId, $newCaps, $sites);
+                if (!$saved['ok']) {
+                    sendJson(['error' => $saved['error']], $saved['status']);
+                    break;
+                }
+                logActivity('api.admin.group.capabilities_set', 'group', (string)$groupId, [
+                    'capabilities' => array_keys($newCaps),
+                    'sites'        => $sites,
+                ]);
+                sendJson(['ok' => true, 'group_id' => $groupId, 'capabilities' => array_keys($newCaps), 'sites' => $sites]);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.group.capabilities_set', 'group', (string)$groupId, $e);
+                error_log('[admin_group_capabilities_set] ' . $e->getMessage());
+                sendJson(['error' => 'Could not save the group abilities.'], 500);
             }
             break;
         }

@@ -948,11 +948,12 @@ if ($groupsAddMemberBlock === '') {
     if (preg_match('/SELECT\s+[\s\S]{0,80}?FROM\s+tblUsers\s+WHERE\s+Id\s*=\s*\?/', $groupsAddMemberBlock, $m, PREG_OFFSET_CAPTURE)) {
         $selectPos = $m[0][1];
     }
-    $updatePos = strpos($groupsAddMemberBlock, 'UPDATE tblUsers SET GroupId');
+    /* #2419: the write is now the one group core's userGroupAddMember() (several groups per person), not a raw UPDATE. */
+    $updatePos = strpos($groupsAddMemberBlock, 'userGroupAddMember(');
     if ($selectPos < 0) {
         $failures[] = "groups.php's add_member handler no longer verifies the submitted user_id against tblUsers before use (#1868, rule #43 — 'the server MUST verify the id exists')";
     } elseif ($updatePos === false) {
-        $failures[] = "groups.php's add_member handler no longer writes UPDATE tblUsers SET GroupId — the write itself is missing";
+        $failures[] = "groups.php's add_member handler no longer calls userGroupAddMember() — the write itself is missing";
     } elseif (!($selectPos < $updatePos)) {
         $failures[] = "groups.php's add_member handler's existence check does not run BEFORE the UPDATE that uses the id — a check that runs after the write is too late to prevent it";
     }

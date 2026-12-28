@@ -8602,10 +8602,16 @@ paths:
     post:
       operationId: adminGroupMemberAdd
       tags: [Admin — Groups]
-      summary: Move a user into a group (sets tblUsers.GroupId)
+      summary: Add a user to a group (several groups per person, optional end date)
       description: |
-        A user belongs to at most one group at a time, so calling
-        this also moves them out of whatever group they were in.
+        A person can be in several groups (D-131, #2419), so this ADDS the
+        membership and leaves their other groups alone. Re-adding updates the
+        end date. `tblUsers.GroupId` is kept as a mirror of the person's first
+        group for older code.
+
+        If the group carries the screenshot exception (a protected ability) the
+        caller also needs the `manage_capture_exceptions` permission (global
+        admins); an ordinary admin gets 403. The web page makes the same check.
       security:
         - bearerAuth: []
       parameters:
@@ -8623,6 +8629,10 @@ paths:
               properties:
                 group_id: { type: integer }
                 user_id:  { type: integer }
+                ends_at:
+                  type: string
+                  format: date
+                  description: Optional. The membership ends by itself at the end of this day (UTC). Must be in the future.
       responses:
         "200":
           description: Membership set
@@ -8635,18 +8645,72 @@ paths:
             /manage/entitlements). 2026-09-08: this used to read only "Admin
             access required", which names no entitlement — true by default, but
             useless the moment an operator changes the mapping, and no name to
-            look up when you hit the 403.
+            look up when you hit the 403. Also returned when the group carries
+            the screenshot exception and the caller lacks `manage_capture_exceptions`.
         "404":
           description: Group or user not found
+
+  /api.php?action=admin_group_capabilities_set:
+    post:
+      operationId: adminGroupCapabilitiesSet
+      tags: [Admin — Groups]
+      summary: Set which abilities a group carries, and on which sites
+      description: |
+        Abilities are listed once in `GROUP_CAPS` (`includes/user_groups.php`); today
+        there is one, `CanCaptureProtected` (may take screenshots of copyrighted lyrics
+        and sheet music, #2418). Replaces the group's abilities and sites with what is sent.
+
+        Needs `manage_user_groups` to call at all, and `manage_capture_exceptions`
+        (global admins) whenever the group carries a protected ability now or would after
+        the change. The web twin is the "What this group allows" box on /manage/groups.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [admin_group_capabilities_set] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [group_id, capabilities]
+              properties:
+                group_id: { type: integer }
+                capabilities:
+                  type: object
+                  description: Ability name to true. Unknown names are ignored; an empty object clears all abilities.
+                  additionalProperties: { type: boolean }
+                  example: { CanCaptureProtected: true }
+                sites:
+                  type: array
+                  description: Sites the abilities apply on. Empty or all three means every site.
+                  items: { type: string, enum: [alpha, beta, production] }
+      responses:
+        "200":
+          description: Saved
+        "400":
+          description: Missing group_id or capabilities
+        "403":
+          description: >-
+            `manage_user_groups` is required, and `manage_capture_exceptions` when the change
+            involves a protected ability.
+        "404":
+          description: Group not found
+        "409":
+          description: The "Several groups per person" database card has not been applied yet
 
   /api.php?action=admin_group_member_remove:
     post:
       operationId: adminGroupMemberRemove
       tags: [Admin — Groups]
-      summary: Remove a user from their group (clears tblUsers.GroupId)
+      summary: Remove a user from one group, or from every group
       description: |
-        Drops the FK to NULL — a user belongs to at most one group,
-        so the previous group_id isn't required from the caller.
+        With `group_id` the person leaves that group only. Without it they
+        leave every group (the old behaviour). Removal ends any ability the
+        group gave at once, and needs no extra permission.
       security:
         - bearerAuth: []
       parameters:
@@ -8663,6 +8727,9 @@ paths:
               required: [user_id]
               properties:
                 user_id: { type: integer }
+                group_id:
+                  type: integer
+                  description: Optional. Leave only this group.
       responses:
         "200":
           description: Membership cleared (or already absent)
@@ -8676,7 +8743,11 @@ paths:
                   previous_group:
                     type: integer
                     nullable: true
-                    description: The group_id the user was in before this call (null if they weren't in any).
+                    description: The first group_id the user was in before this call (null if none). Kept for older callers.
+                  previous_groups:
+                    type: array
+                    items: { type: integer }
+                    description: Every group_id the user was in before this call.
         "400":
           description: Missing user_id
         "403":

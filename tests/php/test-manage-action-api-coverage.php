@@ -708,6 +708,7 @@ $MAPPING = [
         'create'        => 'api:admin_group_create',
         'delete'        => 'api:admin_group_delete',
         'remove_member' => 'api:admin_group_member_remove',
+        'set_capabilities' => 'api:admin_group_capabilities_set',
         'update'        => 'api:admin_group_update',
     ],
 

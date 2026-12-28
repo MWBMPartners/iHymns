@@ -98,6 +98,7 @@ return [
         'admin_group_delete'                    => 'deliberate API-first surface #719; Swagger console consumer; owner decision D1 default A, 2026-07-30',
         'admin_group_member_add'                => 'deliberate API-first surface #719; Swagger console consumer; owner decision D1 default A, 2026-07-30',
         'admin_group_member_remove'             => 'deliberate API-first surface #719; Swagger console consumer; owner decision D1 default A, 2026-07-30',
+        'admin_group_capabilities_set'          => 'deliberate API-first surface #719/#2419; web twin is manage/groups.php set_capabilities; Swagger console consumer',
         'admin_group_update'                    => 'deliberate API-first surface #719; Swagger console consumer; owner decision D1 default A, 2026-07-30',
         'admin_groups'                          => 'deliberate API-first surface #719; Swagger console consumer; owner decision D1 default A, 2026-07-30',
         /* #1769 P4 — licence-type vocabulary CRUD API. Same D1-default-A posture

@@ -5,12 +5,18 @@ declare(strict_types=1);
 /**
  * iHymns — Admin: User Groups
  *
- * Minimal CRUD over `tblUserGroups` plus a two-pane member picker that
- * writes back to `tblUsers.GroupId`. Gated by `manage_user_groups`.
+ * Minimal CRUD over `tblUserGroups` plus a member picker. A person can be in
+ * SEVERAL groups (#2419, D-131), each with an optional end date: every read and
+ * write of membership goes through includes/user_groups.php. Gated by
+ * `manage_user_groups`; adding a member to a group that carries the screenshot
+ * exception, and choosing which groups carry it, also need
+ * `manage_capture_exceptions` (global admins).
  */
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'db_mysql.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'user_groups.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'time_display.php'; // #2290 viewer-local <time>
 
 adminRequireSignedIn();
 $currentUser = getCurrentUser();
@@ -102,14 +108,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $name = (string)($row[0] ?? '');
                 if ($name === '') { $error = 'Group not found.'; break; }
 
-                $stmt = $db->prepare('SELECT COUNT(*) FROM tblUsers WHERE GroupId = ?');
-                $stmt->bind_param('i', $id);
-                $stmt->execute();
-                $row = $stmt->get_result()->fetch_row();
-                $stmt->close();
-                $members = (int)($row[0] ?? 0);
+                $members = userGroupMemberCount($db, $id);
                 if ($members > 0) {
-                    $error = "Cannot delete '{$name}': {$members} user(s) still belong to it. Move them to another group first.";
+                    $error = "Cannot delete '{$name}': {$members} user(s) still belong to it. Remove them from the group first.";
                     break;
                 }
 
@@ -146,10 +147,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $stmt->close();
                 if (!$foundUser) { $error = 'That user could not be found — pick one from the search results.'; break; }
 
-                $stmt = $db->prepare('UPDATE tblUsers SET GroupId = ?, UpdatedAt = CURRENT_TIMESTAMP WHERE Id = ?');
-                $stmt->bind_param('ii', $groupId, $userId);
-                $stmt->execute();
-                $stmt->close();
+                /* #2419 / D-131: a group that carries the screenshot exception needs a global admin to add to it.
+                   ONE rule, shared with the API twin (admin_group_member_add). */
+                $allowed = userGroupMembershipChangeAllowed($db, $currentUser['role'] ?? null, $groupId);
+                if (!$allowed['ok']) { $error = $allowed['error']; break; }
+                $added = userGroupAddMember($db, $groupId, $userId, (string)($_POST['ends_at'] ?? ''), (int)($currentUser['id'] ?? 0) ?: null);
+                if (!$added['ok']) { $error = $added['error']; break; }
+                logActivity('admin.groups.member_add', 'group', (string)$groupId, ['user_id' => $userId, 'ends_at' => (string)($_POST['ends_at'] ?? '')]);
                 $success = 'Added ' . $foundUser['Username'] . ' to the group.';
                 break;
             }
@@ -157,11 +161,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             case 'remove_member': {
                 $userId = (int)($_POST['user_id'] ?? 0);
                 if ($userId <= 0) { $error = 'Invalid request.'; break; }
-                $stmt = $db->prepare('UPDATE tblUsers SET GroupId = NULL, UpdatedAt = CURRENT_TIMESTAMP WHERE Id = ?');
-                $stmt->bind_param('i', $userId);
-                $stmt->execute();
-                $stmt->close();
+                $removeGroup = (int)($_POST['group_id'] ?? 0);
+                $removed = userGroupRemoveMember($db, $userId, $removeGroup > 0 ? $removeGroup : null);
+                if (!$removed['ok']) { $error = $removed['error']; break; }
+                logActivity('admin.groups.member_remove', 'group', (string)$removeGroup, ['user_id' => $userId]);
                 $success = 'Member removed from group.';
+                break;
+            }
+
+            /* #2419 / D-131: which abilities a group carries. Global admins only (manage_capture_exceptions):
+               an ordinary admin could otherwise hand out the screenshot exception. API twin: admin_group_capabilities_set. */
+            case 'set_capabilities': {
+                $id = (int)($_POST['id'] ?? 0);
+                if ($id <= 0) { $error = 'Group id missing.'; break; }
+                $newCaps = [];
+                foreach (array_keys(GROUP_CAPS) as $capName) {
+                    if (!empty($_POST['cap_' . $capName])) { $newCaps[$capName] = 1; }
+                }
+                $sitesPosted = array_values(array_filter((array)($_POST['cap_sites'] ?? []), 'is_string'));
+                $allowed = userGroupCapsChangeAllowed($db, $currentUser['role'] ?? null, $id, $newCaps);
+                if (!$allowed['ok']) { $error = $allowed['error']; break; }
+                $saved = userGroupSetCapabilities($db, $id, $newCaps, $sitesPosted);
+                if (!$saved['ok']) { $error = $saved['error']; break; }
+                logActivity('admin.groups.capabilities_set', 'group', (string)$id, ['capabilities' => array_keys($newCaps), 'sites' => $sitesPosted]);
+                $success = 'Group abilities saved.';
                 break;
             }
 
@@ -193,6 +216,9 @@ try {
     $stmt->execute();
     $groups = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
     $stmt->close();
+    /* The list query counts only the old single column; the real count comes from the one group core (D-131). */
+    foreach ($groups as &$_g) { $_g['MemberCount'] = userGroupMemberCount($db, (int)$_g['Id']); }
+    unset($_g);
 } catch (\Throwable $e) {
     error_log('[manage/groups.php] ' . $e->getMessage());
     logActivityError('admin.groups.list', 'group', '', $e);
@@ -208,6 +234,9 @@ try {
    precompute here any more. */
 $editGroup = null;
 $editMembers = [];
+$editCaps = [];
+$editSites = USER_GROUP_SITES;
+$canExceptions = userHasEntitlement('manage_capture_exceptions', $currentUser['role'] ?? null);
 $editId = (int)($_GET['edit'] ?? 0);
 if ($editId > 0) {
     try {
@@ -218,14 +247,9 @@ if ($editId > 0) {
         $stmt->close();
 
         if ($editGroup) {
-            $stmt = $db->prepare(
-                'SELECT Id, Username, DisplayName, Role, IsActive
-                   FROM tblUsers WHERE GroupId = ? ORDER BY Username ASC'
-            );
-            $stmt->bind_param('i', $editId);
-            $stmt->execute();
-            $editMembers = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
-            $stmt->close();
+            $editMembers = userGroupMembers($db, $editId);
+            $editCaps    = userGroupCapsOf($db, $editId);
+            $editSites   = userGroupSitesParse(isset($editGroup['CapSites']) ? (string)$editGroup['CapSites'] : null);
         }
     } catch (\Throwable $e) {
         error_log('[manage/groups.php] ' . $e->getMessage());
@@ -253,7 +277,7 @@ $csrf = csrfToken();
         <h1 class="h4 mb-3"><i aria-hidden="true" class="bi bi-people-fill me-2"></i>User Groups</h1>
         <p class="text-secondary small mb-4">
             Group users together. <strong>The site ticks (alpha, beta, release candidate, public) are not connected</strong>:
-            they are saved but do not yet limit who can reach any site. Each user belongs to one group at a time.
+            they are saved but do not yet limit who can reach any site. A person can be in several groups, and gets everything any of them allows.
         </p>
 
         <?php if ($success): ?>
@@ -398,6 +422,37 @@ $csrf = csrfToken();
                 </button>
             </form>
 
+            <!-- Group abilities (#2419, D-131). Shown to everyone who can open this page so the effect is visible;
+                 only a global admin (manage_capture_exceptions) gets the controls. -->
+            <form data-unsaved method="POST" class="card-admin p-3 mb-4">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
+                <input type="hidden" name="action" value="set_capabilities">
+                <input type="hidden" name="id" value="<?= (int)$editGroup['Id'] ?>">
+                <h2 class="h6 mb-2"><i aria-hidden="true" class="bi bi-shield-check me-2"></i>What this group allows</h2>
+                <?php foreach (GROUP_CAPS as $capName => $capDef): ?>
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" name="cap_<?= htmlspecialchars($capName) ?>" id="cap-<?= htmlspecialchars($capName) ?>" value="1"
+                               <?= !empty($editCaps[$capName]) ? 'checked' : '' ?> <?= $canExceptions ? '' : 'disabled' ?>>
+                        <label class="form-check-label" for="cap-<?= htmlspecialchars($capName) ?>"><?= htmlspecialchars($capDef['label']) ?></label>
+                    </div>
+                <?php endforeach; ?>
+                <div class="d-flex flex-wrap gap-3 mt-2">
+                    <span class="small text-muted me-1">Applies on:</span>
+                    <?php foreach (['alpha' => 'Alpha site', 'beta' => 'Beta site', 'production' => 'Live site'] as $siteKey => $siteLbl): ?>
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" name="cap_sites[]" id="cap-site-<?= $siteKey ?>" value="<?= $siteKey ?>"
+                                   <?= in_array($siteKey, $editSites, true) ? 'checked' : '' ?> <?= $canExceptions ? '' : 'disabled' ?>>
+                            <label class="form-check-label" for="cap-site-<?= $siteKey ?>"><?= $siteLbl ?></label>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+                <?php if ($canExceptions): ?>
+                    <button type="submit" class="btn btn-amber-solid btn-sm mt-3"><i aria-hidden="true" class="bi bi-save me-1"></i>Save abilities</button>
+                <?php else: ?>
+                    <p class="form-text small mt-2 mb-0">Only a global admin can change these, or add people to a group that has the screenshot ability.</p>
+                <?php endif; ?>
+            </form>
+
             <div class="row g-3">
                 <!-- Current members -->
                 <div class="col-md-6">
@@ -414,10 +469,15 @@ $csrf = csrfToken();
                                             <code><?= htmlspecialchars($u['Username']) ?></code>
                                             <small class="text-muted ms-1"><?= htmlspecialchars($u['DisplayName']) ?></small>
                                             <span class="badge bg-secondary ms-1" style="font-size: 0.65rem"><?= htmlspecialchars($u['Role']) ?></span>
+                                            <?php if (!empty($u['EndsAt'])): ?>
+                                                <small class="text-muted ms-1"><?= !empty($u['Ended']) ? 'ended' : 'ends' ?>
+                                                    <?= ihymnsTimeHtml((string)$u['EndsAt']) ?></small>
+                                            <?php endif; ?>
                                         </span>
                                         <form method="POST" class="d-inline" data-confirm="Remove <?= htmlspecialchars($u['Username'], ENT_QUOTES) ?> from this group?" data-confirm-label="Remove">
                                             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                             <input type="hidden" name="action"     value="remove_member">
+                                            <input type="hidden" name="group_id"   value="<?= (int)$editGroup['Id'] ?>">
                                             <input type="hidden" name="user_id"    value="<?= (int)$u['Id'] ?>">
                                             <button type="submit" class="btn btn-sm btn-outline-danger" title="Remove from group"
                                                     aria-label="Remove <?= htmlspecialchars($u['Username'], ENT_QUOTES) ?> from this group">
@@ -443,6 +503,8 @@ $csrf = csrfToken();
                             <input type="hidden" name="action"     value="add_member">
                             <input type="hidden" name="group_id"   value="<?= (int)$editGroup['Id'] ?>">
                             <input type="hidden" name="user_id" id="add-member-user-id" value="">
+                            <input type="date" name="ends_at" class="form-control form-control-sm" style="max-width: 11rem"
+                                   aria-label="Optional end date for this membership" title="Optional: the membership ends by itself on this date">
                             <input type="text" id="add-member-user-name" class="form-control form-control-sm"
                                    placeholder="Search by username or display name…" autocomplete="off" required
                                    aria-label="Search for a user to add to this group">

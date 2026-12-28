@@ -77,6 +77,8 @@ export const ENTITLEMENTS = {
     /* Content structure — songbook/group/organisation admin surfaces */
     manage_songbooks:     ['admin', 'global_admin'],
     manage_user_groups:   ['admin', 'global_admin'],
+    /* #2419 phase 2a, D-131 — mirror of includes/entitlements.php (global admin only). */
+    manage_capture_exceptions: ['global_admin'],
     manage_organisations: ['admin', 'global_admin'],
     manage_musicians: ['admin', 'global_admin'],
 
