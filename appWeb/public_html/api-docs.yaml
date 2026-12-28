@@ -239,6 +239,7 @@ info:
     | `related_songs` | 240 / minute |
     | `songbook_export` (own `export` bucket, #1571) | 60 / minute |
     | `bulk_songs` + `bulk_audio` (shared `bulk` bucket) | 60 / minute combined |
+    | `offline_manifest` + `offline_songs` (own `offline` bucket, #2416) | 240 / minute combined |
     | `work` / `musician` | 120 / minute (or a per-key budget with a `catalogue:read` API key) |
 
     On exceed, the endpoint returns **429** with `Retry-After`,
@@ -9104,6 +9105,134 @@ paths:
                     additionalProperties:
                       type: string
                       description: Rendered `<article>` HTML for the song page
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /api.php?action=offline_manifest:
+    get:
+      operationId: offlineManifest
+      tags: [Offline / PWA]
+      summary: The songs this reader may save from one songbook, with versions (#2416)
+      description: |
+        Step one of saving a songbook for offline use. Returns the list of songs
+        THIS reader may save, in reading order, each with a `version` (when the
+        song last changed). A client compares it with what it has already saved
+        and asks `offline_songs` only for the rest.
+
+        The list follows the same visibility and public-domain rules as every
+        other song read (a reader limited to public-domain songs sees only
+        those). `ETag` is a fingerprint of the actual list plus the reading
+        scope, so a swap of one song for another is noticed even when the count
+        is the same; send it back as `If-None-Match` for `304`.
+
+        Replies are `Cache-Control: private, no-cache`. Over the allowance:
+        `429` with `Retry-After`.
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [offline_manifest] }
+        - name: songbook
+          in: query
+          required: true
+          description: Songbook abbreviation (e.g. `CP`, `MP`)
+          schema: { type: string }
+      responses:
+        "200":
+          description: The saveable songs, in reading order
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  songbook: { type: string, example: MP }
+                  scope:    { type: string, example: public-domain }
+                  count:    { type: integer, example: 1355 }
+                  songs:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:      { type: string, example: MP-0001 }
+                        version: { type: integer, description: Unix time the song last changed }
+        "304":
+          description: The list has not changed since the `If-None-Match` ETag
+        "400":
+          description: No songbook given (`reason` is `songbook_required`)
+        "404":
+          description: The songbook has nothing this reader may save (`reason` is `songbook_empty`)
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /api.php?action=offline_songs:
+    get:
+      operationId: offlineSongs
+      tags: [Offline / PWA]
+      summary: Up to 50 songs of one songbook in one reply (#2416)
+      description: |
+        Step two of saving a songbook for offline use. Asks for up to 50 songs by
+        id and answers each one separately, so one bad song never fails the batch.
+
+        - `as=json` — each song has the same shape as `song_detail` (same reader,
+          same song, built by the same code).
+        - `as=html` — each song is the same rendered page as a `bulk_songs` entry.
+
+        Each result is `ok` (with `version` and `song` or `html`), `moved` (with
+        `to`, the new id), `gone` (removed) or `unavailable` (never existed, or this
+        reader may not have it, or may not save it offline; the two are not told apart).
+
+        Refused with `400`: more than 50 ids, an empty or malformed id list, an
+        unknown `as`, or an id that belongs to another songbook. Replies are
+        `Cache-Control: private, no-store`. Over the allowance: `429` with
+        `Retry-After`; send one batch at a time.
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [offline_songs] }
+        - name: songbook
+          in: query
+          required: true
+          schema: { type: string }
+        - name: ids
+          in: query
+          required: true
+          description: Comma-separated song ids, at most 50
+          schema: { type: string, example: "MP-0001,MP-0002" }
+        - name: as
+          in: query
+          required: false
+          schema: { type: string, enum: [json, html], default: json }
+        - name: include
+          in: query
+          required: false
+          description: Same extra blocks as `song_detail` (JSON only)
+          schema: { type: string }
+      responses:
+        "200":
+          description: One result per requested id, in the order asked
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  songbook: { type: string }
+                  as:       { type: string, enum: [json, html] }
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:      { type: string }
+                        status:  { type: string, enum: [ok, moved, gone, unavailable] }
+                        version: { type: integer }
+                        to:      { type: string, description: New id when `status` is `moved` }
+                        song:    { type: object, description: "`as=json` only" }
+                        html:    { type: string, description: "`as=html` only" }
+        "400":
+          description: "`reason` is `songbook_required`, `ids_invalid`, `as_invalid` or `id_wrong_songbook`"
         "429":
           $ref: "#/components/responses/RateLimited"
 

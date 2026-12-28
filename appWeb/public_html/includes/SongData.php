@@ -2597,6 +2597,50 @@ class SongData
     }
 
     /**
+     * The songs of ONE songbook that this reader may save for offline use, in
+     * reading order, each with a version (#2416 S2).
+     *
+     * ELI5: a lightweight list — id, number, title and "when it last changed" —
+     * so an app can work out which songs it still needs, without loading any
+     * lyrics. Uses the same visibility and public-domain rules as every other
+     * public song read, so a restricted reader's list holds only what they may see.
+     *
+     * Never loads the whole catalogue (rule #17): one songbook, no lyrics.
+     *
+     * @return array<int,array{id:string,number:?int,title:string,version:int}>
+     */
+    public function getSongbookOfflineList(string $songbookAbbr): array
+    {
+        if (!$this->db) {
+            throw new \RuntimeException('getSongbookOfflineList requires a live database connection.');
+        }
+        $abbr = strtoupper(trim($songbookAbbr));
+        $sql = "SELECT s.`SongId` AS `id`, s.`Number` AS `number`, s.`Title` AS `title`,
+                       UNIX_TIMESTAMP(s.`UpdatedAt`) AS `version`
+                FROM `tblSongs` s
+                LEFT JOIN `tblSongbooks` sb ON sb.`Abbreviation` = s.`SongbookAbbr`
+                WHERE s.`SongbookAbbr` = ? AND " . $this->_visible() . "
+                ORDER BY CASE WHEN sb.`IsOfficial` = 1 AND s.`Number` IS NOT NULL THEN 0 ELSE 1 END ASC,
+                         s.`Number` ASC,
+                         LOWER(s.`Title`) ASC";
+        $stmt = $this->db->prepare($sql);
+        $stmt->bind_param('s', $abbr);
+        $stmt->execute();
+        $res = $stmt->get_result();
+        $rows = [];
+        while ($row = $res->fetch_assoc()) {
+            $rows[] = [
+                'id'      => (string)$row['id'],
+                'number'  => normaliseSongNumber($row['number']),
+                'title'   => (string)$row['title'],
+                'version' => (int)$row['version'],
+            ];
+        }
+        $stmt->close();
+        return $rows;
+    }
+
+    /**
      * Slim index of EVERY song — lightweight fields only (no lyrics,
      * components, or credits). Powers the Song Editor sidebar (WS-D
      * #1016): one query returns id/number/title/songbook/songbookName per

@@ -1476,43 +1476,21 @@ if ($action !== null) {
             if ($song === null) {
                 sendJson(['error' => 'Song not found.'], 404);
             } else {
-                /* #1099 — opt-in enrichment for native/casting clients. Without
-                   ?include=, the response is unchanged (back-compat). The list is
-                   allow-listed in SongData; unknown blocks are ignored. Each block
-                   is scoped to this one song (never the corpus — rule #17). */
-                $includeRaw = isset($_GET['include']) ? (string)$_GET['include'] : '';
-                if ($includeRaw !== '') {
-                    $requested = array_filter(array_map('trim', explode(',', $includeRaw)));
-                    $allowed   = array_values(array_intersect($requested, SongData::songDetailIncludeBlocks()));
-                    if ($allowed !== []) {
-                        $extras = $songData->getSongDetailExtras((string)($song['id'] ?? $songId), $allowed);
-                        foreach ($extras as $blockKey => $blockVal) {
-                            $song[$blockKey] = $blockVal;
-                        }
-                    }
-                }
-                /* #1353 — server-side content-gating enforcement. NO-OP (returns
-                   $song byte-identical) unless content_gating_enabled === '1';
-                   when on, strips the lyric body / media / offline affordance the
-                   requester's tier may not access (caps resolved from the live
-                   tblAccessTiers registry, #1352). Applied AFTER the payload is
-                   fully built (incl. include= extras) and BEFORE it is emitted. */
-                require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'content_gating.php';
+                /* #1099 / #1353 / #1358 / #1769 P3 — extras (`include=`) then the content-gating
+                   pass: now ONE shared builder (#2416 S2) so `offline_songs` hands over exactly
+                   the same song for the same reader. NO-OP gating unless content_gating_enabled. */
+                require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_detail_build.php';
                 $sdAuth = getAuthenticatedUser();
                 $sdUid  = $sdAuth ? (int)$sdAuth['Id'] : null;
-                $sdPlat = trim((string)($_GET['platform'] ?? 'PWA'));
-                /* #1358 — Service-Mode presence token (rule #26 in-service unlock).
-                   Cookie read only when gating is ON so the off-path stays byte-
-                   identical (contentGatingApply early-returns regardless). */
-                $sdPresence = null;
-                if (getAppSetting('content_gating_enabled', '0') === '1'
-                    && isset($_COOKIE['ihymns_sf_presence_token'])
-                    && preg_match('/^[A-Za-z0-9_\-]{43}$/', (string)$_COOKIE['ihymns_sf_presence_token'])) {
-                    $sdPresence = (string)$_COOKIE['ihymns_sf_presence_token'];
-                }
-                /* #1769 P3 — single-song read stays on the delegate by decision
-                   (see the random-song note): one call, no viewer to hoist. */
-                $song   = contentGatingApply($song, $sdUid, $sdPlat, $sdPresence);
+                $song   = songDetailBuildForReader(
+                    $songData,
+                    $song,
+                    $songId,
+                    isset($_GET['include']) ? (string)$_GET['include'] : '',
+                    $sdUid,
+                    trim((string)($_GET['platform'] ?? 'PWA')),
+                    songDetailPresenceToken()
+                );
                 /* #1679 — `redirectedFrom` is present ONLY when the requested id
                    was a dead permalink we followed, so the wire shape stays
                    byte-identical for every normal read (a strict native decoder
@@ -2623,6 +2601,144 @@ if ($action !== null) {
             require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pd_scope.php';
             header('Cache-Control: ' . offlineBulkCacheControl(contentGatingEnabled(), pdScopeRuleOn()));
             echo $json;
+            break;
+
+        /* -----------------------------------------------------------------
+         * Offline download, step 1 (#2416 S2) — what may THIS reader save?
+         *
+         * `offline_manifest&songbook=CODE` answers the list of songs this reader
+         * may save from one songbook, each with a version, in reading order. The
+         * ETag is a fingerprint of that actual list plus the reading scope, so a
+         * swap of one song for another is noticed. Read-only, one songbook, no
+         * lyrics (rule #17). Visibility and the public-domain rule come from
+         * SongData::_visible() — never a second copy of the rule (rule #57).
+         *
+         * Statuses (rule #35 — status is the contract): 400 no songbook, 404 the
+         * songbook has nothing this reader may save (same as its page), 304 list
+         * unchanged, 429 + Retry-After over the allowance.
+         * ----------------------------------------------------------------- */
+        case 'offline_manifest':
+            /* @lang-unfiltered: A saved songbook must hold every song the reader may have, or the
+               offline copy would have gaps they cannot refetch. */
+            enforceReadRateLimitKeyed('offline', 240);
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'offline_download.php';
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pd_scope.php';
+            $omBook = isset($_GET['songbook']) ? strtoupper(trim((string)$_GET['songbook'])) : '';
+            if ($omBook === '' || preg_match('/^[A-Z0-9_\-]{1,32}$/', $omBook) !== 1) {
+                sendJson(['error' => 'A songbook parameter is required.', 'reason' => 'songbook_required'], 400);
+                break;
+            }
+            getAuthenticatedUser();   /* lets the reader's own sign-in set the reading scope */
+            $omRows = $songData->getSongbookOfflineList($omBook);
+            if ($omRows === []) {
+                sendJson(['error' => 'Songbook not found.', 'reason' => 'songbook_empty'], 404);
+                break;
+            }
+            $omBuilt = offlineManifestBuild($omBook, $omRows, pdScopeContentScopeLabel());
+            header('ETag: ' . $omBuilt['etag']);
+            if (trim((string)($_SERVER['HTTP_IF_NONE_MATCH'] ?? '')) === $omBuilt['etag']) {
+                http_response_code(304);
+                header('Cache-Control: private, no-cache');
+                break;
+            }
+            sendJson($omBuilt['body'], 200, 'private, no-cache');
+            break;
+
+        /* -----------------------------------------------------------------
+         * Offline download, step 2 (#2416 S2) — up to 50 songs in one reply.
+         *
+         * `offline_songs&songbook=CODE&ids=A,B,C&as=json|html`
+         *   json — each song has the same shape as `song_detail` (the Apple apps)
+         *   html — each song is the same HTML as a `bulk_songs` entry (the website)
+         * Every requested id gets its OWN result: ok | moved | gone | unavailable,
+         * so one bad song never fails the batch. More than 50 ids, an id with odd
+         * characters, or an id from another songbook is refused (400). Replies
+         * are `private, no-store`: they differ by reader.
+         * ----------------------------------------------------------------- */
+        case 'offline_songs':
+            /* @lang-unfiltered: See offline_manifest above — same reason. */
+            enforceReadRateLimitKeyed('offline', 240);
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'offline_download.php';
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pd_scope.php';
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_detail_build.php';
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_redirects.php';
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_soft_delete.php';
+            $osBook = isset($_GET['songbook']) ? strtoupper(trim((string)$_GET['songbook'])) : '';
+            if ($osBook === '' || preg_match('/^[A-Z0-9_\-]{1,32}$/', $osBook) !== 1) {
+                sendJson(['error' => 'A songbook parameter is required.', 'reason' => 'songbook_required'], 400);
+                break;
+            }
+            $osIds = offlineParseSongIds((string)($_GET['ids'] ?? ''));
+            if ($osIds === null) {
+                sendJson(['error' => 'ids must list 1 to ' . OFFLINE_BATCH_MAX . ' song ids.', 'reason' => 'ids_invalid'], 400);
+                break;
+            }
+            $osAs = (string)($_GET['as'] ?? 'json');
+            if ($osAs !== 'json' && $osAs !== 'html') {
+                sendJson(['error' => 'as must be json or html.', 'reason' => 'as_invalid'], 400);
+                break;
+            }
+            $osAuth = getAuthenticatedUser();
+            $osUid  = $osAuth ? (int)$osAuth['Id'] : null;
+            $osPlat = trim((string)($_GET['platform'] ?? 'PWA'));
+            $osList = $songData->getSongbookOfflineList($osBook);   /* this reader's visible list, in order */
+            $osIndex = [];
+            foreach ($osList as $osPos => $osRow) { $osIndex[strtoupper($osRow['id'])] = $osPos; }
+            $osDb = getDbMysqli();
+            $osResults = [];
+            foreach ($osIds as $osId) {
+                if (!isset($osIndex[$osId])) {
+                    /* Not in this reader's list: no lookup of the song itself (a restricted reader must
+                       not tell "hidden" from "never existed"); only its redirect and removal record. */
+                    $osRedirect = songRedirectResolve($osDb, $osId);
+                    $osMissing = offlineMissingResult(
+                        $osId,
+                        $osBook,
+                        $osRedirect,
+                        songSoftDeletedHolds($osDb, $osId)
+                    );
+                    if ($osMissing === false) {
+                        sendJson(['error' => 'A requested song belongs to another songbook.', 'reason' => 'id_wrong_songbook'], 400);
+                        break 2;
+                    }
+                    $osResults[] = $osMissing;
+                    continue;
+                }
+                $osSong = $songData->getSongById($osId);
+                if ($osSong === null) {
+                    $osResults[] = ['id' => $osId, 'status' => 'unavailable'];
+                    continue;
+                }
+                $osVersion = $osList[$osIndex[$osId]]['version'];
+                /* The same builder as song_detail: extras, then the gating pass (which carries the
+                   public-domain rule and the "may save offline" ability). */
+                $osBuilt = songDetailBuildForReader(
+                    $songData, $osSong, $osId,
+                    isset($_GET['include']) ? (string)$_GET['include'] : '',
+                    $osUid, $osPlat, songDetailPresenceToken()
+                );
+                if (!empty($osBuilt['contentRestricted']) || ($osBuilt['offlineAllowed'] ?? true) === false) {
+                    $osResults[] = ['id' => $osId, 'status' => 'unavailable'];
+                    continue;
+                }
+                if ($osAs === 'json') {
+                    $osResults[] = ['id' => $osId, 'status' => 'ok', 'version' => $osVersion, 'song' => $osBuilt];
+                    continue;
+                }
+                /* html: the same page a bulk_songs entry holds, with the neighbours worked out from
+                   this reader's list (no whole-book load per song). */
+                $song = $osSong;
+                $songId = $osId;
+                $songNavInjected = true;
+                $osPos = $osIndex[$osId];
+                $prevSong = isset($osList[$osPos - 1]) ? $osList[$osPos - 1] : null;
+                $nextSong = isset($osList[$osPos + 1]) ? $osList[$osPos + 1] : null;
+                ob_start();
+                require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pages' . DIRECTORY_SEPARATOR . 'song.php';
+                $osHtml = ob_get_clean();
+                $osResults[] = ['id' => $osId, 'status' => 'ok', 'version' => $osVersion, 'html' => $osHtml];
+            }
+            sendJson(['songbook' => $osBook, 'as' => $osAs, 'results' => $osResults], 200, 'private, no-store');
             break;
 
         /* -----------------------------------------------------------------
