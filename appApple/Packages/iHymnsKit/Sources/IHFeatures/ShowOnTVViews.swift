@@ -7,31 +7,39 @@
 //
 // DETAILED: R1 (#2345). Every button calls `RemoteLinkController.shared.showOnTV(_:)`; nothing here
 // sends a message itself, so the "read first, send once" rules live in `ShowOnTVFlow` alone. The
-// buttons exist only when a TV is paired. The "may not show it" answer explains the TV's own sign-in
+// button is ALWAYS there (D-075, #2381): with no TV paired it explains in two lines and opens the
+// pairing screen, so nobody has to find the TV Remote section first; a device-only switch in
+// Settings hides it for people with no TV. The "may not show it" answer explains the TV's own sign-in
 // (S2): the TV shows a code, and the phone is asked to approve it.
+import IHDesign
 import IHModels
 import SwiftUI
 
 /// A "Show on TV" button for toolbars and menus.
 public struct ShowOnTVButton: View {
+    /// The device-only Settings switch that hides the button (D-075). On unless turned off.
+    public static let showButtonKey = "ihShowTVButton"
+
     let songId: SongID
     private let link = RemoteLinkController.shared
+    @AppStorage(ShowOnTVButton.showButtonKey) private var showButton = true
 
     public init(songId: SongID) { self.songId = songId }
 
     public var body: some View {
-        if link.hasPairedTV {
+        if showButton {
             Button { link.showOnTV(songId) } label: {
                 Label("Show on TV", systemImage: "appletv")
             }
             .disabled(link.isShowing)
-            .accessibilityHint("Shows this song on your paired TV")
+            .accessibilityHint(link.hasPairedTV ? "Shows this song on your paired TV" : "Explains how to pair a TV, then shows this song on it")
+            .accessibilityIdentifier("song.showOnTV")
         }
     }
 }
 
 extension View {
-    /// Adds "Show on TV" to a song row's long-press menu when a TV is paired.
+    /// Adds "Show on TV" to a song row's long-press menu.
     @ViewBuilder
     public func showOnTVContextMenu(songId: SongID) -> some View {
         #if os(tvOS) || os(watchOS)
@@ -42,14 +50,18 @@ extension View {
     }
 
     /// The questions "Show on TV" may ask. Applied ONCE, at the app root.
-    func remoteLinkPrompts() -> some View { modifier(RemoteLinkPrompts()) }
+    func remoteLinkPrompts(rootViewModel: AppRootViewModel) -> some View { modifier(RemoteLinkPrompts(rootViewModel: rootViewModel)) }
 }
 
 private struct RemoteLinkPrompts: ViewModifier {
+    let rootViewModel: AppRootViewModel
     private let link = RemoteLinkController.shared
+    /// "Pair a TV" from the no-TV question opens the pairing screen in a sheet (D-075).
+    @State private var isPairing = false
 
     func body(content: Content) -> some View {
         content
+            .sheet(isPresented: $isPairing) { TVRemoteSheet(rootViewModel: rootViewModel) }
             .confirmationDialog(
                 title, isPresented: isShowing, titleVisibility: .visible, presenting: link.prompt
             ) { prompt in
@@ -69,7 +81,7 @@ private struct RemoteLinkPrompts: ViewModifier {
         case .confirmReplace: return "Replace what is on the TV?"
         case .notAvailable: return "The TV may not show this song"
         case .unreachable, .notConfirmed: return "The TV did not answer"
-        case .noTV: return "No TV paired"
+        case .noTV: return "Show on TV"
         case nil: return ""
         }
     }
@@ -88,7 +100,10 @@ private struct RemoteLinkPrompts: ViewModifier {
         case .notConfirmed(_, let songId):
             Button("Try again") { link.dismissPrompt(); link.showOnTV(songId) }
             Button("Cancel", role: .cancel) { link.dismissPrompt() }
-        case .notAvailable, .unreachable, .noTV:
+        case .noTV:
+            Button("Pair a TV") { link.dismissPrompt(); isPairing = true }
+            Button("Not Now", role: .cancel) { link.dismissPrompt() }
+        case .notAvailable, .unreachable:
             Button("OK", role: .cancel) { link.dismissPrompt() }
         }
     }
@@ -101,7 +116,23 @@ private struct RemoteLinkPrompts: ViewModifier {
             return "\(tv) is not signed in for this song. On the TV open Settings, then Account, then Sign in. It shows a code, and this phone will ask you to approve it."
         case .unreachable(let tv): return "Could not reach \(tv ?? "the TV"). Check that it is on and on the same Wi-Fi."
         case .notConfirmed(let tv, _): return "\(tv) did not confirm the song. It was sent once and was not sent again."
-        case .noTV: return "Pair a TV first, in the Live tab under TV Remote."
+        case .noTV: return RemoteLinkController.noTVExplanation
         }
+    }
+}
+
+/// The full TV remote (and pairing) in a sheet, reachable from a song or from the "now showing" bar.
+struct TVRemoteSheet: View {
+    let rootViewModel: AppRootViewModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            RemoteControlView(rootViewModel: rootViewModel)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                }
+        }
+        .ihSheetScope()
     }
 }

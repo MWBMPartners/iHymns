@@ -12,6 +12,7 @@ with none of the behind-the-scenes technical detail.
 
 ## 1.4.0 — 28 September 2026
 
+- **Show on TV is always there** — The **Show on TV** button is now on every song, even before you have paired a TV; tapping it explains what to do and takes you to pairing. Tap the little "now showing" bar at the bottom to open the full TV remote. If you have no Apple TV, switch the button off in Settings.
 - **Buttons step aside while you read** — On iPhone and iPad the buttons under a song slide away as you scroll down through the words and come back when you scroll up or tap. Turn this off in Settings with **Hide Buttons While Reading**. They never hide while VoiceOver is on.
 - **One "Aa" button for reading songs** — On iPhone, iPad, Mac and Apple Vision, tap **Aa** on a song to change the text size, the letter style (Plain, Book or Dyslexia-Friendly), the space between lines and whether chords show. You can also pinch the words to make them bigger or smaller. Words now start a little larger, follow your phone's own text size, and use plain letters unless you choose Book. The song buttons are now Aa, Favourite, Add to Set List and Show on TV, with Compare, Save for Offline and Share under the **...** menu.
 - **Songs open with the words first** — On iPhone, iPad, Mac and Apple Vision a song now shows its title once, in full, with its number, songbook and writer on one line underneath. The words come next, with the copyright line right under them, and the other details wait at the end under **About this song**.

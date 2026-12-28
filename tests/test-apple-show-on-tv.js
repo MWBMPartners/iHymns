@@ -103,7 +103,7 @@ export function checkAll(files) {
     const root = get('RootContainerView'), shell = get('AdaptiveTabShell');
     if (!shell || !/TVNowShowingBar\(/.test(shell)) p6.push('AdaptiveTabShell has no TVNowShowingBar');
     if (!root || !/TVNowShowingBar\(/.test(root)) p6.push('RootContainerView has no TVNowShowingBar');
-    if (!root || !/\.remoteLinkPrompts\(\)/.test(root)) p6.push('RootContainerView does not show the Show-on-TV questions');
+    if (!root || !/\.remoteLinkPrompts\(rootViewModel: viewModel\)/.test(root)) p6.push('RootContainerView does not show the Show-on-TV questions');
     if (!root || !/\.task\s*\{\s*await RemoteLinkController\.shared\.prepare\(\)/.test(root)) p6.push('the saved TVs are not read in the first-screen task');
     if (!root || !/RemoteLinkController\.shared\.setScenePhaseActive/.test(root)) p6.push('the scene phase does not reach the link');
     out['bar, questions and scene wiring'] = p6;
@@ -113,7 +113,9 @@ export function checkAll(files) {
     if (!get('SongDetailToolbar') || !/ShowOnTVButton\(/.test(get('SongDetailToolbar'))) p7.push('the song page has no Show on TV button');
     if (!get('SongSummaryRow') || !/showOnTVContextMenu\(/.test(get('SongSummaryRow'))) p7.push('song rows have no Show on TV menu item');
     const views = get('ShowOnTVViews');
-    if (!views || !/link\.hasPairedTV/.test(views)) p7.push('the button is offered even when no TV is paired');
+    if (!views || /if\s+link\.hasPairedTV\s*\{/.test(views)) p7.push('the button is hidden until a TV is paired (D-075: it is always visible)');
+    const ctl = get('RemoteLinkController');
+    if (!ctl || !/if !hasPairedTV \{\s*prompt = \.noTV\s*return\s*\}/.test(ctl)) p7.push('with no TV paired the button must explain and offer pairing without starting networking');
     out['Show on TV is offered where people read songs'] = p7;
 
     // 8
@@ -152,7 +154,7 @@ const cases = [
     ['read first, send once', () => mutate('ShowOnTVFlow', (s) => s.replace('guard let before = await link.waitForControlling', 'await link.send(.ping)\n        guard let before = await link.waitForControlling'))],
     ['read first, send once', () => mutate('ShowOnTVFlow', (s) => s.replace('if let reread = await link.waitForControlling', 'await link.send(.selectSong(songId: songId, componentIndex: nil, lineIndex: nil))\n        if let reread = await link.waitForControlling'))],
     ['the flow touches no network type', () => mutate('ShowOnTVFlow', (s) => s + '\nlet x = URLSession.shared\n')],
-    ['bar, questions and scene wiring', () => mutate('RootContainerView', (s) => s.replace('.remoteLinkPrompts()', ''))],
+    ['bar, questions and scene wiring', () => mutate('RootContainerView', (s) => s.replace('.remoteLinkPrompts(rootViewModel: viewModel)', ''))],
     ['bar, questions and scene wiring', () => mutate('AdaptiveTabShell', (s) => s.replace('TVNowShowingBar(', 'Text('))],
     ['Show on TV is offered where people read songs', () => mutate('SongDetailToolbar', (s) => s.replace('ShowOnTVButton(', 'Text('))],
     ['Show on TV is offered where people read songs', () => mutate('SongSummaryRow', (s) => s.replace('.showOnTVContextMenu(', '.accessibilityHint('))],

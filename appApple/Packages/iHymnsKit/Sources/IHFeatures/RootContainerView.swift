@@ -238,7 +238,7 @@ public struct RootContainerView: View {
             // R1 (#2345): reads the saved-TV list after the first screen (no networking), and shows
             // the questions "Show on TV" may ask.
             .task { await RemoteLinkController.shared.prepare() }
-            .remoteLinkPrompts()
+            .remoteLinkPrompts(rootViewModel: viewModel)
             .mergeAskDialog(viewModel) // #2300 A6
             .deletionCancelledNotice(viewModel) // #2300 A7
     }

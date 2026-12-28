@@ -68,6 +68,16 @@ struct RemoteLinkControllerTests {
         #expect(result == .needs(.noTV))
     }
 
+    @Test("the button with no TV paired shows the pairing question at once and builds no link (D-075)")
+    func buttonWithNoTVExplainsWithoutNetworking() async {
+        let (controller, _) = await makeController()
+        controller.showOnTV(SongID(rawValue: "MP-1008")!)
+        #expect(controller.prompt == .noTV)
+        #expect(!controller.hasCoordinator)
+        #expect(!controller.isShowing)
+        #expect(RemoteLinkController.noTVExplanation.split(separator: "\n").count == 2)
+    }
+
     @Test("with two TVs paired and none connected, Show on TV asks which")
     func twoTVsAsk() async {
         let (controller, _) = await makeController(records: [

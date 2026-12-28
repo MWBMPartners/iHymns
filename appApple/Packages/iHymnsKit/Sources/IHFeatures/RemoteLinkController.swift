@@ -43,6 +43,9 @@ public final class RemoteLinkController {
         public var id: String { fingerprint }
     }
 
+    /// The two lines shown when "Show on TV" is tapped with no TV paired (D-075).
+    public static let noTVExplanation = "Show on TV puts this song on your Apple TV's big screen.\nFirst pair your TV: open iHymns on the TV, then scan the code it shows."
+
     public var prompt: Prompt?
     /// True while one "Show on TV" is being worked out (a second tap does nothing: no double send).
     public private(set) var isShowing = false
@@ -146,6 +149,12 @@ public final class RemoteLinkController {
 
     /// "Show on TV" from a button. Returns at once; the result is `prompt` (or nothing, on success).
     public func showOnTV(_ songId: SongID) {
+        // No TV paired: explain and offer pairing straight away, WITHOUT starting any networking, so the
+        // phone's local-network question never appears before the person has chosen to pair (D-075).
+        if !hasPairedTV {
+            prompt = .noTV
+            return
+        }
         Task { _ = await showOnTV(songId, interactive: true, confirmedReplace: false) }
     }
 

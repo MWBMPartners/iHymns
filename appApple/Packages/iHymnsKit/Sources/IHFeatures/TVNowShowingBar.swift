@@ -16,19 +16,29 @@ import SwiftUI
 public struct TVNowShowingBar: View {
     let rootViewModel: AppRootViewModel
     private let link = RemoteLinkController.shared
+    /// Tapping the bar opens the full remote (#2381).
+    @State private var isOpeningRemote = false
 
     public init(rootViewModel: AppRootViewModel) { self.rootViewModel = rootViewModel }
 
     public var body: some View {
         if let showing = link.nowShowing {
             HStack(spacing: 12) {
-                Image(systemName: "appletv").accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(showing.tvName).font(.subheadline.weight(.semibold))
-                    Text(subtitle(showing)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Button { isOpeningRemote = true } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "appletv").accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(showing.tvName).font(.subheadline.weight(.semibold))
+                            Text(subtitle(showing)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        Spacer(minLength: 8)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .accessibilityElement(children: .combine)
-                Spacer(minLength: 8)
+                .accessibilityHint("Opens the TV remote")
                 if showing.link == .connected {
                     Button { link.previousSection() } label: {
                         Image(systemName: "backward.fill").frame(minWidth: 44, minHeight: 44)
@@ -46,6 +56,7 @@ public struct TVNowShowingBar: View {
             .padding(.vertical, 4)
             .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14))
             .padding(.horizontal, 12)
+            .sheet(isPresented: $isOpeningRemote) { TVRemoteSheet(rootViewModel: rootViewModel) }
         }
     }
 
@@ -54,10 +65,11 @@ public struct TVNowShowingBar: View {
         case .connecting: return "Connecting…"
         case .reconnecting: return "Reconnecting…"
         case .connected:
-            guard showing.songId != nil else { return "Nothing on the screen" }
+            // "Connected" is written in words, never only a coloured dot (#2381, WCAG 1.4.1).
+            guard showing.songId != nil else { return "Connected · Nothing on the screen" }
             var songs: [SongSummary]?
             if case .loaded(let loaded) = rootViewModel.catalogueLoadState { songs = loaded }
-            return RemoteAppearanceRules.displayTitle(for: showing.songId, in: songs) ?? "Loading song name…"
+            return "Connected · " + (RemoteAppearanceRules.displayTitle(for: showing.songId, in: songs) ?? "Loading song name…")
         }
     }
 }

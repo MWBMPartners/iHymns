@@ -182,6 +182,28 @@ const RULES = [
         },
         breakIt: (f) => mapFile(f, 'enum ReadingChromeRules', (s) => s.replace('guard enabled, !voiceOverRunning else { return false }', 'guard enabled else { return false }')),
     },
+    {
+        name: 'D-075 Show on TV is always visible; with no TV it explains in two lines and opens pairing; the bar opens the remote and says "Connected" in words',
+        check(files) {
+            const p = [];
+            const btn = structBody(fileDeclaring(files, 'struct ShowOnTVButton')?.[1] ?? '', 'ShowOnTVButton');
+            if (/if\s+link\.hasPairedTV/.test(btn)) p.push('the button is hidden until a TV is paired');
+            if (!/@AppStorage\(ShowOnTVButton\.showButtonKey\)|@AppStorage\(ShowOnTVButton\.showButtonKey\)/.test(btn)) p.push('no device-only switch to hide the button');
+            const ctl = fileDeclaring(files, 'class RemoteLinkController')?.[1] ?? '';
+            if (!/if !hasPairedTV \{\s*prompt = \.noTV\s*return\s*\}/.test(ctl)) p.push('no-TV tap does not go straight to the explanation');
+            const expl = /noTVExplanation = "([^"]+)"/.exec(ctl)?.[1] ?? '';
+            if ((expl.match(/\\n/g) ?? []).length !== 1) p.push('the no-TV explanation is not exactly two lines');
+            const prompts = fileDeclaring(files, 'struct RemoteLinkPrompts')?.[1] ?? '';
+            if (!/Button\("Pair a TV"\)/.test(prompts) || !/TVRemoteSheet\(rootViewModel: rootViewModel\)/.test(prompts)) p.push('the no-TV question does not open pairing');
+            const bar = fileDeclaring(files, 'struct TVNowShowingBar')?.[1] ?? '';
+            if (!/isOpeningRemote = true/.test(bar) || !/TVRemoteSheet\(rootViewModel: rootViewModel\)/.test(bar)) p.push('tapping the now-showing bar does not open the full remote');
+            if (!/"Connected · /.test(bar)) p.push('"Connected" is not written in words');
+            const sets = fileDeclaring(files, 'struct SettingsView')?.[1] ?? '';
+            if (!/Toggle\("Show the TV Button on Songs"/.test(sets)) p.push('Settings cannot hide the TV button');
+            return p;
+        },
+        breakIt: (f) => mapFile(f, 'class RemoteLinkController', (s) => s.replace('prompt = .noTV\n            return', 'break')),
+    },
 ];
 
 /** Replace the source of the file declaring `decl` using `fn`. */
