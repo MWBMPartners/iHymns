@@ -144,6 +144,7 @@ public struct SongDetailView: View {
         // D-079: the page draws the title in full; the bar shows it only once the page's own has scrolled away.
         .navigationTitle(SongHeaderRules.barShowsTitle(scrollOffset: scrollOffset) ? navigationTitleText : "")
         .task { await viewModel.loadIfNeeded() }
+        .keepScreenAwakeWhileOpen() // D-027
         // PR-10 (#1426) — the native `live-follow.js initSongPage` broadcast
         // hook: a no-op unless this device is currently hosting.
         .task { rootViewModel.liveSongViewed(songId) }

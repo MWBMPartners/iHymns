@@ -67,9 +67,13 @@ struct SongReadingOptionsView: View {
                             textScale = IHReadingSize.smaller(textScale)
                         } label: { Label("Smaller Text", systemImage: "textformat.size.smaller").labelStyle(.iconOnly) }
                             .disabled(textScale <= IHReadingSize.minScale)
+                        #if os(tvOS)
+                        Text("\(Int((textScale * 100).rounded()))%").frame(maxWidth: .infinity)
+                        #else
                         Slider(value: $textScale, in: IHReadingSize.minScale...IHReadingSize.maxScale, step: IHReadingSize.step)
                             .accessibilityLabel("Text Size")
                             .accessibilityValue("\(Int((textScale * 100).rounded())) percent")
+                        #endif
                         Button {
                             textScale = IHReadingSize.bigger(textScale)
                         } label: { Label("Larger Text", systemImage: "textformat.size.larger").labelStyle(.iconOnly) }

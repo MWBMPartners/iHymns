@@ -204,6 +204,24 @@ const RULES = [
         },
         breakIt: (f) => mapFile(f, 'class RemoteLinkController', (s) => s.replace('prompt = .noTV\n            return', 'break')),
     },
+    {
+        name: 'D-027 the screen stays awake while a song is open; the Mac View menu has bigger, smaller and actual size',
+        check(files) {
+            const p = [];
+            const view = fileDeclaring(files, 'struct SongDetailView\\b: View')?.[1] ?? '';
+            if (!/\.keepScreenAwakeWhileOpen\(\)/.test(view)) p.push('the song screen does not keep the screen awake');
+            const ka = fileDeclaring(files, 'struct SongKeepAwakeModifier')?.[1] ?? '';
+            if (!/KeepAwakeLedger\.shared\.hold\(owner\)/.test(ka) || !/\.onDisappear \{ KeepAwakeLedger\.shared\.release\(owner\) \}/.test(ka)) p.push('the awake switch is not held and released');
+            if (!/scenePhase == \.active/.test(ka) || !/ihContentScopeDidReset/.test(ka)) p.push('the awake switch is not let go on background or sign-out');
+            if (!/owner = "song-" \+ UUID\(\)\.uuidString/.test(ka)) p.push('two open song screens would share one awake owner');
+            const app = fileDeclaring(files, 'struct IHymnsApp')?.[1] ?? '';
+            for (const need of ['Bigger Text', 'Smaller Text', 'Actual Size']) if (!app.includes('Button("' + need + '")')) p.push('the Mac View menu lacks ' + need);
+            if (!/IHReadingSize\.bigger\(readingScale\)/.test(app) || !/IHReadingSize\.smaller\(readingScale\)/.test(app)) p.push('the Mac size commands skip the tested clamp');
+            if (!/CommandGroup\(after: \.toolbar\)/.test(app)) p.push('the size commands are not in the View menu');
+            return p;
+        },
+        breakIt: (f) => mapFile(f, 'struct SongKeepAwakeModifier', (s) => s.replace('.onDisappear { KeepAwakeLedger.shared.release(owner) }', '')),
+    },
 ];
 
 /** Replace the source of the file declaring `decl` using `fn`. */

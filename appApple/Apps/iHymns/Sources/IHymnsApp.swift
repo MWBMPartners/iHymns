@@ -169,12 +169,27 @@ struct IHymnsApp: App {
     /// The focused window's navigation state, for the Mac menu commands below.
     @FocusedValue(\.ihWindowNavigation) private var navigationState
 
+    #if os(macOS)
+    /// The size of the words of a song (the same value the "Aa" panel changes); used by the View menu.
+    @AppStorage(IHReadingKeys.textScale) private var readingScale = 1.0
+    #endif
+
     var body: some Scene {
         WindowGroup {
             WindowRootView(rootViewModel: rootViewModel, registry: windowRegistry, presenter: phonePresenter)
         }
         #if os(macOS)
         .commands {
+            // #2380 — View menu: bigger, smaller and actual size for the words of a song. The same stored
+            // size the "Aa" panel and pinching change, through the same tested clamp.
+            CommandGroup(after: .toolbar) {
+                Button("Bigger Text") { readingScale = IHReadingSize.bigger(readingScale) }
+                    .keyboardShortcut("+", modifiers: .command)
+                Button("Smaller Text") { readingScale = IHReadingSize.smaller(readingScale) }
+                    .keyboardShortcut("-", modifiers: .command)
+                Button("Actual Size") { readingScale = 1 }
+                    .keyboardShortcut("0", modifiers: .command)
+            }
             // #185 — "Go" menu: ⌘1…⌘7 jump straight to a top-level section,
             // mirroring `RootSection.keyboardShortcutDigit`'s numbering so
             // the menu and this list can never silently drift apart.

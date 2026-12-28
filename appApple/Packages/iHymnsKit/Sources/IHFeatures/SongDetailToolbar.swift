@@ -102,37 +102,47 @@ struct SongMoreMenu: View {
     let presentation: SongPresentationState
 
     var body: some View {
+        #if os(watchOS)
+        // The Watch never shows this screen, but the package compiles for it; `Menu` does not exist there.
+        EmptyView()
+        #else
         Menu {
-            Button(action: onCompare) {
-                Label("Compare With…", systemImage: "rectangle.split.2x1")
-            }
-            .disabled(!isLoaded)
-
-            Button(action: onToggleOfflineSave) {
-                Label(
-                    isSavedOffline ? "Remove Downloaded Copy" : "Save for Offline",
-                    systemImage: isSavedOffline ? "checkmark.circle.fill" : "arrow.down.circle"
-                )
-            }
-
-            #if !os(tvOS)
-            if let shareURL {
-                if let shareTitle {
-                    ShareLink(item: shareURL, preview: SharePreview(shareTitle)) {
-                        Label("Share", systemImage: "square.and.arrow.up")
-                    }
-                } else {
-                    ShareLink(item: shareURL) {
-                        Label("Share", systemImage: "square.and.arrow.up")
-                    }
-                }
-            }
-            #endif
-
-            SongPresentationMenuItems(songId: songId, state: presentation)
+            items
         } label: {
             Label("More", systemImage: "ellipsis.circle")
         }
         .accessibilityIdentifier("song.more")
+        #endif
+    }
+
+    @ViewBuilder
+    private var items: some View {
+        Button(action: onCompare) {
+            Label("Compare With…", systemImage: "rectangle.split.2x1")
+        }
+        .disabled(!isLoaded)
+
+        Button(action: onToggleOfflineSave) {
+            Label(
+                isSavedOffline ? "Remove Downloaded Copy" : "Save for Offline",
+                systemImage: isSavedOffline ? "checkmark.circle.fill" : "arrow.down.circle"
+            )
+        }
+
+        #if !os(tvOS)
+        if let shareURL {
+            if let shareTitle {
+                ShareLink(item: shareURL, preview: SharePreview(shareTitle)) {
+                    Label("Share", systemImage: "square.and.arrow.up")
+                }
+            } else {
+                ShareLink(item: shareURL) {
+                    Label("Share", systemImage: "square.and.arrow.up")
+                }
+            }
+        }
+        #endif
+
+        SongPresentationMenuItems(songId: songId, state: presentation)
     }
 }

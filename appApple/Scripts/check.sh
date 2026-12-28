@@ -315,6 +315,8 @@ step_build_macos() { xcb_unsigned iHymns 'platform=macOS,arch=arm64'; }
 # This is the build CI cannot afford: it also builds the embedded Watch app, which needs the watchOS runtime.
 step_build_ios_app() { xcb_unsigned iHymns 'generic/platform=iOS Simulator'; }
 step_build_tvos() { xcb_unsigned iHymnsTV 'generic/platform=tvOS Simulator'; }
+# Apple Vision (#2382 step 1): unsigned, for the Vision Simulator, so a song-screen change cannot break it unseen.
+step_build_visionos() { xcb_unsigned iHymns 'generic/platform=visionOS Simulator'; }
 
 step_kit_ios() {
     ( cd "$KIT_DIR" && swift build \
@@ -337,6 +339,7 @@ cmd_build() {
     run_step build-macos step_build_macos
     run_step build-ios-app-with-watch step_build_ios_app
     run_step build-tvos step_build_tvos
+    run_step build-visionos step_build_visionos
     run_step kit-ios step_kit_ios
     run_step kit-watchos step_kit_watchos
 }
