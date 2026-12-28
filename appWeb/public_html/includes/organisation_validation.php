@@ -38,7 +38,22 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
 /* tblOrganisationMembers.Role allowlist — shared between both surfaces. */
 if (!defined('IHYMNS_ORG_MEMBER_ROLES_DEFINED')) {
     define('IHYMNS_ORG_MEMBER_ROLES_DEFINED', true);
-    define('ORG_MEMBER_ROLES', ['member', 'admin', 'owner']);
+    /* 'service_leader' (#2423, D-135): may start, drive and end that church's live services and NOTHING else.
+       It is a VARCHAR vocabulary value (rule #20), so it needs no schema change. */
+    define('ORG_MEMBER_ROLES', ['member', 'service_leader', 'admin', 'owner']);
+    /* Plain-words labels for the role names (what a person sees in a picker). The stored value never changes. */
+    define('ORG_MEMBER_ROLE_LABELS', [
+        'member'         => 'Member',
+        'service_leader' => 'Service leader',
+        'admin'          => 'Admin',
+        'owner'          => 'Owner',
+    ]);
+}
+
+/** Plain label for a stored church role ('service_leader' -> 'Service leader'); unknown values pass through. */
+function orgMemberRoleLabel(string $role): string
+{
+    return ORG_MEMBER_ROLE_LABELS[$role] ?? $role;
 }
 
 /**

@@ -135,7 +135,7 @@ if (preg_match_all($sentinelRe, $src, $sm, PREG_SET_ORDER)) {
         }
         $pageSrc = preg_replace('~/\*.*?\*/~s', '', (string) file_get_contents($page)) ?? '';
         $sentinelChecked++;
-        if (!str_contains($pageSrc, 'userIsOrgAdminOf')) {
+        if (!str_contains($pageSrc, 'userIsOrgAdminOf') && !str_contains($pageSrc, 'userCanLeadServicesOf')) {
             $failures[] = sprintf(
                 "%s.php — nav row carries the 'org_admin' sentinel (also visible to org admins) "
                 . "but the page never calls userIsOrgAdminOf(). The menu would advertise access the page 403s.",

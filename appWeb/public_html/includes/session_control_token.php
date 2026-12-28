@@ -145,7 +145,7 @@ function serviceMode_userCanOperate(int $userId, string $role, int $sessionOrgId
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'entitlements.php';
     return ($role === 'global_admin' || $role === 'admin')
         || $sessionHostUserId === $userId
-        || in_array($sessionOrgId, userIsOrgAdminOf($userId), true);
+        || in_array($sessionOrgId, userCanLeadServicesOf($userId), true);
 }
 
 /**

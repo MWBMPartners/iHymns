@@ -608,6 +608,46 @@ function userIsOrgAdminOf(?int $userId): array
     }
 }
 
+/**
+ * Church ids where this person is marked "Service leader" (#2423, D-135). A leader may start, drive and end that
+ * church's live services and nothing else: this is deliberately NOT part of userIsOrgAdminOf(), so a leader gains
+ * no admin right anywhere. Fails closed ([]) on any error.
+ *
+ * @return int[]
+ */
+function userIsServiceLeaderOf(?int $userId): array
+{
+    if (!$userId || $userId <= 0) return [];
+    try {
+        $db = getDbMysqli();
+        $stmt = $db->prepare(
+            "SELECT OrgId FROM tblOrganisationMembers WHERE UserId = ? AND Role = 'service_leader'"
+        );
+        $stmt->bind_param('i', $userId);
+        $stmt->execute();
+        $orgIds = [];
+        $res = $stmt->get_result();
+        while ($row = $res->fetch_row()) {
+            $orgIds[] = (int)$row[0];
+        }
+        $stmt->close();
+        return $orgIds;
+    } catch (\Throwable $_e) {
+        return [];
+    }
+}
+
+/**
+ * Churches whose live services this person may run: the ones they administer plus the ones they lead (D-135).
+ * THE one place that answers it; the pages and the API both ask here (rules #22, #48).
+ *
+ * @return int[]
+ */
+function userCanLeadServicesOf(?int $userId): array
+{
+    return array_values(array_unique(array_merge(userIsOrgAdminOf($userId), userIsServiceLeaderOf($userId))));
+}
+
 function userHasOwnOrganisation(?int $userId): bool
 {
     return !empty(userIsOrgAdminOf($userId));

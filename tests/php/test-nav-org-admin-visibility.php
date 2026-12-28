@@ -45,6 +45,13 @@ function userIsOrgAdminOf(?int $userId): array
     // Only a real (non-null, positive) id ever resolves to memberships.
     return ($userId !== null && $userId > 0) ? ($GLOBALS['_stub_orgAdmin'] ?? []) : [];
 }
+/* The menu now asks "may this person run church services?" (admins plus Service leaders, D-135). The stub treats
+   the admin list as that whole answer, so these cases still prove the sentinel logic; the leader half is proved
+   over real requests in test-service-leader.php. */
+function userCanLeadServicesOf(?int $userId): array
+{
+    return userIsOrgAdminOf($userId);
+}
 
 require_once dirname(__DIR__, 2) . '/appWeb/public_html/manage/includes/admin-links.php';
 
