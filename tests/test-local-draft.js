@@ -141,7 +141,30 @@ bar.querySelector('button.btn-outline-secondary').click();
 ok('Delete removes the draft and the banner', M.readDraft(ts, 3, 'tunes', 'new') === null && !window.document.querySelector('[data-draft-banner]'));
 tf.querySelector('[name=title]').value = 'C'; h.flush();
 tf.dispatchEvent(new window.Event('submit', { cancelable: true }));
-ok('submitting the form deletes the draft', M.readDraft(ts, 3, 'tunes', 'new') === null);
+/* #2395: Submit is not a confirmed save — the draft is kept and only marked "sent". */
+ok('submitting the form keeps the draft (not yet a confirmed save)', M.readDraft(ts, 3, 'tunes', 'new') !== null);
+ok('...and marks it as sent', typeof M.readDraft(ts, 3, 'tunes', 'new').sentAt === 'number');
+/* The page comes back (reload after the POST). No success message, or an error: draft is offered back. */
+const bodyNow = window.document.body;
+const back1 = mkForm('<input name="title" value="A"><button type="submit">Save</button>');
+const h2 = M.trackDraft(back1, 'tunes:new', { storage: ts, userId: 3, now: () => 9 });
+const bar2 = h2.offer();
+ok('after a page with no success message the draft is offered back', !!bar2 && M.readDraft(ts, 3, 'tunes', 'new') !== null);
+ok('...and is no longer marked as sent', M.readDraft(ts, 3, 'tunes', 'new').sentAt === undefined);
+bar2 && bar2.remove();
+const errBox = window.document.createElement('div'); errBox.className = 'alert alert-danger'; errBox.textContent = 'Save failed'; bodyNow.appendChild(errBox);
+back1.dispatchEvent(new window.Event('submit', { cancelable: true }));
+const h3 = M.trackDraft(back1, 'tunes:new', { storage: ts, userId: 3, now: () => 10 });
+const bar3 = h3.offer();
+ok('a page showing an error keeps the draft and offers it', !!bar3 && M.readDraft(ts, 3, 'tunes', 'new') !== null);
+bar3 && bar3.remove(); errBox.remove();
+back1.dispatchEvent(new window.Event('submit', { cancelable: true }));
+const okBox = window.document.createElement('div'); okBox.className = 'alert alert-success'; okBox.textContent = 'Saved'; bodyNow.appendChild(okBox);
+const h4 = M.trackDraft(back1, 'tunes:new', { storage: ts, userId: 3, now: () => 11 });
+const bar4 = h4.offer();
+ok('a page showing a success message deletes the draft', bar4 === null && M.readDraft(ts, 3, 'tunes', 'new') === null);
+okBox.remove();
+ok('an explicit remove() (a confirmed AJAX save) deletes the draft', (() => { tf.querySelector('[name=title]').value = 'D'; h.flush(); h.remove(); return M.readDraft(ts, 3, 'tunes', 'new') === null; })());
 
 /* wiring derived from the tree */
 const owner = fs.readFileSync(path.join(JS, 'modules', 'account-data-owner.js'), 'utf8');

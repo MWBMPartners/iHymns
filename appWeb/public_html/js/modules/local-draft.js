@@ -198,6 +198,16 @@ export function conflictingKeys(draft, currentValues) {
         && !same(currentValues[e.key], e.base)).map((e) => e.key);
 }
 
+/**
+ * Did the page we just arrived on report a successful save? (#2395) A success
+ * message (.alert-success or [data-save-confirmed]) and no error message.
+ */
+export function saveConfirmed(doc) {
+    if (!doc || typeof doc.querySelector !== 'function') return false;
+    if (doc.querySelector('.alert-danger, [data-save-failed]')) return false;
+    return !!doc.querySelector('.alert-success, [data-save-confirmed]');
+}
+
 /** Put draft values back into the form's controls. Leaves it dirty; never saves. Returns the number applied. */
 export function applyDraft(form, draft) {
     const byKey = {};
@@ -247,11 +257,28 @@ export function trackDraft(form, spec, { storage, userId, setTimer = setTimeout,
     };
     form.addEventListener('input', onChange);
     form.addEventListener('change', onChange);
-    form.addEventListener('submit', remove);
+    /* #2395 — pressing Save is NOT a confirmed save: the server may refuse it, or
+       send the person to sign in again. So Submit only marks the draft "sent"; it is
+       deleted when the next page shows a success message (see offer()) or when a
+       caller reports a confirmed save by calling remove(). */
+    const markSent = () => {
+        if (timer !== null) { clearTimer(timer); timer = null; flush(); }
+        const d = readDraft(storage, userId, scope, record);
+        if (!d) return;
+        d.sentAt = now();
+        try { storage.setItem(draftKey(userId, scope, record), JSON.stringify(d)); } catch (_e) { /* keep the draft as it was */ }
+    };
+    form.addEventListener('submit', markSent);
     const offer = () => {
         const d = readDraft(storage, userId, scope, record);
         if (!d) return null;
         const doc = form.ownerDocument;
+        if (typeof d.sentAt === 'number') {
+            if (saveConfirmed(doc)) { removeDraft(storage, userId, scope, record); return null; }
+            /* Not confirmed (error page, sign-in page, no message): keep it and offer it back. */
+            delete d.sentAt;
+            try { storage.setItem(draftKey(userId, scope, record), JSON.stringify(d)); } catch (_e) { /* ignore */ }
+        }
         const bar = doc.createElement('div');
         bar.className = 'alert alert-warning d-flex flex-wrap gap-2 align-items-center';
         bar.setAttribute('role', 'status');
@@ -276,7 +303,7 @@ export function trackDraft(form, spec, { storage, userId, setTimer = setTimeout,
     const stop = () => {
         form.removeEventListener('input', onChange);
         form.removeEventListener('change', onChange);
-        form.removeEventListener('submit', remove);
+        form.removeEventListener('submit', markSent);
         if (timer !== null) { clearTimer(timer); timer = null; }
     };
     return { flush, remove, offer, stop };
