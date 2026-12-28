@@ -199,18 +199,34 @@ $_SESSION['admin_token_checked'] = time() - 600;
 chk('the next page is not signed out', adminSessionBacked(time()) === true);
 
 say("4 - the migration fills existing rows\n");
-$db->query('ALTER TABLE tblApiTokens DROP COLUMN AdminLastUsedAt');
+$db->query("ALTER TABLE tblApiTokens DROP COLUMN AdminLastUsedAt");
 $tt = bin2hex(random_bytes(32)); $hh = hash('sha256', $tt);
 $exp = gmdate('Y-m-d H:i:s', time() + 86400); $seen = gmdate('Y-m-d H:i:s', time() - 3600);
 $s = $db->prepare('INSERT INTO tblApiTokens (UserId, Token, ExpiresAt, LastSeenAt) VALUES (1,?,?,?)'); $s->bind_param('sss', $hh, $exp, $seen); $s->execute(); $s->close();
-$mig = (string)file_get_contents($repo . '/appWeb/.sql/migrate-admin-token-last-used.php');
-chk('the migration backfills when it adds the column', str_contains($mig, 'UPDATE `tblApiTokens`') && str_contains($mig, 'AdminLastUsedAt'));
-chk('the migration passes the port when defined', str_contains($mig, 'DB_PORT'));
-/* Run its core statements the same way it does. */
-$db->query("ALTER TABLE `tblApiTokens` ADD COLUMN `AdminLastUsedAt` DATETIME NULL DEFAULT NULL");
-if (preg_match('/\$mysql->query\(\s*"(UPDATE `tblApiTokens`[^"]+)"\s*\)/s', $mig, $m)) { $db->query($m[1]); }
+/* Round 3, item 13: run the REAL migration script (not a copy of its SQL) against this database. */
+define('DB_HOST', $p['host']); define('DB_USER', $p['user']); define('DB_PASS', $p['pass']);
+define('DB_NAME', $name); define('DB_PORT', (int)$p['port']);
+$migFile = $repo . '/appWeb/.sql/migrate-admin-token-last-used.php';
+$sentinel = static function () use ($db): bool {
+    return $db->query("SELECT 1 FROM tblAppSettings WHERE SettingKey = 'admin_token_backfill_done'")->fetch_row() !== null;
+};
+/* a failed backfill must be reported and must NOT count as done */
+$db->query('RENAME TABLE tblAppSettings TO tblAppSettings_gone');
+ob_start(); include $migFile; $out = (string)ob_get_clean();
+$db->query('RENAME TABLE tblAppSettings_gone TO tblAppSettings');
+chk('a failed backfill is reported as an ERROR, not as complete', str_contains($out, 'ERROR') && !str_contains($out, 'Migration complete'));
+chk('...and is not recorded as done', !$sentinel());
+chk('the column itself was added by that run', $db->query("SHOW COLUMNS FROM tblApiTokens LIKE 'AdminLastUsedAt'")->num_rows === 1);
+/* a re-run does the backfill */
+ob_start(); include $migFile; $out = (string)ob_get_clean();
+chk('a re-run completes', str_contains($out, 'Migration complete') && !str_contains($out, 'ERROR'));
 $r = $db->query("SELECT AdminLastUsedAt FROM tblApiTokens WHERE Token = '$hh'")->fetch_row();
 chk('an existing sign-in gets its last-seen time as the admin last-used time', ($r[0] ?? null) !== null && abs(strtotime($r[0] . ' UTC') - strtotime($seen . ' UTC')) < 5);
+chk('...and it is recorded as done', $sentinel());
+/* real data is never rewritten by a further run */
+$db->query("UPDATE tblApiTokens SET AdminLastUsedAt = '2020-01-01 00:00:00' WHERE Token = '$hh'");
+ob_start(); include $migFile; ob_end_clean();
+chk('a further run does not rewrite existing values', $db->query("SELECT AdminLastUsedAt FROM tblApiTokens WHERE Token = '$hh'")->fetch_row()[0] === '2020-01-01 00:00:00');
 
 $db->query("DROP DATABASE `$name`");
 exit($fail ? 1 : 0);

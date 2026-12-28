@@ -5387,12 +5387,23 @@ return [
                       . ' sign-in last opened an admin page. The &ldquo;Admin sign-in length&rdquo; setting needs it'
                       . ' to make people type their password again after the chosen time; until it is applied the'
                       . ' 30-day sign-in cookie signs people back in whatever the setting says. Additive and'
-                      . ' idempotent; existing rows stay empty (the sign-in&rsquo;s creation time is used until the'
-                      . ' admin area is next opened). Safe to re-run.',
+                      . ' idempotent. It also gives every sign-in that is live right now a starting value (the last'
+                      . ' time it was seen), so people who use the admin area every day are not asked for the password'
+                      . ' once. It only fills empty values, and it counts as applied only after that has worked; if it'
+                      . ' fails the card stays pending and a re-run does it again. Safe to re-run.',
             'button' => 'Run Admin Sign-in Last-used Migration',
         ],
         /* Read from the live schema (rule #19), never `=> true`. */
-        'probe' => static fn(\mysqli $db): bool => !_migProbe_columnExists($db, 'tblApiTokens', 'AdminLastUsedAt'),
+        'probe' => static function (\mysqli $db): bool {
+            if (!_migProbe_columnExists($db, 'tblApiTokens', 'AdminLastUsedAt')) { return true; }
+            /* The backfill counts as done only once its sentinel row exists (review round 3, item 12). */
+            try {
+                $r = $db->query("SELECT 1 FROM `tblAppSettings` WHERE `SettingKey` = 'admin_token_backfill_done' LIMIT 1");
+                return $r === false || $r->fetch_row() === null;
+            } catch (\Throwable $e) {
+                return true;
+            }
+        },
     ],
 
     /* #2401 / D-116 / D-117: the record of why and when old activity-log rows were shortened or blanked.

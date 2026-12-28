@@ -37,6 +37,7 @@ if (!$isCli && !defined('IHYMNS_SETUP_DASHBOARD')) {
     header('X-Content-Type-Options: nosniff');
     header('Cache-Control: no-store');
 }
+if (!function_exists('_migALU_output')) {
 function _migALU_output(string $m): void { global $isCli; echo $m . ($isCli ? "\n" : "<br>\n"); if (!$isCli) flush(); }
 function _migALU_columnExists(\mysqli $db, string $t, string $c): bool
 {
@@ -50,10 +51,14 @@ function _migALU_columnExists(\mysqli $db, string $t, string $c): bool
     $stmt->close();
     return $exists;
 }
+}
 
-$credFile = dirname(__DIR__) . DIRECTORY_SEPARATOR . '.auth' . DIRECTORY_SEPARATOR . 'db_credentials.php';
-if (!file_exists($credFile)) { _migALU_output("ERROR: MySQL credentials not found. Run install.php first."); return; }
-require_once $credFile;
+/* The setup page (and a test) may already have defined the connection; only read the file when not. */
+if (!defined('DB_HOST')) {
+    $credFile = dirname(__DIR__) . DIRECTORY_SEPARATOR . '.auth' . DIRECTORY_SEPARATOR . 'db_credentials.php';
+    if (!file_exists($credFile)) { _migALU_output("ERROR: MySQL credentials not found. Run install.php first."); return; }
+    require_once $credFile;
+}
 
 _migALU_output("");
 _migALU_output("=== iHymns — Admin sign-in last-used time (#2395) ===");
@@ -74,17 +79,34 @@ try {
                 COMMENT 'Last time this sign-in opened an admin (/manage) page, UTC. Drives the admin sign-in length setting (#2395, D-105). NULL = never; CreatedAt is used instead.'"
         );
         _migALU_output("  [OK] Added tblApiTokens.AdminLastUsedAt.");
-        /* Re-check finding 4: a sign-in that already exists has no admin last-used time, so the code would use
-           its CREATION time and ask a daily admin for the password once. Start every existing one at the last
-           time it was seen (else now). Only when the column was just added, so a re-run never rewrites real data. */
+    }
+
+    /* Re-check finding 4 / review round 3, item 12: a sign-in that already exists has no admin last-used time, so
+       the code would use its CREATION time and ask a daily admin for the password once. Start every existing live
+       one at the last time it was seen (else now). This only ever fills EMPTY values, so real data is never
+       rewritten, and it is recorded as done (tblAppSettings 'admin_token_backfill_done') ONLY after it worked:
+       a failed backfill leaves the card pending and a re-run does it again. */
+    $done = $mysql->prepare("SELECT 1 FROM `tblAppSettings` WHERE `SettingKey` = 'admin_token_backfill_done' LIMIT 1");
+    $done->execute();
+    $already = $done->get_result()->fetch_row() !== null;
+    $done->close();
+    if ($already) {
+        _migALU_output("  [SKIP] Existing sign-ins were already given a starting last-used time.");
+    } else {
+        $_aluSeen = _migALU_columnExists($mysql, 'tblApiTokens', 'LastSeenAt') ? 'COALESCE(`LastSeenAt`, UTC_TIMESTAMP())' : 'UTC_TIMESTAMP()';
         $mysql->query(
             "UPDATE `tblApiTokens`
-                SET `AdminLastUsedAt` = COALESCE(`LastSeenAt`, UTC_TIMESTAMP())
+                SET `AdminLastUsedAt` = $_aluSeen
               WHERE `AdminLastUsedAt` IS NULL AND `ExpiresAt` > UTC_TIMESTAMP()"
+        );
+        $mysql->query(
+            "INSERT INTO `tblAppSettings` (`SettingKey`, `SettingValue`, `Description`)
+             VALUES ('admin_token_backfill_done', '1', 'Existing sign-ins were given a starting admin last-used time (#2395).')
+             ON DUPLICATE KEY UPDATE `SettingValue` = '1'"
         );
         _migALU_output("  [OK] Gave the existing live sign-ins a starting last-used time.");
     }
     _migALU_output("Migration complete.");
 } catch (\mysqli_sql_exception $e) {
-    _migALU_output("ERROR: " . $e->getMessage());
+    _migALU_output("ERROR: " . $e->getMessage() . " - the backfill is NOT done; run this card again after fixing it.");
 }
