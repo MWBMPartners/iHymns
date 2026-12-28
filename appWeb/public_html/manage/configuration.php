@@ -1256,8 +1256,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                         $pdChansOut[] = $c;
                     }
                 }
+                /* #2419: written through the ONE writer the Access ready-made choices also use. */
+                $pdChansOut = pdScopeSetSites($db, $pdChansOut);
                 $pdCsv = $pdChansOut === [] ? 'none' : implode(',', $pdChansOut);
-                $saveSetting($db, PD_SCOPE_SETTING_KEY, $pdCsv);
                 if (function_exists('logActivity')) {
                     logActivity('app_setting.update', 'app_setting', PD_SCOPE_SETTING_KEY, ['channels' => $pdCsv], 'success');
                 }

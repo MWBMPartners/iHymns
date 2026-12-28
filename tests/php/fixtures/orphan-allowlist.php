@@ -554,6 +554,8 @@ return [
          * 500 (#1670): making a broken endpoint work does not give it a
          * caller.
          * --------------------------------------------------------------- */
+        'access_preset_overview'   => 'deliberate API twin of the ready-made access choices (#2419, D-132; rule #48); the Access Overview card calls the same includes/access_presets.php core directly, so nothing first-party calls the JSON twin yet',
+        'access_preset_preview'    => 'deliberate API twin of the ready-made access choices (#2419, D-132; rule #48); the Access Overview card calls the same includes/access_presets.php core directly, so nothing first-party calls the JSON twin yet',
         'user_access'              => 'dormant by design, rule #28/#20; content-gating family. 500-fix is #1670 — a fix is not a caller',
         'content_access'           => 'dormant by design, rule #28/#20; content-gating family',
         'admin_restrictions'       => 'dormant by design, rule #28/#20; content-gating family',

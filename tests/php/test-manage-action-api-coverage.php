@@ -701,6 +701,9 @@ $MAPPING = [
         'wizard_seed_restrictions' => 'web_only:gating-switches',
         'wizard_flip_gating'       => 'web_only:gating-switches',
         'wizard_rollback_gating'   => 'web_only:gating-switches',
+        /* #2419 (D-132): the ready-made access choices DO have an API twin (same core, same gate). */
+        'access_preset_apply'      => 'api:access_preset_apply',
+        'access_preset_undo'       => 'api:access_preset_undo',
     ],
 
     'groups.php' => [

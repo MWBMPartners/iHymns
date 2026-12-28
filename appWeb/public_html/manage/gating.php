@@ -260,6 +260,49 @@ if ($requestMethod === 'GET' && isset($_GET['action'])) {
 if ($requestMethod === 'POST') {
     $postAction = (string)($_POST['action'] ?? '');
 
+    /* #2419 (D-132): the ready-made access choices. Ordinary form posts (no JavaScript
+       needed): do the job through the ONE core (includes/access_presets.php, also used
+       by the API twin), keep a one-time message, then redirect back (post / redirect / get).
+       The page gate above is manage_configuration, the same gate the API twin uses. */
+    if (in_array($postAction, ['access_preset_apply', 'access_preset_undo'], true)) {
+        require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'access_presets.php';
+        $apBack = '/manage/access?tab=overview';
+        if (!validateCsrfRequest((string)($_POST['csrf_token'] ?? null))) {
+            http_response_code(403);
+            exit('CSRF check failed — please go back and retry.');
+        }
+        $apUser = (int)($currentUser['id'] ?? 0) ?: null;
+        try {
+            if ($postAction === 'access_preset_apply') {
+                $apSites = array_map('strval', (array)($_POST['sites'] ?? []));
+                $apRes = accessPresetApply($db, (string)($_POST['preset'] ?? ''), $apSites, $apUser, trim((string)($_POST['confirm'] ?? '')), !empty($_POST['ack_warnings']));
+                if (!$apRes['ok']) {
+                    /* Come back to the same preview so nothing has to be re-picked. */
+                    $apBack .= '&' . http_build_query(['preset' => (string)($_POST['preset'] ?? ''), 'sites' => $apSites]);
+                    $apMsg = match ($apRes['reason']) {
+                        'confirm_required'        => 'Nothing was changed. Type the confirmation word exactly to switch protection on.',
+                        'warnings_unacknowledged' => 'Nothing was changed. Please tick the box to say you have read the warnings.',
+                        'not_ready'               => 'Nothing was changed. The database is not ready for content locking yet (run the pending setup cards first).',
+                        default                   => 'Nothing was changed. ' . (string)$apRes['message'],
+                    };
+                } else {
+                    $apMsg = !empty($apRes['changed'])
+                        ? 'Done. "' . ACCESS_PRESETS[(string)$_POST['preset']]['label'] . '" is now set. You can undo it below.'
+                        : 'Nothing needed to change; those sites were already set like this.';
+                }
+            } else {
+                $apRes = accessPresetUndo($db, $apUser);
+                $apMsg = $apRes['ok'] ? 'Done. The earlier settings are back.' : 'Nothing was changed. ' . (string)$apRes['message'];
+            }
+            $_SESSION['access_preset_flash'] = ['ok' => !empty($apRes['ok']), 'message' => $apMsg];
+        } catch (\Throwable $apE) {
+            error_log('[gating.php access_preset] ' . $apE->getMessage());
+            $_SESSION['access_preset_flash'] = ['ok' => false, 'message' => 'Nothing was changed. Something went wrong; please try again.'];
+        }
+        header('Location: ' . $apBack, true, 303);
+        exit;
+    }
+
     if (in_array($postAction, ['wizard_seed_restrictions', 'wizard_flip_gating', 'wizard_rollback_gating'], true)) {
         header('Content-Type: application/json; charset=UTF-8');
         if (!validateCsrfRequest((string)($_POST['csrf_token'] ?? null))) {
@@ -436,6 +479,23 @@ if ($requestMethod === 'POST') {
 $gatingEnabled  = contentLockEnabledHere();
 $featureEnabled = ((string)(getAppSetting('feature_gating_rules_enabled', '0') ?? '0')) === '1';
 
+/* ---- #2419: ready-made choices — preview (a plain GET) + the one-time message ---- */
+$accessPresetFlash = null;
+if (isset($_SESSION['access_preset_flash']) && is_array($_SESSION['access_preset_flash'])) {
+    $accessPresetFlash = $_SESSION['access_preset_flash'];
+    unset($_SESSION['access_preset_flash']);
+}
+$accessPresetPreview = null;
+if ($requestMethod === 'GET' && isset($_GET['preset']) && is_string($_GET['preset'])) {
+    require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'access_presets.php';
+    try {
+        $accessPresetPreview = accessPresetPreview($db, $_GET['preset'], array_map('strval', (array)($_GET['sites'] ?? [])));
+    } catch (\Throwable $_apE) {
+        error_log('[gating.php access_preset preview] ' . $_apE->getMessage());
+        $accessPresetPreview = ['ok' => false, 'status' => 500, 'reason' => 'error', 'message' => 'That could not be previewed.'];
+    }
+}
+
 /* ---- readiness probes (all wrapped) ----------------------------------- */
 $schemaReady = false;
 $tierCapsReady = false;
@@ -521,6 +581,8 @@ $adminWizardVer   = is_file($_adminWizardPath) ? (string)filemtime($_adminWizard
             </button>
         </div>
 
+        <?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'access-presets-card.php'; ?>
+
         <!-- Master-switch state (read-only card; the wizard above and the raw
              switch on Configuration are the two write doors — both go
              through the SAME shared core, includes/maintenance.php's
@@ -528,7 +590,7 @@ $adminWizardVer   = is_file($_adminWizardPath) ? (string)filemtime($_adminWizard
         <div class="card-admin p-3 mb-4">
             <div class="d-flex align-items-center flex-wrap gap-3">
                 <div>
-                    <div class="small text-secondary">Content gating (master switch)</div>
+                    <div class="small text-secondary">Content locking on this site</div>
                     <span class="badge fs-6 <?= $gatingEnabled ? 'bg-warning text-dark' : 'bg-secondary' ?>">
                         <?= $gatingEnabled ? 'ENFORCING (ON)' : 'Dormant (OFF)' ?>
                     </span>

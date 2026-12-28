@@ -56,6 +56,40 @@ const PD_SCOPE_DEFAULT_CSV = 'none';
 /** The only request-header value that counts. */
 const PD_SCOPE_HEADER_VALUE = 'public-domain';
 
+/**
+ * The sites the public-domain rule is ticked for, read from the shared database (#2419, D-132).
+ * The ONE reader the Access presets and the Configuration form share. Unreadable = none ticked
+ * (the header from store builds still applies on its own).
+ *
+ * @return list<string> canonical order: alpha, beta, production
+ */
+function pdScopeSitesNow(): array
+{
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'content_lock_sites.php'; /* contentLockNormaliseSites() */
+    if (!function_exists('getAppSetting')) {
+        return [];
+    }
+    return contentLockNormaliseSites(ihymns_parse_channels_csv(
+        (string)(getAppSetting(PD_SCOPE_SETTING_KEY, PD_SCOPE_DEFAULT_CSV) ?? PD_SCOPE_DEFAULT_CSV)
+    ));
+}
+
+/**
+ * Tick the sites the public-domain rule applies on. The ONE writer (stored as 'none' when empty,
+ * never an empty string, because setAppSetting() reads '' as unset).
+ *
+ * @param list<string> $sites
+ * @return list<string> the sites now ticked
+ */
+function pdScopeSetSites(\mysqli $db, array $sites): array
+{
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'content_lock_sites.php'; /* contentLockNormaliseSites(), contentLockCsv(), setAppSetting() */
+    $clean = contentLockNormaliseSites($sites);
+    setAppSetting($db, PD_SCOPE_SETTING_KEY, contentLockCsv($clean));
+    pdScopeReset();
+    return $clean;
+}
+
 /** PURE: is $channel listed in $csv? (same parse as search visibility). */
 function pdScopeChannelListed(string $csv, string $channel): bool
 {
