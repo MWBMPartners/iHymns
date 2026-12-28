@@ -108,8 +108,15 @@ try {
     $db->query("INSERT INTO tblSharedSetlists (ShareId, Data, CreatedBy, OwnerUserId) VALUES ('shareAAAA', '{\"name\":\"Mine\"}', 1, 1), ('shareBBBB', '{\"name\":\"BobsList\"}', 2, 2)");
     $db->query("INSERT INTO tblSetlistCollaborators (SetlistOwnerId, SetlistId, CollaboratorId) VALUES (1, 'sl-a', 1), (1, 'sl-b', 2), (2, 'sl-c', 1)");
 
+    /* #2418 review: the private reason on a screenshot exception is for admins only and must not be in "Download my data". */
+    $db->query("INSERT INTO tblCaptureExceptions (UserId, Site, EndsAt, Reason, AddedBy) VALUES (1, 'alpha', DATE_ADD(UTC_TIMESTAMP(), INTERVAL 2 DAY), 'PRIVATE-ADMIN-REASON-XYZ', 2)");
+
     $text = accountExportText($db, 1);
     $out  = json_decode($text, true);
+    chk('a screenshot exception row is in the file but its private reason and who added it are not (#2418)',
+        isset($out['tables']['tblCaptureExceptions.UserId']['rows'][0]['Site']) && strpos($text, 'PRIVATE-ADMIN-REASON-XYZ') === false
+        && !array_key_exists('Reason', $out['tables']['tblCaptureExceptions.UserId']['rows'][0] ?? [])
+        && !array_key_exists('AddedBy', $out['tables']['tblCaptureExceptions.UserId']['rows'][0] ?? []));
     $has = fn(string $needle) => strpos($text, $needle) !== false;
 
     chk('the file names its format and version', $out['format'] === ACCOUNT_EXPORT_FORMAT && $out['formatVersion'] === ACCOUNT_EXPORT_FORMAT_VERSION && preg_match('/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/', $out['exportedAt']) === 1);

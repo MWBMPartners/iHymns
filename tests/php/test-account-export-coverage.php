@@ -304,6 +304,9 @@ echo "6. other people's words stay out of the file (#2300 W6 review)\n";
 $omit = accountExportOmitColumns();
 chk("tblSongRequests.AdminNotes is omitted from the requester's export, with a stated reason",
     isset($omit['tblsongrequests']['adminnotes']) && trim((string)$omit['tblsongrequests']['adminnotes']) !== '');
+chk('the private reason of a screenshot exception is omitted from the export, with a stated reason (#2418)',
+    isset($omit['tblcaptureexceptions']['reason']) && trim((string)$omit['tblcaptureexceptions']['reason']) !== ''
+    && isset($omit['tblcaptureexceptions']['addedby']));
 chk('the message meant for the requester is NOT omitted',
     !isset($omit['tblsongrequests']['messagetorequester']));
 

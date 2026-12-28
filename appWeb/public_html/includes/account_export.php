@@ -345,6 +345,13 @@ function accountExportOmitColumns(): array
            the reviewers' own words, not the requester's data. The message meant for
            the requester has its own column (MessageToRequester), which IS exported. */
         'tblsongrequests'  => ['adminnotes'  => 'the curators\' private staff notes: another person\'s words, not the requester\'s own data'],
+        /* #2418 review: the reason a global admin gave for a screenshot exception is written for admins only (the
+           admin page, the privacy page and the form all say so), so it is the admin's own note, not the person's data.
+           The account number of the admin who added it is left out as well. */
+        'tblcaptureexceptions' => [
+            'reason'  => 'the private reason a global admin wrote for the exception: only admins see it',
+            'addedby' => 'which global admin gave the exception: an account number, and the admin\'s own action',
+        ],
     ];
 }
 
