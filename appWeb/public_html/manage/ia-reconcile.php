@@ -58,10 +58,7 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEP
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'title_normalize.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_similarity.php';
 
-if (!isAuthenticated()) {
-    header('Location: /manage/login');
-    exit;
-}
+adminRequireSignedIn();
 $currentUser = getCurrentUser();
 if (!$currentUser || !userHasEntitlement('edit_songs', $currentUser['role'] ?? null)) {
     adminDenyEntitlement('edit_songs');

@@ -49,10 +49,7 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEP
    the overlay's ground is fixed dark, rule #16 does not even arise). */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'org_logo_helpers.php';
 
-if (!isAuthenticated()) {
-    header('Location: /manage/login');
-    exit;
-}
+adminRequireSignedIn();
 $currentUser = getCurrentUser();
 $role   = (string)($currentUser['role'] ?? '');
 $userId = (int)($currentUser['id'] ?? $currentUser['Id'] ?? 0);

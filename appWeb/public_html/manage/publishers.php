@@ -43,10 +43,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 
 
 /* ---- Gate FIRST, before any output (rule #1587) — the page's own gate MUST
    equal the entitlement admin-links.php advertises for it. ---- */
-if (!isAuthenticated()) {
-    header('Location: /manage/login');
-    exit;
-}
+adminRequireSignedIn();
 $currentUser = getCurrentUser();
 if (!$currentUser || !userHasEntitlement('manage_publishers', $currentUser['role'] ?? null)) {
     adminDenyEntitlement('manage_publishers');

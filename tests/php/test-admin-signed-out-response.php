@@ -1,0 +1,72 @@
+<?php
+/**
+ * #2395 security review - small items 7, 8, 9 on how the admin area answers a signed-out request.
+ *
+ *  7. A script gets the JSON 401 only when it says X-Requested-With: XMLHttpRequest, and never when the
+ *     browser says this is a page navigation (Sec-Fetch-Mode: navigate): a person who clicks a link gets
+ *     the sign-in page, not a block of JSON.
+ *  8. The "account switched off or waiting for deletion" branch of requireAuth() answers a script with
+ *     the same 401, not a redirect.
+ *  9. The pages that used to carry their own three-line "if not signed in, redirect" now use the ONE
+ *     shared gate. The ones that cannot are listed here with the reason; a new one fails the build.
+ *
+ * Usage: php tests/php/test-admin-signed-out-response.php
+ */
+$repo = dirname(__DIR__, 2);
+$web  = $repo . '/appWeb/public_html';
+$_SERVER['SCRIPT_FILENAME'] = 'test';
+ob_start();
+require_once $web . '/manage/includes/auth.php';
+$fail = 0;
+function chk(string $l, bool $c): void { global $fail; fwrite(STDOUT, ($c ? '  PASS  ' : '  FAIL  ') . $l . "\n"); if (!$c) { $fail++; } }
+function strip(string $src): string {
+    $o = '';
+    foreach (token_get_all($src) as $t) { if (is_array($t)) { if (in_array($t[0], [T_COMMENT, T_DOC_COMMENT, T_INLINE_HTML], true)) { continue; } $o .= $t[1]; } else { $o .= $t; } }
+    return $o;
+}
+
+echo "7 - when does a script get JSON?\n";
+chk('XMLHttpRequest, no fetch mode: JSON', adminSignedOutDecision(['HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest']) === 'json');
+chk('XMLHttpRequest with Sec-Fetch-Mode cors: JSON', adminSignedOutDecision(['HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest', 'HTTP_SEC_FETCH_MODE' => 'cors']) === 'json');
+chk('the header value is compared without case', adminSignedOutDecision(['HTTP_X_REQUESTED_WITH' => 'xmlhttprequest']) === 'json');
+chk('no header: redirect', adminSignedOutDecision([]) === 'redirect');
+chk('some other value of the header: redirect', adminSignedOutDecision(['HTTP_X_REQUESTED_WITH' => '1']) === 'redirect');
+chk('a page navigation never gets JSON, even with the header', adminSignedOutDecision(['HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest', 'HTTP_SEC_FETCH_MODE' => 'navigate']) === 'redirect');
+
+echo "8 and 9 - the one shared gate\n";
+$auth = strip((string)file_get_contents($web . '/manage/includes/auth.php'));
+preg_match('/function requireAuth\b.*?\n\}\n/s', $auth, $m);
+$ra = $m[0] ?? '';
+chk('requireAuth() answers through adminSignedOutResponse() when not signed in', substr_count($ra, 'adminSignedOutResponse(') >= 2);
+$afterUser = substr($ra, (int)strpos($ra, 'getCurrentUser()'));
+chk('...and also in the switched-off / waiting-for-deletion branch', str_contains($afterUser, 'adminSignedOutResponse(') && str_contains($afterUser, 'logout('));
+chk('the gate function exists for pages', function_exists('adminRequireSignedIn'));
+
+/* Tree-derived: every admin file with a signed-out check. */
+$exceptions = [
+    'manage/print-pdf.php'    => 'accepts a Bearer token as well and answers with its own JSON',
+    'manage/places-api.php'   => 'accepts a Bearer token as well and answers with its own JSON',
+    'manage/editor/api.php'   => 'editor JSON API: Bearer token or cookie, its own 401 JSON shape',
+    'manage/editor/api2.php'  => 'editor JSON API v2: Bearer token or cookie, its own 401 JSON shape',
+];
+$old = []; $other = []; $seen = 0; $gated = 0;
+$it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($web . '/manage', FilesystemIterator::SKIP_DOTS));
+foreach ($it as $f) {
+    if (!$f->isFile() || substr($f->getFilename(), -4) !== '.php') { continue; }
+    $rel = 'manage/' . ltrim(substr($f->getPathname(), strlen($web . '/manage')), '/');
+    if ($rel === 'manage/includes/auth.php') { continue; }
+    $code = strip((string)file_get_contents($f->getPathname()));
+    if (str_contains($code, 'adminRequireSignedIn();')) { $gated++; }
+    if (!preg_match_all('/if\s*\(\s*!\s*isAuthenticated\(\)\s*\)\s*\{(.{0,260}?)\}/s', $code, $mm)) { continue; }
+    $seen++;
+    foreach ($mm[1] as $body) {
+        if (preg_match("#^\s*header\('Location: /manage/login'\);\s*exit;\s*$#", $body)) { $old[] = $rel; } else { $other[$rel] = true; }
+    }
+}
+chk('the scan found the pages that use the shared gate (' . $gated . ') and the listed exceptions (' . $seen . ')', $gated >= 35 && $seen >= 4);
+chk('no page still has its own three-line redirect: ' . implode(', ', $old), $old === []);
+$unexpected = array_diff(array_keys($other), array_keys($exceptions));
+chk('every other kind of signed-out check is a listed exception: ' . implode(', ', $unexpected), $unexpected === []);
+$gone = array_diff(array_keys($exceptions), array_keys($other));
+chk('...and no listed exception is stale: ' . implode(', ', $gone), $gone === []);
+exit($fail ? 1 : 0);

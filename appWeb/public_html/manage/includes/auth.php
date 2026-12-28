@@ -44,8 +44,8 @@ require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_
    Without this, head-libs.php's `APP_CONFIG['libraries']['bootstrap']`
    read fatals on PHP 8+ (undefined constant), halting output mid-stream
    right after `<title>` and producing a near-blank /manage/login page —
-   the symptom that surfaced once #531's idle timeout started kicking
-   users back to the login form. */
+   the symptom that surfaced once an idle rule (#531, now the D-105 "sign-in
+   length" setting) started sending people back to the login form. */
 require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes'
           . DIRECTORY_SEPARATOR . 'config.php';
 
@@ -705,19 +705,7 @@ function requireAuth(): void
     }
 
     if (!isAuthenticated()) {
-        /* #2395: a script request (it sends X-Requested-With) gets a plain HTTP 401 it can
-           recognise, not a redirect to an HTML sign-in page it would mistake for success. */
-        if (!empty($_SERVER['HTTP_X_REQUESTED_WITH'])) {
-            http_response_code(401);
-            header('Content-Type: application/json; charset=UTF-8');
-            echo json_encode(['success' => false, 'error' => 'You have been signed out.', 'reason' => 'signed_out']);
-            exit;
-        }
-        /* Store the requested URL so we can redirect back after login */
-        initSession();
-        $_SESSION['redirect_after_login'] = $_SERVER['REQUEST_URI'] ?? '/manage/';
-        header('Location: /manage/login');
-        exit;
+        adminSignedOutResponse(true);
     }
 
     /* The unused-too-long rule (#531, D-105) now runs inside isAuthenticated()
@@ -726,9 +714,63 @@ function requireAuth(): void
     /* Verify the user still exists and is active */
     $user = getCurrentUser();
     if ($user === null) {
+        /* Switched off, or waiting for deletion (small item 8, #2395): end the session, then answer a
+           script with the same 401 a signed-out script gets, never a redirect it would mistake for success. */
         logout();
-        header('Location: /manage/login');
+        adminSignedOutResponse(false);
+    }
+}
+
+/**
+ * 'json' or 'redirect': how to answer a request that is not signed in — PURE (tested).
+ *
+ * ELI5: a script that is saving something needs a plain "401, you are signed out" it can read; a person who
+ * clicked a link needs the sign-in page.
+ *
+ * Detail (#2395, review small item 7): JSON only when the request says X-Requested-With: XMLHttpRequest (the
+ * value every admin script sends) AND the browser does not say it is a page navigation (Sec-Fetch-Mode:
+ * navigate). Any other value, or a navigation, is answered with a redirect.
+ *
+ * @param array<string,mixed> $server $_SERVER or a test copy
+ */
+function adminSignedOutDecision(array $server): string
+{
+    if (strtolower((string)($server['HTTP_X_REQUESTED_WITH'] ?? '')) !== 'xmlhttprequest') {
+        return 'redirect';
+    }
+    return strtolower((string)($server['HTTP_SEC_FETCH_MODE'] ?? '')) === 'navigate' ? 'redirect' : 'json';
+}
+
+/**
+ * Answer a request that is not (or no longer) signed in, then stop (#2395).
+ *
+ * @param bool $rememberPage true = after sign-in, come back to this page (normal pages)
+ */
+function adminSignedOutResponse(bool $rememberPage): never
+{
+    if (adminSignedOutDecision($_SERVER) === 'json') {
+        http_response_code(401);
+        header('Content-Type: application/json; charset=UTF-8');
+        echo json_encode(['success' => false, 'error' => 'You have been signed out.', 'reason' => 'signed_out']);
         exit;
+    }
+    if ($rememberPage) {
+        /* Store the requested URL so we can redirect back after login */
+        initSession();
+        $_SESSION['redirect_after_login'] = $_SERVER['REQUEST_URI'] ?? '/manage/';
+    }
+    header('Location: /manage/login');
+    exit;
+}
+
+/**
+ * The ONE gate for an admin page: stop with the right answer unless someone is signed in (#2395).
+ * Replaces the three-line "if not signed in, redirect to login" that ~40 pages each carried.
+ */
+function adminRequireSignedIn(): void
+{
+    if (!isAuthenticated()) {
+        adminSignedOutResponse(true);
     }
 }
 
@@ -954,6 +996,8 @@ function attemptLogin(string $username, string $password): ?array
        the unused-too-long rule and the sign-in check work from the very first page. */
     $_SESSION['last_activity']    = time();
     $_SESSION['admin_idle_limit'] = adminIdleLimitFromSetting(adminIdleSettingRaw($db));
+    /* The sign-in page's form code was made for nobody (".0"); drop it so the next form code names this person. */
+    unset($_SESSION['csrf_token']);
 
     /* Cross-surface sign-in (#1377/#1376) — ALSO mint an `ihymns_auth` API
        token + cookie so this admin is recognised as logged-in on the PUBLIC
@@ -995,9 +1039,10 @@ function attemptLogin(string $username, string $password): ?array
  *     above + getAuthenticatedUser() in api.php both compute hash('sha256', cookie)).
  *
  * EXPIRY — 30 days, matching the main-app login (api.php auth_login/auth_register
- * both use `time() + 30 * 86400`). The /manage PHP session's own 30-min idle
- * timeout is unchanged; this token is the longer-lived "is this user signed in
- * across subdomains" record, exactly as a main-app sign-in would create. Picking
+ * both use `time() + 30 * 86400`). The admin area's own "unused for too long"
+ * rule is the D-105 setting (default 30 days, see adminIdleLimitFromSetting()
+ * and tblApiTokens.AdminLastUsedAt); this token is the longer-lived "is this
+ * user signed in across subdomains" record, exactly as a main-app sign-in would create. Picking
  * the SAME 30 days keeps a /manage sign-in indistinguishable from a public-app
  * sign-in (and lets the existing sliding-expiry logic treat them identically).
  *
@@ -1049,10 +1094,11 @@ function mintCrossSurfaceAuthToken(int $userId): string
  *
  * Also revokes the cross-subdomain `ihymns_auth` API token so the
  * main app gets signed out at the same time (#764) — only call this
- * for an explicit user-initiated logout. The idle-timeout path in
- * requireAuth() deliberately does NOT call logout(): it wipes the
- * /manage/ session but preserves the API token so silent re-adoption
- * can carry the same user back in on the next request.
+ * for an explicit user-initiated logout. The unused-too-long path in
+ * adminSessionTouch() deliberately does NOT call logout(): it wipes the
+ * /manage/ session but preserves the API token so a silent sign-back-in
+ * can carry the same user back in (while the sign-in is within the
+ * D-105 limit; past it, a password is needed).
  *
  * This is the REVOKE half of the cross-surface sign-in introduced in
  * #1377/#1376 (attemptLogin() now MINTs an `ihymns_auth` token on every
@@ -1518,7 +1564,11 @@ function csrfToken(): string
 {
     initSession();
     if (empty($_SESSION['csrf_token'])) {
-        $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+        /* Small item 5 (#2395): the code names the person it was made for (".7"). A form opened by one
+           person and sent after another signed in on the same browser carries the first person's number
+           and is refused on the Origin route (see _csrfTokenPersonOk()). Not a secret; the random part
+           is what the session check compares. */
+        $_SESSION['csrf_token'] = bin2hex(random_bytes(32)) . '.' . (int)($_SESSION['user_id'] ?? 0);
     }
     return $_SESSION['csrf_token'];
 }
@@ -1647,6 +1697,44 @@ function validateCsrfRequest(?string $token = null): bool
 }
 
 /**
+ * The request path with no query string or fragment, capped at 200 characters — PURE.
+ * Logged instead of the full address because a query string can carry a csrf_token (small item 6, #2395).
+ */
+function _csrfSafePath(string $uri): string
+{
+    $cut = strcspn($uri, '?#');
+    return substr(substr($uri, 0, $cut), 0, 200);
+}
+
+/**
+ * Does the browser's own Sec-Fetch-Site header agree this request came from our own site? (small item 11)
+ *
+ * ELI5: modern browsers add a label saying where a request really came from. If it says "another site"
+ * we refuse, even when the Origin looks right. Absent (older browsers) is fine: the other checks apply.
+ *
+ * @link https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Sec-Fetch-Site
+ */
+function _csrfSecFetchSiteOk(): bool
+{
+    $v = strtolower(trim((string)($_SERVER['HTTP_SEC_FETCH_SITE'] ?? '')));
+    return $v === '' || $v === 'same-origin' || $v === 'none';
+}
+
+/**
+ * A stale form code that names ANOTHER signed-in person is not accepted on the Origin routes
+ * (small item 5, #2395). Codes with no person on them (older pages) and ".0" (made before anyone
+ * signed in) are not blocked.
+ */
+function _csrfTokenPersonOk(?string $token): bool
+{
+    if ($token === null || $token === '' || !preg_match('/\.(\d+)$/', $token, $m)) {
+        return true;
+    }
+    $for = (int)$m[1];
+    return $for === 0 || $for === (int)($_SESSION['user_id'] ?? 0);
+}
+
+/**
  * Write one activity-log line about a CSRF decision (#2395). Never throws.
  */
 function _csrfLog(string $action, string $result, bool $hadToken): void
@@ -1654,7 +1742,7 @@ function _csrfLog(string $action, string $result, bool $hadToken): void
     try {
         if (function_exists('logActivity')) {
             logActivity($action, 'request', '', [
-                'path'      => substr((string)($_SERVER['REQUEST_URI'] ?? ''), 0, 200),
+                'path'      => _csrfSafePath((string)($_SERVER['REQUEST_URI'] ?? '')),
                 'method'    => (string)($_SERVER['REQUEST_METHOD'] ?? ''),
                 'had_token' => $hadToken,
             ], $result, isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null);
@@ -1678,6 +1766,17 @@ function _csrfLog(string $action, string $result, bool $hadToken): void
  * trailing dot or a longer/shorter name refused. If a Referer is also present
  * it must agree. Anything else returns false and the caller falls back to the
  * hidden-code check, exactly as before.
+ *
+ * The no-Origin case (small item 4, #2395): a form POST that carries NO Origin header (a few strict
+ * privacy settings, very old browsers) is not accepted here, even with a matching Referer. It falls back
+ * to the hidden code, so such a person can still meet a "stale code" refusal. That is deliberate: Origin
+ * is the one header a page on another site cannot change, and Referer alone is not strong enough. Modern
+ * browsers always send Origin on a POST.
+ *
+ * The scheme (http / https) must match what this request arrived on, using X-Forwarded-Proto behind a
+ * proxy. The script-request route in _validateCsrfRequestCore() deliberately does NOT check the scheme
+ * (see case 17 of tests/php/test-csrf-same-origin.php and test-csrf-hardening.php); this ordinary-form
+ * route can afford to, because a form rejected here still has the hidden code to fall back on.
  *
  * @link https://fetch.spec.whatwg.org/#origin-header
  * @link https://datatracker.ietf.org/doc/html/rfc6454#section-4
@@ -1731,6 +1830,11 @@ function _validateCsrfRequestCore(?string $token): bool
        when its hidden code is stale (the code lives in a session that can be
        replaced while the page stays open). Logged when it rescued a form that
        carried a code, so the staleness stays measurable. */
+    /* Small items 5 and 11: the browser's own label must not say "another site", and a stale code must
+       not belong to a different signed-in person. */
+    if (!_csrfSecFetchSiteOk() || !_csrfTokenPersonOk($token)) {
+        return false;
+    }
     if (_csrfOriginMatchesSite()) {
         if ($token !== null && $token !== '') {
             _csrfLog('auth.csrf_origin_accepted', 'success', true);
@@ -1848,7 +1952,7 @@ function _validateCsrfRequestCore(?string $token): bool
         error_log(sprintf(
             '[csrf] rejected %s %s — X-Requested-With present but no Origin/Referer and no valid token',
             (string)($_SERVER['REQUEST_METHOD'] ?? '?'),
-            (string)($_SERVER['REQUEST_URI'] ?? '?')
+            _csrfSafePath((string)($_SERVER['REQUEST_URI'] ?? '?'))
         ));
         return false;
     }

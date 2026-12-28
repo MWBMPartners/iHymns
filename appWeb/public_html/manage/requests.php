@@ -25,10 +25,7 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEP
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_request_admin.php'; /* #2300 W13 the one update core, shared with the API */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'time_display.php'; /* #2290 shared <time> element, viewer-local via js/utils/datetime.js */
 
-if (!isAuthenticated()) {
-    header('Location: /manage/login');
-    exit;
-}
+adminRequireSignedIn();
 $currentUser = getCurrentUser();
 if (!$currentUser || !userHasEntitlement('review_song_requests', $currentUser['role'] ?? null)) {
     adminDenyEntitlement('review_song_requests');

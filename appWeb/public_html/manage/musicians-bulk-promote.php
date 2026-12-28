@@ -50,10 +50,7 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEP
    require_once is idempotent. */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'musician_duplicates.php';
 
-if (!isAuthenticated()) {
-    header('Location: /manage/login');
-    exit;
-}
+adminRequireSignedIn();
 $currentUser = getCurrentUser();
 if (!$currentUser || !userHasEntitlement('manage_musicians', $currentUser['role'] ?? null)) {
     adminDenyEntitlement('manage_musicians');

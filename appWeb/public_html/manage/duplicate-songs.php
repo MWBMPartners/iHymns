@@ -61,10 +61,7 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEP
    inside a book that has been disabled from the public site just as freely
    as any other book. Every raw tblSongs/tblSongbooks read in this file is
    covered by this ONE marker (file-scope unit). */
-if (!isAuthenticated()) {
-    header('Location: /manage/login');
-    exit;
-}
+adminRequireSignedIn();
 $currentUser = getCurrentUser();
 $role        = $currentUser['role'] ?? null;
 /* Page view is curator-level (the suggestions page it absorbed was edit_songs);

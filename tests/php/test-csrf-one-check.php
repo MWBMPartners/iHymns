@@ -6,13 +6,13 @@
  * the person was still signed in. The list of files comes from the tree, and
  * only real code is read (comments are stripped with the PHP tokenizer).
  *
- * Allowed: includes/auth.php (the definition and arm (a)) and login.php (it adds
- * its own same-origin fallback because no session exists yet).
+ * Allowed: includes/auth.php only (the definition and arm (a)). login.php moved onto
+ * validateCsrfRequest() too (review small item 13, #2395).
  *
  * Usage: php tests/php/test-csrf-one-check.php
  */
 $root  = dirname(__DIR__, 2) . '/appWeb/public_html';
-$allow = ['manage/includes/auth.php', 'manage/login.php'];
+$allow = ['manage/includes/auth.php'];
 $bad   = [];
 $seen  = 0;
 $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS));
@@ -39,4 +39,4 @@ if ($bad) {
     fwrite(STDERR, "FAIL: bare validateCsrf() (stale-code-only) in: " . implode(', ', $bad) . "\nUse validateCsrfRequest().\n");
     exit(1);
 }
-echo "PASS: no bare validateCsrf() outside auth.php/login.php ($seen files mention it).\n";
+echo "PASS: no bare validateCsrf() outside auth.php ($seen files mention it).\n";

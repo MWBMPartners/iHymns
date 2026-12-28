@@ -18,10 +18,7 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
 
-if (!isAuthenticated()) {
-    header('Location: /manage/login.php');
-    exit;
-}
+adminRequireSignedIn();
 $u = getCurrentUser();
 if (!$u || !hasRole((string)($u['role'] ?? ''), 'editor')) {
     adminDenyRole('editor');

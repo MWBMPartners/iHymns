@@ -65,10 +65,7 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEP
 /* ELI5: are you even logged in? WHY: every /manage/* page starts here — an
    anonymous visitor is bounced to the login form, never shown so much as a
    403 page (that would leak that the route exists). */
-if (!isAuthenticated()) {
-    header('Location: /manage/login');
-    exit;
-}
+adminRequireSignedIn();
 $currentUser = getCurrentUser();
 
 /* ELI5: are you allowed to manage webhooks? WHY: the page gate MUST be the

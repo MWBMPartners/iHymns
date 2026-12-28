@@ -72,10 +72,7 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEP
    require the entitlement (rather than hardcoding requireGlobalAdmin())
    so a future entitlement-map override via /manage/entitlements is
    honoured. The default map keeps `view_diagnostics` at global_admin. */
-if (!isAuthenticated()) {
-    header('Location: /manage/login');
-    exit;
-}
+adminRequireSignedIn();
 $currentUser = getCurrentUser();
 if (!$currentUser || !userHasEntitlement('view_diagnostics', $currentUser['role'] ?? null)) {
     adminDenyEntitlement('view_diagnostics');

@@ -28,38 +28,6 @@ function _manageSafeRedirect(mixed $target): string
         : '/manage/';
 }
 
-/**
- * Verify a login POST is same-origin WITHOUT relying on the session-baked CSRF
- * token. That token can vanish if PHP's session garbage collector reaps the
- * server-side session (shared-hosting `gc_maxlifetime` is often ~24 min) while
- * the browser cookie persists — leaving an admin who left the login tab open
- * unable to submit ("Invalid form submission. Please try again."). A genuine
- * same-origin login POST carries an `Origin`/`Referer` whose host matches
- * `HTTP_HOST`; a cross-origin login-CSRF forge carries a foreign or absent one.
- * So we accept the POST when EITHER the baked token validates OR the request is
- * verifiably same-origin (rule #29 — the same robustness `validateCsrfRequest()`
- * gives AJAX writes, applied to this plain form). (#1386 / lockout fix.)
- */
-function _loginRequestIsSameOrigin(): bool
-{
-    $host = (string)($_SERVER['HTTP_HOST'] ?? '');
-    if ($host === '') {
-        return false;
-    }
-    $sawHeader = false;
-    foreach ([(string)($_SERVER['HTTP_ORIGIN'] ?? ''), (string)($_SERVER['HTTP_REFERER'] ?? '')] as $u) {
-        if ($u === '') {
-            continue;
-        }
-        $sawHeader = true;
-        $h = parse_url($u, PHP_URL_HOST);
-        if (!is_string($h) || strcasecmp($h, $host) !== 0) {
-            return false; // an explicit cross-origin host → reject
-        }
-    }
-    return $sawHeader; // accept only when at least one header was present AND matched
-}
-
 /* Redirect to setup if no users exist */
 if (needsSetup()) {
     header('Location: /manage/setup');
@@ -82,8 +50,8 @@ if (isAuthenticated()) {
     exit;
 }
 
-/* Idle-timeout banner: requireAuth() drops a `login_notice` into
-   $_SESSION when it kicks an idle session out (#531). Surface it
+/* "Signed out" banner: isAuthenticated() drops a `login_notice` into
+   $_SESSION when it ends a session (unused too long, or its sign-in ended). Surface it
    above the form once, then clear so a refresh doesn't re-show. */
 $notice = $_SESSION['login_notice'] ?? '';
 if ($notice !== '') {
@@ -97,9 +65,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $username = $_POST['username'] ?? '';
     $password = $_POST['password'] ?? '';
 
-    /* Accept when the baked token validates OR the request is verifiably
-       same-origin — so a GC-reaped session token can't lock an admin out. */
-    if (!validateCsrf($token) && !_loginRequestIsSameOrigin()) {
+    /* The ONE shared check (small item 13, #2395): accepts a valid form code OR an ordinary
+       form POST from our own exact Origin, so a cleaned-up session cannot lock an admin out. */
+    if (!validateCsrfRequest($token)) {
         $error = 'Invalid form submission. Please try again.';
     } elseif ($username === '' || $password === '') {
         $error = 'Username and password are required.';

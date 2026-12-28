@@ -52,10 +52,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 
 /* ---- Gate FIRST, before any output (rule #1587 / test-tune-admin-surface.php
    assertion 1 — the ordering hole test-admin-gate-parity.php's own doc-block
    admits it does not check). ---- */
-if (!isAuthenticated()) {
-    header('Location: /manage/login');
-    exit;
-}
+adminRequireSignedIn();
 $currentUser = getCurrentUser();
 if (!$currentUser || !userHasEntitlement('manage_tunes', $currentUser['role'] ?? null)) {
     adminDenyEntitlement('manage_tunes');

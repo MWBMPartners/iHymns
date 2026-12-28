@@ -39,10 +39,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 
 $isInitialSetup = needsSetup();
 
 if (!$isInitialSetup) {
-    if (!isAuthenticated()) {
-        header('Location: /manage/login');
-        exit;
-    }
+    adminRequireSignedIn();
     $currentUser = getCurrentUser();
     /* Gate on the SAME entitlement the nav advertises (#1648 item 1).
        ELI5: the menu says this page needs the "run_db_install" permission, so
