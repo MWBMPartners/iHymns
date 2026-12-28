@@ -2617,9 +2617,11 @@ if ($action !== null) {
                / intermediary cache keyed only on URL could then serve one tier's
                render to another user, so mark it private when gating is on. NO-OP
                (stays `public`) while content_gating_enabled='0'. */
-            header('Cache-Control: ' . (contentGatingEnabled()
-                ? 'private, max-age=3600, must-revalidate'
-                : 'public, max-age=3600, must-revalidate'));
+            /* #2416 S1 — also private whenever the public-domain rule is on: the reply then
+               differs by reader (words-only for a restricted reader), the same hazard. */
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'offline_download.php';
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pd_scope.php';
+            header('Cache-Control: ' . offlineBulkCacheControl(contentGatingEnabled(), pdScopeRuleOn()));
             echo $json;
             break;
 
