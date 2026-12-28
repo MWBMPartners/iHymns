@@ -338,6 +338,7 @@ chk('the privacy page names the Lock Screen card switch exactly as Settings does
 $regA = profileRegistryEntry('offline', 'finishAlert'); $regP = profileRegistryEntry('offline', 'progressPush');
 chk('both switches are OFF by default in the registry, and the page says both are off until turned on', $regA !== null && $regP !== null && $regA['default'] === false && $regP['default'] === false && stripos($text, 'Both are off until you turn them on') !== false);
 chk('the page says where the switches are, and that place exists in Settings', stripos($text, 'Offline and this device') !== false && str_contains($settings, 'Offline and this device'));
+chk('the page says a closed download carries on at the next visit, and no longer promises background downloading (D-138)', stripos($text, 'carries on from where it stopped the next time you open') !== false && stripos($text, 'keeps downloading after you leave') === false && stripos($text, 'Your browser does that work') === false);
 chk('the page says nothing is sent yet for the card switch', stripos($text, 'turning it on only saves your choice') !== false);
 $senders = [];
 foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($web . '/includes', FilesystemIterator::SKIP_DOTS)) as $fi) {

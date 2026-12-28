@@ -540,7 +540,6 @@ export const DOWNLOAD_MSG = Object.freeze({
     STATUS: 'DOWNLOAD_STATUS',
     STATE:  'DOWNLOAD_STATE',
     SETTINGS: 'DOWNLOAD_SETTINGS',
-    LEAVING:  'DOWNLOAD_LEAVING',
 });
 
 /* Offline downloads — which kinds of file may use mobile data (#2416 W3, D-128 answer 1).

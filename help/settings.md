@@ -12,7 +12,7 @@ Settings is one page. Links at the top jump to each section, and the keyboard fo
 | **Appearance** | Theme, colour vision mode, links, text size, reduce motion, page transitions and reduce transparency. |
 | **Reading** | Language preferences, keyboard shortcuts, foot pedal, and how long a live session stays open when you stop using it. |
 | **Search and home** | Your default songbook and live number search. |
-| **Offline and this device** | Songs saved for offline use, the offline cache, usage statistics and **Reset All Settings**. Two optional switches, both off until you turn them on: **Tell me when a download finishes** (your browser asks permission when you turn it on) and **Let iHymns update the download card on my phone's Lock Screen** (for the iPhone and iPad app). |
+| **Offline and this device** | Songs saved for offline use (keep iHymns open while a songbook downloads; if you close it, the download carries on from where it stopped next time), the offline cache, usage statistics and **Reset All Settings**. Two optional switches, both off until you turn them on: **Tell me when a download finishes** (your browser asks permission when you turn it on) and **Let iHymns update the download card on my phone's Lock Screen** (for the iPhone and iPad app). |
 | **Notifications** | Turn notifications on or off for this device. |
 | **Privacy and history** | Analytics choice (where the site uses it) and the privacy policy. |
 | **Your data** | Back up or restore favourites and set lists, download everything your account holds, or delete your account. |

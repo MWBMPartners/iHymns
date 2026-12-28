@@ -22,10 +22,6 @@
  *   - sign-out / change of reading rights: stop, raise the generation number, THEN clear.
  *     A reply that arrives after the generation moved, or under another scope, is dropped;
  *   - cancel keeps the songs already saved (D-128 answer 2);
- *   - W4: when the person leaves the page and the browser has Background Fetch, the remaining
- *     batches are handed to the browser as ONE named fetch (never blocking: if it cannot start,
- *     or ends early, the worker's own path carries on); what arrived is saved through the same
- *     generation-and-scope checks as any other reply;
  *   - W4: a "finished" alert is built here as a plain description and only shown when the person
  *     switched it on (off by default), the browser has granted permission, and no page of ours
  *     is on screen. Nothing is ever sent to our server.
@@ -43,8 +39,7 @@
         CANCEL: 'DOWNLOAD_CANCEL',
         STATUS: 'DOWNLOAD_STATUS',
         STATE:  'DOWNLOAD_STATE',
-        SETTINGS: 'DOWNLOAD_SETTINGS',
-        LEAVING:  'DOWNLOAD_LEAVING'
+        SETTINGS: 'DOWNLOAD_SETTINGS'
     });
 
     var BATCH_SIZE = 50;
@@ -129,16 +124,10 @@
 
 
     /* ------------------------------------------------------------------
-     * W4: the person's two download switches, the finish alert and Background Fetch
+     * W4: the person's two download switches, the finish alert and the mobile-data choice
      * ------------------------------------------------------------------ */
 
     var MOBILE_DATA = ['words-any', 'all', 'wifi-only'];
-    /** One song batch is about this big at most; Background Fetch wants an upper estimate, and a generous one is harmless. */
-    var BG_BYTES_PER_SONG = 200 * 1024;
-    /** A Background Fetch is only worth starting for more than this many songs still to come. */
-    var BG_MIN_SONGS = 1;
-    var BG_PREFIX = 'ihymns-dl-';
-
     /**
      * Clean the settings a page sends. Anything unexpected becomes the safe default (both switches OFF).
      * @returns {{finishAlert:boolean, progressPush:boolean, mobileData:string}}
@@ -188,41 +177,6 @@
         return !metered;
     }
 
-    /** The name a Background Fetch is registered under. It carries the job and the generation, so a late result can be told apart. */
-    function backgroundId(jobId, generation) { return BG_PREFIX + jobId + '-g' + generation; }
-    /** Read a name made by backgroundId; null when it is not one of ours. */
-    function parseBackgroundId(id) {
-        var m = /^ihymns-dl-(.+)-g(\d+)$/.exec(String(id || ''));
-        return m ? { jobId: m[1], generation: parseInt(m[2], 10) } : null;
-    }
-
-    /** The song ids a batch request asked for, read back from its address (so results need no separate list). */
-    function idsFromBatchUrl(url) {
-        try {
-            var u = new URL(url, 'https://x.invalid');
-            var raw = u.searchParams.get('ids') || '';
-            return raw.split(',').map(function (x) { return x.trim().toUpperCase(); }).filter(Boolean);
-        } catch (e) { return []; }
-    }
-
-    /**
-     * What to hand to the browser's Background Fetch. Pure.
-     * Words only (audio and sheet music keep to the worker's own path), the songs still needed, in batches of
-     * BATCH_SIZE, one GET each. Nothing is planned when it is not worth it.
-     * @returns {?{id:string, urls:string[], total:number, count:number}}
-     */
-    function backgroundFetchPlan(job, generation) {
-        if (!job || !Array.isArray(job.queue) || job.queue.length < BG_MIN_SONGS) return null;
-        if (!isRunnable(job.state)) return null;
-        var urls = [];
-        for (var i = 0; i < job.queue.length; i += BATCH_SIZE) {
-            var ids = job.queue.slice(i, i + BATCH_SIZE);
-            urls.push('/api?action=offline_songs&songbook=' + encodeURIComponent(job.songbook)
-                + '&ids=' + encodeURIComponent(ids.join(',')) + '&as=html');
-        }
-        return { id: backgroundId(job.id, generation), urls: urls, total: job.queue.length * BG_BYTES_PER_SONG, count: job.queue.length };
-    }
-
     /** The small, safe description of a job a page may show (no queue, no internals). */
     function publicJob(job) {
         var done = job.saved || 0;
@@ -230,8 +184,7 @@
             id: job.id, songbook: job.songbook, name: job.name, state: job.state,
             total: job.total || 0, done: done, failed: job.failed || 0,
             unavailable: job.unavailable || 0, updateAvailable: job.updateAvailable || 0,
-            problem: job.problem || null, includeFiles: !!job.includeFiles,
-            background: !!job.bgFetchId
+            problem: job.problem || null, includeFiles: !!job.includeFiles
         };
     }
 
@@ -254,8 +207,7 @@
      *   saveSong(id, html) / removeSong(id)
      *   notify(msg), now(), sleep(ms, signal), lock(fn), freeSpace() -> bytes|null
      *   (optional) store.getSetting(name)/putSetting(name, value)   the person's switches
-     *   (optional) backgroundFetch {supported(), start(id, urls, total, title)->bool, exists(id)->bool, abort(id)}
-     *   (optional) alertContext() -> {permission, pageVisible};  showAlert(plan)
+         *   (optional) alertContext() -> {permission, pageVisible};  showAlert(plan)
      */
     function createDownloadManager(deps) {
         var lock = deps.lock || createMutex();
@@ -308,13 +260,7 @@
             await save(job);
             return job;
         }
-        /** Stop the browser's own background fetch for a job, if there is one. Never throws. */
-        async function abortBackground(job) {
-            if (job && job.bgFetchId && deps.backgroundFetch) {
-                try { await deps.backgroundFetch.abort(job.bgFetchId); } catch (e) { /* already over */ }
-            }
-        }
-        async function pause(id) { abort(id); await abortBackground(await deps.store.getJob(id)); return setState(id, STATE.PAUSED, null); }
+        async function pause(id) { abort(id); return setState(id, STATE.PAUSED, null); }
         async function resume(id) {
             var job = await deps.store.getJob(id);
             if (job && job.state === STATE.PAUSED) {
@@ -326,7 +272,6 @@
         async function cancel(id) {
             abort(id);
             var job = await deps.store.getJob(id);
-            await abortBackground(job);
             if (!job || isFinal(job.state)) return job;
             job.state = STATE.CANCELLED;
             job.queue = [];
@@ -336,14 +281,6 @@
 
         /** Pick up unfinished work (page load, worker start). Paused jobs stay paused. */
         async function resumeAll() {
-            /* A job marked "handed to the browser" whose fetch no longer exists (the browser dropped it) must not wait for ever. */
-            var jobs = await deps.store.listJobs();
-            for (var i = 0; i < jobs.length; i++) {
-                if (!jobs[i].bgFetchId) continue;
-                var alive = false;
-                try { alive = !!(deps.backgroundFetch && await deps.backgroundFetch.exists(jobs[i].bgFetchId)); } catch (e) { alive = false; }
-                if (!alive) { jobs[i].bgFetchId = null; await save(jobs[i]); }
-            }
             await drain();
         }
 
@@ -356,60 +293,6 @@
         async function getSettings() {
             var raw = deps.store.getSetting ? await deps.store.getSetting('switches') : null;
             return normaliseSettings(raw);
-        }
-
-        /* ---------------- W4: Background Fetch ---------------- */
-        /**
-         * The person has left the page. Hand every running job's remaining batches to the browser as one named fetch,
-         * where the browser has Background Fetch. Never blocks and never fails the job: if it cannot start, nothing changes.
-         * @returns {Promise<string[]>} the ids of the jobs handed over
-         */
-        async function handOffAll() {
-            var bf = deps.backgroundFetch;
-            if (!bf || !bf.supported()) return [];
-            var done = [];
-            var jobs = await deps.store.listJobs();
-            for (var i = 0; i < jobs.length; i++) {
-                var j = jobs[i];
-                if (j.bgFetchId || j.state !== STATE.DOWNLOADING) continue;
-                var plan = backgroundFetchPlan(j, await deps.store.getGeneration());
-                if (!plan || j.generation !== (await deps.store.getGeneration())) continue;
-                var started = false;
-                try { started = !!(await bf.start(plan.id, plan.urls, plan.total, j.name)); } catch (e) { started = false; }
-                if (!started) continue;
-                await lock(async function () {
-                    var fresh = await deps.store.getJob(j.id);
-                    if (fresh && !isFinal(fresh.state)) { fresh.bgFetchId = plan.id; await save(fresh); done.push(j.id); }
-                });
-                if (done.indexOf(j.id) === -1) { try { await bf.abort(plan.id); } catch (e) { /* nothing to undo */ } }
-                else abort(j.id);       /* the worker's own request stops; the browser carries on */
-            }
-            return done;
-        }
-
-        /**
-         * A Background Fetch ended. Save whatever arrived (through the SAME generation and scope checks as any reply),
-         * then either carry on (worker path) or, if the person stopped it in the browser's own notice, pause the job.
-         * @param {string} fetchId  the name made by backgroundId
-         * @param {'success'|'fail'|'abort'} outcome
-         * @param {{ids:string[], res:{status:number, scope:?string, body:object}}[]} batches  the replies that arrived
-         */
-        async function finishBackground(fetchId, outcome, batches) {
-            var parsed = parseBackgroundId(fetchId);
-            if (!parsed) return;
-            var job = await deps.store.getJob(parsed.jobId);
-            if (!job) return;                                             /* cleared meanwhile: nothing to save */
-            if (parsed.generation !== (await deps.store.getGeneration())) return;   /* a late result from before a clear */
-            for (var i = 0; i < (batches || []).length; i++) {
-                var b = batches[i];
-                if (b && b.res && b.res.status === 200 && Array.isArray(b.ids) && b.ids.length) await applyBatch(job.id, b.ids, b.res);
-            }
-            var after = await deps.store.getJob(job.id);
-            if (!after) return;
-            after.bgFetchId = null;
-            await save(after);
-            if (outcome === 'abort' && isRunnable(after.state)) { await setState(after.id, STATE.PAUSED, null); return; }
-            if (isRunnable(after.state)) drain();
         }
 
         /**
@@ -427,7 +310,6 @@
                 if (String(jobs[i].songbook).toUpperCase() !== want) continue;
                 spellings[jobs[i].songbook] = true;
                 abort(jobs[i].id);
-                await abortBackground(jobs[i]);
             }
             await lock(async function () {
                 var now = await deps.store.listJobs();
@@ -480,7 +362,7 @@
          */
         async function clearAll(reason, clearContent) {
             var jobs = await deps.store.listJobs();
-            for (var i = 0; i < jobs.length; i++) { abort(jobs[i].id); await abortBackground(jobs[i]); }
+            for (var i = 0; i < jobs.length; i++) { abort(jobs[i].id); }
             await lock(async function () {
                 var g = await deps.store.getGeneration();
                 await deps.store.setGeneration(g + 1);
@@ -521,7 +403,6 @@
             try {
                 var job = await deps.store.getJob(id);
                 if (!job || !isRunnable(job.state)) return;
-                if (job.bgFetchId) return;                 /* the browser is fetching it: nothing for the worker to do */
                 if ((await deps.store.getGeneration()) !== job.generation) { await deps.store.deleteJob(id); await publish(); return; }
                 if (!enoughSpace(await deps.freeSpace())) { await setState(id, STATE.WAITING_SPACE, 'space'); return; }
                 if (await connectionBlocks()) { await setState(id, STATE.WAITING_CONNECTION, 'wifi-only'); return; }
@@ -548,7 +429,6 @@
                 for (;;) {
                     job = await deps.store.getJob(id);
                     if (!job || job.state !== STATE.DOWNLOADING) return;
-                    if (job.bgFetchId) return;             /* handed to the browser while this batch was in flight */
                     if ((await deps.store.getGeneration()) !== job.generation) { await deps.store.deleteJob(id); await publish(); return; }
                     if (job.queue.length === 0) {
                         if (await finishOrRecheck(job, ctl)) return;
@@ -702,7 +582,7 @@
         return {
             start: start, pause: pause, resume: resume, cancel: cancel,
             resumeAll: resumeAll, clearAll: clearAll, publish: publish, whenIdle: whenIdle,
-            evictSongbook: evictSongbook, setSettings: setSettings, getSettings: getSettings, handOffAll: handOffAll, finishBackground: finishBackground,
+            evictSongbook: evictSongbook, setSettings: setSettings, getSettings: getSettings,
             list: async function () { return (await deps.store.listJobs()).map(publicJob); }
         };
     }
@@ -732,8 +612,7 @@
         MSG: MSG, STATE: STATE, BATCH_SIZE: BATCH_SIZE, MAX_ATTEMPTS: MAX_ATTEMPTS, MIN_FREE_BYTES: MIN_FREE_BYTES,
         isRunnable: isRunnable, isFinal: isFinal, planNeeded: planNeeded, nextBatch: nextBatch,
         retryPlan: retryPlan, acceptReply: acceptReply, mayRemoveSaved: mayRemoveSaved, enoughSpace: enoughSpace,
-        normaliseSettings: normaliseSettings, connectionAllows: connectionAllows, finishAlertPlan: finishAlertPlan, backgroundFetchPlan: backgroundFetchPlan,
-        backgroundId: backgroundId, parseBackgroundId: parseBackgroundId, idsFromBatchUrl: idsFromBatchUrl,
+        normaliseSettings: normaliseSettings, connectionAllows: connectionAllows, finishAlertPlan: finishAlertPlan,
         publicJob: publicJob, createMutex: createMutex, createDownloadManager: createDownloadManager,
         createMemoryStore: createMemoryStore
     };

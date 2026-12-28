@@ -53,17 +53,15 @@ export function downloadAllowedOnConnection(kind, setting, connection) {
 /**
  * What the bar says about one job. Pure, so it can be tested.
  * @param {object} job  a job as the manager reports it (id, songbook, name, state, total, done, failed, problem)
- * @param {{backgroundFetch?:boolean}} [opts]  whether this browser can carry on after the page closes (W4)
  * @returns {{text:string, hint:?string, value:number, max:number, showBar:boolean, canPause:boolean, canResume:boolean,
  *            canCancel:boolean, canRemove:boolean, canRetry:boolean, tone:'info'|'warn'|'done'}}
  */
-export function describeJob(job, opts = {}) {
+export function describeJob(job) {
     const n = (x) => Number(x || 0).toLocaleString('en');
     /* One honest line about what happens if the person leaves (plan section 3): never more than the browser can do. */
     const running = job.state === 'waiting' || job.state === 'downloading' || job.state === 'waiting-connection';
     let hint = null;
-    if (running && job.background) hint = 'Carrying on in the background. Your browser shows its own progress.';
-    else if (running && opts.backgroundFetch === false) hint = 'Keep iHymns open to finish. If you close it, the download carries on next time.';
+    if (running) hint = 'Keep iHymns open to finish. If you close it, the download carries on next time.';
     const base = { hint, value: job.done || 0, max: Math.max(job.total || 0, 1), showBar: true, canPause: false, canResume: false,
         canCancel: false, canRemove: false, canRetry: false, tone: 'info' };
     switch (job.state) {
@@ -125,11 +123,6 @@ export const pauseDownload  = (jobId) => send({ type: DOWNLOAD_MSG.PAUSE, jobId 
 export const resumeDownload = (jobId) => send({ type: DOWNLOAD_MSG.RESUME, jobId });
 export const cancelDownload = (jobId) => send({ type: DOWNLOAD_MSG.CANCEL, jobId });
 export const removeSavedSongbook = (songbook) => send({ type: 'EVICT_SONGBOOK', songbook });
-
-/** Does this browser have Background Fetch (the Chrome family)? Safari and Firefox do not. */
-export function backgroundFetchSupported() {
-    return typeof window !== 'undefined' && 'BackgroundFetchManager' in window;
-}
 
 /**
  * Tell the worker the person's download switches. It cannot read this page's storage, so they are passed over:
@@ -224,7 +217,7 @@ export function renderDownloadBar() {
         + 'padding-bottom:calc(0.5rem + env(safe-area-inset-bottom, 0px));';
 
     for (const job of entries) {
-        const d = describeJob(job, { backgroundFetch: backgroundFetchSupported() });
+        const d = describeJob(job);
         const row = document.createElement('div');
         row.className = 'd-flex flex-wrap align-items-center gap-2';
         row.dataset.downloadJob = job.id;
@@ -289,11 +282,6 @@ export function bootDownloads() {
     /* "Wi-Fi only": when the browser reports a change of connection, ask the worker to look again (it carries on if allowed now). */
     if (typeof navigator !== 'undefined' && navigator.connection && typeof navigator.connection.addEventListener === 'function') {
         navigator.connection.addEventListener('change', () => { send({ type: DOWNLOAD_MSG.STATUS }); });
-    }
-    if (typeof document !== 'undefined') {
-        document.addEventListener('visibilitychange', () => {
-            if (document.visibilityState === 'hidden' && hasRunningDownload()) send({ type: DOWNLOAD_MSG.LEAVING });
-        });
     }
 }
 if (typeof document !== 'undefined') bootDownloads();

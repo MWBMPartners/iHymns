@@ -356,9 +356,10 @@ $appUrl = $app["Application"]["Website"]["URL"];
                 <li>Can be cleared at any time via Settings or your browser settings</li>
             </ul>
             <p>
-                <strong>Downloads that keep going.</strong> Where your browser allows it, a songbook you chose to save for
-                offline use keeps downloading after you leave the page. Your browser does that work and shows its own progress
-                notice; nothing extra is sent to us. Settings, under <em>Offline and this device</em>, has two optional switches.
+                <strong>Downloads and closing the page.</strong> A songbook you chose to save for offline use downloads while
+                iHymns is open. If you close it part-way, the download carries on from where it stopped the next time you open
+                iHymns; your browser does not carry on by itself in the background. Settings, under <em>Offline and this device</em>,
+                has two optional switches.
                 Both are off until you turn them on:
             </p>
             <ul>

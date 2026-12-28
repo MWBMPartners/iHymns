@@ -344,3 +344,7 @@ Nothing here was run. These points come from reading code, Apple's headers and p
 ## 15. Sources
 
 [Live Activities](https://developer.apple.com/documentation/activitykit/displaying-live-data-with-live-activities) · [Continued tasks](https://developer.apple.com/documentation/backgroundtasks/bgcontinuedprocessingtask) · [Background transfers](https://developer.apple.com/documentation/foundation/downloading-files-in-the-background) · [Background Fetch](https://developer.chrome.com/blog/background-fetch) · [Browser storage limits](https://developer.mozilla.org/en-US/docs/Web/API/Storage_API/Storage_quotas_and_eviction_criteria) · [Safari storage policy](https://webkit.org/blog/14403/updates-to-storage-policy/) · [Android progress notifications](https://developer.android.com/develop/ui/views/notifications/progress-centric)
+
+## Changed by D-138 (2026-12-28)
+
+The website no longer hands downloads to the browser's Background Fetch (section 4's Chrome-family row, section 6's "better path", the W4 Background Fetch step and the matching tests are withdrawn). The decision is `docs/decisions/138-*`. On the website, in every browser, a download runs while iHymns is open and carries on from where it stopped the next time it is opened; the bar says "Keep iHymns open to finish. If you close it, the download carries on next time." The Apple and Android sections are unchanged. The text above is left as written for the history.

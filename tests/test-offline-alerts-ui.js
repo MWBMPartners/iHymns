@@ -91,7 +91,7 @@ const alertsSrc = strip(fs.readFileSync(path.join(pub, 'js/modules/offline-alert
 ok('in this module the question is asked only inside askToTurnFinishAlertOn()', (alertsSrc.match(/\.requestPermission\(/g) || []).length === 1 && /async function askToTurnFinishAlertOn[\s\S]*?requestPermission\(/.test(alertsSrc));
 const dl = strip(fs.readFileSync(path.join(pub, 'js/modules/downloads.js'), 'utf8'));
 ok('start-up never asks for permission (downloads.js only passes the switches to the worker)', !/requestPermission/.test(dl) && /DOWNLOAD_MSG\.SETTINGS/.test(dl));
-ok('leaving the page tells the worker only while something is running', /visibilityState === 'hidden' && hasRunningDownload\(\)\)\s*send\(\{ type: DOWNLOAD_MSG\.LEAVING/.test(dl));
+ok('the page no longer tells the worker it is leaving (D-138: no browser hand-over)', !/LEAVING/.test(dl));
 const settingsJs = strip(fs.readFileSync(path.join(pub, 'js/modules/settings.js'), 'utf8'));
 ok('Settings wires both switches and passes the account sync and the worker', /wireOfflineSwitches\(document, \{[\s\S]*?syncStorage[\s\S]*?tellWorker: \(\) => sendDownloadSettings/.test(settingsJs));
 const settingsPhp = fs.readFileSync(path.join(pub, 'includes/pages/settings.php'), 'utf8');
@@ -99,6 +99,6 @@ ok('the Settings page has both controls and a registry badge for each (so the wo
 ok('neither switch is pre-ticked in the page', !/id="setting-offline-(finish-alert|progress-push)"[^>]*\bchecked\b/.test(settingsPhp));
 const sw = strip(fs.readFileSync(path.join(pub, 'service-worker.js.php'), 'utf8'));
 ok('the worker shows a download notice only through the manager\'s own decision (showNotification appears for downloads only inside showAlert)', (sw.match(/showNotification\(plan\.title/g) || []).length === 1);
-ok('the worker answers the two new messages and the three Background Fetch endings', ["'DOWNLOAD_SETTINGS'", "'DOWNLOAD_LEAVING'", "'backgroundfetchsuccess'", "'backgroundfetchfail'", "'backgroundfetchabort'"].every((x) => sw.includes(x)));
+ok('the worker answers the settings message and has no Background Fetch endings (D-138)', sw.includes("'DOWNLOAD_SETTINGS'") && !/DOWNLOAD_LEAVING|backgroundfetch/i.test(sw));
 console.log(failed === 0 ? '\nAll offline alert assertions passed.' : '\n' + failed + ' FAILED');
 process.exit(failed === 0 ? 0 : 1);
