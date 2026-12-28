@@ -676,17 +676,12 @@ ok("control: 'tblSongLinks' is not flagged in either direction",
     !in_array('tblSongLinks', $tab['readerNoWriter'], true)
     && !in_array('tblSongLinks', $tab['writerNoReader'], true));
 
-/* The §0.2 correction, pinned as a mechanism rather than a comment: access_alpha
-   / access_beta are enforced through a ternary-assigned variable, so they are
-   NOT decorative and must not be allowlisted. If channel_gate.php ever stops
-   naming them, this goes red and the entitlement check will flag them — which is
-   the correct outcome, because at that point they really would be dead. */
+/* #2419 / D-133: invite-only now decides by user group, so access_alpha / access_beta
+   are retired and allowlisted with a reason. Pin that the gate no longer pretends to use them. */
 $gate = (string)file_get_contents($pub . '/includes/channel_gate.php');
-ok("control: channel_gate.php still names 'access_alpha'/'access_beta' and calls userHasEntitlement() — the §0.2 correction to the inventory",
-    str_contains($gate, "'access_alpha'") && str_contains($gate, "'access_beta'")
-    && str_contains($gate, 'userHasEntitlement('));
-ok("control: access_alpha / access_beta are therefore NOT reported as unenforced",
-    !in_array('access_alpha', $ents, true) && !in_array('access_beta', $ents, true));
+ok("control: channel_gate.php decides by user group (userGroupAllowsSite) and no longer names the retired rows",
+    str_contains($gate, 'userGroupAllowsSite(')
+    && !str_contains($gate, "'access_alpha'") && !str_contains($gate, "'access_beta'"));
 
 ok('parsed a plausible number of schema tables (>= 100)', count($tab['tables']) >= 100,
     'got ' . count($tab['tables']));

@@ -236,6 +236,39 @@ function userHasGroupCapability(\mysqli $db, int $userId, string $cap, ?string $
     return false;
 }
 
+/**
+ * Is the person in a group that has this site ticked (Alpha / Beta)? Used by the invite-only gate (#2419, D-133).
+ * Looks at memberships that have not ended. Before the several-groups migration it falls back to the person's one
+ * old group. FAILS CLOSED: any error means "no".
+ *
+ * @param string $site alpha | beta (the only sites that can be invite-only)
+ */
+function userGroupAllowsSite(\mysqli $db, int $userId, string $site): bool
+{
+    /* The column name comes from this fixed map, never from the caller. */
+    $col = ['alpha' => 'AccessAlpha', 'beta' => 'AccessBeta'][$site] ?? null;
+    if ($col === null || $userId <= 0) {
+        return false;
+    }
+    try {
+        if (userGroupsReady($db)) {
+            $sql = 'SELECT 1 FROM `tblUserGroupMemberships` m JOIN `tblUserGroups` g ON g.`Id` = m.`GroupId`
+                     WHERE m.`UserId` = ? AND ' . userGroupsLiveSql('m') . " AND g.`{$col}` = 1 LIMIT 1";
+        } else {
+            $sql = "SELECT 1 FROM `tblUsers` u JOIN `tblUserGroups` g ON g.`Id` = u.`GroupId`
+                     WHERE u.`Id` = ? AND g.`{$col}` = 1 LIMIT 1";
+        }
+        $st = $db->prepare($sql);
+        $st->bind_param('i', $userId);
+        $st->execute();
+        $found = $st->get_result()->fetch_row() !== null;
+        $st->close();
+        return $found;
+    } catch (\Throwable $e) {
+        return false;
+    }
+}
+
 /** The abilities one group carries (name => true). Error = none. */
 function userGroupCapsOf(\mysqli $db, int $groupId): array
 {

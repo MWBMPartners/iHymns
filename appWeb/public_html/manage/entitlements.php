@@ -54,9 +54,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    $gateEnabled = !empty($_POST['channel_gate_enabled']);
+    /* Invite-only is now one tick per site (#2419, D-133); the one writer is channelGateSetSites(). */
+    $gateSites = isset($_POST['channel_gate_sites']) && is_array($_POST['channel_gate_sites']) ? $_POST['channel_gate_sites'] : [];
 
-    if (saveEntitlementOverrides($newMap) && setChannelGateEnabled($gateEnabled)) {
+    $gateOk = true;
+    try {
+        require_once __DIR__ . '/../includes/channel_gate_sites.php';
+        channelGateSetSites(getDbMysqli(), $gateSites);
+    } catch (\Throwable $_e) {
+        $gateOk = false;
+    }
+
+    if (saveEntitlementOverrides($newMap) && $gateOk) {
         $saved = true;
     } else {
         $error = 'Could not save — database write failed.';
@@ -257,21 +266,32 @@ $isGlobalAdmin = ($currentUser['role'] ?? '') === 'global_admin';
 
         <div class="card-admin p-3 mb-3">
             <h2 class="h6 mb-2">Invite-only gating</h2>
-            <div class="form-check form-switch">
-                <input type="checkbox"
-                       class="form-check-input"
-                       id="channel_gate_enabled"
-                       name="channel_gate_enabled"
-                       value="1"
-                       <?= isChannelGateEnabled() ? 'checked' : '' ?>>
-                <label class="form-check-label" for="channel_gate_enabled">
-                    Enforce invite-only access on alpha / beta sites (not connected: this switch currently has no effect)
-                </label>
-            </div>
+            <?php
+            require_once __DIR__ . '/../includes/channel_gate_sites.php';
+            $gateNow = channelGateSitesNow();
+            ?>
+            <p class="small mb-2">
+                <strong>Connected.</strong> Off for both sites until you tick them. When a site is ticked, only
+                global admins and people in a <a href="/manage/groups">user group</a> that has that site
+                ticked (for example MWBM Insiders) can open it; everyone else sees a sign-in page.
+                The live site is never affected.
+            </p>
+            <?php foreach (CHANNEL_GATE_SITE_LABELS as $gateSite => $gateLabel): ?>
+                <div class="form-check form-switch">
+                    <input type="checkbox" class="form-check-input"
+                           id="channel_gate_<?= htmlspecialchars($gateSite) ?>"
+                           name="channel_gate_sites[]"
+                           value="<?= htmlspecialchars($gateSite) ?>"
+                           <?= in_array($gateSite, $gateNow, true) ? 'checked' : '' ?>>
+                    <label class="form-check-label" for="channel_gate_<?= htmlspecialchars($gateSite) ?>">
+                        Invite-only on <?= htmlspecialchars($gateLabel) ?>
+                        (<?= in_array($gateSite, $gateNow, true) ? 'on now' : 'off now' ?>)
+                    </label>
+                </div>
+            <?php endforeach; ?>
             <p class="text-secondary small mb-0 mt-2">
-                <strong>Not connected.</strong> This switch was disconnected during early setup, so
-                turning it on does not restrict the alpha or beta sites at present. It will be
-                reconnected, by user group and off by default, in a later update.
+                The old "can reach alpha / beta" rows further down this page no longer decide who gets in;
+                the user groups do.
             </p>
         </div>
 

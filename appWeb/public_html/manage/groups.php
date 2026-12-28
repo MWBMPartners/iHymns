@@ -278,8 +278,9 @@ $csrf = csrfToken();
 
         <h1 class="h4 mb-3"><i aria-hidden="true" class="bi bi-people-fill me-2"></i>User Groups</h1>
         <p class="text-secondary small mb-4">
-            Group users together. <strong>The site ticks (alpha, beta, release candidate, public) are not connected</strong>:
-            they are saved but do not yet limit who can reach any site. A person can be in several groups, and gets everything any of them allows.
+            Group users together. <strong>The Alpha and Beta ticks are connected</strong> to the invite-only switch on the
+            <a href="/manage/entitlements">Staff permissions</a> page: they only matter once that switch is ticked for a site
+            (it is off by default), and then they decide who gets in. The release candidate and public ticks have no effect yet. A person can be in several groups, and gets everything any of them allows.
         </p>
 
         <?php if ($success): ?>

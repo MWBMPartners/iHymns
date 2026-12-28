@@ -5,15 +5,16 @@ declare(strict_types=1);
 /**
  * iHymns — Channel Access Gate (#407)
  *
- * Gates alpha / beta subdomain access behind the `access_alpha` /
- * `access_beta` entitlements. Production (`ihymns.app`) is always
- * open. Called from index.php after auth + entitlement helpers are
- * loaded.
+ * Makes the alpha / beta sites invite-only, by user group, when an admin
+ * has switched that on for the site (#2419, D-133). Production
+ * (`ihymns.app`) is always open. Called from index.php after auth and
+ * entitlement helpers are loaded.
  *
  * Behaviour:
- *   - Production channel:                do nothing.
- *   - Alpha/Beta + user has entitlement: do nothing.
- *   - Alpha/Beta + no entitlement:       render the gate page + exit.
+ *   - Production channel:                      do nothing.
+ *   - Invite-only off for this site (default): do nothing.
+ *   - Global admin, or in an allowed group:    do nothing.
+ *   - Anyone else:                             render the gate page + exit.
  *
  * The gate page explains that this is a pre-release build and offers
  * a sign-in link. Requests for the API, service worker, og-image,
@@ -22,26 +23,29 @@ declare(strict_types=1);
  */
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'entitlements.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'channel_gate_sites.php';  /* the switch + the pure who-passes rule, #2419 */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'db_mysql.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR
           . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
 
 /**
- * Resolve the authenticated user from the bearer-cookie set by the
- * public API. Returns null for guests. Kept intentionally minimal —
- * index.php doesn't need the full user object, only the role.
+ * Resolve the signed-in person from the bearer-cookie set by the public API.
+ * Returns [id, role], or [null, null] for guests. Kept intentionally minimal:
+ * index.php needs only the id (for the group check) and the role.
+ *
+ * @return array{0:?int,1:?string}
  */
-function _channelGateCurrentRole(): ?string
+function _channelGateCurrentWho(): array
 {
     /* Cookie issued by api.php on auth_login/register/magic-link (#390) */
     $token = $_COOKIE['ihymns_auth'] ?? '';
     if (!is_string($token) || !preg_match('/^[a-f0-9]{64}$/i', $token)) {
-        return null;
+        return [null, null];
     }
     try {
         $db = getDbMysqli();
         $stmt = $db->prepare(
-            'SELECT u.Role
+            'SELECT u.Id, u.Role
                FROM tblApiTokens t
                JOIN tblUsers u ON u.Id = t.UserId
               WHERE t.Token = ? AND t.ExpiresAt > ? AND u.IsActive = 1'
@@ -52,68 +56,56 @@ function _channelGateCurrentRole(): ?string
         $stmt->execute();
         $row = $stmt->get_result()->fetch_assoc();
         $stmt->close();
-        return $row ? (string)$row['Role'] : null;
+        return $row ? [(int)$row['Id'], (string)$row['Role']] : [null, null];
     } catch (\Throwable $_e) {
-        return null;
+        return [null, null];
     }
 }
 
 /**
  * Main entry point. $devStatus is 'Alpha', 'Beta', or null (production).
+ *
+ * Reconnected in #2419 (D-133). Off by default: nothing happens until an admin switches
+ * invite-only on for this site. When it is on, a global admin always passes, a person in
+ * a user group that has this site ticked passes, and everyone else sees the sign-in page.
+ * The rules live in includes/channel_gate_sites.php; this function only asks.
  */
 function enforceChannelGate(?string $devStatus): void
 {
     if ($devStatus !== 'Alpha' && $devStatus !== 'Beta') {
         return; /* Production — never gated. */
     }
+    $site = strtolower($devStatus);
 
-    /* ----------------------------------------------------------------
-     * TEMPORARILY DISABLED
-     * ----------------------------------------------------------------
-     * The gate is off while admin accounts and role/entitlement
-     * mappings are being set up properly (the first admin account was
-     * created as `admin` rather than an email address, and nobody can
-     * sign in through the gate until that's fixed).
-     *
-     * To re-enable invite-only gating once setup is complete:
-     *   1. Delete this early return.
-     *   2. Visit /manage/entitlements and flick the "Enforce
-     *      invite-only access" switch on.
-     * ---------------------------------------------------------------- */
-    return;
-
-    /* Bootstrap mode: the gate stays open until an admin explicitly
-       turns it on, so the first admin in can sign in and configure
-       role-based access without locking themselves out. */
-    if (!isChannelGateEnabled()) {
+    /* Switched off for this site (the starting state), or unreadable: open. */
+    if (!channelGateOnFor($site)) {
         return;
     }
 
-    $entitlement = ($devStatus === 'Alpha') ? 'access_alpha' : 'access_beta';
-    $role        = _channelGateCurrentRole();
+    [$userId, $role] = _channelGateCurrentWho();
 
-    /* Global Admin ALWAYS passes the gate — independent of the role→entitlement
-       map. Rationale: global_admin is the role that configures invite-only
-       gating + the access_alpha/access_beta mapping (it's the only role that can
-       reach /manage/entitlements), so it must never be possible to lock the
-       top-level admin OUT of the very channels they administer via a mis-set
-       entitlement. This is the safety hatch the gating UI's "you'll lock
-       yourself out" warning is really about. Keep this check BEFORE the
-       entitlement lookup so no map state can override it. */
-    if ($role === 'global_admin') {
-        return;
+    /* A global admin passes before any group is looked at, so a wrong group setting can
+       never lock the top-level admin out of the very sites they administer. */
+    $inGroup = false;
+    if ($role !== 'global_admin' && $userId !== null) {
+        try {
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'user_groups.php';
+            $inGroup = userGroupAllowsSite(getDbMysqli(), $userId, $site);
+        } catch (\Throwable $_e) {
+            $inGroup = false; /* cannot tell: a non-admin does not pass */
+        }
     }
 
-    if (userHasEntitlement($entitlement, $role)) {
-        return; /* Pass-through for entitled users. */
+    if (channelGateDecide(true, $role, $inGroup) !== 'deny') {
+        return;
     }
 
     /* Render the gate page and short-circuit index.php. */
-    _renderChannelGate();
+    _renderChannelGate($role !== null);
     exit;
 }
 
-function _renderChannelGate(): void
+function _renderChannelGate(bool $signedIn = false): void
 {
     http_response_code(401);
     header('Content-Type: text/html; charset=UTF-8');

@@ -86,7 +86,7 @@ $gate = stripComments((string)file_get_contents($repo . '/appWeb/public_html/inc
 $disconnected = false;
 if (preg_match('/function enforceChannelGate\([^)]*\): void\s*\{(.*?)\n\}\n/s', $gate, $fm)) {
     $body = $fm[1];
-    $pos  = strpos($body, 'isChannelGateEnabled');
+    $pos  = strpos($body, 'channelGateOnFor');
     $head = $pos === false ? $body : substr($body, 0, $pos);
     $depth = 0; $disconnected = false;
     foreach (token_get_all('<?php ' . $head) as $t) {
@@ -96,7 +96,7 @@ if (preg_match('/function enforceChannelGate\([^)]*\): void\s*\{(.*?)\n\}\n/s', 
     }
 }
 chk('the gate function was found', isset($fm[1]));
-foreach (['entitlements.php' => 'channel_gate_enabled', 'groups.php' => 'access_alpha'] as $file => $anchor) {
+foreach (['entitlements.php' => 'channel_gate_sites', 'groups.php' => 'Alpha and Beta ticks'] as $file => $anchor) {
     $src = (string)file_get_contents($manage . '/' . $file);
     chk("$file mentions the switch it labels", str_contains($src, $anchor));
     $says = (bool)preg_match('/not connected/i', $src);
