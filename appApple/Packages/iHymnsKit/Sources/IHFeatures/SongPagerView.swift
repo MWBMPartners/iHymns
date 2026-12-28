@@ -68,6 +68,8 @@ public struct SongPagerView: View {
     @State private var awakeOwner = "pager-" + UUID().uuidString
     /// True between this screen appearing and disappearing (a reset must not re-hold for a screen that is not showing).
     @State private var onScreen = false
+    /// The set-list bar's measured height (D-125).
+    @State private var barHeight: CGFloat = 0
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -215,6 +217,11 @@ public struct SongPagerView: View {
             onNext: { go(.next) },
             onList: { dismiss() }
         )
+        #if os(iOS)
+        // D-125 (#2403): the strip sits above this bar, so the shell needs to know how tall it is.
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
+        .registersBottomBar(height: barHeight)
+        #endif
     }
 
     @ViewBuilder

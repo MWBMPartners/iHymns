@@ -101,6 +101,7 @@ struct SongCompanionView: View {
                 .padding()
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .stripBottomMargin()
         case nil:
             EmptyView()
         }
@@ -157,6 +158,7 @@ private struct SongCompanionLyrics: View {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 120)
             }
         }
+        .stripBottomMargin()
         // Read-only on purpose: this song was not opened by the reader, so nothing may record it as viewed.
         .task { await viewModel.loadForReadingOnly() }
     }

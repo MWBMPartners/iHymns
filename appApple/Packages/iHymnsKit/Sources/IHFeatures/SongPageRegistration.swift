@@ -18,12 +18,13 @@ private struct SongPageRegistration: ViewModifier {
     let buttonsShown: Bool
     @Environment(AppNavigationState.self) private var navigationState: AppNavigationState?
     @Environment(\.isInAdaptiveShell) private var inShell
+    @Environment(\.hostSection) private var section
     @State private var token = UUID()
 
     func body(content: Content) -> some View {
         content
-            .onAppear { if inShell { navigationState?.songPages[token] = buttonsShown } }
-            .onDisappear { navigationState?.songPages[token] = nil }
+            .onAppear { if inShell { navigationState?.songPageSections[token] = section; navigationState?.songPages[token] = buttonsShown } }
+            .onDisappear { navigationState?.songPages[token] = nil; navigationState?.songPageSections[token] = nil }
             .onChange(of: buttonsShown) { _, shown in
                 // Only a page that is registered updates its entry (a page in a sheet never is).
                 if navigationState?.songPages[token] != nil { navigationState?.songPages[token] = shown }
@@ -31,7 +32,36 @@ private struct SongPageRegistration: ViewModifier {
     }
 }
 
+/// The section whose tab holds this screen (set once per tab by the shell), so a page in a tab that is not showing is
+/// never counted (D-125).
+private struct HostSectionKey: EnvironmentKey { static let defaultValue: RootSection? = nil }
+extension EnvironmentValues {
+    var hostSection: RootSection? {
+        get { self[HostSectionKey.self] }
+        set { self[HostSectionKey.self] = newValue }
+    }
+}
+
+/// A set-list bar (previous, list, next) tells the shell how tall it is so the strip sits above it (D-125).
+private struct BottomBarRegistration: ViewModifier {
+    let height: CGFloat
+    @Environment(AppNavigationState.self) private var navigationState: AppNavigationState?
+    @Environment(\.isInAdaptiveShell) private var inShell
+    @Environment(\.hostSection) private var section
+    @State private var token = UUID()
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { if inShell { navigationState?.songPageSections[token] = section; navigationState?.pageBottomBars[token] = height } }
+            .onChange(of: height) { _, new in if navigationState?.pageBottomBars[token] != nil { navigationState?.pageBottomBars[token] = new } }
+            .onDisappear { navigationState?.pageBottomBars[token] = nil; navigationState?.songPageSections[token] = nil }
+    }
+}
+
 extension View {
+    /// Tells the shell this bar sits at the bottom of the page with this measured height (D-125).
+    func registersBottomBar(height: CGFloat) -> some View { modifier(BottomBarRegistration(height: height)) }
+
     /// Adds this page to the open song pages while it is on screen (D-118, D-120).
     func registersAsSongPage(buttonsShown: Bool) -> some View {
         modifier(SongPageRegistration(buttonsShown: buttonsShown))

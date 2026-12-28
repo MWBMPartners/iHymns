@@ -42,14 +42,22 @@ const RULES = [
             const p = [];
             const nav = src(files, 'class AppNavigationState');
             if (!/var songPages: \[UUID: Bool\] = \[:\]/.test(nav)) p.push('the open song pages are not kept as one entry per page (UUID -> Bool)');
-            if (!/var songBottomButtonsShowing: Bool \{ songPages\.values\.contains\(true\) \}/.test(nav)) p.push('the strip does not lift when ANY page shows its buttons');
+            if (!/var songPageSections: \[UUID: RootSection\]/.test(nav) || !/songPages\.contains \{ inShownSection\(\$0\.key\) && \$0\.value \}/.test(nav) || !/songPages\.keys\.contains \{ inShownSection\(\$0\) \}/.test(nav)) p.push('only pages of the section on screen count (a hidden tab must not keep the tab bar hidden or re-add itself, #2403 S-B)');
+            if (!/var songBottomButtonsShowing: Bool \{ songPages\.contains \{ inShownSection\(\$0\.key\) && \$0\.value \} \}/.test(nav)) p.push('the strip does not lift when ANY page of the section on screen shows its buttons');
             if (/var songBottomButtonsShowing\s*=\s*(true|false)/.test(nav) || /var songBottomButtonsShowing: Bool\s*$/m.test(nav)) p.push('the lift is a single shared true/false flag again');
             const host = src(files, 'struct BottomStatusHost');
-            if (!/\.padding\(\.bottom, navigationState\.songBottomButtonsShowing \? songButtonsHeight : 0\)/.test(host)) p.push('the strip is not lifted by the song buttons height only while a song page shows them');
+            if (!/\.padding\(\.bottom, navigationState\.bottomLift\)/.test(host)) p.push('the strip is not lifted by the real bottom height (D-125)');
+            if (!/var bottomLift: CGFloat[\s\S]*?songBottomButtonsShowing \? Self\.songButtonsHeight : 0\) \+ setlistBar[\s\S]*?return tabBarHeight/.test(nav)) p.push('the lift is not (song buttons + set-list bar) on a song page and the tab bar height elsewhere');
+            if (!/var tabBarHeight: CGFloat \{ max\(0, tabContentBottomInset - screenBottomInset\) \}/.test(nav)) p.push('the tab bar height is not measured');
+            if (!/\.onGeometryChange\(for: CGFloat\.self\) \{ \$0\.safeAreaInsets\.bottom \} action: \{ navigationState\.screenBottomInset = \$0 \}/.test(host)) p.push('the screen bottom edge is not measured (outside the strip inset)');
+            const shellSrcT = src(files, 'struct AdaptiveTabShell');
+            if (!/navigationState\.tabContentBottomInset = inset/.test(shellSrcT) || !/\.environment\(\\\.hostSection, section\)/.test(shellSrcT)) p.push('each tab does not report its bottom room and its section');
+            const pager = src(files, 'struct SongPagerView');
+            if (!/\.registersBottomBar\(height: barHeight\)/.test(pager)) p.push('the set-list bar does not tell the shell its height');
             if (/@ScaledMetric/.test(host)) p.push('the lift scales with text size, but the bar buttons stay about 36 points high');
             const reg = src(files, 'struct SongPageRegistration');
-            if (!/\.onAppear \{ if inShell \{ navigationState\?\.songPages\[token\] = buttonsShown \} \}/.test(reg)) p.push('a page does not add its own entry on appear (only inside the app shell, never in a sheet)');
-            if (!/\.onDisappear \{ navigationState\?\.songPages\[token\] = nil \}/.test(reg)) p.push('a page does not remove only its own entry when it goes');
+            if (!/\.onAppear \{ if inShell \{ navigationState\?\.songPageSections\[token\] = section; navigationState\?\.songPages\[token\] = buttonsShown \} \}/.test(reg)) p.push('a page does not add its own entry on appear (only inside the app shell, never in a sheet)');
+            if (!/\.onDisappear \{ navigationState\?\.songPages\[token\] = nil; navigationState\?\.songPageSections\[token\] = nil \}/.test(reg)) p.push('a page does not remove only its own entry when it goes');
             if (!/songPages\[token\] != nil \{ navigationState\?\.songPages\[token\] = shown \}/.test(reg)) p.push('a page does not update its own entry when its buttons slide away');
             if (!/@State private var token = UUID\(\)/.test(reg)) p.push('each page does not make its own key');
             const song = src(files, 'struct SongDetailView\\b: View');
@@ -60,10 +68,13 @@ const RULES = [
             return p;
         },
         breaks: [
-            (f) => mapFile(f, 'struct BottomStatusHost', (s) => s.replace('songBottomButtonsShowing ? songButtonsHeight : 0', 'true ? 0 : 0')),
-            (f) => mapFile(f, 'struct SongPageRegistration', (s) => s.replace('.onDisappear { navigationState?.songPages[token] = nil }', '')),
+            (f) => mapFile(f, 'struct BottomStatusHost', (s) => s.replace('navigationState.bottomLift', '0')),
+            (f) => mapFile(f, 'class AppNavigationState', (s) => s.replace('return tabBarHeight', 'return 0')),
+            (f) => mapFile(f, 'class AppNavigationState', (s) => s.replace('inShownSection($0.key) && $0.value', '$0.value')),
+            (f) => mapFile(f, 'struct SongPagerView', (s) => s.replace('.registersBottomBar(height: barHeight)', '')),
+            (f) => mapFile(f, 'struct SongPageRegistration', (s) => s.replace('.onDisappear { navigationState?.songPages[token] = nil; navigationState?.songPageSections[token] = nil }', '')),
             (f) => mapFile(f, 'struct SongPageRegistration', (s) => s.replace('songPages[token] = nil', 'songPages.removeAll()')),
-            (f) => mapFile(f, 'class AppNavigationState', (s) => s.replace('songPages.values.contains(true)', 'songPages.values.allSatisfy { $0 }')),
+            (f) => mapFile(f, 'class AppNavigationState', (s) => s.replace('songPages.contains { inShownSection($0.key) && $0.value }', 'songPages.values.allSatisfy { $0 }')),
             (f) => mapFile(f, 'class AppNavigationState', (s) => s.replace('var songPages: [UUID: Bool] = [:]', 'var songPage = false')),
             (f) => mapFile(f, 'struct SongComparisonView\\b: View', (s) => s.replace('.registersAsSongPage(buttonsShown: true)', '')),
             (f) => mapFile(f, 'struct SongDetailView\\b: View', (s) => s.replace('.registersAsSongPage(buttonsShown: !buttonsHidden)', '')),
@@ -74,17 +85,16 @@ const RULES = [
         check(files) {
             const view = src(files, 'struct SongDetailView\\b: View');
             const p = [];
-            const m = view.match(/#if os\(iOS\)[^#]*?\.toolbarVisibility\(horizontalSizeClass == \.compact \? \.hidden : \.automatic, for: \.tabBar\)[^#]*?#endif/);
-            if (!m) p.push('the song page does not hide the tab bar at compact width inside #if os(iOS)');
+            if (/for: \.tabBar\)/.test(view)) p.push('the song page has its own tab-bar modifier again (a hidden tab would re-add it, #2403 S-B; only the shell hides the tab bar)');
             const shell = src(files, 'struct AdaptiveTabShell');
             if (!/sectionContent\(section\)[\s\S]{0,400}?\.toolbarVisibility\(horizontalSizeClass == \.compact && navigationState\.songPageShowing \? \.hidden : \.automatic, for: \.tabBar\)/.test(shell)) p.push('the shell does not hide the tab bar on each tab while a song page or Compare is open at compact width');
             const nav = src(files, 'class AppNavigationState');
-            if (!/var songPageShowing: Bool \{ !songPages\.isEmpty \}/.test(nav)) p.push('"a song page is open" is not read from the list of open song pages');
+            if (!/var songPageShowing: Bool \{ songPages\.keys\.contains \{ inShownSection\(\$0\) \} \}/.test(nav)) p.push('"a song page is open" is not read from the list of open song pages');
             return p;
         },
         breaks: [
-            (f) => mapFile(f, 'struct SongDetailView\\b: View', (s) => s.replace('? .hidden : .automatic, for: .tabBar', '? .automatic : .automatic, for: .tabBar')),
-            (f) => mapFile(f, 'struct SongDetailView\\b: View', (s) => s.replace('horizontalSizeClass == .compact ? .hidden : .automatic, for: .tabBar', '.hidden, for: .tabBar')),
+            (f) => mapFile(f, 'struct SongDetailView\\b: View', (s) => s.replace('.ihToolbarPrefers(.toolbarItems)', '.toolbarVisibility(.hidden, for: .tabBar).ihToolbarPrefers(.toolbarItems)')),
+            (f) => mapFile(f, 'struct SongDetailView\\b: View', (s) => s.replace('.toolbarVisibility(buttonsHidden ? .hidden : .visible, for: .bottomBar)', '.toolbarVisibility(buttonsHidden ? .hidden : .visible, for: .bottomBar).toolbarVisibility(.hidden, for: .tabBar)')),
             (f) => mapFile(f, 'struct AdaptiveTabShell', (s) => s.replace('.automatic, for: .tabBar)', '.automatic, for: .navigationBar)')),
             (f) => mapFile(f, 'struct AdaptiveTabShell', (s) => s.replace('navigationState.songPageShowing ?', 'false ?')),
         ],
@@ -94,15 +104,24 @@ const RULES = [
         check(files) {
             const p = [];
             const spread = Object.entries(files).find(([f]) => f.endsWith('SongDetailView+Spread.swift'))?.[1] ?? '';
-            const n = (spread.match(/\.contentMargins\(\.bottom, navigationState\?\.bottomStripHeight \?\? 0, for: \.scrollContent\)/g) ?? []).length;
+            const n = (spread.match(/\.stripBottomMargin\(\)/g) ?? []).length;
             if (n < 2) p.push('both song scroll views must leave bottom room equal to the strip height (found ' + n + ')');
+            const margin = src(files, 'struct StripBottomMargin');
+            if (!/contentMargins\(\.bottom, inShell \? \(navigationState\?\.bottomStripHeight \?\? 0\) : 0, for: \.scrollContent\)/.test(margin)) p.push('the strip room is not applied only inside the app\'s own screens');
+            const cmp = src(files, 'struct SongComparisonView\\b: View'), cmpn = (cmp.match(/\.stripBottomMargin\(\)/g) ?? []).length;
+            if (cmpn < 2) p.push('both Compare scroll views must leave room for the strip (found ' + cmpn + ')');
+            const comp = Object.entries(files).find(([f]) => f.endsWith('SongCompanionView.swift'))?.[1] ?? '';
+            if ((comp.match(/\.stripBottomMargin\(\)/g) ?? []).length < 2) p.push('the companion pages must leave room for the strip');
             const host = src(files, 'struct BottomStatusHost');
             if (!/onGeometryChange\(for: CGFloat\.self\) \{ \$0\.size\.height \} action: \{ navigationState\.bottomStripHeight = \$0 \}/.test(host)) p.push('the strip height is not measured and shared');
             return p;
         },
         breaks: [
-            (f) => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, k.endsWith('SongDetailView+Spread.swift') ? v.replace('.contentMargins(.bottom, navigationState?.bottomStripHeight ?? 0, for: .scrollContent)', '') : v])),
+            (f) => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, k.endsWith('SongDetailView+Spread.swift') ? v.replaceAll('.stripBottomMargin()', '') : v])),
             (f) => mapFile(f, 'struct BottomStatusHost', (s) => s.replace('navigationState.bottomStripHeight = $0', '_ = $0')),
+            (f) => mapFile(f, 'struct StripBottomMargin', (s) => s.replace('inShell ?', 'true ?')),
+            (f) => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, k.endsWith('SongCompanionView.swift') ? v.replaceAll('.stripBottomMargin()', '') : v])),
+            (f) => mapFile(f, 'struct SongComparisonView\\b: View', (s) => s.replaceAll('.stripBottomMargin()', '')),
         ],
     },
     {

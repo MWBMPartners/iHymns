@@ -109,15 +109,37 @@ public final class AppNavigationState {
     /// "gone" wiped out the new page's "here", and the strip dropped back over the buttons.
     /// Pages shown in a sheet never add themselves (they are not in the app's own screens).
     var songPages: [UUID: Bool] = [:]
+    /// The section each open page (and each set-list bar) belongs to. Only pages of the section on screen count:
+    /// a page in a tab that is not showing must never keep the tab bar hidden or the strip lifted (#2403, D-125).
+    var songPageSections: [UUID: RootSection] = [:]
+    /// Set-list bars (previous, list, next) that are open, with their measured height (D-125). Keyed like `songPages`.
+    var pageBottomBars: [UUID: CGFloat] = [:]
+    /// Measured: the room a tab's page leaves at the bottom, and the screen's own bottom edge. Their difference is
+    /// the tab bar's real height (0 when the tabs are not at the bottom, as on iPad or an open Duo).
+    public var tabContentBottomInset: CGFloat = 0
+    public var screenBottomInset: CGFloat = 0
+    public var tabBarHeight: CGFloat { max(0, tabContentBottomInset - screenBottomInset) }
+    private func inShownSection(_ token: UUID) -> Bool { (songPageSections[token] ?? selectedSection) == selectedSection }
 
     /// True while ANY open song page is drawing its bottom buttons. The now-playing strip lifts above them;
     /// every other page is unchanged. The system draws those buttons at the very bottom and ignores the space
     /// the app reserves under it, so the strip has to be lifted by hand.
-    public var songBottomButtonsShowing: Bool { songPages.values.contains(true) }
+    public var songBottomButtonsShowing: Bool { songPages.contains { inShownSection($0.key) && $0.value } }
 
     /// True while any song page or Compare page is open (even with its buttons slid away). On iPhone the tab
     /// bar is hidden then, so it can never be drawn over the page's own bottom buttons.
-    public var songPageShowing: Bool { !songPages.isEmpty }
+    public var songPageShowing: Bool { songPages.keys.contains { inShownSection($0) } }
+
+    /// D-125 (#2403): how far the now-playing strip is lifted: just above whatever is at the bottom. On a song page
+    /// that is the song's own buttons (about 50 points) plus a set-list bar when one is open; on every other page it
+    /// is the tab bar (measured). This extends D-120.
+    public var bottomLift: CGFloat {
+        let setlistBar = pageBottomBars.filter { inShownSection($0.key) }.map(\.value).max() ?? 0
+        if songPageShowing || setlistBar > 0 { return (songBottomButtonsShowing ? Self.songButtonsHeight : 0) + setlistBar }
+        return tabBarHeight
+    }
+    /// The song page's bottom buttons are about 36 points high and never grow with text size (checked at the largest sizes).
+    static let songButtonsHeight: CGFloat = 50
 
     /// How tall the now-playing strip is right now (0 when nothing is playing). The song's scroll views leave
     /// this much room at the end, so the last shelf (Related Songs) can be scrolled clear of the strip.

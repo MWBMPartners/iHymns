@@ -23,6 +23,7 @@
 // https://developer.apple.com/documentation/swiftui/navigationsplitview
 #if os(iOS)
 import IHAppSupport
+import IHModels
 import SwiftUI
 
 struct AdaptiveTabShell: View {
@@ -46,6 +47,13 @@ struct AdaptiveTabShell: View {
                         // never drawn over that page's bottom buttons. Decided here, from the list of open song
                         // pages, so it also holds for a song restored after the app was reopened.
                         .toolbarVisibility(horizontalSizeClass == .compact && navigationState.songPageShowing ? .hidden : .automatic, for: .tabBar)
+                        .environment(\.hostSection, section)
+                        // D-125 (#2403): how tall the tab bar is, measured from the room the tab leaves at the bottom
+                        // (all of it minus the screen's own bottom edge), so the strip can sit just above it.
+                        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { inset in
+                            guard section == navigationState.selectedSection, !(horizontalSizeClass == .compact && navigationState.songPageShowing) else { return }
+                            navigationState.tabContentBottomInset = inset
+                        }
                 }
             }
         }
@@ -54,7 +62,12 @@ struct AdaptiveTabShell: View {
         .modifier(BottomStatusHost(viewModel: viewModel, navigationState: navigationState))
         // Remember the place for the next launch, and put it back once when the shell first appears
         // (before any link from launch, which always wins: `restore` skips what a link already chose).
-        .onAppear { restorePlaceOnce() }
+        .onAppear {
+            restorePlaceOnce()
+            #if DEBUG
+            openDemoServiceIfAsked()
+            #endif
+        }
         // The cheap readout of the place changes only when something worth saving changed; it is saved after a
         // short pause so a burst of changes (a swipe through songs) is encoded once, not on every pass.
         .onChange(of: "\(navigationState.selectedSection.rawValue)|\(navigationState.placeDescription)") { scheduleSave() }
@@ -74,6 +87,20 @@ struct AdaptiveTabShell: View {
         }
         #endif
     }
+
+    #if DEBUG
+    /// UI tests only (D-125, #2403): `-IHYMNS_DEMO_SERVICE` opens the first of three songs as a set-list service in
+    /// Search, so the strip can be checked against the set-list bar (Previous, List, Next).
+    private func openDemoServiceIfAsked() {
+        guard ProcessInfo.processInfo.arguments.contains("-IHYMNS_DEMO_SERVICE") else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            let ids = ["HYM-0001", "HYM-0002", "HYM-0003"].compactMap { SongID(rawValue: $0) }
+            guard let first = ids.first else { return }
+            navigationState.show(.pager(SongPagerRequest(songId: first, context: SongNavigationContext(songIds: ids), setlistId: "demo-service")), in: .search)
+        }
+    }
+    #endif
 
     private func restorePlaceOnce() {
         guard !didRestorePlace else { return }
@@ -191,9 +218,12 @@ private struct ListAndSongSplit<Root: View>: View {
         } detail: {
             NavigationStack(path: navigationState.pathBinding(for: section)) {
                 SectionRouteRoot(route: navigationState.selection[section], rootViewModel: viewModel)
-                    .id(navigationState.selection[section])
                     .ihSectionDestinations(rootViewModel: viewModel)
             }
+            // #2403 (S-A): the "which page is this" mark goes on the stack, not on the page at its root. On the root it
+            // made a new page appear and disappear in the same instant (entry removed, song load cancelled), so the
+            // second song opened from a list showed "Couldn't Load Song".
+            .id(navigationState.selection[section])
             .environment(\.songSideSection, section)
         }
         // The list column is hidden only for this section's own spread AND while a song is showing,
@@ -219,10 +249,8 @@ private struct ListAndSongSplit<Root: View>: View {
 private struct BottomStatusHost: ViewModifier {
     let viewModel: AppRootViewModel
     let navigationState: AppNavigationState
-    /// D-120 (#2403): how far the strip is lifted on a song page. The song page's bottom bar always holds buttons
-    /// about 36 points high (they do not grow with the reader's text size, checked at the largest sizes), so a
-    /// fixed lift clears them; it never reaches the top, even in landscape with the live banner.
-    private let songButtonsHeight: CGFloat = 50
+    /// D-120 and D-125 (#2403): the strip sits just above whatever is at the bottom: the song's buttons, a set-list
+    /// bar, or the tab bar (`AppNavigationState.bottomLift`). It never reaches the top, even in landscape with the live banner.
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
@@ -233,11 +261,14 @@ private struct BottomStatusHost: ViewModifier {
                     NowPlayingBar(rootViewModel: viewModel)
                     LiveStatusBanner(rootViewModel: viewModel, navigationState: navigationState)
                 }
-                // Only on a song page: sit just above its buttons. Every other page keeps zero extra space.
+                // Sit just above whatever is at the bottom (D-125).
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { navigationState.bottomStripHeight = $0 }
-                .padding(.bottom, navigationState.songBottomButtonsShowing ? songButtonsHeight : 0)
-                .animation(reduceMotion ? nil : .default, value: navigationState.songBottomButtonsShowing)
+                .padding(.bottom, navigationState.bottomLift)
+                .animation(reduceMotion ? nil : .default, value: navigationState.bottomLift)
             }
+            // Measured OUTSIDE the strip's own inset, so it is the screen's real bottom edge (home indicator) and
+            // does not grow when the strip appears.
+            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { navigationState.screenBottomInset = $0 }
     }
 }
 #endif

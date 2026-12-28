@@ -146,6 +146,7 @@ public struct SongComparisonView: View {
             }
             .padding()
         }
+        .stripBottomMargin()
         .ihReadFold(into: $fold)
     }
 
@@ -189,6 +190,7 @@ public struct SongComparisonView: View {
             }
             .padding()
         }
+        .stripBottomMargin()
     }
 
     // MARK: - Shared cell rendering

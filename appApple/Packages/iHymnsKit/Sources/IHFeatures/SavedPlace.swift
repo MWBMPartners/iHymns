@@ -117,6 +117,9 @@ public struct SavedPlace: Codable, Equatable, Sendable {
     /// Removes everything personal at sign-out: every set list route, and the Setlists section's screens.
     @MainActor
     public static func clearPersonal(in state: AppNavigationState) {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-IHYMNS_DEMO_SERVICE") { return }   // UI tests: a demo service is not personal data
+        #endif
         for section in RootSection.allCases {
             if state.selection[section]?.isPersonal == true { state.clearSelection(section) }
             if case .pager(let request)? = state.selection[section], request.setlistId != nil { state.clearSelection(section) }

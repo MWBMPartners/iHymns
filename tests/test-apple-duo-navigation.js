@@ -110,7 +110,7 @@ const rules = (shell, root, bar, paths, listFiles, users = [], sectionLink = '',
         ['the list column is given the section list context (so IHSectionLink records the pick)', /sectionListContext/.test(split)],
         ['the place is saved with @SceneStorage and restored', /@SceneStorage\(/.test(shell) && /restore\(into:\s*navigationState\)/.test(shell)],
         ['sign-out clears personal routes from the place', /clearPersonal\(in:\s*navigationState\)/.test(shell)],
-        ['the song side is re-created when the pick changes (.id on the selection)', /\.id\(navigationState\.selection\[section\]\)/.test(stack)],
+        ['the song side is re-created when the pick changes (.id on the selection, on the STACK and not on its root page, #2403 S-A)', /\.id\(navigationState\.selection\[section\]\)/.test(split) && !/\.id\(navigationState\.selection\[section\]\)/.test(stack)],
         ['Back clears the pick only for a COLLAPSED split view (shell passes the size class, state checks it)', /isCollapsed:\s*horizontalSizeClass\s*==\s*\.compact/.test(split) && /if isCollapsed\s*\{\s*self\.clearSelection/.test(paths)],
         ['the place is saved after a pause, not on every pass, and when the app leaves the foreground', /scheduleSave\(\)/.test(shell) && /Task\.sleep\(/.test(shell) && /scenePhase/.test(shell) && !/onChange\(of:\s*SavedPlace\.capture/.test(shell)],
         ['personal places are reconciled after the saved sign-in is known (signed out clears, signed in prunes)', /hasFinishedSessionRestore/.test(shell) && /clearPersonal\(in:/.test(shell) && /pruneSetlists\(in:/.test(shell) && /PersonalPlaceInputs/.test(shell)],
@@ -147,7 +147,7 @@ const swapFile = (name, from, to) => listFiles.map((x) => (x[1] === name ? [x[0]
 const swapUser = (file, from, to, from_ = users) => from_.map(([f, src]) => (f.endsWith('/' + file) ? [f, src.replace(from, to)] : [f, src]));
 const M = (name, expected, o = {}) => ({ name, expected, shell: o.shell ?? shellSrc, root: o.root ?? rootSrc, bar: o.bar ?? barSrc, paths: o.paths ?? pathsSrc, lf: o.lf ?? listFiles, us: o.us ?? users, sl: o.sl ?? sectionLinkSrc, su: o.su ?? sheetUsers });
 const mutations = [
-    M('song side unbound while another bound stack exists elsewhere in the file', ['song side of a list section is a NavigationStack', 'registers the section destinations', 'rooted on the section\'s selection', 'created when the pick changes'], { shell: shellSrc.replace(/NavigationStack\(path:\s*navigationState\.pathBinding\(for:\s*section\)\)\s*\{\s*SectionRouteRoot/, 'NavigationStack { SectionRouteRoot') }),
+    M('song side unbound while another bound stack exists elsewhere in the file', ['song side of a list section is a NavigationStack', 'registers the section destinations', 'rooted on the section\'s selection'], { shell: shellSrc.replace(/NavigationStack\(path:\s*navigationState\.pathBinding\(for:\s*section\)\)\s*\{\s*SectionRouteRoot/, 'NavigationStack { SectionRouteRoot') }),
     M('section destinations dropped from the song side', ['registers the section destinations'], { shell: shellSrc.replace(/\.ihSectionDestinations\(rootViewModel: viewModel\)/, '') }),
     M('sidebar toggle kept', ['sidebar toggle'], { shell: shellSrc.replace(/\.toolbar\(removing:\s*\.sidebarToggle\)/, '') }),
     M('deep link no longer uses show', ['deep link opens through `show`'], { root: rootSrc.replace('navigationState.show(.song(songId), in: section)', 'presented = songId') }),
@@ -157,6 +157,7 @@ const mutations = [
     M('app-wide spread flag back', ['reading spread is per section'], { shell: shellSrc.replace('navigationState.isSpread(in: section)', 'navigationState.isSpreadReading') }),
     M('spread never ends', ['leaving the song side ends'], { shell: shellSrc.replace('setSpread(false, in: section)', '') }),
     M('song side not rooted on the selection', ['rooted on the section\'s selection'], { shell: shellSrc.replace('SectionRouteRoot(route: navigationState.selection[section]', 'SectionRouteRoot(route: nil') }),
+    M('the pick mark moved back onto the root page (second song fails to load)', ['created when the pick changes'], { shell: shellSrc.replace('.id(navigationState.selection[section])', '').replace('SectionRouteRoot(route: navigationState.selection[section], rootViewModel: viewModel)', 'SectionRouteRoot(route: navigationState.selection[section], rootViewModel: viewModel).id(navigationState.selection[section])') }),
     M('song side no longer re-created on a new pick', ['created when the pick changes'], { shell: shellSrc.replace('.id(navigationState.selection[section])', '') }),
     M('compact column not bound', ['binds preferredCompactColumn', 'COLLAPSED split view'], { shell: shellSrc.replace('preferredCompactColumn: navigationState.compactColumnBinding(for: section, isCollapsed: horizontalSizeClass == .compact)', 'preferredCompactColumn: .constant(.sidebar)') }),
     M('Back clears the pick on an open phone again', ['COLLAPSED split view'], { paths: pathsSrc.replace('if isCollapsed { self.clearSelection', 'if true { self.clearSelection') }),

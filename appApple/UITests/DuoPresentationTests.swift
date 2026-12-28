@@ -303,4 +303,115 @@ final class DuoPresentationTests: DuoUITestCase {
         tab("Home")
         expectStripClear(app, "tabs-2-home-song-again")
     }
+
+    // MARK: #2403 round 4 (D-125): open / Back / open, the section filter, the set-list bar, the tab bar
+
+    private func backButton(_ app: XCUIApplication) { app.navigationBars.buttons.firstMatch.tap(); Thread.sleep(forTimeInterval: 1) }
+    private func tapTab(_ app: XCUIApplication, _ name: String) {
+        let all = app.buttons.matching(NSPredicate(format: "label == %@", name)).allElementsBoundByIndex
+        (all.first(where: { $0.isHittable }) ?? app.tabBars.buttons[name].firstMatch).tap(); Thread.sleep(forTimeInterval: 1.5)
+    }
+    /// The tab bar is drawn (iPhone, closed): compared by frame, never by "is hittable".
+    private func expectTabBar(_ app: XCUIApplication, _ tag: String, line: UInt = #line) {
+        Thread.sleep(forTimeInterval: 1.5); shot(app, tag)
+        XCTAssertTrue(app.tabBars.firstMatch.exists, "\(tag): the tab bar is back", line: line)
+    }
+    /// A song is open and loaded, with no tab bar over its buttons and the strip (if any) above them.
+    private func expectSongOpen(_ app: XCUIApplication, _ tag: String, line: UInt = #line) {
+        Thread.sleep(forTimeInterval: 2); shot(app, tag)
+        let buttons = app.buttons["song.readingOptions"].firstMatch
+        XCTAssertTrue(buttons.exists, "\(tag): the song is open", line: line)
+        XCTAssertFalse(app.buttons["Retry"].firstMatch.exists, "\(tag): the song failed to load", line: line)
+        XCTAssertFalse(app.tabBars.firstMatch.exists, "\(tag): the tab bar is over the song buttons", line: line)
+        if strip(app).exists { XCTAssertLessThanOrEqual(strip(app).frame.maxY, buttons.frame.minY + 1, "\(tag): the strip is over the buttons", line: line) }
+    }
+
+    /// S-A: open a song, Back, open one from the list again (twice): every one loads and the buttons are clear.
+    func testOpenBackOpenAgainLoadsEverySong() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "iPhone only")
+        let app = try launch(["-IHYMNS_DEMO_SCREEN", "search", "-IHYMNS_DEMO_NOWPLAYING"], requireHinge: false)
+        continueAfterFailure = true
+        XCTAssertTrue(songRow(app).waitForExistence(timeout: 8))
+        for i in 0..<3 {
+            songRow(app).tap(); expectSongOpen(app, "a-\(i)-song")
+            backButton(app); expectTabBar(app, "a-\(i)-list")
+        }
+    }
+
+    /// S-A with a swipe back from the left edge instead of the button.
+    func testSwipeBackThenOpenAgainLoadsEverySong() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "iPhone only")
+        let app = try launch(["-IHYMNS_DEMO_SCREEN", "search", "-IHYMNS_DEMO_NOWPLAYING"], requireHinge: false)
+        continueAfterFailure = true
+        XCTAssertTrue(songRow(app).waitForExistence(timeout: 8))
+        let w = app.windows.firstMatch
+        for i in 0..<3 {
+            songRow(app).tap(); expectSongOpen(app, "sw-\(i)-song")
+            w.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).press(forDuration: 0.1, thenDragTo: w.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
+            expectTabBar(app, "sw-\(i)-list")
+        }
+    }
+
+    /// S-D: on an ordinary page the strip sits above the tab bar (iPhone). Tabs still work under it.
+    func testStripSitsAboveTheTabBarOnOrdinaryPages() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "iPhone only")
+        let app = try launch(["-IHYMNS_DEMO_SCREEN", "search", "-IHYMNS_DEMO_NOWPLAYING"], requireHinge: false)
+        continueAfterFailure = true
+        for tab in ["Search", "Home", "Songbooks"] {
+            tapTab(app, tab); Thread.sleep(forTimeInterval: 1); shot(app, "d-\(tab)")
+            let bar = app.tabBars.firstMatch
+            XCTAssertTrue(strip(app).waitForExistence(timeout: 5) && bar.exists, "\(tab): strip and tab bar are drawn")
+            XCTAssertLessThanOrEqual(strip(app).frame.maxY, bar.frame.minY + 1, "\(tab): the strip is above the tab bar")
+        }
+        // A tap on a tab (not on the strip) changes the section.
+        tapTab(app, "Home")
+        XCTAssertTrue(app.tabBars.buttons["Home"].firstMatch.isSelected, "tapping Home opens Home, not the playing song")
+    }
+
+    /// S-C: with a set list open, the strip is above Previous, List and Next.
+    func testStripSitsAboveTheSetListBar() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom != .tv, "iPhone and iPad only")
+        let app = try launch(["-IHYMNS_DEMO_SCREEN", "search", "-IHYMNS_DEMO_NOWPLAYING", "-IHYMNS_DEMO_SERVICE"], requireHinge: false)
+        continueAfterFailure = true
+        let next = app.buttons["service-next"].firstMatch
+        XCTAssertTrue(next.waitForExistence(timeout: 15)); Thread.sleep(forTimeInterval: 2); shot(app, "c-service")
+        for id in ["service-previous", "service-list", "service-next"] {
+            let b = app.buttons[id].firstMatch
+            guard b.exists else { continue }
+            XCTAssertLessThanOrEqual(strip(app).frame.maxY, b.frame.minY + 1, "the strip is above \(id)")
+        }
+        next.tap(); Thread.sleep(forTimeInterval: 2); shot(app, "c-service-next")
+        XCTAssertLessThanOrEqual(strip(app).frame.maxY, app.buttons["service-next"].firstMatch.frame.minY + 1, "still above after Next")
+    }
+
+    /// S-B: a big phone (wide in landscape): open a song, rotate, tap Home, rotate back: Home has its tab bar.
+    func testBigPhoneRotateThenHomeKeepsTheTabBar() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "iPhone only")
+        let app = try launch(["-IHYMNS_DEMO_SCREEN", "search"], requireHinge: false)
+        continueAfterFailure = true
+        XCTAssertTrue(songRow(app).waitForExistence(timeout: 8)); songRow(app).tap(); expectSongOpen(app, "b-0-song")
+        XCUIDevice.shared.orientation = .landscapeLeft; Thread.sleep(forTimeInterval: 2)
+        let home = app.buttons.matching(NSPredicate(format: "label == 'Home'")).allElementsBoundByIndex.first(where: { $0.isHittable })
+        try XCTSkipIf(home == nil, "this phone stays narrow in landscape, so there is no side tab strip to tap")
+        home?.tap(); Thread.sleep(forTimeInterval: 1.5)
+        XCUIDevice.shared.orientation = .portrait; Thread.sleep(forTimeInterval: 2)
+        expectTabBar(app, "b-1-home-portrait")
+        Thread.sleep(forTimeInterval: 4); expectTabBar(app, "b-2-home-later")
+        tapTab(app, "Search"); expectSongOpen(app, "b-3-search-song")
+    }
+
+    /// Duo-like width change: open a song closed, open the phone, tap Home, close it: Home has its tab bar.
+    func testDuoOpenHomeCloseKeepsTheTabBar() throws {
+        try XCTSkipIf(XCUIDevice.shared.hinge == nil, "Needs an iPhone Duo simulator (hinge).")
+        setHinge(closed)
+        let app = try launch(["-IHYMNS_DEMO_SCREEN", "search"], requireHinge: false)
+        continueAfterFailure = true
+        XCTAssertTrue(songRow(app).waitForExistence(timeout: 8)); songRow(app).tap(); Thread.sleep(forTimeInterval: 2)
+        setHinge(flat)
+        app.buttons.matching(NSPredicate(format: "label == 'Home'")).allElementsBoundByIndex.first(where: { $0.isHittable })?.tap(); Thread.sleep(forTimeInterval: 1.5)
+        setHinge(closed); Thread.sleep(forTimeInterval: 2); shot(app, "duo-home-closed")
+        // Closed, the tabs are a side strip (no tab bar element): Home has it when a tab can still be tapped.
+        let search = app.buttons.matching(NSPredicate(format: "label == 'Search'")).allElementsBoundByIndex.first(where: { $0.isHittable })
+        XCTAssertNotNil(search, "Home keeps its tab strip, so the section can be changed")
+    }
 }
