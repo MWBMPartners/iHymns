@@ -1062,7 +1062,8 @@ class iHymnsApp {
     quickJumpShowPicker(number) {
         document.getElementById('quick-jump-picker')?.remove();
 
-        const songbooks = this.config.songbooks || [];
+        /* #2410 S-6 — never offer a songbook that has no songs. */
+        const songbooks = (this.config.songbooks || []).filter(b => b.songCount > 0);
         const picker = document.createElement('div');
         picker.id = 'quick-jump-picker';
         picker.className = 'quick-jump-picker';

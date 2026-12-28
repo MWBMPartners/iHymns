@@ -334,6 +334,14 @@ idr(
     str_contains($import2, 'data.dry_run')
 );
 
+/* S-1 (#2410): the recount helper writes nothing in a preview. Positional: the guard is the
+   FIRST statement, before the recompute call. The runtime proof is in test-empty-songbook-hidden.php. */
+$recount = $impUnits['_bulkImport_recountBooks']['code'] ?? '';
+$posG = strpos($recount, '_bulkImport_dryRun()');
+$posR = strpos($recount, 'songbookRecomputeSongCount(');
+idr('_bulkImport_recountBooks() returns early in a dry run, before any recompute',
+    $posG !== false && $posR !== false && $posG < $posR && (bool)preg_match('/if\s*\(\s*_bulkImport_dryRun\(\)\s*\)\s*\{\s*return;/', $recount));
+
 /* =========================================================================
  * Report
  * ========================================================================= */

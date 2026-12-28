@@ -31,6 +31,7 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'sort_helpers.php';
    never white-screen on an un-migrated install (the #1228 lesson). The
    canonical URL stays the Abbreviation form — this pre-step only resolves
    the LOOKUP, it does not change what getSongbook() returns or renders. */
+$_bookIdAsTyped = (string)($bookId ?? '');   /* #2410 S-4 — before any id translation */
 try {
     require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'ilyrics_id.php';
     $_ilParsed = ilidParse((string)($bookId ?? ''));
@@ -63,6 +64,8 @@ $book = $songData->getSongbook($bookId, true); /* #2410 — empty book = not fou
 /* Handle invalid songbook ID — themed error card (unified renderer). */
 if ($book === null) {
     http_response_code(404);
+    /* #2410 S-4 — show the id as typed, never the real code of a hidden book. */
+    $bookId = $_bookIdAsTyped;
     if (function_exists('renderErrorFragment')) {
         echo renderErrorFragment(404, [
             'title'   => 'Songbook not found',

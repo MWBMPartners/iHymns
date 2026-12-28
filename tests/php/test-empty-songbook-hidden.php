@@ -254,6 +254,55 @@ if ($fnStart === false || $fnEnd === false) {
     }
 }
 
+/* ---------------------------------------------------------------------------------------------------------
+   7. Review leftovers (S-1, S-2, S-4, S-5).
+   --------------------------------------------------------------------------------------------------------- */
+echo "\n7. leftovers\n";
+$_SERVER['HTTP_X_IHYMNS_CONTENT_SCOPE'] = '';
+pdScopeReset();
+/* S-1: a preview import writes nothing, not even a refreshed total. */
+$db->query("INSERT INTO tblSongbooks (Abbreviation, Name, SongCount, IsOfficial) VALUES ('DRYB','Dry Book',5,1)");
+$db->query("UPDATE tblSongbooks SET UpdatedAt = '2020-01-02 03:04:05' WHERE Abbreviation = 'DRYB'");
+_bulkImport_dryRun(true);
+$sumD = _bulkImport_processChordPro("{title: Preview Song}\n[C]Preview line\n", '1 (DRYB) - Preview Song.cho');
+_bulkImport_dryRun(false);
+$rowD = $db->query("SELECT SongCount, UpdatedAt FROM tblSongbooks WHERE Abbreviation = 'DRYB'")->fetch_assoc();
+chk('7 S-1 dry run: stored total left as it was', (int)$rowD['SongCount'] === 5);
+chk('7 S-1 dry run: UpdatedAt left as it was', (string)$rowD['UpdatedAt'] === '2020-01-02 03:04:05');
+/* S-2: a recount that cannot run never throws out of the importer. */
+$dead = new mysqli($hh, $us, $pw, $name, $pt);
+$dead->close();
+$threw = false;
+$prevLog = ini_set('error_log', '/dev/null');
+try { _bulkImport_recountBooks($dead, ['DRYB']); } catch (\Throwable $e) { $threw = true; }
+ini_set('error_log', (string)$prevLog);
+chk('7 S-2 a failing recount does not throw', $threw === false);
+/* S-4: the not-found text shows the id as typed, never the real code. */
+[, $bodyT] = $frag('empty');
+chk('7 S-4 hidden book message uses the typed id', str_contains($bodyT, '&quot;empty&quot;') && !str_contains($bodyT, '&quot;EMPTY&quot;'));
+$db->query("UPDATE tblSongbooks SET IlId = 'ILB0000000099' WHERE Abbreviation = 'EMPTY'");
+[, $bodyI] = $frag('ILB0000000099');
+chk('7 S-4 an internal id is echoed as typed, the real code is not revealed', str_contains($bodyI, 'ILB0000000099') && !str_contains($bodyI, 'EMPTY'));
+/* S-5: a parent book that is not listable is shown as no parent. */
+$ids = [];
+foreach (['EMPTY', 'FULL'] as $a) { $ids[$a] = (int)$db->query("SELECT Id FROM tblSongbooks WHERE Abbreviation = '$a'")->fetch_row()[0]; }
+$db->query("INSERT INTO tblSongbooks (Abbreviation, Name, SongCount, IsOfficial, ParentSongbookId, ParentRelationship) VALUES ('KIDE','Kid Of Empty',1,1,{$ids['EMPTY']},'edition'),('KIDF','Kid Of Full',1,1,{$ids['FULL']},'edition')");
+$db->query("INSERT INTO tblSongs (SongId, Title, NormalizedTitle, SongbookAbbr, Number) VALUES ('KIDE-0001','K','k','KIDE',1),('KIDF-0001','L','l','KIDF',1)");
+$bk = [];
+foreach ((new SongData())->getSongbooks() as $b) { $bk[$b['id']] = $b; }
+chk('7 S-5 list: parent that is empty => no parent', array_key_exists('KIDE', $bk) && $bk['KIDE']['parent'] === null);
+chk('7 S-5 list: listable parent is kept', ($bk['KIDF']['parent']['abbreviation'] ?? '') === 'FULL');
+chk('7 S-5 single: parent that is empty => no parent', (new SongData())->getSongbook('KIDE', true)['parent'] === null);
+chk('7 S-5 single: listable parent is kept', ((new SongData())->getSongbook('KIDF', true)['parent']['abbreviation'] ?? '') === 'FULL');
+$_SERVER['HTTP_X_IHYMNS_CONTENT_SCOPE'] = PD_SCOPE_HEADER_VALUE;
+pdScopeReset();
+$bk = [];
+foreach ((new SongData())->getSongbooks() as $b) { $bk[$b['id']] = $b; }
+chk('7 S-5 rule on: books with no visible song are gone, none shows a hidden parent', !isset($bk['KIDE']) && !isset($bk['KIDF']));
+chk('7 S-5 rule on single: hidden book not found', (new SongData())->getSongbook('KIDE', true) === null);
+$_SERVER['HTTP_X_IHYMNS_CONTENT_SCOPE'] = '';
+pdScopeReset();
+
 $db->query("DROP DATABASE `{$name}`");
 echo "\n" . ($fail === 0 ? 'ALL PASS' : "$fail FAILED") . "\n";
 exit($fail === 0 ? 0 : 1);

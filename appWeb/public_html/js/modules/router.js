@@ -1800,7 +1800,8 @@ export class Router {
         const songbooks = this.config.songbooks || [];
         /* Drop any recently-viewed songbooks that no longer exist (deleted) so a
            badge never renders a 404-on-click link (e.g. a removed HAOLD). */
-        recent = recent.filter(id => songbooks.some(b => b.id === id));
+        /* #2410 S-7 — also drop a book that has no songs (it would open "not found"). */
+        recent = recent.filter(id => songbooks.some(b => b.id === id && b.songCount > 0));
         if (recent.length === 0) return;
 
         const badges = recent.map(id => {

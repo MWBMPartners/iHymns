@@ -33,6 +33,10 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'ilyrics_id.php';   /* #1860 go-liv
  */
 function _bulkImport_recountBooks(\mysqli $db, array ...$lists): void
 {
+    /* #2410 S-1 — a preview writes nothing, not even a count. */
+    if (_bulkImport_dryRun()) {
+        return;
+    }
     $abbrs = [];
     foreach ($lists as $list) {
         foreach ($list as $a) {
@@ -40,7 +44,12 @@ function _bulkImport_recountBooks(\mysqli $db, array ...$lists): void
         }
     }
     if ($abbrs !== []) {
-        songbookRecomputeSongCount($db, ...$abbrs);
+        /* #2410 S-2 — the songs are already saved: a failed recount must never turn that into an import failure. */
+        try {
+            songbookRecomputeSongCount($db, ...$abbrs);
+        } catch (\Throwable $e) {
+            error_log('[iHymns] songbook recount after import failed: ' . $e->getMessage());
+        }
     }
 }
 
@@ -2358,11 +2367,6 @@ function _bulkImport_processZip(string $zipPath, ?\mysqli $jobDb = null, ?int $j
         ]);
     }
 
-    /* Refresh SongCount only for songbooks we created in this run.
-       Existing songbooks are off-limits per the no-overwrite contract,
-       so we leave their SongCount alone — even though zero new songs
-       landed inside them, the column was already correct from
-       whoever populated those rows previously. */
     /* #2410 S1 — recount every book touched (created or existing). */
     _bulkImport_recountBooks($db, $songbooksCreated, $songbooksExisting);
 
@@ -3044,8 +3048,6 @@ function _bulkImport_processVideoPsalm(string $body, ?string $filenameHint = nul
         }
     }
 
-    /* Refresh SongCount only if we created the songbook in this run —
-       same no-overwrite contract as the ZIP path (#664). */
     /* #2410 S1 — recount EVERY book that may have gained a song (created or
        existing), so a stale 0 never hides a book that has songs. */
     _bulkImport_recountBooks($db, $songbooksCreated, $songbooksExisting);
@@ -9150,9 +9152,6 @@ function _bulkImport_processIHymnsJson(string $body, ?string $filenameHint = nul
         }
     }
 
-    /* Refresh SongCount only for songbooks created in THIS run — the same
-       no-overwrite contract as the ZIP + VideoPsalm paths (#664): an existing
-       book's count may have been curated by hand and is not ours to restate. */
     /* #2410 S1 — recount every book touched (created or existing). */
     _bulkImport_recountBooks($db, $songbooksCreated, $songbooksExisting);
 

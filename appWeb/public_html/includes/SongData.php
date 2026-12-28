@@ -759,7 +759,21 @@ class SongData
             }
             unset($_b);
         }
-        return $this->_pdRestrictBooks($books);
+        $books = $this->_pdRestrictBooks($books);
+        /* #2410 S-5 — a parent book that is not itself listable is shown as no parent at all
+           (its name would otherwise leak, and the link would open "not found"). */
+        if ($this->publicVisibility) {
+            $listed = [];
+            foreach ($books as $_lb) {
+                if ((int)($_lb['songCount'] ?? 0) >= 1) { $listed[strtoupper((string)$_lb['id'])] = true; }
+            }
+            foreach ($books as &$_pb) {
+                $_pa = strtoupper((string)($_pb['parent']['abbreviation'] ?? ''));
+                if ($_pa !== '' && !isset($listed[$_pa])) { $_pb['parent'] = null; }
+            }
+            unset($_pb);
+        }
+        return $books;
     }
 
     /**
@@ -2075,6 +2089,14 @@ class SongData
                 return null;
             }
             $row = $listed[0];
+            /* #2410 S-5 — hide a parent book that is not itself listable. */
+            $_pa = (string)($row['parent']['abbreviation'] ?? '');
+            if ($_pa !== '') {
+                $_pl = $this->_pdRestrictBooks([['id' => $_pa, 'songCount' => 0]]);
+                if ($_pl === [] || (int)($_pl[0]['songCount'] ?? 0) < 1) {
+                    $row['parent'] = null;
+                }
+            }
         }
         /* #782 phase D — also attach series memberships. Single-songbook
            variant of the bulk fetch on getSongbooks(); pre-migration

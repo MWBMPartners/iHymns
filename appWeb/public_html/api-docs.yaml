@@ -1328,7 +1328,9 @@ paths:
       operationId: listSongbooks
       tags: [Songs]
       summary: List all songbooks
-      description: Retrieve the list of all available songbooks with their song counts.
+      description: >-
+        Retrieve the list of all available songbooks with their song counts. Songbooks with no songs are
+        returned with songCount 0 (clients may hide them); under the public-domain rule they are left out.
       parameters:
         - name: action
           in: query
