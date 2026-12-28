@@ -1,7 +1,7 @@
 // SongPresentationActions.swift
 // iHymns (IHFeatures)
 //
-// ELI5: Adds one "More" menu to a song's bottom bar, holding two actions, on iPhone and iPad: "Show on Screen" (put the words
+// ELI5: Two items in a song's "..." menu, on iPhone and iPad: "Show on Screen" (put the words
 // on a projector, TV or AirPlay screen) and "Open in New Window" (a second window, for example a set list
 // in one window and a song in the other). A button only appears when the device can really do it.
 //
@@ -16,14 +16,45 @@ import IHAppSupport
 import IHModels
 import SwiftUI
 
+/// What the "Show on Screen" and "Open in New Window" menu items need to remember between taps.
+@MainActor @Observable
+final class SongPresentationState {
+    var isShowingControls = false
+    var windowProblem: String?
+}
+
 extension View {
-    /// Adds the "Show on Screen" and "Open in New Window" buttons for `songId` (iOS only; no-op elsewhere).
+    /// Adds the sheet and alert behind the "Show on Screen" and "Open in New Window" menu items (iOS only; no-op elsewhere).
     @ViewBuilder
-    func songPresentationActions(songId: SongID, title: String?, isLoaded: Bool) -> some View {
+    func songPresentationActions(songId: SongID, title: String?, state: SongPresentationState) -> some View {
         #if os(iOS)
-        modifier(SongPresentationActionsModifier(songId: songId, title: title, isLoaded: isLoaded))
+        modifier(SongPresentationActionsModifier(songId: songId, title: title, state: state))
         #else
         self
+        #endif
+    }
+}
+
+/// The two menu items themselves. Nothing on platforms that cannot do either.
+struct SongPresentationMenuItems: View {
+    let songId: SongID
+    let state: SongPresentationState
+    #if os(iOS)
+    @Environment(PhonePresenter.self) private var presenter: PhonePresenter?
+    #endif
+
+    var body: some View {
+        #if os(iOS)
+        if presenter != nil {
+            Button { state.isShowingControls = true } label: { Label("Show on Screen", systemImage: "rectangle.on.rectangle") }
+                .accessibilityIdentifier("song.showOnScreen")
+        }
+        if NewWindowRequest.isAvailable {
+            Button {
+                NewWindowRequest.open(songId: songId) { state.windowProblem = $0 }
+            } label: { Label("Open in New Window", systemImage: "macwindow.badge.plus") }
+                .accessibilityIdentifier("song.openNewWindow")
+        }
         #endif
     }
 }
@@ -60,44 +91,21 @@ enum NewWindowRequest {
 private struct SongPresentationActionsModifier: ViewModifier {
     let songId: SongID
     let title: String?
-    let isLoaded: Bool
+    @Bindable var state: SongPresentationState
     @Environment(PhonePresenter.self) private var presenter: PhonePresenter?
-    @State private var isShowingControls = false
-    @State private var windowProblem: String?
 
     func body(content: Content) -> some View {
         content
-            .toolbar {
-                PrioritisedToolbarGroup(priority: .low, placement: .bottomBar) {
-                    // One "More" menu holds both actions, so a narrow bar shows ONE button for them, not two.
-                    if presenter != nil || NewWindowRequest.isAvailable {
-                        Menu {
-                            if presenter != nil {
-                                Button { isShowingControls = true } label: { Label("Show on Screen", systemImage: "rectangle.on.rectangle") }
-                                    .accessibilityIdentifier("song.showOnScreen")
-                            }
-                            if NewWindowRequest.isAvailable {
-                                Button {
-                                    NewWindowRequest.open(songId: songId) { windowProblem = $0 }
-                                } label: { Label("Open in New Window", systemImage: "macwindow.badge.plus") }
-                                    .accessibilityIdentifier("song.openNewWindow")
-                            }
-                        } label: { Label("More", systemImage: "ellipsis.circle") }
-                            .disabled(!isLoaded)
-                            .accessibilityIdentifier("song.more")
-                    }
-                }
-            }
-            .sheet(isPresented: $isShowingControls) {
+            .sheet(isPresented: $state.isShowingControls) {
                 if let presenter {
                     PhonePresentControlsView(presenter: presenter, songId: songId, songTitle: title)
                         .presentationDetents([.medium, .large])
                         .ihSheetScope()
                 }
             }
-            .alert("Could not open a window", isPresented: Binding(get: { windowProblem != nil }, set: { if !$0 { windowProblem = nil } })) {
+            .alert("Could not open a window", isPresented: Binding(get: { state.windowProblem != nil }, set: { if !$0 { state.windowProblem = nil } })) {
                 Button("OK", role: .cancel) {}
-            } message: { Text(windowProblem ?? "") }
+            } message: { Text(state.windowProblem ?? "") }
     }
 }
 #endif

@@ -19,6 +19,7 @@ extension SongDetailView {
             IHAdaptivePair {
                 ScrollView { wordsColumn(detail).padding().frame(maxWidth: .infinity, alignment: .leading) }
                     .trackTitleScroll($scrollOffset)
+                    .pinchToResize($textScale)
             } secondary: {
                 SongCompanionView(
                     detail: detail, kinds: companionKinds, translations: otherLanguageCounterparts,
@@ -33,6 +34,7 @@ extension SongDetailView {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .trackTitleScroll($scrollOffset)
+            .pinchToResize($textScale)
         }
     }
 

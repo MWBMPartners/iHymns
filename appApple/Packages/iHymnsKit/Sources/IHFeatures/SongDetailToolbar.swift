@@ -1,97 +1,37 @@
 // SongDetailToolbar.swift
 // IHFeatures
 //
-// ELI5: The little floating control bar under the lyrics — make the text
-// bigger/smaller, show/hide chords, favourite, and share.
+// ELI5: The buttons along the bottom of a song (the top of the window on a Mac). Four stay in view:
+// "Aa" (text size and style), Favourite, Add to Set List and Show on TV. Everything else (Compare,
+// Share, Save for Offline, Show on Screen, Open in New Window) is one tap away under the "..." menu.
 //
-// DETAILED: #180's "A floating glass toolbar: text-size stepper (persist
-// the choice), chords toggle, favourite (stub the action if favourites
-// aren't wired yet...), share (ShareLink with the canonical web URL)." A
-// `ToolbarItemGroup` renders with the system's Liquid Glass toolbar
-// treatment automatically on OS 26 with no bespoke glass code needed here —
-// same reasoning `SongDetailView.swift`'s original #1399 header already
-// documented for its own (now-replaced) text-size-only toolbar.
+// DETAILED: D-080 (the four visible buttons), D-078 (one "Aa" button opens the panel; the two small
+// "A" size buttons are gone), D-075 (Show on TV is always visible). #2380 found why the old size
+// buttons went unnoticed: they were two identical-looking icon-only "A" glyphs among up to eleven icon
+// buttons in one bottom bar (size x2, chords, favourite, set list, TV, offline, share, compare, plus a
+// separate "More" menu), and on iOS 27 whole groups drop into the system overflow when the bar is
+// full. One labelled "Aa" button is hard to miss and always kept (high priority).
 //
-// #181 UPDATE (native login/account UI + favourites task) — the favourite
-// button is no longer a permanently-disabled stub: it calls
-// `onToggleFavorite` (wired by `SongDetailView` to
-// `SongDetailViewModel.toggleFavorite()`) and reflects `isFavorite`'s
-// current state with a filled/outline heart. It stays `.disabled` ONLY
-// while signed out (`isSignedIn == false`) — favouriting requires an
-// account server-side (`FavoritesEndpoints.swift`'s header: every
-// favourites endpoint is `security: bearerAuth`) — with a `.help()` that
-// explains why, the SAME "disabled + explanatory help, never a silently
-// dead button" pattern the original stub already established.
-//
-// #181 UPDATE (setlists half) — adds a fifth control: "Add to Setlist,"
-// disabled/`.help`-explained under the SAME `isSignedIn` gate as the
-// favourite button (setlists are just as account-bound —
-// `SetlistsEndpoints.swift`'s header). Presented as a `Binding<Bool>`
-// (`isPresentingAddToSetlist`), NOT a closure like `onToggleFavorite` —
-// unlike a favourite toggle (one immediate, parameterless action),
-// "add to setlist" needs to show a PICKER (which setlist? or make a new
-// one?), so this button's job is only to flip a `Bool` the OWNING
-// `SongDetailView` already presents `AddToSetlistSheet` from via
-// `.sheet(isPresented:)`, mirroring how `FavoritesView` owns its OWN
-// `isPresentingLogin` sheet-trigger `@State` rather than `LoginView`
-// somehow presenting itself.
-//
-// #187 UPDATE (offline support + data management) — adds a sixth control:
-// "Save for Offline" / "Remove Downloaded Copy," toggling
-// `SongDetailViewModel.toggleOfflineSave()` and reflecting
-// `isSavedOffline`'s current state with a download/checkmark icon (mirrors
-// the web's `data-song-download` affordance, `.claude/CLAUDE.md` rule #7).
-// Deliberately NEVER `.disabled` under the `isSignedIn` gate the favourite/
-// setlist buttons use — saving a song offline needs no account at all
-// (`SongDetailViewModel.toggleOfflineSave()`'s own header explains why).
-//
-// Extracted into its own `ToolbarContent`-conforming type (rather than a
-// `@ToolbarContentBuilder` computed property on `SongDetailView` itself,
-// which was #1399's approach) purely to keep `SongDetailView.swift` from
-// re-growing past a manageable size now that this toolbar has six controls
-// instead of one.
-//
-// Placement: `.bottomBar` gives iOS/iPadOS/tvOS/visionOS/watchOS the
-// "floating" look the brief asks for; macOS's window-toolbar model has no
-// real equivalent of a floating BOTTOM bar, so it falls back to
-// `.primaryAction` (the window toolbar) there — the SAFE, definitely-
-// supported placement on every platform this package targets, matching
-// this task's macOS build-verification step.
-//
-// #186 UPDATE (Apple Phase 1, "Sharing & social") — the Share button now
-// carries a `SharePreview` (`shareTitle`) alongside the URL, so the system
-// share sheet/Messages/AirDrop preview shows "Amazing Grace — Mission
-// Praise #12" instead of a bare, unhelpful link. `SharePreview`'s public
-// API is title-only (no separate subtitle parameter — Apple's own
-// `SharePreview` docs: https://developer.apple.com/documentation/swiftui/sharepreview),
-// so the songbook context is folded into ONE combined title string rather
-// than left off entirely.
+// History kept from the earlier versions: #180 floating glass toolbar; #181 the favourite and
+// set-list buttons are `.disabled` with an explanatory `.help` while signed out (favourites and set
+// lists need an account server-side); #187 saving a song offline needs no account, so it is never
+// disabled by sign-in; #186 the Share button carries a `SharePreview`; #2283 groups carry a priority
+// so a full side strip on the iPhone Duo keeps the reading controls (`DuoToolbarSupport.swift`).
+// Placement: `.bottomBar` on iOS, iPadOS, tvOS and visionOS; macOS has no floating bottom bar, so it
+// uses `.primaryAction` there.
 import IHModels
 import SwiftUI
 
-/// The floating glass toolbar under a song's lyrics.
+/// The song toolbar. The "..." menu is `SongMoreMenu`.
 struct SongDetailToolbarContent: ToolbarContent {
-    @Binding var textScale: Double
-    @Binding var showChords: Bool
-    let hasChords: Bool
-    let shareURL: URL?
-    /// A human-readable "Title — Songbook" string for the `ShareLink`'s
-    /// `SharePreview` — `nil` is fine (falls back to a bare, title-less
-    /// preview) but `shareURL` should never be non-`nil` while this is,
-    /// since both are derived from the same loaded `SongDetail`.
-    let shareTitle: String?
+    @Binding var isPresentingReadingOptions: Bool
     let isFavorite: Bool
     let isSignedIn: Bool
     let onToggleFavorite: () -> Void
     @Binding var isPresentingAddToSetlist: Bool
-    let isSavedOffline: Bool
-    let onToggleOfflineSave: () -> Void
-    /// R1 (#2345): the song this page shows, for the "Show on TV" button (offered only when a TV is paired).
+    /// R1 (#2345): the song this page shows, for the "Show on TV" button.
     let songId: SongID
-
-    private static let minTextScale = 0.75
-    private static let maxTextScale = 2.0
-    private static let textScaleStep = 0.1
+    let more: SongMoreMenu
 
     private var placement: ToolbarItemPlacement {
         #if os(macOS)
@@ -102,44 +42,16 @@ struct SongDetailToolbarContent: ToolbarContent {
     }
 
     var body: some ToolbarContent {
-        // #2283 — three groups by priority, so a full side strip on the iPhone Duo's outer
-        // screen drops Share and Save Offline into Apple's own overflow menu first and keeps
-        // the reading controls. See `DuoToolbarSupport.swift`.
-        readingControls
-        yourSongControls
-        saveAndShareControls
-    }
-
-    @ToolbarContentBuilder
-    private var readingControls: some ToolbarContent {
         group(.high) {
             Button {
-                textScale = max(Self.minTextScale, textScale - Self.textScaleStep)
+                isPresentingReadingOptions = true
             } label: {
-                Label("Smaller Text", systemImage: "textformat.size.smaller")
+                Text("Aa").font(.headline)
             }
-
-            Button {
-                textScale = min(Self.maxTextScale, textScale + Self.textScaleStep)
-            } label: {
-                Label("Larger Text", systemImage: "textformat.size.larger")
-            }
-
-            if hasChords {
-                Button {
-                    showChords.toggle()
-                } label: {
-                    Label(
-                        showChords ? "Hide Chords" : "Show Chords",
-                        systemImage: showChords ? "guitars.fill" : "guitars"
-                    )
-                }
-            }
+            .accessibilityLabel("Text Size and Style")
+            .accessibilityIdentifier("song.readingOptions")
+            .help("Text size and style")
         }
-    }
-
-    @ToolbarContentBuilder
-    private var yourSongControls: some ToolbarContent {
         group(.medium) {
             Button {
                 onToggleFavorite()
@@ -164,22 +76,44 @@ struct SongDetailToolbarContent: ToolbarContent {
 
             ShowOnTVButton(songId: songId)
         }
+        group(.low) { more }
     }
 
+    /// A toolbar group at `placement`, carrying a priority on iOS 27+ (a plain group elsewhere).
     @ToolbarContentBuilder
-    private var saveAndShareControls: some ToolbarContent {
-        group(.low) {
-            Button {
-                onToggleOfflineSave()
-            } label: {
+    private func group<C: View>(_ priority: SongToolbarPriority, @ViewBuilder content: @escaping () -> C) -> some ToolbarContent {
+        #if os(iOS)
+        PrioritisedToolbarGroup(priority: priority, placement: placement, content: content)
+        #else
+        ToolbarItemGroup(placement: placement, content: content)
+        #endif
+    }
+}
+
+/// The "..." menu: everything that is not one of the four everyday buttons.
+struct SongMoreMenu: View {
+    let isLoaded: Bool
+    let songId: SongID
+    let shareURL: URL?
+    let shareTitle: String?
+    let isSavedOffline: Bool
+    let onToggleOfflineSave: () -> Void
+    let onCompare: () -> Void
+    let presentation: SongPresentationState
+
+    var body: some View {
+        Menu {
+            Button(action: onCompare) {
+                Label("Compare With…", systemImage: "rectangle.split.2x1")
+            }
+            .disabled(!isLoaded)
+
+            Button(action: onToggleOfflineSave) {
                 Label(
                     isSavedOffline ? "Remove Downloaded Copy" : "Save for Offline",
                     systemImage: isSavedOffline ? "checkmark.circle.fill" : "arrow.down.circle"
                 )
             }
-            .help(isSavedOffline
-                ? "Remove the downloaded copy of this song."
-                : "Save this song so you can read it without an internet connection.")
 
             #if !os(tvOS)
             if let shareURL {
@@ -194,16 +128,11 @@ struct SongDetailToolbarContent: ToolbarContent {
                 }
             }
             #endif
-        }
-    }
 
-    /// A toolbar group at `placement`, carrying a priority on iOS 27+ (a plain group elsewhere).
-    @ToolbarContentBuilder
-    private func group<C: View>(_ priority: SongToolbarPriority, @ViewBuilder content: @escaping () -> C) -> some ToolbarContent {
-        #if os(iOS)
-        PrioritisedToolbarGroup(priority: priority, placement: placement, content: content)
-        #else
-        ToolbarItemGroup(placement: placement, content: content)
-        #endif
+            SongPresentationMenuItems(songId: songId, state: presentation)
+        } label: {
+            Label("More", systemImage: "ellipsis.circle")
+        }
+        .accessibilityIdentifier("song.more")
     }
 }

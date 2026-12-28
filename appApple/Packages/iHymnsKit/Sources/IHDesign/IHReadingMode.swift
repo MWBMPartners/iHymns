@@ -36,8 +36,12 @@ import SwiftUI
 /// dyslexia-friendly treatment (#1412).
 ///
 /// ELI5: "Normal reading, or the easier-to-read style?"
+///
+/// D-077: `plain` (the app's own letters, the default), `book` (the earlier serif look) and
+/// `dyslexiaFriendly`. All three use fonts that come with the device or are bundled (D-031).
 public enum IHReadingMode: String, Sendable, Equatable, CaseIterable {
-    case standard
+    case plain
+    case book
     case dyslexiaFriendly
 
     /// The upright/bold font family the dyslexia mode requests — the
@@ -63,9 +67,9 @@ public enum IHReadingMode: String, Sendable, Equatable, CaseIterable {
     /// THIS name directly instead or letting `.italic()` synthesize on top.
     public static let dyslexiaItalicFontName = "OpenDyslexic-Italic"
 
-    /// The base reading size (points) before the user's manual `textScale`
-    /// multiplier — the same 17pt `IHLyricTypography` used before this mode
-    /// existed, kept here so both modes share one source of truth.
+    /// The fixed base size (points) used by screens that do NOT follow the phone's text size (the TV
+    /// projector, which has its own sizing). Song screens use `IHReadingSize` (20 / 22) with Dynamic
+    /// Type instead (D-027, #2380).
     public static let baseLyricSize: CGFloat = 17
 
     /// Extra space between wrapped lines. The dyslexia mode roughly triples
@@ -74,7 +78,7 @@ public enum IHReadingMode: String, Sendable, Equatable, CaseIterable {
     /// turn the mode on.
     public var lineSpacing: CGFloat {
         switch self {
-        case .standard: 2
+        case .plain, .book: 2
         case .dyslexiaFriendly: 8
         }
     }
@@ -85,7 +89,7 @@ public enum IHReadingMode: String, Sendable, Equatable, CaseIterable {
     /// for users who leave the toggle off.
     public var letterTracking: CGFloat {
         switch self {
-        case .standard: 0
+        case .plain, .book: 0
         case .dyslexiaFriendly: 0.6
         }
     }
@@ -112,7 +116,9 @@ public enum IHReadingMode: String, Sendable, Equatable, CaseIterable {
     public func lyricFont(baseSize: CGFloat = IHReadingMode.baseLyricSize, textScale: CGFloat = 1.0, italic: Bool = false) -> Font {
         let size = baseSize * textScale
         switch self {
-        case .standard:
+        case .plain:
+            return .system(size: size, weight: .regular, design: .default)
+        case .book:
             return .system(size: size, weight: .regular, design: .serif)
         case .dyslexiaFriendly:
             let fontName = italic ? IHReadingMode.dyslexiaItalicFontName : IHReadingMode.dyslexiaFontName
@@ -123,11 +129,11 @@ public enum IHReadingMode: String, Sendable, Equatable, CaseIterable {
 
 // MARK: - Environment plumbing
 
-/// Default `.standard` — a view with no explicit reading mode injected reads
+/// Default `.plain` — a view with no explicit reading mode injected reads
 /// the normal look, so nothing anywhere renders differently until
 /// `RootContainerView` injects the user's choice (#1412).
 private struct IHReadingModeKey: EnvironmentKey {
-    static let defaultValue: IHReadingMode = .standard
+    static let defaultValue: IHReadingMode = .plain
 }
 
 public extension EnvironmentValues {
@@ -138,5 +144,17 @@ public extension EnvironmentValues {
     var ihReadingMode: IHReadingMode {
         get { self[IHReadingModeKey.self] }
         set { self[IHReadingModeKey.self] = newValue }
+    }
+}
+
+/// Extra line spacing chosen by the person (device-only), added to the reading style's own.
+private struct IHLineSpacingKey: EnvironmentKey {
+    static let defaultValue: IHLineSpacing = .standard
+}
+
+public extension EnvironmentValues {
+    var ihLineSpacing: IHLineSpacing {
+        get { self[IHLineSpacingKey.self] }
+        set { self[IHLineSpacingKey.self] = newValue }
     }
 }

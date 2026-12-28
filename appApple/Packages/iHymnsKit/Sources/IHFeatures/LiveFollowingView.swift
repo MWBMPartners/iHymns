@@ -28,6 +28,8 @@ struct LiveFollowingView: View {
     let rootViewModel: AppRootViewModel
     @State private var songDetail: SongDetail?
     @State private var loadError: String?
+    /// Someone following a live service reads the words at their own chosen size and style (#2380).
+    @AppStorage(IHReadingKeys.textScale) private var readingScale = 1.0
 
     var body: some View {
         // #2283 step 12: the status line floats over the words (overlay), so a
@@ -99,7 +101,7 @@ struct LiveFollowingView: View {
                 ForEach(Array(songDetail.orderedComponents.enumerated()), id: \.offset) { index, component in
                     SongComponentView(
                         component: component,
-                        textScale: 1.0,
+                        textScale: CGFloat(readingScale),
                         showChords: false,
                         enrichmentIndex: .empty,
                         onSelectLine: { _ in }

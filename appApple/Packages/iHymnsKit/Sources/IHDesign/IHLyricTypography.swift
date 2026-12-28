@@ -58,8 +58,11 @@ public extension View {
     /// The font/spacing now come from the environment's `IHReadingMode` so a
     /// single injection at `RootContainerView` re-renders EVERY lyric line
     /// on toggle — the call sites (e.g. `SongComponentView`) are unchanged.
-    func ihLyricLineStyle(componentType: String, textScale: CGFloat = 1.0) -> some View {
-        modifier(LyricLineStyleModifier(componentType: componentType, textScale: textScale))
+    ///   - followsDeviceTextSize: `true` on the screens people read words on (D-027): the size starts at
+    ///     20 points (22 on larger screens) and grows with the phone's own text size. `false` (the
+    ///     default) keeps the fixed projector sizing the TV screens use.
+    func ihLyricLineStyle(componentType: String, textScale: CGFloat = 1.0, followsDeviceTextSize: Bool = false) -> some View {
+        modifier(LyricLineStyleModifier(componentType: componentType, textScale: textScale, followsDeviceTextSize: followsDeviceTextSize))
     }
 }
 
@@ -73,7 +76,7 @@ public extension View {
 /// DETAILED (#1412 real-italic-face completion): whether a line SHOULD read
 /// italic is decided once (`isItalic`) and then applied ONE of two ways
 /// depending on `readingMode` — never both, to avoid double-slanting:
-///   - `.standard`: SwiftUI's synthetic `.italic()` modifier, exactly the
+///   - plain and book: SwiftUI's synthetic `.italic()` modifier, exactly the
 ///     pre-existing behaviour (byte-identical — this mode never touches the
 ///     font-selection path at all).
 ///   - `.dyslexiaFriendly`: `.italic()` is left OFF, and `isItalic` is
@@ -83,15 +86,32 @@ public extension View {
 ///     slant on top of the upright glyphs.
 private struct LyricLineStyleModifier: ViewModifier {
     @Environment(\.ihReadingMode) private var readingMode
+    @Environment(\.ihLineSpacing) private var lineSpacing
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
+    /// 1 at the default Dynamic Type size, larger or smaller as the person's own text size changes (D-027).
+    @ScaledMetric(relativeTo: .body) private var deviceTextSizeFactor: CGFloat = 1
     let componentType: String
     let textScale: CGFloat
+    let followsDeviceTextSize: Bool
+
+    private var baseSize: CGFloat {
+        guard followsDeviceTextSize else { return IHReadingMode.baseLyricSize }
+        #if os(iOS)
+        let compact = horizontalSizeClass != .regular
+        #else
+        let compact = false
+        #endif
+        return IHReadingSize.base(isCompactWidth: compact) * deviceTextSizeFactor
+    }
 
     func body(content: Content) -> some View {
         let isItalic = IHLyricTypography.isItalic(componentType: componentType)
         content
-            .italic(readingMode == .standard && isItalic)
-            .font(readingMode.lyricFont(textScale: textScale, italic: isItalic))
-            .lineSpacing(readingMode.lineSpacing)
+            .italic(readingMode != .dyslexiaFriendly && isItalic)
+            .font(readingMode.lyricFont(baseSize: baseSize, textScale: textScale, italic: isItalic))
+            .lineSpacing(readingMode.lineSpacing + (followsDeviceTextSize ? lineSpacing.extraPoints : 0))
             .tracking(readingMode.letterTracking)
     }
 }

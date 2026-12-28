@@ -232,6 +232,18 @@ console.log('\n4 - the Apple mapping (step I4)');
     for (const f of files) {
         for (const m of code[f].matchAll(/@AppStorage\(\s*"([^"]+)"\s*\)[^\n]*?=\s*([^\s\n]+)/g)) { storedKeys.add(m[1]); appStorageDefaults.set(m[1], m[2]); }
     }
+    /* A named key: `@AppStorage(IHReadingKeys.textScale) ... = 1.0` reads its key from the enum that holds the reading keys. */
+    const namedKeys = new Map();
+    for (const f of files) {
+        const enumBody = /enum\s+IHReadingKeys\s*\{([\s\S]*?)\n\}/.exec(code[f]);
+        if (enumBody) for (const m of enumBody[1].matchAll(/static\s+let\s+(\w+)\s*=\s*"([^"]+)"/g)) namedKeys.set('IHReadingKeys.' + m[1], m[2]);
+    }
+    for (const f of files) {
+        for (const m of code[f].matchAll(/@AppStorage\(\s*(IHReadingKeys\.\w+)\s*\)[^\n]*?=\s*([^\s\n]+)/g)) {
+            const key = namedKeys.get(m[1]);
+            if (key) { storedKeys.add(key); appStorageDefaults.set(key, m[2]); }
+        }
+    }
     check('collected the keys the app stores settings under (' + storedKeys.size + ')', storedKeys.size >= 8);
 
     const kindToTypes = { bool: ['bool'], double: ['float'], string: ['enum', 'string'], cvd: ['enum'] };

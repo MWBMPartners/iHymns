@@ -157,13 +157,6 @@ public struct RootContainerView: View {
     /// genuinely fresh install, `false` on every later launch.
     @State private var isPresentingOnboarding = !IHSettingsStore().hasSeenOnboarding
 
-    /// The reading mode to inject into `\.ihReadingMode` (#1412) — derived
-    /// from the persisted dyslexia toggle. A tiny mapping helper so the two
-    /// `.environment(...)` call sites (compact vs. regular width) never drift.
-    private var readingMode: IHReadingMode {
-        settingsViewModel.dyslexiaReadingModeEnabled ? .dyslexiaFriendly : .standard
-    }
-
     @Environment(\.scenePhase) private var scenePhase // PR-10: drives viewModel.setLiveScenePhaseActive(_:)
 
     public init(
@@ -282,7 +275,7 @@ public struct RootContainerView: View {
         splitView
             .task { await restoreAndSync() }
             .preferredColorScheme(settingsViewModel.theme.colorScheme)
-            .ihAppearanceEnvironment(readingMode: readingMode, theme: settingsViewModel.theme)
+            .modifier(AppearanceEnvironment(theme: settingsViewModel.theme))
         #elseif os(iOS)
         // #2283 — ONE adaptive container (tab bar when narrow, sidebar plus list-and-song
         // when wide), so opening or closing an iPhone Duo never swaps the view tree.
@@ -295,7 +288,7 @@ public struct RootContainerView: View {
         .preferredColorScheme(settingsViewModel.theme.colorScheme)
         // #1412/#1438 — reading mode + theme-derived contrast boost, see
         // IHAppearanceTheme.swift's `ihAppearanceEnvironment` doc comment.
-        .ihAppearanceEnvironment(readingMode: readingMode, theme: settingsViewModel.theme)
+        .modifier(AppearanceEnvironment(theme: settingsViewModel.theme))
         #else
         // tvOS/watchOS: not wired to any shell yet (see file header) — a
         // plain stack keeps this FILE compiling on those platforms without

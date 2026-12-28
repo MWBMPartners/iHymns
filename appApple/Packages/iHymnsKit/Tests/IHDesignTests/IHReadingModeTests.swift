@@ -28,14 +28,14 @@ struct IHReadingModeTests {
         // The pre-#1412 look: the tiny existing line spacing, zero extra
         // letter tracking. If either drifts, users who never enable the mode
         // would see an unexpected change — exactly what must NOT happen.
-        #expect(IHReadingMode.standard.letterTracking == 0)
-        #expect(IHReadingMode.standard.lineSpacing == 2)
+        #expect(IHReadingMode.plain.letterTracking == 0)
+        #expect(IHReadingMode.plain.lineSpacing == 2)
     }
 
     @Test("Dyslexia mode genuinely increases letter AND line spacing")
     func dyslexiaOpensSpacing() {
-        #expect(IHReadingMode.dyslexiaFriendly.letterTracking > IHReadingMode.standard.letterTracking)
-        #expect(IHReadingMode.dyslexiaFriendly.lineSpacing > IHReadingMode.standard.lineSpacing)
+        #expect(IHReadingMode.dyslexiaFriendly.letterTracking > IHReadingMode.plain.letterTracking)
+        #expect(IHReadingMode.dyslexiaFriendly.lineSpacing > IHReadingMode.plain.lineSpacing)
     }
 
     @Test("The dyslexia font name is the expected OpenDyslexic PostScript name")
@@ -65,8 +65,8 @@ struct IHReadingModeTests {
         // .standard`, so the pre-existing look is byte-identical — the
         // `.italic()` synthesis modifier is applied separately by
         // `LyricLineStyleModifier`, not by this function.
-        let upright = IHReadingMode.standard.lyricFont(textScale: 1.0, italic: false)
-        let italic = IHReadingMode.standard.lyricFont(textScale: 1.0, italic: true)
+        let upright = IHReadingMode.plain.lyricFont(textScale: 1.0, italic: false)
+        let italic = IHReadingMode.plain.lyricFont(textScale: 1.0, italic: true)
         #expect(upright == italic)
     }
 
@@ -77,19 +77,21 @@ struct IHReadingModeTests {
         #expect(IHReadingMode.baseLyricSize == 17)
         let scaled = IHReadingMode.baseLyricSize * 1.5
         #expect(scaled == 25.5)
+        _ = IHReadingMode.book.lyricFont(textScale: 1.5)
         // Both modes build a Font at that size without trapping — a smoke
         // check that neither `.system` nor `.custom` path crashes.
-        _ = IHReadingMode.standard.lyricFont(textScale: 1.5)
+        _ = IHReadingMode.plain.lyricFont(textScale: 1.5)
         _ = IHReadingMode.dyslexiaFriendly.lyricFont(textScale: 1.5)
     }
 
-    @Test("An un-injected environment defaults to standard")
+    @Test("An un-injected environment defaults to plain (D-077)")
     func environmentDefaultsToStandard() {
         // A brand-new EnvironmentValues (nothing injected) must read the
         // normal style — so no screen renders the dyslexia treatment until
         // RootContainerView explicitly injects it.
         let values = EnvironmentValues()
-        #expect(values.ihReadingMode == .standard)
+        #expect(values.ihReadingMode == .plain)
+        #expect(values.ihLineSpacing == .standard)
     }
 
     @Test("Round-trips through the environment value")

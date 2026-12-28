@@ -188,10 +188,10 @@ struct SongComponentView: View {
                 }
                 if hasWordLevelDiff, let wordSegments {
                     wordDiffText(wordSegments)
-                        .ihLyricLineStyle(componentType: component.type, textScale: textScale)
+                        .ihLyricLineStyle(componentType: component.type, textScale: textScale, followsDeviceTextSize: true)
                 } else {
                     Text(line)
-                        .ihLyricLineStyle(componentType: component.type, textScale: textScale)
+                        .ihLyricLineStyle(componentType: component.type, textScale: textScale, followsDeviceTextSize: true)
                 }
             }
         }

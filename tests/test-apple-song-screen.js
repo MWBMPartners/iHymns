@@ -22,6 +22,19 @@ const joined = (files) => Object.values(files).join('\n');
 /** The source of the file that declares `decl` (a regex source). */
 const fileDeclaring = (files, decl) => Object.entries(files).find(([f, s]) => !f.includes('/Tests/') && new RegExp(decl).test(s));
 
+/** The text of `struct Name ... { ... }` (balanced braces) inside one file's source, or ''. */
+const structBody = (src, name) => {
+    const at = src.search(new RegExp('struct ' + name + '\\b'));
+    if (at < 0) return '';
+    const open = src.indexOf('{', src.indexOf(name, at) + name.length);
+    let depth = 0;
+    for (let i = open; i < src.length; i++) {
+        if (src[i] === '{') depth++;
+        else if (src[i] === '}' && --depth === 0) return src.slice(at, i + 1);
+    }
+    return '';
+};
+
 /** @type {{name:string, decision:string, check:(files:Record<string,string>)=>string[], breakIt:(files:Record<string,string>)=>Record<string,string>}[]} */
 const RULES = [
     {
@@ -70,6 +83,82 @@ const RULES = [
             return p;
         },
         breakIt: (f) => mapFile(f, 'struct SongDetailHeaderView', (s) => s.replace('SongHeaderRules.detailLine(', 'String(describing: ')),
+    },
+    {
+        name: 'D-078/D-080 one "Aa" button, four everyday buttons, the rest under "..."; the old size buttons are gone',
+        check(files) {
+            const p = [];
+            const tb = structBody(fileDeclaring(files, 'struct SongDetailToolbarContent')?.[1] ?? '', 'SongDetailToolbarContent');
+            if (!/Text\("Aa"\)/.test(tb) || !/isPresentingReadingOptions = true/.test(tb)) p.push('no "Aa" button that opens the panel');
+            if (/textformat\.size\.(smaller|larger)/.test(tb)) p.push('the two small size buttons are still in the toolbar');
+            if (!/Add to Favourites/.test(tb) || !/Add to Setlist/.test(tb) || !/ShowOnTVButton\(songId: songId\)/.test(tb)) p.push('Favourite, Add to Set List or Show on TV is missing from the visible buttons');
+            if (/ShareLink|Save for Offline|Compare With/.test(tb)) p.push('a button that belongs under "..." is in the visible toolbar');
+            const more = structBody(fileDeclaring(files, 'struct SongMoreMenu')?.[1] ?? '', 'SongMoreMenu');
+            for (const need of ['Compare With', 'Save for Offline', 'ShareLink', 'SongPresentationMenuItems']) if (!more.includes(need)) p.push('the "..." menu lacks ' + need);
+            const cmp = fileDeclaring(files, 'struct SongCompareEntryModifier')?.[1] ?? '';
+            if (/\.toolbar\s*\{/.test(cmp)) p.push('Compare adds a button of its own again');
+            const pres = fileDeclaring(files, 'struct SongPresentationActionsModifier')?.[1] ?? '';
+            if (/\.toolbar\s*\{/.test(pres)) p.push('Show on Screen adds a second menu of its own');
+            return p;
+        },
+        breakIt: (f) => mapFile(f, 'struct SongDetailToolbarContent', (s) => s.replace('Text("Aa").font(.headline)', 'Label("Smaller Text", systemImage: "textformat.size.smaller")')),
+    },
+    {
+        name: 'D-078 the Aa panel holds size, letter style, line spacing and chords; pinching resizes both layouts',
+        check(files) {
+            const panel = fileDeclaring(files, 'struct SongReadingOptionsView')?.[1] ?? '';
+            const p = [];
+            for (const need of ['IHReadingSize.smaller', 'IHReadingSize.bigger', 'ReadingStylePicker()', 'ReadingLineSpacingPicker()', 'Show Chords']) if (!panel.includes(need)) p.push('the panel lacks ' + need);
+            if (!/MagnifyGesture\(\)/.test(panel)) p.push('no pinch gesture');
+            if (!/IHReadingSize\.pinched\(/.test(panel)) p.push('the pinch does not use the tested clamp');
+            const spread = fileDeclaring(files, 'var readingLayout')?.[1] ?? '';
+            if ((spread.match(/\.pinchToResize\(\$textScale\)/g) ?? []).length < 2) p.push('both reading layouts must take the pinch');
+            const view = fileDeclaring(files, 'struct SongDetailView\\b: View')?.[1] ?? '';
+            if (!/SongReadingOptionsView\(textScale: \$textScale/.test(view)) p.push('the song screen does not present the panel');
+            return p;
+        },
+        breakIt: (f) => mapFile(f, 'struct SongReadingOptionsView', (s) => s.replace('ReadingLineSpacingPicker()', 'EmptyView()')),
+    },
+    {
+        name: 'D-077 words are Plain by default; Book and Dyslexia-Friendly are choices; system or bundled fonts only (D-031)',
+        check(files) {
+            const m = fileDeclaring(files, 'enum IHReadingMode')?.[1] ?? '';
+            const p = [];
+            if (!/case plain\s+case book\s+case dyslexiaFriendly/.test(m)) p.push('the three styles are not plain, book, dyslexiaFriendly');
+            if (!/defaultValue: IHReadingMode = \.plain/.test(m)) p.push('the default style is not Plain');
+            if (!/case \.plain:\s*return \.system\(size: size, weight: \.regular, design: \.default\)/.test(m)) p.push('Plain is not the default system letters');
+            if (!/case \.book:\s*return \.system\(size: size, weight: \.regular, design: \.serif\)/.test(m)) p.push('Book is not the system serif');
+            const customs = [...m.matchAll(/\.custom\(([^,]+),/g)].map((x) => x[1].trim());
+            if (customs.some((c) => c !== 'fontName')) p.push('a font other than the bundled dyslexia face is named');
+            const st = fileDeclaring(files, 'struct SettingsView')?.[1] ?? '';
+            if (!/ReadingStylePicker\(\)/.test(st)) p.push('Settings does not offer the letter style choice');
+            // Book and line spacing are device-only: never in the shared registry bindings.
+            const map = fileDeclaring(files, 'enum ProfileSettingBindings')?.[1] ?? '';
+            if (/ihLyricsBookStyle|ihLyricsLineSpacing/.test(map)) p.push('a device-only reading choice was added to the shared registry bindings without a registry entry');
+            return p;
+        },
+        breakIt: (f) => mapFile(f, 'enum IHReadingMode', (s) => s.replace('defaultValue: IHReadingMode = .plain', 'defaultValue: IHReadingMode = .book')),
+    },
+    {
+        name: 'D-027 words follow the phone\'s text size: 20/22 point start scaled by Dynamic Type; follow screens read the person\'s size',
+        check(files) {
+            const ty = fileDeclaring(files, 'struct LyricLineStyleModifier')?.[1] ?? '';
+            const p = [];
+            if (!/@ScaledMetric\(relativeTo: \.body\)/.test(ty)) p.push('the lyric style does not scale with Dynamic Type');
+            if (!/IHReadingSize\.base\(isCompactWidth:/.test(ty)) p.push('the starting size is not the 20/22 point rule');
+            const comp = fileDeclaring(files, 'struct SongComponentView')?.[1] ?? '';
+            if ((comp.match(/followsDeviceTextSize: true/g) ?? []).length < 2) p.push('the words on the song screen do not follow the device text size');
+            const live = fileDeclaring(files, 'struct LiveFollowingView')?.[1] ?? '';
+            if (!/@AppStorage\(IHReadingKeys\.textScale\)/.test(live) || /textScale:\s*1\.0/.test(live)) p.push('live followers do not read at their own chosen size');
+            const proj = fileDeclaring(files, 'struct ProjectionCanvasView')?.[1] ?? '';
+            if (/followsDeviceTextSize: true/.test(proj)) p.push('the TV projector must keep its own fixed sizing');
+            const env = fileDeclaring(files, 'struct AppearanceEnvironment')?.[1] ?? '';
+            if (!/IHReadingStyleChoice\(dyslexia: dyslexiaReading, book: bookReadingStyle\)/.test(env) || !/ihLineSpacing/.test(env)) p.push('the app does not hand the reading choices to every screen');
+            const root = fileDeclaring(files, 'struct RootContainerView')?.[1] ?? '';
+            if ((root.match(/AppearanceEnvironment\(theme:/g) ?? []).length < 2) p.push('the app root does not apply the shared appearance on every platform path');
+            return p;
+        },
+        breakIt: (f) => mapFile(f, 'struct LyricLineStyleModifier', (s) => s.replace('@ScaledMetric(relativeTo: .body)', '@State')),
     },
 ];
 

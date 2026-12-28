@@ -32,7 +32,7 @@
 import IHModels
 import SwiftUI
 
-/// Adds a "Compare With…" toolbar button + picker sheet + comparison push
+/// Adds the "Compare With…" picker sheet + comparison push
 /// to whatever view it's applied to (`SongDetailView`).
 struct SongCompareEntryModifier: ViewModifier {
     let songId: SongID
@@ -49,7 +49,8 @@ struct SongCompareEntryModifier: ViewModifier {
     /// can drive the same push. `nil` = nothing chosen yet.
     @Binding var comparisonTargetId: SongID?
 
-    @State private var isPresentingPicker = false
+    /// Owned by the song screen: the "..." menu's "Compare With…" item sets it.
+    @Binding var isPresentingPicker: Bool
 
     /// A trivial `Identifiable` + `Hashable` wrapper around
     /// `comparisonTargetId` — `.navigationDestination(item:)` requires BOTH
@@ -75,16 +76,6 @@ struct SongCompareEntryModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .toolbar {
-                ToolbarItem(placement: toolbarPlacement) {
-                    Button {
-                        isPresentingPicker = true
-                    } label: {
-                        Label("Compare With…", systemImage: "rectangle.split.2x1")
-                    }
-                    .disabled(!isPrimaryLoaded)
-                }
-            }
             .sheet(isPresented: $isPresentingPicker) {
                 SongComparisonPickerView(
                     rootViewModel: rootViewModel,
@@ -99,13 +90,5 @@ struct SongCompareEntryModifier: ViewModifier {
             .navigationDestination(item: comparisonTarget) { target in
                 SongComparisonView(primaryId: songId, secondaryId: target.id, rootViewModel: rootViewModel)
             }
-    }
-
-    private var toolbarPlacement: ToolbarItemPlacement {
-        #if os(macOS)
-        .primaryAction
-        #else
-        .bottomBar
-        #endif
     }
 }

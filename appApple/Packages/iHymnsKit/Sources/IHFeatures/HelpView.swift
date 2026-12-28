@@ -37,7 +37,7 @@ public struct HelpView: View {
                 Text("Use the Songbooks tab to explore a hymnal, or the Search tab to find a song by title, number, or songbook. Tap the filter icon to narrow results by language.")
             }
             Section("Reading a Song") {
-                Text("Open any song to read its lyrics. Use the toolbar to show chords, adjust text size, play the audio recording, or view sheet music when available.")
+                Text("Open any song to read its lyrics. Tap Aa to change the text size, letter style and line spacing or to show chords; you can also pinch the words to resize them. The ... menu holds Compare, Save for Offline and Share, and the song's recording and sheet music appear under About this song.")
             }
             Section("Favourites & Setlists") {
                 Text("Tap the heart icon on a song to favourite it. Build a setlist from the Setlists tab, add songs to it, then share it with your team.")
@@ -52,7 +52,7 @@ public struct HelpView: View {
                 Text("Tap the download icon on a song to save it for offline reading. Manage everything you've saved from Settings → Storage & Offline.")
             }
             Section("Accessibility") {
-                Text("Settings → Appearance lets you pick a colour-vision mode; Settings → Accessibility offers a dyslexia-friendly reading style with extra letter and line spacing.")
+                Text("Settings → Appearance lets you pick a colour-vision mode; Settings → Accessibility sets the letter style of song words (Plain, Book or Dyslexia-Friendly, which adds extra letter and line spacing).")
             }
             helpOnTheWebSection
         }

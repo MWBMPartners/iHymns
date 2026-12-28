@@ -92,8 +92,8 @@ public struct SongDetailView: View {
     /// completes (its own toolbar button stays `.disabled` until then).
     private let songId: SongID
 
-    @AppStorage("ihLyricsTextScale") var textScale: Double = 1.0
-    @AppStorage("ihLyricsShowChords") var showChords: Bool = true
+    @AppStorage(IHReadingKeys.textScale) var textScale: Double = 1.0
+    @AppStorage(IHReadingKeys.showChords) var showChords: Bool = true
 
     /// The line currently shown in the enrichment sheet — `nil` when no
     /// sheet is presented. `Identifiable` via its own `Int` value (a
@@ -107,6 +107,11 @@ public struct SongDetailView: View {
     /// #181 setlists half — flipped by the toolbar's "Add to Setlist"
     /// button; see this file's header.
     @State private var isPresentingAddToSetlist = false
+
+    /// D-078: the "Aa" panel; D-080: the "..." menu's Compare item and the two presentation items.
+    @State private var isPresentingReadingOptions = false
+    @State private var isPresentingComparePicker = false
+    @State private var presentation = SongPresentationState()
 
     /// #1455 — owned here (not inside `SongCompareEntryModifier`) so BOTH
     /// that modifier's toolbar/picker AND a shelf row's "Compare with This"
@@ -143,18 +148,22 @@ public struct SongDetailView: View {
         .handoffActivity(webpageURL: shareURL, title: navigationTitleText)
         .toolbar {
             SongDetailToolbarContent(
-                textScale: $textScale,
-                showChords: $showChords,
-                hasChords: hasChords,
-                shareURL: shareURL,
-                shareTitle: shareTitle,
+                isPresentingReadingOptions: $isPresentingReadingOptions,
                 isFavorite: viewModel.isFavorite,
                 isSignedIn: rootViewModel.sessionState.isSignedIn,
                 onToggleFavorite: { Task { await viewModel.toggleFavorite() } },
                 isPresentingAddToSetlist: $isPresentingAddToSetlist,
-                isSavedOffline: viewModel.isSavedOffline,
-                onToggleOfflineSave: { Task { await viewModel.toggleOfflineSave() } },
-                songId: songId
+                songId: songId,
+                more: SongMoreMenu(
+                    isLoaded: isPrimaryLoaded,
+                    songId: songId,
+                    shareURL: shareURL,
+                    shareTitle: shareTitle,
+                    isSavedOffline: viewModel.isSavedOffline,
+                    onToggleOfflineSave: { Task { await viewModel.toggleOfflineSave() } },
+                    onCompare: { isPresentingComparePicker = true },
+                    presentation: presentation
+                )
             )
         }
         #if os(iOS)
@@ -177,6 +186,9 @@ public struct SongDetailView: View {
             )
             .ihSheetScope()
         }
+        .sheet(isPresented: $isPresentingReadingOptions) {
+            SongReadingOptionsView(textScale: $textScale, showChords: $showChords, hasChords: hasChords)
+        }
         .sheet(isPresented: $isPresentingAddToSetlist) {
             if let entry = setlistEntry {
                 AddToSetlistSheet(rootViewModel: rootViewModel, song: entry)
@@ -192,10 +204,11 @@ public struct SongDetailView: View {
             counterparts: counterpartsForCompare,
             relatedSongs: relatedSongsForCompare,
             rootViewModel: rootViewModel,
-            comparisonTargetId: $comparisonTargetId
+            comparisonTargetId: $comparisonTargetId,
+            isPresentingPicker: $isPresentingComparePicker
         ))
         // #2283 steps 13/14 — "Show on Screen" and "Open in New Window" (one modifier, like Compare above).
-        .songPresentationActions(songId: songId, title: navigationTitleText, isLoaded: isPrimaryLoaded)
+        .songPresentationActions(songId: songId, title: navigationTitleText, state: presentation)
     }
 
     /// Whether the primary load has succeeded — `SongCompareEntryModifier`'s

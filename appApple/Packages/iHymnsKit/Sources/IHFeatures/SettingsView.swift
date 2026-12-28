@@ -194,14 +194,15 @@ public struct SettingsView: View {
     /// #1412's job).
     private var accessibilitySection: some View {
         Section {
-            Toggle("Dyslexia-Friendly Reading", isOn: $settings.dyslexiaReadingModeEnabled)
-                .accessibilityHint("Shows lyrics in a dyslexia-friendly font with extra spacing.")
+            ReadingStylePicker()
+                .accessibilityHint("Plain, Book or Dyslexia-Friendly letters for the words of songs.")
+            ReadingLineSpacingPicker()
             Toggle("Swipe to Change Song", isOn: $settings.swipeToChangeSong)
                 .accessibilityHint("Lets you move through a set list with a sideways swipe. The Previous and Next buttons always work.")
         } header: {
             Text("Accessibility")
         } footer: {
-            Text("Renders lyrics with a dyslexia-friendly font and extra spacing between letters and lines. Swipe to Change Song lets you move through a set list with a sideways swipe; the Previous and Next buttons always work.")
+            Text("Letter Style sets the letters used for the words of songs: Plain, Book (a printed-hymnbook look) or Dyslexia-Friendly (a special font with extra spacing). The Dyslexia-Friendly choice follows you to your other devices when you are signed in; Book and Line Spacing are saved on this device only. You can also change them from the Aa button on any song. Swipe to Change Song lets you move through a set list with a sideways swipe; the Previous and Next buttons always work.")
         }
     }
 
