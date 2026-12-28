@@ -49,7 +49,7 @@ const checks = [
             ? read('appApple/Apps/iHymns/Generated/iHymns-macOS.entitlements') : '';
         const on = (k) => new RegExp(`<key>${k}</key>\\s*<true/>`).test(ent);
         return b.length === 2 && b.every((x) =>
-            /"CODE_SIGN_ENTITLEMENTS\[sdk=macosx\*\]" = Apps\/iHymns\/Generated\/iHymns-macOS\.entitlements;/.test(x)
+            /"CODE_SIGN_ENTITLEMENTS\[sdk=macosx\*\]" = "?Apps\/iHymns\/Generated\/iHymns-macOS(-Debug)?\.entitlements"?;/.test(x)
             && /"INFOPLIST_KEY_LSApplicationCategoryType\[sdk=macosx\*\]" = "public\.app-category\.music";/.test(x)
             && /"ENABLE_HARDENED_RUNTIME\[sdk=macosx\*\]" = YES;/.test(x))
             && on('com.apple.security.app-sandbox') && on('com.apple.security.network.client')

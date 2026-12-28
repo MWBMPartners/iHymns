@@ -100,6 +100,17 @@ One commit per step, each with its tests. **Sonnet builds; Opus reviews the whol
 
 **Order matters:** the app must understand an address *before* Apple's file claims it, or the app opens and immediately throws the person back to the browser. Release A1 to A3 in an app build first, then A4 on that channel's website.
 
+## 6a. Testing links from an Xcode-installed build (Debug only)
+
+An app installed straight from Xcode does not always see the website's link-permission file, because Apple keeps a saved copy of it for each website. To skip that saved copy, the **Debug** build uses its own permission lists, `appApple/Apps/iHymns/Generated/iHymns-Debug.entitlements` (iPhone, iPad) and `iHymns-macOS-Debug.entitlements` (Mac). They are copies of the normal lists with `?mode=developer` added to every `applinks:` line. Release, TestFlight and App Store builds still use the normal lists, which never carry that text. Guard: `tests/test-apple-debug-link-entitlements.js`.
+
+To test on a real iPhone or iPad:
+
+1. On the device: Settings > Developer > turn on **Associated Domains Development**. (The Developer menu appears once the device has been used with Xcode.)
+2. Install the Debug build from Xcode. After the first time this change reaches your build, **delete the app and install it again** so Apple re-reads the permissions.
+3. Open a link such as `https://ihymns.app/song/CP-0117` **from another app** (Notes or Messages). Typing it into Safari's address bar does not open the app; that is how Apple's links work.
+4. Check the website's file claims the path: `https://ihymns.app/.well-known/apple-app-site-association` must list `/song/*` for `Y5XK559SV9.app.ihymns`.
+
 ## 7. Part B build order (#2397): the screens
 
 What each screen needs, after checking `api.php`:
