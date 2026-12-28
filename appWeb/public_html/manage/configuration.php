@@ -1286,6 +1286,35 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 error_log('[manage configuration save_pd_scope] ' . $e->getMessage());
                 $saveError = 'Save failed: ' . $e->getMessage();
             }
+        } elseif ($action === 'save_capture_pause') {
+            /* Emergency pause of screenshot protection per site (#2418, plan section 5). Global admins only
+               (manage_capture_exceptions), because pausing hides a protection. ONE setting, the ticked subset of
+               {alpha,beta,production} where protection is PAUSED, CSV like the other per-site switches, 'none' =
+               nothing paused (the default, never ''). Not a way to give people exceptions. Web-only. */
+            require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'capture_protection.php';
+            try {
+                if (!userHasEntitlement('manage_capture_exceptions', $currentUser['role'] ?? null)) {
+                    http_response_code(403);
+                    $saveError = 'Only a global admin can pause screenshot protection.';
+                } else {
+                    $cpOut = [];
+                    foreach ((array)($_POST['capture_pause_ch'] ?? []) as $c) {
+                        $c = trim((string)$c);
+                        if (in_array($c, ['alpha', 'beta', 'production'], true) && !in_array($c, $cpOut, true)) {
+                            $cpOut[] = $c;
+                        }
+                    }
+                    $cpCsv = $cpOut === [] ? 'none' : implode(',', $cpOut);
+                    $saveSetting($db, CAPTURE_PAUSE_SETTING_KEY, $cpCsv);
+                    if (function_exists('logActivity')) {
+                        logActivity('app_setting.update', 'app_setting', CAPTURE_PAUSE_SETTING_KEY, ['channels' => $cpCsv], 'success');
+                    }
+                    $saveSuccess = 'Saved. Screenshot protection is paused on: ' . ($cpOut === [] ? 'no site' : implode(', ', $cpOut)) . '.';
+                }
+            } catch (\Throwable $e) {
+                error_log('[manage configuration save_capture_pause] ' . $e->getMessage());
+                $saveError = 'Save failed: ' . $e->getMessage();
+            }
         } elseif ($action === 'save_cross_site_sync') {
             /* Per-channel switch for the cross-site settings sync (#2143). ONE
                setting: the ticked subset of {alpha,beta,production} it is ON for,
@@ -1571,6 +1600,13 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEP
 $pdScopeChannels = ihymns_parse_channels_csv(
     (string)(getAppSetting(PD_SCOPE_SETTING_KEY, PD_SCOPE_DEFAULT_CSV) ?? PD_SCOPE_DEFAULT_CSV)
 );
+
+/* Screenshot protection pause (#2418) — read through the SAME constant the runtime uses. */
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'capture_protection.php';
+$capturePausedChannels = ihymns_parse_channels_csv(
+    (string)(getAppSetting(CAPTURE_PAUSE_SETTING_KEY, 'none') ?? 'none')
+);
+$canCapturePause = userHasEntitlement('manage_capture_exceptions', $currentUser['role'] ?? null);
 
 /* Cross-site settings sync (#2143) — read through the SAME constant and parse the
    runtime uses, so this card can never disagree with what actually happens. */
@@ -2101,6 +2137,46 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
         </div>
     </div>
 <?php endif; /* /settings-card:pd-scope */ ?>
+
+    <!-- ===========================
+         SCREENSHOT PROTECTION: EMERGENCY PAUSE (#2418, plan section 5)
+         =========================== -->
+<?php if (settingsHubShow('capture-pause')): /* settings-card:capture-pause */ ?>
+    <div class="card bg-body-tertiary border-secondary mb-4" id="capture-pause">
+        <div class="card-header d-flex align-items-center justify-content-between admin-card-header">
+            <h2 class="h5 mb-0"><i aria-hidden="true" class="bi bi-camera-video-off me-2"></i>Pause screenshot protection</h2>
+            <span class="badge <?= $capturePausedChannels === [] ? 'bg-success' : 'bg-warning text-dark' ?>">
+                <?= $capturePausedChannels === [] ? 'Not paused' : 'Paused on ' . count($capturePausedChannels) . ' of 3 sites' ?>
+            </span>
+        </div>
+        <div class="card-body">
+            <p class="small text-secondary mb-2">
+                The apps hide copyrighted words and sheet music from screenshots and recordings. If a system update makes
+                that misbehave and readers cannot see the words, tick a site here: its apps stop hiding anything at their
+                next contact with the server. This is the emergency brake for faults. It is <strong>not</strong> a way to give
+                people exceptions (use <a href="/manage/access?tab=groups">Access, Groups and testers</a> for that).
+            </p>
+            <?php if (!$canCapturePause): ?>
+                <p class="small mb-0">Only a global admin can change this.</p>
+            <?php else: ?>
+            <form data-unsaved method="post">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
+                <input type="hidden" name="action" value="save_capture_pause">
+                <div class="d-flex flex-column gap-2 mb-3" role="group" aria-label="Sites where screenshot protection is paused">
+                    <?php foreach (['production' => 'Live (ihymns.app)', 'beta' => 'Beta (beta.ihymns.app)', 'alpha' => 'Alpha &mdash; dev (dev.ihymns.app)'] as $cpOpt => $cpLabel): ?>
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" role="switch" name="capture_pause_ch[]"
+                                   value="<?= $cpOpt ?>" id="cp_ch_<?= $cpOpt ?>"<?= in_array($cpOpt, $capturePausedChannels, true) ? ' checked' : '' ?>>
+                            <label class="form-check-label" for="cp_ch_<?= $cpOpt ?>">Paused on <?= $cpLabel /* fixed strings */ ?></label>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+                <button type="submit" class="btn btn-primary"><i aria-hidden="true" class="bi bi-save me-1"></i>Save</button>
+            </form>
+            <?php endif; ?>
+        </div>
+    </div>
+<?php endif; /* /settings-card:capture-pause */ ?>
 
     <!-- ===========================
          CROSS-SITE SETTINGS SYNC (#2143)

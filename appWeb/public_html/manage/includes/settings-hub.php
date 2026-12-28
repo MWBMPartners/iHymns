@@ -73,6 +73,7 @@ const SETTINGS_HUB_TOPICS = [
         'blurb' => 'Public-domain rules and the content locking switches. Membership levels and groups are on the Access page.',
         'cards' => [
             'pd-scope'       => ['Public-domain songs only', 'pd-scope', 'public domain only copyright store app review hide songs'],
+            'capture-pause'  => ['Pause screenshot protection', 'capture-pause', 'screenshot recording capture protection pause emergency copyright apps hide words'],
             'pd-threshold'   => ['Public-domain suggestion', 'card-pd-threshold', 'public domain suggestion year threshold author death publication'],
             'feature-gating' => ['Feature gating (content locking switches)', 'feature-gating', 'content locking gating switch rules tiers membership licence access lock'],
         ],
@@ -154,6 +155,7 @@ const SETTINGS_HUB_ACTIONS = [
     'save_pd_publication_threshold' => 'pd-threshold',
     'save_search_visibility' => 'search-visibility',
     'save_pd_scope' => 'pd-scope',
+    'save_capture_pause' => 'capture-pause',
     'save_cross_site_sync' => 'cross-site-sync',
     'save_profile_sync' => 'profile-sync',
     'save_device_signin' => 'device-signin',

@@ -40,6 +40,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'pd_scope.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'content_access.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'maintenance.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'user_groups.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'capture_protection.php';
 
 /**
  * Plain wording for each gateable action. Every key of TIER_ACTION_CAP_MAP must
@@ -248,10 +249,24 @@ function accessCheckPersonReport(\mysqli $db, int $userId, string $songId = '', 
         ];
     }
 
-    /* ---- screenshot permission: the feature is not built yet, so say that and nothing else ---- */
+    /* ---- screenshot permission (#2418): the SAME core the apps' app_status reads, one sentence per site ---- */
+    $shotSites = [];
+    $shotParts = [];
+    foreach (ACCESS_CHECK_SITES as $site => $siteLabel) {
+        $cx = captureExceptionFor($db, $userId, $site);
+        if ($cx['allowed']) {
+            $until = $cx['until'] === null ? 'with no end date' : 'until ' . gmdate('j F Y H:i', $cx['until']) . ' UTC';
+            $line  = sprintf('On %s %s may take screenshots of copyrighted songs, %s. %s', $siteLabel, $who, $until, $cx['why']);
+        } else {
+            $line = sprintf('On %s %s may not take screenshots of copyrighted songs. %s', $siteLabel, $who, $cx['why']);
+        }
+        $shotSites[] = ['site' => $site, 'siteLabel' => $siteLabel, 'allowed' => $cx['allowed'], 'sentence' => $line];
+        $shotParts[] = $line;
+    }
     $screenshot = [
-        'available' => false,
-        'sentence'  => 'Screenshot permission for testers is not set up yet, so nothing is shown here.',
+        'available' => true,
+        'sites'     => $shotSites,
+        'sentence'  => implode(' ', $shotParts),
     ];
 
     $report = [

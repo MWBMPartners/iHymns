@@ -624,6 +624,7 @@ $MAPPING = [
         'save_cross_site_sync'             => 'web_only:configuration-secrets',
         'save_editor_autosave'             => 'web_only:configuration-secrets',
     'save_account_writes'              => 'web_only:configuration-secrets',
+        'save_capture_pause'               => 'web_only:gating switches stay web-only (#2418 plan section 5)',
         'save_webhooks'                    => 'web_only:configuration-secrets',
         'test_email'                       => 'web_only:configuration-secrets',
     ],
@@ -704,6 +705,11 @@ $MAPPING = [
         /* #2419 (D-137): applying/undoing a ready-made access choice is web page only. */
         'access_preset_apply'      => 'web_only:gating switches stay web-only (D-137)',
         'access_preset_undo'       => 'web_only:gating switches stay web-only (D-137)',
+    ],
+
+    'capture-exceptions.php' => [
+        'remove' => 'api:admin_capture_exception_remove',
+        'set'    => 'api:admin_capture_exception_set',
     ],
 
     'groups.php' => [

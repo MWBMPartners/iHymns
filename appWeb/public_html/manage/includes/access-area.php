@@ -61,7 +61,8 @@ const ACCESS_AREA_TABS = [
         'label' => 'Groups and testers',
         'icon'  => 'bi-people-fill',
         'views' => [
-            'main' => ['label' => 'Groups and testers', 'page' => 'groups', 'entitlement' => 'manage_user_groups'],
+            'main'       => ['label' => 'Groups and testers', 'page' => 'groups', 'entitlement' => 'manage_user_groups'],
+            'exceptions' => ['label' => 'Screenshot exceptions', 'page' => 'capture-exceptions', 'entitlement' => 'manage_capture_exceptions'],
         ],
     ],
     'rules' => [
@@ -87,6 +88,7 @@ const ACCESS_AREA_LEGACY = [
     'licence-types'  => ['who', 'licences'],
     'feature-gating' => ['who', 'features'],
     'groups'         => ['groups', 'main'],
+    'capture-exceptions' => ['groups', 'exceptions'],
     'restrictions'   => ['rules', 'main'],
     'access-check'   => ['check', 'main'],
 ];

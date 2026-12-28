@@ -187,7 +187,9 @@ $h = static fn(string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
 
             <div class="card-admin p-3 mb-3">
                 <h3 class="h6">Screenshot permission</h3>
-                <p class="mb-0"><?= $h($report['screenshot']['sentence']) ?></p>
+                <?php foreach (($report['screenshot']['sites'] ?? []) as $shotLine): ?>
+                    <p class="mb-1"><?= $h($shotLine['sentence']) ?></p>
+                <?php endforeach; ?>
             </div>
 
             <?php if ($report['song'] !== null): $sg = $report['song']; ?>
