@@ -143,7 +143,7 @@ $swCacheKey = $swCommitStamp !== ''
  * swKeptCacheNames() and the version-keyed-subset test in
  * tests/test-offline-cache-policy.js.
  */
-const SW_CACHE_REVISION = '4';   /* 3 → 4 (#2395): admin pages are no longer stored; old buckets that may hold some are renamed away */
+const SW_CACHE_REVISION = '5';   /* 4 → 5 (#2395 review S5): static files under /manage/ (the Export libraries) are stored again, so old buckets are renamed away; 3 → 4: admin pages are no longer stored */
 
 /**
  * Cache version — derived from the application version AND the deploy-time
@@ -978,6 +978,20 @@ async function notifyClients(data) {
  * ========================================================================= */
 
 /**
+ * Is this a STATIC file under /manage/ that public pages load (#2395, review S5)?
+ *
+ * ELI5: the public Export button loads a few script files that live in the admin folder
+ * (the ProPresenter and format writers). They hold no private data, so unlike admin PAGES
+ * they may be stored, otherwise Export stops working offline.
+ *
+ * Detail: decided by the file ending only; a page (HTML, .php, or no ending at all) is
+ * never a static asset, so a stored copy of an admin page can never come back through here.
+ */
+function swIsManageStaticAsset(pathname) {
+    return /^\/manage\/.+\.(?:js|css|json|svg|png|jpe?g|webp|gif|ico|woff2?|ttf|otf|map|wasm)$/i.test(pathname);
+}
+
+/**
  * Delete every stored admin (/manage/) page from every cache bucket (#2395).
  *
  * ELI5: admin pages hold private data and a form code. An older version of this
@@ -992,7 +1006,7 @@ async function swPurgeManageEntries() {
             const cache = await caches.open(name);
             const keys = await cache.keys();
             await Promise.all(keys
-                .filter(req => { try { return new URL(req.url).pathname.startsWith('/manage/') || new URL(req.url).pathname === '/manage'; } catch (_e) { return false; } })
+                .filter(req => { try { const p = new URL(req.url).pathname; return (p.startsWith('/manage/') || p === '/manage') && !swIsManageStaticAsset(p); } catch (_e) { return false; } })
                 .map(req => cache.delete(req)));
         }
     } catch (err) {
@@ -1302,8 +1316,10 @@ self.addEventListener('fetch', (event) => {
     /* --- Admin pages (/manage/...) are NEVER stored or answered by this worker (#2395).
        They carry a form code and private data, and a stored copy outlives sign-out.
        The browser goes straight to the network. Visiting the sign-out address also
-       clears any copy an older worker stored. */
-    if (url.origin === self.location.origin && (url.pathname === '/manage' || url.pathname.startsWith('/manage/'))) {
+       clears any copy an older worker stored. Static files (scripts, styles, data files)
+       are NOT pages: public Export loads some from /manage/editor/, so they take the
+       ordinary path below (review S5). */
+    if (url.origin === self.location.origin && (url.pathname === '/manage' || url.pathname.startsWith('/manage/')) && !swIsManageStaticAsset(url.pathname)) {
         if (url.pathname === '/manage/logout') {
             event.waitUntil(swPurgeManageEntries());
         }
