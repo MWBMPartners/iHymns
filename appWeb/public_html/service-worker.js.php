@@ -143,7 +143,7 @@ $swCacheKey = $swCommitStamp !== ''
  * swKeptCacheNames() and the version-keyed-subset test in
  * tests/test-offline-cache-policy.js.
  */
-const SW_CACHE_REVISION = '3';
+const SW_CACHE_REVISION = '4';   /* 3 → 4 (#2395): admin pages are no longer stored; old buckets that may hold some are renamed away */
 
 /**
  * Cache version — derived from the application version AND the deploy-time
@@ -977,6 +977,29 @@ async function notifyClients(data) {
  * INSTALL EVENT — Pre-cache essential assets
  * ========================================================================= */
 
+/**
+ * Delete every stored admin (/manage/) page from every cache bucket (#2395).
+ *
+ * ELI5: admin pages hold private data and a form code. An older version of this
+ * worker saved them like any other page, so after signing out the next person
+ * could be shown them. We never store them now, and this removes any that are
+ * still sitting there.
+ */
+async function swPurgeManageEntries() {
+    try {
+        const names = await caches.keys();
+        for (const name of names) {
+            const cache = await caches.open(name);
+            const keys = await cache.keys();
+            await Promise.all(keys
+                .filter(req => { try { return new URL(req.url).pathname.startsWith('/manage/') || new URL(req.url).pathname === '/manage'; } catch (_e) { return false; } })
+                .map(req => cache.delete(req)));
+        }
+    } catch (err) {
+        console.warn('[SW] swPurgeManageEntries failed', err);
+    }
+}
+
 self.addEventListener('install', (event) => {
     swLog('[SW] Installing service worker:', CACHE_VERSION);
 
@@ -1239,6 +1262,7 @@ self.addEventListener('activate', (event) => {
                    one-time scan of up to 2000 cache entries. */
                 return self.clients.claim();
             })
+            .then(() => swPurgeManageEntries())
             .then(() => swMigrateLegacyBulkDownloads())
             /* #1962 G4 — best-effort, after the legacy migration so a
                freshly-promoted download is already in SAVED_CACHE and gets
@@ -1274,6 +1298,17 @@ self.addEventListener('fetch', (event) => {
     if (event.request.method !== 'GET') return;
 
     const url = new URL(event.request.url);
+
+    /* --- Admin pages (/manage/...) are NEVER stored or answered by this worker (#2395).
+       They carry a form code and private data, and a stored copy outlives sign-out.
+       The browser goes straight to the network. Visiting the sign-out address also
+       clears any copy an older worker stored. */
+    if (url.origin === self.location.origin && (url.pathname === '/manage' || url.pathname.startsWith('/manage/'))) {
+        if (url.pathname === '/manage/logout') {
+            event.waitUntil(swPurgeManageEntries());
+        }
+        return;
+    }
 
     /* --- CDN / Third-party resources --- */
     if (url.origin !== self.location.origin) {
@@ -2046,6 +2081,7 @@ self.addEventListener('message', (event) => {
                     console.warn('[SW] CLEAR_USER_CACHES failed for', name, err);
                 }
             }
+            await swPurgeManageEntries();
             swLog('[SW] Per-user caches cleared on logout');
         })());
     }
