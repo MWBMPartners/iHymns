@@ -929,6 +929,12 @@ export class Router {
            `renderSongNavigation()` immediately above. */
         this.app.liveFollow?.renderHostBar();
 
+        /* #2416 W3 (rule #32) — the download bar is `position:fixed` on `<body>` too, so it is redrawn on EVERY
+           navigation, removing the old one first. Dynamic import for the same reason as song-markup below. */
+        import('./downloads.js')
+            .then(m => m.renderDownloadBar())
+            .catch(() => {});
+
         /* #1266 Phase 2 — the per-line/song markup "add or edit" popover is
            `position:fixed` and appended straight to `<body>` (never nested
            inside `.page-song`), for the SAME reason reading-progress-bar and

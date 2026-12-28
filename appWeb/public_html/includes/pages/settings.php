@@ -1054,6 +1054,23 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'avatar.php';   /* #2300 W
 <div class="settings-item-badge mt-2"><?= settingsRegistryBadge('device.offlineIncludeAudio') ?></div>
 </div>
 
+            <!-- Mobile data for offline downloads (#2416, D-128 answer 1). Only this device. -->
+            <div class="settings-item mt-2" data-settings-item="offline-mobile-data">
+                <label class="form-label mb-1" for="setting-offline-mobile-data">
+                    <strong>Downloads on mobile data</strong>
+                </label>
+                <select class="form-select" id="setting-offline-mobile-data">
+                    <option value="words-any">Song words on any connection; audio and sheet music on Wi-Fi only</option>
+                    <option value="all">Everything, even on mobile data</option>
+                    <option value="wifi-only">Wi-Fi only, for everything</option>
+                </select>
+                <small class="text-muted d-block mt-1">
+                    Some browsers (such as Safari and Firefox) cannot tell iHymns which kind of connection is
+                    in use, so there this choice cannot be applied.
+                </small>
+                <div class="settings-item-badge mt-2"><?= settingsBadge('device', 'This choice applies to this browser on this device.') ?></div>
+            </div>
+
                 <!-- Auto-update toggle (#132) -->
                 <div class="settings-item form-check form-switch mt-2" data-settings-item="auto-update-songs">
                     <input class="form-check-input"

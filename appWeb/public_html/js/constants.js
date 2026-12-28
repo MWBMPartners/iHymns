@@ -540,3 +540,9 @@ export const DOWNLOAD_MSG = Object.freeze({
     STATUS: 'DOWNLOAD_STATUS',
     STATE:  'DOWNLOAD_STATE',
 });
+
+/* Offline downloads — which kinds of file may use mobile data (#2416 W3, D-128 answer 1).
+   'words-any' (the default): song words on any connection, audio and sheet music on Wi-Fi only.
+   'all': everything on mobile data too.  'wifi-only': nothing on mobile data.
+   Device-local. Browsers that cannot say which connection is in use (Safari, Firefox) cannot enforce it. */
+export const STORAGE_OFFLINE_MOBILE_DATA = 'ihymns_offline_mobile_data';

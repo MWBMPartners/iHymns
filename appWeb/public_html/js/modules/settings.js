@@ -23,6 +23,7 @@ import {
     STORAGE_CVD_MODE,
     STORAGE_LINK_EMPHASIS,
     STORAGE_OFFLINE_INCLUDE_AUDIO,
+    STORAGE_OFFLINE_MOBILE_DATA,
     STORAGE_LIVE_IDLE_TIMEOUT_MINS,
     CACHE_SONGS_SAVED,
     CACHE_SONGS_RECENT,
@@ -57,6 +58,7 @@ import {
     formatBytes,
     queueAudioCacheForSongbooks,
 } from './offline-ui.js';
+import { MOBILE_DATA_CHOICES, MOBILE_DATA_DEFAULT, readMobileDataSetting, downloadAllowedOnConnection } from './downloads.js';
 
 /**
  * Strict whitelist of localStorage keys that sync to the user's
@@ -1079,6 +1081,16 @@ export class Settings {
             });
         }
 
+        /* Downloads on mobile data (#2416, D-128 answer 1). A plain device-only choice. */
+        const mobileDataSelect = document.getElementById('setting-offline-mobile-data');
+        if (mobileDataSelect) {
+            mobileDataSelect.value = readMobileDataSetting();
+            mobileDataSelect.addEventListener('change', () => {
+                const v = MOBILE_DATA_CHOICES.includes(mobileDataSelect.value) ? mobileDataSelect.value : MOBILE_DATA_DEFAULT;
+                try { localStorage.setItem(STORAGE_OFFLINE_MOBILE_DATA, v); } catch { /* private mode: the choice lasts until the page closes */ }
+            });
+        }
+
         /* Font size slider */
         const fontSlider = document.getElementById('setting-font-size');
         const fontValue = document.getElementById('font-size-value');
@@ -1521,6 +1533,13 @@ export class Settings {
             const songbooks = [...songbookSet].filter(Boolean);
 
             if (statusEl) statusEl.textContent = `Downloading 0 / ${songs.length} songs...`;
+
+            /* D-128 answer 1 — "Wi-Fi only" keeps even song words off mobile data. */
+            if (!downloadAllowedOnConnection('words', readMobileDataSetting(), navigator.connection).allowed) {
+                this.app.showToast('Your setting keeps downloads off mobile data. Connect to Wi-Fi to download.', 'info', 4000);
+                if (statusEl) statusEl.textContent = 'Waiting for Wi-Fi.';
+                return;
+            }
 
             /* Track download state so progress survives page navigation (#358) */
             this._downloadState = { active: true, completed: 0, failed: 0, total: songs.length };

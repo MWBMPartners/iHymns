@@ -22,6 +22,7 @@ import {
     DOWNLOAD_MSG,
 } from '../constants.js';
 import { apiFetch } from '../utils/api-client.js';
+import { downloadAllowedOnConnection, readMobileDataSetting, setDownloadNotice } from './downloads.js';
 
 /** Is this browser capable of offline caching? */
 export function isOfflineSupported() {
@@ -173,7 +174,18 @@ async function activeWorker() {
 }
 
 /** Post a CACHE_ALL_SONGS message targeting a single songbook. */
-async function cacheSongbook(songbookId, totalSongs, name) {
+async function cacheSongbook(songbookId, totalSongs, name, force = false) {
+    /* D-128 answer 1 — the mobile-data setting. Song words go on any connection unless the person chose
+       "Wi-Fi only"; a browser that cannot say which connection is in use cannot be held to it. */
+    const gate = downloadAllowedOnConnection('words', readMobileDataSetting(), navigator.connection);
+    if (!gate.allowed && !force) {
+        setDownloadNotice({
+            text: 'Your setting keeps downloads off mobile data. Connect to Wi-Fi, or download anyway.',
+            actionLabel: 'Download Anyway',
+            action: () => { cacheSongbook(songbookId, totalSongs, name, true).catch(() => {}); },
+        });
+        return false;
+    }
     (await activeWorker()).postMessage({
         type: 'CACHE_ALL_SONGS',
         songbooks: [songbookId],
@@ -181,6 +193,7 @@ async function cacheSongbook(songbookId, totalSongs, name) {
         names: { [songbookId]: name || songbookId },
         totalSongs,
     });
+    return true;
 }
 
 /**
@@ -248,8 +261,18 @@ function includeAudioPref() {
  * @param {string[]} songbooks Songbook abbreviations
  * @returns {Promise<void>}
  */
-export async function queueAudioCacheForSongbooks(songbooks) {
+export async function queueAudioCacheForSongbooks(songbooks, force = false) {
     if (typeof navigator === 'undefined' || !navigator.serviceWorker) return;
+    /* D-128 answer 1 — audio and sheet music wait for Wi-Fi unless the person allowed mobile data. */
+    const gate = downloadAllowedOnConnection('media', readMobileDataSetting(), navigator.connection);
+    if (!gate.allowed && !force) {
+        setDownloadNotice({
+            text: 'Audio and sheet music are waiting for Wi-Fi. The song words are being saved now.',
+            actionLabel: 'Download Anyway',
+            action: () => { queueAudioCacheForSongbooks(songbooks, true).catch(() => {}); },
+        });
+        return;
+    }
     let worker;
     try {
         worker = await activeWorker();
@@ -343,7 +366,8 @@ export function bootOfflineUi() {
                    writing megabytes the browser might otherwise evict
                    (#1597 RC6). Never blocks the download. */
                 await requestPersistentStorage();
-                await cacheSongbook(songbookId, totalSongs, card?.querySelector?.('.songbook-name, .card-title, h2, h3')?.textContent?.trim());
+                const started = await cacheSongbook(songbookId, totalSongs, card?.querySelector?.('.songbook-name, .card-title, h2, h3')?.textContent?.trim());
+                if (!started) { setButtonState(btn, 'idle'); return; }   /* waiting for Wi-Fi: the bar explains and offers "Download Anyway" */
                 /* #1597 RC7 — the tile path now honours the Settings audio
                    preference. It previously ignored it entirely, so "include
                    audio in offline downloads" did nothing outside Settings. */
