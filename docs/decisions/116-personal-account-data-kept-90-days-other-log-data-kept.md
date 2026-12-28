@@ -15,3 +15,5 @@
 **Note:** Whether a network address counts as personal data under UK/EU law is flagged to the owner (the plan recommended blanking addresses after 90 days); typed search words next to an account are account-linked and so fall under the 90 days.
 
 **Related:** D-113, D-114.
+
+**Superseded in part by:** D-117 (only the handling of network addresses; the rest stands).
