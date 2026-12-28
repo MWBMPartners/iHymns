@@ -372,10 +372,10 @@ function venuesUrl(array $overrides = []): string
         </div>
 
         <?php if ($success): ?>
-            <div class="alert alert-success py-2"><i aria-hidden="true" class="bi bi-check-circle me-1"></i><?= htmlspecialchars($success) ?></div>
+            <div class="alert alert-success py-2" role="status"><i aria-hidden="true" class="bi bi-check-circle me-1"></i><?= htmlspecialchars($success) ?></div>
         <?php endif; ?>
         <?php if ($error): ?>
-            <div class="alert alert-danger py-2"><i aria-hidden="true" class="bi bi-exclamation-triangle me-1"></i><?= htmlspecialchars($error) ?></div>
+            <div class="alert alert-danger py-2" role="alert"><i aria-hidden="true" class="bi bi-exclamation-triangle me-1"></i><?= htmlspecialchars($error) ?></div>
         <?php endif; ?>
 
         <?php if (!$schemaReady): ?>
@@ -950,7 +950,7 @@ function venuesUrl(array $overrides = []): string
                                 always mint a key later from the Projector Screen.
                             </p>
                             <?php if (!$driverKeysReady): ?>
-                                <div class="alert alert-warning small mb-0">
+                                <div class="alert alert-warning small mb-0" role="alert">
                                     <i aria-hidden="true" class="bi bi-database-exclamation me-1"></i>Driver keys
                                     aren't migrated on this environment yet — the venue and service time above still
                                     save fine; mint a key later from the Projector Screen once this is set up.
@@ -1322,7 +1322,7 @@ function venuesUrl(array $overrides = []): string
                    driver-key mint card): the raw key is never stored,
                    only ever displayed here, and is not sent anywhere
                    again. */
-                html += '<div class="alert alert-warning py-2 px-3 mb-3">'
+                html += '<div class="alert alert-warning py-2 px-3 mb-3" role="alert">'
                     + '<strong>Copy this driver key now — it will not be shown again:</strong><br>'
                     + '<code style="user-select:all;" id="svcwiz-done-key">' + escapeHtml(info.mintOutcome.key) + '</code> '
                     + '<button type="button" class="btn btn-sm btn-outline-secondary ms-2" id="svcwiz-copy-key">Copy</button>'
@@ -1330,7 +1330,7 @@ function venuesUrl(array $overrides = []): string
                     + '<div class="form-text small mb-0">Lost it? Revoke it and mint a new one any time on the Projector Screen.</div>'
                     + '</div>';
             } else if (info.mintOutcome && info.mintOutcome.minted === false) {
-                html += '<div class="alert alert-secondary py-2 px-3 mb-3">Driver key not minted — '
+                html += '<div class="alert alert-secondary py-2 px-3 mb-3" role="status">Driver key not minted — '
                     + escapeHtml(info.mintOutcome.error) + ' Mint one later on the Projector Screen.</div>';
             }
             html += '<p class="mb-2"><a href="/manage/service-projection">Open the Projector Screen</a> to start a '

@@ -527,7 +527,7 @@ $kindLabelByKey  = array_column($kindsProjection, 'label', 'key');
 <body>
     <?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-nav.php'; ?>
 
-    <main class="container-admin py-4">
+    <div class="container-admin py-4">
         <h1 class="h4 mb-1">
             <i class="bi bi-people me-2" aria-hidden="true"></i>
             Voice-part Suggestions
@@ -551,9 +551,9 @@ $kindLabelByKey  = array_column($kindsProjection, 'label', 'key');
         </p>
 
         <?php if ($loadError !== ''): ?>
-            <div class="alert alert-danger"><?= htmlspecialchars($loadError) ?></div>
+            <div class="alert alert-danger" role="alert"><?= htmlspecialchars($loadError) ?></div>
         <?php elseif (!$ready): ?>
-            <div class="alert alert-warning">
+            <div class="alert alert-warning" role="alert">
                 <i class="bi bi-database-exclamation me-1" aria-hidden="true"></i>
                 The <strong>Vocal parts: echo spans, rounds/canon, review queue (#2073)</strong> and/or
                 <strong>Vocal / singing parts (#1137)</strong> migrations have not been applied on this
@@ -734,7 +734,7 @@ $kindLabelByKey  = array_column($kindsProjection, 'label', 'key');
             </nav>
         <?php endif; ?>
         <?php endif; ?>
-    </main>
+    </div>
 
     <script>
     (function () {

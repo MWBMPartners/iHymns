@@ -324,7 +324,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
 <body>
 <?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-nav.php'; ?>
 
-<main class="container-fluid py-4">
+<div class="container-fluid py-4">
     <div class="d-flex justify-content-between align-items-center mb-3">
         <div>
             <h1 class="h3 mb-1">
@@ -480,7 +480,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             </ul>
         </nav>
     <?php endif; ?>
-</main>
+</div>
 
 <!-- Add / Edit modal -->
 <!-- a11y audit G2 follow-up (2026-08-30, M6 pattern): the heading already had an id — it just wasn't wired to the dialog. -->
@@ -548,7 +548,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                         <?php endforeach; ?>
                     </select>
                 </div>
-                <div class="alert alert-warning small mb-0">
+                <div class="alert alert-warning small mb-0" role="alert">
                     <i aria-hidden="true" class="bi bi-exclamation-triangle me-1"></i>
                     Merging is irreversible. Make sure the Source genuinely duplicates the Target.
                 </div>

@@ -150,7 +150,7 @@ $coverageKinds = LICENCE_COVERAGE_KINDS; // slug => human label
         </div>
 
         <?php if (!$gates['hasTable']): ?>
-            <div class="alert alert-info py-2">
+            <div class="alert alert-info py-2" role="status">
                 The licence-type registry table isn’t installed on this environment yet. Run the
                 <strong>“Gating facts + licence-type registry”</strong> card on
                 <a href="/manage/setup-database" class="text-info">Setup Database</a>, then reload.
@@ -159,10 +159,10 @@ $coverageKinds = LICENCE_COVERAGE_KINDS; // slug => human label
         <?php endif; ?>
 
         <?php if ($success): ?>
-            <div class="alert alert-success py-2"><?= htmlspecialchars($success) ?></div>
+            <div class="alert alert-success py-2" role="status"><?= htmlspecialchars($success) ?></div>
         <?php endif; ?>
         <?php if ($error): ?>
-            <div class="alert alert-danger py-2"><?= htmlspecialchars($error) ?></div>
+            <div class="alert alert-danger py-2" role="alert"><?= htmlspecialchars($error) ?></div>
         <?php endif; ?>
 
         <!-- Licence-type list -->

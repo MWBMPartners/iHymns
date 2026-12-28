@@ -440,10 +440,10 @@ if ($hasSchema) {
         </p>
 
         <?php if ($success): ?>
-            <div class="alert alert-success py-2"><?= htmlspecialchars($success) ?></div>
+            <div class="alert alert-success py-2" role="status"><?= htmlspecialchars($success) ?></div>
         <?php endif; ?>
         <?php if ($error): ?>
-            <div class="alert alert-danger py-2"><?= htmlspecialchars($error) ?></div>
+            <div class="alert alert-danger py-2" role="alert"><?= htmlspecialchars($error) ?></div>
         <?php endif; ?>
 
         <?php if (!$hasSchema): ?>
@@ -465,7 +465,7 @@ if ($hasSchema) {
             <!-- External-links table absent — the aliases/credits panels
                  below may still be usable; nothing to render here. -->
         <?php elseif (empty($linkTypesForTune)): ?>
-            <div class="alert alert-info py-2 small">
+            <div class="alert alert-info py-2 small" role="status">
                 No link types apply to tunes yet — tick "tune" on the relevant providers in
                 <a href="/manage/external-link-types">External-Link Types</a>.
             </div>
@@ -834,7 +834,7 @@ if ($hasSchema) {
                                     <?php endforeach; ?>
                                 </select>
                             </div>
-                            <div class="alert alert-warning small mb-0">
+                            <div class="alert alert-warning small mb-0" role="alert">
                                 <i aria-hidden="true" class="bi bi-exclamation-triangle me-1"></i>
                                 Merging is irreversible. Make sure the Source genuinely duplicates the Target.
                             </div>

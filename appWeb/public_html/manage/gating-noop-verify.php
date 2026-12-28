@@ -330,14 +330,14 @@ function gatingNoop_statusFromHeaders(array $headers): int
         </p>
 
         <?php if ($pageError !== null): ?>
-            <div class="alert alert-danger py-2">
+            <div class="alert alert-danger py-2" role="alert">
                 <i aria-hidden="true" class="bi bi-exclamation-octagon me-1"></i>
                 <?= htmlspecialchars($pageError, ENT_QUOTES, 'UTF-8') ?>
             </div>
         <?php endif; ?>
 
         <?php if ($gatingOn): ?>
-            <div class="alert alert-warning py-2">
+            <div class="alert alert-warning py-2" role="alert">
                 <i aria-hidden="true" class="bi bi-exclamation-triangle me-1"></i>
                 <strong>content_gating_enabled='1'</strong> — this verifier only runs
                 as the OFF reference (the no-op baseline is meaningless once gating is
@@ -346,20 +346,20 @@ function gatingNoop_statusFromHeaders(array $headers): int
         <?php endif; ?>
 
         <?php if ($captureResult !== null): ?>
-            <div class="alert alert-success py-2">
+            <div class="alert alert-success py-2" role="status">
                 <i aria-hidden="true" class="bi bi-check-circle me-1"></i>
                 Baseline captured for <strong><?= (int)$captureResult ?></strong> songs.
             </div>
         <?php endif; ?>
 
         <?php if ($verifyAllSame === true): ?>
-            <div class="alert alert-success py-2">
+            <div class="alert alert-success py-2" role="status">
                 <i aria-hidden="true" class="bi bi-check2-all me-1"></i>
                 <strong>BYTE-IDENTICAL — safe to proceed.</strong>
                 All <?= count($verifyRows) ?> sampled songs hash identically to the baseline.
             </div>
         <?php elseif ($verifyAllSame === false): ?>
-            <div class="alert alert-danger py-2">
+            <div class="alert alert-danger py-2" role="alert">
                 <i aria-hidden="true" class="bi bi-x-octagon me-1"></i>
                 <strong>DRIFT DETECTED</strong> — at least one song no longer hashes
                 identically. Investigate before proceeding (a no-op was supposed to be

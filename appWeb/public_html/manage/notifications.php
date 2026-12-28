@@ -532,7 +532,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
 <body>
 <?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-nav.php'; ?>
 
-<main class="container-fluid py-4">
+<div class="container-fluid py-4">
     <div class="d-flex justify-content-between align-items-start mb-3 flex-wrap gap-2">
         <div>
             <h1 class="h3 mb-1">
@@ -553,12 +553,12 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
     </div>
 
     <?php if ($flashSuccess !== ''): ?>
-        <div class="alert alert-success">
+        <div class="alert alert-success" role="status">
             <i aria-hidden="true" class="bi bi-check-circle me-1"></i><?= htmlspecialchars($flashSuccess) ?>
         </div>
     <?php endif; ?>
     <?php if ($flashError !== ''): ?>
-        <div class="alert alert-danger">
+        <div class="alert alert-danger" role="alert">
             <i aria-hidden="true" class="bi bi-exclamation-triangle me-1"></i><?= htmlspecialchars($flashError) ?>
         </div>
     <?php endif; ?>
@@ -683,7 +683,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                             <form data-unsaved method="post" class="mt-2">
                                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                 <input type="hidden" name="action" value="push_generate_keys">
-                                <div class="alert alert-warning py-2 small">
+                                <div class="alert alert-warning py-2 small" role="alert">
                                     Replacing the keypair <strong>silently stops notifications for
                                     every one of the <?= number_format($pushSubCount) ?> devices already
                                     subscribed</strong> — a push service binds a subscription to the key
@@ -844,7 +844,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             </div>
         <?php endif; ?>
     </div>
-</main>
+</div>
 
 <!-- ===========================
      COMPOSE MODAL

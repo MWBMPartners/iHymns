@@ -252,15 +252,15 @@ $csrf = csrfToken();
 
         <h1 class="h4 mb-3"><i aria-hidden="true" class="bi bi-people-fill me-2"></i>User Groups</h1>
         <p class="text-secondary small mb-4">
-            Group users together to control which early-access builds of iHymns they can use —
-            alpha, beta, release candidate, and the public release. Each user belongs to one group at a time.
+            Group users together. <strong>The site ticks (alpha, beta, release candidate, public) are not connected</strong>:
+            they are saved but do not yet limit who can reach any site. Each user belongs to one group at a time.
         </p>
 
         <?php if ($success): ?>
-            <div class="alert alert-success py-2"><?= htmlspecialchars($success) ?></div>
+            <div class="alert alert-success py-2" role="status"><?= htmlspecialchars($success) ?></div>
         <?php endif; ?>
         <?php if ($error): ?>
-            <div class="alert alert-danger py-2"><?= htmlspecialchars($error) ?></div>
+            <div class="alert alert-danger py-2" role="alert"><?= htmlspecialchars($error) ?></div>
         <?php endif; ?>
 
         <?php if (!$editGroup): ?>

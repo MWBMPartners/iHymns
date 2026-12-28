@@ -97,7 +97,7 @@ $h = static fn($v): string => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
 <body>
     <?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-nav.php'; ?>
 
-    <main class="container-admin py-4">
+    <div class="container-admin py-4">
         <h1 class="h4 mb-1"><i class="bi bi-patch-check me-2" aria-hidden="true"></i>Public-domain review</h1>
         <p class="text-secondary small mb-4">
             Signed-out visitors and the store apps only see songs a person has <strong>confirmed</strong> are public domain.
@@ -109,7 +109,7 @@ $h = static fn($v): string => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
         <?php if ($error !== ''): ?><div class="alert alert-danger" role="alert"><?= $h($error) ?></div><?php endif; ?>
 
         <?php if (!$ready): ?>
-            <div class="alert alert-warning">
+            <div class="alert alert-warning" role="alert">
                 The <strong>Public-domain confirmation (#2280)</strong> migration has not been applied on this install.
                 Apply it at <a href="/manage/setup-database">Database Setup</a>.
             </div>
@@ -194,7 +194,7 @@ $h = static fn($v): string => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
                 </form>
             <?php endif; ?>
         <?php endif; ?>
-    </main>
+    </div>
     <!-- Sortable table headers (#644 / #844). -->
     <script type="module">
         import { bootSortableTables } from '/js/modules/admin-table-sort.js?v=<?= filemtime(dirname(__DIR__) . '/js/modules/admin-table-sort.js') ?>';

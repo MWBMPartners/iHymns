@@ -279,7 +279,7 @@ $tierTableCols = 3 + count(tierCapsEffective()) + 2;
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Membership Tiers — iHymns Admin</title>
+    <title>Membership Levels — iHymns Admin</title>
     <?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head-libs.php'; ?>
     <?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head-favicon.php'; ?>
 </head>
@@ -289,7 +289,7 @@ $tierTableCols = 3 + count(tierCapsEffective()) + 2;
 
     <div class="container-admin py-4">
 
-        <h1 class="h4 mb-3"><i aria-hidden="true" class="bi bi-stars me-2"></i>Membership Tiers</h1>
+        <h1 class="h4 mb-3"><i aria-hidden="true" class="bi bi-stars me-2"></i>Membership Levels</h1>
         <p class="text-secondary small mb-4">
             Set the membership levels a user can be given, and choose what each level is allowed to do —
             see copyrighted lyrics, play audio, download MIDI or sheet music, or save songs offline.
@@ -302,10 +302,10 @@ $tierTableCols = 3 + count(tierCapsEffective()) + 2;
         </p>
 
         <?php if ($success): ?>
-            <div class="alert alert-success py-2"><?= htmlspecialchars($success) ?></div>
+            <div class="alert alert-success py-2" role="status"><?= htmlspecialchars($success) ?></div>
         <?php endif; ?>
         <?php if ($error): ?>
-            <div class="alert alert-danger py-2"><?= htmlspecialchars($error) ?></div>
+            <div class="alert alert-danger py-2" role="alert"><?= htmlspecialchars($error) ?></div>
         <?php endif; ?>
 
         <!-- Tier matrix -->

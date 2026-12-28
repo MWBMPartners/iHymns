@@ -414,7 +414,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
 <body>
 <?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-nav.php'; ?>
 
-<main class="container-fluid py-4">
+<div class="container-fluid py-4">
     <div class="mb-3 d-flex flex-wrap justify-content-between align-items-start gap-2">
         <div>
             <h1 class="h3 mb-1"><i aria-hidden="true" class="bi bi-people-fill me-2"></i>Find Duplicate Musicians</h1>
@@ -461,7 +461,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
     <?php else: ?>
 
     <?php if (!$dismissedTableReady): ?>
-        <div class="alert alert-warning py-2 small">
+        <div class="alert alert-warning py-2 small" role="alert">
             <i aria-hidden="true" class="bi bi-exclamation-triangle me-1"></i>
             The duplicate-review dismissals table hasn't been migrated on this install yet — the scan below
             still works, but Dismiss/Undismiss are unavailable until you
@@ -515,10 +515,10 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
     <?php if ($showDismissed): ?>
         <h2 class="h5 mt-3"><i aria-hidden="true" class="bi bi-eye-slash me-1"></i>Dismissed (<?= count($byteCards) + count($fuzzyRows) ?>)</h2>
         <?php if (!$byteCards && !$fuzzyRows): ?>
-            <div class="alert alert-secondary">Nothing has been dismissed yet.</div>
+            <div class="alert alert-secondary" role="status">Nothing has been dismissed yet.</div>
         <?php endif; ?>
     <?php elseif (!$byteCards && !$fuzzyRows): ?>
-        <div class="alert alert-success"><i aria-hidden="true" class="bi bi-check-circle me-1"></i>No probable duplicates detected.</div>
+        <div class="alert alert-success" role="status"><i aria-hidden="true" class="bi bi-check-circle me-1"></i>No probable duplicates detected.</div>
     <?php endif; ?>
 
     <?php
@@ -645,7 +645,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
     <?php endif; ?>
 
     <?php endif /* $scanError check */ ?>
-</main>
+</div>
 
 <script>
 (function () {

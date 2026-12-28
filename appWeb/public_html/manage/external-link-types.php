@@ -433,10 +433,10 @@ $adminWizardVer   = is_file($_adminWizardPath) ? (string)filemtime($_adminWizard
         </div>
 
         <?php if ($success): ?>
-            <div class="alert alert-success py-2"><?= htmlspecialchars($success) ?></div>
+            <div class="alert alert-success py-2" role="status"><?= htmlspecialchars($success) ?></div>
         <?php endif; ?>
         <?php if ($error): ?>
-            <div class="alert alert-danger py-2"><?= htmlspecialchars($error) ?></div>
+            <div class="alert alert-danger py-2" role="alert"><?= htmlspecialchars($error) ?></div>
         <?php endif; ?>
 
         <?php if (!$hasTypesSchema || !$hasPatternsSchema): ?>

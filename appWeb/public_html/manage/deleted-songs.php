@@ -203,7 +203,7 @@ $reasonLabels = songDeleteReasons();
 <body>
     <?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-nav.php'; ?>
 
-    <main class="container-admin py-4">
+    <div class="container-admin py-4">
         <h1 class="h4 mb-1">
             <i class="bi bi-trash3 me-2" aria-hidden="true"></i>
             Deleted Songs
@@ -221,9 +221,9 @@ $reasonLabels = songDeleteReasons();
         </p>
 
         <?php if ($loadError !== ''): ?>
-            <div class="alert alert-danger"><?= htmlspecialchars($loadError) ?></div>
+            <div class="alert alert-danger" role="alert"><?= htmlspecialchars($loadError) ?></div>
         <?php elseif (!$ready): ?>
-            <div class="alert alert-warning">
+            <div class="alert alert-warning" role="alert">
                 <i class="bi bi-database-exclamation me-1" aria-hidden="true"></i>
                 The <strong>Song soft delete (#1694)</strong> migration has not been applied on
                 this install, so there is no deleted-songs queue yet — and the editor's Delete
@@ -321,7 +321,7 @@ $reasonLabels = songDeleteReasons();
                 <?= count($deleted) ?> deleted song<?= count($deleted) === 1 ? '' : 's' ?>.
             </p>
         <?php endif; ?>
-    </main>
+    </div>
 
     <script>
     (function () {

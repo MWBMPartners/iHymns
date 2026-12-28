@@ -124,7 +124,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
         </p>
 
         <?php if (!$configured): ?>
-            <div class="alert alert-secondary d-flex align-items-start gap-2 py-2 mb-4">
+            <div class="alert alert-secondary d-flex align-items-start gap-2 py-2 mb-4" role="status">
                 <i aria-hidden="true" class="bi bi-info-circle mt-1"></i>
                 <div>
                     <strong>Dormant — awaiting gateway registration (#1726).</strong>
@@ -137,7 +137,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                 </div>
             </div>
         <?php elseif (!$hasChannels): ?>
-            <div class="alert alert-secondary d-flex align-items-start gap-2 py-2 mb-4">
+            <div class="alert alert-secondary d-flex align-items-start gap-2 py-2 mb-4" role="status">
                 <i aria-hidden="true" class="bi bi-info-circle mt-1"></i>
                 <div>
                     <strong>Dormant — credentials are set, but no channel is enabled.</strong>
@@ -148,7 +148,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                 </div>
             </div>
         <?php elseif (!$resolvedOn): ?>
-            <div class="alert alert-warning d-flex align-items-start gap-2 py-2 mb-4">
+            <div class="alert alert-warning d-flex align-items-start gap-2 py-2 mb-4" role="alert">
                 <i aria-hidden="true" class="bi bi-exclamation-triangle mt-1"></i>
                 <div>
                     <strong>Enabled-channels lists a channel, but the credential set is still
@@ -159,7 +159,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                 </div>
             </div>
         <?php else: ?>
-            <div class="alert alert-success d-flex align-items-start gap-2 py-2 mb-4">
+            <div class="alert alert-success d-flex align-items-start gap-2 py-2 mb-4" role="status">
                 <i aria-hidden="true" class="bi bi-check-circle mt-1"></i>
                 <div>
                     <strong>Active</strong> on channel
@@ -169,7 +169,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
         <?php endif; ?>
 
         <?php if ($actionResult !== null && $actionResult['action'] === 'error'): ?>
-            <div class="alert alert-danger py-2">
+            <div class="alert alert-danger py-2" role="alert">
                 <?= htmlspecialchars((string)$actionResult['result']['errorMessage'], ENT_QUOTES, 'UTF-8') ?>
             </div>
         <?php elseif ($actionResult !== null): ?>

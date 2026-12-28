@@ -702,14 +702,14 @@ $csrf = csrfToken();
     <?php endif; ?>
 
     <?php if ($success): ?>
-        <div class="alert alert-success py-2 small"><?= htmlspecialchars($success) ?></div>
+        <div class="alert alert-success py-2 small" role="status"><?= htmlspecialchars($success) ?></div>
     <?php endif; ?>
     <?php if ($error): ?>
-        <div class="alert alert-danger py-2 small"><?= htmlspecialchars($error) ?></div>
+        <div class="alert alert-danger py-2 small" role="alert"><?= htmlspecialchars($error) ?></div>
     <?php endif; ?>
 
     <?php if (empty($orgs)): ?>
-        <div class="alert alert-info">
+        <div class="alert alert-info" role="status">
             You're not currently an admin or owner of any organisation.
             A system administrator can grant you that role from
             <a href="/manage/organisations">Manage &rsaquo; Organisations</a>.

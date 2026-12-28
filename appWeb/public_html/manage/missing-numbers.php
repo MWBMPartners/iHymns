@@ -129,7 +129,7 @@ foreach ($reports as $r) {
         </p>
 
         <?php if (!empty($loadError)): ?>
-            <div class="alert alert-danger"><?= htmlspecialchars($loadError) ?></div>
+            <div class="alert alert-danger" role="alert"><?= htmlspecialchars($loadError) ?></div>
         <?php endif; ?>
 
         <!-- Summary cards -->
@@ -168,7 +168,7 @@ foreach ($reports as $r) {
         </div>
 
         <?php if (empty($reports)): ?>
-            <div class="alert alert-info small mb-0">No songbooks in the catalogue yet.</div>
+            <div class="alert alert-info small mb-0" role="status">No songbooks in the catalogue yet.</div>
         <?php else: ?>
             <!-- Per-songbook accordion: expanded for the book in ?songbook=,
                  otherwise the first one with gaps. -->

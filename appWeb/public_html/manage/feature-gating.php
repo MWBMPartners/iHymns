@@ -549,10 +549,10 @@ $rulesActuallyLive   = $contentGatingOn && $featureRulesFlagOn;
         </p>
 
         <?php if ($success): ?>
-            <div class="alert alert-success py-2"><?= htmlspecialchars($success) ?></div>
+            <div class="alert alert-success py-2" role="status"><?= htmlspecialchars($success) ?></div>
         <?php endif; ?>
         <?php if ($error): ?>
-            <div class="alert alert-danger py-2"><?= htmlspecialchars($error) ?></div>
+            <div class="alert alert-danger py-2" role="alert"><?= htmlspecialchars($error) ?></div>
         <?php endif; ?>
 
         <!-- #1481 P2 — both dormancy flags' live status, so an admin never has to
@@ -570,7 +570,7 @@ $rulesActuallyLive   = $contentGatingOn && $featureRulesFlagOn;
             <a href="/manage/configuration#feature-gating" class="text-info">Manage flags</a>
         </div>
 
-        <div class="alert alert-secondary py-2 small mb-4">
+        <div class="alert alert-secondary py-2 small mb-4" role="status">
             <i aria-hidden="true" class="bi bi-info-circle me-1"></i>
             <strong>Coverage:</strong> enforcement rules only affect the <code>song_detail</code> /
             <code>song_data</code> / <code>random</code> API payloads — <strong>not</strong> the HTML

@@ -94,7 +94,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
 <body>
 <?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-nav.php'; ?>
 
-<main class="container-fluid py-4">
+<div class="container-fluid py-4">
     <div class="d-flex justify-content-between align-items-start mb-3 flex-wrap gap-2">
         <div>
             <h1 class="h3 mb-1">
@@ -119,7 +119,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
     </div>
 
     <div id="swagger-ui" aria-live="polite"></div>
-</main>
+</div>
 
 <script src="<?= htmlspecialchars($swagger['js_cdn'], ENT_QUOTES) ?>"
         integrity="<?= htmlspecialchars($swagger['js_sri'], ENT_QUOTES) ?>"

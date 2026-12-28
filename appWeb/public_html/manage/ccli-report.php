@@ -176,7 +176,7 @@ if (($_GET['export'] ?? '') === 'csv') {
         </p>
 
         <?php if (!empty($queryError)): ?>
-            <div class="alert alert-danger"><?= htmlspecialchars($queryError) ?></div>
+            <div class="alert alert-danger" role="alert"><?= htmlspecialchars($queryError) ?></div>
         <?php endif; ?>
 
         <!-- ============================================================
@@ -231,7 +231,7 @@ if (($_GET['export'] ?? '') === 'csv') {
                  mislabel an all-user count as an org count; tblSongHistory
                  has no OrgId at all (see includes/ccli_report.php doc-block,
                  decision O3), so this is stated plainly instead. -->
-            <div class="alert alert-secondary small">
+            <div class="alert alert-secondary small" role="status">
                 <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
                 Views cannot be attributed to an organisation (view history has no organisation
                 column); the Views column below still shows all-user counts. Printed copies are

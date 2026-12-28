@@ -245,10 +245,10 @@ $isGlobalAdmin = ($currentUser['role'] ?? '') === 'global_admin';
     <?php endif; ?>
 
     <?php if ($saved): ?>
-        <div class="alert alert-success py-2">Entitlement map saved.</div>
+        <div class="alert alert-success py-2" role="status">Entitlement map saved.</div>
     <?php endif; ?>
     <?php if ($error): ?>
-        <div class="alert alert-danger py-2"><?= htmlspecialchars($error) ?></div>
+        <div class="alert alert-danger py-2" role="alert"><?= htmlspecialchars($error) ?></div>
     <?php endif; ?>
 
     <form data-unsaved method="post" action="">
@@ -264,15 +264,13 @@ $isGlobalAdmin = ($currentUser['role'] ?? '') === 'global_admin';
                        value="1"
                        <?= isChannelGateEnabled() ? 'checked' : '' ?>>
                 <label class="form-check-label" for="channel_gate_enabled">
-                    Enforce invite-only access on alpha / beta channels
+                    Enforce invite-only access on alpha / beta sites (not connected: this switch currently has no effect)
                 </label>
             </div>
             <p class="text-secondary small mb-0 mt-2">
-                Off = anyone can reach the site (bootstrap / setup mode).
-                On = only users whose role carries the channel-access
-                entitlement below may enter. Leave off until you've set
-                the role mapping to your liking, otherwise you'll lock
-                yourself out.
+                <strong>Not connected.</strong> This switch was disconnected during early setup, so
+                turning it on does not restrict the alpha or beta sites at present. It will be
+                reconnected, by user group and off by default, in a later update.
             </p>
         </div>
 

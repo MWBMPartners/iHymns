@@ -278,7 +278,7 @@ if (($_GET['export'] ?? '') === 'csv') {
                 <?php endforeach; ?>
             </p>
         <?php else: ?>
-            <div class="alert alert-info small mb-4">
+            <div class="alert alert-info small mb-4" role="status">
                 No active CCLI licence on record for this organisation — printed-copy events are
                 only recorded for CCLI-licensed users. A system administrator or this
                 organisation's own admin can add one from
@@ -287,7 +287,7 @@ if (($_GET['export'] ?? '') === 'csv') {
         <?php endif; ?>
 
         <?php if (!empty($queryError)): ?>
-            <div class="alert alert-danger"><?= htmlspecialchars($queryError) ?></div>
+            <div class="alert alert-danger" role="alert"><?= htmlspecialchars($queryError) ?></div>
         <?php endif; ?>
 
         <!-- ============================================================

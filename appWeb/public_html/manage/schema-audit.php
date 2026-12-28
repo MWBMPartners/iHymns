@@ -183,7 +183,7 @@ if ($audit !== null) {
         </p>
 
         <?php if ($dbError !== null): ?>
-            <div class="alert alert-danger py-2">
+            <div class="alert alert-danger py-2" role="alert">
                 <i aria-hidden="true" class="bi bi-exclamation-octagon me-1"></i>
                 <strong>Audit failed:</strong> <?= htmlspecialchars($dbError) ?>
             </div>

@@ -287,10 +287,10 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
         </p>
 
         <?php if ($errorMessage !== null): ?>
-            <div class="alert alert-danger py-2 mb-4"><?= $errorMessage /* pre-composed, own strings only */ ?></div>
+            <div class="alert alert-danger py-2 mb-4" role="alert"><?= $errorMessage /* pre-composed, own strings only */ ?></div>
         <?php endif; ?>
         <?php if ($amberMessage !== null): ?>
-            <div class="alert alert-warning py-2 mb-4"><?= $amberMessage /* pre-composed, own strings only */ ?></div>
+            <div class="alert alert-warning py-2 mb-4" role="alert"><?= $amberMessage /* pre-composed, own strings only */ ?></div>
         <?php endif; ?>
 
         <div class="card bg-body-tertiary border-secondary mb-4">

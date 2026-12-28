@@ -797,7 +797,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
 <body>
 <?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-nav.php'; ?>
 
-<main class="container-fluid py-4">
+<div class="container-fluid py-4">
     <div class="mb-3 d-flex flex-wrap justify-content-between align-items-start gap-2">
         <div>
             <h1 class="h3 mb-1"><i aria-hidden="true" class="bi bi-git-compare me-2"></i>Find Duplicates</h1>
@@ -834,7 +834,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             <div class="small text-muted mt-2">Detail: <code><?= htmlspecialchars($detectError, ENT_QUOTES) ?></code></div>
         </div>
     <?php elseif ($totalClusters === 0): ?>
-        <div class="alert alert-success"><i aria-hidden="true" class="bi bi-check-circle me-1"></i>No potential duplicates or counterparts detected.</div>
+        <div class="alert alert-success" role="status"><i aria-hidden="true" class="bi bi-check-circle me-1"></i>No potential duplicates or counterparts detected.</div>
     <?php endif; ?>
 
     <?php
@@ -977,7 +977,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
         foreach ($sectioned['other'] as $cl) { $renderCluster($cl, 'other'); }
     }
     ?>
-</main>
+</div>
 
 <script>
 (function () {

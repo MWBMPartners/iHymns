@@ -280,10 +280,10 @@ $csrf = csrfToken();
         </p>
 
         <?php if ($flash): ?>
-            <div class="alert alert-success py-2"><?= htmlspecialchars($flash) ?></div>
+            <div class="alert alert-success py-2" role="status"><?= htmlspecialchars($flash) ?></div>
         <?php endif; ?>
         <?php if ($error): ?>
-            <div class="alert alert-danger py-2"><?= htmlspecialchars($error) ?></div>
+            <div class="alert alert-danger py-2" role="alert"><?= htmlspecialchars($error) ?></div>
         <?php endif; ?>
 
         <!-- MySQL table counts -->
@@ -425,7 +425,7 @@ $csrf = csrfToken();
                 and MySQL becomes the only path. Reversible — rename back by hand.
             </p>
             <?php if (!$allGreen): ?>
-                <div class="alert alert-warning py-2 small mb-3">
+                <div class="alert alert-warning py-2 small mb-3" role="alert">
                     <strong>Disconnect blocked by <?= count($disconnectBlockers) ?> item<?= count($disconnectBlockers) === 1 ? '' : 's' ?>:</strong>
                     <ul class="mb-0 mt-1">
                         <?php foreach ($disconnectBlockers as $b): ?>

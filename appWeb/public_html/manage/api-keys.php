@@ -294,7 +294,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
 <body>
 <?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-nav.php'; ?>
 
-<main class="container-fluid py-4">
+<div class="container-fluid py-4">
     <div class="d-flex justify-content-between align-items-center mb-3">
         <div>
             <h1 class="h3 mb-1"><i aria-hidden="true" class="bi bi-key me-2"></i>API Keys</h1>
@@ -455,7 +455,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
         <?php endif; ?>
     </section>
     <?php endif; ?>
-</main>
+</div>
 
 <!-- Mint-key modal -->
 <!-- a11y audit G2 follow-up (2026-08-30, same M6 pattern as editor2.php): wire the modal-title heading to the dialog via aria-labelledby. -->
@@ -469,7 +469,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
         </div>
         <div class="modal-body">
           <div id="keyResult" class="d-none">
-            <div class="alert alert-warning">
+            <div class="alert alert-warning" role="alert">
               <i aria-hidden="true" class="bi bi-exclamation-triangle me-1"></i>
               <strong>Copy this key now — it is shown only once</strong> and cannot be retrieved later.
             </div>

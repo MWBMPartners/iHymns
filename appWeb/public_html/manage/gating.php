@@ -507,8 +507,9 @@ $adminWizardVer   = is_file($_adminWizardPath) ? (string)filemtime($_adminWizard
                 <h1 class="h4 mb-1"><i aria-hidden="true" class="bi bi-shield-shaded me-2"></i>Content Access</h1>
                 <p class="text-secondary small mb-0">
                     One place to see everything that controls who can view and download your songs, and to switch
-                    content locking on safely. While the master switch is <strong>off</strong>, everything here is
-                    inactive and people see songs exactly as they do now. The guided wizard below is the recommended
+                    content locking on safely. While the master switch is <strong>off</strong>, membership levels and special rules are
+                    inactive. The separate public-domain rule (Settings &rarr; Public-domain songs only) still applies on any
+                    site where it is ticked, so people may see fewer songs than the master switch alone suggests. The guided wizard below is the recommended
                     way to turn locking on — it checks things over first and gives you a one-click way to undo it.
                 </p>
             </div>
@@ -550,14 +551,14 @@ $adminWizardVer   = is_file($_adminWizardPath) ? (string)filemtime($_adminWizard
                             </button>
                         </form>
                     <?php endif; ?>
-                    <a href="/manage/configuration#gating" class="btn btn-outline-secondary btn-sm text-nowrap">
+                    <a href="/manage/configuration#feature-gating" class="btn btn-outline-secondary btn-sm text-nowrap">
                         <i aria-hidden="true" class="bi bi-sliders me-1"></i>Raw switch (Configuration)
                     </a>
                 </div>
             </div>
             <?php if (!$gatingEnabled): ?>
                 <p class="small text-body-secondary mb-0 mt-2">
-                    The switch is off, so everything below is inert. Use the guided setup above, or work through the
+                    The switch is off, so the membership levels and special rules below are inert (the public-domain rule is separate). Use the guided setup above, or work through the
                     readiness checklist below before flipping the raw switch on Configuration.
                 </p>
             <?php else: ?>

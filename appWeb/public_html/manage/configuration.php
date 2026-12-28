@@ -1777,7 +1777,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
 <body>
 <?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-nav.php'; ?>
 
-<main class="container-fluid py-4">
+<div class="container-fluid py-4">
     <div class="d-flex justify-content-between align-items-start mb-3">
         <div>
             <h1 class="h3 mb-1">
@@ -1794,17 +1794,17 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
     </div>
 
     <?php if ($saveSuccess !== ''): ?>
-        <div class="alert alert-success">
+        <div class="alert alert-success" role="status">
             <i aria-hidden="true" class="bi bi-check-circle me-1"></i><?= htmlspecialchars($saveSuccess, ENT_QUOTES, 'UTF-8') ?>
         </div>
     <?php endif; ?>
     <?php if ($saveError !== ''): ?>
-        <div class="alert alert-danger">
+        <div class="alert alert-danger" role="alert">
             <i aria-hidden="true" class="bi bi-exclamation-triangle me-1"></i><?= htmlspecialchars($saveError, ENT_QUOTES, 'UTF-8') ?>
         </div>
     <?php endif; ?>
     <?php if ($saveWarning !== ''): /* #1304 — non-blocking SSRF heads-up; host value escaped here */ ?>
-        <div class="alert alert-warning">
+        <div class="alert alert-warning" role="alert">
             <i aria-hidden="true" class="bi bi-shield-exclamation me-1"></i><?= htmlspecialchars($saveWarning, ENT_QUOTES, 'UTF-8') ?>
         </div>
     <?php endif; ?>
@@ -4066,7 +4066,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             </div>
         </div>
     </div>
-</main>
+</div>
 
 <?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-footer.php'; ?>
 

@@ -436,7 +436,7 @@ if ($hasSchema && !empty($catalogues)) {
 <body>
 <?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-nav.php'; ?>
 
-<main class="container py-3">
+<div class="container py-3">
 
     <h1 class="h4 mb-3">
         <i class="bi bi-collection me-1" aria-hidden="true"></i>Collections
@@ -449,14 +449,14 @@ if ($hasSchema && !empty($catalogues)) {
     </p>
 
     <?php if (!empty($error)): ?>
-        <div class="alert alert-danger small"><?= htmlspecialchars($error) ?></div>
+        <div class="alert alert-danger small" role="alert"><?= htmlspecialchars($error) ?></div>
     <?php endif; ?>
     <?php if (!empty($success)): ?>
-        <div class="alert alert-success small"><?= htmlspecialchars($success) ?></div>
+        <div class="alert alert-success small" role="status"><?= htmlspecialchars($success) ?></div>
     <?php endif; ?>
 
     <?php if (!$hasSchema): ?>
-        <div class="alert alert-warning small">
+        <div class="alert alert-warning small" role="alert">
             <i class="bi bi-database-gear me-1" aria-hidden="true"></i>
             The <code>tblCatalogues</code> table hasn't been created yet. Run the
             <a href="/manage/setup-database">Collections migration</a> to enable this page.
@@ -525,7 +525,7 @@ if ($hasSchema && !empty($catalogues)) {
                 <?php endif; ?>
                 <div class="col-12">
                     <button type="submit" class="btn btn-sm btn-info">
-                        <i aria-hidden="true" class="bi bi-plus me-1"></i>Create catalogue
+                        <i aria-hidden="true" class="bi bi-plus me-1"></i>Create collection
                     </button>
                 </div>
             </form>
@@ -757,7 +757,7 @@ if ($hasSchema && !empty($catalogues)) {
 
     <?php endif; /* hasSchema */ ?>
 
-</main>
+</div>
 
 <!-- Sortable table headers (#1786 sweep). -->
 <script type="module">

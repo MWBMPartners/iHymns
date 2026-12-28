@@ -511,7 +511,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
 <body>
 <?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-nav.php'; ?>
 
-<main class="container-fluid py-4">
+<div class="container-fluid py-4">
     <div class="mb-3">
         <h1 class="h3 mb-1"><i aria-hidden="true" class="bi bi-broadcast me-2"></i>Webhooks</h1>
         <p class="text-secondary small mb-0">
@@ -768,7 +768,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
         </div>
 
     <?php endif; /* $schemaReady */ ?>
-</main>
+</div>
 
 <script>
 (function () {

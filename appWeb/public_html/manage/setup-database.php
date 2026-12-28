@@ -2570,11 +2570,11 @@ if ($hasCredentials && defined('DB_HOST')) {
     </div>
 
     <?php if ($credSuccess !== ''): ?>
-        <div class="alert alert-success"><?= htmlspecialchars($credSuccess) ?></div>
+        <div class="alert alert-success" role="status"><?= htmlspecialchars($credSuccess) ?></div>
     <?php endif; ?>
 
     <?php if ($credError !== ''): ?>
-        <div class="alert alert-danger"><strong>Error:</strong> <?= htmlspecialchars($credError) ?></div>
+        <div class="alert alert-danger" role="alert"><strong>Error:</strong> <?= htmlspecialchars($credError) ?></div>
     <?php endif; ?>
 
     <?php
@@ -2690,7 +2690,7 @@ if ($hasCredentials && defined('DB_HOST')) {
             </div>
         </div>
     <?php elseif (!$hasCredentials): ?>
-        <div class="alert alert-danger">
+        <div class="alert alert-danger" role="alert">
             <strong>Credentials not found.</strong>
             Configure database credentials to continue.
         </div>
@@ -3302,16 +3302,16 @@ if ($hasCredentials && defined('DB_HOST')) {
                             <strong>Destructive — consider running a fresh Backup first.</strong>
                         </p>
                         <?php if ($uploadMsg): ?>
-                            <div class="alert alert-info py-2 small"><?= htmlspecialchars($uploadMsg) ?></div>
+                            <div class="alert alert-info py-2 small" role="status"><?= htmlspecialchars($uploadMsg) ?></div>
                         <?php endif; ?>
                         <?php /* Delete-a-backup flash + error (#1509) — success comes back
                                  via the PRG `?backup_deleted=` redirect; error is set inline
                                  (no redirect) by the delete handler near the top of this file. */ ?>
                         <?php if ($deleteBackupMsg): ?>
-                            <div class="alert alert-success py-2 small"><?= htmlspecialchars($deleteBackupMsg) ?></div>
+                            <div class="alert alert-success py-2 small" role="status"><?= htmlspecialchars($deleteBackupMsg) ?></div>
                         <?php endif; ?>
                         <?php if ($deleteBackupError): ?>
-                            <div class="alert alert-danger py-2 small"><?= htmlspecialchars($deleteBackupError) ?></div>
+                            <div class="alert alert-danger py-2 small" role="alert"><?= htmlspecialchars($deleteBackupError) ?></div>
                         <?php endif; ?>
 
                         <?php if ($backupFiles): ?>
@@ -3737,7 +3737,7 @@ if ($hasCredentials && defined('DB_HOST')) {
                             <code>appWeb/.auth/secrets_master_key.php</code> on each docroot.
                         </p>
                         <div id="secretGenResult" class="d-none mb-2">
-                            <div class="alert alert-warning py-2 small mb-2">
+                            <div class="alert alert-warning py-2 small mb-2" role="alert">
                                 <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>
                                 Copy this key now — shown once, not stored.
                             </div>
@@ -3931,7 +3931,7 @@ if ($hasCredentials && defined('DB_HOST')) {
              on this docroot yet (lagging deploy) — degrade gracefully
              instead of skipping this section silently or fataling the whole
              dashboard. -->
-        <div class="alert alert-secondary py-2 small mb-4">
+        <div class="alert alert-secondary py-2 small mb-4" role="status">
             <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
             Secret-encryption module not deployed on this docroot yet
             (<code>includes/secret_crypto_admin.php</code> is missing) — the
@@ -3947,7 +3947,7 @@ if ($hasCredentials && defined('DB_HOST')) {
         <h4 class="mb-3">Database Status</h4>
 
         <?php if ($dbStatus === 'connected'): ?>
-            <div class="alert alert-success py-2 d-flex justify-content-between align-items-center">
+            <div class="alert alert-success py-2 d-flex justify-content-between align-items-center" role="status">
                 <span>
                     Connected to <strong><?= htmlspecialchars(DB_NAME) ?></strong>
                     @ <?= htmlspecialchars(DB_HOST) ?>:<?= DB_PORT ?>
@@ -3956,7 +3956,7 @@ if ($hasCredentials && defined('DB_HOST')) {
             </div>
 
             <?php if (empty($dbTables)): ?>
-                <div class="alert alert-warning py-2">No tables found. Run <strong>Install Tables</strong> first.</div>
+                <div class="alert alert-warning py-2" role="alert">No tables found. Run <strong>Install Tables</strong> first.</div>
             <?php else: ?>
                 <div class="table-responsive">
                     <table class="table table-dark table-sm table-striped table-hover">
@@ -3980,11 +3980,11 @@ if ($hasCredentials && defined('DB_HOST')) {
             <?php endif; ?>
 
         <?php elseif ($dbStatus !== null): ?>
-            <div class="alert alert-danger py-2">
+            <div class="alert alert-danger py-2" role="alert">
                 Connection error: <?= htmlspecialchars($dbStatus) ?>
             </div>
         <?php elseif (!$hasCredentials): ?>
-            <div class="alert alert-secondary py-2">Configure credentials first.</div>
+            <div class="alert alert-secondary py-2" role="status">Configure credentials first.</div>
         <?php endif; ?>
 
     <hr class="my-4">

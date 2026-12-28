@@ -2172,10 +2172,10 @@ try {
         </p>
 
         <?php if ($success): ?>
-            <div class="alert alert-success py-2"><?= htmlspecialchars($success) ?></div>
+            <div class="alert alert-success py-2" role="status"><?= htmlspecialchars($success) ?></div>
         <?php endif; ?>
         <?php if ($error): ?>
-            <div class="alert alert-danger py-2"><?= htmlspecialchars($error) ?></div>
+            <div class="alert alert-danger py-2" role="alert"><?= htmlspecialchars($error) ?></div>
         <?php endif; ?>
 
         <?php if ($totalInUseUnregistered > 0): ?>
@@ -2190,7 +2190,7 @@ try {
                  net still have the original button/page; this is for
                  the common case where none of the remaining names are
                  actually near-duplicates and the review is pure friction. -->
-            <div class="alert alert-info d-flex flex-wrap align-items-center gap-2 py-2">
+            <div class="alert alert-info d-flex flex-wrap align-items-center gap-2 py-2" role="status">
                 <i class="bi bi-people" aria-hidden="true"></i>
                 <span>
                     <strong><?= number_format($totalInUseUnregistered) ?></strong>
@@ -2225,7 +2225,7 @@ try {
                  fuzzy scoring) — the review page itself also surfaces
                  the fuzzy "similar names" section, so the true total is
                  usually higher than this badge. -->
-            <div class="alert alert-warning d-flex flex-wrap align-items-center gap-2 py-2">
+            <div class="alert alert-warning d-flex flex-wrap align-items-center gap-2 py-2" role="alert">
                 <i class="bi bi-people-fill" aria-hidden="true"></i>
                 <span>
                     <strong><?= number_format($dupeGroupCount) ?></strong>
@@ -2677,7 +2677,7 @@ try {
                             <label class="form-label small" for="mus-rename-new">New name <span class="text-danger">*</span></label>
                             <input type="text" class="form-control form-control-sm" id="mus-rename-new" name="new_name" maxlength="255" required>
                         </div>
-                        <div class="alert alert-warning py-2 small mb-0" id="mus-rename-impact">
+                        <div class="alert alert-warning py-2 small mb-0" id="mus-rename-impact" role="alert">
                             Renaming will update the spelling on every song that currently cites this person.
                         </div>
                     </div>
@@ -2817,7 +2817,7 @@ try {
                             <div id="mus-merge-children-isni"></div>
                         </div>
 
-                        <div class="alert alert-warning py-2 small mb-2">
+                        <div class="alert alert-warning py-2 small mb-2" role="alert">
                             Merging re-points every song-credit row from the source name to the target
                             name across the five song-credit tables, then removes the source registry
                             row. Tracked in the activity log with full per-table affected counts.

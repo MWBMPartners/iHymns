@@ -206,10 +206,10 @@ try {
 <div class="container-admin py-4">
 
     <?php if ($flash): ?>
-        <div class="alert alert-success py-2"><?= htmlspecialchars($flash) ?></div>
+        <div class="alert alert-success py-2" role="status"><?= htmlspecialchars($flash) ?></div>
     <?php endif; ?>
     <?php if ($err): ?>
-        <div class="alert alert-danger py-2"><?= htmlspecialchars($err) ?></div>
+        <div class="alert alert-danger py-2" role="alert"><?= htmlspecialchars($err) ?></div>
     <?php endif; ?>
 
     <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">

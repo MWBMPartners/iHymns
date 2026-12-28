@@ -840,10 +840,10 @@ $wizardLicenceTableReady = orgLicenceTableExists($db);
         </div>
 
         <?php if ($success): ?>
-            <div class="alert alert-success py-2"><?= htmlspecialchars($success) ?></div>
+            <div class="alert alert-success py-2" role="status"><?= htmlspecialchars($success) ?></div>
         <?php endif; ?>
         <?php if ($error): ?>
-            <div class="alert alert-danger py-2"><?= htmlspecialchars($error) ?></div>
+            <div class="alert alert-danger py-2" role="alert"><?= htmlspecialchars($error) ?></div>
         <?php endif; ?>
 
         <?php if (!$editOrg): ?>
@@ -1524,7 +1524,7 @@ $wizardLicenceTableReady = orgLicenceTableExists($db);
                                 several at once — e.g. CCLI for lyrics and MRL for musical notation.
                             </p>
                             <?php if (!$wizardLicenceTableReady): ?>
-                                <div class="alert alert-secondary small mb-3">
+                                <div class="alert alert-secondary small mb-3" role="status">
                                     <i aria-hidden="true" class="bi bi-info-circle me-1"></i>Only a single primary licence
                                     is available on this environment yet — the multi-licence table isn't migrated.
                                 </div>

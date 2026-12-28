@@ -278,7 +278,7 @@ $csrf = csrfToken();
         </p>
 
         <?php if (!$gatingEnabled): ?>
-            <div class="alert alert-warning py-2 mb-3">
+            <div class="alert alert-warning py-2 mb-3" role="alert">
                 <i aria-hidden="true" class="bi bi-exclamation-triangle me-1"></i>
                 The master switch <code>content_gating_enabled</code> is <strong>OFF</strong>.
                 Rules here are saved but currently have no runtime effect.
@@ -288,10 +288,10 @@ $csrf = csrfToken();
         <?php endif; ?>
 
         <?php if ($success): ?>
-            <div class="alert alert-success py-2"><?= htmlspecialchars($success) ?></div>
+            <div class="alert alert-success py-2" role="status"><?= htmlspecialchars($success) ?></div>
         <?php endif; ?>
         <?php if ($error): ?>
-            <div class="alert alert-danger py-2"><?= htmlspecialchars($error) ?></div>
+            <div class="alert alert-danger py-2" role="alert"><?= htmlspecialchars($error) ?></div>
         <?php endif; ?>
 
         <!-- Summary pills -->

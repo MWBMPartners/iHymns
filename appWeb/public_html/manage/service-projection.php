@@ -288,7 +288,7 @@ if ($driverKeysReady && $venues) {
                 <a class="btn btn-sm btn-amber-solid" href="/manage/setup-database"><i aria-hidden="true" class="bi bi-database-gear me-1"></i>Run “Service Mode sessions” in Database Setup</a>
             </div></div>
         <?php elseif (!$venues): ?>
-            <div class="alert alert-info">No venues to run yet. Add a venue + service times under <a href="/manage/venues">Venues</a> first.</div>
+            <div class="alert alert-info" role="status">No venues to run yet. Add a venue + service times under <a href="/manage/venues">Venues</a> first.</div>
         <?php else: ?>
             <div class="card" style="max-width: 560px;">
                 <div class="card-body">
@@ -338,12 +338,12 @@ if ($driverKeysReady && $venues) {
                     The key is shown once; paste it straight into the shim's config.
                 </p>
                 <?php if (!$driverKeysReady): ?>
-                    <div class="alert alert-warning small mb-0">
+                    <div class="alert alert-warning small mb-0" role="alert">
                         <i aria-hidden="true" class="bi bi-database-exclamation me-1"></i>Not migrated yet on this environment.
                         <a href="/manage/setup-database">Run “Live Follow: capable Quick sessions” in Database Setup</a>.
                     </div>
                 <?php elseif (!$driverKeyOrgs): ?>
-                    <div class="alert alert-info small mb-0">
+                    <div class="alert alert-info small mb-0" role="status">
                         Add a venue under <a href="/manage/venues">Venues</a> first — a driver key belongs to the
                         organisation that owns a venue.
                     </div>
@@ -1094,7 +1094,7 @@ if ($driverKeysReady && $venues) {
                        it (only its SHA-256 hash), so this is the only chance
                        to copy it. user-select:all makes triple-click select
                        the whole thing. */
-                    dkMintResult.innerHTML = '<div class="alert alert-warning py-2 px-3 mb-0">'
+                    dkMintResult.innerHTML = '<div class="alert alert-warning py-2 px-3 mb-0" role="alert">'
                         + '<strong>Copy this key now — it will not be shown again:</strong><br>'
                         + '<code style="user-select:all;">' + dkEsc(d.key) + '</code></div>';
                     document.getElementById('dk-label').value = '';

@@ -2950,10 +2950,10 @@ $ietfPickerVer    = is_file($_ietfPickerPath) ? (string)filemtime($_ietfPickerPa
         </div>
 
         <?php if ($success): ?>
-            <div class="alert alert-success py-2"><?= htmlspecialchars($success) ?></div>
+            <div class="alert alert-success py-2" role="status"><?= htmlspecialchars($success) ?></div>
         <?php endif; ?>
         <?php if ($error): ?>
-            <div class="alert alert-danger py-2"><?= htmlspecialchars($error) ?></div>
+            <div class="alert alert-danger py-2" role="alert"><?= htmlspecialchars($error) ?></div>
         <?php endif; ?>
 
         <!-- List + reorder -->
@@ -3670,7 +3670,7 @@ $ietfPickerVer    = is_file($_ietfPickerPath) ? (string)filemtime($_ietfPickerPa
                                 Letters and numbers only, up to 10 characters. We'll suggest one from the name above.
                             </div>
                         </div>
-                        <div class="alert alert-secondary py-2 small mb-3">
+                        <div class="alert alert-secondary py-2 small mb-3" role="status">
                             <i aria-hidden="true" class="bi bi-info-circle me-1"></i>
                             This code becomes part of every song's web address in this songbook (e.g.
                             <code>CP-101</code>) — it's effectively permanent, since renaming it later means

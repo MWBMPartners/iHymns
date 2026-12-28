@@ -152,7 +152,7 @@ $joinBase = ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https
         <p class="text-secondary small mb-4" style="max-width: 62ch;">
             Connect to a live service running on your projector and drive the songs from this device.
             Congregants following the service see whatever you choose here. To start a service (and show
-            the join code), use <a href="/manage/service-projection">Service Projection</a>.
+            the join code), use <a href="/manage/service-projection">Projector screen</a>.
         </p>
 
         <?php if (!$schemaReady): ?>
@@ -162,9 +162,9 @@ $joinBase = ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https
                 <a class="btn btn-sm btn-amber-solid" href="/manage/setup-database"><i aria-hidden="true" class="bi bi-database-gear me-1"></i>Run “Service Mode sessions” in Database Setup</a>
             </div></div>
         <?php elseif (!$sessionList): ?>
-            <div class="alert alert-info">
+            <div class="alert alert-info" role="status">
                 No live service is running right now. Start one on
-                <a href="/manage/service-projection">Service Projection</a> first, then come back here to drive the songs.
+                <a href="/manage/service-projection">Projector screen</a> first, then come back here to drive the songs.
             </div>
         <?php else: ?>
             <!-- Connect view: pick a running session to drive -->

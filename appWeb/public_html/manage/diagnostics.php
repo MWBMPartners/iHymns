@@ -498,7 +498,7 @@ if ($queryError === null && $elapsedMs !== null && in_array($exportFormat, ['csv
             <a href="/manage/activity-log">Activity Log</a>.
         </p>
 
-        <div class="alert alert-warning d-flex align-items-start gap-2 py-2 small">
+        <div class="alert alert-warning d-flex align-items-start gap-2 py-2 small" role="alert">
             <i class="bi bi-shield-exclamation mt-1" aria-hidden="true"></i>
             <div>
                 This console runs against the <strong>production</strong> connection. It is
@@ -553,7 +553,7 @@ if ($queryError === null && $elapsedMs !== null && in_array($exportFormat, ['csv
         </form>
 
         <?php if ($queryError !== null): ?>
-            <div class="alert alert-danger py-2">
+            <div class="alert alert-danger py-2" role="alert">
                 <i class="bi bi-exclamation-octagon me-1" aria-hidden="true"></i>
                 <strong>Query rejected:</strong> <?= htmlspecialchars($queryError) ?>
             </div>
@@ -561,7 +561,7 @@ if ($queryError === null && $elapsedMs !== null && in_array($exportFormat, ['csv
 
         <?php if ($queryError === null && $elapsedMs !== null): ?>
             <?php if ($truncated): ?>
-                <div class="alert alert-info py-2 small">
+                <div class="alert alert-info py-2 small" role="status">
                     <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
                     Showing the first <?= number_format(DIAGNOSTICS_MAX_ROWS) ?> rows — add a
                     <code>LIMIT</code> to see a focused slice.

@@ -550,13 +550,13 @@ function canManage(array $target, array $actor): bool {
         <h1 class="h4 mb-4"><i aria-hidden="true" class="bi bi-people me-2"></i>User Management</h1>
 
         <?php if ($success): ?>
-            <div class="alert alert-success py-2 alert-dismissible fade show">
+            <div class="alert alert-success py-2 alert-dismissible fade show" role="status">
                 <i aria-hidden="true" class="bi bi-check-circle me-1"></i><?= htmlspecialchars($success) ?>
                 <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
             </div>
         <?php endif; ?>
         <?php if ($error): ?>
-            <div class="alert alert-danger py-2 alert-dismissible fade show">
+            <div class="alert alert-danger py-2 alert-dismissible fade show" role="alert">
                 <i aria-hidden="true" class="bi bi-exclamation-triangle me-1"></i><?= htmlspecialchars($error) ?>
                 <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
             </div>
@@ -1043,7 +1043,7 @@ function canManage(array $target, array $actor): bool {
                                 Usernames are unique case-insensitively — "Alice" and "alice" cannot coexist.
                             </div>
                         </div>
-                        <div class="alert alert-info py-2 small mb-0">
+                        <div class="alert alert-info py-2 small mb-0" role="status">
                             <i aria-hidden="true" class="bi bi-info-circle me-1"></i>
                             Existing tokens, setlists, favourites and revisions stay tied to the
                             user. Old login attempts logged under the previous username remain in
@@ -1118,7 +1118,7 @@ function canManage(array $target, array $actor): bool {
                             <input type="password" class="form-control" name="new_password" id="pw-new-password" minlength="8" required
                                    placeholder="Minimum 8 characters">
                         </div>
-                        <div class="alert alert-warning py-2 small mb-0">
+                        <div class="alert alert-warning py-2 small mb-0" role="alert">
                             <i aria-hidden="true" class="bi bi-exclamation-triangle me-1"></i>
                             This will invalidate all active sessions and API tokens for this user.
                         </div>

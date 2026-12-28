@@ -365,8 +365,7 @@ try {
     </div>
 
     <p class="text-secondary text-center small mt-4">
-        iHymns Analytics · pulled live from <code>tblSongHistory</code>,
-        <code>tblLoginAttempts</code>, <code>tblSongRequests</code>, <code>tblUsers</code>.
+        iHymns Analytics · pulled live from song views, sign-in attempts, song requests and accounts.
         No new tracking surface — no cookies beyond existing auth.
     </p>
 
