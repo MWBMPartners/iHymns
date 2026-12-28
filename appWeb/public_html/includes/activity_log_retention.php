@@ -27,8 +27,14 @@ declare(strict_types=1);
  *     ACTIVITY_LOG_RETENTION_DETAIL_KEYS), and its EntityId when EntityType is 'user' or it looks like an
  *     email. If any remaining Details text looks like an email address the whole Details is replaced by a
  *     marker. The browser label is blanked only on account-linked rows.
- *   - Server needs: MySQL 8+ (MariaDB 10.5+), because the passes use REGEXP_REPLACE. On a server without it the job
- *     refuses to run (dry run included) and says so.
+ *   - Server needs: MySQL 8+ (MariaDB 10.5+). The job asks the server for REGEXP_REPLACE as a version floor (the
+ *     passes themselves no longer use it, see below). On a server without it the job refuses to run (dry run included).
+ *   - NO SQL PATTERN READS TEXT A VISITOR CAN TYPE (fifth check of #2401). MySQL 8 stops a whole run when a pattern meets a
+ *     very long unbroken line. So SQL only does cheap tests (age, "has an at-sign", "has the word setlist", key present),
+ *     and PHP decides row by row with a finder whose work grows only with the length of the text. The dry run takes the
+ *     SAME decisions through the SAME functions, so its counts equal a real run's. A text over
+ *     ACTIVITY_LOG_RETENTION_TEXT_LIMIT bytes that holds an at-sign (or the word setlist, for the set-list pass) is removed
+ *     whole instead of scanned.
  *   - Every pass works in steps of at most ACTIVITY_LOG_RETENTION_BATCH rows by `Id`, so no long lock
  *     holds up new log lines. Each step and its record line are saved in ONE transaction, so a step that
  *     fails changes nothing and every earlier step keeps its record. A failure stops the run cleanly with
@@ -102,8 +108,11 @@ const ACTIVITY_LOG_RETENTION_USER_LINE_KEYS = ['target_id'];
 /** What replaces a Details that could not be read back as JSON, so no text survives unchecked. */
 const ACTIVITY_LOG_RETENTION_UNREADABLE_MARKER = '{"note":"details removed"}';
 
-/** The same email-like pattern for PHP (the SQL one is ACTIVITY_LOG_RETENTION_EMAIL_REGEXP). */
-const ACTIVITY_LOG_RETENTION_EMAIL_PHP_PATTERN = '/[\p{L}\p{N}._%+-]+(?:@|\\\\u0040)[\p{L}\p{N}.-]+\.\p{L}{2,}/u';
+/** Longest text (in bytes) the email finder reads; a longer text that holds an at-sign is removed whole, never scanned. */
+const ACTIVITY_LOG_RETENTION_TEXT_LIMIT = 100000;
+
+/** The most rows one PHP-read step fetches, so a few very long lines cannot fill memory. */
+const ACTIVITY_LOG_RETENTION_PHP_STEP_MAX = 250;
 
 /** Person-like keys one level down (a rename writes before/after), removed the same way. Paths are `parent.key`. */
 const ACTIVITY_LOG_RETENTION_DETAIL_PATHS = [
@@ -121,13 +130,6 @@ const ACTIVITY_LOG_RETENTION_EMAIL_EXEMPT_ACTIONS = ['lyrics.enrichment_orphaned
 
 /** The most rows one UPDATE touches, so a long lock never blocks new log lines (S3 of the #2401 review). */
 const ACTIVITY_LOG_RETENTION_BATCH = 1000;
-
-/**
- * A pattern (no backslashes, so it reads the same on MySQL and MariaDB) for an email-like piece of text. It is used only
- * for a yes/no question, so it needs just ONE letter before the at-sign: a pattern that starts with "one or more" makes
- * the work grow with the square of a long unbroken run, and MySQL 8 then stops the match with a timeout (fourth review S1).
- */
-const ACTIVITY_LOG_RETENTION_EMAIL_REGEXP = '[A-Za-z0-9._%+-]@[A-Za-z0-9.-]+[.][A-Za-z]{2,}';
 
 /**
  * Read one setting. Missing, empty or unreadable gives the default.
@@ -221,26 +223,20 @@ function activityLogRetentionRecordReady(\mysqli $db): bool
     }
 }
 
-/** SQL for the email-like test on the Details text (MySQL and MariaDB both). Lyric-orphan lines are never blanked for it. */
-function _activityLogRetentionEmailTest(): string
-{
-    $exempt = implode(', ', array_map(static fn(string $a): string => "'" . $a . "'", ACTIVITY_LOG_RETENTION_EMAIL_EXEMPT_ACTIONS));
-    /* The second test catches an at-sign written as a JSON escape (\u0040), which the pattern cannot see in the raw text. */
-    /* The cheap at-sign check comes first, so the slower pattern only runs on text that has one at all. */
-    return "(`Action` NOT IN ({$exempt}) AND ((INSTR(CAST(`Details` AS CHAR), '@') > 0 AND CAST(`Details` AS CHAR) REGEXP '" . ACTIVITY_LOG_RETENTION_EMAIL_REGEXP . "')"
-        . " OR INSTR(CAST(`Details` AS CHAR), CHAR(92, 117, 48, 48, 52, 48)) > 0))";
-}
-
 /** Quote a list of names as a SQL list of JSON paths: `'$.a', '$.b'`. A name with a dot is a nested path. */
 function _activityLogRetentionJsonPaths(array $names): string
 {
     return implode(', ', array_map(static fn(string $k): string => "'$." . $k . "'", $names));
 }
 
-/** Matches a set-list share path that still holds its secret (an already replaced `[token]` does not match). */
-/* It starts at a fixed word, never at a repeating part, so a long run of slashes cannot make it slow (fourth review S1);
-   an extra slash in front of the match is simply left in place. */
-const ACTIVITY_LOG_RETENTION_SETLIST_PATH_REGEXP = '(?i)/setlist/+shared(/|%2[fF])+[A-Za-z0-9_.~%-]+';
+/**
+ * Matches a set-list share path that still holds its secret (an already replaced `[token]` does not match). PHP, not SQL:
+ * MySQL 8 stops with "Overflow in the regular expression backtrack stack" or a timeout on a long run of slashes, which
+ * stopped every real run (fifth check). It starts at a fixed word, each repeat is a slash or %2F (never both ways to
+ * match the same text), and the repeats are possessive, so the work stays in step with the length of the text.
+ * A slash between the words may be written %2F (m7). An extra slash in front is left in place.
+ */
+const ACTIVITY_LOG_RETENTION_SETLIST_PATH_PATTERN = '#/setlist(?:/|%2f)++shared(?:/|%2f)++[A-Za-z0-9_.~%-]++#i';
 
 /** What replaces the whole matched path. */
 const ACTIVITY_LOG_RETENTION_SETLIST_PATH_REPLACEMENT = '/setlist/shared/[token]';
@@ -322,11 +318,124 @@ function _activityLogRetentionBatched(\mysqli $db, bool $apply, string $cond, st
     return $total;
 }
 
-/** Replace email-like text in one string. If the matcher gives up (a huge odd string), the whole string goes: never keep it unchecked. */
+/**
+ * Find the email-like pieces of text in one string, in time that grows only with the length of the string (no pattern that
+ * starts with a repeating part, so a long unbroken run of letters cannot make it slow). An email-like piece is
+ * letters, digits and `._%+-`, then an at-sign (or the six characters backslash-u0040), then letters, digits, `.` and `-`
+ * that end in a dot and two or more letters. Accented letters count (`josé@b.co`).
+ *
+ * @return list<array{0:int,1:int}>|null Byte ranges [start, end) to remove, sorted and not overlapping; an empty list when
+ *         there is none; null when the finder gives up (text over ACTIVITY_LOG_RETENTION_TEXT_LIMIT bytes that holds an
+ *         at-sign, bytes that are not valid text, or a matcher error). The caller then treats the whole string as email-like.
+ */
+function activityLogRetentionEmailSpans(string $t): ?array
+{
+    if (!str_contains($t, '@') && !str_contains($t, '\\u0040')) {
+        return [];
+    }
+    if (strlen($t) > ACTIVITY_LOG_RETENTION_TEXT_LIMIT || preg_match('//u', $t) !== 1) {
+        return null;
+    }
+    if (preg_match_all('/@|\\\\u0040/', $t, $seps, PREG_OFFSET_CAPTURE) === false
+        || preg_match_all('/[\p{L}\p{N}._%+-]+/u', $t, $runs, PREG_OFFSET_CAPTURE) === false) {
+        return null;
+    }
+    $runStartByEnd = [];
+    foreach ($runs[0] as [$txt, $off]) {
+        $runStartByEnd[$off + strlen($txt)] = $off;
+    }
+    $spans = [];
+    foreach ($seps[0] as [$sep, $off]) {
+        if (!isset($runStartByEnd[$off])) {
+            continue;   /* nothing before the at-sign that could be a name */
+        }
+        $after = $off + strlen($sep);
+        $hit = preg_match('/\G[\p{L}\p{N}.-]+\.\p{L}{2,}/u', $t, $dm, 0, $after);
+        if ($hit === false) {
+            return null;
+        }
+        if ($hit !== 1) {
+            continue;
+        }
+        $start = $runStartByEnd[$off];
+        $end   = $after + strlen($dm[0]);
+        $last  = count($spans) - 1;
+        if ($last >= 0 && $start <= $spans[$last][1]) {
+            $spans[$last][1] = max($spans[$last][1], $end);   /* two pieces that touch are one removal */
+        } else {
+            $spans[] = [$start, $end];
+        }
+    }
+    return $spans;
+}
+
+/** Does this string hold email-like text? A string the finder gave up on counts as yes (never kept unchecked). */
+function activityLogRetentionTextLooksLikeEmail(string $t): bool
+{
+    return activityLogRetentionEmailSpans($t) !== [];
+}
+
+/** Does this value, read from JSON at any depth (keys too), hold email-like text? */
+function _activityLogRetentionValueLooksLikeEmail(mixed $v): bool
+{
+    if (is_string($v)) {
+        return activityLogRetentionTextLooksLikeEmail($v);
+    }
+    if (is_array($v)) {
+        foreach ($v as $x) {
+            if (_activityLogRetentionValueLooksLikeEmail($x)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    if ($v instanceof \stdClass) {
+        foreach (get_object_vars($v) as $k => $x) {
+            if (activityLogRetentionTextLooksLikeEmail((string)$k) || _activityLogRetentionValueLooksLikeEmail($x)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/**
+ * Does this stored Details text hold email-like text? The ONE yes/no decision for every pass and for the dry run. It reads
+ * the decoded JSON (so an accented letter written as a JSON escape is seen as the letter it is); text that is not JSON is
+ * read as it is.
+ */
+function activityLogRetentionDetailsLookLikeEmail(string $raw): bool
+{
+    if (str_contains($raw, '\\u0040')) {
+        return true;   /* an at-sign written as a JSON escape */
+    }
+    if (!str_contains($raw, '@')) {
+        return false;
+    }
+    if (strlen($raw) > ACTIVITY_LOG_RETENTION_TEXT_LIMIT) {
+        return true;
+    }
+    $v = json_decode($raw, false, 512, JSON_BIGINT_AS_STRING);
+    if (json_last_error() !== JSON_ERROR_NONE) {
+        return activityLogRetentionTextLooksLikeEmail($raw);
+    }
+    return _activityLogRetentionValueLooksLikeEmail($v);
+}
+
+/** Replace email-like text in one string. If the finder gives up (a huge or odd string), the whole string goes: never keep it unchecked. */
 function _activityLogRetentionScrubText(string $t): string
 {
-    $out = preg_replace(ACTIVITY_LOG_RETENTION_EMAIL_PHP_PATTERN, '[removed]', $t);
-    return $out === null ? '[removed]' : $out;
+    $spans = activityLogRetentionEmailSpans($t);
+    if ($spans === null) {
+        return '[removed]';
+    }
+    $out = '';
+    $pos = 0;
+    foreach ($spans as [$start, $end]) {
+        $out .= substr($t, $pos, $start - $pos) . '[removed]';
+        $pos = $end;
+    }
+    return $out . substr($t, $pos);
 }
 
 /**
@@ -369,7 +478,8 @@ function activityLogRetentionScrubEmailDetails(string $details): ?array
 {
     $v = json_decode($details, false, 512, JSON_BIGINT_AS_STRING);
     if (json_last_error() !== JSON_ERROR_NONE) {
-        return [ACTIVITY_LOG_RETENTION_UNREADABLE_MARKER, true];
+        /* Not readable as JSON: replace it only when its text looks like it holds an email (the same decision the dry run makes). */
+        return activityLogRetentionDetailsLookLikeEmail($details) ? [ACTIVITY_LOG_RETENTION_UNREADABLE_MARKER, true] : null;
     }
     $new = _activityLogRetentionScrubValue($v);
     $enc = json_encode($new, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION);
@@ -430,6 +540,7 @@ function activityLogRetentionScrubErrorReportDetails(string $details): ?array
  */
 function _activityLogRetentionPhpPass(\mysqli $db, bool $apply, string $cond, ?int $days, callable $change, array $record, int $batch, int &$maxBatch, int &$unreadable, ?int &$counter = null): int
 {
+    $batch = min($batch, ACTIVITY_LOG_RETENTION_PHP_STEP_MAX);
     $total = 0;
     $lastId = 0;
     while (true) {
@@ -481,6 +592,202 @@ function _activityLogRetentionPhpPass(\mysqli $db, bool $apply, string $cond, ?i
         $total += count($todo);
         $counter = $total;
         $unreadable += $bad;
+        $maxBatch = max($maxBatch, count($todo));
+    }
+    return $total;
+}
+
+/**
+ * Step 1 (account-linked data), decided row by row in PHP. A cheap SQL test (age, and "has a person's account number, a
+ * person-like key, or an at-sign") picks at most $batch candidate rows by `Id`; PHP then decides, with the same finder the
+ * dry run uses, whether the Details or the EntityId holds email-like text. No SQL pattern ever reads text a visitor can
+ * type, so a very long line cannot stop the run. Real run: the changed rows and the record line are saved in ONE
+ * transaction per step. A dry run takes the same decisions and changes nothing.
+ *
+ * @param array{ne:string,removeAll:string,removeSafe:string,userKeys:string} $sql Fragments built by the caller.
+ * @return int Rows changed (or that would change).
+ */
+function _activityLogRetentionAccountPass(\mysqli $db, bool $apply, int $days, array $sql, int $batch, int &$maxBatch, ?int &$counter): int
+{
+    $step = min($batch, ACTIVITY_LOG_RETENTION_PHP_STEP_MAX);
+    $ne = $sql['ne'];
+    $esc = 'CHAR(92, 117, 48, 48, 52, 48)';
+    $pre = "({$ne} OR INSTR(`EntityId`, '@') > 0 OR (`Details` IS NOT NULL AND (INSTR(CAST(`Details` AS CHAR), '@') > 0 OR INSTR(CAST(`Details` AS CHAR), {$esc}) > 0)))";
+    $exempt = ACTIVITY_LOG_RETENTION_EMAIL_EXEMPT_ACTIONS;
+    $content = ACTIVITY_LOG_RETENTION_CONTENT_ENTITY_TYPES;
+    $rmKeys = "IF(`EntityType` IN ('musician', 'songbook'), JSON_REMOVE(`Details`, {$sql['removeSafe']}), JSON_REMOVE(`Details`, {$sql['removeAll']}))";
+    $rm = "IF(`EntityType` = 'user', JSON_REMOVE({$rmKeys}, {$sql['userKeys']}), {$rmKeys})";
+    $total = 0;
+    $lastId = 0;
+    while (true) {
+        $st = $db->prepare("SELECT `Id`, `EntityType`, `EntityId`, `Action`, CAST(`Details` AS CHAR), IFNULL(({$ne}), 0)
+                              FROM `tblActivityLog`
+                             WHERE `Id` > ? AND `CreatedAt` < DATE_SUB(UTC_TIMESTAMP(6), INTERVAL ? DAY) AND {$pre}
+                             ORDER BY `Id` LIMIT {$step}");
+        $st->bind_param('ii', $lastId, $days);
+        $st->execute();
+        $rows = $st->get_result()->fetch_all(MYSQLI_NUM);
+        $st->close();
+        if ($rows === []) {
+            break;
+        }
+        $groups = [];   /* "blank,entity" flags => ids */
+        foreach ($rows as $r) {
+            $id = (int)$r[0];
+            $lastId = max($lastId, $id);
+            $details = $r[4] === null ? null : (string)$r[4];
+            $emailInDetails = $details !== null && !in_array((string)$r[3], $exempt, true) && activityLogRetentionDetailsLookLikeEmail($details);
+            $blank = $emailInDetails && !in_array((string)$r[1], $content, true);   /* song and collection lines are cleaned in PHP by step 1b instead */
+            $emailInEntity = (string)$r[2] !== '' && activityLogRetentionTextLooksLikeEmail((string)$r[2]);
+            if ((int)$r[5] !== 1 && !$blank && !$emailInEntity) {
+                continue;
+            }
+            $groups['f' . ($blank ? '1' : '0') . ($emailInEntity ? '1' : '0')][] = $id;   /* a letter first: "00" would become a number key */
+        }
+        $n = 0;
+        foreach ($groups as $ids) {
+            $n += count($ids);
+        }
+        if ($n === 0) {
+            continue;
+        }
+        if ($apply) {
+            $db->begin_transaction();
+            try {
+                foreach ($groups as $flags => $ids) {
+                    $detailsSet = $flags[1] === '1' ? "IF(`Details` IS NULL, NULL, JSON_OBJECT('blanked', 'account_data'))" : "IF(`Details` IS NULL, NULL, {$rm})";
+                    $entitySet  = $flags[2] === '1' ? "''" : "CASE WHEN `EntityType` = 'user' THEN '' ELSE `EntityId` END";
+                    foreach (array_chunk($ids, 500) as $chunk) {
+                        $marks = implode(',', array_fill(0, count($chunk), '?'));
+                        /* SET runs left to right and later parts see earlier changes, so UserAgent is decided before UserId is cleared. */
+                        $up = $db->prepare("UPDATE `tblActivityLog` FORCE INDEX (PRIMARY)
+                                               SET `Details` = {$detailsSet},
+                                                   `UserAgent` = CASE WHEN `UserId` IS NOT NULL THEN '' ELSE `UserAgent` END,
+                                                   `EntityId` = {$entitySet},
+                                                   `UserId` = NULL
+                                             WHERE `Id` IN ({$marks})");
+                        $up->bind_param(str_repeat('i', count($chunk)), ...$chunk);
+                        $up->execute();
+                        $up->close();
+                    }
+                }
+                activityLogRetentionRecord($db, 'account_data_blanked', 'account_data_days',
+                    "Account-linked data (account number, browser label, who or what was typed, name or email) older than {$days} days was blanked (decision D-116).", null, $days, $n);
+                $db->commit();
+            } catch (\Throwable $e) {
+                try { $db->rollback(); } catch (\Throwable $_r) { /* nothing more to undo */ }
+                throw $e;
+            }
+        }
+        $total += $n;
+        $counter = $total;
+        $maxBatch = max($maxBatch, $n);
+    }
+    return $total;
+}
+
+/** Replace the secret part of every set-list share path in one string; a huge or odd string goes whole (never kept unchecked). */
+function activityLogRetentionSetlistClean(string $t): string
+{
+    if (stripos($t, 'setlist') === false) {
+        return $t;
+    }
+    if (strlen($t) > ACTIVITY_LOG_RETENTION_TEXT_LIMIT) {
+        return '[removed]';
+    }
+    $out = preg_replace(ACTIVITY_LOG_RETENTION_SETLIST_PATH_PATTERN, ACTIVITY_LOG_RETENTION_SETLIST_PATH_REPLACEMENT, $t);
+    return $out === null ? '[removed]' : $out;
+}
+
+/**
+ * Step 2b: set-list secrets in rows of ANY age, decided in PHP (the same decision in a dry run). The SQL only picks rows
+ * that could hold one (the word "setlist" in the path, Referer or Details.path, a long Details.share_id, or a long
+ * EntityId on a set-list line); PHP works out each new value, and each changed row is saved with a bound value (JSON_SET
+ * keeps the rest of Details exactly as it was). Each step and its record line are saved in ONE transaction.
+ *
+ * @return int Rows changed (or that would change).
+ */
+function _activityLogRetentionSetlistPass(\mysqli $db, bool $apply, int $batch, int &$maxBatch, ?int &$counter): int
+{
+    $step = min($batch, ACTIVITY_LOG_RETENTION_PHP_STEP_MAX);
+    $types = "'" . implode("', '", array_keys(ACTIVITY_LOG_SECRET_ENTITY_TYPES)) . "'";
+    $dPath  = "IF(JSON_TYPE(JSON_EXTRACT(`Details`, '$.path')) = 'STRING', JSON_UNQUOTE(JSON_EXTRACT(`Details`, '$.path')), NULL)";
+    $dShare = "IF(JSON_TYPE(JSON_EXTRACT(`Details`, '$.share_id')) = 'STRING', JSON_UNQUOTE(JSON_EXTRACT(`Details`, '$.share_id')), NULL)";
+    $pre = "(`RequestPath` LIKE '%setlist%' OR `Referrer` LIKE '%setlist%'"
+        . " OR (`Details` IS NOT NULL AND (CAST({$dPath} AS CHAR) LIKE '%setlist%' OR CHAR_LENGTH({$dShare}) > " . ACTIVITY_LOG_PLAIN_ID_MAX . "))"
+        . " OR (`EntityType` IN ({$types}) AND CHAR_LENGTH(`EntityId`) >= " . ACTIVITY_LOG_SECRET_ID_MIN . "))";
+    $total = 0;
+    $lastId = 0;
+    while (true) {
+        $st = $db->prepare("SELECT `Id`, `RequestPath`, `Referrer`, `EntityType`, `EntityId`, {$dPath}, {$dShare}
+                              FROM `tblActivityLog` WHERE `Id` > ? AND {$pre} ORDER BY `Id` LIMIT {$step}");
+        $st->bind_param('i', $lastId);
+        $st->execute();
+        $rows = $st->get_result()->fetch_all(MYSQLI_NUM);
+        $st->close();
+        if ($rows === []) {
+            break;
+        }
+        $todo = [];   /* id => [set parts, values] */
+        foreach ($rows as $r) {
+            $id = (int)$r[0];
+            $lastId = max($lastId, $id);
+            $set = [];
+            $vals = [];
+            foreach ([1 => 'RequestPath', 2 => 'Referrer'] as $i => $col) {
+                if ($r[$i] !== null && ($n = activityLogRetentionSetlistClean((string)$r[$i])) !== (string)$r[$i]) {
+                    $set[] = "`{$col}` = ?";
+                    $vals[] = $n;
+                }
+            }
+            $entityHit = isset(ACTIVITY_LOG_SECRET_ENTITY_TYPES[strtolower((string)$r[3])]) && strlen((string)$r[4]) >= ACTIVITY_LOG_SECRET_ID_MIN
+                && preg_match('/^[A-Za-z0-9_-]+$/D', (string)$r[4]) === 1;
+            if ($entityHit) {
+                $set[] = '`EntityId` = ?';
+                $vals[] = 'h:' . substr(hash('sha256', (string)$r[4]), 0, 12);
+            }
+            $jsonSet = [];
+            $jsonVals = [];
+            if ($r[5] !== null && ($n = activityLogRetentionSetlistClean((string)$r[5])) !== (string)$r[5]) {
+                $jsonSet[] = "'$.path', ?";
+                $jsonVals[] = $n;
+            }
+            if ($r[6] !== null && strlen((string)$r[6]) > ACTIVITY_LOG_PLAIN_ID_MAX) {
+                $jsonSet[] = "'$.share_id', ?";
+                $jsonVals[] = 'h:' . substr(hash('sha256', (string)$r[6]), 0, 12);
+            }
+            if ($jsonSet !== []) {
+                $set[] = '`Details` = JSON_SET(`Details`, ' . implode(', ', $jsonSet) . ')';
+                $vals = array_merge($vals, $jsonVals);
+            }
+            if ($set !== []) {
+                $todo[$id] = [$set, $vals];
+            }
+        }
+        if ($todo === []) {
+            continue;
+        }
+        if ($apply) {
+            $db->begin_transaction();
+            try {
+                foreach ($todo as $id => [$set, $vals]) {
+                    $up = $db->prepare('UPDATE `tblActivityLog` FORCE INDEX (PRIMARY) SET ' . implode(', ', $set) . ' WHERE `Id` = ?');
+                    $vals[] = $id;
+                    $up->bind_param(str_repeat('s', count($vals) - 1) . 'i', ...$vals);
+                    $up->execute();
+                    $up->close();
+                }
+                activityLogRetentionRecord($db, 'set_list_secret_removed', 'set_list_secret',
+                    'The secret part of a shared set-list link (in the requested path, the page you came from, the path or share id kept with a line, or the id of a set-list line) was replaced by a placeholder or a short fingerprint, on rows of any age.',
+                    null, 0, count($todo));
+                $db->commit();
+            } catch (\Throwable $e) {
+                try { $db->rollback(); } catch (\Throwable $_r) { /* nothing more to undo */ }
+                throw $e;
+            }
+        }
+        $total += count($todo);
+        $counter = $total;
         $maxBatch = max($maxBatch, count($todo));
     }
     return $total;
@@ -555,11 +862,22 @@ function _activityLogRetentionSteps(\mysqli $db, bool $apply, int $batch, array 
     $regionText = implode(', ', $regions);
     $summary['maxBatch'] = 0;
 
+    /* ---- 1b. Email-like text inside song and catalogue lines, replaced on the decoded text -------- */
+    /* Done BEFORE step 1, so the dry run and the real run both see each line as it is stored now (step 1 removes keys).
+       The SQL only picks lines that hold an at-sign; PHP decides, so no pattern ever reads long typed text. */
+    $contentList = "'" . implode("', '", ACTIVITY_LOG_RETENTION_CONTENT_ENTITY_TYPES) . "'";
+    $exemptList  = "'" . implode("', '", ACTIVITY_LOG_RETENTION_EMAIL_EXEMPT_ACTIONS) . "'";
+    $emailCond = "`CreatedAt` < DATE_SUB(UTC_TIMESTAMP(6), INTERVAL ? DAY) AND `Details` IS NOT NULL AND `EntityType` IN ({$contentList}) AND `Action` NOT IN ({$exemptList})"
+        . " AND (INSTR(CAST(`Details` AS CHAR), '@') > 0 OR INSTR(CAST(`Details` AS CHAR), CHAR(92, 117, 48, 48, 52, 48)) > 0)";
+    $summary['emailTextRows'] = _activityLogRetentionPhpPass($db, $apply, $emailCond, $accountDays, 'activityLogRetentionScrubEmailDetails',
+        ['kind' => 'email_text_replaced', 'rule' => 'account_data_days', 'days' => $accountDays,
+         'reason' => "Email-like text inside song and collection lines older than {$accountDays} days was replaced with [removed] (decision D-116)."
+            , 'unreadableReason' => "A song or collection line older than {$accountDays} days whose details could not be read back was replaced by a short marker (decision D-116)."],
+        $batch, $summary['maxBatch'], $summary['unreadableRows'], $summary['emailTextRows']);
+
     /* ---- 1. Account-linked data and anything that says who a person is ------------------------- */
     /* Every old row is tested, not only rows with a UserId: a wrong-password or unknown-user row has none, yet its
-       EntityId and Details can hold the typed username or email (S1 of the #2401 review). */
-    $emailTest = _activityLogRetentionEmailTest();
-    $emailEntity = "`EntityId` REGEXP '" . ACTIVITY_LOG_RETENTION_EMAIL_REGEXP . "'";
+       EntityId and Details can hold the typed username or email (S1 of the #2401 review). Email-like text is decided in PHP. */
     $allKeys     = array_values(array_diff(ACTIVITY_LOG_RETENTION_DETAIL_KEYS, ['query']));
     $safeKeys    = array_values(array_diff($allKeys, ACTIVITY_LOG_RETENTION_CONTENT_SAFE_KEYS));
     $detectCore  = _activityLogRetentionJsonPaths(array_merge($safeKeys, ACTIVITY_LOG_RETENTION_DETAIL_PATHS));
@@ -568,45 +886,18 @@ function _activityLogRetentionSteps(\mysqli $db, bool $apply, int $batch, array 
     $removeSafe  = _activityLogRetentionJsonPaths(array_merge(
         array_values(array_diff(ACTIVITY_LOG_RETENTION_DETAIL_KEYS, ACTIVITY_LOG_RETENTION_CONTENT_SAFE_KEYS)),
         ACTIVITY_LOG_RETENTION_DETAIL_PATHS));
-    $contentTypes = "'" . implode("', '", ACTIVITY_LOG_RETENTION_CONTENT_ENTITY_TYPES) . "'";
-    /* member_id and identifier are not personal on a musician or songbook line, so those two kinds keep them. */
+    /* member_id and identifier are not personal on a musician or songbook line, so those two kinds keep them.
+       On a line about a user, the account number of the other person (target_id) goes too. */
     $userKeys = _activityLogRetentionJsonPaths(ACTIVITY_LOG_RETENTION_USER_LINE_KEYS);
-    $rmKeys = "IF(`EntityType` IN ('musician', 'songbook'), JSON_REMOVE(`Details`, {$removeSafe}), JSON_REMOVE(`Details`, {$removeAll}))";
-    /* On a line about a user, the account number of the other person (target_id) goes too. */
-    $rm = "IF(`EntityType` = 'user', JSON_REMOVE({$rmKeys}, {$userKeys}), {$rmKeys})";
-    $acctCond = "`CreatedAt` < DATE_SUB(UTC_TIMESTAMP(6), INTERVAL ? DAY) AND ("
-        . "`UserId` IS NOT NULL"
+    $ne = "(`UserId` IS NOT NULL"
         . " OR (`EntityType` = 'user' AND `EntityId` <> '')"
-        . " OR {$emailEntity}"
         . " OR (`Details` IS NOT NULL AND (JSON_CONTAINS_PATH(`Details`, 'one', {$detectCore})"
-        . " OR (`EntityType` = 'user' AND JSON_CONTAINS_PATH(`Details`, 'one', " . _activityLogRetentionJsonPaths(ACTIVITY_LOG_RETENTION_USER_LINE_KEYS) . "))"
-        . " OR (`EntityType` NOT IN ('musician', 'songbook') AND JSON_CONTAINS_PATH(`Details`, 'one', {$detectSafe}))"
-        . " OR ({$emailTest} AND `EntityType` NOT IN ({$contentTypes}))))"
+        . " OR (`EntityType` = 'user' AND JSON_CONTAINS_PATH(`Details`, 'one', {$userKeys}))"
+        . " OR (`EntityType` NOT IN ('musician', 'songbook') AND JSON_CONTAINS_PATH(`Details`, 'one', {$detectSafe}))))"
         . ")";
-    /* SET runs left to right and later parts see earlier changes, so UserAgent is decided before UserId is cleared.
-       An email-like piece of text blanks the whole Details, except on song and catalogue lines, where only the keys are
-       removed here and the email text itself is replaced afterwards in PHP (step 1b): a text replace on the raw JSON
-       broke when a line break or tab came right before an email (third review, S1). */
-    $acctSet = "`Details` = CASE
-                           WHEN `Details` IS NULL THEN NULL
-                           WHEN {$emailTest} AND `EntityType` NOT IN ({$contentTypes}) THEN JSON_OBJECT('blanked', 'account_data')
-                           ELSE {$rm}
-                       END,
-                       `UserAgent` = CASE WHEN `UserId` IS NOT NULL THEN '' ELSE `UserAgent` END,
-                       `EntityId` = CASE WHEN `EntityType` = 'user' OR {$emailEntity} THEN '' ELSE `EntityId` END,
-                       `UserId` = NULL";
-    $summary['accountRows'] = _activityLogRetentionBatched($db, $apply, $acctCond, $acctSet, $accountDays, $batch, $summary['maxBatch'],
-        ['kind' => 'account_data_blanked', 'rule' => 'account_data_days', 'days' => $accountDays,
-         'reason' => "Account-linked data (account number, browser label, who or what was typed, name or email) older than {$accountDays} days was blanked (decision D-116)."], $summary['accountRows']);
-
-    /* ---- 1b. Email-like text inside song and catalogue lines, replaced on the decoded text -------- */
-    $contentList = "'" . implode("', '", ACTIVITY_LOG_RETENTION_CONTENT_ENTITY_TYPES) . "'";
-    $emailCond = "`CreatedAt` < DATE_SUB(UTC_TIMESTAMP(6), INTERVAL ? DAY) AND `Details` IS NOT NULL AND `EntityType` IN ({$contentList}) AND {$emailTest}";
-    $summary['emailTextRows'] = _activityLogRetentionPhpPass($db, $apply, $emailCond, $accountDays, 'activityLogRetentionScrubEmailDetails',
-        ['kind' => 'email_text_replaced', 'rule' => 'account_data_days', 'days' => $accountDays,
-         'reason' => "Email-like text inside song and collection lines older than {$accountDays} days was replaced with [removed] (decision D-116)."
-            , 'unreadableReason' => "A song or collection line older than {$accountDays} days whose details could not be read back was replaced by a short marker (decision D-116)."],
-        $batch, $summary['maxBatch'], $summary['unreadableRows'], $summary['emailTextRows']);
+    $summary['accountRows'] = _activityLogRetentionAccountPass($db, $apply, $accountDays,
+        ['ne' => $ne, 'removeAll' => $removeAll, 'removeSafe' => $removeSafe, 'userKeys' => $userKeys],
+        $batch, $summary['maxBatch'], $summary['accountRows']);
 
     /* ---- 2. Typed words still sitting in older request lines ----------------------------------- */
     $qCond = '`CreatedAt` < DATE_SUB(UTC_TIMESTAMP(6), INTERVAL ? DAY) AND `UserId` IS NULL AND `Details` IS NOT NULL AND JSON_CONTAINS_PATH(`Details`, \'one\', \'$.query\')';
@@ -616,26 +907,8 @@ function _activityLogRetentionSteps(\mysqli $db, bool $apply, int $batch, array 
 
     /* ---- 2b. Set-list secrets in older lines (any age) ---------------------------------------- */
     /* A set-list edit link is a key to the list. Lines written before the secret was kept out of the log may hold it in
-       the requested path, the Referer, Details.path, Details.share_id or the EntityId of a set-list line. */
-    $re   = ACTIVITY_LOG_RETENTION_SETLIST_PATH_REGEXP;
-    $repl = ACTIVITY_LOG_RETENTION_SETLIST_PATH_REPLACEMENT;
-    $dPath = "JSON_UNQUOTE(JSON_EXTRACT(`Details`, '$.path'))";
-    $dShare = "JSON_UNQUOTE(JSON_EXTRACT(`Details`, '$.share_id'))";
-    $entityHit = "(`EntityType` IN ('setlist', 'share', 'setlist_share') AND CHAR_LENGTH(`EntityId`) >= " . ACTIVITY_LOG_SECRET_ID_MIN . " AND `EntityId` REGEXP '^[A-Za-z0-9_-]+$')";
-    $tokCond = "(`RequestPath` REGEXP '{$re}' OR `Referrer` REGEXP '{$re}'"
-        . " OR (`Details` IS NOT NULL AND (CAST({$dPath} AS CHAR) REGEXP '{$re}' OR CHAR_LENGTH({$dShare}) > " . ACTIVITY_LOG_PLAIN_ID_MAX . "))"
-        . " OR {$entityHit})";
-    $pathFixed = "IF(CAST({$dPath} AS CHAR) REGEXP '{$re}', JSON_SET(`Details`, '$.path', REGEXP_REPLACE({$dPath}, '{$re}', '{$repl}')), `Details`)";
-    $tokSet = "`RequestPath` = REGEXP_REPLACE(`RequestPath`, '{$re}', '{$repl}'),
-               `Referrer` = REGEXP_REPLACE(`Referrer`, '{$re}', '{$repl}'),
-               `Details` = IF(`Details` IS NULL, NULL,
-                              IF(CHAR_LENGTH({$dShare}) > " . ACTIVITY_LOG_PLAIN_ID_MAX . ",
-                                 JSON_SET({$pathFixed}, '$.share_id', CONCAT('h:', LEFT(SHA2({$dShare}, 256), 12))),
-                                 {$pathFixed})),
-               `EntityId` = IF({$entityHit}, CONCAT('h:', LEFT(SHA2(`EntityId`, 256), 12)), `EntityId`)";
-    $summary['tokenRows'] = _activityLogRetentionBatched($db, $apply, $tokCond, $tokSet, null, $batch, $summary['maxBatch'],
-        ['kind' => 'set_list_secret_removed', 'rule' => 'set_list_secret', 'days' => 0,
-         'reason' => 'The secret part of a shared set-list link (in the requested path, the page you came from, the path or share id kept with a line, or the id of a set-list line) was replaced by a placeholder or a short fingerprint, on rows of any age.'], $summary['tokenRows']);
+       the requested path, the Referer, Details.path, Details.share_id or the EntityId of a set-list line. Decided in PHP. */
+    $summary['tokenRows'] = _activityLogRetentionSetlistPass($db, $apply, $batch, $summary['maxBatch'], $summary['tokenRows']);
 
     /* ---- 2c. Set-list secrets inside older browser-error reports (any age) --------------------- */
     $errCond = "`Action` = 'client.jserror' AND `Details` IS NOT NULL AND CAST(`Details` AS CHAR) LIKE '%setlist%'";

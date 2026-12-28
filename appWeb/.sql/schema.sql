@@ -2030,7 +2030,7 @@ CREATE TABLE IF NOT EXISTS tblActivityLog (
 CREATE TABLE IF NOT EXISTS tblActivityLogRetentionRuns (
     Id            BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     RunAt         DATETIME      NOT NULL COMMENT 'UTC time the clean-up run changed these rows',
-    ChangeKind    VARCHAR(40)   NOT NULL COMMENT 'What was done: ip_shortened | account_data_blanked | query_words_removed. App-validated, VARCHAR not ENUM (rule #20)',
+    ChangeKind    VARCHAR(40)   NOT NULL COMMENT 'What was done: ip_shortened | account_data_blanked | query_words_removed | set_list_secret_removed | email_text_replaced | details_removed_unreadable | error_report_secret_removed. App-validated, VARCHAR not ENUM (rule #20)',
     RuleKey       VARCHAR(60)   NOT NULL COMMENT 'The rule that applied, e.g. region_personal_data | country_unknown | account_data_days',
     Reason        VARCHAR(500)  NOT NULL COMMENT 'Plain-words reason recorded with the change, including the region list in force',
     CountryCode   CHAR(2)       NULL DEFAULT NULL COMMENT 'Country of the rows changed (NULL = not by country, or country unknown)',
