@@ -156,21 +156,55 @@ define('SESSION_LIFETIME', 86400);
 define('SESSION_COOKIE', 'ihymns_manage_session');
 
 /**
- * Idle-timeout window for /manage/ sessions (#531).
+ * Idle window for /manage/ sessions (#531, changed by D-105 / #2395).
  *
- * The session cookie itself lives for SESSION_LIFETIME (24 h) so that
- * the cookie isn't dropped mid-Sunday-morning, but if no protected
- * page has been hit for IDLE_TIMEOUT_SECONDS we treat the session as
- * stale and re-prompt for credentials. Defends against the
- * "admin walked away from the laptop and someone else opened a
- * browser tab" scenario without making the active-use experience
- * frustrating.
- *
- * 30 minutes — long enough to write a long edit-song note + grab a
- * coffee, short enough that an unattended workstation doesn't stay
- * authenticated all afternoon.
+ * ELI5: how long someone may leave the admin area unused before they must type
+ * their password again. It used to be a fixed 30 minutes, but anyone with the
+ * 30-day sign-in was let straight back in anyway, so the rule only broke forms
+ * left open in other tabs. The default is now 30 days since last use, and an
+ * admin can change it (setting `admin_idle_timeout_minutes`, 5 minutes to 365
+ * days) without a code change.
  */
-define('IDLE_TIMEOUT_SECONDS', 30 * 60);
+const ADMIN_IDLE_DEFAULT_SECONDS = 30 * 86400;
+
+/** The tblAppSettings key (minutes). Written only by /manage/configuration. */
+const ADMIN_IDLE_SETTING_KEY = 'admin_idle_timeout_minutes';
+
+/** Turn the raw setting text into seconds — PURE (tested). Bad values → default. */
+function adminIdleLimitFromSetting(?string $raw): int
+{
+    $raw = trim((string)$raw);
+    if ($raw === '' || !ctype_digit($raw)) {
+        return ADMIN_IDLE_DEFAULT_SECONDS;
+    }
+    $minutes = (int)$raw;
+    if ($minutes < 5 || $minutes > 525600) {
+        return ADMIN_IDLE_DEFAULT_SECONDS;
+    }
+    return $minutes * 60;
+}
+
+/**
+ * The limit in seconds for THIS session. It is read from the setting once, when the
+ * session is created (inside adoptApiTokenSession(), which already talks to the
+ * database safely), and kept in the session, so ordinary page loads — including ones
+ * inside a save's database transaction — never need an extra query. A changed
+ * setting therefore reaches a session the next time it is created.
+ */
+function adminIdleLimitSeconds(): int
+{
+    $v = (int)($_SESSION['admin_idle_limit'] ?? 0);
+    return $v >= 300 ? $v : ADMIN_IDLE_DEFAULT_SECONDS;
+}
+
+/** 'unknown' (never recorded), 'fresh' or 'stale' — PURE (tested). */
+function adminIdleDecision(int $lastActive, int $now, int $limit): string
+{
+    if ($lastActive <= 0) {
+        return 'unknown';
+    }
+    return (($now - $lastActive) > $limit) ? 'stale' : 'fresh';
+}
 
 /* =========================================================================
  * AUTHENTICATION FUNCTIONS
@@ -202,6 +236,9 @@ function initSession(): void
             'httponly'  => true,
             'samesite'  => 'Strict',
         ]);
+        /* #2395: PHP's default clean-up (about 24 minutes) wiped idle sessions long
+           before the cookie or our own rule did. Ask for the same lifetime as the cookie. */
+        @ini_set('session.gc_maxlifetime', (string)SESSION_LIFETIME);
         session_name(SESSION_COOKIE);
         session_start();
     }
@@ -225,9 +262,73 @@ function isAuthenticated(): bool
 {
     initSession();
     if (isset($_SESSION['user_id']) && isset($_SESSION['username'])) {
-        return true;
+        return adminSessionTouch();
     }
     return adoptApiTokenSession();
+}
+
+/**
+ * Count this request as activity, and apply the unused-too-long rule (#531, D-105, #2395).
+ *
+ * ELI5: every admin page the person opens counts as "still here". If they have
+ * really been away longer than the limit, the browser session is dropped and we
+ * try to sign them back in silently from their long sign-in cookie. Because it is
+ * the same person, the hidden code in their open forms is kept, so those forms
+ * still save; the session id is still changed (protection against session theft).
+ *
+ * Detail: lives in isAuthenticated() (not only requireAuth()) so pages that check
+ * isAuthenticated() directly also count. We must NOT call logout() here — that
+ * would end the 30-day sign-in too.
+ *
+ * @return bool true = still signed in; false = timed out and could not be re-adopted
+ */
+function adminSessionTouch(): bool
+{
+    $now        = time();
+    $lastActive = (int)($_SESSION['last_activity'] ?? 0);
+    $idle       = adminIdleDecision($lastActive, $now, adminIdleLimitSeconds());
+    if ($idle !== 'stale') {
+        $_SESSION['last_activity'] = $now;
+        return true;
+    }
+
+    $kickedUserId = isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null;
+    $idleSeconds  = $now - $lastActive;
+    $keepCsrf     = isset($_SESSION['csrf_token']) ? (string)$_SESSION['csrf_token'] : '';
+
+    $_SESSION = [];
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        session_regenerate_id(true);
+    }
+
+    if (adoptApiTokenSession()) {
+        $refreshedUserId = (int)($_SESSION['user_id'] ?? 0);
+        /* Same person only: never hand one person's form code to another. */
+        if ($keepCsrf !== '' && $kickedUserId !== null && $kickedUserId === $refreshedUserId) {
+            $_SESSION['csrf_token'] = $keepCsrf;
+        }
+        logActivity(
+            'auth.session_refresh',
+            'user',
+            (string)$refreshedUserId,
+            ['idle_seconds' => $idleSeconds],
+            'success',
+            $refreshedUserId ?: null
+        );
+        $_SESSION['last_activity'] = $now;
+        return true;
+    }
+
+    logActivity(
+        'auth.session_timeout',
+        'user',
+        (string)($kickedUserId ?? ''),
+        ['idle_seconds' => $idleSeconds],
+        'success',
+        $kickedUserId
+    );
+    $_SESSION['login_notice'] = 'Your session timed out. Please sign in again.';
+    return false;
 }
 
 /**
@@ -270,6 +371,17 @@ function adoptApiTokenSession(): bool
         $stmt->execute();
         $row = $stmt->get_result()->fetch_assoc();
         $stmt->close();
+        /* D-105: the unused-too-long limit, read with the same connection. */
+        $idleRaw = null;
+        if ($row) {
+            $idleKey = ADMIN_IDLE_SETTING_KEY;
+            $stmt = $db->prepare('SELECT SettingValue FROM tblAppSettings WHERE SettingKey = ?');
+            $stmt->bind_param('s', $idleKey);
+            $stmt->execute();
+            $idleRow = $stmt->get_result()->fetch_row();
+            $stmt->close();
+            $idleRaw = $idleRow === null ? null : (string)$idleRow[0];
+        }
     } catch (\Throwable $e) {
         if (songRelocateIsTransactionFatal($e)) { throw $e; }   /* #2137 review round 7: never swallow an error that has ended the transaction */
         error_log('[manage/auth] adoptApiTokenSession failed: ' . $e->getMessage());
@@ -300,6 +412,7 @@ function adoptApiTokenSession(): bool
     $_SESSION['user_id']       = (int)$row['id'];
     $_SESSION['username']      = (string)$row['username'];
     $_SESSION['last_activity'] = time();
+    $_SESSION['admin_idle_limit'] = adminIdleLimitFromSetting($idleRaw ?? null);
 
     /* Slide the token expiry (#390) so an active manage-side user
        keeps their main-app sign-in alive too. The DB write is gated
@@ -415,71 +528,8 @@ function requireAuth(): void
         exit;
     }
 
-    /* Idle timeout (#531) — after IDLE_TIMEOUT_SECONDS without a
-       protected-page hit, drop the PHP session and silently re-adopt
-       from the cross-subdomain `ihymns_auth` API-token cookie so an
-       active main-app sign-in carries the user straight back in
-       without a login prompt. The 30-day rolling token is the source
-       of truth for "is this user signed in"; the /manage/ PHP session
-       is just a per-tab cache that gets refreshed periodically.
-       Only when the API token is also gone (expired / revoked /
-       password-changed) do we fall through to /manage/login.
-
-       Note: we MUST NOT call logout() here — that deletes the
-       tblApiTokens row + clears the ihymns_auth cookie, which would
-       sign the user out of the main app too and defeat the silent
-       re-adoption below. We only wipe $_SESSION. */
-    $now = time();
-    $lastActive = (int)($_SESSION['last_activity'] ?? 0);
-    if ($lastActive > 0 && ($now - $lastActive) > IDLE_TIMEOUT_SECONDS) {
-        $kickedUserId = isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null;
-        $idleSeconds  = $now - $lastActive;
-
-        /* Drop the stale session contents but keep the cookie/DB row
-           that adoptApiTokenSession() needs to read back below.
-           Rotating the session id defends against fixation across
-           the refresh boundary. */
-        $_SESSION = [];
-        if (session_status() === PHP_SESSION_ACTIVE) {
-            session_regenerate_id(true);
-        }
-
-        if (adoptApiTokenSession()) {
-            /* Silent refresh — token cookie was still valid, user is
-               none the wiser. Recorded distinctly from a forced
-               re-login so admins auditing the activity log can tell
-               the two apart. (#535) */
-            $refreshedUserId = (int)($_SESSION['user_id'] ?? 0);
-            logActivity(
-                'auth.session_refresh',
-                'user',
-                (string)$refreshedUserId,
-                ['idle_seconds' => $idleSeconds],
-                'success',
-                $refreshedUserId ?: null
-            );
-            /* Fall through to the last_activity bump + getCurrentUser
-               check below so the rest of requireAuth() runs as if the
-               session had never lapsed. */
-        } else {
-            /* No valid API token to fall back on — true timeout. Log
-               BEFORE redirecting so the row is attributed to the user
-               who got kicked, not to NULL. */
-            logActivity(
-                'auth.session_timeout',
-                'user',
-                (string)($kickedUserId ?? ''),
-                ['idle_seconds' => $idleSeconds],
-                'success',
-                $kickedUserId
-            );
-            $_SESSION['redirect_after_login'] = $_SERVER['REQUEST_URI'] ?? '/manage/';
-            $_SESSION['login_notice'] = 'Your session timed out. Please sign in again.';
-            header('Location: /manage/login');
-            exit;
-        }
-    }
-    $_SESSION['last_activity'] = $now;
+    /* The unused-too-long rule (#531, D-105) now runs inside isAuthenticated()
+       above, so every admin page counts, not only pages that call requireAuth(). */
 
     /* Verify the user still exists and is active */
     $user = getCurrentUser();

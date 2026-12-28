@@ -1136,6 +1136,31 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 error_log('[manage configuration save_live_follow_idle] ' . $e->getMessage());
                 $saveError = 'Save failed: ' . $e->getMessage();
             }
+        } elseif ($action === 'save_admin_idle') {
+            /* D-105 / #2395 — how long the admin area may sit unused before the
+               password is asked for again. Stored as MINUTES in the plain
+               tblAppSettings key (no migration). The UI offers minutes / hours /
+               days; anything outside 5 minutes .. 365 days is refused, never
+               silently clamped, so what an admin sees is what is stored. */
+            try {
+                $idleN    = filter_var((string)($_POST['admin_idle_amount'] ?? ''), FILTER_VALIDATE_INT);
+                $idleUnit = (string)($_POST['admin_idle_unit'] ?? 'days');
+                $mult     = ['minutes' => 1, 'hours' => 60, 'days' => 1440][$idleUnit] ?? null;
+                if ($idleN === false || $mult === null || $idleN < 1
+                    || adminIdleLimitFromSetting((string)($idleN * $mult)) !== $idleN * $mult * 60) {
+                    $saveError = 'Choose a time between 5 minutes and 365 days.';
+                } else {
+                    $saveSetting($db, ADMIN_IDLE_SETTING_KEY, (string)($idleN * $mult));
+                    if (function_exists('logActivity')) {
+                        logActivity('app_setting.update', 'app_setting', ADMIN_IDLE_SETTING_KEY,
+                            ['minutes' => $idleN * $mult], 'success');
+                    }
+                    $saveSuccess = 'Saved. People are asked for their password again after ' . $idleN . ' ' . $idleUnit . ' of not using the admin area.';
+                }
+            } catch (\Throwable $e) {
+                error_log('[manage configuration save_admin_idle] ' . $e->getMessage());
+                $saveError = 'Save failed: ' . $e->getMessage();
+            }
         } elseif ($action === 'save_pd_publication_threshold') {
             /* #1862 (epic #1863) — decision D3: the publication-year fallback
                threshold the public-domain suggestion falls back to when a
@@ -3020,6 +3045,49 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                     <button type="submit" class="btn btn-primary">
                         <i aria-hidden="true" class="bi bi-save me-1"></i>Save
                     </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ===========================
+         ADMIN SIGN-IN LENGTH (D-105, #2395)
+         =========================== -->
+    <?php
+        require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'maintenance.php';
+        $adminIdleMin = (int)(adminIdleLimitFromSetting(getAppSetting(ADMIN_IDLE_SETTING_KEY, null)) / 60);
+        [$adminIdleAmt, $adminIdleUnit] = $adminIdleMin % 1440 === 0 ? [intdiv($adminIdleMin, 1440), 'days']
+            : ($adminIdleMin % 60 === 0 ? [intdiv($adminIdleMin, 60), 'hours'] : [$adminIdleMin, 'minutes']);
+    ?>
+    <div class="card bg-body-tertiary border-secondary mb-4" id="admin-idle">
+        <div class="card-header admin-card-header">
+            <h2 class="h5 mb-0"><i aria-hidden="true" class="bi bi-hourglass-split me-2"></i>Admin sign-in length</h2>
+        </div>
+        <div class="card-body">
+            <p class="small text-secondary mb-3">
+                How long someone may leave the admin area unused before they must type their
+                password again. The default is 30 days, the same as the long sign-in cookie.
+                A shorter time does not log anyone out of the public app.
+            </p>
+            <form data-unsaved method="post" class="row g-3 admin-form-row">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
+                <input type="hidden" name="action" value="save_admin_idle">
+                <div class="col-auto">
+                    <label for="admin_idle_amount" class="form-label">Unused for</label>
+                    <input type="number" name="admin_idle_amount" id="admin_idle_amount" class="form-control"
+                           style="max-width: 8rem;" min="1" step="1" value="<?= (int)$adminIdleAmt ?>">
+                </div>
+                <div class="col-auto">
+                    <label for="admin_idle_unit" class="form-label">Unit</label>
+                    <select name="admin_idle_unit" id="admin_idle_unit" class="form-select">
+                        <?php foreach (['minutes', 'hours', 'days'] as $u): ?>
+                            <option value="<?= $u ?>"<?= $u === $adminIdleUnit ? ' selected' : '' ?>><?= ucfirst($u) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="col-auto">
+                    <span class="form-label admin-label-spacer" aria-hidden="true"></span>
+                    <button type="submit" class="btn btn-primary"><i aria-hidden="true" class="bi bi-save me-1"></i>Save</button>
                 </div>
             </form>
         </div>

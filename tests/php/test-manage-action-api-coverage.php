@@ -614,6 +614,7 @@ $MAPPING = [
         'save_device_signin'               => 'web_only:configuration-secrets',
         'save_account_deletion'            => 'web_only:configuration-secrets',
         'save_pd_publication_threshold'    => 'web_only:configuration-secrets',
+        'save_admin_idle'                  => 'web_only:configuration-secrets',   /* D-105 / #2395 */
         /* #2024/#2025 — a rare, deliberate, whole-installation SEO switch;
            native apps have no admin-configuration surface and no
            conceivable use for it (same class as every other action in

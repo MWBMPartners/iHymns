@@ -1,0 +1,62 @@
+<?php
+/**
+ * #2395 / D-105 — the admin "unused for too long" rule.
+ *
+ *  - The limit comes from ONE function reading the setting `admin_idle_timeout_minutes`;
+ *    default 30 days (43200 minutes); nonsense falls back to the default; allowed range
+ *    5 minutes .. 365 days.
+ *  - The decision (fresh / stale / unknown) is a pure function.
+ *  - Source guards (tree-derived, comment-stripped): activity is counted inside
+ *    isAuthenticated() (so EVERY admin page counts, not only requireAuth() pages), and a
+ *    silent sign-back-in keeps the form code (csrf_token) while still rotating the
+ *    session id.
+ * Usage: php tests/php/test-admin-idle-rule.php
+ */
+$root = dirname(__DIR__, 2);
+require_once $root . '/appWeb/public_html/manage/includes/auth.php';
+
+$fail = [];
+function chk(string $l, bool $ok): void { global $fail; if (!$ok) { $fail[] = $l; } }
+
+chk('limit: unset → 30 days',            adminIdleLimitFromSetting(null)    === 30 * 86400);
+chk('limit: empty → 30 days',            adminIdleLimitFromSetting('')      === 30 * 86400);
+chk('limit: garbage → 30 days',          adminIdleLimitFromSetting('abc')   === 30 * 86400);
+chk('limit: 30 minutes honoured',        adminIdleLimitFromSetting('30')    === 30 * 60);
+chk('limit: below 5 minutes → default',  adminIdleLimitFromSetting('2')     === 30 * 86400);
+chk('limit: 0 → default',                adminIdleLimitFromSetting('0')     === 30 * 86400);
+chk('limit: negative → default',         adminIdleLimitFromSetting('-5')    === 30 * 86400);
+chk('limit: above a year → default',     adminIdleLimitFromSetting('999999')=== 30 * 86400);
+chk('limit: exactly a year honoured',    adminIdleLimitFromSetting('525600')=== 365 * 86400);
+chk('limit: 43200 = 30 days',            adminIdleLimitFromSetting('43200') === 30 * 86400);
+
+chk('decision: never recorded → unknown', adminIdleDecision(0, 1000, 1800)    === 'unknown');
+chk('decision: just now → fresh',         adminIdleDecision(1000, 1000, 1800) === 'fresh');
+chk('decision: at the limit → fresh',     adminIdleDecision(1000, 2800, 1800) === 'fresh');
+chk('decision: one second over → stale',  adminIdleDecision(1000, 2801, 1800) === 'stale');
+chk('decision: clock went backwards → fresh', adminIdleDecision(5000, 1000, 1800) === 'fresh');
+
+/* Source guards, comments stripped. */
+$src  = (string)file_get_contents($root . '/appWeb/public_html/manage/includes/auth.php');
+$code = '';
+foreach (token_get_all($src) as $t) {
+    if (is_array($t)) { if ($t[0] === T_COMMENT || $t[0] === T_DOC_COMMENT) { continue; } $code .= $t[1]; } else { $code .= $t; }
+}
+function fnBody(string $code, string $name): string {
+    if (!preg_match('/function\s+' . preg_quote($name, '/') . '\s*\([^)]*\)[^{]*\{/', $code, $m, PREG_OFFSET_CAPTURE)) { return ''; }
+    $i = $m[0][1] + strlen($m[0][0]); $d = 1; $n = strlen($code); $s = $i;
+    while ($i < $n && $d > 0) { $c = $code[$i++]; if ($c === '{') { $d++; } elseif ($c === '}') { $d--; } }
+    return substr($code, $s, $i - $s);
+}
+$isAuth = fnBody($code, 'isAuthenticated');
+chk('isAuthenticated() counts activity (every admin page)', str_contains($isAuth, 'adminSessionTouch') );
+$touch = fnBody($code, 'adminSessionTouch');
+chk('touch sets last_activity', str_contains($touch, "\$_SESSION['last_activity']"));
+chk('limit is read once when the session is created, not on every page', str_contains(fnBody($code, 'adoptApiTokenSession'), "\$_SESSION['admin_idle_limit']") && !str_contains(fnBody($code, 'adminIdleLimitSeconds'), 'getAppSetting'));
+chk('stale path keeps the form code across the silent sign-back-in', str_contains($touch, "\$keepCsrf") && str_contains($touch, "\$_SESSION['csrf_token'] = \$keepCsrf"));
+chk('stale path still rotates the session id', str_contains($touch, 'session_regenerate_id(true)'));
+chk('form code only restored for the SAME person', str_contains($touch, '$kickedUserId'));
+chk('requireAuth() no longer has its own 30-minute wipe', !str_contains(fnBody($code, 'requireAuth'), 'IDLE_TIMEOUT_SECONDS'));
+chk('the fixed 30-minute constant is gone', !str_contains($code, "define('IDLE_TIMEOUT_SECONDS'"));
+
+if ($fail) { fwrite(STDERR, "FAIL:\n  - " . implode("\n  - ", $fail) . "\n"); exit(1); }
+echo "PASS: admin idle rule (#2395, D-105).\n";
