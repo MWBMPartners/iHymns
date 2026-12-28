@@ -30,7 +30,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $password    = $_POST['password'] ?? '';
     $confirm     = $_POST['password_confirm'] ?? '';
 
-    if (!validateCsrf($token)) {
+    if (!validateCsrfRequest($token)) {
         $error = 'Invalid form submission. Please try again.';
     } elseif (strlen(trim($username)) < 3) {
         $error = 'Username must be at least 3 characters.';

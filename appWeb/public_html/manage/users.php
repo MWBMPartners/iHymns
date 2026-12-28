@@ -103,7 +103,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     ];
     $requiredEntitlement = $ACTION_ENTITLEMENTS[$action] ?? null;
 
-    if (!validateCsrf($token)) {
+    if (!validateCsrfRequest($token)) {
         $error = 'Invalid form submission. Please try again.';
     } elseif ($requiredEntitlement !== null
               && !userHasEntitlement($requiredEntitlement, $currentUser['role'] ?? null)) {

@@ -74,7 +74,7 @@ $sqliteDbPath  = $legacyPaths['sqlite_db'];
 
 /* ---- POST: disconnect-legacy-fallbacks action ---- */
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (!validateCsrf((string)($_POST['csrf_token'] ?? ''))) {
+    if (!validateCsrfRequest((string)($_POST['csrf_token'] ?? ''))) {
         adminDenyCsrf();
     }
     if (($_POST['action'] ?? '') === 'disconnect_fallbacks') {

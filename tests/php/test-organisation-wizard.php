@@ -583,17 +583,18 @@ ok('(c2) MUTATION PROOF: stripping the API twin\'s $canEditOrgLicences guard mak
    character right after "validateCsrf" ('(' vs 'R'), so these two needles
    can never false-positive-match each other. ---- */
 $wizardCsrfPos = strpos($pageSrc, 'if (!validateCsrfRequest(');
-$legacyCsrfPos = strpos($pageSrc, 'if (!validateCsrf(');
+$legacyCsrfPos = strrpos($pageSrc, 'if (!validateCsrfRequest(');
 ok('(d) found the wizard branch\'s own validateCsrfRequest() gate', $wizardCsrfPos !== false);
-ok('(d) found the classic forms\' legacy validateCsrf() gate', $legacyCsrfPos !== false);
+/* #2395: the classic forms' gate now ALSO uses the shared validateCsrfRequest(). */
+ok('(d) found the classic forms\' gate, now the shared validateCsrfRequest() (#2395)', $legacyCsrfPos !== false && $legacyCsrfPos !== $wizardCsrfPos);
 if ($wizardCsrfPos !== false && $legacyCsrfPos !== false) {
-    ok('(d) the wizard\'s validateCsrfRequest() gate sits BEFORE the legacy validateCsrf() gate',
+    ok('(d) the wizard\'s gate sits BEFORE the classic forms\' gate',
         $wizardCsrfPos < $legacyCsrfPos);
 }
 ok('(d) the wizard branch\'s own body genuinely contains its validateCsrfRequest() call (not just found elsewhere in the file)',
     str_contains($pageWizardCode, 'validateCsrfRequest('));
-ok('(d) exactly ONE validateCsrfRequest( CALL exists in the page\'s comment-stripped source (the wizard\'s own — no redundant second copy; the doc-comments above mention it in prose several times, which is why this checks the STRIPPED view, not raw $pageSrc)',
-    substr_count(stripPhpComments($pageSrc), 'validateCsrfRequest(') === 1);
+ok('(d) exactly TWO validateCsrfRequest( CALLS exist in the page\'s comment-stripped source (the wizard\'s and the classic forms\' — #2395; checks the STRIPPED view, not raw $pageSrc)',
+    substr_count(stripPhpComments($pageSrc), 'validateCsrfRequest(') === 2);
 
 /* ---- (e) the wizard branch's JSON body ends in exit inside its OWN
    try/catch — never falls through to the page's generic HTML error catch. ---- */

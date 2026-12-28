@@ -314,7 +314,7 @@ $elapsedMs    = null;
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     $submittedSql = (string)($_POST['sql'] ?? '');
 
-    if (!validateCsrf((string)($_POST['csrf_token'] ?? ''))) {
+    if (!validateCsrfRequest((string)($_POST['csrf_token'] ?? ''))) {
         $queryError = 'CSRF token invalid — refresh the page and try again.';
     } else {
         $reason = diagnosticsRejectReason($submittedSql);

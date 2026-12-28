@@ -477,13 +477,14 @@ if ($entKey !== null) {
 
 /* ---- (d) wizard branch CSRF: validateCsrfRequest(, isolated ---- */
 ok('(d) wizard_create_type branch calls validateCsrfRequest(', str_contains($pageWizardBody, 'validateCsrfRequest('));
-$classicDispatchStart = strpos($pageSrc, "if (!validateCsrf(");
-ok('(d) found the classic-form validateCsrf() gate', $classicDispatchStart !== false);
-if ($classicDispatchStart !== false) {
-    $classicRegion = substr($pageSrc, $classicDispatchStart);
-    ok('(d) the classic form dispatch (save_type_patterns/create_type) does not itself call validateCsrfRequest(',
-        !str_contains($classicRegion, 'validateCsrfRequest('));
-}
+/* #2395: the classic-form gate was moved onto the one shared check too (a
+   stale hidden code no longer fails an ordinary form from our own site). So the
+   page now has TWO validateCsrfRequest( gates — the wizard's, then the classic
+   dispatch — and no bare validateCsrf( call. */
+$classicDispatchStart = strrpos($pageSrc, "if (!validateCsrfRequest(");
+$firstGate = strpos($pageSrc, "if (!validateCsrfRequest(");
+ok('(d) found the classic-form gate, now the shared validateCsrfRequest() (#2395)', $classicDispatchStart !== false && $classicDispatchStart !== $firstGate);
+ok('(d) no bare validateCsrf( call remains in the page', !preg_match('/(?<![A-Za-z_])validateCsrf\(/', preg_replace('#/\*.*?\*/|//[^\n]*#s', '', $pageSrc)));
 
 /* ---- (e) live-test via the REAL engine, never a fork ---- */
 ok('(e) page calls window.iHymnsLinkDetect.detectFromUrl(', str_contains($pageSrc, 'iHymnsLinkDetect.detectFromUrl('));

@@ -82,7 +82,7 @@ $flashError   = '';
 const NOTIFY_BROADCAST_MAX = 5000;
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
-    if (!validateCsrf((string)($_POST['csrf_token'] ?? ''))) {
+    if (!validateCsrfRequest((string)($_POST['csrf_token'] ?? ''))) {
         $flashError = 'CSRF token invalid — refresh the page and try again.';
     } else {
         $action = (string)($_POST['action'] ?? '');

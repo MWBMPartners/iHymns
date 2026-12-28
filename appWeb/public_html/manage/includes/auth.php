@@ -1380,9 +1380,105 @@ function _csrfSplitAuthority(string $authority): array
  */
 function validateCsrfRequest(?string $token = null): bool
 {
+    $ok = _validateCsrfRequestCore($token);
+    if (!$ok) {
+        /* #2395 — a refused form was invisible; now it leaves a line an admin can
+           find in the activity log. logActivity() never throws outside a
+           transaction; the guard is belt-and-braces. No token value is logged. */
+        _csrfLog('auth.csrf_refused', 'failure', $token !== null && $token !== '');
+    }
+    return $ok;
+}
+
+/**
+ * Write one activity-log line about a CSRF decision (#2395). Never throws.
+ */
+function _csrfLog(string $action, string $result, bool $hadToken): void
+{
+    try {
+        if (function_exists('logActivity')) {
+            logActivity($action, 'request', '', [
+                'path'      => substr((string)($_SERVER['REQUEST_URI'] ?? ''), 0, 200),
+                'method'    => (string)($_SERVER['REQUEST_METHOD'] ?? ''),
+                'had_token' => $hadToken,
+            ], $result, isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null);
+        }
+    } catch (\Throwable $e) {
+        /* logging must never change the verdict */
+    }
+}
+
+/**
+ * Is this an ordinary form POST that comes from our own site? (#2395) — PURE.
+ *
+ * ELI5: a browser always writes "I came from this exact address" in the Origin
+ * header of a form POST, and a web page on another site cannot change it. If it
+ * is exactly our own address, the form is ours, even if its hidden code is old.
+ *
+ * Detail: the rule is strict on purpose. Only POST. The Origin header must be
+ * present (Referer alone is not enough), must not be "null", must be just
+ * scheme://host[:port] (no path, no user-info, no spaces), the scheme must be
+ * the one this request arrived on, and host AND port must equal ours, with a
+ * trailing dot or a longer/shorter name refused. If a Referer is also present
+ * it must agree. Anything else returns false and the caller falls back to the
+ * hidden-code check, exactly as before.
+ *
+ * @link https://fetch.spec.whatwg.org/#origin-header
+ * @link https://datatracker.ietf.org/doc/html/rfc6454#section-4
+ */
+function _csrfOriginMatchesSite(): bool
+{
+    if (strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? '')) !== 'POST') {
+        return false;
+    }
+    $origin = (string)($_SERVER['HTTP_ORIGIN'] ?? '');
+    if ($origin === '' || !preg_match('#^(https?)://([A-Za-z0-9.\-\[\]:]+)$#', $origin, $m)) {
+        return false; // absent, "null", has a path / user-info / space / odd scheme
+    }
+    $oScheme = strtolower($m[1]);
+    $secure  = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+        || strtolower((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
+    if ($oScheme !== ($secure ? 'https' : 'http')) {
+        return false;
+    }
+    [$oHost, $oPort] = _csrfSplitAuthority($m[2]);
+    [$hHost, $hPort] = _csrfSplitAuthority((string)($_SERVER['HTTP_HOST'] ?? ''));
+    if ($oHost === '' || $hHost === '' || $oHost !== $hHost) {
+        return false;
+    }
+    $default = $oScheme === 'https' ? 443 : 80;
+    if (($oPort ?? $default) !== ($hPort ?? $default)) {
+        return false;
+    }
+    $ref = (string)($_SERVER['HTTP_REFERER'] ?? '');
+    if ($ref !== '') {
+        $rHost = parse_url($ref, PHP_URL_HOST);
+        $rPort = parse_url($ref, PHP_URL_PORT);
+        if (!is_string($rHost) || strtolower($rHost) !== $hHost
+            || (($rPort !== null && $rPort !== false) ? (int)$rPort : $default) !== ($hPort ?? $default)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/** The checks behind validateCsrfRequest() (wrapped so refusals get logged). */
+function _validateCsrfRequestCore(?string $token): bool
+{
     /* (a) A valid session token still passes — zero behaviour change for callers
        whose baked token happens to be current. */
     if ($token !== null && $token !== '' && validateCsrf($token)) {
+        return true;
+    }
+
+    /* (a2) #2395 — an ordinary form POST from our own exact origin passes even
+       when its hidden code is stale (the code lives in a session that can be
+       replaced while the page stays open). Logged when it rescued a form that
+       carried a code, so the staleness stays measurable. */
+    if (_csrfOriginMatchesSite()) {
+        if ($token !== null && $token !== '') {
+            _csrfLog('auth.csrf_origin_accepted', 'success', true);
+        }
         return true;
     }
 

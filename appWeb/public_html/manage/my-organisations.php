@@ -147,7 +147,7 @@ $canActOnOrg = function (int $orgId) use ($systemAdmin, $userId): bool {
  *   5. Surfaces success / error banner.
  * ==================================================================== */
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (!validateCsrf((string)($_POST['csrf_token'] ?? ''))) {
+    if (!validateCsrfRequest((string)($_POST['csrf_token'] ?? ''))) {
         adminDenyCsrf();
     }
     $action = (string)($_POST['action'] ?? '');

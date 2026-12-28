@@ -210,7 +210,7 @@ function venueNextOccurrences(array $s, int $n = 3): array
  * schedule is DERIVED from its venue (never trusted from the client).
  * =================================================================== */
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $schemaReady) {
-    if (!validateCsrf((string)($_POST['csrf_token'] ?? ''))) {
+    if (!validateCsrfRequest((string)($_POST['csrf_token'] ?? ''))) {
         adminDenyCsrf();
     }
     $action = (string)($_POST['action'] ?? '');

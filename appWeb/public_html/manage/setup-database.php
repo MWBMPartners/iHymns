@@ -543,7 +543,7 @@ if (!$isInitialSetup
 /* CSRF gate for every POST on this page — the credentials form AND
    the backup-upload form go through here. */
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (!validateCsrf((string)($_POST['csrf_token'] ?? ''))) {
+    if (!validateCsrfRequest((string)($_POST['csrf_token'] ?? ''))) {
         adminDenyCsrf();
     }
 }

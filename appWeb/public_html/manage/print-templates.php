@@ -72,7 +72,7 @@ $hasSchema = printTemplateAdminTableExists($db); /* API-coverage batch 4b-ii A8 
 
 /* ---- POST actions ---- */
 if ($hasSchema && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
-    if (!validateCsrf((string)($_POST['csrf_token'] ?? ''))) {
+    if (!validateCsrfRequest((string)($_POST['csrf_token'] ?? ''))) {
         adminDenyCsrf();
     }
     $action = (string)($_POST['action'] ?? '');

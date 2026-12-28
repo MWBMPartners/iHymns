@@ -61,7 +61,7 @@ $csrf = csrfToken();
 $actionResult = null; /* ['action' => string, 'result' => array]|null — rendered below */
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
-    if (!validateCsrf((string)($_POST['csrf_token'] ?? ''))) {
+    if (!validateCsrfRequest((string)($_POST['csrf_token'] ?? ''))) {
         $actionResult = ['action' => 'error', 'result' => ['errorMessage' => 'CSRF token invalid — refresh the page and try again.']];
     } else {
         $postAction = (string)($_POST['action'] ?? '');

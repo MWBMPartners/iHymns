@@ -163,7 +163,7 @@ function _iaReconcilePageLoadPersisted(\mysqli $db, string $identifier, string $
 $method = (string)($_SERVER['REQUEST_METHOD'] ?? 'GET');
 
 if ($method === 'POST' && (string)($_POST['action'] ?? '') === 'run') {
-    if (!validateCsrf((string)($_POST['csrf_token'] ?? ''))) {
+    if (!validateCsrfRequest((string)($_POST['csrf_token'] ?? ''))) {
         $errorMessage = 'CSRF token invalid — refresh the page and try again.';
     } else {
         $identifierRaw = (string)($_POST['identifier'] ?? '');
