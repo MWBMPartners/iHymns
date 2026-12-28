@@ -150,3 +150,7 @@ machine-detectable:
 | [D-104](104-large-screens-show-more-song-buttons.md) | 2026-12-28 | Mac and iPad show more song buttons directly than iPhone | In force, built (#2380) |
 | [D-105](105-admin-stays-signed-in-30-days-since-last-use-as-a-setting.md) | 2026-12-28 | Admin area stays signed in 30 days since last use, length as a setting; the 30-minute idle wipe goes | In force, not yet built (#2395) |
 | [D-106](106-signing-out-on-one-site-signs-out-all-sites.md) | 2026-12-28 | Signing out on one iHymns site signs out the admin area on the others | In force (#2395) |
+| [D-107](107-screen-connected-behaviour-is-a-setting-default-banner.md) | 2026-12-28 | When a screen connects, the behaviour is a setting (banner by default, start by itself, or icon only) | In force, not yet built (#2393) |
+| [D-108](108-one-show-on-tv-button-covers-apple-tv-and-screens.md) | 2026-12-28 | One 'Show on TV' button covers Apple TV and connected screens | In force, not yet built (#2393) |
+| [D-109](109-audience-screen-shows-a-copyright-line-on-the-first-section.md) | 2026-12-28 | Audience screen shows a small copyright line on the first section of songs in copyright | In force, not yet built (#2393) |
+| [D-110](110-google-cast-is-added-to-the-apple-apps-too.md) | 2026-12-28 | Google Cast is added to the Apple apps as well as Android | In force, not yet built (#2393) |
