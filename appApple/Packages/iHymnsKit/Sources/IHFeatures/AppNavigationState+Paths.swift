@@ -122,6 +122,10 @@ extension AppNavigationState {
                 // An open Duo or an iPad shows both columns, and the split view still writes `.sidebar` there
                 // when the song side pops, which must not wipe the pick (#2283 review).
                 if newValue == .sidebar, old == .detail {
+                    // S2 (#2403, D-125): while a page is still pushed on the song side (a song opened from a book, on its
+                    // way back), the split view reports `.sidebar` during the Back animation. That is the page leaving,
+                    // not the reader leaving the book, so the pick is kept; the next Back, from the book, clears it.
+                    if isCollapsed, self.depth(of: section) > 0 { return }
                     if isCollapsed { self.clearSelection(section) } else { self.compactColumn[section] = .sidebar }
                 } else {
                     self.compactColumn[section] = newValue

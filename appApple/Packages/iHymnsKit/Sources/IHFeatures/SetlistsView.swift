@@ -24,6 +24,8 @@ import SwiftUI
 public struct SetlistsView: View {
     private let rootViewModel: AppRootViewModel
 
+    @Environment(AppNavigationState.self) private var navigationState: AppNavigationState?
+    @Environment(\.isInAdaptiveShell) private var inShell
     @State private var isPresentingLogin = false
     @State private var isPresentingCreateAlert = false
     @State private var newSetlistName = ""
@@ -52,7 +54,7 @@ public struct SetlistsView: View {
                 SetlistDetailView(setlistId: setlist.id, rootViewModel: rootViewModel)
             }
             #if os(iOS) || os(macOS) || os(visionOS)
-            .safeAreaInset(edge: .bottom) { SetlistUndoBar(rootViewModel: rootViewModel) }
+            .safeAreaInset(edge: .bottom) { SetlistUndoBar(rootViewModel: rootViewModel).padding(.bottom, inShell ? (navigationState?.bottomStripHeight ?? 0) : 0) }
             .sheet(isPresented: $isPresentingRecentlyDeleted) {
                 RecentlyDeletedSetlistsView(rootViewModel: rootViewModel).ihSheetScope()
             }

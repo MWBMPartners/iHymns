@@ -39,3 +39,14 @@ struct SongButtonPlanTests {
         #expect(SongButtonPlan.showsMoreMenu(on: .phone, extrasInBar: false))
     }
 }
+
+@Suite("SongButtonPlan placement (#2403, D-130)")
+struct SongButtonPlacementTests {
+    @Test("wide and short (a large iPhone sideways) moves the buttons to the top bar; everything else keeps the bottom bar")
+    func placement() {
+        #expect(!SongButtonPlan.usesBottomBar(widthIsRegular: true, heightIsCompact: true))
+        #expect(SongButtonPlan.usesBottomBar(widthIsRegular: false, heightIsCompact: true))
+        #expect(SongButtonPlan.usesBottomBar(widthIsRegular: true, heightIsCompact: false))
+        #expect(SongButtonPlan.usesBottomBar(widthIsRegular: false, heightIsCompact: false))
+    }
+}

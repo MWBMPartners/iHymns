@@ -49,6 +49,7 @@ public struct SongComparisonView: View {
 
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     #endif
 
     /// Which page is showing in the compact/paged layout — irrelevant, and
@@ -73,7 +74,7 @@ public struct SongComparisonView: View {
             #if os(iOS)
             // D-118 and D-120 (#2403): Compare draws its own bottom buttons (Highlight Differences, Swap Sides), so
             // it is one of the open song pages: the strip lifts above them and the shell keeps the tab bar off it.
-            .registersAsSongPage(buttonsShown: true)
+            .registersAsSongPage(buttonsShown: buttonsAtBottom)
             #endif
     }
 
@@ -317,10 +318,19 @@ public struct SongComparisonView: View {
     private var toolbarPlacement: ToolbarItemPlacement {
         #if os(macOS)
         .primaryAction
+        #elseif os(iOS)
+        // S3 (#2403, D-130): the same rule as the song page.
+        buttonsAtBottom ? .bottomBar : .primaryAction
         #else
         .bottomBar
         #endif
     }
+
+    #if os(iOS)
+    private var buttonsAtBottom: Bool {
+        SongButtonPlan.usesBottomBar(widthIsRegular: horizontalSizeClass == .regular, heightIsCompact: verticalSizeClass == .compact)
+    }
+    #endif
 }
 
 /// `.page(indexDisplayMode:)` (`PageTabViewStyle`) is unavailable on macOS

@@ -135,9 +135,22 @@ public final class AppNavigationState {
     /// is the tab bar (measured). This extends D-120.
     public var bottomLift: CGFloat {
         let setlistBar = pageBottomBars.filter { inShownSection($0.key) }.map(\.value).max() ?? 0
-        if songPageShowing || setlistBar > 0 { return (songBottomButtonsShowing ? Self.songButtonsHeight : 0) + setlistBar }
-        return tabBarHeight
+        let lift: CGFloat
+        if songPageShowing {
+            // The tab bar is hidden on iPhone while a song shows; wide-and-short phones keep it and move the buttons up.
+            let tab = tabBarHiddenForSong ? 0 : tabBarHeight
+            lift = max(tab, songBottomButtonsShowing ? Self.songButtonsHeight : 0) + setlistBar
+        } else if setlistBar > 0 {
+            lift = setlistBar
+        } else {
+            lift = tabBarHeight
+        }
+        return min(lift, Self.maxBottomLift)
     }
+    /// The strip is never lifted higher than this, so it cannot reach the top bar sideways at the largest text sizes.
+    public static let maxBottomLift: CGFloat = 120
+    /// True while the shell hides the tab bar for an open song page (iPhone, narrow width). Set by the shell.
+    public var tabBarHiddenForSong = false
     /// The song page's bottom buttons are about 36 points high and never grow with text size (checked at the largest sizes).
     static let songButtonsHeight: CGFloat = 50
 

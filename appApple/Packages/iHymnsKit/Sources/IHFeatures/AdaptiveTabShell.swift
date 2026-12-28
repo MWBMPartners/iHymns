@@ -43,6 +43,9 @@ struct AdaptiveTabShell: View {
             ForEach(RootSection.allCases) { section in
                 Tab(section.title, systemImage: section.systemImage, value: section) {
                     sectionContent(section)
+                        // S1 (#2403, D-125): ordinary pages end above the now-playing strip, so their last rows can be scrolled
+                        // clear of it. Song pages leave their own room (`stripBottomMargin`), so they get none here.
+                        .contentMargins(.bottom, navigationState.songPageShowing ? 0 : navigationState.bottomStripHeight, for: .scrollContent)
                         // D-118 (#2403): on iPhone the tab bar is hidden while a song page or Compare is open, so it is
                         // never drawn over that page's bottom buttons. Decided here, from the list of open song
                         // pages, so it also holds for a song restored after the app was reopened.
@@ -58,6 +61,9 @@ struct AdaptiveTabShell: View {
             }
         }
         .tabViewStyle(.sidebarAdaptable)
+        .onChange(of: horizontalSizeClass == .compact && navigationState.songPageShowing, initial: true) { _, hidden in
+            navigationState.tabBarHiddenForSong = hidden
+        }
         .environment(\.isInAdaptiveShell, true)
         .modifier(BottomStatusHost(viewModel: viewModel, navigationState: navigationState))
         // Remember the place for the next launch, and put it back once when the shell first appears
@@ -250,7 +256,7 @@ private struct BottomStatusHost: ViewModifier {
     let viewModel: AppRootViewModel
     let navigationState: AppNavigationState
     /// D-120 and D-125 (#2403): the strip sits just above whatever is at the bottom: the song's buttons, a set-list
-    /// bar, or the tab bar (`AppNavigationState.bottomLift`). It never reaches the top, even in landscape with the live banner.
+    /// bar, or the tab bar (`AppNavigationState.bottomLift`). The lift is capped (`AppNavigationState.maxBottomLift`) so the strip stays clear of the top bar in landscape with large text.
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {

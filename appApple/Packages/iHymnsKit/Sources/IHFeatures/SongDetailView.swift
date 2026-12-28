@@ -129,6 +129,7 @@ public struct SongDetailView: View {
     @Environment(AppNavigationState.self) var navigationState: AppNavigationState?
     @Environment(\.songSideSection) var songSideSection
     @Environment(\.horizontalSizeClass) var horizontalSizeClass
+    @Environment(\.verticalSizeClass) var verticalSizeClass
     @State var companionKind: SongCompanionKind = .sheetMusic
     /// How far the words have scrolled; drives when the top bar may show the title (`SongHeaderRules`).
     @State var scrollOffset: Double = 0
@@ -186,7 +187,7 @@ public struct SongDetailView: View {
         .toolbarVisibility(buttonsHidden ? .hidden : .visible, for: .bottomBar)
         // D-118 and D-120 (#2403): this page is one entry in the shell's list of open song pages, so the now-playing
         // strip sits above the buttons while any page shows them, whichever song replaced which.
-        .registersAsSongPage(buttonsShown: !buttonsHidden)
+        .registersAsSongPage(buttonsShown: !buttonsHidden && SongButtonPlan.usesBottomBar(widthIsRegular: horizontalSizeClass == .regular, heightIsCompact: verticalSizeClass == .compact))
         // D-118: on iPhone (compact width) the tab bar is hidden while a song is open, so the song's own bottom
         // buttons are not drawn underneath it. Only the shell does that (from the page list of the section on
         // screen); a page of its own would re-add itself from a hidden tab (#2403, D-125). Back brings it back.
