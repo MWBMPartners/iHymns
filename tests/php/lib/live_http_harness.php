@@ -86,6 +86,26 @@ function lh_call(array $ctx, string $channel, string $action, array $o = []): ar
 }
 
 /** Seed: one church admin (token), one church, one venue, optional schedule, three songs. */
+/**
+ * A real page request (an admin page under /manage/), signed in by the browser cookie like a real browser (D-131 review).
+ * Options: cookie (the raw 64-hex token), post (form fields), query (e.g. '&tab=x'), method.
+ * Sends the same-origin header the CSRF check wants. Returns ['status', 'raw'].
+ */
+function lh_page(array $ctx, string $channel, string $path, array $o = []): array
+{
+    $url = $ctx['servers'][$channel] . $path . ($o['query'] ?? '');
+    $headers = ['X-Requested-With: XMLHttpRequest', 'X-Test-Remote-Addr: ' . ($o['ip'] ?? '10.0.0.1')];
+    $ch = curl_init($url);
+    $method = $o['method'] ?? (isset($o['post']) ? 'POST' : 'GET');
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_CUSTOMREQUEST => $method, CURLOPT_TIMEOUT => 30]);
+    if (!empty($o['cookie'])) { curl_setopt($ch, CURLOPT_COOKIE, 'ihymns_auth=' . $o['cookie']); }
+    if (isset($o['post'])) { curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($o['post'])); }
+    curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
+    $raw = (string)curl_exec($ch);
+    $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+    return ['status' => $status, 'raw' => $raw];
+}
+
 function lh_seed(array $ctx): array
 {
     $db = $ctx['db'];

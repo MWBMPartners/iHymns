@@ -1860,9 +1860,12 @@ export class UserAuth {
             'manage_entitlements', 'view_analytics',
             'run_db_install', 'drop_legacy_tables',
         ];
-        const canManage = loggedIn && manageEntitlements.some(
+        /* D-135: a church's Service leader (or church admin) with the plain 'user' role has no entitlement
+           above, but still needs the link to lead a service. The server says so in auth_me (`can_lead_services`,
+           from userCanLeadServicesOf: the ONE lookup the pages and the API use). */
+        const canManage = loggedIn && (manageEntitlements.some(
             ent => userHasEntitlement(ent, role)
-        );
+        ) || user?.can_lead_services === true);
         /* Manage now sits in the Operations group with Statistics
            (no longer needs its own divider) per the dropdown reorder
            in #582. Only the <li> itself toggles. */

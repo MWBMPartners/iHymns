@@ -4232,6 +4232,9 @@ if ($action !== null) {
                     'email_verified' => (bool)(int)$meRow['EmailVerified'],
                     'has_password'   => (string)$meRow['PasswordHash'] !== '',
                     'role'           => $authUser['Role'],
+                    /* D-135 (review S3): true when this person may run a church's live services (church admin or Service
+                       leader), so the web menu can show them the Manage link even with the plain 'user' role. */
+                    'can_lead_services' => !empty(userCanLeadServicesOf($meId)),
                     'avatar_service' => $authUser['AvatarService'] ?? null,   /* #616 */
                     ...apiAvatarPhotoField((int)$authUser['Id'], $authUser['AvatarService'] ?? null),   /* #2300 W11 */
                 ],
@@ -20603,7 +20606,8 @@ if ($action !== null) {
                 $orgRes = $db->query('SELECT Id, Name FROM tblOrganisations WHERE IsActive = 1 ORDER BY Name ASC');
                 $orgPairs = $orgRes ? $orgRes->fetch_all(MYSQLI_ASSOC) : [];
             } else {
-                $adminOrgIds = userIsOrgAdminOf($userId);
+                /* Church admins AND people marked Service leader (D-135, review S4): the one shared lookup. */
+                $adminOrgIds = userCanLeadServicesOf($userId);
                 if ($adminOrgIds === []) {
                     sendJson(['organisations' => []]);
                     break;

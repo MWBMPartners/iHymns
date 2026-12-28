@@ -18,6 +18,7 @@ require_once $repo . '/appWeb/public_html/includes/organisation_validation.php';
 ok(in_array('service_leader', ORG_MEMBER_ROLES, true), 'the role list names service_leader');
 ok(orgMemberRoleLabel('service_leader') === 'Service leader', 'the plain label is "Service leader"');
 ok(orgMemberRoleLabel('owner') === 'Owner' && orgMemberRoleLabel('nonsense') === 'nonsense', 'other labels, and unknown values pass through');
+ok(str_contains((string)file_get_contents($repo . '/appWeb/public_html/js/modules/user-auth.js'), 'can_lead_services'), 'the web menu reads auth_me can_lead_services to show the Manage link to a Service leader');
 ok(strlen('service_leader') <= 20, 'the value fits the Role column (VARCHAR(20))');
 
 $ctx = lh_boot('ihymns_t2423_leader');
@@ -94,6 +95,28 @@ try {
     ok($bad['status'] === 400, 'an unknown role is refused');
     $mk2 = lh_call($ctx, 'alpha', 'org_admin_member_role_change', ['bearer' => $memberTok, 'body' => ['org_id' => 1, 'user_id' => 12, 'member_role' => 'service_leader']]);
     ok($mk2['status'] === 403, 'a member cannot mark themselves');
+
+    /* ---- the venue list (review S4): the API twin of the Lead a service page uses the SAME lookup ---- */
+    $ov = lh_call($ctx, 'alpha', 'org_venues', ['bearer' => $leaderTok]);
+    $ovIds = array_map(static fn($o) => (int)($o['id'] ?? $o['orgId'] ?? $o['Id'] ?? 0), $ov['data']['organisations'] ?? []);
+    ok($ov['status'] === 200 && $ovIds === [1], 'a Service leader sees their own church and its venues in org_venues (got ' . json_encode($ovIds) . ')');
+    $ovo = lh_call($ctx, 'alpha', 'org_venues', ['bearer' => $otherTok]);
+    $ovoIds = array_map(static fn($o) => (int)($o['id'] ?? $o['orgId'] ?? $o['Id'] ?? 0), $ovo['data']['organisations'] ?? []);
+    ok($ovoIds === [2], "another church's leader sees only their own church (got " . json_encode($ovoIds) . ')');
+    $ovm = lh_call($ctx, 'alpha', 'org_venues', ['bearer' => $memberTok]);
+    ok(($ovm['data']['organisations'] ?? null) === [], 'an ordinary member gets an empty list');
+
+    /* ---- the Manage link and the dashboard door (review S3) ---- */
+    $me = lh_call($ctx, 'alpha', 'auth_me', ['bearer' => $leaderTok]);
+    ok(($me['data']['user']['can_lead_services'] ?? null) === true, 'auth_me tells a Service leader (plain user role) they can lead services');
+    $mm = lh_call($ctx, 'alpha', 'auth_me', ['bearer' => $memberTok]);
+    ok(($mm['data']['user']['can_lead_services'] ?? null) === false, 'auth_me says false for an ordinary member');
+    $pl = lh_page($ctx, 'alpha', '/manage/index.php', ['cookie' => $leaderTok]);
+    ok($pl['status'] === 200, 'a Service leader can open /manage/ (status ' . $pl['status'] . ')');
+    $pm = lh_page($ctx, 'alpha', '/manage/index.php', ['cookie' => $memberTok]);
+    ok($pm['status'] === 403, 'an ordinary member still gets 403 on /manage/ (status ' . $pm['status'] . ')');
+    $pll = lh_page($ctx, 'alpha', '/manage/service-lead.php', ['cookie' => $leaderTok]);
+    ok($pll['status'] === 200, 'a Service leader can open the Lead a church service page (status ' . $pll['status'] . ')');
 
     /* ---- end ---- */
     $en = lh_call($ctx, 'alpha', 'service_session_end', ['bearer' => $leaderTok, 'body' => ['sessionId' => $sid]]);

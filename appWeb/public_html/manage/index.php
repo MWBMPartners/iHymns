@@ -38,6 +38,12 @@ $_canManage = false;
 foreach ($_manageEntitlements as $_e) {
     if (userHasEntitlement($_e, $_role)) { $_canManage = true; break; }
 }
+/* D-135 (review S3): a church's Service leader (or church admin) with the plain 'user' role holds none of the
+   entitlements above, but is let in so the menu's Lead a church service page is reachable. The dashboard cards
+   are each gated by their own entitlement, so they see none of the admin ones. */
+if (!$_canManage && function_exists('userCanLeadServicesOf')) {
+    $_canManage = !empty(userCanLeadServicesOf((int)($currentUser['id'] ?? 0)));
+}
 if (!$_canManage) {
     /* The dashboard opens for ANY of several entitlements, so there is no one
        permission to name. "Back to dashboard" would point at this same page,
