@@ -196,6 +196,10 @@ public struct RootContainerView: View {
                 if let song = nowPlayingViewModel.currentSong {
                     NavigationStack { SongDetailView(songId: song.songId, rootViewModel: viewModel) }
                         .remoteLinkPrompts(rootViewModel: viewModel)
+                        // Stated again inside the sheet: the song screen needs the player and must never rely on inheritance (review round 2).
+                        .environment(nowPlayingViewModel)
+                        .environment(navigationState)
+                        .environment(\.ihPromptWindow, promptWindowId)
                 }
             }
             // #186 — a deep link lands in its own sheet on Mac and Vision, and for every link that is not
@@ -203,6 +207,9 @@ public struct RootContainerView: View {
             .sheet(item: $presentedDeepLink) { presentation in
                 DeepLinkDestinationView(link: presentation.link, rootViewModel: viewModel)
                     .remoteLinkPrompts(rootViewModel: viewModel)
+                    .environment(nowPlayingViewModel)
+                    .environment(navigationState)
+                    .environment(\.ihPromptWindow, promptWindowId)
             }
             .onChange(of: incomingDeepLink) { _, newValue in
                 guard let newValue else { return }
