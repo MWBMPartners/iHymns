@@ -176,6 +176,18 @@
         };
     }
 
+    /**
+     * May a download use this connection? Only the "Wi-Fi only" choice ever says no, and only when the browser says the
+     * connection is a mobile one (or the person's data saver is on). A browser that does not say (Safari, Firefox) cannot be held to it.
+     * @param {{mobileData?:string}} settings as returned by normaliseSettings
+     * @param {?{type?:string, saveData?:boolean}} connection navigator.connection, or null
+     */
+    function connectionAllows(settings, connection) {
+        if (!settings || settings.mobileData !== 'wifi-only') return true;
+        var metered = !!connection && (connection.type === 'cellular' || connection.saveData === true);
+        return !metered;
+    }
+
     /** The name a Background Fetch is registered under. It carries the job and the generation, so a late result can be told apart. */
     function backgroundId(jobId, generation) { return BG_PREFIX + jobId + '-g' + generation; }
     /** Read a name made by backgroundId; null when it is not one of ours. */
@@ -400,6 +412,60 @@
             if (isRunnable(after.state)) drain();
         }
 
+        /**
+         * Remove one songbook from this device: stop its downloads, forget which of its songs were saved, and empty the stored
+         * songs, all in ONE step under the lock, so the "saved" list can never say a song is there when it is not.
+         * @param {string} songbook
+         * @param {?function} clearContent  removes that book's stored songs (called under the lock)
+         */
+        async function evictSongbook(songbook, clearContent) {
+            var want = String(songbook || '').toUpperCase();
+            var spellings = {};
+            spellings[songbook] = true; spellings[want] = true;
+            var jobs = await deps.store.listJobs();
+            for (var i = 0; i < jobs.length; i++) {
+                if (String(jobs[i].songbook).toUpperCase() !== want) continue;
+                spellings[jobs[i].songbook] = true;
+                abort(jobs[i].id);
+                await abortBackground(jobs[i]);
+            }
+            await lock(async function () {
+                var now = await deps.store.listJobs();
+                for (var k = 0; k < now.length; k++) {
+                    if (String(now[k].songbook).toUpperCase() === want) await deps.store.deleteJob(now[k].id);
+                }
+                var names = Object.keys(spellings);
+                for (var n = 0; n < names.length; n++) await deps.store.clearSaved(names[n]);
+                if (clearContent) await clearContent();
+            });
+            await publish();
+        }
+
+        /**
+         * The saved list is only a note. Check it against the stored songs (when the worker can list them) and forget every note
+         * that no longer has a song behind it, so those songs are fetched again. Never throws; when unsure, trust the note.
+         */
+        async function reconcileSaved(songbook, saved) {
+            if (!deps.listSavedIds) return saved;
+            var present = null;
+            try { present = await deps.listSavedIds(); } catch (e) { present = null; }
+            if (!present) return saved;
+            var stale = Object.keys(saved).filter(function (id) { return !present.has(id); });
+            if (!stale.length) return saved;
+            await deps.store.deleteSaved(songbook, stale);
+            var kept = {};
+            Object.keys(saved).forEach(function (id) { if (present.has(id)) kept[id] = saved[id]; });
+            return kept;
+        }
+
+        /** Does the person's "Wi-Fi only" choice stop a download right now? */
+        async function connectionBlocks() {
+            if (!deps.connection) return false;
+            var conn = null;
+            try { conn = deps.connection(); } catch (e) { conn = null; }
+            return !connectionAllows(await getSettings(), conn);
+        }
+
         async function alertFinished(job) {
             if (!deps.showAlert || !deps.alertContext) return;
             var plan = finishAlertPlan(job, await getSettings(), await deps.alertContext());
@@ -458,6 +524,7 @@
                 if (job.bgFetchId) return;                 /* the browser is fetching it: nothing for the worker to do */
                 if ((await deps.store.getGeneration()) !== job.generation) { await deps.store.deleteJob(id); await publish(); return; }
                 if (!enoughSpace(await deps.freeSpace())) { await setState(id, STATE.WAITING_SPACE, 'space'); return; }
+                if (await connectionBlocks()) { await setState(id, STATE.WAITING_CONNECTION, 'wifi-only'); return; }
                 job.state = STATE.DOWNLOADING; job.problem = null;
                 await save(job);
 
@@ -468,7 +535,7 @@
                     if (m.res.status === 404) { job.queue = []; job.total = 0; job.state = STATE.FINISHED; job.problem = 'empty'; await save(job); return; }
                     if (m.res.status !== 200) { await failJob(job, 'manifest'); return; }
                     job.scope = m.res.scope || null;
-                    var saved = await deps.store.getSaved(job.songbook);
+                    var saved = await reconcileSaved(job.songbook, await deps.store.getSaved(job.songbook));
                     var songs = (m.res.body && m.res.body.songs) || [];
                     job.manifest = songs;
                     job.total = songs.length;
@@ -488,6 +555,7 @@
                         continue;
                     }
                     if (!enoughSpace(await deps.freeSpace())) { await setState(id, STATE.WAITING_SPACE, 'space'); return; }
+                    if (await connectionBlocks()) { await setState(id, STATE.WAITING_CONNECTION, 'wifi-only'); return; }
                     var ids = nextBatch(job.queue);
                     var r = await tryRequest(job, ctl, function () { return deps.fetchBatch(job.songbook, ids, ctl.signal); }, ids);
                     if (r.stop) return;
@@ -600,29 +668,41 @@
         async function finishOrRecheck(job, ctl) {
             var m;
             try { m = await deps.fetchManifest(job.songbook, ctl.signal); } catch (e) { m = null; }
-            var saved = await deps.store.getSaved(job.songbook);
+            var saved = await reconcileSaved(job.songbook, await deps.store.getSaved(job.songbook));
             var songs = (m && m.status === 200 && m.body && m.body.songs) || null;
-            if (songs && acceptReply(job, await deps.store.getGeneration(), m.scope)) {
-                var again = planNeeded(songs, saved).filter(function (x) { return !(job.failedIds && job.failedIds.indexOf(x) !== -1); });
-                if (again.length && job.pass < 1) {
-                    job.pass = 1; job.queue = again; job.total = songs.length;
-                    await save(job);
-                    return false;
+            var finished = null;
+            /* The check took time: the person may have cancelled, paused or signed out meanwhile. Re-read the job and the
+               generation under the lock before writing anything, so a stop is never turned into "finished" (and no alert). */
+            var carryOn = await lock(async function () {
+                var fresh = await deps.store.getJob(job.id);
+                if (!fresh || fresh.state !== STATE.DOWNLOADING) return 'stop';
+                if (fresh.generation !== (await deps.store.getGeneration())) return 'stop';
+                if (songs && acceptReply(fresh, await deps.store.getGeneration(), m.scope)) {
+                    var again = planNeeded(songs, saved).filter(function (x) { return !(fresh.failedIds && fresh.failedIds.indexOf(x) !== -1); });
+                    if (again.length && fresh.pass < 1) {
+                        fresh.pass = 1; fresh.queue = again; fresh.total = songs.length;
+                        await save(fresh);
+                        return 'again';
+                    }
+                    fresh.updateAvailable = again.length;
                 }
-                job.updateAvailable = again.length;
-            }
-            job.state = (job.failed > 0) ? STATE.FINISHED_PROBLEMS : STATE.FINISHED;
-            job.problem = null;
-            await save(job);
-            if (deps.onJobDone) { try { await deps.onJobDone(job); } catch (e) { /* extras never fail a finished download */ } }
-            try { await alertFinished(job); } catch (e) { /* an alert is a courtesy; it never fails a finished download */ }
+                fresh.state = (fresh.failed > 0) ? STATE.FINISHED_PROBLEMS : STATE.FINISHED;
+                fresh.problem = null;
+                await save(fresh);
+                finished = fresh;
+                return 'done';
+            });
+            if (carryOn === 'again') return false;
+            if (carryOn === 'stop' || !finished) return true;
+            if (deps.onJobDone) { try { await deps.onJobDone(finished); } catch (e) { /* extras never fail a finished download */ } }
+            try { await alertFinished(finished); } catch (e) { /* an alert is a courtesy; it never fails a finished download */ }
             return true;
         }
 
         return {
             start: start, pause: pause, resume: resume, cancel: cancel,
             resumeAll: resumeAll, clearAll: clearAll, publish: publish, whenIdle: whenIdle,
-            setSettings: setSettings, getSettings: getSettings, handOffAll: handOffAll, finishBackground: finishBackground,
+            evictSongbook: evictSongbook, setSettings: setSettings, getSettings: getSettings, handOffAll: handOffAll, finishBackground: finishBackground,
             list: async function () { return (await deps.store.listJobs()).map(publicJob); }
         };
     }
@@ -639,6 +719,7 @@
             getSaved: async function (book) { return clone(saved[book]) || {}; },
             putSaved: async function (book, map) { saved[book] = Object.assign(saved[book] || {}, map); },
             deleteSaved: async function (book, ids) { ids.forEach(function (i) { if (saved[book]) delete saved[book][i]; }); },
+            clearSaved: async function (book) { delete saved[book]; },
             clearAll: async function () { jobs = {}; saved = {}; },
             getGeneration: async function () { return generation; },
             setGeneration: async function (n) { generation = n; },
@@ -651,7 +732,7 @@
         MSG: MSG, STATE: STATE, BATCH_SIZE: BATCH_SIZE, MAX_ATTEMPTS: MAX_ATTEMPTS, MIN_FREE_BYTES: MIN_FREE_BYTES,
         isRunnable: isRunnable, isFinal: isFinal, planNeeded: planNeeded, nextBatch: nextBatch,
         retryPlan: retryPlan, acceptReply: acceptReply, mayRemoveSaved: mayRemoveSaved, enoughSpace: enoughSpace,
-        normaliseSettings: normaliseSettings, finishAlertPlan: finishAlertPlan, backgroundFetchPlan: backgroundFetchPlan,
+        normaliseSettings: normaliseSettings, connectionAllows: connectionAllows, finishAlertPlan: finishAlertPlan, backgroundFetchPlan: backgroundFetchPlan,
         backgroundId: backgroundId, parseBackgroundId: parseBackgroundId, idsFromBatchUrl: idsFromBatchUrl,
         publicJob: publicJob, createMutex: createMutex, createDownloadManager: createDownloadManager,
         createMemoryStore: createMemoryStore

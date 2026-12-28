@@ -83,6 +83,10 @@
                     return Promise.all(ids.map(function (id) { return wrap(s.saved.delete(book + SEP + id)); }));
                 }).then(function () {});
             },
+            clearSaved: function (book) {
+                var range = IDBKeyRange.bound(book + SEP, book + SEP + '\uffff');
+                return tx(['saved'], 'readwrite', function (s) { return wrap(s.saved.delete(range)); }).then(function () {});
+            },
             clearAll: function () {
                 return tx(['jobs', 'saved'], 'readwrite', function (s) { return Promise.all([wrap(s.jobs.clear()), wrap(s.saved.clear())]); }).then(function () {});
             },

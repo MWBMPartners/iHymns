@@ -72,6 +72,9 @@ export function describeJob(job, opts = {}) {
         case 'waiting-space':
             return { ...base, text: `${job.name} is waiting for space on this device. Free some space, then tap Resume.`, canResume: true, canCancel: true, tone: 'warn' };
         case 'waiting-connection':
+            if (job.problem === 'wifi-only') {
+                return { ...base, text: `${job.name} is waiting for Wi-Fi (your "Wi-Fi only" choice) · ${n(job.done)} of ${n(job.total)}`, canCancel: true, tone: 'warn' };
+            }
             return { ...base, text: `${job.name} is waiting for a connection · ${n(job.done)} of ${n(job.total)}`, canPause: true, canCancel: true, tone: 'warn' };
         case 'finished':
             return { ...base, text: `${job.name} saved for offline use · ${n(job.total)} songs`, showBar: false, tone: 'done' };
@@ -281,7 +284,12 @@ export function bootDownloads() {
     /* W4: the worker needs the person's switches, and needs to know when the person leaves so it can hand a running download
        to the browser. Both are best effort: a failure here never touches the download itself. */
     sendDownloadSettings();
-    if (typeof window !== 'undefined') window.addEventListener(EVT_PROFILE_APPLIED, () => { sendDownloadSettings(); });
+    /* profile-sync dispatches this on `document` (like settings.js listens), so it must be heard there. */
+    if (typeof document !== 'undefined') document.addEventListener(EVT_PROFILE_APPLIED, () => { sendDownloadSettings(); });
+    /* "Wi-Fi only": when the browser reports a change of connection, ask the worker to look again (it carries on if allowed now). */
+    if (typeof navigator !== 'undefined' && navigator.connection && typeof navigator.connection.addEventListener === 'function') {
+        navigator.connection.addEventListener('change', () => { send({ type: DOWNLOAD_MSG.STATUS }); });
+    }
     if (typeof document !== 'undefined') {
         document.addEventListener('visibilitychange', () => {
             if (document.visibilityState === 'hidden' && hasRunningDownload()) send({ type: DOWNLOAD_MSG.LEAVING });

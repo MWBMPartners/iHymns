@@ -1017,6 +1017,20 @@ function swDownloads() {
             const t = setTimeout(resolve, ms);
             if (signal) signal.addEventListener('abort', () => { clearTimeout(t); resolve(); }, { once: true });
         }),
+        /* "Wi-Fi only" (D-128): what the browser says about the connection, where it says anything (Chrome family). */
+        connection: () => (typeof navigator !== 'undefined' && navigator.connection) ? navigator.connection : null,
+        /* The songs really in the saved bucket, so the manager's own list of "saved" songs can be checked against it. */
+        listSavedIds: async () => {
+            const ids = new Set();
+            const keys = await (await caches.open(SAVED_CACHE)).keys();
+            for (const req of keys) {
+                try {
+                    const u = new URL(req.url);
+                    if (u.pathname === '/api' && u.searchParams.get('page') === 'song' && u.searchParams.get('id')) ids.add(u.searchParams.get('id'));
+                } catch (e) { /* not a song address */ }
+            }
+            return ids;
+        },
         freeSpace: async () => {
             try {
                 const est = await navigator.storage.estimate();
@@ -2345,6 +2359,23 @@ self.addEventListener('message', (event) => {
     }
 
     /*
+     * Settings "Clear cache" (#2416 review S2): empty EVERY cache, through the download manager, so its list of saved songs
+     * and any running download go in the same step (stop, raise the generation, then clear). Answers CACHES_CLEARED.
+     */
+    if (event.data.type === 'CLEAR_ALL_CACHES') {
+        event.waitUntil((async () => {
+            const clearContent = async () => {
+                for (const name of await caches.keys()) {
+                    try { await caches.delete(name); } catch (err) { console.warn('[SW] CLEAR_ALL_CACHES failed for', name, err); }
+                }
+            };
+            const mgr = swDownloads();
+            if (mgr) await mgr.clearAll('cache-cleared', clearContent); else await clearContent();
+            notifyClients({ type: 'CACHES_CLEARED' });
+        })());
+    }
+
+    /*
      * Download manager commands (#2416 W2). Pages send these; the manager in this worker does the work.
      *   { type: 'DOWNLOAD_START',  songbook, name, includeFiles? }
      *   { type: 'DOWNLOAD_PAUSE' | 'DOWNLOAD_RESUME' | 'DOWNLOAD_CANCEL', jobId }
@@ -2371,7 +2402,7 @@ self.addEventListener('message', (event) => {
     /* W4: the page tells the worker the person's download switches (finish alert, progress card, mobile data). They live in
        the page's storage, which a worker cannot read, so they are passed over and kept in the worker's own saved state. */
     if (event.data.type === 'DOWNLOAD_SETTINGS' && event.data.settings && typeof event.data.settings === 'object') {
-        swKeepAliveFor(event, (mgr) => mgr.setSettings(event.data.settings));
+        swKeepAliveFor(event, async (mgr) => { await mgr.setSettings(event.data.settings); await mgr.resumeAll(); });
     }
     /* W4: the person has left the page. Hand the rest of any running download to the browser (Background Fetch), if it has one. */
     if (event.data.type === 'DOWNLOAD_LEAVING') {
@@ -2760,8 +2791,10 @@ self.addEventListener('message', (event) => {
         const songbook = event.data.songbook;
         if (!/^[A-Za-z0-9_-]{1,16}$/.test(songbook)) return;
         const book = songbook.toUpperCase();
-        (async () => {
+        event.waitUntil((async () => {
             let removed = 0;
+            /* The stored songs go in the manager's own step (under its lock), so its list of saved songs is emptied with them. */
+            const clearContent = async () => {
             for (const cacheName of [RECENT_CACHE, SAVED_CACHE]) {
                 try {
                     const songs = await caches.open(cacheName);
@@ -2780,8 +2813,11 @@ self.addEventListener('message', (event) => {
                     }
                 }
             } catch {}
+            };
+            const mgr = swDownloads();
+            if (mgr) await mgr.evictSongbook(book, clearContent); else await clearContent();
             notifyClients({ type: 'SONGBOOK_EVICTED', songbook, removed });
-        })();
+        })());
     }
 
     /* Report total bytes cached per songbook across both caches (#401).

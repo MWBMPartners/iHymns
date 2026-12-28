@@ -1093,9 +1093,10 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'avatar.php';   /* #2300 W
                 <label class="form-check-label" for="setting-offline-progress-push">
                     <strong>Let iHymns update the download card on my phone&rsquo;s Lock Screen</strong>
                     <small class="text-muted d-block" id="setting-offline-progress-push-help">
-                        For the iHymns app on iPhone and iPad. When this is on, the app tells our server which songbook is
-                        downloading and how far it has got (never song titles), so the card can keep counting while the app is
-                        asleep. The website does not use this choice.
+                        For the iHymns app on iPhone and iPad. If you turn this on, the app will tell our server which songbook is
+                        downloading, how many songs are saved and the address Apple gives for that card (never song titles).
+                        Until the apps do this, turning it on only saves your choice, and nothing is sent to us for it.
+                        The website does not use this choice.
                     </small>
                 </label>
                 <div class="settings-item-badge mt-2"><?= settingsRegistryBadge('offline.progressPush') ?></div>

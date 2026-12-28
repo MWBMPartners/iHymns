@@ -94,10 +94,14 @@ export function wireOfflineSwitches(doc, deps) {
     const say = (text) => { if (alertNote) alertNote.textContent = text || ''; };
 
     if (alertBox) {
-        /* A switch that is on but whose permission was withdrawn in the browser is shown OFF (and left stored: the person decides). */
-        const allowed = notificationsSupported(notification) && notification.permission !== 'denied';
-        alertBox.checked = readSwitch(STORAGE_OFFLINE_FINISH_ALERT, storage) && allowed;
-        if (!notificationsSupported(notification)) {
+        /* A switch that is on in the account but where THIS browser has not given permission (blocked, or never asked: a second
+           device) is shown OFF, with a note, and left stored: the person decides. Turning it on here asks. */
+        const supported = notificationsSupported(notification);
+        const allowed = supported && notification.permission === 'granted';
+        const wasOn = readSwitch(STORAGE_OFFLINE_FINISH_ALERT, storage);
+        alertBox.checked = wasOn && allowed;
+        if (wasOn && supported && !allowed) say('This is on for your account but needs permission on this device. Turn it on here to allow notices.');
+        if (!supported) {
             alertBox.disabled = true;
             say(finishAlertRefusal('unsupported'));
         }

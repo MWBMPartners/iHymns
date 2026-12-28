@@ -24,6 +24,8 @@ import {
     STORAGE_LINK_EMPHASIS,
     STORAGE_OFFLINE_INCLUDE_AUDIO,
     STORAGE_OFFLINE_MOBILE_DATA,
+    STORAGE_OFFLINE_FINISH_ALERT,
+    STORAGE_OFFLINE_PROGRESS_PUSH,
     STORAGE_LIVE_IDLE_TIMEOUT_MINS,
     CACHE_SONGS_SAVED,
     CACHE_SONGS_RECENT,
@@ -1089,6 +1091,8 @@ export class Settings {
             mobileDataSelect.addEventListener('change', () => {
                 const v = MOBILE_DATA_CHOICES.includes(mobileDataSelect.value) ? mobileDataSelect.value : MOBILE_DATA_DEFAULT;
                 try { localStorage.setItem(STORAGE_OFFLINE_MOBILE_DATA, v); } catch { /* private mode: the choice lasts until the page closes */ }
+                /* The worker cannot read this page's storage: tell it now, so a download on mobile data stops or carries on at once. */
+                sendDownloadSettings(localStorage);
             });
         }
 
@@ -1239,11 +1243,26 @@ export class Settings {
         const clearCacheBtn = document.getElementById('clear-cache-btn');
         if (clearCacheBtn) {
             clearCacheBtn.addEventListener('click', async () => {
-                if ('caches' in window) {
-                    const keys = await caches.keys();
-                    await Promise.all(keys.map(key => caches.delete(key)));
-                    this.app.showToast('Cache cleared successfully', 'success');
+                if (!('caches' in window)) return;
+                const controller = navigator.serviceWorker?.controller;
+                if (controller) {
+                    /* Through the worker (#2416): it stops any download, forgets what it had saved and empties every cache in one step. */
+                    const answered = new Promise((resolve) => {
+                        const onMsg = (ev) => {
+                            if (ev.data?.type !== 'CACHES_CLEARED') return;
+                            navigator.serviceWorker.removeEventListener('message', onMsg);
+                            resolve(true);
+                        };
+                        navigator.serviceWorker.addEventListener('message', onMsg);
+                        setTimeout(() => { navigator.serviceWorker.removeEventListener('message', onMsg); resolve(false); }, 8000);
+                    });
+                    controller.postMessage({ type: 'CLEAR_ALL_CACHES' });
+                    if (await answered) { this.app.showToast('Cache cleared successfully', 'success'); return; }
                 }
+                /* No worker (or it did not answer): clear what this page can reach. */
+                const keys = await caches.keys();
+                await Promise.all(keys.map(key => caches.delete(key)));
+                this.app.showToast('Cache cleared successfully', 'success');
             });
         }
 
@@ -1328,6 +1347,13 @@ export class Settings {
                     localStorage.removeItem(STORAGE_TRANSITION);
                     localStorage.removeItem(STORAGE_AUTO_UPDATE_SONGS);
                     localStorage.removeItem(Settings.CONSENT_KEY);
+                    /* The download switches and the mobile-data choice (#2416): back to their defaults (both switches OFF, any connection). */
+                    localStorage.removeItem(STORAGE_OFFLINE_FINISH_ALERT);
+                    localStorage.removeItem(STORAGE_OFFLINE_PROGRESS_PUSH);
+                    localStorage.removeItem(STORAGE_OFFLINE_MOBILE_DATA);
+                    this.app.syncStorage(STORAGE_OFFLINE_FINISH_ALERT);
+                    this.app.syncStorage(STORAGE_OFFLINE_PROGRESS_PUSH);
+                    sendDownloadSettings(localStorage);
                     /* Clear shared subdomain cookie (#133) */
                     this.app.subdomainSync?.clear();
                     /* #2143 — record a deletion for exactly the shared settings removed above, so
