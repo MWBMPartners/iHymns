@@ -17,6 +17,13 @@ enum ReadingChromeRules {
     /// Smaller movements than this (a finger resting, a bounce) change nothing.
     static let minimumMove: Double = 12
 
+    /// How far the words can scroll, in the units the tracker uses (the offset plus the top bar's inset).
+    /// `containerSize` already leaves out the bars, so the end is simply the content height minus it;
+    /// adding the bar insets again made the end too far away and let a bounce count as scrolling (review round 2).
+    static func maxOffset(contentHeight: Double, containerHeight: Double) -> Double {
+        max(contentHeight - containerHeight, 0)
+    }
+
     /// Follows the words as they scroll and says whether the buttons should be hidden.
     ///
     /// DETAILED (review S2): the distance is added up from the point where the scroll last changed
@@ -86,8 +93,8 @@ private struct ReadingScrollTracker: ViewModifier {
         content
             .onScrollGeometryChange(for: ReadingScrollReport.self) { geometry in
                 let top = geometry.contentInsets.top
-                let end = geometry.contentSize.height + geometry.contentInsets.bottom - geometry.containerSize.height
-                return ReadingScrollReport(offset: Double(geometry.contentOffset.y + top), maxOffset: Double(end + top))
+                let end = ReadingChromeRules.maxOffset(contentHeight: Double(geometry.contentSize.height), containerHeight: Double(geometry.containerSize.height))
+                return ReadingScrollReport(offset: Double(geometry.contentOffset.y + top), maxOffset: end)
             } action: { _, new in
                 offset = new.offset
                 set(tracker.scrolled(to: new.offset, maxOffset: new.maxOffset, enabled: fadeEnabled, voiceOverRunning: voiceOverRunning))
