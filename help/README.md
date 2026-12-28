@@ -18,7 +18,7 @@
 | [Set Lists](setlists.md) | Build a running order, follow it hands-free while you lead, and share it with your team |
 | [Setlist Templates & Service Plans](setlist-templates.md) | Reuse the shape of a service and drop your songs into it |
 | [Exporting](exporting.md) | Download song words into your projection software's format |
-| [Live Follow & Live Services](live-follow.md) | Follow a worship leader — or your church's service — live on your own device |
+| [Go Live and church services](live-follow.md) | Follow a worship leader — or your church's service — live on your own device |
 | [Requesting a Song](requesting-a-song.md) | Ask for a missing song and track what happened to your request |
 | [Notifications](notifications.md) | Get notified on this device for announcements and updates |
 | [Settings](settings.md) | Where each setting is, and what the small labels beside them mean |

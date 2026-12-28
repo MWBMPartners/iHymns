@@ -71,8 +71,10 @@ const run = () => {
     const files = [
         ...walk(web, ['.php', '.js']),
         ...walk(path.join(repo, 'wiki'), ['.md']),
+        ...walk(path.join(repo, 'help'), ['.md']),   /* the user guides the app's Help pages show (review item 8) */
         ...['README.md'].map(f => path.join(repo, f)).filter(f => fs.existsSync(f)),
     ];
+    if (!files.some(f => f.includes(`${path.sep}help${path.sep}live-follow.md`))) fail('the help guides were not scanned');
     if (files.length < 100) fail('expected to scan the whole web app, found only ' + files.length + ' files');
     for (const f of files) {
         const ext = path.extname(f);
@@ -81,7 +83,7 @@ const run = () => {
     }
 
     // The guard can fail: feed it sentences that must be caught and ones that must pass.
-    const must = ['Tap Join a live service now', '<h1>Projector Screen</h1>', "'Quick Live Follow'", 'Service Mode is on'];
+    const must = ['Tap Join a live service now', 'Leading with Live Follow', 'Lead a Service from a phone', '<h1>Projector Screen</h1>', "'Quick Live Follow'", 'Service Mode is on'];
     const mustNot = ['Join live', 'Church service screen', 'Service mode (set list)', '// Service Mode history note', '/* Live Follow */ x', '/manage/service-projection'];
     for (const t of must) if (findOldNames(stripComments(t, '.php')).length === 0) fail('guard missed: ' + t);
     for (const t of mustNot) if (findOldNames(stripComments(t, '.php')).length !== 0) fail('guard wrongly flagged: ' + t);

@@ -591,10 +591,11 @@ return [
          * 1d. Misc public API, API-parity spillover — 8 (§2.5 six + 2 the
          * inventory missed).
          *
-         * `regions` (api.php:5349) and `scripts` (api.php:5302) are the read
-         * side of the seed-only reference tables tblRegions /
-         * tblLanguageScripts. Neither appears anywhere in js/, manage/,
-         * includes/, appApple or appAndroid. Found by THIS guard.
+         * `scripts` (api.php) is the read side of the seed-only reference
+         * table tblLanguageScripts and appears nowhere in js/, manage/,
+         * includes/, appApple or appAndroid. (`regions` gained a caller and
+         * was removed from this list by the self-cleaning rule.) Found by
+         * THIS guard.
          * --------------------------------------------------------------- */
         'song_by_identifier'    => 'deliberate API parity; dormancy note in api-docs.yaml is remediation X7',
         /* #1741 P2-B — person_by_identifier is the shipped-Apple-contract
@@ -608,7 +609,7 @@ return [
            (the print `logo` block's org/logo resolution, §6.3 of the plan). */
         'songs_by_tag'         => 'deliberate API parity; superseded for the web by ?page=tag (#1637); X7 adds the yaml note',
         'song_revisions'       => 'deliberate API parity; dormancy note in api-docs.yaml is remediation X7',
-        'regions'              => 'deliberate API/native parity read of the seed-only tblRegions. Found by THIS guard, not by the 2026-07-30 inventory',
+        'admin_access_check'   => 'deliberate API twin (rule #48) of the /manage/access-check page, which calls the shared report builder directly; no web caller by design (#2419 phase 1)',
         'scripts'              => 'deliberate API/native parity read of the seed-only tblLanguageScripts. Found by THIS guard, not by the 2026-07-30 inventory',
 
         /* --------------------------------------------------------------- */

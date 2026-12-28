@@ -62,17 +62,9 @@ if (!function_exists('logActivity')) { function logActivity(string $a, string $t
 if (!function_exists('appCanonicalHost')) { function appCanonicalHost(): string { return 'example.test'; } }
 if (!function_exists('roleLevel')) { function roleLevel(string $r): int { return ['user' => 1, 'editor' => 2, 'admin' => 3, 'global_admin' => 4][$r] ?? 0; } }
 if (!function_exists('userHasEntitlement')) { function userHasEntitlement(string $e, ?string $r): bool { return in_array($r, ['admin', 'global_admin'], true); } }
-if (!function_exists('notifyUser')) { function notifyUser(\mysqli $db, int $u, string $t, string $ti, string $b = '', string $a = '', ?string $e = null, ?string $x = null): bool { $GLOBALS['__notes'][] = [$u, $t, $ti, $b]; return true; } }
-if (!function_exists('loginAttemptsInsert')) {
-    function loginAttemptsInsert(\mysqli $db, string $ip, string $username, bool $success, string $action): void
-    {
-        $s = $success ? 1 : 0;
-        $st = $db->prepare('INSERT INTO tblLoginAttempts (IpAddress, Username, Success, AttemptedAt) VALUES (?, ?, ?, NOW())');
-        $st->bind_param('ssi', $ip, $username, $s);
-        $st->execute();
-        $st->close();
-    }
-}
+/* The real rate-limit helper (the code under test loads it lazily; declaring a stand-in as well made PHP fatal on a second declaration). */
+require_once $web . '/includes/rate_limit.php';
+require_once $web . '/includes/notifications.php';   /* the real bell-notice writer: its rows are read back below */
 require_once $web . '/includes/password_reset_admin.php';
 require_once $web . '/includes/account_security_notice.php';
 
@@ -102,7 +94,8 @@ chk('now the church admin gets a link, shown with the secret after #', $r['ok'] 
 $raw = (string)substr((string)strstr($r['link'], '='), 1);
 chk('only the hash of that link is stored, as a church-admin link', (int)$db->query("SELECT COUNT(*) FROM tblPasswordResetTokens WHERE Token = '" . hash('sha256', $raw) . "' AND Kind = 'church_admin' AND IssuedByUserId = 1")->fetch_row()[0] === 1);
 chk('no log line holds the link or the token', strpos(json_encode($GLOBALS['__log'] ?? []), $raw) === false);
-chk('the person got a bell notice with no link in it', !empty($GLOBALS['__notes']) && !str_contains(json_encode($GLOBALS['__notes']), $raw) && !str_contains(json_encode($GLOBALS['__notes']), 'login#'));
+$noteRows = $db->query("SELECT Title, Body, ActionUrl FROM tblNotifications WHERE UserId = 2 AND Type = 'reset_help_made'")->fetch_all(MYSQLI_ASSOC);
+chk('the person got a bell notice with no link in it', !empty($noteRows) && !str_contains(json_encode($noteRows), $raw) && !str_contains(json_encode($noteRows), 'login#'));
 chk('the plain member cannot help (403)', resetHelpIssue($db, 'church', 3, 2, 1)['status'] === 403);
 chk('a person with an email cannot be helped from here (409 not_eligible)', resetHelpIssue($db, 'church', 1, 3, 1)['reason'] === 'not_eligible');
 
