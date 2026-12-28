@@ -4,7 +4,7 @@
  *
  *  - The limit comes from ONE function reading the setting `admin_idle_timeout_minutes`;
  *    default 30 days (43200 minutes); nonsense falls back to the default; allowed range
- *    5 minutes .. 365 days.
+ *    5 minutes .. 30 days (a longer number counts as 30 days: the sign-in itself lasts 30 days).
  *  - The decision (fresh / stale / unknown) is a pure function.
  *  - Source guards (tree-derived, comment-stripped): activity is counted inside
  *    isAuthenticated() (so EVERY admin page counts, not only requireAuth() pages), and a
@@ -25,8 +25,10 @@ chk('limit: 30 minutes honoured',        adminIdleLimitFromSetting('30')    === 
 chk('limit: below 5 minutes → default',  adminIdleLimitFromSetting('2')     === 30 * 86400);
 chk('limit: 0 → default',                adminIdleLimitFromSetting('0')     === 30 * 86400);
 chk('limit: negative → default',         adminIdleLimitFromSetting('-5')    === 30 * 86400);
-chk('limit: above a year → default',     adminIdleLimitFromSetting('999999')=== 30 * 86400);
-chk('limit: exactly a year honoured',    adminIdleLimitFromSetting('525600')=== 365 * 86400);
+chk('limit: above 30 days → capped at 30 days', adminIdleLimitFromSetting('999999')=== 30 * 86400);
+chk('limit: a year → capped at 30 days',         adminIdleLimitFromSetting('525600')=== 30 * 86400);
+chk('limit: 29 days honoured',                   adminIdleLimitFromSetting('41760') === 29 * 86400);
+chk('limit: absurdly long digits → default',     adminIdleLimitFromSetting(str_repeat('9', 40)) === 30 * 86400);
 chk('limit: 43200 = 30 days',            adminIdleLimitFromSetting('43200') === 30 * 86400);
 
 chk('decision: never recorded → unknown', adminIdleDecision(0, 1000, 1800)    === 'unknown');

@@ -1140,15 +1140,16 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             /* D-105 / #2395 — how long the admin area may sit unused before the
                password is asked for again. Stored as MINUTES in the plain
                tblAppSettings key (no migration). The UI offers minutes / hours /
-               days; anything outside 5 minutes .. 365 days is refused, never
-               silently clamped, so what an admin sees is what is stored. */
+               days; anything outside 5 minutes .. 30 days is refused, never
+               silently clamped, so what an admin sees is what is stored. 30 days
+               is the longest that means anything: the sign-in itself lasts 30. */
             try {
                 $idleN    = filter_var((string)($_POST['admin_idle_amount'] ?? ''), FILTER_VALIDATE_INT);
                 $idleUnit = (string)($_POST['admin_idle_unit'] ?? 'days');
                 $mult     = ['minutes' => 1, 'hours' => 60, 'days' => 1440][$idleUnit] ?? null;
                 if ($idleN === false || $mult === null || $idleN < 1
                     || adminIdleLimitFromSetting((string)($idleN * $mult)) !== $idleN * $mult * 60) {
-                    $saveError = 'Choose a time between 5 minutes and 365 days.';
+                    $saveError = 'Choose a time between 5 minutes and 30 days.';
                 } else {
                     $saveSetting($db, ADMIN_IDLE_SETTING_KEY, (string)($idleN * $mult));
                     if (function_exists('logActivity')) {
@@ -3066,8 +3067,12 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
         <div class="card-body">
             <p class="small text-secondary mb-3">
                 How long someone may leave the admin area unused before they must type their
-                password again. The default is 30 days, the same as the long sign-in cookie.
-                A shorter time does not log anyone out of the public app.
+                password again. The default is 30 days, the same as the long sign-in cookie,
+                and 30 days is the longest you can choose. A shorter time does not log anyone
+                out of the public app. A changed time reaches a person the next time their
+                admin session starts (their next sign-in or return after being away).
+                It only takes full effect once the &ldquo;Admin sign-in last-used time&rdquo;
+                update has been run on the Database Setup page.
             </p>
             <form data-unsaved method="post" class="row g-3 admin-form-row">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">

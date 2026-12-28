@@ -5374,4 +5374,24 @@ return [
         /* Read from the live schema (rule #19), never `=> true`. */
         'probe' => static fn(\mysqli $db): bool => !_migProbe_tableExists($db, 'tblPublicProfileReports'),
     ],
+
+    /* #2395 / D-105: when a sign-in last opened the admin area. ONE additive nullable column (rules #19, #20),
+       so the admin "sign-in length" setting can really make people type their password again. Normal
+       (non-manual) card: purely additive, safe in "Apply all". Pure DDL, no include (rule #41). Until it is
+       applied the site behaves as before (the long sign-in cookie signs people back in). */
+    'admin-token-last-used' => [
+        'script' => 'migrate-admin-token-last-used.php',
+        'card' => [
+            'title'  => 'Admin sign-in last-used time (#2395)',
+            'body'   => 'Adds one optional column, <code>tblApiTokens.AdminLastUsedAt</code>, that records when a'
+                      . ' sign-in last opened an admin page. The &ldquo;Admin sign-in length&rdquo; setting needs it'
+                      . ' to make people type their password again after the chosen time; until it is applied the'
+                      . ' 30-day sign-in cookie signs people back in whatever the setting says. Additive and'
+                      . ' idempotent; existing rows stay empty (the sign-in&rsquo;s creation time is used until the'
+                      . ' admin area is next opened). Safe to re-run.',
+            'button' => 'Run Admin Sign-in Last-used Migration',
+        ],
+        /* Read from the live schema (rule #19), never `=> true`. */
+        'probe' => static fn(\mysqli $db): bool => !_migProbe_columnExists($db, 'tblApiTokens', 'AdminLastUsedAt'),
+    ],
 ];

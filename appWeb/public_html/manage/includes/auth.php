@@ -162,39 +162,117 @@ define('SESSION_COOKIE', 'ihymns_manage_session');
  * their password again. It used to be a fixed 30 minutes, but anyone with the
  * 30-day sign-in was let straight back in anyway, so the rule only broke forms
  * left open in other tabs. The default is now 30 days since last use, and an
- * admin can change it (setting `admin_idle_timeout_minutes`, 5 minutes to 365
+ * admin can change it (setting `admin_idle_timeout_minutes`, 5 minutes to 30
  * days) without a code change.
+ *
+ * Detail: the longest useful value is 30 days, the life of the sign-in cookie; a
+ * longer number could never be honoured, so it counts as 30 days (the settings
+ * card refuses it and says so).
  */
 const ADMIN_IDLE_DEFAULT_SECONDS = 30 * 86400;
+
+/** The longest limit that means anything: the 30-day life of the sign-in itself. */
+const ADMIN_IDLE_MAX_SECONDS = 30 * 86400;
 
 /** The tblAppSettings key (minutes). Written only by /manage/configuration. */
 const ADMIN_IDLE_SETTING_KEY = 'admin_idle_timeout_minutes';
 
-/** Turn the raw setting text into seconds — PURE (tested). Bad values → default. */
+/** How often (seconds) an open admin session re-checks that its sign-in still exists. */
+const ADMIN_TOKEN_RECHECK_SECONDS = 60;
+
+/** Turn the raw setting text into seconds — PURE (tested). Bad values → default; too long → 30 days. */
 function adminIdleLimitFromSetting(?string $raw): int
 {
     $raw = trim((string)$raw);
-    if ($raw === '' || !ctype_digit($raw)) {
+    if ($raw === '' || !ctype_digit($raw) || strlen($raw) > 9) {
         return ADMIN_IDLE_DEFAULT_SECONDS;
     }
     $minutes = (int)$raw;
-    if ($minutes < 5 || $minutes > 525600) {
+    if ($minutes < 5) {
         return ADMIN_IDLE_DEFAULT_SECONDS;
     }
-    return $minutes * 60;
+    return min($minutes * 60, ADMIN_IDLE_MAX_SECONDS);
 }
 
 /**
- * The limit in seconds for THIS session. It is read from the setting once, when the
- * session is created (inside adoptApiTokenSession(), which already talks to the
- * database safely), and kept in the session, so ordinary page loads — including ones
- * inside a save's database transaction — never need an extra query. A changed
- * setting therefore reaches a session the next time it is created.
+ * The limit in seconds for THIS session. It is read from the setting when the
+ * session is created (login or silent sign-back-in, which already talk to the
+ * database safely), and kept in the session, so ordinary page loads — including
+ * ones inside a save's database transaction — never need an extra query. A
+ * changed setting therefore reaches a session the next time it is created.
  */
 function adminIdleLimitSeconds(): int
 {
     $v = (int)($_SESSION['admin_idle_limit'] ?? 0);
     return $v >= 300 ? $v : ADMIN_IDLE_DEFAULT_SECONDS;
+}
+
+/**
+ * Has the "last used for admin" column been added yet (migration card
+ * "Admin sign-in last-used time")? Cached for the request; pass true to re-ask.
+ * Without it the site behaves as before: the long cookie signs people back in.
+ */
+function adminTokenColumnReady(\mysqli $db, bool $recheck = false): bool
+{
+    static $ready = null;
+    if ($ready === null || $recheck) {
+        try {
+            $stmt = $db->prepare(
+                'SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
+                  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ? LIMIT 1'
+            );
+            $t = 'tblApiTokens'; $c = 'AdminLastUsedAt';
+            $stmt->bind_param('ss', $t, $c);
+            $stmt->execute();
+            $ready = $stmt->get_result()->fetch_row() !== null;
+            $stmt->close();
+        } catch (\Throwable $e) {
+            if (songRelocateIsTransactionFatal($e)) { throw $e; }
+            $ready = false;
+        }
+    }
+    return $ready;
+}
+
+/**
+ * Read the raw "sign-in length" setting with the connection we already have. Its own
+ * try/catch (small item 3, #2395): a failure here must never break a sign-in or an
+ * adoption, it just means "use the default". An error that ended the caller's
+ * transaction is still re-thrown.
+ */
+function adminIdleSettingRaw(\mysqli $db): ?string
+{
+    try {
+        $key  = ADMIN_IDLE_SETTING_KEY;
+        $stmt = $db->prepare('SELECT `SettingValue` FROM `tblAppSettings` WHERE `SettingKey` = ?');
+        $stmt->bind_param('s', $key);
+        $stmt->execute();
+        $row = $stmt->get_result()->fetch_row();
+        $stmt->close();
+        return $row === null ? null : (string)$row[0];
+    } catch (\Throwable $e) {
+        if (songRelocateIsTransactionFatal($e)) { throw $e; }
+        error_log('[manage/auth] adminIdleSettingRaw failed: ' . $e->getMessage());
+        return null;
+    }
+}
+
+/** Stamp "this sign-in opened an admin page just now". Never throws (apart from a transaction-ending error). */
+function adminTokenMarkUsed(\mysqli $db, string $tokenHash): void
+{
+    try {
+        if (!adminTokenColumnReady($db)) {
+            return;
+        }
+        $now  = gmdate('Y-m-d H:i:s');
+        $stmt = $db->prepare('UPDATE `tblApiTokens` SET `AdminLastUsedAt` = ? WHERE `Token` = ?');
+        $stmt->bind_param('ss', $now, $tokenHash);
+        $stmt->execute();
+        $stmt->close();
+    } catch (\Throwable $e) {
+        if (songRelocateIsTransactionFatal($e)) { throw $e; }
+        error_log('[manage/auth] adminTokenMarkUsed failed: ' . $e->getMessage());
+    }
 }
 
 /** 'unknown' (never recorded), 'fresh' or 'stale' — PURE (tested). */
@@ -288,6 +366,21 @@ function adminSessionTouch(): bool
     $lastActive = (int)($_SESSION['last_activity'] ?? 0);
     $idle       = adminIdleDecision($lastActive, $now, adminIdleLimitSeconds());
     if ($idle !== 'stale') {
+        /* S2 (security review, #2395): the session is only as good as the sign-in behind it. If that
+           sign-in was ended (signed out in the public app or on another site, "sign out everywhere", a
+           password change, an account switched off) or the cookie is gone or now belongs to someone else,
+           drop the session. Whatever the cookie still legitimately says is then adopted below. */
+        if (!adminSessionBacked($now)) {
+            $_SESSION = [];
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                session_regenerate_id(true);
+            }
+            if (adoptApiTokenSession()) {
+                return true;
+            }
+            $_SESSION['login_notice'] = 'You have been signed out. Please sign in again.';
+            return false;
+        }
         $_SESSION['last_activity'] = $now;
         return true;
     }
@@ -329,6 +422,47 @@ function adminSessionTouch(): bool
     );
     $_SESSION['login_notice'] = 'Your session timed out. Please sign in again.';
     return false;
+}
+
+/**
+ * Is this admin session still backed by a live sign-in? (S2, #2395, D-106)
+ *
+ * ELI5: the admin area is signed in because the long sign-in cookie says so. Once a minute we
+ * ask the database "is that sign-in still alive, and is it still the same person?" If somebody
+ * signed out (here, in the public app, or on another iHymns site), changed their password or
+ * pressed "sign out everywhere", the answer is no and the admin session ends too.
+ *
+ * Detail: throttled to ADMIN_TOKEN_RECHECK_SECONDS so an ordinary page load costs nothing; a
+ * successful check also stamps AdminLastUsedAt, which is what the "sign-in length" setting reads.
+ * A database error leaves the session alone (and is retried on the next request) rather than
+ * signing everyone out during an outage.
+ *
+ * @param int $now unix time (a parameter so tests need no clock tricks)
+ */
+function adminSessionBacked(int $now): bool
+{
+    if (($now - (int)($_SESSION['admin_token_checked'] ?? 0)) < ADMIN_TOKEN_RECHECK_SECONDS) {
+        return true;
+    }
+    $cookie = (string)($_COOKIE['ihymns_auth'] ?? '');
+    if (!preg_match('/^[a-f0-9]{64}$/i', $cookie)) {
+        return false;
+    }
+    try {
+        $db   = getDbMysqli();
+        $user = adminUserFromAuthCookie($db, $cookie);
+        if ($user === null || $user['id'] !== (int)($_SESSION['user_id'] ?? 0)) {
+            return false;
+        }
+        $hash = hash('sha256', $cookie);
+        $_SESSION['admin_token_hash']    = $hash;
+        $_SESSION['admin_token_checked'] = $now;
+        adminTokenMarkUsed($db, $hash);
+    } catch (\Throwable $e) {
+        if (songRelocateIsTransactionFatal($e)) { throw $e; }
+        error_log('[manage/auth] adminSessionBacked could not check: ' . $e->getMessage());
+    }
+    return true;
 }
 
 /**
@@ -389,10 +523,14 @@ function adoptApiTokenSession(): bool
         $db          = getDbMysqli();
         $hashedToken = hash('sha256', $token);
         $now         = gmdate('Y-m-d H:i:s');
+        /* S1 (security review, #2395): when the "last used for admin" column exists, read it (and the
+           creation time as the fallback) so a sign-in unused for longer than the limit is NOT adopted. */
+        $hasLast     = adminTokenColumnReady($db);
+        $lastCols    = $hasLast ? ', t.AdminLastUsedAt AS admin_last, UNIX_TIMESTAMP(t.CreatedAt) AS created_ts' : '';
         $stmt        = $db->prepare(
             'SELECT u.Id        AS id,
                     u.Username  AS username,
-                    t.ExpiresAt AS expires_at
+                    t.ExpiresAt AS expires_at' . $lastCols . '
                FROM tblApiTokens t
                JOIN tblUsers     u ON u.Id = t.UserId
               WHERE t.Token     = ?
@@ -404,16 +542,7 @@ function adoptApiTokenSession(): bool
         $row = $stmt->get_result()->fetch_assoc();
         $stmt->close();
         /* D-105: the unused-too-long limit, read with the same connection. */
-        $idleRaw = null;
-        if ($row) {
-            $idleKey = ADMIN_IDLE_SETTING_KEY;
-            $stmt = $db->prepare('SELECT SettingValue FROM tblAppSettings WHERE SettingKey = ?');
-            $stmt->bind_param('s', $idleKey);
-            $stmt->execute();
-            $idleRow = $stmt->get_result()->fetch_row();
-            $stmt->close();
-            $idleRaw = $idleRow === null ? null : (string)$idleRow[0];
-        }
+        $idleRaw = $row ? adminIdleSettingRaw($db) : null;
     } catch (\Throwable $e) {
         if (songRelocateIsTransactionFatal($e)) { throw $e; }   /* #2137 review round 7: never swallow an error that has ended the transaction */
         error_log('[manage/auth] adoptApiTokenSession failed: ' . $e->getMessage());
@@ -422,6 +551,18 @@ function adoptApiTokenSession(): bool
 
     if (!$row) {
         return false;
+    }
+
+    /* S1: the unused-too-long rule, decided from the DATABASE (it outlives the PHP session). Last use =
+       the admin last-used time, else when the sign-in was created. Too old → the password is needed. */
+    if (array_key_exists('admin_last', $row)) {
+        $lastTs = !empty($row['admin_last']) ? (int)strtotime($row['admin_last'] . ' UTC') : (int)($row['created_ts'] ?? 0);
+        if (adminIdleDecision($lastTs, time(), adminIdleLimitFromSetting($idleRaw ?? null)) === 'stale') {
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                $_SESSION['login_notice'] = 'You have not used the admin area for a while. Please sign in again.';
+            }
+            return false;
+        }
     }
 
     /* SECURITY (#1906) — session-fixation defence on the cross-surface promotion.
@@ -445,6 +586,9 @@ function adoptApiTokenSession(): bool
     $_SESSION['username']      = (string)$row['username'];
     $_SESSION['last_activity'] = time();
     $_SESSION['admin_idle_limit'] = adminIdleLimitFromSetting($idleRaw ?? null);
+    $_SESSION['admin_token_hash']    = $hashedToken;      /* S2: which sign-in backs this session */
+    $_SESSION['admin_token_checked'] = time();
+    adminTokenMarkUsed($db, $hashedToken);
 
     /* Slide the token expiry (#390) so an active manage-side user
        keeps their main-app sign-in alive too. The DB write is gated
@@ -806,6 +950,10 @@ function attemptLogin(string $username, string $password): ?array
     session_regenerate_id(true);
     $_SESSION['user_id']  = (int)$user['Id'];
     $_SESSION['username'] = $user['Username'];
+    /* Small item 1 (#2395): a password sign-in starts the same bookkeeping an adopted one does, so
+       the unused-too-long rule and the sign-in check work from the very first page. */
+    $_SESSION['last_activity']    = time();
+    $_SESSION['admin_idle_limit'] = adminIdleLimitFromSetting(adminIdleSettingRaw($db));
 
     /* Cross-surface sign-in (#1377/#1376) — ALSO mint an `ihymns_auth` API
        token + cookie so this admin is recognised as logged-in on the PUBLIC
@@ -814,7 +962,11 @@ function attemptLogin(string $username, string $password): ?array
        already set), so it is wrapped + logged, never thrown. The matching
        revocation happens in logout() below, which already DELETEs the token
        row + clears the cookie — so login/logout are symmetric. */
-    mintCrossSurfaceAuthToken((int)$user['Id']);
+    $mintedHash = mintCrossSurfaceAuthToken((int)$user['Id']);
+    if ($mintedHash !== '') {
+        $_SESSION['admin_token_hash']    = $mintedHash;
+        $_SESSION['admin_token_checked'] = time();
+    }
 
     /* Successful login (#535). */
     logActivity(
@@ -854,8 +1006,9 @@ function attemptLogin(string $username, string $password): ?array
  * the admin's ability to reach the dashboard. All SQL is bound (rule #5).
  *
  * @param int $userId The just-authenticated user's id (already validated).
+ * @return string sha256 hash of the new sign-in, or '' if it could not be made.
  */
-function mintCrossSurfaceAuthToken(int $userId): void
+function mintCrossSurfaceAuthToken(int $userId): string
 {
     try {
         $db = getDbMysqli();
@@ -878,12 +1031,17 @@ function mintCrossSurfaceAuthToken(int $userId): void
         if (function_exists('setAuthTokenCookie')) {
             setAuthTokenCookie($rawToken, $expiresAtTs);
         }
+        /* S1/S2: the sign-in has just opened the admin area; remember that, and hand its hash back. */
+        $mintedHash = hash('sha256', $rawToken);
+        adminTokenMarkUsed($db, $mintedHash);
+        return $mintedHash;
     } catch (\Throwable $e) {
         /* Non-fatal: the /manage PHP session is already established, so a
            cross-surface mint failure just means the admin is signed in on
            /manage but not (yet) on the public app — degraded, not broken. */
         error_log('[manage/auth] mintCrossSurfaceAuthToken failed: ' . $e->getMessage());
     }
+    return '';
 }
 
 /**

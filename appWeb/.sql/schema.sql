@@ -1025,6 +1025,7 @@ CREATE TABLE IF NOT EXISTS tblApiTokens (
     ExpiresAt       TIMESTAMP       NOT NULL,
     DeviceInstallId VARCHAR(64) NULL DEFAULT NULL COMMENT 'Random id the app makes once per install, so a reinstall replaces its old sign-in instead of piling up. Never trusted across users',
     IssuedVia VARCHAR(20) NULL DEFAULT NULL COMMENT 'How this sign-in was created: password | email | apple | device_code | cross_surface | enrol. VARCHAR not ENUM (rule #20)',
+    `AdminLastUsedAt` DATETIME NULL DEFAULT NULL COMMENT 'Last time this sign-in opened an admin (/manage) page, UTC. Drives the admin sign-in length setting (#2395, D-105). NULL = never; CreatedAt is used instead.',
 
     INDEX idx_User      (UserId),
     INDEX idx_Expires   (ExpiresAt),
