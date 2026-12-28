@@ -241,6 +241,11 @@ public struct RootContainerView: View {
             .remoteLinkPrompts(rootViewModel: viewModel)
             .mergeAskDialog(viewModel) // #2300 A6
             .deletionCancelledNotice(viewModel) // #2300 A7
+            // OUTERMOST on purpose (review S4): a sheet gets the look of the view it hangs from, so the
+            // reading style and line spacing must be set after every sheet above, or the song page in
+            // the now-playing sheet and the deep-link sheet would draw in the default look.
+            // #1412/#1438: reading mode + theme-derived contrast boost (`ihAppearanceEnvironment`).
+            .modifier(AppearanceEnvironment(theme: settingsViewModel.theme))
     }
     /// #2283 — on iPhone and iPad a link to one song opens it in the song side of the current list
     /// section (or Search if the current section is not a list), so the saved place, the layout and
@@ -275,7 +280,6 @@ public struct RootContainerView: View {
         splitView
             .task { await restoreAndSync() }
             .preferredColorScheme(settingsViewModel.theme.colorScheme)
-            .modifier(AppearanceEnvironment(theme: settingsViewModel.theme))
         #elseif os(iOS)
         // #2283 — ONE adaptive container (tab bar when narrow, sidebar plus list-and-song
         // when wide), so opening or closing an iPhone Duo never swaps the view tree.
@@ -286,9 +290,6 @@ public struct RootContainerView: View {
         // `.highContrast` force that scheme. Applied at the ROOT so every
         // pushed screen re-themes the instant the picker changes.
         .preferredColorScheme(settingsViewModel.theme.colorScheme)
-        // #1412/#1438 — reading mode + theme-derived contrast boost, see
-        // IHAppearanceTheme.swift's `ihAppearanceEnvironment` doc comment.
-        .modifier(AppearanceEnvironment(theme: settingsViewModel.theme))
         #else
         // tvOS/watchOS: not wired to any shell yet (see file header) — a
         // plain stack keeps this FILE compiling on those platforms without

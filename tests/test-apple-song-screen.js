@@ -155,7 +155,9 @@ const RULES = [
             const env = fileDeclaring(files, 'struct AppearanceEnvironment')?.[1] ?? '';
             if (!/IHReadingStyleChoice\(dyslexia: dyslexiaReading, book: bookReadingStyle\)/.test(env) || !/ihLineSpacing/.test(env)) p.push('the app does not hand the reading choices to every screen');
             const root = fileDeclaring(files, 'struct RootContainerView')?.[1] ?? '';
-            if ((root.match(/AppearanceEnvironment\(theme:/g) ?? []).length < 2) p.push('the app root does not apply the shared appearance on every platform path');
+            // Review S4: sheets take the look of the view they hang from, so the appearance goes on LAST.
+            const at = root.lastIndexOf('AppearanceEnvironment(theme:');
+            if ((root.match(/AppearanceEnvironment\(theme:/g) ?? []).length !== 1 || at < root.lastIndexOf('.sheet(')) p.push('the shared appearance is not applied outside every sheet, so sheets lose the reading style');
             return p;
         },
         breakIt: (f) => mapFile(f, 'struct LyricLineStyleModifier', (s) => s.replace('@ScaledMetric(relativeTo: .body)', '@State')),
