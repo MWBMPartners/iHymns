@@ -10,6 +10,6 @@
 
 **Where:** Not built yet (#2418). Needs the group to exist and the setting to live with the other access rules (see the gating review, D-129 follow-up).
 
-**Supersedes:** Nothing. Extends D-127.
+**Supersedes:** Nothing.
 
-**Related:** D-127, #2418.
+**Related:** D-127 (this adds exceptions to it), #2418.
