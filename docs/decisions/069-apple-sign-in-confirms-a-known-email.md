@@ -13,3 +13,5 @@
 **Supersedes:** Nothing.
 
 **Related:** D-066, D-067.
+
+**Superseded in part by:** D-101 (only the "ends all its sign-ins and removes its old password" part; the rest stands).

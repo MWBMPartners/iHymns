@@ -144,3 +144,4 @@ machine-detectable:
 | [D-098](098-location-reaches-the-app-store-in-a-later-update.md) | 2026-12-27 | Location access: website first, Apple app update after first App Store approval | In force, not yet built (#2386) |
 | [D-099](099-first-start-notice-on-every-app.md) | 2026-12-27 | Every app shows the website's first-start notice (worship aid; CCLI licence and/or physical songbooks), from one shared source | In force, not yet built (#2389) |
 | [D-100](100-codex-review-only-at-the-end-of-the-queue.md) | 2026-12-27 | Codex reviews run once at the end of all queued tasks, not after each work item | In force |
+| [D-101](101-apple-and-google-sign-in-keep-the-local-password.md) | 2026-12-28 | Apple or Google sign-in keeps the account's own password; Google confirms only Gmail and Google-hosted addresses; ask before creating a new account; Google in apps later | In force, not yet built (#2371) |
