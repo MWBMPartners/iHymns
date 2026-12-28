@@ -21,6 +21,7 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEP
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'environment.php'; // #1315 — ihymns_environment() for the per-env log default
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'csv_safe.php'; // ihymns_fputcsv() — CSV formula-injection neutraliser
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'time_display.php'; // #2290 shared <time> element (viewer-local via js/utils/datetime.js)
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'activity_log_retention.php'; // #2401 read-only clean-up dry run
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'activity_log_geo.php'; // #1969 API-coverage Batch 5 — shared with api.php's admin_ip_geolocate
 
 requireAuth();
@@ -726,10 +727,12 @@ try {
         <p class="text-secondary small mb-4">
             A record of the important things that happen across the site —
             people signing in, admins adding or changing content, requests
-            from the apps, and errors. Entries are kept indefinitely by
-            default; automatic clean-up after a set number of days stays off
-            unless an admin turns it on, because auditing and troubleshooting
-            usually call for a long history.
+            from the apps, and errors. Entries are kept until a clean-up runs.
+            The agreed rule is that, after 90 days, account-linked details are
+            blanked and full network addresses are shortened for visitors from
+            regions where the law treats them as personal data, with the reason
+            recorded. That clean-up is a separate job and has not been switched
+            on: it needs a backup and the owner's approval first.
         </p>
         <p class="text-secondary small mb-4">
             <i aria-hidden="true" class="bi bi-info-circle me-1"></i>All three environments
@@ -738,6 +741,30 @@ try {
             The <strong>When</strong> column shows your <strong>local</strong> time
             (your own time zone, shown beside each time); CSV export is in UTC.
         </p>
+
+        <?php
+        /* #2401 — read-only dry run of the 90-day clean-up. Only runs when asked for (the count reads the
+           whole older log), changes nothing and writes nothing. */
+        $showRetention = ($_GET['retention'] ?? '') === '1';
+        ?>
+        <div class="card mb-3" id="retention-dry-run">
+            <div class="card-body small">
+                <h2 class="h6 mb-2">90-day clean-up: what it would change</h2>
+                <?php if (!$showRetention): ?>
+                    <p class="mb-2 text-secondary">Counts what the clean-up would blank or shorten. This is a read-only count: nothing is changed.</p>
+                    <a class="btn btn-sm btn-outline-secondary" href="?<?= htmlspecialchars($buildQuery(['retention' => '1']), ENT_QUOTES, 'UTF-8') ?>#retention-dry-run">Show dry-run counts</a>
+                <?php else:
+                    try {
+                        $retentionSummary = activityLogRetentionRun($db, false);
+                        ?>
+                        <pre class="mb-2" aria-label="Clean-up dry-run summary"><?= htmlspecialchars(activityLogRetentionSummaryText($retentionSummary), ENT_QUOTES, 'UTF-8') ?></pre>
+                        <p class="mb-0 text-secondary">Settings (Global Admin): <code>activity_log_account_data_days</code>, <code>activity_log_ip_full_days</code> (both default 90) and <code>activity_log_personal_data_regions</code> (country codes; default the UK and EU/EEA). To run it for real: <code>php appWeb/.sql/activity-log-retention.php --apply --backup-confirmed</code>, after a backup and the owner's approval.</p>
+                    <?php } catch (\Throwable $e) { ?>
+                        <p class="mb-0 text-danger">The dry run could not be worked out. Nothing was changed.</p>
+                    <?php } ?>
+                <?php endif; ?>
+            </div>
+        </div>
 
         <form method="GET" class="row g-2 mb-3 small">
             <div class="col-md-3">

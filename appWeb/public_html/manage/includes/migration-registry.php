@@ -5394,4 +5394,21 @@ return [
         /* Read from the live schema (rule #19), never `=> true`. */
         'probe' => static fn(\mysqli $db): bool => !_migProbe_columnExists($db, 'tblApiTokens', 'AdminLastUsedAt'),
     ],
+
+    /* #2401 / D-116 / D-117: the record of why and when old activity-log rows were shortened or blanked.
+       ONE additive, dormant table (rules #19, #20). Normal (non-manual) card: purely additive, safe in
+       "Apply all". Pure DDL, no include (rule #41). The retention job refuses to change data without it. */
+    'activity-log-retention-audit' => [
+        'script' => 'migrate-activity-log-retention-audit.php',
+        'card' => [
+            'title'  => 'Activity-log clean-up record (#2401)',
+            'body'   => 'Creates one empty table, <code>tblActivityLogRetentionRuns</code>, that records why and'
+                      . ' when old activity-log rows were shortened or blanked. Nothing changes in the log by'
+                      . ' applying this card: the clean-up itself is a separate job that needs a dry run, a'
+                      . ' backup and your approval first. Additive, idempotent and dormant. Safe to re-run.',
+            'button' => 'Run Activity-log Clean-up Record Migration',
+        ],
+        /* Read from the live schema (rule #19), never `=> true`. */
+        'probe' => static fn(\mysqli $db): bool => !_migProbe_tableExists($db, 'tblActivityLogRetentionRuns'),
+    ],
 ];

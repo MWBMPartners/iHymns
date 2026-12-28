@@ -2023,6 +2023,26 @@ CREATE TABLE IF NOT EXISTS tblActivityLog (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ----------------------------------------------------------------------------
+-- tblActivityLogRetentionRuns (#2401, D-116, D-117)
+-- Why and when old activity-log rows were shortened or blanked. Added by
+-- migrate-activity-log-retention-audit.php. Dormant until the retention job applies a run.
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS tblActivityLogRetentionRuns (
+    Id            BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    RunAt         DATETIME      NOT NULL COMMENT 'UTC time the clean-up run changed these rows',
+    ChangeKind    VARCHAR(40)   NOT NULL COMMENT 'What was done: ip_shortened | account_data_blanked | query_words_removed. App-validated, VARCHAR not ENUM (rule #20)',
+    RuleKey       VARCHAR(60)   NOT NULL COMMENT 'The rule that applied, e.g. region_personal_data | country_unknown | account_data_days',
+    Reason        VARCHAR(500)  NOT NULL COMMENT 'Plain-words reason recorded with the change, including the region list in force',
+    CountryCode   CHAR(2)       NULL DEFAULT NULL COMMENT 'Country of the rows changed (NULL = not by country, or country unknown)',
+    OlderThanDays SMALLINT UNSIGNED NOT NULL COMMENT 'The age limit in force, in days',
+    RowsChanged   INT UNSIGNED  NOT NULL COMMENT 'How many tblActivityLog rows this line changed',
+
+    INDEX idx_RunAt (RunAt),
+    INDEX idx_Kind (ChangeKind, RunAt)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  COMMENT='Why and when old activity-log rows were shortened or blanked (#2401, D-116, D-117). One line per kind and country per run. Dormant until the retention job applies a run.';
+
+-- ----------------------------------------------------------------------------
 -- tblIpReputation
 --
 -- Cache table for proxy/VPN classification of client IPs. Keyed by

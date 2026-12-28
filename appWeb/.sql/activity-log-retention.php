@@ -1,0 +1,62 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * iHymns - Activity-log retention job (#2401, decisions D-116 and D-117)
+ *
+ * Copyright (c) 2026 iHymns. All rights reserved.
+ *
+ * ELI5: after 90 days this lets go of account-linked details in the request log and shortens the
+ * network addresses of visitors from places where the law counts them as personal data. It is
+ * a DRY RUN unless you ask otherwise: with no options it only counts what would change and prints
+ * a summary. It is NOT run by cron or by cleanup.php: a real run needs a backup and the owner's
+ * approval after reading a dry run.
+ *
+ * USAGE (command line only):
+ *   php appWeb/.sql/activity-log-retention.php                 dry run, prints the counts
+ *   php appWeb/.sql/activity-log-retention.php --apply --backup-confirmed
+ *                                                             real run (both flags are required)
+ *
+ * Rule #41: the shared code is found by looking for the include in whichever sibling docroot folder
+ * exists (public_html, public_html_dev, public_html_beta), never by a hardcoded name.
+ *
+ * @see appWeb/public_html/includes/activity_log_retention.php
+ */
+
+if (php_sapi_name() !== 'cli') {
+    http_response_code(404);
+    exit;
+}
+
+$core = null;
+foreach (glob(dirname(__DIR__) . '/public_html*/includes/activity_log_retention.php') ?: [] as $candidate) {
+    $core = $candidate;
+    break;
+}
+if ($core === null) {
+    fwrite(STDERR, "ERROR: includes/activity_log_retention.php not found beside appWeb/.sql/.\n");
+    exit(2);
+}
+require_once $core;
+
+$apply  = in_array('--apply', $argv, true);
+$backup = in_array('--backup-confirmed', $argv, true);
+if ($apply && !$backup) {
+    fwrite(STDERR, "REFUSED: a real run needs --backup-confirmed as well (take and check a backup first).\n");
+    exit(3);
+}
+
+$credFile = dirname(__DIR__) . '/.auth/db_credentials.php';
+if (!file_exists($credFile)) {
+    fwrite(STDERR, "ERROR: MySQL credentials not found.\n");
+    exit(2);
+}
+require_once $credFile;
+mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+$db = new mysqli(DB_HOST, DB_USER, DB_PASS, DB_NAME, (int)DB_PORT);
+$db->set_charset(defined('DB_CHARSET') ? DB_CHARSET : 'utf8mb4');
+
+$summary = activityLogRetentionRun($db, $apply);
+echo activityLogRetentionSummaryText($summary);
+exit($summary['refused'] === null ? 0 : 3);
