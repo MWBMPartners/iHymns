@@ -198,6 +198,22 @@ public struct SettingsView: View {
     /// choice; `RootContainerView` reads it back into the `\.ihReadingMode`
     /// environment so the lyric views actually re-render (that wiring is
     /// #1412's job).
+    private static var hasHideButtons: Bool {
+        #if os(iOS)
+        true
+        #else
+        false
+        #endif
+    }
+
+    private static var hasKeepAwake: Bool {
+        #if os(visionOS)
+        false
+        #else
+        true
+        #endif
+    }
+
     private var accessibilitySection: some View {
         Section {
             ReadingStylePicker()
@@ -205,8 +221,11 @@ public struct SettingsView: View {
             ReadingLineSpacingPicker()
             Toggle("Show the TV Button on Songs", isOn: $showTVButton)
                 .accessibilityHint("Turn this off if you do not use an Apple TV. The TV Remote stays under Live.")
+            #if !os(visionOS)
+            // Vision manages the display itself, so the switch would do nothing there.
             Toggle("Keep Screen Awake on a Song", isOn: $keepScreenAwake)
-                .accessibilityHint("Stops the screen going dark while a song is open. It lets go when you leave the song or put the app away.")
+                .accessibilityHint("Stops the screen going dark while a song is open. It lets go when you leave the song or put the app away. A set-list service keeps the screen awake whatever this says.")
+            #endif
             #if os(iOS)
             // Only iPhone and iPad have a bottom bar to slide away; on a Mac or Vision the switch would do nothing (review 20).
             Toggle("Hide Buttons While Reading", isOn: $fadeSongButtons)
@@ -217,7 +236,7 @@ public struct SettingsView: View {
         } header: {
             Text("Accessibility")
         } footer: {
-            Text("Letter Style sets the letters used for the words of songs: Plain, Book (a printed-hymnbook look) or Dyslexia-Friendly (a special font with extra spacing). The Dyslexia-Friendly choice follows you to your other devices when you are signed in; Book, Line Spacing, Keep Screen Awake on a Song, Hide Buttons While Reading and the TV button switch are saved on this device only. You can also change them from the Aa button on any song. Swipe to Change Song lets you move through a set list with a sideways swipe; the Previous and Next buttons always work.")
+            Text(SettingsFooterText.accessibility(hasHideButtons: Self.hasHideButtons, hasKeepAwake: Self.hasKeepAwake))
         }
     }
 
@@ -334,5 +353,18 @@ public struct SettingsView: View {
             }
             .accessibilityHint("Shows the list of keyboard shortcuts.")
         }
+    }
+}
+
+
+/// The small print under the Accessibility settings, written so it names only the switches this device has.
+enum SettingsFooterText {
+    static func accessibility(hasHideButtons: Bool, hasKeepAwake: Bool) -> String {
+        var onDevice = ["Book", "Line Spacing"]
+        if hasKeepAwake { onDevice.append("Keep Screen Awake on a Song") }
+        if hasHideButtons { onDevice.append("Hide Buttons While Reading") }
+        onDevice.append("the TV button switch")
+        let list = onDevice.dropLast().joined(separator: ", ") + " and " + onDevice.last!
+        return "Letter Style sets the letters used for the words of songs: Plain, Book (a printed-hymnbook look) or Dyslexia-Friendly (a special font with extra spacing). The Dyslexia-Friendly choice follows you to your other devices when you are signed in; \(list) are saved on this device only. Letter Style and Line Spacing can also be changed from the Aa button on any song. Swipe to Change Song lets you move through a set list with a sideways swipe; the Previous and Next buttons always work."
     }
 }
