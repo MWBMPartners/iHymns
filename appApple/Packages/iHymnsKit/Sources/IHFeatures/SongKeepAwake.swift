@@ -20,8 +20,10 @@ enum SongKeepAwakeRules {
 
     /// After "what this device may see" changed: a sign-in or a scope change leaves the song on screen,
     /// so the hold is taken again; a sign-out lets the screen sleep (review finding 23).
-    static func holdsAgainAfterReset(reasonRaw: String?) -> Bool {
-        reasonRaw == ContentScopeReset.Reason.signedIn.rawValue || reasonRaw == ContentScopeReset.Reason.scopeChanged.rawValue
+    /// Only while the song is actually on screen: a song in another tab or under a pushed page must not
+    /// take the hold back (review round 2).
+    static func holdsAgainAfterReset(reasonRaw: String?, onScreen: Bool) -> Bool {
+        onScreen && (reasonRaw == ContentScopeReset.Reason.signedIn.rawValue || reasonRaw == ContentScopeReset.Reason.scopeChanged.rawValue)
     }
 }
 
@@ -35,16 +37,18 @@ private struct SongKeepAwakeModifier: ViewModifier {
     @Environment(\.scenePhase) private var scenePhase
     /// D-102: the device-only Settings switch, on by default.
     @AppStorage(IHReadingKeys.keepAwake) private var switchOn = true
+    /// True between this song appearing and disappearing.
+    @State private var onScreen = false
 
     func body(content: Content) -> some View {
         content
-            .onAppear { sync() }
-            .onDisappear { KeepAwakeLedger.shared.release(owner) }
-            .onChange(of: scenePhase) { sync() }
-            .onChange(of: switchOn) { sync() }
+            .onAppear { onScreen = true; sync() }
+            .onDisappear { onScreen = false; KeepAwakeLedger.shared.release(owner) }
+            .onChange(of: scenePhase) { if onScreen { sync() } }
+            .onChange(of: switchOn) { if onScreen { sync() } }
             .onReceive(NotificationCenter.default.publisher(for: .ihContentScopeDidReset)) { note in
                 KeepAwakeLedger.shared.release(owner)
-                if SongKeepAwakeRules.holdsAgainAfterReset(reasonRaw: note.userInfo?[ContentScopeReset.reasonKey] as? String) { sync() }
+                if SongKeepAwakeRules.holdsAgainAfterReset(reasonRaw: note.userInfo?[ContentScopeReset.reasonKey] as? String, onScreen: onScreen) { sync() }
             }
     }
 

@@ -20,10 +20,16 @@ struct SongKeepAwakeRulesTests {
 
     @Test("a sign-in or a scope change holds again; a sign-out and an unknown reason do not")
     func afterReset() {
-        #expect(SongKeepAwakeRules.holdsAgainAfterReset(reasonRaw: "signedIn"))
-        #expect(SongKeepAwakeRules.holdsAgainAfterReset(reasonRaw: "scopeChanged"))
-        #expect(!SongKeepAwakeRules.holdsAgainAfterReset(reasonRaw: "signedOut"))
-        #expect(!SongKeepAwakeRules.holdsAgainAfterReset(reasonRaw: nil))
+        #expect(SongKeepAwakeRules.holdsAgainAfterReset(reasonRaw: "signedIn", onScreen: true))
+        #expect(SongKeepAwakeRules.holdsAgainAfterReset(reasonRaw: "scopeChanged", onScreen: true))
+        #expect(!SongKeepAwakeRules.holdsAgainAfterReset(reasonRaw: "signedOut", onScreen: true))
+        #expect(!SongKeepAwakeRules.holdsAgainAfterReset(reasonRaw: nil, onScreen: true))
+    }
+
+    @Test("a song that is not on screen (another tab, or a page pushed over it) never holds again (review round 2)")
+    func notOnScreen() {
+        #expect(!SongKeepAwakeRules.holdsAgainAfterReset(reasonRaw: "signedIn", onScreen: false))
+        #expect(!SongKeepAwakeRules.holdsAgainAfterReset(reasonRaw: "scopeChanged", onScreen: false))
     }
 
     @Test("the switch key is device-only and named for D-102")

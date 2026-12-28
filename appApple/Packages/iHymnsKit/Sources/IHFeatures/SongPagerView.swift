@@ -66,6 +66,8 @@ public struct SongPagerView: View {
     /// This screen's name on the app's one shared screen-awake list (`KeepAwakeLedger`), so letting go
     /// here never switches off a song screen that still wants the screen awake (review S6).
     @State private var awakeOwner = "pager-" + UUID().uuidString
+    /// True between this screen appearing and disappearing (a reset must not re-hold for a screen that is not showing).
+    @State private var onScreen = false
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -102,8 +104,9 @@ public struct SongPagerView: View {
             }
             .overlay(alignment: .top) { noteView }
             .toolbar { if !isService { pagerToolbar } }
-            .onAppear { if isService { KeepAwakeLedger.shared.hold(awakeOwner); tellLiveActivity(); startWatchService() } }
+            .onAppear { onScreen = true; if isService { KeepAwakeLedger.shared.hold(awakeOwner); tellLiveActivity(); startWatchService() } }
             .onDisappear {
+                onScreen = false
                 KeepAwakeLedger.shared.release(awakeOwner)
                 if isService {
                     rootViewModel.hostServiceRunChanged(nil, nextTitle: nil)
@@ -111,8 +114,12 @@ public struct SongPagerView: View {
                 }
             }
             // Sign-out or a change of what this account may see: let the screen sleep (same rule as every holder).
-            .onReceive(NotificationCenter.default.publisher(for: .ihContentScopeDidReset)) { _ in
+            .onReceive(NotificationCenter.default.publisher(for: .ihContentScopeDidReset)) { note in
                 KeepAwakeLedger.shared.release(awakeOwner)
+                // The same reason rule as the single song screen: a sign-in or scope change leaves the service on screen.
+                if isService, SongKeepAwakeRules.holdsAgainAfterReset(reasonRaw: note.userInfo?[ContentScopeReset.reasonKey] as? String, onScreen: onScreen) {
+                    KeepAwakeLedger.shared.hold(awakeOwner)
+                }
             }
             .onChange(of: paging.pageKey) { _, _ in tellLiveActivity(); tellWatch() }
             .onChange(of: liveTitlesKey) { _, _ in tellLiveActivity(); tellWatch() }
@@ -120,7 +127,7 @@ public struct SongPagerView: View {
                 guard isService else { return }
                 if phase == .background {
                     KeepAwakeLedger.shared.release(awakeOwner)
-                } else if phase == .active {
+                } else if phase == .active, onScreen {
                     KeepAwakeLedger.shared.hold(awakeOwner)
                 }
             }
