@@ -5470,8 +5470,8 @@ return [
     ],
     /* #2419 phase 2a / D-131: several groups per person, group abilities, the three starting groups. Additive,
        idempotent, normal (non-manual) card. Pure SQL, no include (rule #41). The probe reads the live schema and
-       data (rule #19): pending while any column or the table is missing, the one-time seed marker is not set, or a
-       person's old single group has no membership row yet. tblUsers.GroupId stays as a mirror, nothing is removed. */
+       data (rule #19): pending while any column or the table is missing, or the one-time seed marker is not set (the
+       marker also covers the one-time copy of the old single groups). tblUsers.GroupId stays as a mirror, nothing is removed. */
     'user-groups-multi' => [
         'script' => 'migrate-user-groups-multi.php',
         'card' => [
@@ -5496,13 +5496,9 @@ return [
             }
             try {
                 $r = $db->query("SELECT COUNT(*) FROM `tblAppSettings` WHERE `SettingKey` = 'user_groups_multi_seeded' AND `SettingValue` = '1'");
-                if ((int)$r->fetch_row()[0] === 0) {
-                    return true;
-                }
-                $r = $db->query('SELECT COUNT(*) FROM `tblUsers` u
-                                  WHERE u.`GroupId` IS NOT NULL
-                                    AND NOT EXISTS (SELECT 1 FROM `tblUserGroupMemberships` m WHERE m.`UserId` = u.`Id`)');
-                return (int)$r->fetch_row()[0] > 0;
+                /* The old single groups are copied ONCE, behind this same marker (review S1): a group choice made
+                   later by a site that has not updated is never a reason to run again, so it is not probed. */
+                return (int)$r->fetch_row()[0] === 0;
             } catch (\Throwable $e) {
                 return true;
             }

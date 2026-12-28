@@ -16,7 +16,8 @@ declare(strict_types=1);
  *        Capabilities  JSON of the group's abilities (one list in PHP: GROUP_CAPS, includes/user_groups.php)
  *        CapSites      which sites the abilities apply on (NULL = all three)
  *   2. creates tblUserGroupMemberships (one row per person per group, with an optional end date);
- *   3. copies every existing single-group membership into it (nobody loses their group);
+ *   3. copies every existing single-group membership into it, ONCE (nobody loses their group), but never into a
+ *      group that gives a protected ability (review S1: an old site could otherwise be used to climb into one);
  *   4. ONCE (sentinel setting user_groups_multi_seeded) makes sure three starting groups exist:
  *        'MWBM Team'      all three sites
  *        'Developers'     all three sites (the old seeded row is reused when it exists)
@@ -50,6 +51,12 @@ if (!$isCli && !defined('IHYMNS_SETUP_DASHBOARD')) {
     header('Content-Type: text/plain; charset=UTF-8');
     header('X-Content-Type-Options: nosniff');
     header('Cache-Control: no-store');
+}
+
+/* The abilities that count as protected (the same names as GROUP_CAPS with 'protected' => true in
+   includes/user_groups.php; a guard test keeps the two in step). Not an include: rule #41. */
+if (!defined('GROUP_CAPS_MIG_PROTECTED')) {
+    define('GROUP_CAPS_MIG_PROTECTED', ['CanCaptureProtected']);
 }
 
 if (!function_exists('_migUGM_out')) {
@@ -142,12 +149,11 @@ SQL);
         _migUGM_out('  [OK]   Added tblUserGroupMemberships.');
     }
 
-    /* ---- 3. copy the old single group of every person (idempotent: IGNORE on the primary key) ---- */
-    $mysql->query('INSERT IGNORE INTO `tblUserGroupMemberships` (`UserId`, `GroupId`, `AddedAt`, `AddedBy`, `EndsAt`)
-                   SELECT `Id`, `GroupId`, UTC_TIMESTAMP(), NULL, NULL FROM `tblUsers` WHERE `GroupId` IS NOT NULL');
-    _migUGM_out('  [OK]   Copied ' . (int)$mysql->affected_rows . ' existing single-group membership(s) (rows already copied are left alone).');
-
-    /* ---- 4. the three starting groups, once ---- */
+    /* ---- 3. copy the old single group of every person: ONCE, and never into a group with a protected ability.
+       Why (review S1): a site that has not updated yet still runs the old "set the one group" code, which lets an
+       ordinary admin put somebody in ANY group. If this step copied on every run, that choice would turn into a
+       real membership of a screenshot-exception group the next time somebody pressed "Apply all". So: once only
+       (behind the same marker as step 4), and a group that carries a protected ability is skipped with a note. */
     $seeded = false;
     $s = $mysql->prepare("SELECT `SettingValue` FROM `tblAppSettings` WHERE `SettingKey` = 'user_groups_multi_seeded' LIMIT 1");
     $s->execute();
@@ -155,6 +161,26 @@ SQL);
     $s->close();
     $seeded = $row !== null && (string)$row[0] === '1';
 
+    if ($seeded) {
+        _migUGM_out('  [SKIP] Old single groups were already copied once; later changes are made through the group pages only.');
+    } else {
+        $skipSql = '';
+        foreach (GROUP_CAPS_MIG_PROTECTED as $capName) {
+            /* Capabilities is JSON text: a group that names a protected ability is skipped (a stored 0 is skipped too, the safe side). */
+            $skipSql .= " AND NOT EXISTS (SELECT 1 FROM `tblUserGroups` g WHERE g.`Id` = u.`GroupId` AND g.`Capabilities` IS NOT NULL AND g.`Capabilities` LIKE '%\"" . $mysql->real_escape_string($capName) . "\"%')";
+        }
+        $r = $mysql->query('SELECT COUNT(*) FROM `tblUsers` u WHERE u.`GroupId` IS NOT NULL AND NOT EXISTS (SELECT 1 FROM `tblUserGroupMemberships` m WHERE m.`UserId` = u.`Id` AND m.`GroupId` = u.`GroupId`)');
+        $wouldCopy = (int)$r->fetch_row()[0];
+        $mysql->query('INSERT IGNORE INTO `tblUserGroupMemberships` (`UserId`, `GroupId`, `AddedAt`, `AddedBy`, `EndsAt`)
+                       SELECT u.`Id`, u.`GroupId`, UTC_TIMESTAMP(), NULL, NULL FROM `tblUsers` u WHERE u.`GroupId` IS NOT NULL' . $skipSql);
+        $copied = (int)$mysql->affected_rows;
+        _migUGM_out('  [OK]   Copied ' . $copied . ' existing single-group membership(s).');
+        if ($wouldCopy > $copied) {
+            _migUGM_out('  [NOTE] ' . ($wouldCopy - $copied) . ' old single-group choice(s) point at a group that gives the screenshot exception, so they were NOT copied. A global admin must add those people on the User Groups page if they should be there.');
+        }
+    }
+
+    /* ---- 4. the three starting groups, once ---- */
     if ($seeded) {
         _migUGM_out('  [SKIP] Starting groups were already created once (they are not re-created if an admin deleted one).');
     } else {

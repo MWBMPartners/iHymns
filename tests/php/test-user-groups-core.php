@@ -229,10 +229,25 @@ $probe = $registry['user-groups-multi']['probe'] ?? null;
 chk('the registry has the card with a real probe', is_callable($probe));
 if (is_callable($probe)) {
     chk('probe: nothing pending once applied', $probe($db) === false);
-    $db->query("UPDATE tblUsers SET GroupId = " . (int)one($db, "SELECT Id FROM tblUserGroups WHERE GroupKey = 'developers'") . " WHERE Id = 6");
-    chk('probe: pending when somebody has an old group with no membership row', $probe($db) === true);
-    runMigration();
-    chk('probe: green again after a re-run copies them', $probe($db) === false);
+    /* Review S1: an old site that still sets the single column to ANY group must NOT turn into a real membership
+       when "Apply all" re-runs the card. The copy happens once, and never into a group with a protected ability. */
+    $insidersId = (int)one($db, "SELECT Id FROM tblUserGroups WHERE GroupKey = 'mwbm-insiders'");
+    chk('(setup) the Insiders group carries the screenshot ability', $insidersId > 0 && userGroupCapsOf($db, $insidersId) !== []);
+    $db->query("UPDATE tblUsers SET GroupId = {$insidersId} WHERE Id = 6");
+    $beforeRerun = (int)one($db, 'SELECT COUNT(*) FROM tblUserGroupMemberships');
+    $outEsc = runMigration();
+    userGroupsResetCache();
+    chk('S1: a re-run does NOT copy an old-site group choice into memberships', (int)one($db, 'SELECT COUNT(*) FROM tblUserGroupMemberships') === $beforeRerun && !userInGroup($db, 6, 'mwbm-insiders'));
+    chk('S1: so an ordinary person set to a screenshot group by an old site does NOT gain the ability', !userHasGroupCapability($db, 6, 'CanCaptureProtected'));
+    chk('S1: the re-run says it copies only once', str_contains($outEsc, 'already copied once') && stripos($outEsc, 'ERROR') === false);
+    chk('probe: still green (the old choice is not a reason to run again)', $probe($db) === false);
+    /* The first run itself: a group choice that points at an ability group is skipped, with a note, and the rest copy. */
+    $db->query("DELETE FROM tblAppSettings WHERE SettingKey = 'user_groups_multi_seeded'");
+    $outFirst = runMigration();
+    userGroupsResetCache();
+    chk('S1: on a first run a protected group is skipped and the note says so', !userInGroup($db, 6, 'mwbm-insiders') && str_contains($outFirst, 'NOT copied'), $outFirst);
+    chk('S1: on a first run nobody is in a screenshot group they were not properly added to', !userHasGroupCapability($db, 6, 'CanCaptureProtected'));
+    $db->query('UPDATE tblUsers SET GroupId = NULL WHERE Id = 6');
     $db->query("DELETE FROM tblAppSettings WHERE SettingKey = 'user_groups_multi_seeded'");
     chk('probe: pending when the one-time seed marker is missing', $probe($db) === true);
     runMigration();
