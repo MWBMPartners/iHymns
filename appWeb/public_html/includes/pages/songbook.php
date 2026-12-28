@@ -58,7 +58,7 @@ try {
 }
 
 /* Fetch songbook. */
-$book = $songData->getSongbook($bookId);
+$book = $songData->getSongbook($bookId, true); /* #2410 — empty book = not found */
 
 /* Handle invalid songbook ID — themed error card (unified renderer). */
 if ($book === null) {

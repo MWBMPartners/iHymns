@@ -488,8 +488,8 @@ function sitemapSectionSongbooks(\mysqli $db, string $baseUrl): array
     try {
         $visibleB  = songbookVisibleSql($db, 'b');
         $visibleS  = songVisibleSql($db, 's') . sitemapPdScopeClause($db);   /* #2280 — public-domain rule: only confirmed songs count */
-        /* #2280 — when the rule is on, a songbook with no visible song is not advertised (its page is a 404). */
-        $pdHaving  = sitemapPdScopeClause($db) !== '' ? 'HAVING COUNT(s.SongId) > 0' : '';
+        /* #2280 / #2410 — a songbook with no visible song is not advertised (its page is a 404), in every scope. */
+        $pdHaving  = 'HAVING COUNT(s.SongId) > 0';   /* #2410 — never advertise a songbook with no visible song (its page is a 404) */
         $sql = "SELECT b.Abbreviation AS abbr,
                        GREATEST(b.UpdatedAt, COALESCE(MAX(s.UpdatedAt), b.UpdatedAt)) AS lastTouched
                   FROM tblSongbooks b

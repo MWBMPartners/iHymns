@@ -1,5 +1,7 @@
 ## [unreleased] — alpha
 
+- fix(web): **A link to a songbook with no songs the reader can see is now "not found", like the Apple apps** (#2410, D-123) — `SongData::getSongbook($id, true)` returns null for an empty book (stored count 0, or all songs hidden by the public-domain rule via `_pdRestrictBooks()`); used by the songbook page fragment (404 and themed card), the sharing preview (`index.php`, `og-image.php`); the sitemap lists only books with a visible song in every scope. Staff and song pages unchanged. Test `test-empty-songbook-hidden.php` (real database, mutation-proven).
+
 ### Changed — request log privacy (#2401, #2398 step 1; D-116, D-117)
 - The request log no longer stores words typed into search or other free text: only an allow-list of harmless parameters with short plain values is kept (`activityLogScrubQuery()`), and the Referer is reduced to site and path.
 - New 90-day clean-up job (`includes/activity_log_retention.php`, `appWeb/.sql/activity-log-retention.php`): blanks account-linked details and shortens full network addresses, only for countries on a Global Admin list (UK and EU/EEA to start; unknown counts as personal), recording the reason for each change in the new `tblActivityLogRetentionRuns` table (migration card "Activity-log clean-up record"). Dry run by default; **not scheduled and not run against any real data**. A read-only dry-run card is on `/manage/activity-log`.

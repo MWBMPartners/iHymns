@@ -145,7 +145,7 @@ try {
         $songInfo = $songData->getSongById($songId);
         if ($songInfo !== null) $mode = 'song';
     } elseif ($songbookId !== null && preg_match('/^[A-Za-z0-9]{1,10}$/', $songbookId)) { /* abbreviations may include digits */
-        $bookInfo = $songData->getSongbook($songbookId);
+        $bookInfo = $songData->getSongbook($songbookId, true); /* #2410 */
         if ($bookInfo !== null) $mode = 'songbook';
     } elseif ($setlistId !== null) {
         require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'SharedSetlist.php';

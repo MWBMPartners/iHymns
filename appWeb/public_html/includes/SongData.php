@@ -1918,9 +1918,16 @@ class SongData
      * fallback chain below is a worked example: #1181 had to be written twice.)
      *
      * @param string $id Songbook abbreviation (e.g., 'CP', 'MP')
+     * @param bool $listableOnly #2410 / D-123 — when true, a songbook with no songs the
+     *        viewer may see counts as NOT FOUND (null), exactly as the home tiles and
+     *        `/songbooks` already skip it. It uses the SAME rule as getSongbooks()
+     *        (the stored `songCount`, and `_pdRestrictBooks()` when the public-domain
+     *        scope is on), never a second copy. Default false so a song page that only
+     *        wants a book's name is unchanged. Staff instances (`forStaff()`) are
+     *        never filtered.
      * @return array|null Songbook object or null if not found
      */
-    public function getSongbook(string $id): ?array
+    public function getSongbook(string $id, bool $listableOnly = false): ?array
     {
         $id = strtoupper(trim($id));
         if ($this->jsonMode) {
@@ -1976,6 +1983,15 @@ class SongData
             $row['isPublicDomain'] = (bool)$row['isPublicDomain'];
         }
         $row = $this->_normaliseSongbookParent($row);
+        /* #2410 / D-123 — an empty songbook (for THIS viewer) is "not found", the
+           same answer an unknown abbreviation gets (no probing signal). */
+        if ($listableOnly && $this->publicVisibility) {
+            $listed = $this->_pdRestrictBooks([$row]);
+            if ($listed === [] || (int)($listed[0]['songCount'] ?? 0) < 1) {
+                return null;
+            }
+            $row = $listed[0];
+        }
         /* #782 phase D — also attach series memberships. Single-songbook
            variant of the bulk fetch on getSongbooks(); pre-migration
            safe via the schema probe inside _songbookSeriesMap.

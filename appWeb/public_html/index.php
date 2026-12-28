@@ -591,7 +591,7 @@ try {
     /* Songbook page: /songbook/CP */
     elseif (preg_match('#^/songbook/([A-Za-z0-9]{1,10})$#', $requestPath, $matches)) {
         /* Abbreviations may contain digits (letters and digits, up to 10). */
-        $ogBook = $songData->getSongbook($matches[1]);
+        $ogBook = $songData->getSongbook($matches[1], true); /* #2410 */
         if ($ogBook === null) {
             http_response_code(404); /* unknown songbook — see the song branch above */
         }
