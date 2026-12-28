@@ -226,8 +226,9 @@ $appUrl = $app["Application"]["Website"]["URL"];
             <h3 class="small fw-bold mt-3">2.3 Server Logs &amp; Security Data</h3>
             <p>To keep the service secure and available, our servers process a limited amount of technical data:</p>
             <ul>
-                <li><strong>IP address</strong> — used transiently for abuse-prevention and <strong>rate-limiting</strong> of heavy or automated requests. It is not used to build a profile of you, and is retained only as long as needed for security.</li>
-                <li><strong>Request metadata</strong> — timestamps and the requested URL, in ordinary web-server logs.</li>
+                <li><strong>IP address</strong> — used for abuse-prevention and <strong>rate-limiting</strong> of heavy or automated requests. It is not used to build a profile of you. Our request log (the next two points) also records the network address of each request, so it is kept for security and fault-finding and not only for a moment.</li>
+                <li><strong>Request metadata</strong> — timestamps and the requested URL, in ordinary web-server logs and in our own request log. In our own request log, the options in a web address are kept only when they are fixed ones such as a page, a songbook or a song number: <strong>words you type into search, and other free text, are not stored there</strong>, and the page you came from is reduced to its site and page, with nothing after a question mark. When you are signed in, the log also holds your account number and your browser&rsquo;s description.</li>
+                <li><strong>Clean-up of that log</strong> — we have set the rule that, after 90 days, details linked to an account are removed from the log, and a full network address is shortened (its last part dropped) for visitors in the UK and the EU/EEA, or whose country we cannot work out, with the reason for each change recorded. The tool that does this is built but has <strong>not been switched on yet</strong>; until it runs on a site, older log entries there are still kept as they were written.</li>
                 <li><strong>Administrative audit log</strong> — for signed-in administrators, significant actions (logins, content edits, restores, media uploads) are recorded for accountability.</li>
             </ul>
 
@@ -292,7 +293,7 @@ $appUrl = $app["Application"]["Website"]["URL"];
             <p>When DNT is enabled:</p>
             <ul>
                 <li>Analytics services still run for aggregate statistics (e.g., total page views)</li>
-                <li>Your <strong>IP address is anonymised</strong> — it is not logged or stored individually</li>
+                <li>The security log described in section 2.3 still records the network address of each request: the Do Not Track signal does not change that</li>
                 <li>No cookies are set for tracking purposes</li>
                 <li>No personally identifiable information is collected</li>
             </ul>

@@ -258,4 +258,28 @@ chk('the page says "Delete now" waits 7 days after a change: the real hold', ACC
 
 chk('the page says display settings stay on the device at sign-out and are replaced by the next person\'s own settings, and the app has that take-over', stripos(str_replace("\u{2019}", "'", $text), 'Your display settings stay on the device when you sign out. Where your settings are kept in your account, they are replaced by the next person\'s own settings when someone else signs in.') !== false && str_contains((string)file_get_contents($repo . '/appApple/Packages/iHymnsKit/Sources/IHFeatures/ProfileSyncCoordinator.swift'), 'func takeOver(userId:'));
 
+echo "\n12. the request log and its clean-up (#2401, D-116, D-117)\n";
+require_once $web . '/includes/activity_log.php';
+require_once $web . '/includes/activity_log_retention.php';
+chk('the page says typed search words are not stored in the request log: the real scrubber removes them', stripos($text, 'words you type into search, and other free text, are not stored there') !== false && activityLogScrubQuery('page=search&q=amazing+grace') === 'page=search&q=[removed]');
+chk('the page says the page you came from is reduced to its site and page: the real Referer scrubber does that', stripos($text, 'reduced to its site and page, with nothing after a question mark') !== false && activityLogScrubReferrer('https://example.org/a?q=hello#x') === 'https://example.org/a');
+chk('the page says 90 days: the real default', stripos($text, 'after 90 days') !== false && ACTIVITY_LOG_RETENTION_DEFAULT_DAYS === 90);
+chk('the page says the UK and the EU/EEA are shortened: the default list holds the UK and a sample of the EU/EEA, and unknown countries count', stripos($text, 'the UK and the EU/EEA, or whose country we cannot work out') !== false && in_array('GB', ACTIVITY_LOG_RETENTION_DEFAULT_REGIONS, true) && in_array('DE', ACTIVITY_LOG_RETENTION_DEFAULT_REGIONS, true) && in_array('NO', ACTIVITY_LOG_RETENTION_DEFAULT_REGIONS, true) && str_contains((string)file_get_contents($web . '/includes/activity_log_retention.php'), "`Country` IS NULL OR `Country` = ''"));
+chk('the page says the last part is dropped: the real shortening', stripos($text, 'its last part dropped') !== false && activityLogShortenIp('203.0.113.77') === '203.0.113.0');
+chk('the page says the reason for each change is recorded: a real run writes a line per kind and refuses without the record table', stripos($text, 'with the reason for each change recorded') !== false && str_contains((string)file_get_contents($web . '/includes/activity_log_retention.php'), 'activityLogRetentionRecord(') && str_contains((string)file_get_contents($web . '/includes/activity_log_retention.php'), "if (\$apply && !\$ready)"));
+/* The page says the tool is NOT switched on. That stays true only while nothing schedules or calls a real run:
+   derive every caller from the tree. */
+$callers = [];
+$itr = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($repo . '/appWeb', FilesystemIterator::SKIP_DOTS));
+foreach ($itr as $fi) {
+    $pp = $fi->getPathname();
+    if (!$fi->isFile() || !preg_match('/\.php$/', $pp) || str_contains($pp, '/lib/')) { continue; }
+    if (preg_match('/activityLogRetentionRun\(\s*\$[A-Za-z]+\s*,(?!\s*false\s*\))/', (string)file_get_contents($pp)) === 1) { $callers[] = substr($pp, strlen($repo) + 1); }
+}
+sort($callers);
+chk('the page says the clean-up is not switched on: only the command-line job can start a real run, and nothing schedules it', stripos($text, 'has not been switched on yet') !== false
+    && $callers === ['appWeb/.sql/activity-log-retention.php']
+    && !str_contains((string)file_get_contents($repo . '/appWeb/.sql/cleanup.php'), 'activityLogRetentionRun'), implode(', ', $callers));
+chk('the page no longer says the address is "not logged" under Do Not Track, and no longer says it is used only "transiently"', stripos($text, 'is anonymised') === false && stripos($text, 'used transiently') === false);
+
 exit($fail === 0 ? 0 : 1);
