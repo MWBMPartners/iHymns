@@ -65,7 +65,7 @@ struct SongReadingOptionsView: View {
                     HStack {
                         Button {
                             textScale = IHReadingSize.smaller(textScale)
-                        } label: { Label("Smaller Text", systemImage: "textformat.size.smaller").labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44) }
+                        } label: { Label("Smaller Text", systemImage: "textformat.size.smaller").labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle()) }
                             .disabled(textScale <= IHReadingSize.minScale)
                         #if os(tvOS)
                         Text("\(Int((textScale * 100).rounded()))%").frame(maxWidth: .infinity)
@@ -76,7 +76,7 @@ struct SongReadingOptionsView: View {
                         #endif
                         Button {
                             textScale = IHReadingSize.bigger(textScale)
-                        } label: { Label("Larger Text", systemImage: "textformat.size.larger").labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44) }
+                        } label: { Label("Larger Text", systemImage: "textformat.size.larger").labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle()) }
                             .disabled(textScale >= IHReadingSize.maxScale)
                     }
                     .buttonStyle(.borderless)
@@ -139,6 +139,8 @@ private struct PinchToResize: ViewModifier {
             .onChange(of: magnification) { _, new in
                 live = new == 1 ? nil : IHReadingSize.pinched(from: textScale, magnification: new)
             }
+            // If this screen goes away mid-pinch, the preview size must not stay behind (review round 2).
+            .onDisappear { live = nil }
     }
 }
 #else

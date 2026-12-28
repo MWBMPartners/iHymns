@@ -117,8 +117,15 @@ public enum IHReadingSize {
         (min(max(scale, minScale), maxScale) * 100).rounded() / 100
     }
 
-    public static func bigger(_ scale: Double) -> Double { clamped(scale + step) }
-    public static func smaller(_ scale: Double) -> Double { clamped(scale - step) }
+    /// A step that would jump over 100% stops on it, so normal size can always be reached with the buttons.
+    public static func bigger(_ scale: Double) -> Double {
+        let next = clamped(scale + step)
+        return scale < 1 && next > 1 ? 1 : next
+    }
+    public static func smaller(_ scale: Double) -> Double {
+        let next = clamped(scale - step)
+        return scale > 1 && next < 1 ? 1 : next
+    }
 
     /// The scale after a pinch: the scale the pinch started from times how far the fingers moved.
     public static func pinched(from start: Double, magnification: Double) -> Double {

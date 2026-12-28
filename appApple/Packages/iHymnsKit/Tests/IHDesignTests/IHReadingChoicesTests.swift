@@ -22,6 +22,21 @@ struct IHReadingChoicesTests {
         #expect(IHReadingSize.base(isCompactWidth: false) == 22)
     }
 
+    @Test("Bigger and smaller steps land exactly on 100% when they cross it (review round 2)")
+    func stepsReachNormalSize() {
+        #expect(IHReadingSize.bigger(0.95) == 1.0)
+        #expect(IHReadingSize.smaller(1.05) == 1.0)
+        // From the smallest size, three bigger steps reach 100%, and one more goes past it.
+        var scale = IHReadingSize.minScale
+        var seen: [Double] = []
+        for _ in 0..<4 { scale = IHReadingSize.bigger(scale); seen.append(scale) }
+        #expect(seen.contains(1.0))
+        #expect(seen == [0.85, 0.95, 1.0, 1.1])
+        // And back down the same way.
+        scale = 1.1
+        #expect(IHReadingSize.smaller(scale) == 1.0)
+    }
+
     @Test("Bigger, smaller and pinch stay inside 0.75 to 2.0")
     func scaleLimits() {
         #expect(IHReadingSize.bigger(1.0) == 1.1)
