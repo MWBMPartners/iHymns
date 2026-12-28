@@ -7476,6 +7476,23 @@ paths:
                       database is ready, a daily run key is set and a run has worked. Show the 30-day choice
                       only on true. An older client that does not know this key reads it as false.
                     example: false
+                  captureAllowedUntil:
+                    type: string
+                    format: date-time
+                    description: >-
+                      #2418, D-136. Present ONLY for a signed-in person who may take screenshots and recordings of
+                      protected songs right now: the end date of their exception, or three days ahead, whichever is
+                      sooner (so a device that stays offline loses it by itself). Missing, unreadable or in the past
+                      means NOT allowed. Never names a group or a reason. Because it differs from person to person the
+                      reply is then `private, no-store`. An app ignores a value more than three days ahead of its own clock.
+                    example: "2026-12-31T09:00:00Z"
+                  captureProtectionPaused:
+                    type: boolean
+                    description: >-
+                      #2418. Present (as true) ONLY while an admin has paused screenshot protection on THIS site
+                      (emergency brake on `manage/configuration.php`). Missing means not paused. While true an
+                      app hides nothing.
+                    example: true
                   accountWrites:
                     type: boolean
                     description: >-
@@ -8779,6 +8796,124 @@ paths:
           description: Group not found
         "409":
           description: The "Several groups per person" database card has not been applied yet
+
+  /api.php?action=admin_capture_exceptions:
+    get:
+      operationId: adminCaptureExceptions
+      tags: [Admin — Groups]
+      summary: List the direct screenshot exceptions that have not ended
+      description: |
+        Everyone a global admin has allowed to take screenshots of copyrighted songs directly (D-136), with
+        site, end date, reason and who gave it, plus whether protection is paused on this site. Needs
+        `manage_capture_exceptions` (global admins). Web twin: /manage/capture-exceptions.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [admin_capture_exceptions] }
+      responses:
+        "200":
+          description: The exceptions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ready: { type: boolean, description: "false until the 'Screenshot exceptions for one person' database card is applied" }
+                  pausedHere: { type: boolean }
+                  exceptions:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        userId: { type: integer }
+                        username: { type: string }
+                        displayName: { type: string }
+                        site: { type: string, enum: [alpha, beta, production, all] }
+                        endsAt: { type: string, description: UTC "Y-m-d H:i:s" }
+                        reason: { type: string }
+                        addedAt: { type: string }
+                        addedBy: { type: integer, nullable: true }
+        "403":
+          description: Needs `manage_capture_exceptions`
+
+  /api.php?action=admin_capture_exception_set:
+    post:
+      operationId: adminCaptureExceptionSet
+      tags: [Admin — Groups]
+      summary: Allow one person to take screenshots of copyrighted songs, until an end date
+      description: |
+        D-136. Saves (or renews) a direct exception for one person on one site, or `all`. The end date is
+        REQUIRED, must be in the future and at most a year away. Needs `manage_capture_exceptions`
+        (global admins). Web twin: /manage/capture-exceptions. Core: `includes/capture_protection.php`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [admin_capture_exception_set] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [user_id, site, ends_at]
+              properties:
+                user_id: { type: integer }
+                site: { type: string, enum: [alpha, beta, production, all] }
+                ends_at: { type: string, description: "YYYY-MM-DD (the end of that UTC day) or YYYY-MM-DD HH:MM", example: "2026-12-31" }
+                reason: { type: string, maxLength: 255, description: Shown to admins only }
+      responses:
+        "200":
+          description: Saved
+        "400":
+          description: Missing or invalid user, site or end date
+        "403":
+          description: Needs `manage_capture_exceptions`
+        "404":
+          description: Person not found
+        "409":
+          description: The "Screenshot exceptions for one person" database card has not been applied yet
+
+  /api.php?action=admin_capture_exception_remove:
+    post:
+      operationId: adminCaptureExceptionRemove
+      tags: [Admin — Groups]
+      summary: End a direct screenshot exception now
+      description: |
+        Removes one person's exception for one site, or for every site when `site` is left out. Takes effect at
+        the app's next contact, and within three days at most if the device stays offline. Needs
+        `manage_capture_exceptions`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [admin_capture_exception_remove] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [user_id]
+              properties:
+                user_id: { type: integer }
+                site: { type: string, enum: [alpha, beta, production, all] }
+      responses:
+        "200":
+          description: Removed (`removed` says how many rows)
+        "400":
+          description: Missing user_id or unknown site
+        "403":
+          description: Needs `manage_capture_exceptions`
+        "409":
+          description: The database card has not been applied yet
 
   /api.php?action=admin_group_member_remove:
     post:
@@ -28731,6 +28866,21 @@ components:
             save this song for offline use — mirrors the `offline_save`
             capability. Only present when `content_gating_enabled='1'`;
             absent when gating is off (the default no-op path).
+        captureProtection:
+          type: object
+          description: |
+            Screenshot and recording protection (#2418). Which parts of THIS song an app should hide from
+            screenshots and recordings, worked out on the server from the confirmed public-domain facts
+            (words and music are confirmed separately). `true` = protected. A fact about the song, never about
+            the reader, so it is the same for everyone and safe in shared copies. Sent whether or not the
+            public-domain rule is on. A missing field, or an error, means protected. The server blocks
+            nothing: apps do the hiding, and skip it for a person with `captureAllowedUntil` in the future
+            (see `app_status`). Do not use `lyricsPublicDomain` for this: that is the unconfirmed tick.
+          required: [words, music]
+          properties:
+            words: { type: boolean, description: "true = the words are not confirmed public domain" }
+            music: { type: boolean, description: "true = the music (sheet music, chords, tune) is not confirmed public domain" }
+          example: { words: true, music: true }
 
     SongComponent:
       type: object

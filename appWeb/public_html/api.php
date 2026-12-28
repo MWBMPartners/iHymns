@@ -2686,6 +2686,10 @@ if ($action !== null) {
             $osIndex = [];
             foreach ($osList as $osPos => $osRow) { $osIndex[strtoupper($osRow['id'])] = $osPos; }
             $osDb = getDbMysqli();
+            /* #2418 — the screenshot-protection facts for the WHOLE batch in one query, so the per-song builder
+               below does not ask once per song. */
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'capture_protection.php';
+            captureSongFlagsPrime($osDb, $osIds);
             $osResults = [];
             foreach ($osIds as $osId) {
                 if (!isset($osIndex[$osId])) {
@@ -9565,6 +9569,30 @@ if ($action !== null) {
                 $captchaStatusPayload['captcha'] = $captchaClient;
             }
 
+            /* #2418 / D-136 — screenshot protection, for the apps. `captureAllowedUntil` (an ISO time) appears ONLY for a
+               signed-in person who has an exception right now: the exception's own end date or three days ahead, whichever
+               is sooner. Missing, unreadable or past means NOT allowed. `captureProtectionPaused` appears ONLY (as true)
+               while an admin has paused protection on this site. Both are ABSENT otherwise, so a reply for anyone without
+               them is byte-identical to before. The person-specific field makes the reply private (never shared). */
+            $captureStatusPayload = [];
+            $captureStatusPrivate = false;
+            try {
+                require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'capture_protection.php';
+                $capAuth = getAuthenticatedUser();
+                if ($capAuth) {
+                    $capUntil = captureAllowedUntil($db, (int)$capAuth['Id']);
+                    if ($capUntil !== null) {
+                        $captureStatusPayload['captureAllowedUntil'] = $capUntil;
+                        $captureStatusPrivate = true;
+                    }
+                }
+                if (capturePausedHere()) {
+                    $captureStatusPayload['captureProtectionPaused'] = true;
+                }
+            } catch (\Throwable $capErr) {
+                $captureStatusPayload = [];   /* any error: nothing is allowed, nothing is paused */
+            }
+
             sendJson([
                 'maintenance'         => $inMaintenance,
                 'maintenanceMessage'  => ($inMaintenance && function_exists('maintenanceMessage')) ? maintenanceMessage() : '',
@@ -9618,7 +9646,7 @@ if ($action !== null) {
                     require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'account_deletion_gate.php';
                     try { return accountDeletionActiveHere($db); } catch (\Throwable $e) { return false; }
                 })(),
-            ] + $intAppsStatusPayload + $captchaStatusPayload);
+            ] + $intAppsStatusPayload + $captchaStatusPayload + $captureStatusPayload, 200, $captureStatusPrivate ? 'private, no-store' : null);
 
             /* #1725/#1730 — the gateway refresh happens AFTER the response is
                already on the wire, never on this endpoint's critical path.
@@ -18869,7 +18897,7 @@ if ($action !== null) {
         /* -----------------------------------------------------------------
          * Admin: add a user to a group (D-131: a person can be in several)
          * POST body: { group_id, user_id, ends_at? }
-         * Adds one membership row (tblUserGroupMemberships) through
+         * Adds one membership row (in the group-membership table) through
          * userGroupAddMember(); the person's other groups are untouched.
          * Re-adding a person already in the group is answered by that
          * helper (no duplicate row).
@@ -19046,6 +19074,104 @@ if ($action !== null) {
                 logActivityError('api.admin.group.capabilities_set', 'group', (string)$groupId, $e);
                 error_log('[admin_group_capabilities_set] ' . $e->getMessage());
                 sendJson(['error' => 'Could not save the group abilities.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
+         * Admin: screenshot exceptions given straight to one person (#2418, D-136)
+         * GET  admin_capture_exceptions            -> { exceptions: [...], pausedHere: bool }
+         * POST admin_capture_exception_set    { user_id, site, ends_at, reason? }   (ends_at REQUIRED, YYYY-MM-DD)
+         * POST admin_capture_exception_remove { user_id, site? }                    (no site = every site)
+         * All three need `manage_capture_exceptions` (global admins). Web twin: manage/capture-exceptions.php.
+         * Same core: includes/capture_protection.php. Nothing here switches protection on or off.
+         * ----------------------------------------------------------------- */
+        case 'admin_capture_exceptions': {
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_capture_exceptions', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Global admin access required.'], 403);
+                break;
+            }
+            try {
+                require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'capture_protection.php';
+                $db = getDbMysqli();
+                sendJson(['exceptions' => captureExceptionList($db), 'ready' => captureExceptionsReady($db), 'pausedHere' => capturePausedHere()], 200, 'private, no-store');
+            } catch (\Throwable $e) {
+                error_log('[admin_capture_exceptions] ' . $e->getMessage());
+                sendJson(['error' => 'Could not read the exceptions.'], 500);
+            }
+            break;
+        }
+
+        case 'admin_capture_exception_set': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_capture_exceptions', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Global admin access required.'], 403);
+                break;
+            }
+            $body   = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $userId = (int)($body['user_id'] ?? 0);
+            if ($userId <= 0) {
+                sendJson(['error' => 'user_id required.'], 400);
+                break;
+            }
+            try {
+                require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'capture_protection.php';
+                $db  = getDbMysqli();
+                $set = captureExceptionSet(
+                    $db, $userId, (string)($body['site'] ?? ''), (string)($body['ends_at'] ?? ''),
+                    (string)($body['reason'] ?? ''), (int)($authUser['Id'] ?? 0) ?: null
+                );
+                if (!$set['ok']) {
+                    sendJson(['error' => $set['error']], $set['status']);
+                    break;
+                }
+                logActivity('api.admin.capture_exception.set', 'user', (string)$userId, [
+                    'site' => (string)($body['site'] ?? ''), 'ends_at' => (string)($body['ends_at'] ?? ''),
+                ]);
+                sendJson(['ok' => true, 'user_id' => $userId]);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.capture_exception.set', 'user', (string)$userId, $e);
+                error_log('[admin_capture_exception_set] ' . $e->getMessage());
+                sendJson(['error' => 'Could not save the exception.'], 500);
+            }
+            break;
+        }
+
+        case 'admin_capture_exception_remove': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_capture_exceptions', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Global admin access required.'], 403);
+                break;
+            }
+            $body   = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $userId = (int)($body['user_id'] ?? 0);
+            if ($userId <= 0) {
+                sendJson(['error' => 'user_id required.'], 400);
+                break;
+            }
+            try {
+                require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'capture_protection.php';
+                $db  = getDbMysqli();
+                $rem = captureExceptionRemove($db, $userId, isset($body['site']) && $body['site'] !== '' ? (string)$body['site'] : null);
+                if (!$rem['ok']) {
+                    sendJson(['error' => $rem['error']], $rem['status']);
+                    break;
+                }
+                logActivity('api.admin.capture_exception.remove', 'user', (string)$userId, ['site' => (string)($body['site'] ?? ''), 'removed' => $rem['removed']]);
+                sendJson(['ok' => true, 'user_id' => $userId, 'removed' => $rem['removed']]);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.capture_exception.remove', 'user', (string)$userId, $e);
+                error_log('[admin_capture_exception_remove] ' . $e->getMessage());
+                sendJson(['error' => 'Could not remove the exception.'], 500);
             }
             break;
         }

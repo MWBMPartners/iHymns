@@ -59,5 +59,19 @@ function songDetailBuildForReader(
         }
     }
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'content_gating.php';
-    return contentGatingApply($song, $userId, $platform, $presence);
+    $built = contentGatingApply($song, $userId, $platform, $presence);
+    /* #2418 — which parts of this song are protected from screenshots, from the confirmed public-domain facts
+       (words and music separately). A fact about the SONG, never about the reader, so it is safe in shared copies.
+       Sent whether or not the public-domain rule is on; an error counts as protected. Older apps ignore the key.
+       The batch (`offline_songs`) primes the facts in one query first (captureSongFlagsPrime). */
+    $capId = (string)($built['id'] ?? $song['id'] ?? $songId);
+    if ($capId !== '' && is_array($built)) {
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'capture_protection.php';
+        try {
+            $built['captureProtection'] = captureSongFlag(getDbMysqli(), $capId);
+        } catch (\Throwable $e) {
+            $built['captureProtection'] = ['words' => true, 'music' => true];
+        }
+    }
+    return $built;
 }
