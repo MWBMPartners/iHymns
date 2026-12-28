@@ -921,7 +921,11 @@ CREATE TABLE IF NOT EXISTS tblUserGroups (
     AccessRtw       TINYINT(1)      NOT NULL DEFAULT 1 COMMENT 'Can access RTW (Release to Web / production)',
     AllowCardReorder TINYINT(1)     NOT NULL DEFAULT 1 COMMENT 'Group members may customise dashboard / home card layout (#448)',
     CreatedAt       TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UpdatedAt       TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    UpdatedAt       TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    `GroupKey`      VARCHAR(40)     NULL DEFAULT NULL COMMENT 'Fixed key (mwbm-team, developers, mwbm-insiders) so a group can be renamed and still be recognised. App-validated, never an ENUM (rule #20)',
+    `Capabilities`  JSON            NULL COMMENT 'Group abilities as named keys (GROUP_CAPS in includes/user_groups.php), e.g. CanCaptureProtected. A new ability is one PHP line, never a new column (rule #20)',
+    `CapSites`      VARCHAR(100)    NULL DEFAULT NULL COMMENT 'Comma-separated sites the abilities apply on: alpha, beta, production. NULL = all three',
+    UNIQUE INDEX `uq_GroupKey` (`GroupKey`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 
@@ -986,6 +990,28 @@ CREATE TABLE IF NOT EXISTS tblUsers (
         FOREIGN KEY (GroupId) REFERENCES tblUserGroups(Id)
         ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ----------------------------------------------------------------------------
+-- tblUserGroupMemberships (#2419 phase 2a, D-131)
+-- Which people are in which user groups: a person can be in SEVERAL, with an
+-- optional end date per membership. tblUsers.GroupId stays as a mirror of the
+-- person's first group so older code keeps working (nothing is removed until
+-- all three sites run the new code). One core reads and writes it:
+-- includes/user_groups.php. Created by migrate-user-groups-multi.php.
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS tblUserGroupMemberships (
+    UserId     INT UNSIGNED NOT NULL COMMENT 'The person (tblUsers.Id). Their membership is erased with the account',
+    GroupId    INT UNSIGNED NOT NULL COMMENT 'The group (tblUserGroups.Id). Deleting a group removes its memberships',
+    AddedAt    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'UTC time the person was put in the group',
+    AddedBy    INT UNSIGNED NULL DEFAULT NULL COMMENT 'The admin who added them (soft link to tblUsers.Id, NULL = copied from the old single group)',
+    EndsAt     DATETIME     NULL DEFAULT NULL COMMENT 'UTC time the membership ends by itself (NULL = no end date). Removal also ends it at once',
+    PRIMARY KEY (UserId, GroupId),
+    INDEX idx_GroupId (GroupId),
+    INDEX idx_EndsAt (EndsAt),
+    CONSTRAINT fk_UGM_User  FOREIGN KEY (UserId)  REFERENCES tblUsers(Id)      ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT fk_UGM_Group FOREIGN KEY (GroupId) REFERENCES tblUserGroups(Id) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  COMMENT='Which people are in which user groups, with an optional end date (#2419, D-131). Replaces the one-group-per-person column tblUsers.GroupId, which is kept as a mirror of the first group.';
 
 
 -- ----------------------------------------------------------------------------
@@ -2289,11 +2315,13 @@ CREATE TABLE IF NOT EXISTS tblPushSubscriptions (
 -- DEFAULT DATA — Seed user groups, languages, and app settings
 -- ============================================================================
 
-INSERT IGNORE INTO tblUserGroups (Name, Description, AccessAlpha, AccessBeta, AccessRc, AccessRtw) VALUES
-    ('Developers',    'Full access to all release channels including Alpha builds',     1, 1, 1, 1),
-    ('Beta Testers',  'Access to Beta, Release Candidate, and production builds',       0, 1, 1, 1),
-    ('RC Testers',    'Access to Release Candidate and production builds only',         0, 0, 1, 1),
-    ('Public',        'Access to production (RTW) builds only',                         0, 0, 0, 1);
+INSERT IGNORE INTO tblUserGroups (Name, Description, AccessAlpha, AccessBeta, AccessRc, AccessRtw, GroupKey, Capabilities, CapSites) VALUES
+    ('MWBM Team',     'The MWBM Partners team. May take screenshots of protected content on all three sites.', 1, 1, 1, 1, 'mwbm-team',     '{"CanCaptureProtected": 1}', 'alpha,beta,production'),
+    ('Developers',    'Full access to all release channels including Alpha builds',     1, 1, 1, 1, 'developers',    '{"CanCaptureProtected": 1}', 'alpha,beta,production'),
+    ('MWBM Insiders', 'Private testers. May take screenshots of protected content on alpha and beta.',         1, 1, 1, 1, 'mwbm-insiders', '{"CanCaptureProtected": 1}', 'alpha,beta'),
+    ('Beta Testers',  'Access to Beta, Release Candidate, and production builds',       0, 1, 1, 1, NULL, NULL, NULL),
+    ('RC Testers',    'Access to Release Candidate and production builds only',         0, 0, 1, 1, NULL, NULL, NULL),
+    ('Public',        'Access to production (RTW) builds only',                         0, 0, 0, 1, NULL, NULL, NULL);
 
 INSERT IGNORE INTO tblLanguages (Code, Name, NativeName, TextDirection) VALUES
     ('en', 'English',    'English',    'ltr'),
@@ -2312,6 +2340,7 @@ INSERT IGNORE INTO tblLanguages (Code, Name, NativeName, TextDirection) VALUES
     ('la', 'Latin',      'Latina',     'ltr');
 
 INSERT IGNORE INTO tblAppSettings (SettingKey, SettingValue, Description) VALUES
+    ('user_groups_multi_seeded', '1', 'The three starting user groups (MWBM Team, Developers, MWBM Insiders) were created once (#2419)'),
     ('maintenance_mode',    '0',    'Enable maintenance mode (0=off, 1=on)'),
     ('maintenance_message', '',     'Custom message on the maintenance landing page (empty = default text)'),
     ('song_requests_enabled', '1',  'Allow users to submit song requests (0=off, 1=on)'),

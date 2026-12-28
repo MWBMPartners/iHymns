@@ -204,6 +204,10 @@ function accountExportNoLinkColumns(): array
             'table' => 'tblWebhookEvents', 'column' => 'ActorUserId', 'export' => false,
             'reason' => 'Internal audit of organisation webhook activity. It is never sent anywhere and is not about you personally.',
         ],
+        'tblusergroupmemberships.addedby' => [
+            'table' => 'tblUserGroupMemberships', 'column' => 'AddedBy', 'export' => false,
+            'reason' => 'Which administrator put somebody in a user group. It is attributed to an account number and says nothing about you personally.',
+        ],
         'tblsonglinks.createdby' => [
             'table' => 'tblSongLinks', 'column' => 'CreatedBy', 'export' => false,
             'reason' => 'Work done by site curators on the song catalogue. It is attributed to an account number, not stored as personal information.',

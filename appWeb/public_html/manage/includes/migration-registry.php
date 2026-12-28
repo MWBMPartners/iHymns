@@ -5468,4 +5468,44 @@ return [
             return !_migProbe_columnExists($db, 'tblLiveFollowSessions', 'PlannedEndAt');
         },
     ],
+    /* #2419 phase 2a / D-131: several groups per person, group abilities, the three starting groups. Additive,
+       idempotent, normal (non-manual) card. Pure SQL, no include (rule #41). The probe reads the live schema and
+       data (rule #19): pending while any column or the table is missing, the one-time seed marker is not set, or a
+       person's old single group has no membership row yet. tblUsers.GroupId stays as a mirror, nothing is removed. */
+    'user-groups-multi' => [
+        'script' => 'migrate-user-groups-multi.php',
+        'card' => [
+            'title'  => 'Several groups per person (#2419)',
+            'body'   => 'Lets a person be in more than one user group, with an optional end date for each. Adds'
+                      . ' <code>GroupKey</code>, <code>Capabilities</code> and <code>CapSites</code> to'
+                      . ' <code>tblUserGroups</code>, creates <code>tblUserGroupMemberships</code>, copies every'
+                      . ' person\'s current group into it, and once creates the groups &ldquo;MWBM Team&rdquo;,'
+                      . ' &ldquo;Developers&rdquo; and &ldquo;MWBM Insiders&rdquo; with <strong>nobody in them</strong>.'
+                      . ' Nobody loses a group and nobody gains one. Additive and idempotent. Safe to re-run.',
+            'button' => 'Run Several Groups Per Person Migration',
+        ],
+        /* Read from the live schema and data (rule #19), never `=> true`. */
+        'probe' => static function (\mysqli $db): bool {
+            if (!_migProbe_tableExists($db, 'tblUserGroupMemberships')) {
+                return true;
+            }
+            foreach (['GroupKey', 'Capabilities', 'CapSites'] as $c) {
+                if (!_migProbe_columnExists($db, 'tblUserGroups', $c)) {
+                    return true;
+                }
+            }
+            try {
+                $r = $db->query("SELECT COUNT(*) FROM `tblAppSettings` WHERE `SettingKey` = 'user_groups_multi_seeded' AND `SettingValue` = '1'");
+                if ((int)$r->fetch_row()[0] === 0) {
+                    return true;
+                }
+                $r = $db->query('SELECT COUNT(*) FROM `tblUsers` u
+                                  WHERE u.`GroupId` IS NOT NULL
+                                    AND NOT EXISTS (SELECT 1 FROM `tblUserGroupMemberships` m WHERE m.`UserId` = u.`Id`)');
+                return (int)$r->fetch_row()[0] > 0;
+            } catch (\Throwable $e) {
+                return true;
+            }
+        },
+    ],
 ];
