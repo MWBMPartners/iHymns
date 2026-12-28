@@ -181,7 +181,7 @@ export class LiveFollow {
 
     async goLive(songId) {
         if (!this.app.userAuth || !this.app.userAuth.isLoggedIn()) {
-            this.app.showToast('Sign in to host a Live Follow session.', 'warning');
+            this.app.showToast('Sign in to host a Go Live session.', 'warning');
             return;
         }
         if (this.followCode) {
@@ -396,7 +396,7 @@ export class LiveFollow {
             return;
         }
         const raw = await this.app.showPrompt('Enter the live session code:', '', {
-            title: 'Join Live Follow', placeholder: 'e.g. ABC234', codeEntry: true,
+            title: 'Join live', placeholder: 'e.g. ABC234', codeEntry: true,
         });
         if (raw === null) { return; }
         /* Strip-then-validate. Codes are read off a screen and re-typed on a phone,
@@ -630,7 +630,7 @@ export class LiveFollow {
         join.type = 'button';
         join.className = 'btn btn-sm btn-outline-secondary';
         join.title = 'Follow a worship leader’s live session by code';
-        join.innerHTML = '<i class="fa-solid fa-users me-1" aria-hidden="true"></i>Join Live';
+        join.innerHTML = '<i class="fa-solid fa-users me-1" aria-hidden="true"></i>Join live';
         join.addEventListener('click', () => this.joinFollow());
         host.appendChild(join);
     }

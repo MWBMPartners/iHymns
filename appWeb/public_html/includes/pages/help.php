@@ -800,17 +800,17 @@ declare(strict_types=1);
                         aria-expanded="false"
                         aria-controls="help-service-mode">
                     <i class="fa-solid fa-tower-broadcast me-2" aria-hidden="true"></i>
-                    Following a Live Service (Service Mode)
+                    Following a church service
                 </button>
             </h2>
             <div id="help-service-mode" class="accordion-collapse collapse" data-bs-parent="#help-accordion">
                 <div class="accordion-body">
                     <p>
-                        If your church runs <strong>Service Mode</strong>, a short code appears on the
+                        If your church runs a <strong>church service</strong> on iHymns, a short code appears on the
                         venue's screen and changes every half-minute or so — the latest one always
-                        works. Tap <strong>Join a live service</strong> on the home page, enter it, and
+                        works. Tap <strong>Join live</strong> on the home page, enter it, and
                         your screen follows the service: as the leader moves through songs and verses,
-                        yours moves too. This is different from <strong>Live Follow</strong> below —
+                        yours moves too. This is different from <strong>Go Live</strong> below —
                         that code comes from a person, this one comes from the screen.
                     </p>
                     <ul>
@@ -821,9 +821,10 @@ declare(strict_types=1);
                     </ul>
                     <p class="small text-muted mb-0">
                         Leading the service? Start and project the code from
-                        <a href="/manage/service-projection">Projector Screen</a>, or drive it from
-                        your phone at <a href="/manage/service-lead">Lead a Service</a> — both in the
-                        admin console under Venues.
+                        <a href="/manage/service-projection">Church service screen</a>, or drive it from
+                        your phone at <a href="/manage/service-lead">Lead a church service</a> — both in the
+                        admin console under Live. Church admins, and people a church admin has marked
+                        <strong>Service leader</strong>, can start and lead a church service.
                     </p>
                 </div>
             </div>
@@ -842,13 +843,13 @@ declare(strict_types=1);
                         aria-expanded="false"
                         aria-controls="help-live-follow">
                     <i class="fa-solid fa-tower-cell me-2" aria-hidden="true"></i>
-                    Go Live &mdash; Lead Your Own Live Session (Live Follow)
+                    Go Live &mdash; Lead Your Own Live Session
                 </button>
             </h2>
             <div id="help-live-follow" class="accordion-collapse collapse" data-bs-parent="#help-accordion">
                 <div class="accordion-body">
                     <p>
-                        <strong>Live Follow</strong> lets any signed-in user broadcast the songs they
+                        <strong>Go Live</strong> lets any signed-in user broadcast the songs they
                         open, to any device that joins with their code — no church setup, no venue,
                         nothing to configure. It's ideal for a band rehearsal, a home group, or a
                         leader sharing with the AV desk.
@@ -872,8 +873,7 @@ declare(strict_types=1);
 
                     <h3 class="h6 mt-3">To follow</h3>
                     <ol class="mb-3">
-                        <li>Tap <strong>Join Live</strong> on any song page (or <strong>Join a live
-                            service</strong> on the home page — it accepts either kind of code), or
+                        <li>Tap <strong>Join live</strong> on any song page (or on the home page — it accepts either kind of code), or
                             scan the leader's QR — you'll be asked to confirm before joining.</li>
                         <li>Enter the code — capitals, spaces and dashes don't matter.</li>
                         <li>A blue <strong>Following &hellip; live</strong> bar appears; tap
@@ -897,7 +897,7 @@ declare(strict_types=1);
                         or your phone died? Tap <strong>Extend</strong> on the red LIVE bar to pick
                         again &mdash; it resets the clock too, so the full new window starts from
                         that moment. A church admin can also extend a leader's session on their
-                        behalf from My Organisations. Service Mode doesn't need any of this &mdash;
+                        behalf from My Organisations. A church service doesn't need any of this &mdash;
                         it's bounded by the scheduled service's own end time, never an idle clock.
                     </p>
                     <p class="small text-muted mb-0 mt-2">

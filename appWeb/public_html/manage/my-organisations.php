@@ -335,7 +335,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'live_idle_timeout_mins' => $idleMinsVal,
                     'enforce_idle_timeout'   => (bool)$idleEnforceVal,
                 ]);
-                $success = 'Live Follow idle-timeout setting saved.';
+                $success = 'Go Live idle-timeout setting saved.';
                 break;
             }
 
@@ -775,7 +775,7 @@ $csrf = csrfToken();
                                             <input type="hidden" name="user_id" value="<?= (int)($m['UserId'] ?? 0) ?>">
                                             <select name="member_role" class="form-select form-select-sm py-0" style="width:auto;">
                                                 <?php foreach ($MEMBER_ROLES as $mr): ?>
-                                                    <option value="<?= $mr ?>" <?= $m['OrgRole'] === $mr ? 'selected' : '' ?>><?= $mr ?></option>
+                                                    <option value="<?= $mr ?>" <?= $m['OrgRole'] === $mr ? 'selected' : '' ?>><?= htmlspecialchars(orgMemberRoleLabel($mr)) ?></option>
                                                 <?php endforeach; ?>
                                             </select>
                                             <button type="submit" class="btn btn-sm btn-outline-info py-0 px-2" title="Change role"
@@ -826,7 +826,7 @@ $csrf = csrfToken();
                         <label class="form-label small mb-0" for="member-role-<?= $orgId ?>">Role</label>
                         <select name="member_role" id="member-role-<?= $orgId ?>" class="form-select form-select-sm">
                             <?php foreach ($MEMBER_ROLES as $mr): ?>
-                                <option value="<?= $mr ?>" <?= $mr === 'member' ? 'selected' : '' ?>><?= $mr ?></option>
+                                <option value="<?= $mr ?>" <?= $mr === 'member' ? 'selected' : '' ?>><?= htmlspecialchars(orgMemberRoleLabel($mr)) ?></option>
                             <?php endforeach; ?>
                         </select>
                     </div>
@@ -962,7 +962,7 @@ $csrf = csrfToken();
 
                 <!-- #1770 §4.7 — Live Follow leader-idle ORG override. -->
                 <?php if ($orgIdleColsExist): ?>
-                <h3 class="h6 mt-3 mb-2">Live Follow idle timeout</h3>
+                <h3 class="h6 mt-3 mb-2">Go Live idle timeout</h3>
                 <form data-unsaved method="POST" class="row g-2 align-items-end small">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                     <input type="hidden" name="action" value="idle_timeout_update">
@@ -1133,7 +1133,7 @@ $csrf = csrfToken();
             apiCall('live_follow_extend', { method: 'POST', body: { code: code, idleTimeoutMins: mins } })
                 .then(function (res) {
                     if (res.status === 409) {
-                        window.iHymnsToast.show('This install hasn’t been migrated for Live Follow session lengths yet.', 'error');
+                        window.iHymnsToast.show('This install hasn’t been migrated for Go Live session lengths yet.', 'error');
                         btn.disabled = false;
                         return;
                     }

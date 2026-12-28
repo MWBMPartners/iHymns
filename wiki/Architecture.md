@@ -19,7 +19,7 @@ iHymns/
 ├── appWeb/                   # Web PWA application
 │   ├── public_html/          #   Deployed source (single source for all environments)
 │   │   ├── index.php         #     SPA shell — OG tags, CSP nonce, JSON-LD
-│   │   ├── api.php           #     AJAX API — pages, search, auth, setlists, Live Follow, Service Mode
+│   │   ├── api.php           #     AJAX API — pages, search, auth, setlists, Go Live, church service
 │   │   ├── includes/         #     PHP components, pages, config
 │   │   │   └── markdown_lite.php  #  Escape-first Markdown renderer (used by /whats-new)
 │   │   ├── js/               #     ES modules architecture
@@ -114,7 +114,7 @@ Event names dispatched/listened for across modules are centralised once in `js/c
 
 ```
 index.php           — SPA shell (OG tags, CSP nonce, JSON-LD)
-api.php             — AJAX API (pages, search, auth, setlists, Live Follow, Service Mode, telemetry)
+api.php             — AJAX API (pages, search, auth, setlists, Go Live, church service, telemetry)
 ├── includes/
 │   ├── config.php            — Centralised configuration
 │   ├── infoAppVer.php        — App version metadata
@@ -181,7 +181,7 @@ Eight guided wizards consume this ONE engine, each additive with the page's pre-
 | --- | --- | --- |
 | Add provider (guided) | `manage/external-link-types.php` | Name → sample-URL pattern suggestion + live test → review |
 | New songbook (guided) | `manage/songbooks.php` | Identity → permanent short code (live uniqueness + digit warning) → optional details → review |
-| Live Service setup (guided) | `manage/venues.php` | Live-session mode (Quick Live Follow vs. Service Mode) → venue → service time → optional presentation-app key → review |
+| Church service setup (guided) | `manage/venues.php` | Live-session mode (Go Live vs. Church service) → venue → service time → optional presentation-app key → review |
 | New organisation (guided) | `manage/organisations.php` | Organisation details → licences (optional, finer-gated) → members (optional) → review |
 | Guided (New Song) | Editor2 (`manage/editor/editor2.php`) | Songbook → number (live availability) → title + alt-titles → seed verse/chorus → create + open |
 | Connect a service (guided) | `manage/configuration.php` | Intro → what you'll need (+ provider-portal link) → provider choice (CAPTCHA only) → paste credentials → save → live connectivity test → confirm dependent surfaces are live — one shared modal covering IntAppsAPI, CueRCode, CAPTCHA, Email, Sign in with Apple and Partner webhooks |
@@ -276,7 +276,7 @@ Each family below lands as a small set of single-home modules; a new caller reus
 
 - **Package**: `iHymnsKit`, a SwiftPM package (`appApple/Packages/iHymnsKit/`) shared across every Apple target (iOS, iPadOS, macOS, tvOS, visionOS, watchOS) — per-target code under `appApple/Apps/` imports it rather than duplicating logic.
 - **Offline cache**: **GRDB.swift** (`IHPersistence` module) — an on-disk SQLite-backed store with full-text search and versioned migrations, used for saved songs, setlists, and favourites. This is a real local database, not bundled JSON in UserDefaults.
-- **Networking**: URLSession-based client talking to the same bearer-token API as the PWA (auth, setlists, favourites sync, Live Follow, Service Mode, device-code pairing).
+- **Networking**: URLSession-based client talking to the same bearer-token API as the PWA (auth, setlists, favourites sync, Go Live, church service, device-code pairing).
 - **Status**: Phase 1 (web-app parity) and Phase 2 (Live features: watch relay, tvOS projector, Live Activities, App Intents) code-complete, unreleased. Compiled only by CI (`apple.yml`); device matrices and APNs provisioning are owner-gated.
 - **UI**: `TabView` (iPhone) / `NavigationSplitView` (iPad/Mac).
 

@@ -1128,7 +1128,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     logActivity('app_setting.update', 'app_setting', LIVE_FOLLOW_IDLE_TIMEOUT_APP_SETTING_KEY,
                         ['keys' => [LIVE_FOLLOW_IDLE_TIMEOUT_APP_SETTING_KEY], 'value' => $idleVal], 'success');
                 }
-                $saveSuccess = 'Live Follow idle-timeout default saved (' . $idleVal . ' minutes).';
+                $saveSuccess = 'Go Live idle-timeout default saved (' . $idleVal . ' minutes).';
             } catch (\Throwable $e) {
                 error_log('[manage configuration save_live_follow_idle] ' . $e->getMessage());
                 $saveError = 'Save failed: ' . $e->getMessage();
@@ -3009,7 +3009,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
     <div class="card bg-body-tertiary border-secondary mb-4">
         <div class="card-header d-flex align-items-center justify-content-between admin-card-header">
             <h2 class="h5 mb-0">
-                <i aria-hidden="true" class="bi bi-broadcast-pin me-2"></i>Live Follow
+                <i aria-hidden="true" class="bi bi-broadcast-pin me-2"></i>Go Live
             </h2>
         </div>
         <div class="card-body">
@@ -3327,7 +3327,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                     </h3>
                     <p class="small text-secondary mb-3">
                         Powers push updates to the Lock Screen / Dynamic Island "Live Activity" card
-                        during a Live Follow or Service Mode broadcast — entirely dormant (no push is
+                        during a Go Live or church service broadcast — entirely dormant (no push is
                         ever attempted) until BOTH fields below are saved. This is a THIRD, SEPARATE
                         Apple key from the Sign in with Apple one above — same Apple Developer Team,
                         different purpose. developer.apple.com &rarr; Certificates, Identifiers &amp;

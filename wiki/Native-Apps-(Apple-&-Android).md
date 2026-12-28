@@ -44,7 +44,7 @@ appApple/
             ├── IHPersistence/     #   GRDB.swift on-disk cache (saved songs, setlists, favourites)
             ├── IHAuth/            #   Sign-in and token handling
             ├── IHFeatures/        #   The SwiftUI screens and their view models — by far the largest module
-            ├── IHLive/            #   Live Follow / Service Mode
+            ├── IHLive/            #   Go Live / church service
             ├── IHLiveActivity/    #   Live Activities
             ├── IHDesign/          #   Shared styling
             ├── IHAppSupport/      #   App-level helpers
@@ -67,9 +67,9 @@ appApple/
 - Full-text search by title, lyrics, songbook, number
 - Offline cache via **GRDB.swift** (`IHPersistence` module) — on-disk SQLite-backed store with full-text search and versioned migrations for saved songs, setlists, and favourites (not UserDefaults/bundled JSON)
 - User authentication, setlist management with custom arrangements, and cross-device sync via the API
-- Live Follow and Service Mode (the `.live` tab) — see [[Live Follow & Service Mode]]
+- Go Live and church service (the `.live` tab) — see [[Go Live & Church Services]]
 - Adaptive UI: `TabView` (iPhone) / `NavigationSplitView` (iPad/Mac)
-- Apple TV, Vision Pro, and Apple Watch support; App Shortcuts / Siri phrases for Live Follow
+- Apple TV, Vision Pro, and Apple Watch support; App Shortcuts / Siri phrases for Go Live
 - Home screen widgets (Song of the Day, Recent Favourites)
 
 ### Status notes

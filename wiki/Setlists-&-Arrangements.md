@@ -100,7 +100,7 @@ their own live-linked setlists. Per link, the owner chooses:
 - **Who can edit** — *anyone with the link* (the default) or *people signed in to iHymns*. An
   organisation may set a preference or a hard requirement for its members' edit links (three-layer
   app → org → user precedence, `SetlistEditAudience`/`EnforceSetlistEditAudience` on
-  `tblOrganisations`, mirroring the #1770 Live Follow idle-timeout resolver) — the server may clamp a
+  `tblOrganisations`, mirroring the #1770 Go Live idle-timeout resolver) — the server may clamp a
   requested "anyone" link to "signed-in required" and the dialog reflects whatever was actually stored,
   never assuming the request was honoured verbatim.
 - **Show my name on the shared page** — an opt-in "Shared by &lt;name&gt;" byline (`ShowSharerName`),

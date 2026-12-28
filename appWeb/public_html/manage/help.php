@@ -273,7 +273,7 @@ $sections = [
     [
         'id'    => 'service-mode',
         'icon'  => 'bi-broadcast-pin',
-        'title' => 'Service Mode (Live-Follow)',
+        'title' => 'Live: Go Live and church services',
         'group' => 'People',
     ],
     [
@@ -555,8 +555,8 @@ foreach ($sections as $s) {
                         &mdash; amber for <strong>Alpha</strong>, blue for <strong>Beta</strong>
                         &mdash; and that same version number links through to the
                         <strong>What's New</strong> page. Confirming this with a
-                        tester before you dig into a bug report is worth it: a Live Follow
-                        or Service Mode session hosted on one site can never be joined from
+                        tester before you dig into a bug report is worth it: a Go Live
+                        or church service session hosted on one site can never be joined from
                         another, and &ldquo;works on my machine&rdquo; is often just two
                         people on two different environments.
                     </p>
@@ -1731,7 +1731,7 @@ foreach ($sections as $s) {
                     <h3 class="h6">Organisation policies</h3>
                     <dl class="actions">
                         <dt>Set-list edit links</dt><dd>Choose how much freedom your members have when they share an <strong>editable</strong> set-list link: <em>No preference</em> (each member decides per link), <em>Default to signed-in</em> (new edit links start locked to signed-in editors, changeable), or <em>Require signed-in</em> (every edit link the org's members create is clamped to signed-in-only — members can't loosen it). Applies to the &ldquo;anyone with the link&rdquo; vs &ldquo;must sign in&rdquo; choice in the share dialog.</dd>
-                        <dt>Live idle-timeout</dt><dd>Set an organisation-wide default for how long a member's <a href="#service-mode">Live Follow</a> session may sit idle before it auto-closes, and optionally <strong>enforce</strong> it so members can't override it upward. This setting sits below the app-wide default and above each member's own preference.</dd>
+                        <dt>Live idle-timeout</dt><dd>Set an organisation-wide default for how long a member's <a href="#service-mode">Go Live</a> session may sit idle before it auto-closes, and optionally <strong>enforce</strong> it so members can't override it upward. This setting sits below the app-wide default and above each member's own preference.</dd>
                         <dt>Members' live sessions — extend on behalf</dt><dd>A <strong>Members' live sessions</strong> panel lists your members' currently-live sessions; an org admin can <strong>Extend</strong> one on the leader's behalf (e.g. the leader's phone died mid-service). Same effect as the leader's own Extend control.</dd>
                     </dl>
                     <h3 class="h6">Who can act on what</h3>
@@ -1774,12 +1774,12 @@ foreach ($sections as $s) {
                         <span class="badge bg-danger">Global Admin</span>
                     </p>
                     <p>
-                        Lets an organisation record the <strong>where and when</strong> of its meetings: physical venues (name, address, map pin, timezone) and each venue's recurring service times (day of week, start time, duration) or one-off occurrences. This is metadata in its own right, and it's also the foundation the <a href="#service-mode">Service Mode</a> feature below builds on &mdash; a live session anchors to a venue and an occurrence so its join code can expire when the service actually ends.
+                        Lets an organisation record the <strong>where and when</strong> of its meetings: physical venues (name, address, map pin, timezone) and each venue's recurring service times (day of week, start time, duration) or one-off occurrences. This is metadata in its own right, and it's also the foundation the <a href="#service-mode">church services</a> feature below builds on &mdash; a live session anchors to a venue and an occurrence so its join code can expire when the service actually ends.
                     </p>
                     <h3 class="h6">Per-venue fields</h3>
                     <dl class="actions">
                         <dt>Name &amp; address</dt><dd>What the congregation calls the place, and its street address.</dd>
-                        <dt>Map pin &amp; radius</dt><dd>A convenience geofence for display purposes only &mdash; it is <em>not</em> how Service Mode proves someone is present. Presence proof is the venue-displayed rotating code, deliberately, because location can be spoofed or simply inaccurate indoors.</dd>
+                        <dt>Map pin &amp; radius</dt><dd>A convenience geofence for display purposes only &mdash; it is <em>not</em> how a church service proves someone is present. Presence proof is the venue-displayed rotating code, deliberately, because location can be spoofed or simply inaccurate indoors.</dd>
                         <dt>Timezone</dt><dd>Used to resolve a recurring schedule's local start time into the correct UTC moment, including across daylight-saving changes.</dd>
                     </dl>
                     <h3 class="h6">Service times</h3>
@@ -1788,15 +1788,15 @@ foreach ($sections as $s) {
                     </p>
                     <h3 class="h6">Guided live-session setup</h3>
                     <p>
-                        The <strong>Live Service setup (guided)</strong> button is the friendliest way in: it first explains the difference between a one-off <strong>Quick Live Follow</strong> session (no setup, start from any song) and a full <strong>Service Mode</strong> venue-wide join code, then walks you through the venue, its regular service time, and an optional presentation-app connection, ending with a review before anything is created. Prefer setting things up field by field yourself? The forms further down this page do exactly the same job.
+                        The <strong>Church service setup (guided)</strong> button is the friendliest way in: it first explains the difference between a one-off <strong>Go Live</strong> session (no setup, start from any song) and a full <strong>church service</strong> venue-wide join code, then walks you through the venue, its regular service time, and an optional presentation-app connection, ending with a review before anything is created. Prefer setting things up field by field yourself? The forms further down this page do exactly the same job.
                     </p>
                     <div class="gotcha small">
-                        <strong>Gotcha:</strong> Venues + service times are useful org metadata on their own, even if you never turn on Service Mode. Setting them up doesn't switch anything else on.
+                        <strong>Gotcha:</strong> Venues + service times are useful org metadata on their own, even if you never turn on church services. Setting them up doesn't switch anything else on.
                     </div>
                 </section>
 
                 <section id="service-mode" class="help-section card-admin mb-4">
-                    <h2><i aria-hidden="true" class="bi bi-broadcast-pin me-2"></i>Service Mode (congregation Live-Follow)</h2>
+                    <h2><i aria-hidden="true" class="bi bi-broadcast-pin me-2"></i>Live: Go Live and church services</h2>
                     <p class="role-badges">
                         <span class="badge bg-secondary">org admin</span>
                         <span class="badge bg-secondary">org owner</span>
@@ -1808,16 +1808,20 @@ foreach ($sections as $s) {
                         <strong>Dormant by default.</strong> The whole feature is switched off by default and additionally needs a CCLI-licence content rule set up before it does anything. Turn it on deliberately when your organisation is ready.
                     </div>
                     <p>
-                        Service Mode lets a congregation follow the songs of a live service in sync on their own devices. The leader drives which song is showing; everyone who has joined sees it change in real time. Joining is by a <strong>rotating code</strong> shown at the venue &mdash; no account or sign-in required for a congregant.
+                        A <strong>church service</strong> lets a congregation follow the songs of a live service in sync on their own devices. The leader drives which song is showing; everyone who has joined sees it change in real time. Joining is by a <strong>rotating code</strong> shown at the venue &mdash; no account or sign-in required for a congregant.
+                    </p>
+                    <h3 class="h6">Who can run a church service</h3>
+                    <p class="small">
+                        Church admins and owners, plus any member a church admin marks as <strong>Service leader</strong> (in <a href="#organisations">Organisations</a> or My Organisations, set the member's <em>Role</em> to <em>Service leader</em>). A Service leader can start, control and end that church's services and nothing else &mdash; they cannot make software keys, manage members, or run another church's service. Take the mark away and the power goes at once.
                     </p>
                     <h3 class="h6">Setting up (org admin / owner)</h3>
                     <dl class="actions">
                         <dt><a href="#venues">Venues</a></dt><dd>Define your organisation's physical venues (name, address, timezone) and their recurring service schedules (day, start time, duration) &mdash; see the <a href="#venues">Venues &amp; Service Times</a> section above. These anchor a live session to a place and an occurrence so a join code can expire when the service ends.</dd>
-                        <dt>Projector Screen</dt><dd>The big-screen / projector view. Displays the current song and the rotating join code (plus QR) for the congregation to scan or type. One of the two broadcaster front-ends &mdash; song-nav here sets the current song for everyone.</dd>
-                        <dt>Lead a Service</dt><dd>The leader's own device: connect to a session and drive it from your phone or tablet, without needing to stand at the projector.</dd>
+                        <dt>Church service screen</dt><dd>The big-screen / projector view. Displays the current song and the rotating join code (plus QR) for the congregation to scan or type. One of the two broadcaster front-ends &mdash; song-nav here sets the current song for everyone.</dd>
+                        <dt>Lead a church service</dt><dd>The leader's own device: connect to a session and drive it from your phone or tablet, without needing to stand at the projector.</dd>
                     </dl>
                     <p class="small">
-                        <strong>Finding these in the menu:</strong> organisation admins and owners now see the <strong>Projector Screen</strong> and <strong>Lead a Service</strong> links in the admin menu directly. They were always allowed to open these pages &mdash; only the menu had been hiding the links, so previously you had to reach them by their web address.
+                        <strong>Finding these in the menu:</strong> organisation admins and owners now see the <strong>Church service screen</strong> and <strong>Lead a church service</strong> links in the admin menu directly. They were always allowed to open these pages &mdash; only the menu had been hiding the links, so previously you had to reach them by their web address.
                     </p>
                     <h3 class="h6">How a congregant follows</h3>
                     <p class="small">
@@ -1829,7 +1833,7 @@ foreach ($sections as $s) {
                     </p>
                     <h3 class="h6">Presentation-app control</h3>
                     <p class="small">
-                        Projector Screen carries a <strong>Presentation-app control</strong> card that mints a <strong>driver key</strong>. An external presentation app (ProPresenter and the like) can then drive which song is current using that key — writing through the <em>same</em> mechanism the operator console uses. Mint, list, and revoke keys from that card.
+                        The church service screen carries a <strong>Presentation-app control</strong> card that mints a <strong>driver key</strong>. An external presentation app (ProPresenter and the like) can then drive which song is current using that key — writing through the <em>same</em> mechanism the operator console uses. Mint, list, and revoke keys from that card.
                     </p>
                     <h3 class="h6">The join QR</h3>
                     <p class="small">
@@ -1874,7 +1878,7 @@ foreach ($sections as $s) {
                         <li>The CSV export is the column shape your CCLI portal expects (title, CCLI number, copyright, count).</li>
                         <li>Tick &ldquo;Show all&rdquo; to also include songs without a CCLI number assigned &mdash; useful for spotting gaps in the metadata.</li>
                         <li>The view-count is per occurrence: a user opening the same song twice counts as two views.</li>
-                        <li>Songs shown to a congregation during a live service (see <a href="#service-mode">Service Mode</a>) now count as uses too &mdash; including whole set-lists driven through the projector &mdash; so projected worship isn't undercounted.</li>
+                        <li>Songs shown to a congregation during a live service (see <a href="#service-mode">church services</a>) now count as uses too &mdash; including whole set-lists driven through the projector &mdash; so projected worship isn't undercounted.</li>
                     </ul>
                     <h3 class="h6 mt-3">Filtering by organisation (#1861)</h3>
                     <p>

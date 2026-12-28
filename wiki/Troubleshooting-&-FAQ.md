@@ -65,8 +65,8 @@
 - **Fix:** Hard-reload the page once. If it still doesn't work, an admin can check `/manage/activity-log` for a `client.jserror` row from around that time — it will usually name the failing module
 
 #### A live-session code is rejected
-- **Cause:** The most common cause is the host and the joiner being on different sites (dev vs beta vs www) — Live Follow and Service Mode sessions never cross environments even though they share one database. The coloured badge by the logo identifies which site you're on
-- **Fix:** Put both devices on the exact same site address. If they already are, the session may simply have expired — see [[Live Follow & Service Mode]] for the freshness/lifetime rules
+- **Cause:** The most common cause is the host and the joiner being on different sites (dev vs beta vs www) — Go Live and church service sessions never cross environments even though they share one database. The coloured badge by the logo identifies which site you're on
+- **Fix:** Put both devices on the exact same site address. If they already are, the session may simply have expired — see [[Go Live & Church Services]] for the freshness/lifetime rules
 
 #### MIDI audio not playing
 - **Cause:** Either the song simply has no MIDI file, or the small music library the app uses to play
@@ -84,13 +84,13 @@
 > **not** test for native MIDI support: doing so "would give a false negative on every modern browser
 > even though our synth-based playback works fine" (#602).
 
-### Live Follow / Service Mode
+### Go Live / church service
 
-See [[Live Follow & Service Mode]] for how the two features differ. Common symptoms:
+See [[Go Live & Church Services]] for how the two features differ. Common symptoms:
 
 #### Tapping "Go Live" shows "Could not start the session: Unknown column 'Channel'…" (or another 500 error)
-- **Cause:** The Service Mode schema hasn't been applied on this install yet — Live Follow needs it too, even though it uses no venue
-- **Fix:** An admin runs the "Org Venues & Service Schedules" then "Service Mode sessions" cards on `/manage/setup-database`
+- **Cause:** The church service schema hasn't been applied on this install yet — Go Live needs it too, even though it uses no venue
+- **Fix:** An admin runs the "Org Venues & Service Schedules" then "church service sessions" cards on `/manage/setup-database`
 
 #### No "Go Live" button appears on a song page
 - **Cause:** The button only renders for signed-in users
@@ -125,7 +125,7 @@ See [[Live Follow & Service Mode]] for how the two features differ. Common sympt
 - **Fix:** Wait a minute and try again
 
 #### "Leave the session you're following before hosting your own."
-- **Cause:** One device can't simultaneously host a Live Follow session and follow another
+- **Cause:** One device can't simultaneously host a Go Live session and follow another
 - **Fix:** Leave (or End) the existing session first
 
 ### Database
@@ -193,7 +193,7 @@ A: ~30+ songbooks in ~20 languages — the list keeps growing, so see the live, 
 A: No. You can browse, search, and save favourites without an account. An account is only needed for cross-device setlist sync.
 
 **Q: Do I need an account to follow along live?**
-A: No, to join either kind of session — Live Follow or Service Mode. You need any free account to lead your own session with Go Live (Live Follow), and church-admin rights to run Service Mode. See [[Live Follow & Service Mode]].
+A: No, to join either kind of session — Go Live or church service. You need any free account to lead your own session with Go Live (Go Live), and church-admin rights to run church service. See [[Go Live & Church Services]].
 
 ### User Accounts
 

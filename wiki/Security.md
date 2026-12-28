@@ -261,7 +261,7 @@ Application-level rate limiting exists on multiple layers:
 
 - **Read endpoints** — `enforceReadRateLimit()` / `enforceReadRateLimitKeyed()` (`includes/read_rate_limit.php`, #1354) throttle the heaviest public reads (e.g. bulk song lists) against a `tblReadRateLimit` windowed counter, per IP or per auth context
 - **Admin login lockout** — 10 failed attempts from an IP within 15 minutes locks out further attempts (checked against `tblLoginAttempts`) **before** the password is even verified, so the lockout holds even for a correct guess during the window
-- **Live Follow / Service Mode** — session-creates and joins are separately rate-limited (see [[Live Follow & Service Mode]])
+- **Go Live / church service** — session-creates and joins are separately rate-limited (see [[Go Live & Church Services]])
 - Song requests are rate-limited to `max_song_requests_per_day` per IP (configurable via `tblAppSettings`)
 
 Web-server-level rate limiting (Apache `mod_ratelimit`, nginx `limit_req`) can still be layered on top as defence-in-depth, but is no longer the only line of defence.

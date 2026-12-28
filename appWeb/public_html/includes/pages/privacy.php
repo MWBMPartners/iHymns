@@ -270,9 +270,9 @@ $appUrl = $app["Application"]["Website"]["URL"];
                 <li>A key grants access only to the data its scopes allow — by default, the <strong>public catalogue</strong>. Copyrighted or otherwise gated content is never available through the public scopes; any access to gated content requires a separate, explicitly-granted scope under an appropriate licence.</li>
             </ul>
 
-            <h3 class="small fw-bold mt-3">2.7 Service Mode (Live-Follow)</h3>
+            <h3 class="small fw-bold mt-3">2.7 Church services and Go Live</h3>
             <p>
-                When a congregation uses <strong>Service Mode</strong> to follow a live service, a
+                When a congregation uses a <strong>church service</strong> to follow along live, a
                 participant's device is identified only by an <strong>opaque presence token</strong>
                 (plus a device-generated id) so the song display can stay in sync. This involves
                 <strong>no personal information</strong> and no location tracking — presence is proven by

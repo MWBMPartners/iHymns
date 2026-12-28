@@ -354,7 +354,7 @@ function venuesUrl(array $overrides = []): string
                 <h1 class="h4 mb-2"><i aria-hidden="true" class="bi bi-geo-alt me-2"></i>Venues &amp; Service Times</h1>
                 <p class="text-secondary small mb-0" style="max-width: 60ch;">
                     Tell iHymns <strong>where</strong> your organisation meets and <strong>when</strong>.
-                    This is the foundation for <em>Service Mode</em> (letting a congregation follow the
+                    This is the foundation for <em>church services</em> (letting a congregation follow the
                     service on their own device). The map location &amp; radius are a convenience —
                     attendance is confirmed by an on-screen code, not your location.
                 </p>
@@ -366,7 +366,7 @@ function venuesUrl(array $overrides = []): string
                      no organisation to attach a venue to. */ ?>
             <?php if ($schemaReady && $orgs): ?>
                 <button type="button" class="btn btn-primary text-nowrap" data-bs-toggle="modal" data-bs-target="#svcWizardModal">
-                    <i aria-hidden="true" class="bi bi-magic me-1"></i>Live Service setup (guided)
+                    <i aria-hidden="true" class="bi bi-magic me-1"></i>Church service setup (guided)
                 </button>
             <?php endif; ?>
         </div>
@@ -433,9 +433,9 @@ function venuesUrl(array $overrides = []): string
                         <?= ihymns_wizard_empty_state([
                             'icon'        => 'bi-geo-alt',
                             'heading'     => 'No venues yet',
-                            'body'        => 'Add the place(s) your organisation meets so congregants can follow along in Live Service.',
+                            'body'        => 'Add the place(s) your organisation meets so congregants can follow along in a church service.',
                             'modalId'     => 'svcWizardModal',
-                            'buttonLabel' => 'Live Service setup (guided)',
+                            'buttonLabel' => 'Church service setup (guided)',
                             'wrap'        => 'bare',
                             'hint'        => 'Prefer to type it yourself? Use the Add venue button above.',
                         ]) ?>
@@ -584,7 +584,7 @@ function venuesUrl(array $overrides = []): string
                         <div class="col-md-6 d-flex align-items-end">
                             <div class="form-check">
                                 <input type="checkbox" class="form-check-input" id="v-active" name="is_active" <?= !$isEditV || (int)($ev['IsActive'] ?? 1) === 1 ? 'checked' : '' ?>>
-                                <label class="form-check-label small" for="v-active">Active (available for Service Mode)</label>
+                                <label class="form-check-label small" for="v-active">Active (available for church services)</label>
                             </div>
                         </div>
 
@@ -824,7 +824,7 @@ function venuesUrl(array $overrides = []): string
         <div class="modal-dialog modal-dialog-centered modal-lg">
             <div class="modal-content" id="svcWizardRoot">
                 <div class="modal-header">
-                    <h2 class="modal-title h5 mb-0" id="svcWizardModalLabel">Live Service setup — guided</h2>
+                    <h2 class="modal-title h5 mb-0" id="svcWizardModalLabel">Church service setup — guided</h2>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
@@ -837,14 +837,14 @@ function venuesUrl(array $overrides = []): string
                             <div class="mb-2">
                                 <label class="form-label" for="svcwiz-mode">Live mode</label>
                                 <select class="form-select" id="svcwiz-mode">
-                                    <option value="service" selected>Service Mode — a venue-wide join code for your congregation</option>
-                                    <option value="quick">Quick Live Follow — no setup, start from any song</option>
+                                    <option value="service" selected>Church service — a venue-wide join code for your congregation</option>
+                                    <option value="quick">Go Live — no setup, start from any song</option>
                                 </select>
                             </div>
                             <p class="form-text small mb-0">
-                                <strong>Service Mode</strong> is for a venue's regular service: set up a venue and
+                                <strong>Church service</strong> is for a venue's regular service: set up a venue and
                                 (usually) a weekly time in the next few steps, then project a join code your whole
-                                congregation can scan or type in. <strong>Quick Live Follow</strong> needs nothing
+                                congregation can scan or type in. <strong>Go Live</strong> needs nothing
                                 here — any signed-in leader taps <strong>Go Live</strong> on a song page to start a
                                 one-off session immediately.
                             </p>
@@ -947,13 +947,13 @@ function venuesUrl(array $overrides = []): string
                                 A driver key lets an external presentation app (ProPresenter, a Stream Deck
                                 script, a Companion webhook) advance the song and section on its own, without a
                                 person clicking here. Skip this if you'll drive the service by hand — you can
-                                always mint a key later from the Projector Screen.
+                                always mint a key later from the church service screen.
                             </p>
                             <?php if (!$driverKeysReady): ?>
                                 <div class="alert alert-warning small mb-0" role="alert">
                                     <i aria-hidden="true" class="bi bi-database-exclamation me-1"></i>Driver keys
                                     aren't migrated on this environment yet — the venue and service time above still
-                                    save fine; mint a key later from the Projector Screen once this is set up.
+                                    save fine; mint a key later from the church service screen once this is set up.
                                 </div>
                             <?php else: ?>
                                 <div class="form-check form-switch mb-3">
@@ -985,7 +985,7 @@ function venuesUrl(array $overrides = []): string
                     </div>
 
                     <div id="svcwiz-done" hidden>
-                        <h3 tabindex="-1" id="svcwiz-done-heading" class="h6 mb-3">Live Service is set up</h3>
+                        <h3 tabindex="-1" id="svcwiz-done-heading" class="h6 mb-3">Church service is set up</h3>
                         <div id="svcwiz-done-body" class="small"></div>
                     </div>
                 </div>
@@ -1144,8 +1144,8 @@ function venuesUrl(array $overrides = []): string
             validateStep: function (index) {
                 if (index === 0) {
                     if (modeSelect && modeSelect.value === 'quick') {
-                        return 'Quick Live Follow needs no setup here — open any song and tap Go Live. '
-                            + 'Choose Service Mode above to keep going, or close this wizard.';
+                        return 'Go Live needs no setup here — open any song and tap Go Live. '
+                            + 'Choose Church service above to keep going, or close this wizard.';
                     }
                     return true;
                 }
@@ -1327,13 +1327,13 @@ function venuesUrl(array $overrides = []): string
                     + '<code style="user-select:all;" id="svcwiz-done-key">' + escapeHtml(info.mintOutcome.key) + '</code> '
                     + '<button type="button" class="btn btn-sm btn-outline-secondary ms-2" id="svcwiz-copy-key">Copy</button>'
                     + '<span class="small ms-2" id="svcwiz-copy-status" role="status"></span>'
-                    + '<div class="form-text small mb-0">Lost it? Revoke it and mint a new one any time on the Projector Screen.</div>'
+                    + '<div class="form-text small mb-0">Lost it? Revoke it and mint a new one any time on the church service screen.</div>'
                     + '</div>';
             } else if (info.mintOutcome && info.mintOutcome.minted === false) {
                 html += '<div class="alert alert-secondary py-2 px-3 mb-3" role="status">Driver key not minted — '
-                    + escapeHtml(info.mintOutcome.error) + ' Mint one later on the Projector Screen.</div>';
+                    + escapeHtml(info.mintOutcome.error) + ' Mint one later on the church service screen.</div>';
             }
-            html += '<p class="mb-2"><a href="/manage/service-projection">Open the Projector Screen</a> to start a '
+            html += '<p class="mb-2"><a href="/manage/service-projection">Open the church service screen</a> to start a '
                 + 'live service, or <a href="/manage/service-lead">Connect &amp; drive</a> from a leader’s device.</p>';
             html += '<p class="text-secondary small mb-0">This works right now. A congregant’s copyrighted-lyrics '
                 + 'unlock during a service is a separate, dormant setting — it needs Content Gating turned on and a '

@@ -177,7 +177,7 @@ export class ServiceFollow {
         if (this.token) { return; } /* already following something — don't interrupt */
         const ok = await this.app.showConfirm(
             'Join the live session with code ' + code + '?',
-            { title: 'Join live session', okText: 'Join', cancelText: 'Not now', okClass: 'btn-amber-solid' }
+            { title: 'Join live', okText: 'Join', cancelText: 'Not now', okClass: 'btn-amber-solid' }
         );
         if (!ok || this.token) { return; } /* re-check: a race could have joined another session while the dialog was open */
         await this._doJoin(code);

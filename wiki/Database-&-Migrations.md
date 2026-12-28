@@ -128,7 +128,7 @@ This batch landed several feature families as additive, dormant, forward-looking
 
 - **Set-list share scope (#1791):** `tblSharedSetlists` + `Scope` (`view` / `edit`), `EditAudience`, `ShowSharerName`, `Label`, `RevokedAt`, `ExpiresAt`, `LastUsedAt`, `EditCount` — an edit link is a 256-bit capability token whose power lives in the row (see [[Security]]).
 - **Org policy (#1791 / #1770):** `tblOrganisations` + `SetlistEditAudience` / `EnforceSetlistEditAudience` (share-link clamp) and `LiveIdleTimeoutMins` / `EnforceIdleTimeout` (live-session idle policy).
-- **Live-Follow session length (#1770 / #1798):** `tblLiveFollowSessions` + `IdleTimeoutMins` / `LastLeaderSeenAt` — resolved once at create via the app→org→user precedence ladder.
+- **Go Live session length (#1770 / #1798):** `tblLiveFollowSessions` + `IdleTimeoutMins` / `LastLeaderSeenAt` — resolved once at create via the app→org→user precedence ladder.
 - **Gating rights facts (#1769 P1, all dormant behind the master switch):** `tblSongs.LyricsRightsLicenceKey` / `MusicRightsLicenceKey`, `tblSongbooks.DefaultLyricsRightsLicenceKey` / `DefaultMusicRightsLicenceKey`, `tblSongArrangements.MusicRightsLicenceKey` / `MusicRightsStatus`, `tblGatingCapabilities.EnforceJson`.
 - **Publication metadata (#1765):** `tblSongbooks.IsDisabled` / `IsPublicDomain` / `OpenLibraryWorkId` / `OpenLibraryEditionId`; `tblSongbookSeries` + `tblSongbooks`-mirroring identifier columns (`Isbn` / `Issn` / `ArkId` / `OpenLibrary*`); `tblCatalogues.ArkId` / `OpenLibrary*`.
 

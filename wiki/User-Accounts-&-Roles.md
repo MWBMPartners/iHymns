@@ -328,7 +328,7 @@ rather than an empty report, regardless of the entitlement. See [[Security]] and
 
 ### Nav↔gate parity for organisation admins (#1667)
 
-Organisation admins now **see** the Service Mode links (Projector Screen, Lead a Service) in the admin
+Organisation admins, and members they mark **Service leader** (church role that may start and lead that church's services only), now **see** the church service links (Church service screen, Lead a church service) in the admin
 menu. They were always allowed to *use* those pages, but the menu only showed the links to holders of
 the broader "manage organisations" permission, so an org admin could reach the pages by URL yet never
 discover them. The menu visibility now matches the pages' own gate — the standing rule that an admin

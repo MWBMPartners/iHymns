@@ -8,7 +8,7 @@
 - [[Getting Started]]
 - [[PWA Features]]
 - [[Setlists & Arrangements]]
-- [[Live Follow & Service Mode]]
+- [[Go Live & Church Services]]
 - [[User Accounts & Roles]]
 - [[Troubleshooting & FAQ]]
 

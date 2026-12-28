@@ -47,9 +47,9 @@ $userId = (int)($currentUser['id'] ?? $currentUser['Id'] ?? 0);
    entitlement would have locked those users out — a functional regression
    dressed as a security fix. */
 $isSuper = userHasEntitlement('manage_organisations', $role);
-$adminOrgIds = $isSuper ? [] : userIsOrgAdminOf($userId);
+$adminOrgIds = $isSuper ? [] : userCanLeadServicesOf($userId); /* church admins plus people marked Service leader (D-135) */
 if (!$isSuper && empty($adminOrgIds)) {
-    adminDeny(403, "You need to manage an organisation to lead a service. Ask an administrator if you need access.", ['title' => "You don't have access"]);
+    adminDeny(403, "You need to be a church admin or a Service leader to lead a church service. Ask a church admin if you need access.", ['title' => "You don't have access"]);
 }
 $activePage = 'service-lead';
 $db = getDbMysqli();
@@ -131,7 +131,7 @@ $joinBase = ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Lead a Service — iHymns Admin</title>
+    <title>Lead a church service — iHymns Admin</title>
     <?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head-libs.php'; ?>
     <?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head-favicon.php'; ?>
     <style>
@@ -148,23 +148,23 @@ $joinBase = ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https
     <?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-nav.php'; ?>
 
     <div class="container-admin py-4">
-        <h1 class="h4 mb-2"><i aria-hidden="true" class="bi bi-music-note-list me-2"></i>Lead a Service</h1>
+        <h1 class="h4 mb-2"><i aria-hidden="true" class="bi bi-music-note-list me-2"></i>Lead a church service</h1>
         <p class="text-secondary small mb-4" style="max-width: 62ch;">
             Connect to a live service running on your projector and drive the songs from this device.
             Congregants following the service see whatever you choose here. To start a service (and show
-            the join code), use <a href="/manage/service-projection">Projector screen</a>.
+            the join code), use <a href="/manage/service-projection">Church service screen</a>.
         </p>
 
         <?php if (!$schemaReady): ?>
             <div class="card border-warning"><div class="card-body">
-                <h2 class="h6 text-warning-emphasis"><i aria-hidden="true" class="bi bi-database-exclamation me-1"></i>Service Mode not migrated yet</h2>
-                <p class="small mb-2">The Service Mode tables don't exist on this environment yet (migrations aren't auto-applied).</p>
-                <a class="btn btn-sm btn-amber-solid" href="/manage/setup-database"><i aria-hidden="true" class="bi bi-database-gear me-1"></i>Run “Service Mode sessions” in Database Setup</a>
+                <h2 class="h6 text-warning-emphasis"><i aria-hidden="true" class="bi bi-database-exclamation me-1"></i>Church services are not set up on this site yet</h2>
+                <p class="small mb-2">The church service tables don't exist on this site yet (database updates aren't applied automatically).</p>
+                <a class="btn btn-sm btn-amber-solid" href="/manage/setup-database"><i aria-hidden="true" class="bi bi-database-gear me-1"></i>Run “Church service sessions” in Database Setup</a>
             </div></div>
         <?php elseif (!$sessionList): ?>
             <div class="alert alert-info" role="status">
                 No live service is running right now. Start one on
-                <a href="/manage/service-projection">Projector screen</a> first, then come back here to drive the songs.
+                <a href="/manage/service-projection">Church service screen</a> first, then come back here to drive the songs.
             </div>
         <?php else: ?>
             <!-- Connect view: pick a running session to drive -->
@@ -190,7 +190,7 @@ $joinBase = ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https
                                 <span class="text-secondary small">Join code:</span>
                                 <span class="svc-lead-code" id="svc-lead-code">······</span>
                             </div>
-                            <div class="text-secondary small">Congregants: open <strong><?= htmlspecialchars(preg_replace('#^https?://#', '', $joinBase)) ?></strong> → Join service</div>
+                            <div class="text-secondary small">Congregants: open <strong><?= htmlspecialchars(preg_replace('#^https?://#', '', $joinBase)) ?></strong> → Join live</div>
                         </div>
                         <div class="d-flex gap-2">
                             <button type="button" id="svc-lead-stop" class="btn btn-sm btn-outline-secondary"><i aria-hidden="true" class="bi bi-box-arrow-left me-1"></i>Stop driving</button>

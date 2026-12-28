@@ -1145,7 +1145,7 @@ $wizardLicenceTableReady = orgLicenceTableExists($db);
                      this org's default, then the site-wide default. -->
                 <?php if (serviceMode_orgIdleColumnsExist($db)): ?>
                 <div class="mb-2">
-                    <label class="form-label small mb-1" id="edit-org-idle-timeout-label">Live Follow idle-timeout override <small class="text-muted">(optional)</small></label>
+                    <label class="form-label small mb-1" id="edit-org-idle-timeout-label">Go Live idle-timeout override <small class="text-muted">(optional)</small></label>
                     <div class="row g-2 align-items-center" role="group" aria-labelledby="edit-org-idle-timeout-label">
                         <div class="col-sm-4">
                             <input type="number" name="live_idle_timeout_mins" id="edit-org-idle-timeout-mins" class="form-control form-control-sm"
@@ -1326,7 +1326,7 @@ $wizardLicenceTableReady = orgLicenceTableExists($db);
                                                     <input type="hidden" name="user_id" value="<?= (int)$m['Id'] ?>">
                                                     <select name="member_role" class="form-select form-select-sm" onchange="this.form.submit()">
                                                         <?php foreach ($MEMBER_ROLES as $mr): ?>
-                                                            <option value="<?= $mr ?>" <?= $m['OrgRole'] === $mr ? 'selected' : '' ?>><?= $mr ?></option>
+                                                            <option value="<?= $mr ?>" <?= $m['OrgRole'] === $mr ? 'selected' : '' ?>><?= htmlspecialchars(orgMemberRoleLabel($mr)) ?></option>
                                                         <?php endforeach; ?>
                                                     </select>
                                                 </form>
@@ -1371,7 +1371,7 @@ $wizardLicenceTableReady = orgLicenceTableExists($db);
                                 </select>
                                 <select name="member_role" class="form-select form-select-sm" style="width: 8rem;">
                                     <?php foreach ($MEMBER_ROLES as $mr): ?>
-                                        <option value="<?= $mr ?>"><?= $mr ?></option>
+                                        <option value="<?= $mr ?>"><?= htmlspecialchars(orgMemberRoleLabel($mr)) ?></option>
                                     <?php endforeach; ?>
                                 </select>
                                 <button type="submit" class="btn btn-sm btn-amber-solid" aria-label="Add selected user to this organisation">
@@ -1455,7 +1455,8 @@ $wizardLicenceTableReady = orgLicenceTableExists($db);
                 static fn(string $k, array $info): array => ['key' => $k, 'label' => $info['label']],
                 array_keys($wizardLicenceTypes), array_values($wizardLicenceTypes)
             ), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
-            memberRoles: <?= json_encode(array_values($MEMBER_ROLES), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>
+            memberRoles: <?= json_encode(array_values($MEMBER_ROLES), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+            memberRoleLabels: <?= json_encode(ORG_MEMBER_ROLE_LABELS, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>
         };
     </script>
 
@@ -1597,6 +1598,7 @@ $wizardLicenceTableReady = orgLicenceTableExists($db);
         const licenceTableReady = !!seed.licenceTableReady;
         const licenceTypes = Array.isArray(seed.licenceTypes) ? seed.licenceTypes : [];
         const memberRoles = Array.isArray(seed.memberRoles) && seed.memberRoles.length ? seed.memberRoles : ['member'];
+        const memberRoleLabels = (seed.memberRoleLabels && typeof seed.memberRoleLabels === 'object') ? seed.memberRoleLabels : {};
 
         /* Step indices — DERIVED at boot from which steps the SERVER chose to
            render (the Licences step is entirely absent from the DOM when
@@ -1787,7 +1789,7 @@ $wizardLicenceTableReady = orgLicenceTableExists($db);
         function memberRoleOptionsHtml() {
             let html = '';
             memberRoles.forEach(function (r) {
-                html += '<option value="' + escapeHtml(r) + '"' + (r === 'member' ? ' selected' : '') + '>' + escapeHtml(r) + '</option>';
+                html += '<option value="' + escapeHtml(r) + '"' + (r === 'member' ? ' selected' : '') + '>' + escapeHtml(memberRoleLabels[r] || r) + '</option>';
             });
             return html;
         }

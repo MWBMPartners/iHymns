@@ -2359,9 +2359,9 @@ return [
     'live-follow' => [
         'script' => 'migrate-live-follow.php',
         'card' => [
-            'title'  => 'Live-follow sessions (#1090 P7)',
+            'title'  => 'Go Live sessions (#1090 P7)',
             'body'   => 'Creates <code>tblLiveFollowSessions</code> — ephemeral'
-                      . ' broadcast state for the native "Live Follow" feature'
+                      . ' broadcast state for the native "Go Live" feature'
                       . ' (congregants mirror the leader\'s current slide via a join'
                       . ' code). Additive + idempotent.',
             'button' => 'Run Live-Follow Migration',
@@ -2817,7 +2817,7 @@ return [
             'body'   => 'Creates <code>tblOrgVenues</code> (org physical venues — name, address,'
                       . ' lat/lng + radius, timezone) and <code>tblOrgServiceSchedules</code>'
                       . ' (recurring service times per venue). The forward-looking foundation for'
-                      . ' &ldquo;Service Mode&rdquo; (#1323); ships empty, populated by'
+                      . ' &ldquo;church services&rdquo; (#1323); ships empty, populated by'
                       . ' <code>/manage/venues</code>. Idempotent — safe to re-run.',
             'button' => 'Run Org Venues Migration',
         ],
@@ -2871,13 +2871,13 @@ return [
     'service-mode-sessions' => [
         'script' => 'migrate-service-mode-sessions.php',
         'card' => [
-            'title'  => 'Service Mode sessions (#1335)',
+            'title'  => 'Church service sessions (#1335)',
             'body'   => 'Extends <code>tblLiveFollowSessions</code> (NULL-able host + venue/schedule/'
                       . 'occurrence/kind + the 3-docroot <code>Channel</code> discriminator) and creates'
                       . ' <code>tblLiveFollowJoinCodes</code>, <code>tblServicePresence</code> and'
                       . ' <code>tblServicePollCounters</code> — the dormant foundation for congregation'
-                      . ' &ldquo;Service Mode&rdquo; (#1323). Runs after Org Venues. Idempotent — safe to re-run.',
-            'button' => 'Run Service Mode Sessions Migration',
+                      . ' &ldquo;church services&rdquo; (#1323). Runs after Org Venues. Idempotent — safe to re-run.',
+            'button' => 'Run Church Service Sessions Migration',
         ],
         /* Multi-object OR-probe (rule #19): pending until the spine column AND all
            three new tables exist. */
@@ -2891,7 +2891,7 @@ return [
         'script' => 'migrate-service-code-uniqueness.php',
         'card' => [
             'title'  => 'Globally-unique service join codes (#1621)',
-            'body'   => 'Makes a LIVE Service-Mode join code unique across the whole install, enforced'
+            'body'   => 'Makes a LIVE church-service join code unique across the whole install, enforced'
                       . ' by the database. Adds <code>tblLiveFollowJoinCodes.ActiveCode</code> — a STORED'
                       . ' generated column mirroring <code>Code</code> only while'
                       . ' <code>Status</code> is <code>current</code>/<code>previous</code> — under'
@@ -2904,7 +2904,7 @@ return [
                       . ' <code>expired</code> status value, adds <code>idx_Live_Expiry</code> for the'
                       . ' expiry-retirement pass, and retires (status only — <strong>never deletes</strong>)'
                       . ' any pre-existing expired or duplicated live codes so the UNIQUE key can land.'
-                      . ' Runs after Service Mode sessions. Idempotent — safe to re-run.',
+                      . ' Runs after Church service sessions. Idempotent — safe to re-run.',
             'button' => 'Run Service Join-Code Uniqueness Migration',
         ],
         /* Multi-object OR-probe (rule #19): pending until the generated column,
@@ -4532,7 +4532,7 @@ return [
     'live-follow-quick-capable' => [
         'script' => 'migrate-live-follow-quick-capable.php',
         'card' => [
-            'title'  => 'Live Follow: capable Quick sessions (#1770)',
+            'title'  => 'Go Live: capable quick sessions (#1770)',
             'body'   => 'Adds leader-idle auto-close columns to <code>tblLiveFollowSessions</code>, '
                       . 'org idle-timeout override columns to <code>tblOrganisations</code>, and the '
                       . '<code>tblServiceDriverKeys</code> table for ProPresenter-class external drivers. '
@@ -4543,7 +4543,7 @@ return [
                       . 'mints, looks up, touches, revokes and lists real driver keys. Left as a '
                       . 'correction rather than a silent reword, because an administrator now sees '
                       . 'live keys behind this card, not an empty table.)',
-            'button' => 'Run Live Follow Capability Migration',
+            'button' => 'Run Go Live Capability Migration',
         ],
         /* Multi-object OR-probe: PENDING until the new table AND all four
            columns exist. */

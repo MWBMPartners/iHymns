@@ -64,9 +64,9 @@ $userId = (int)($currentUser['id'] ?? $currentUser['Id'] ?? 0);
    entitlement would have locked those users out — a functional regression
    dressed as a security fix. */
 $isSuper = userHasEntitlement('manage_organisations', $role);
-$adminOrgIds = $isSuper ? [] : userIsOrgAdminOf($userId);
+$adminOrgIds = $isSuper ? [] : userCanLeadServicesOf($userId); /* church admins plus people marked Service leader (D-135) */
 if (!$isSuper && empty($adminOrgIds)) {
-    adminDeny(403, "You need to manage an organisation to run a service projection. Ask an administrator if you need access.", ['title' => "You don't have access"]);
+    adminDeny(403, "You need to be a church admin or a Service leader to run a church service. Ask a church admin if you need access.", ['title' => "You don't have access"]);
 }
 $activePage = 'service-projection';
 $db = getDbMysqli();
@@ -215,7 +215,7 @@ if ($driverKeysReady && $venues) {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Projector Screen — iHymns Admin</title>
+    <title>Church service screen — iHymns Admin</title>
     <?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head-libs.php'; ?>
     <?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head-favicon.php'; ?>
     <style>
@@ -278,7 +278,7 @@ if ($driverKeysReady && $venues) {
     <?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-nav.php'; ?>
 
     <div class="container-admin py-4">
-        <h1 class="h4 mb-2"><i aria-hidden="true" class="bi bi-projector me-2"></i>Projector Screen</h1>
+        <h1 class="h4 mb-2"><i aria-hidden="true" class="bi bi-projector me-2"></i>Church service screen</h1>
         <p class="text-secondary small mb-4" style="max-width: 62ch;">
             Start a live service and project a join code your congregation enters in iHymns to follow along.
             Open this on the screen the congregation can see. The code rotates automatically.
@@ -286,9 +286,9 @@ if ($driverKeysReady && $venues) {
 
         <?php if (!$schemaReady): ?>
             <div class="card border-warning"><div class="card-body">
-                <h2 class="h6 text-warning-emphasis"><i aria-hidden="true" class="bi bi-database-exclamation me-1"></i>Service Mode not migrated yet</h2>
-                <p class="small mb-2">The Service Mode tables don't exist on this environment yet (migrations aren't auto-applied).</p>
-                <a class="btn btn-sm btn-amber-solid" href="/manage/setup-database"><i aria-hidden="true" class="bi bi-database-gear me-1"></i>Run “Service Mode sessions” in Database Setup</a>
+                <h2 class="h6 text-warning-emphasis"><i aria-hidden="true" class="bi bi-database-exclamation me-1"></i>Church services are not set up on this site yet</h2>
+                <p class="small mb-2">The church service tables don't exist on this site yet (database updates aren't applied automatically).</p>
+                <a class="btn btn-sm btn-amber-solid" href="/manage/setup-database"><i aria-hidden="true" class="bi bi-database-gear me-1"></i>Run “Church service sessions” in Database Setup</a>
             </div></div>
         <?php elseif (!$venues): ?>
             <div class="alert alert-info" role="status">No venues to run yet. Add a venue + service times under <a href="/manage/venues">Venues</a> first.</div>
@@ -327,7 +327,7 @@ if ($driverKeysReady && $venues) {
         <!-- ===========================
              PRESENTATION-APP CONTROL (#1770 §4.6) — durable driver keys for
              an external presentation app (ProPresenter-class shim, a Stream
-             Deck script, a Companion webhook) to drive Service Mode sessions
+             Deck script, a Companion webhook) to drive church services
              without a human clicking here. Own probe from $schemaReady above
              — #1770 C1 is a separate migration.
              =========================== -->
@@ -343,7 +343,7 @@ if ($driverKeysReady && $venues) {
                 <?php if (!$driverKeysReady): ?>
                     <div class="alert alert-warning small mb-0" role="alert">
                         <i aria-hidden="true" class="bi bi-database-exclamation me-1"></i>Not migrated yet on this environment.
-                        <a href="/manage/setup-database">Run “Live Follow: capable Quick sessions” in Database Setup</a>.
+                        <a href="/manage/setup-database">Run “Go Live: capable quick sessions” in Database Setup</a>.
                     </div>
                 <?php elseif (!$driverKeyOrgs): ?>
                     <div class="alert alert-info small mb-0" role="status">
@@ -416,7 +416,7 @@ if ($driverKeysReady && $venues) {
              broken-image glyph on a wall (§6.2/§A "Projector <img> failure"). -->
         <img id="svc-proj-logo" class="d-none" alt="" aria-hidden="true">
         <div class="svc-proj-venue" id="svc-proj-venue"></div>
-        <div class="svc-proj-instr">Scan the QR, or in iHymns tap <strong>Join service</strong> and enter:</div>
+        <div class="svc-proj-instr">Scan the QR, or in iHymns tap <strong>Join live</strong> and enter:</div>
         <div class="svc-proj-join">
             <!-- aria-hidden: purely a visual accelerator for a phone camera —
                  the typed code alongside it (and read via svc-proj-code below)
@@ -913,7 +913,7 @@ if ($driverKeysReady && $venues) {
 
         function showCode(code) {
             document.getElementById('svc-proj-code').textContent = code || '······';
-            document.getElementById('svc-proj-url').textContent = JOIN_BASE.replace(/^https?:\/\//, '') + '  ·  Join service';
+            document.getElementById('svc-proj-url').textContent = JOIN_BASE.replace(/^https?:\/\//, '') + '  ·  Join live';
             renderQr(code);
         }
         function startRotate() {

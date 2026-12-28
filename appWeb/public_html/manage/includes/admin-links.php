@@ -112,17 +112,17 @@ $_adminLinks = [
        out of People; these are the where/when/how of a service, not people). */
     /* Venues & service times (#1325) — the where/when of an org; foundation for
        Service Mode (#1323). Same entitlement as Organisations. */
-    ['venues',               '/manage/venues',               'bi-geo-alt',           'Venues',                   'manage_organisations',        'Live Services'       ],
+    ['venues',               '/manage/venues',               'bi-geo-alt',           'Venues',                   'manage_organisations',        'Live'       ],
     /* Projector Screen (#1335) — the projector page that runs a live service +
        shows the rotating join code. Page self-gates to manage_organisations OR
        an org admin (userIsOrgAdminOf), so the row carries the 'org_admin' sentinel
        (#1667) — otherwise an org admin who runs services could never find it. */
-    ['service-projection',   '/manage/service-projection',   'bi-projector',         'Projector Screen',         'manage_organisations',        'Live Services',        'org_admin'],
+    ['service-projection',   '/manage/service-projection',   'bi-projector',         'Church service screen',    'manage_organisations',        'Live',                 'org_admin'],
     /* Lead a Service (#1335) — the second broadcaster front-end: a handheld the
        worship leader uses to drive the songs of a running service (the projector
        shows the code; this drives the songs). Same self-gate + 'org_admin'
        sentinel as the projector page (#1667). */
-    ['service-lead',         '/manage/service-lead',         'bi-music-note-list',   'Lead a Service',           'manage_organisations',        'Live Services',        'org_admin'],
+    ['service-lead',         '/manage/service-lead',         'bi-music-note-list',   'Lead a church service',    'manage_organisations',        'Live',                 'org_admin'],
 
     /* People — user accounts and organisations */
     ['users',                '/manage/users',                'bi-people',            'Users',                    'view_users',                  'People'              ],
@@ -214,7 +214,7 @@ function visibleAdminLinks(?string $role, ?int $userId = null): array
             /* Optional data-driven "…OR" (#1667). Index 6 is a sentinel naming a
                membership check the flat entitlement column can't express. The
                ONLY sentinel today is 'org_admin' — the page admits an org admin
-               (userIsOrgAdminOf non-empty) as well as its entitlement holder, so
+               or a church "Service leader" (userCanLeadServicesOf non-empty, D-135) as well as its entitlement holder, so
                the row must be visible to them too or the feature is undiscoverable
                to exactly the people it was built for. userIsOrgAdminOf() is the
                SAME lookup those pages gate on (rule #22); function_exists-guarded
@@ -222,8 +222,8 @@ function visibleAdminLinks(?string $role, ?int $userId = null): array
                entitlement-only view rather than throwing. */
             if (($l[6] ?? null) === 'org_admin'
                 && $userId !== null
-                && function_exists('userIsOrgAdminOf')
-                && !empty(userIsOrgAdminOf($userId))) {
+                && function_exists('userCanLeadServicesOf')
+                && !empty(userCanLeadServicesOf($userId))) {
                 return true;
             }
             return false;

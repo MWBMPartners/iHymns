@@ -872,7 +872,7 @@ function renderDonePane(entry, doneBodyEl, warning, oneTimeKey) {
         img.className = 'border rounded p-1 bg-white';
         const fallback = document.createElement('span');
         fallback.className = 'text-secondary small';
-        fallback.textContent = 'The live QR image could not load — the always-present URL/code text on a printed page or the Projector Screen is the fallback.';
+        fallback.textContent = 'The live QR image could not load — the always-present URL/code text on a printed page or the church service screen is the fallback.';
         fallback.hidden = true;
         img.addEventListener('error', () => {
             img.hidden = true;

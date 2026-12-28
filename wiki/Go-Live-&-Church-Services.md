@@ -1,4 +1,4 @@
-# Live Follow & Service Mode
+# Go Live & Church Services
 
 > Two distinct real-time "follow the leader" features that share one database table and one join dialog — and have been mistaken for each other in every failed test of either feature so far.
 
@@ -6,10 +6,10 @@
 
 ## Overview
 
-| | **Live Follow** (#1268) | **Service Mode** (#1323 / #1335) |
+| | **Go Live** (#1268) | **Church service** (#1323 / #1335) |
 |---|---|---|
-| Who starts it | Any signed-in user, from a song page | A church admin, from the admin console |
-| Requires | Sign-in only — no venue, no schedule, no org, no licence | An org + venue + occurrence date + org-admin rights |
+| Who starts it | Any signed-in user, from a song page | A church admin, or a member the admin marked **Service leader**, from the admin console (menu group **Live**) |
+| Requires | Sign-in only — no venue, no schedule, no org, no licence | An org + venue + occurrence date + church-admin or Service-leader rights |
 | Code | Fixed 6 chars, shared by a person | Rotates ~every 30s, shown on the venue screen |
 | Who can join | Anyone, no account | Anyone, no account |
 | Syncs | Song only | Song **and** section |
@@ -20,17 +20,27 @@ Both features are built on the same schema (`tblLiveFollowSessions`, `tblLiveFol
 
 ---
 
-## Live Follow (#1268)
+## Names (D-135, #2423)
 
-**Host flow.** `api.php`'s `live_follow_create` only checks that the caller is authenticated — there's no venue, org, or licence check. `OrgId` is hard-coded `NULL` for v1 (org scoping is a deferred concept here). The web host UI (`js/modules/live-follow.js`) only renders the **Go Live** button when a user is signed in; signed-out users see just **Join Live**. This is the most common support question — "I can't find Go Live" almost always means "I'm not signed in."
+One set of names is used everywhere a person reads: **Go Live** (the quick session anyone starts from a song), **church service** (a church's own service, code on the big screen) and one follower button, **Join live**. **Service mode** is the set-list screen only (D-037). Internal names (routes such as `/manage/service-projection`, `/manage/service-lead`, table names, `service_*` actions) did not change, and the old addresses still work. The admin pages are now called **Church service screen** and **Lead a church service**, under the **Live** menu group. `tests/test-live-names.js` fails if an old name returns to text a person reads.
+
+## Service leader (D-135, #2423)
+
+A church admin can mark a member **Service leader** (Organisations or My Organisations → members → Role, or the API `org_admin_member_role_change` / `org_admin_member_add` with `member_role: service_leader`). The mark is a value of `tblOrganisationMembers.Role` (a text vocabulary, so no schema change). A Service leader may start, drive, rotate the code of, add time to and end **that church's** services and nothing else: no software keys, no member management, no other church. The one question "may this person run this church's services?" is answered by `userCanLeadServicesOf()` / `userIsServiceLeaderOf()` in `includes/entitlements.php` (and `serviceMode_userCanOperate()`); the pages, the menu and the API all ask there. `userIsOrgAdminOf()` is unchanged, so a leader gains no admin right. Proved over real requests by `tests/php/test-service-leader.php`.
+
+---
+
+## Go Live (#1268)
+
+**Host flow.** `api.php`'s `live_follow_create` only checks that the caller is authenticated — there's no venue, org, or licence check. `OrgId` is hard-coded `NULL` for v1 (org scoping is a deferred concept here). The web host UI (`js/modules/live-follow.js`) only renders the **Go Live** button when a user is signed in; signed-out users see just **Join live**. This is the most common support question — "I can't find Go Live" almost always means "I'm not signed in."
 
 **Join / poll.** Both are anonymous `GET`s — no auth required to follow a code.
 
 **Code format.** Drawn from the alphabet `ABCDEFGHJKMNPQRSTVWXYZ23456789` — no `I`, `L`, `O`, `U`, `0`, or `1`, so a misread character is never ambiguous with a real one. Entry is deliberately forgiving: the client uppercases and strips non-alphanumeric characters before validating, and the server repeats the same normalisation, so a code typed with spaces, dashes, or mixed case still matches.
 
-**Broadcast granularity.** The web host still auto-broadcasts at the song level on every navigation (`componentIndex` defaults to `0`) — but since #1770 (below), an OPTIONAL "Console" panel lets the host also pick a song and step between verse/chorus without leaving whatever page they're on, reusing the SAME `ServiceBroadcaster` module Service Mode's operator console uses, via a transport adapter (never a fork). Section-level follow was Service Mode's differentiator; #1770 brings the same capability to Live Follow as an opt-in, not a forced UI change to the default song-follow flow.
+**Broadcast granularity.** The web host still auto-broadcasts at the song level on every navigation (`componentIndex` defaults to `0`) — but since #1770 (below), an OPTIONAL "Console" panel lets the host also pick a song and step between verse/chorus without leaving whatever page they're on, reusing the SAME `ServiceBroadcaster` module church service's operator console uses, via a transport adapter (never a fork). Section-level follow was church service's differentiator; #1770 brings the same capability to Go Live as an opt-in, not a forced UI change to the default song-follow flow.
 
-**Prerequisite quirk.** Even though Live Follow needs no venue, its session-create INSERT stamps a `Channel` column, and join/poll both filter on it. That column only exists once the Service Mode schema (below) has been applied — so on an un-migrated install, **Go Live fails** with an "Unknown column 'Channel'" error even for someone who never touches Service Mode at all.
+**Prerequisite quirk.** Even though Go Live needs no venue, its session-create INSERT stamps a `Channel` column, and join/poll both filter on it. That column only exists once the church service schema (below) has been applied — so on an un-migrated install, **Go Live fails** with an "Unknown column 'Channel'" error even for someone who never touches church service at all.
 
 ### Technical notes
 
@@ -42,7 +52,7 @@ Both features are built on the same schema (`tblLiveFollowSessions`, `tblLiveFol
 
 ## #1770 — persistence, idle auto-close, host-CCLI unlock, external drive
 
-Issue [#1770](https://github.com/MWBMPartners/iHymns/issues/1770) reworked the Live Follow UX around
+Issue [#1770](https://github.com/MWBMPartners/iHymns/issues/1770) reworked the Go Live UX around
 seven owner-directed requirements. Server foundation (schema + resolution logic) and client/UI/docs
 landed together in one PR; see `.claude/live-follow-1770-plan.md` for the full design.
 
@@ -62,7 +72,7 @@ resolved via a three-layer precedence chain, each layer optional, resolved and *
 session at creation** (not re-resolved per request):
 
 1. **App default** — `tblAppSettings.live_follow_idle_timeout_minutes` (`/manage/configuration`,
-   "Live Follow" card), falling back to a hardcoded 15 minutes.
+   "Go Live" card), falling back to a hardcoded 15 minutes.
 2. **Organisation override** — `tblOrganisations.LiveIdleTimeoutMins` +
    `EnforceIdleTimeout` (`/manage/organisations` for a site admin, `/manage/my-organisations` for an
    org admin). `EnforceIdleTimeout=1` LOCKS the value for every member (their own preference is
@@ -81,21 +91,21 @@ own next action can't tell "ended" from "timed out," by design (anti-probe opaci
 
 **Host-CCLI unlock (req #3/#6).** A Quick host's followers can now read gated (copyrighted) lyrics
 riding the HOST's own CCLI licence — personal `CcliNumber`, or a licence from any organisation they
-belong to — for the life of the session, the same way a Service Mode congregant rides their venue
+belong to — for the life of the session, the same way a church service congregant rides their venue
 org's licence. Mechanically: joining now optionally mints a `tblServicePresence` row (an additive
 `POST` mode on `live_follow_join`, alongside the byte-identical legacy `GET`) and the client sets the
-SAME `ihymns_sf_presence_token` cookie Service Mode already uses. `serviceMode_presenceCcliNumber()`
+SAME `ihymns_sf_presence_token` cookie church service already uses. `serviceMode_presenceCcliNumber()`
 tries the org-anchored branch first (unchanged — Quick sessions have `OrgId` hardcoded `NULL` so it
 can never match one), then falls through to a host-licence branch. **Entirely dormant** behind
 `content_gating_enabled='0'` + needing `require_licence:ccli` restriction rows — a Quick session
 has no venue and therefore no physical proof-of-presence, so this trades a narrower binding
 (active + heartbeat-fresh + idle-fresh + a live-resolved licence, revoked instantly on
-leave/idle-close/host-restart) for the same licensing basis Service Mode already relies on; the
+leave/idle-close/host-restart) for the same licensing basis church service already relies on; the
 owner accepted this basis explicitly (2026-08-05).
 
 **External presentation-app driver (req #4/#7).** A NEW `service_drive` API action lets an
 out-of-repo automation (a ProPresenter-class shim, a Companion webhook, a curl loop) drive a
-church's *Service Mode* session — advancing song and section — authenticated by a durable,
+church's *church service* session — advancing song and section — authenticated by a durable,
 org-scoped `tblServiceDriverKeys` credential instead of a login. An org-admin mints/lists/revokes
 keys from a **"Presentation-app control"** card on `/manage/service-projection` (Label + optional
 venue narrowing + protocol). The write path is the SAME `serviceMode_applyBroadcast()` core
@@ -120,7 +130,7 @@ looked fine, it just never did the one useful thing.
 ## #1798 — declared session length + extend
 
 Issue [#1798](https://github.com/MWBMPartners/iHymns/issues/1798) added an explicit **session length**
-to Live Follow so a genuinely quiet stretch (the sermon gap) doesn't trip the #1770 idle auto-close.
+to Go Live so a genuinely quiet stretch (the sermon gap) doesn't trip the #1770 idle auto-close.
 
 **Declaring a length at Go Live.** When a host taps **Go Live** they choose how long to keep the
 session live — 30 minutes, 1 hour, 2 hours, or until they end it — passed as
@@ -143,12 +153,12 @@ card yet, `live_follow_extend` answers **`409`** with "this install has not been
 Follow session lengths yet" (distinct from a `404` wrong-code, rule #35), and `live_follow_create`
 simply omits the override — never a STRICT-mode fatal (rule #9).
 
-Service Mode needs none of this: it's bounded by the scheduled service's own occurrence end, never an
+Church service needs none of this: it's bounded by the scheduled service's own occurrence end, never an
 idle clock.
 
 ---
 
-## Service Mode (#1323 / #1335)
+## Church service (#1323 / #1335)
 
 **Start.** Requires the caller to be signed in **and** either an admin/global-admin, or an org-admin of the venue's own organisation. The endpoint validates a real `venueId > 0`, a well-formed `YYYY-MM-DD` occurrence date, and that the venue actually exists — each with its own distinct error message ("Missing venue.", "Invalid occurrence date.", "Unknown venue.").
 
@@ -158,9 +168,9 @@ idle clock.
 - `/manage/service-projection` — start and project a full-bleed rotating code plus a "Drive songs" console, meant for a venue laptop/screen.
 - `/manage/service-lead` — connect to an already-running session and drive it from a phone, for a leader who wants to walk the floor instead of standing at the projection laptop.
 
-**Congregant join.** The home page's green **Join a live service** button (`includes/pages/home.php`) is the one discoverable entry point for congregants, and it's deliberately unified: it tries the code as a Service Mode code first, and transparently falls back to a Live Follow join if that fails (`js/modules/service-follow.js`). A congregant never needs to know which feature a code belongs to.
+**Congregant join.** The home page's green **Join live** button (`includes/pages/home.php`) is the one discoverable entry point for congregants, and it's deliberately unified: it tries the code as a church service code first, and transparently falls back to a Go Live join if that fails (`js/modules/service-follow.js`). A congregant never needs to know which feature a code belongs to.
 
-**Sync granularity.** Unlike Live Follow, Service Mode syncs **both** the current song and the current section (verse/chorus/etc.) — the broadcaster and follower both carry a `componentIndex` that actually gets driven by the operator UI, not just carried through the protocol unused.
+**Sync granularity.** Unlike Go Live, church service syncs **both** the current song and the current section (verse/chorus/etc.) — the broadcaster and follower both carry a `componentIndex` that actually gets driven by the operator UI, not just carried through the protocol unused.
 
 **Content gating.** `content_gating_enabled` only matters for the still-dormant copyrighted-lyrics unlock (Phase-3 CCLI). Following along with songs that are already publicly visible needs nothing from that flag.
 
@@ -168,12 +178,12 @@ idle clock.
 
 ## Prerequisites
 
-Service Mode (and, by the `Channel`-column quirk above, Live Follow too) needs two one-off setup steps applied via `/manage/setup-database` before either can work on a given install:
+Church service (and, by the `Channel`-column quirk above, Go Live too) needs two one-off setup steps applied via `/manage/setup-database` before either can work on a given install:
 
-1. **"Org Venues & Service Schedules" (#1325)** — creates the venues/org-venue/schedule tables Service Mode reads from.
-2. **"Service Mode sessions" (#1335)** — creates `tblLiveFollowSessions` / `tblLiveFollowJoinCodes` (and the columns Live Follow's `Channel` stamp depends on). Runs after #1. Idempotent — safe to re-run.
+1. **"Org Venues & Service Schedules" (#1325)** — creates the venues/org-venue/schedule tables church service reads from.
+2. **"church service sessions" (#1335)** — creates `tblLiveFollowSessions` / `tblLiveFollowJoinCodes` (and the columns Go Live's `Channel` stamp depends on). Runs after #1. Idempotent — safe to re-run.
 
-Both cards are OR-probed, so the dashboard's pending count only clears once each is genuinely fully applied. An org additionally needs at least one active **venue** (`/manage/venues`) before "Start & project" or "Connect & drive" will find anything to run. Once the migrations above are applied, `/manage/venues`'s **Live Service setup (guided)** button is the fastest path through the rest — it explains Live Follow vs. Service Mode up front, then walks an org admin through the venue, its service time, and an optional presentation-app connection in one flow (see [[Architecture]] § Guided-wizard framework); the manual venue/schedule forms on the same page still work exactly as before.
+Both cards are OR-probed, so the dashboard's pending count only clears once each is genuinely fully applied. An org additionally needs at least one active **venue** (`/manage/venues`) before "Start & project" or "Connect & drive" will find anything to run. Once the migrations above are applied, `/manage/venues`'s **Church service setup (guided)** button is the fastest path through the rest — it explains Go Live vs. Church service up front, then walks an org admin through the venue, its service time, and an optional presentation-app connection in one flow (see [[Architecture]] § Guided-wizard framework); the manual venue/schedule forms on the same page still work exactly as before.
 
 ---
 
@@ -190,20 +200,20 @@ This is the one place in this feature's docs where naming the underlying mechani
 ## Native apps
 
 The Apple app's `.live` tab (`LiveHubView`) surfaces both features from one screen:
-- **"Join with a Code…"** (a true ellipsis character, matching the web copy's tone) — the same unified join sheet pattern as the web's "Join a live service" button; it doesn't ask which kind of code you have.
-- A **"Go Live"** section, visible only to signed-in users, to host a Live Follow session.
+- **"Join with a Code…"** (a true ellipsis character, matching the web copy's tone) — the same unified join sheet pattern as the web's "Join live" button; it doesn't ask which kind of code you have.
+- A **"Go Live"** section, visible only to signed-in users, to host a Go Live session.
 - **"Sign in to lead a live session."** in place of Go Live when signed out — an honest footer line rather than a dead button.
-- tvOS's Live tab is **follower-only** — there is no native Service Mode *operator* console; that stays web-only (the responsive admin pages already serve it, and native operator consumers are tracked separately).
+- tvOS's Live tab is **follower-only** — there is no native church service *operator* console; that stays web-only (the responsive admin pages already serve it, and native operator consumers are tracked separately).
 
 Four App Shortcuts / Siri phrases are wired up (`IHymnsAppShortcuts.swift`):
-- "Go live in iHymns" / "Start a service in iHymns" → `StartServiceIntent` (hosts a Live Follow session, requires sign-in, speaks the join code back).
+- "Go live in iHymns" / "Start a service in iHymns" → `StartServiceIntent` (hosts a Go Live session, requires sign-in, speaks the join code back).
 - "Join a service in iHymns" / "Join with a code in iHymns" → `JoinServiceByCodeIntent` (joins either kind of session by code, no sign-in needed).
 
 ---
 
 ## Followers of a running set-list service (#2305, W6)
 
-When the leader runs a set list in Service mode and is hosting a Live Follow session, `setlist.js` hands `live-follow.js` a provider (`setRunProvider()`); each `live_follow_update` then carries `state.run` (built by the pure `buildRunBlock()` in `service-run.js`, cleaned server-side by `serviceMode_cleanRun()`). Followers (both `service-follow.js` and `live-follow.js`) call the ONE `showFollowerRun()` in `service-follow-run.js` with `state.run`: a top strip (`service-follow-run`, reusing `.service-strip`), a full-screen step card (`service-follow-cue`, reusing `.service-cue`, under the follow banner so Leave stays reachable) and an Order sheet (`service-follow-order`). The words come from the pure `followerRunView()`; a song the server did not name shows "Next: song 4 of 7" (D-038). The leader's "Show the order" switch (`showOrder`, stored in the service record, default on, offered in the List sheet only while hosting) hides the Order button only; the place and next still show. Everything is torn down by `removeFollowerRun()` when following stops (rule #32); a reload resets the revision so the strip is drawn again. Guard: `tests/test-service-follow-run.js`. The Service Mode operator console path (`service_broadcast`) does not send `run` yet.
+When the leader runs a set list in Service mode and is hosting a Go Live session, `setlist.js` hands `live-follow.js` a provider (`setRunProvider()`); each `live_follow_update` then carries `state.run` (built by the pure `buildRunBlock()` in `service-run.js`, cleaned server-side by `serviceMode_cleanRun()`). Followers (both `service-follow.js` and `live-follow.js`) call the ONE `showFollowerRun()` in `service-follow-run.js` with `state.run`: a top strip (`service-follow-run`, reusing `.service-strip`), a full-screen step card (`service-follow-cue`, reusing `.service-cue`, under the follow banner so Leave stays reachable) and an Order sheet (`service-follow-order`). The words come from the pure `followerRunView()`; a song the server did not name shows "Next: song 4 of 7" (D-038). The leader's "Show the order" switch (`showOrder`, stored in the service record, default on, offered in the List sheet only while hosting) hides the Order button only; the place and next still show. Everything is torn down by `removeFollowerRun()` when following stops (rule #32); a reload resets the revision so the strip is drawn again. Guard: `tests/test-service-follow-run.js`. The church service operator console path (`service_broadcast`) does not send `run` yet.
 
 **Ready for Worship (#2305 W7).** `service-ready.js` checks (`caches.match`) which songs of the running order are saved and, on request, posts `CACHE_SONG` with `saved: true` for the missing ones (the same store as the Save Offline button), looking again up to 20 times. `service-mode.js` `openReadyDialog()` draws it; `setlist.js` `_openReadyCheck()` opens it from the set list page and the List sheet. Guard: `tests/test-service-ready.js`.
 
@@ -211,4 +221,4 @@ When the leader runs a set list in Service mode and is hosting a Live Follow ses
 
 - [[Troubleshooting & FAQ]] — the condensed, user-facing symptom list
 - [[PWA Features]] — where this sits among the rest of the web app's features
-- Issues: [#1268](https://github.com/MWBMPartners/iHymns/issues/1268) (Live Follow), [#1323](https://github.com/MWBMPartners/iHymns/issues/1323) / [#1335](https://github.com/MWBMPartners/iHymns/issues/1335) (Service Mode), [#1576](https://github.com/MWBMPartners/iHymns/issues/1576) (known bug — an ad-hoc service started in the evening can be born already expired; not fixed as of this writing), [#1770](https://github.com/MWBMPartners/iHymns/issues/1770) (persistent host bar, leader-idle auto-close, host-CCLI unlock, external presentation-app driver), [#1798](https://github.com/MWBMPartners/iHymns/issues/1798) (declared session length + `live_follow_extend` + extend-on-behalf), [#1339](https://github.com/MWBMPartners/iHymns/issues/1339) / [#1792](https://github.com/MWBMPartners/iHymns/issues/1792) (the still-outstanding live two-device verify — needs two real devices on one channel, never yet executed)
+- Issues: [#1268](https://github.com/MWBMPartners/iHymns/issues/1268) (Go Live), [#1323](https://github.com/MWBMPartners/iHymns/issues/1323) / [#1335](https://github.com/MWBMPartners/iHymns/issues/1335) (church service), [#1576](https://github.com/MWBMPartners/iHymns/issues/1576) (known bug — an ad-hoc service started in the evening can be born already expired; not fixed as of this writing), [#1770](https://github.com/MWBMPartners/iHymns/issues/1770) (persistent host bar, leader-idle auto-close, host-CCLI unlock, external presentation-app driver), [#1798](https://github.com/MWBMPartners/iHymns/issues/1798) (declared session length + `live_follow_extend` + extend-on-behalf), [#1339](https://github.com/MWBMPartners/iHymns/issues/1339) / [#1792](https://github.com/MWBMPartners/iHymns/issues/1792) (the still-outstanding live two-device verify — needs two real devices on one channel, never yet executed)

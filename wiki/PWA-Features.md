@@ -49,14 +49,14 @@
   bottom bar: Prev/Next, position ("3 of 12"), next song's title, arrow-key navigation, exit control.
   Survives a page reload (`sessionStorage`), ends on tab close. See [[Setlists & Arrangements]].
 
-### Live Follow & Service Mode
-- **Host broadcast** — any signed-in user taps **Go Live** on a song to broadcast the songs they open to anyone who joins with their code (Live Follow, #1268)
+### Go Live & Church Services
+- **Host broadcast** — any signed-in user taps **Go Live** on a song to broadcast the songs they open to anyone who joins with their code (Go Live, #1268)
 - **Anonymous join** — following either kind of session needs no account, just the code
-- **Near-instant follow** — ~2.5s song-level follow for Live Follow; Service Mode additionally syncs which section (verse/chorus) is showing
-- **Rotating venue codes** — a church's Service Mode code rotates roughly every 30 seconds, with the previous code still accepted for a short grace period
-- **Colour-coded banners** — a blue "Following … live" bar for Live Follow, a green "Following the service live" bar for Service Mode, so the two are never confused at a glance
+- **Near-instant follow** — ~2.5s song-level follow for Go Live; church service additionally syncs which section (verse/chorus) is showing
+- **Rotating venue codes** — a church's church service code rotates roughly every 30 seconds, with the previous code still accepted for a short grace period
+- **Colour-coded banners** — a blue "Following … live" bar for Go Live, a green "Following the service live" bar for church service, so the two are never confused at a glance
 
-See [[Live Follow & Service Mode]] for the full comparison and setup requirements.
+See [[Go Live & Church Services]] for the full comparison and setup requirements.
 
 ### Export & Present
 - **Export ▾** — on any song page or songbook page, download the words in the format your projection software uses: OpenSong, OpenLyrics/OpenLP, ProPresenter 6, ProPresenter 7+, VideoPsalm, FreeShow, Proclaim, or ChordPro (a plain chord-sheet file) — 8 formats, offered on both surfaces. Exporting a large songbook (500+ songs, e.g. Mission Praise) asks for confirmation first and shows progress while the ProPresenter bundle builds (#1571). When a single song has a **published background video or image**, its ProPresenter 7+ export is delivered as a `.probundle` that **embeds that media** (referenced from a "Lyrics Background" cue, resolved next to the bundle) so the background travels with the song; songs without a background export as a plain `.pro` (#1979).

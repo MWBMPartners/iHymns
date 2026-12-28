@@ -470,7 +470,7 @@ function orgLogoRenderAdminCard(\mysqli $db, int $orgId, string $csrfToken): str
     return '<div class="card-admin p-3 mb-3 org-logo-card">'
         . '<h3 class="h6 mb-2"><i class="bi bi-image me-2"></i>Organisation logos</h3>'
         . '<p class="text-muted small mb-2">Upload your organisation\'s logo so printed song sheets, '
-        . "the app's header (for signed-in members), your projector screen and shared set-list "
+        . "the app's header (for signed-in members), your church service screen and shared set-list "
         . 'pictures can carry your branding. You can add several shapes — a main logo, wide and '
         . 'stacked layouts, a symbol on its own, single-colour and light-on-dark versions — and each '
         . 'place will use the best one available.</p>'

@@ -27975,7 +27975,7 @@ if ($action !== null) {
                404/400) so the client can tell "not applicable on this
                install yet" apart from "wrong code" (rule #35). */
             if (!serviceMode_idleColumnsExist($db)) {
-                sendJson(['error' => 'This install has not been migrated for Live Follow session lengths yet.'], 409);
+                sendJson(['error' => 'This install has not been migrated for Go Live session lengths yet.'], 409);
                 break;
             }
 
@@ -28349,7 +28349,7 @@ if ($action !== null) {
             $venueTz = (string)($venue['TimeZone'] ?? 'UTC');
 
             $canOperate = ($role === 'global_admin' || $role === 'admin')
-                || in_array($orgId, userIsOrgAdminOf($userId), true);
+                || in_array($orgId, userCanLeadServicesOf($userId), true);
             if (!$canOperate) {
                 logActivity('service.session.start', 'organisation', (string)$orgId, ['reason' => 'not_authorised', 'venue_id' => $venueId], 'failure');
                 sendJson(['error' => 'Not authorised for this organisation.'], 403); break;
@@ -28539,7 +28539,7 @@ if ($action !== null) {
             $orgId = (int)$sess['OrgId'];
             $canOperate = ($role === 'global_admin' || $role === 'admin')
                 || (int)$sess['HostUserId'] === $userId
-                || in_array($orgId, userIsOrgAdminOf($userId), true);
+                || in_array($orgId, userCanLeadServicesOf($userId), true);
             if (!$canOperate) {
                 if ($isRotate || $isCurrent) {
                     logActivity(

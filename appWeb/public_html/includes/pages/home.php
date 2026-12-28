@@ -122,7 +122,7 @@ $homeCardEnd = '</div>';
          [data-action="join-service"] click. -->
     <div class="text-center mb-4">
         <button type="button" class="btn btn-outline-success" data-action="join-service">
-            <i class="fa-solid fa-tower-broadcast me-1" aria-hidden="true"></i>Join a live service
+            <i class="fa-solid fa-tower-broadcast me-1" aria-hidden="true"></i>Join live
         </button>
         <div class="small text-muted mt-1">Enter the code shown on your church’s screen to follow along.</div>
     </div>

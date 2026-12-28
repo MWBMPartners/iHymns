@@ -834,7 +834,7 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'avatar.php';   /* #2300 W
 <!-- Live Follow leader-idle timeout (#1770 §4.7) -->
             <div class="settings-item mb-3" data-settings-item="live-idle">
                 <label for="setting-live-idle-timeout-mins" class="form-label fw-semibold">
-                    Live Follow idle timeout
+                    Go Live idle timeout
                 </label>
                 <div class="d-flex align-items-center gap-2">
                     <input type="number"
