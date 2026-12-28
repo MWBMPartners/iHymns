@@ -332,6 +332,38 @@ function adminSessionTouch(): bool
 }
 
 /**
+ * Look up who a 30-day sign-in token belongs to, WITHOUT any PHP session (D-105, #2395).
+ *
+ * ELI5: the maintenance page needs to know "is this a global admin?". The answer is in
+ * the long sign-in cookie. Reading it must not start (or wipe) the admin browser session.
+ *
+ * @param \mysqli $db    open connection
+ * @param string  $token the raw 64-hex cookie value
+ * @return array{id:int,role:string}|null null for malformed, unknown, expired, deactivated,
+ *                                        or an account waiting for deletion
+ */
+function adminUserFromAuthCookie(\mysqli $db, string $token): ?array
+{
+    if (!preg_match('/^[a-f0-9]{64}$/i', $token)) {
+        return null;
+    }
+    require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'account_deletion.php';
+    $notWaiting = accountDeletionColumnsReady($db) ? ' AND u.DeletionDueAt IS NULL' : '';
+    $hash = hash('sha256', $token);
+    $now  = gmdate('Y-m-d H:i:s');
+    $stmt = $db->prepare(
+        'SELECT u.Id AS id, u.Role AS role
+           FROM tblApiTokens t JOIN tblUsers u ON u.Id = t.UserId
+          WHERE t.Token = ? AND t.ExpiresAt > ? AND u.IsActive = 1' . $notWaiting . ' LIMIT 1'
+    );
+    $stmt->bind_param('ss', $hash, $now);
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    return $row ? ['id' => (int)$row['id'], 'role' => (string)$row['role']] : null;
+}
+
+/**
  * If the request carries a valid `ihymns_auth` cookie (the API token
  * issued by the main-app sign-in flow), look it up in tblApiTokens and
  * seed $_SESSION as if the user had signed in via /manage/login. The

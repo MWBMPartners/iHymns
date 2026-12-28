@@ -249,8 +249,8 @@ function maintenanceAllowAdmins(): bool
  * else (logged-out, regular users) is gated. Default-DENY on any uncertainty.
  *
  * Auth is loaded lazily here — only reached when maintenance is ON — so the
- * normal (session-less) public hot path pays nothing. It reuses isAuthenticated()
- * / getCurrentUser(), which resolve the cross-surface `ihymns_auth` API token
+ * normal (session-less) public hot path pays nothing. It reads the cross-surface
+ * `ihymns_auth` API token directly (adminUserFromAuthCookie(), no PHP session)
  * (the /manage/ PHP-session cookie is path-scoped and never reaches the public
  * site), so the bypass is the user's REAL authenticated identity, not spoofable.
  */
@@ -259,10 +259,14 @@ function maintenanceUserMayBypass(): bool
     try {
         require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'manage'
             . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
-        if (!function_exists('isAuthenticated') || !isAuthenticated()) {
+        /* D-105 / #2395: read the 30-day sign-in cookie directly. isAuthenticated() would
+           start the /manage PHP session here and apply the admin idle rule to a public
+           page; the cookie alone answers "who is this?" with no session at all. */
+        $cookie = (string)($_COOKIE['ihymns_auth'] ?? '');
+        if ($cookie === '' || !function_exists('adminUserFromAuthCookie')) {
             return false;
         }
-        $user = function_exists('getCurrentUser') ? getCurrentUser() : null;
+        $user = adminUserFromAuthCookie(getDbMysqli(), $cookie);
         $role = is_array($user) ? (string)($user['role'] ?? '') : '';
         if ($role === 'global_admin') {
             return true;   // global admins always get through
