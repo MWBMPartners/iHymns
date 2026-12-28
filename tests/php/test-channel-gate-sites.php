@@ -173,6 +173,61 @@ $row = $db->query("SELECT `SettingValue` FROM `tblAppSettings` WHERE `SettingKey
 chk('switching everything off stores "none", never an empty string', ($row[0] ?? '') === 'none');
 chk('a fresh install has the switch off for both sites', channelGateSitesNow() === []);
 
+/* ---- Part 3 (review S2): real requests through the gate, one fresh PHP process each ---- */
+echo "\nPart 3: the gate page, as a visitor receives it\n";
+channelGateSetSites($db, ['alpha']);
+$portN = preg_match('/port=(\d+)/', $dsn, $pm) ? (int)$pm[1] : 3306;
+function gateRequest(string $name, int $port, ?string $cookie): string
+{
+    $code = '$_SERVER["SCRIPT_FILENAME"]="t";$_SERVER["HTTP_HOST"]="alpha.example.test";$_SERVER["DOCUMENT_ROOT"]="/x/public_html_dev";'
+          . ($cookie !== null ? '$_COOKIE["ihymns_auth"]=' . var_export($cookie, true) . ';' : '')
+          . 'require ' . var_export(dirname(__DIR__, 2) . '/appWeb/public_html/includes/db_mysql.php', true) . ';'
+          . '$d=new mysqli("127.0.0.1","root","",' . var_export($name, true) . ',' . $port . ');$d->set_charset("utf8mb4");$GLOBALS["_mysqliConnection"]=$d;'
+          . 'require ' . var_export(dirname(__DIR__, 2) . '/appWeb/public_html/includes/channel_gate.php', true) . ';'
+          . 'ob_start();enforceChannelGate("Alpha");echo "[[PASSED THROUGH]]";echo ob_get_clean();';
+    return (string)shell_exec(escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg($code) . ' 2>&1');
+}
+$mkToken = static function (int $uid) use ($db): string {
+    $raw = bin2hex(random_bytes(32));
+    $h = hash('sha256', $raw);
+    $st = $db->prepare('INSERT INTO `tblApiTokens` (`Token`, `UserId`, `ExpiresAt`) VALUES (?, ?, ?)');
+    $exp = gmdate('Y-m-d H:i:s', time() + 3600);
+    $st->bind_param('sis', $h, $uid, $exp);
+    $st->execute();
+    return $raw;
+};
+$tokNo  = $mkToken($uNo);   /* signed in, an admin, in no group */
+$tokIns = $mkToken($uIns);  /* signed in, an Insiders member */
+
+$outAnon = gateRequest($name, $portN, null);
+chk('signed-out visitor: sees the sign-in form', str_contains($outAnon, 'gate-login-form') && !str_contains($outAnon, 'PASSED THROUGH'));
+chk('signed-out visitor: the page finishes an emailed sign-in link itself', str_contains($outAnon, 'auth_email_login_verify') && str_contains($outAnon, 'linkToken'));
+chk('no CAPTCHA configured: no challenge on the form', !str_contains($outAnon, 'data-sitekey'));
+
+$outNo = gateRequest($name, $portN, $tokNo);
+chk('signed in but on no invite list: told so, with a Sign out button, and NOT asked to sign in again',
+    str_contains($outNo, 'not on the invite list') && str_contains($outNo, 'id="gate-signout"')
+    && !str_contains($outNo, 'id="gate-login-form"') && !str_contains($outNo, 'Please sign in to continue'));
+
+$outIns = gateRequest($name, $portN, $tokIns);
+chk('an Insiders member passes through to the site', str_contains($outIns, 'PASSED THROUGH') && !str_contains($outIns, 'gate-login-form'));
+
+$upsert = static function (string $k, string $v) use ($db): void {
+    $st = $db->prepare('INSERT INTO `tblAppSettings` (`SettingKey`, `SettingValue`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `SettingValue` = VALUES(`SettingValue`)');
+    $st->bind_param('ss', $k, $v);
+    $st->execute();
+};
+$upsert('captcha_provider', 'turnstile');
+$upsert('captcha_site_key', 'test-site-key');
+$upsert('captcha_secret_key', 'test-secret');
+$upsert('captcha_enabled_forms', 'login');
+$outCap = gateRequest($name, $portN, null);
+chk('sign-in CAPTCHA on: the gate form carries the challenge and sends the answer',
+    str_contains($outCap, 'data-sitekey="test-site-key"') && str_contains($outCap, 'cf-turnstile-response') && str_contains($outCap, 'captcha_token'), substr($outCap, 0, 200));
+$upsert('captcha_enabled_forms', 'registration');
+$outCap2 = gateRequest($name, $portN, null);
+chk('CAPTCHA on for other forms only: no challenge on the gate form', !str_contains($outCap2, 'data-sitekey'));
+
 $db->query("DROP DATABASE IF EXISTS `{$name}`");
 echo $fail === 0 ? "\nOK\n" : "\n$fail FAILED\n";
 exit($fail === 0 ? 0 : 1);

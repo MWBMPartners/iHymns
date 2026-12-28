@@ -16,10 +16,14 @@ declare(strict_types=1);
  *   - Global admin, or in an allowed group:    do nothing.
  *   - Anyone else:                             render the gate page + exit.
  *
- * The gate page explains that this is a pre-release build and offers
- * a sign-in link. Requests for the API, service worker, og-image,
- * sitemap, manifest and static assets pass through untouched so that
- * the sign-in round-trip + magic-link flow still works.
+ * The gate page has a username + password form (with the CAPTCHA challenge
+ * when the admin has switched it on for sign-in), and it finishes an emailed
+ * sign-in link (`/login?token=...`) itself, because the normal page that
+ * would do that is the very page the gate is holding back. A person who is
+ * signed in but is not on the invite list is told so, with a Sign out link,
+ * instead of being asked to sign in again. Requests for the API, service
+ * worker, og-image, sitemap, manifest and static assets never reach this
+ * file (they are served without index.php), so sign-in still works.
  */
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'entitlements.php';
@@ -101,7 +105,7 @@ function enforceChannelGate(?string $devStatus): void
     }
 
     /* Render the gate page and short-circuit index.php. */
-    _renderChannelGate($role !== null);
+    _renderChannelGate($userId !== null);
     exit;
 }
 
@@ -111,6 +115,24 @@ function _renderChannelGate(bool $signedIn = false): void
     header('Content-Type: text/html; charset=UTF-8');
     header('Cache-Control: no-store');
     header('X-Robots-Tag: noindex, nofollow');
+
+    /* The sign-in CAPTCHA (#2419 review S2b): when an admin has switched it on for
+       sign-in, /api?action=auth_login refuses a request without an answer, so the
+       gate form must carry the challenge too. Dormant (empty) otherwise. */
+    $captchaHtml  = '';
+    $captchaField = '';
+    $captchaKey   = 'captcha_token';
+    try {
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'captcha.php';
+        $captchaHtml = captchaWidgetHtml('login');
+        if ($captchaHtml !== '') {
+            $cc           = captchaClientConfig();
+            $captchaField = (string)($cc['field'] ?? '');
+            $captchaKey   = IHYMNS_CAPTCHA_BODY_KEY;
+        }
+    } catch (\Throwable $_e) {
+        $captchaHtml = '';
+    }
 
     ?>
 <!DOCTYPE html>
@@ -156,6 +178,14 @@ function _renderChannelGate(bool $signedIn = false): void
 <body>
     <div class="gate-card">
         <h1>Restricted access</h1>
+        <?php if ($signedIn): ?>
+        <p class="text-muted" id="gate-not-invited">
+            You are signed in, but you are not on the invite list for this site.
+            Ask the person who runs it to add you, or sign out and use a different account.
+        </p>
+        <div id="gate-msg" class="alert d-none py-2" role="alert"></div>
+        <button type="button" id="gate-signout" class="btn btn-outline-secondary">Sign out</button>
+        <?php else: ?>
         <p class="text-muted">
             Please sign in to continue.
         </p>
@@ -170,10 +200,15 @@ function _renderChannelGate(bool $signedIn = false): void
             <input type="password" id="gate-password" class="form-control" required
                    autocomplete="current-password">
 
+            <?php if ($captchaHtml !== ''): ?>
+            <div class="mt-2"><?= $captchaHtml ?></div>
+            <?php endif; ?>
+
             <button type="submit" class="btn btn-primary mt-2">
                 Sign in
             </button>
         </form>
+        <?php endif; ?>
 
         <a class="btn btn-link btn-sm mt-2" href="https://ihymns.app/">Go to the stable site</a>
     </div>
@@ -186,20 +221,55 @@ function _renderChannelGate(bool $signedIn = false): void
         msg.textContent = text;
         msg.classList.remove('d-none');
     };
-    const form = document.getElementById('gate-login-form');
+    const CAPTCHA_FIELD = <?= json_encode($captchaField) ?>;
+    const CAPTCHA_KEY   = <?= json_encode($captchaKey) ?>;
+    const post = (action, payload) => fetch('/api?action=' + action, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+        body: JSON.stringify(payload),
+    });
 
+    /* An emailed sign-in link (/login?token=...) is finished HERE, because the page that
+       would normally finish it is the one this gate is holding back. */
+    const linkToken = new URLSearchParams(window.location.search).get('token');
+    if (linkToken && /^[a-f0-9]{48}$/i.test(linkToken)) {
+        window.history.replaceState({}, '', window.location.pathname || '/');
+        (async () => {
+            try {
+                const res  = await post('auth_email_login_verify', { token: linkToken, platform: 'web' });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || 'That sign-in link did not work.');
+                show('Signed in. Redirecting…', 'success');
+                setTimeout(() => window.location.replace('/'), 400);
+            } catch (err) {
+                show(err.message, 'danger');
+            }
+        })();
+    }
+
+    const out = document.getElementById('gate-signout');
+    if (out) {
+        out.addEventListener('click', async () => {
+            try { await post('auth_logout', {}); } catch (e) { /* the page reload shows the truth */ }
+            window.location.reload();
+        });
+    }
+
+    const form = document.getElementById('gate-login-form');
+    if (!form) return;
     form.addEventListener('submit', async (e) => {
         e.preventDefault();
         const username = document.getElementById('gate-username').value.trim();
         const password = document.getElementById('gate-password').value;
         if (!username || !password) return;
+        const body = { username, password, platform: 'web' };
+        if (CAPTCHA_FIELD) {
+            const el = form.querySelector('[name="' + CAPTCHA_FIELD + '"]');
+            body[CAPTCHA_KEY] = el ? el.value : '';
+        }
         try {
-            const res = await fetch('/api?action=auth_login', {
-                method: 'POST',
-                credentials: 'same-origin',
-                headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
-                body: JSON.stringify({ username, password }),
-            });
+            const res = await post('auth_login', body);
             const data = await res.json();
             if (!res.ok) throw new Error(data.error || 'Sign-in failed.');
             /* Server has set the HttpOnly auth cookie; reload and the
