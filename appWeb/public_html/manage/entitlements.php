@@ -54,21 +54,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    /* Invite-only is now one tick per site (#2419, D-133); the one writer is channelGateSetSites(). */
-    $gateSites = isset($_POST['channel_gate_sites']) && is_array($_POST['channel_gate_sites']) ? $_POST['channel_gate_sites'] : [];
-
-    $gateOk = true;
-    try {
-        require_once __DIR__ . '/../includes/channel_gate_sites.php';
-        channelGateSetSites(getDbMysqli(), $gateSites);
-    } catch (\Throwable $_e) {
-        $gateOk = false;
+    /* Invite-only is now one tick per site (#2419, D-133). The form carries a marker field with the
+       section; a stale page without it must leave the gate exactly as it is (null = do not touch), and
+       the map and the ticks are saved together or not at all. */
+    $gateSites = null;
+    if (($_POST['channel_gate_present'] ?? '') === '1') {
+        $gateSites = isset($_POST['channel_gate_sites']) && is_array($_POST['channel_gate_sites']) ? $_POST['channel_gate_sites'] : [];
     }
-
-    if (saveEntitlementOverrides($newMap) && $gateOk) {
+    require_once __DIR__ . '/../includes/channel_gate_sites.php';
+    if (channelGateSaveWithEntitlements(getDbMysqli(), $newMap, $gateSites)) {
         $saved = true;
     } else {
-        $error = 'Could not save — database write failed.';
+        $error = 'Nothing was saved — the database write failed. Your permission map and the invite-only ticks are both unchanged.';
     }
 }
 
@@ -155,8 +152,8 @@ $ENTITLEMENT_LABELS = [
     'assign_user_tier'          => ['Assign a user\'s access tier',  'Move users between tiers'],
     'manage_default_card_layout'=> ['Manage default card layout',    'Set the site-wide dashboard / home layout'],
     'customise_own_card_layout' => ['Customise own layout',          'Personalise your own dashboard / home order'],
-    'access_alpha'              => ['Reach the Alpha channel',       'Sign in on alpha.ihymns.app when gate is on'],
-    'access_beta'               => ['Reach the Beta channel',        'Sign in on beta.ihymns.app when gate is on'],
+    'access_alpha'              => ['Reach the Alpha channel',       'No longer decides who gets in: invite-only access is decided by user groups (kept so saved maps still load)'],
+    'access_beta'               => ['Reach the Beta channel',        'No longer decides who gets in: invite-only access is decided by user groups (kept so saved maps still load)'],
     'view_activity_log'         => ['View activity log',             'Open the audit-trail viewer (#535)'],
     'manage_entitlements'       => ['Manage entitlements',           'Edit this map itself — Global Admin only'],
     'manage_configuration'      => ['Manage system configuration',   'Email service, system flags — Global Admin only (#768)'],
@@ -266,6 +263,7 @@ $isGlobalAdmin = ($currentUser['role'] ?? '') === 'global_admin';
 
         <div class="card-admin p-3 mb-3">
             <h2 class="h6 mb-2">Invite-only gating</h2>
+            <input type="hidden" name="channel_gate_present" value="1">
             <?php
             require_once __DIR__ . '/../includes/channel_gate_sites.php';
             $gateNow = channelGateSitesNow();
@@ -274,7 +272,9 @@ $isGlobalAdmin = ($currentUser['role'] ?? '') === 'global_admin';
                 <strong>Connected.</strong> Off for both sites until you tick them. When a site is ticked, only
                 global admins and people in a <a href="/manage/groups">user group</a> that has that site
                 ticked (for example MWBM Insiders) can open it; everyone else sees a sign-in page.
-                The live site is never affected.
+                This hides the <strong>web pages</strong> only. The app's data service (the API) and
+                downloadable files are not behind it, so it is a way to keep a test site private from
+                casual visitors, not protection for the songs' data. The live site is never affected.
             </p>
             <?php foreach (CHANNEL_GATE_SITE_LABELS as $gateSite => $gateLabel): ?>
                 <div class="form-check form-switch">

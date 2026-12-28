@@ -241,7 +241,7 @@ SQL);
     }
 
     _migUGM_out('');
-    _migUGM_out('=== Done. People can now be in several groups. Nobody was added to a starting group. ===');
+    _migUGM_out('=== Done. People can now be in several groups. Old single-group choices were copied once (never into a group that gives the screenshot exception), and this card added nobody to the three starting groups. ===');
 } catch (\mysqli_sql_exception $e) {
     _migUGM_out('ERROR: migration failed: ' . $e->getMessage());
     _migUGM_out('Run the card again to carry on: every step checks before it changes anything.');

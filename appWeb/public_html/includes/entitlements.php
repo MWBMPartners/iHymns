@@ -273,10 +273,11 @@ const ENTITLEMENTS = [
     'manage_default_card_layout' => ['admin', 'global_admin'],
     'customise_own_card_layout'  => ['user', 'editor', 'admin', 'global_admin'],
 
-    /* Channel access gating (#407) — controls who can reach alpha/beta
-       subdomains. Applied BEFORE the page renders so pre-release builds
-       are invisible to the public even when indexed. Defaults intentionally
-       include `user` so that internal testers + curators can both access. */
+    /* RETIRED (#2419, D-133): these two rows no longer decide who reaches the alpha
+       and beta sites. Invite-only access is now decided by user groups
+       (includes/channel_gate_sites.php). The rows stay in the list so saved
+       permission maps still load; by default every signed-in role held them, so
+       they could never have kept anybody out. */
     'access_alpha'         => ['user', 'editor', 'admin', 'global_admin'],
     'access_beta'          => ['user', 'editor', 'admin', 'global_admin'],
 

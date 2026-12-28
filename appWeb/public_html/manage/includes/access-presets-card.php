@@ -130,7 +130,7 @@ $_apHere = ihymns_environment();
                     </div>
                 <?php endif; ?>
 
-                <form method="post" action="/manage/access?tab=overview" class="mt-2">
+                <form data-unsaved="off" data-unsaved-reason="Confirmation step for a choice already previewed: the only field is the typed confirmation word, and nothing is saved until it is submitted" method="post" action="/manage/access?tab=overview" class="mt-2">
                     <input type="hidden" name="csrf_token" value="<?= $_apH($csrf) ?>">
                     <input type="hidden" name="action" value="access_preset_apply">
                     <input type="hidden" name="preset" value="<?= $_apH($_apPlan['preset']) ?>">
@@ -165,7 +165,7 @@ $_apHere = ihymns_environment();
                 <?= ihymnsTimeHtml(str_replace(['T', 'Z'], [' ', ''], $_apU['at'])) ?>.
             </p>
             <?php if ($_apU['stillCurrent']): ?>
-                <form method="post" action="/manage/access?tab=overview">
+                <form data-unsaved="off" data-unsaved-reason="Button-only action: nothing is typed into this form, so nothing can be lost" method="post" action="/manage/access?tab=overview">
                     <input type="hidden" name="csrf_token" value="<?= $_apH($csrf) ?>">
                     <input type="hidden" name="action" value="access_preset_undo">
                     <button type="submit" class="btn btn-outline-secondary btn-sm"><i aria-hidden="true" class="bi bi-arrow-counterclockwise me-1"></i>Undo</button>

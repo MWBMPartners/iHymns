@@ -86,7 +86,9 @@ foreach ($it as $f) {
 chk('exactly one file writes the invite-only setting', $writers === ['appWeb/public_html/includes/channel_gate_sites.php'], implode(', ', $writers));
 chk('nothing reads or writes the old single invite-only switch', $oldUsers === [], implode(', ', $oldUsers));
 $ent = stripC((string)file_get_contents($web . '/manage/entitlements.php'));
-chk('the Staff permissions page saves through the one writer', str_contains($ent, 'channelGateSetSites('));
+chk('the Staff permissions page saves through the one save function, which uses the one writer',
+    str_contains($ent, 'channelGateSaveWithEntitlements(') && !str_contains($ent, 'channelGateSetSites(')
+    && preg_match('/function channelGateSaveWithEntitlements.*?channelGateSetSites\(/s', stripC((string)file_get_contents($web . '/includes/channel_gate_sites.php'))) === 1);
 chk('the Staff permissions page says it is connected, not "not connected"',
     !preg_match('/not connected/i', (string)file_get_contents($web . '/manage/entitlements.php')));
 
@@ -227,6 +229,39 @@ chk('sign-in CAPTCHA on: the gate form carries the challenge and sends the answe
 $upsert('captcha_enabled_forms', 'registration');
 $outCap2 = gateRequest($name, $portN, null);
 chk('CAPTCHA on for other forms only: no challenge on the gate form', !str_contains($outCap2, 'data-sitekey'));
+
+/* ---- Part 4 (review 8, 7, 9): the Staff permissions save, and the honest wording ---- */
+echo "\nPart 4: saving the permission map with the invite-only ticks\n";
+require_once $web . '/includes/entitlements.php';
+$rawKey = static function (string $k) use ($db): ?string {
+    $r = $db->query("SELECT `SettingValue` FROM `tblAppSettings` WHERE `SettingKey` = '$k'")->fetch_row();
+    return $r === null ? null : (string)$r[0];
+};
+channelGateSetSites($db, ['alpha']);
+$okSave = channelGateSaveWithEntitlements($db, ['view_activity_log' => ['admin']], ['beta']);
+chk('both are saved together when everything works', $okSave && $rawKey('channel_gate_channels') === 'beta' && str_contains((string)$rawKey('entitlements_overrides'), 'view_activity_log'));
+$okStale = channelGateSaveWithEntitlements($db, ['view_activity_log' => ['admin', 'global_admin']], null);
+chk('a stale form with no invite-only section leaves the gate exactly as it was', $okStale && $rawKey('channel_gate_channels') === 'beta');
+$okOff = channelGateSaveWithEntitlements($db, ['view_activity_log' => ['admin']], []);
+chk('a form that carries the section with nothing ticked really switches it off', $okOff && $rawKey('channel_gate_channels') === 'none');
+channelGateSetSites($db, ['alpha', 'beta']);
+$db->query("CREATE TRIGGER t_fail_ent BEFORE UPDATE ON tblAppSettings FOR EACH ROW BEGIN IF NEW.SettingKey = 'entitlements_overrides' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'forced'; END IF; END");
+$mapBefore = $rawKey('entitlements_overrides');
+$bad = channelGateSaveWithEntitlements($db, ['view_activity_log' => ['global_admin']], []);
+chk('when the permission map cannot be saved, the invite-only ticks are NOT changed either, and it reports false',
+    $bad === false && $rawKey('channel_gate_channels') === 'alpha,beta' && $rawKey('entitlements_overrides') === $mapBefore);
+$db->query('DROP TRIGGER t_fail_ent');
+
+$entSrc = (string)file_get_contents($web . '/manage/entitlements.php');
+chk('the page form carries the section marker and the save goes through the one function',
+    str_contains($entSrc, 'name="channel_gate_present"') && str_contains($entSrc, "channel_gate_present") && str_contains($entSrc, 'channelGateSaveWithEntitlements('));
+chk('the page says invite-only hides the web pages, not the API data', str_contains($entSrc, 'web pages</strong> only') && str_contains($entSrc, 'API'));
+chk('the page error says both halves are unchanged', str_contains($entSrc, 'both unchanged'));
+$stale = [];
+foreach ([$web . '/index.php', $web . '/api-docs.yaml', $web . '/includes/entitlements.php', $web . '/includes/channel_gate.php', $web . '/manage/entitlements.php'] as $f) {
+    if (preg_match('/hold access_alpha|gated by `access_(alpha|beta)`|when gate is on|Sign in on (alpha|beta)\.ihymns\.app|offers\s+a sign-in link/i', (string)file_get_contents($f))) { $stale[] = basename($f); }
+}
+chk('no out-of-date wording about the retired role rows remains', $stale === [], implode(', ', $stale));
 
 $db->query("DROP DATABASE IF EXISTS `{$name}`");
 echo $fail === 0 ? "\nOK\n" : "\n$fail FAILED\n";

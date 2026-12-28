@@ -132,8 +132,11 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 
    safety net registered above. */
 installGlobalActivityLogHandlers('index');
 
-/* Channel gate (#407) — alpha / beta subdomains require the user to
-   hold access_alpha / access_beta entitlements. Never gates production
+/* Channel gate (#407, reconnected in #2419 / D-133) — when an admin has switched
+   invite-only on for this alpha or beta site, only global admins and members of a
+   user group with that site ticked get past (see includes/channel_gate_sites.php).
+   Off by default. This hides the WEB PAGES only; /api and the download files are
+   not behind it. Never gates production
    or /api / /manage / static assets (those paths never hit index.php
    thanks to the root .htaccess). */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'channel_gate.php';

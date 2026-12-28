@@ -133,3 +133,32 @@ function channelGateDecide(bool $switchOn, ?string $role, bool $inAllowedGroup):
     }
     return $inAllowedGroup ? 'group' : 'deny';
 }
+
+/**
+ * Save the Staff permissions map and the invite-only ticks TOGETHER, in one transaction, so a failure
+ * leaves neither half saved and the page can say so truthfully. A null $gateSites means "this form did
+ * not carry the invite-only section" (a stale page), and the invite-only setting is then left exactly as
+ * it is: an old form can never switch the gate off by accident.
+ *
+ * @param array<string,list<string>> $newMap
+ * @param ?list<string> $gateSites
+ * @return bool true only when everything asked for was saved
+ */
+function channelGateSaveWithEntitlements(\mysqli $db, array $newMap, ?array $gateSites): bool
+{
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'entitlements.php';
+    try {
+        $db->begin_transaction();
+        if ($gateSites !== null) {
+            channelGateSetSites($db, $gateSites);
+        }
+        if (!saveEntitlementOverrides($newMap)) {
+            throw new \RuntimeException('entitlement map not saved');
+        }
+        $db->commit();
+        return true;
+    } catch (\Throwable $_e) {
+        try { $db->rollback(); } catch (\Throwable $_r) { /* nothing more to undo */ }
+        return false;
+    }
+}

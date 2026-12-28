@@ -280,7 +280,7 @@ $csrf = csrfToken();
         <p class="text-secondary small mb-4">
             Group users together. <strong>The Alpha and Beta ticks are connected</strong> to the invite-only switch on the
             <a href="/manage/entitlements">Staff permissions</a> page: they only matter once that switch is ticked for a site
-            (it is off by default), and then they decide who gets in. The release candidate and public ticks have no effect yet. A person can be in several groups, and gets everything any of them allows.
+            (it is off by default), and then they decide who gets in to the site's web pages (the API is not behind this). The release candidate and public ticks have no effect yet. A person can be in several groups, and gets everything any of them allows.
         </p>
 
         <?php if ($success): ?>

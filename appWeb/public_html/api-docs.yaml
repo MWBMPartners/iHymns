@@ -334,9 +334,9 @@ servers:
   - url: https://ihymns.app
     description: Production
   - url: https://dev.ihymns.app
-    description: Alpha channel (gated by `access_alpha` entitlement)
+    description: Alpha channel (an admin can make its web pages invite-only by user group; this API is not behind that gate)
   - url: https://beta.ihymns.app
-    description: Beta channel (gated by `access_beta` entitlement)
+    description: Beta channel (an admin can make its web pages invite-only by user group; this API is not behind that gate)
   # beta.ihymns.net is not a separate site: it redirects to beta.ihymns.app (owner,
   # 2026-11-18). It stays listed only so older links and notes that name it still
   # make sense. (The hidden-frame settings bridge that once accepted *.ihymns.net

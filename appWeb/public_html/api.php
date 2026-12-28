@@ -18891,10 +18891,12 @@ if ($action !== null) {
         }
 
         /* -----------------------------------------------------------------
-         * Admin: add a user to a group (sets tblUsers.GroupId)
-         * POST body: { group_id, user_id }
-         * No-op-friendly: re-adding a user already in the same group
-         * is a 200 (UPDATE just touches UpdatedAt).
+         * Admin: add a user to a group (D-131: a person can be in several)
+         * POST body: { group_id, user_id, ends_at? }
+         * Adds one membership row (tblUserGroupMemberships) through
+         * userGroupAddMember(); the person's other groups are untouched.
+         * Re-adding a person already in the group is answered by that
+         * helper (no duplicate row).
          * ----------------------------------------------------------------- */
         case 'admin_group_member_add': {
             if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
