@@ -67,5 +67,22 @@ for (const u of found) ok('static file stays storable: ' + u, isStatic(u) === tr
 for (const u of ['/manage/', '/manage', '/manage/songs', '/manage/logout', '/manage/index.php', '/manage/editor/', '/manage/users.php', '/manage/editor/api2.php', '/manage/x.js.php', '/manage/help.html']) ok('a page is never storable: ' + u, isStatic(u) === false);
 ok('the fetch handler lets a /manage static file through instead of returning', /swIsManageStaticAsset\(url\.pathname\)/.test(fetchBody));
 ok('the purge keeps static files', /swIsManageStaticAsset\(/.test(purge));
+
+/* Re-check finding 13 (#2395, D-106): a static-looking /manage/ address can still answer with an admin PAGE
+   (the sign-in page, a PHP path-info address). Neither the address nor the reply may be stored. */
+for (const u of ['/manage/index.php/x.js', '/manage/x.php/a.css', '/manage/editor/api.php/app.js']) ok('a path containing .php/ is never storable: ' + u, isStatic(u) === false);
+const mayStoreSrc = /function\s+swMayStoreReply\s*\(([^)]*)\)\s*\{/.exec(src);
+ok('the worker has swMayStoreReply()', !!mayStoreSrc);
+let mayStore = () => true;
+if (mayStoreSrc) { const body = block(mayStoreSrc.index, /function\s+swMayStoreReply\s*\([^)]*\)\s*\{/); mayStore = new Function(mayStoreSrc[1], body.replace(/\}\s*$/, "")); }
+ok('a /manage reply that is an HTML page is refused', mayStore('/manage/editor/x.js', 'text/html; charset=UTF-8') === false);
+ok('a /manage script reply is stored', mayStore('/manage/editor/x.js', 'application/javascript') === true);
+ok('a /manage reply with no type header is stored (the path rule already decided)', mayStore('/manage/editor/x.js', '') === true);
+ok('a public page is not affected', mayStore('/song/CP-0001', 'text/html') === true);
+const nf = block(0, /async function networkFirstWithCache\([^)]*\)\s*\{/);
+ok('networkFirstWithCache() asks before it stores', /swMayStoreReply\(/.test(nf));
+const rv = block(0, /async function networkFirstRevalidated\([^)]*\)\s*\{/);
+ok('the revalidating fetch asks before it stores', /swMayStoreReply\(/.test(rv));
+ok('the purge also drops a stored /manage reply that is an HTML page', /swMayStoreReply\(/.test(purge) && /cache\.match\(/.test(purge));
 console.log(failed ? `\n${failed} failed` : '\nall passed');
 process.exit(failed ? 1 : 0);

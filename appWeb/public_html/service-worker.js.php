@@ -988,7 +988,23 @@ async function notifyClients(data) {
  * never a static asset, so a stored copy of an admin page can never come back through here.
  */
 function swIsManageStaticAsset(pathname) {
+    /* Re-check finding 13 (#2395): an address like manage/index.php plus a trailing script name ends like a script but is a PHP page asked with extra
+       path text, so any `.php/` in the address means "a page", whatever it ends with. */
+    if (/\.php(?:\/|$)/i.test(pathname)) return false;
     return /^\/manage\/.+\.(?:js|css|json|svg|png|jpe?g|webp|gif|ico|woff2?|ttf|otf|map|wasm)$/i.test(pathname);
+}
+
+/**
+ * May this reply be stored? (#2395 re-check finding 13)
+ *
+ * ELI5: an address that looks like a script can still answer with an admin page (for example the sign-in page when
+ * someone is signed out). A page must never be kept, whatever the address looked like.
+ *
+ * Detail: pure. Only /manage/ addresses are affected; a missing type header leaves the address rule in charge.
+ */
+function swMayStoreReply(pathname, contentType) {
+    const inManage = pathname === '/manage' || pathname.indexOf('/manage/') === 0;
+    return !(inManage && /text\/html/i.test(String(contentType || '')));
 }
 
 /**
@@ -1005,9 +1021,19 @@ async function swPurgeManageEntries() {
         for (const name of names) {
             const cache = await caches.open(name);
             const keys = await cache.keys();
-            await Promise.all(keys
-                .filter(req => { try { const p = new URL(req.url).pathname; return (p.startsWith('/manage/') || p === '/manage') && !swIsManageStaticAsset(p); } catch (_e) { return false; } })
-                .map(req => cache.delete(req)));
+            const doomed = [];
+            for (const req of keys) {
+                try {
+                    const p = new URL(req.url).pathname;
+                    if (!(p.startsWith('/manage/') || p === '/manage')) continue;
+                    if (!swIsManageStaticAsset(p)) { doomed.push(req); continue; }
+                    /* A static-looking address whose stored reply is an HTML page is an admin page after all. */
+                    const stored = await cache.match(req);
+                    const type = stored && stored.headers ? stored.headers.get('Content-Type') : '';
+                    if (!swMayStoreReply(p, type)) doomed.push(req);
+                } catch (_e) { /* leave it */ }
+            }
+            await Promise.all(doomed.map(req => cache.delete(req)));
         }
     } catch (err) {
         console.warn('[SW] swPurgeManageEntries failed', err);
@@ -1781,7 +1807,7 @@ async function networkFirstWithCache(request) {
         const networkResponse = await fetch(request, { cache: 'no-store' });
 
         /* Cache the successful response */
-        if (networkResponse.ok) {
+        if (networkResponse.ok && swMayStoreReply(new URL(request.url).pathname, networkResponse.headers.get('Content-Type'))) {
             const cache = await caches.open(CACHE_VERSION);
             cache.put(request, networkResponse.clone());
         }
@@ -1891,7 +1917,7 @@ async function networkFirstRevalidated(request, cacheName) {
                the answer. Never cache.put() a 304 (see doc-block point 4). */
             return cached;
         }
-        if (response.ok) {
+        if (response.ok && swMayStoreReply(new URL(request.url).pathname, response.headers.get('Content-Type'))) {
             /* Keyed on the ORIGINAL request (not `req`, which carries the
                throwaway If-None-Match header) so future lookups by the
                plain request URL still find this entry. */
