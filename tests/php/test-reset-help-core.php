@@ -174,12 +174,12 @@ chk('after the daily number of links has been made the next is refused (429 rate
 chk('the counter holds exactly the links that were made', resetHelpCount($db, RESET_HELP_RATE_TARGET, 'user:5', 86400) === RESET_HELP_TARGET_PER_DAY);
 chk('counter rows can never be matched by a username', (int)$db->query("SELECT COUNT(*) FROM tblLoginAttempts WHERE Username LIKE 'reset\\_help:%'")->fetch_row()[0] > 0);
 
-echo "\nthe limits\n";
+echo "\nthe limits\n";   /* a fresh target (6): person 2 already hit their own daily cap above, which would hide what is being tested */
 for ($i = 0; $i < RESET_HELP_ACTOR_PER_HOUR; $i++) { loginAttemptsInsert($db, 'user:99', RESET_HELP_RATE_ACTOR, true, RESET_HELP_RATE_ACTOR); }
-chk('the sixth request in an hour is refused (rate_limited)', resetHelpRateGate($db, 99, 2) === 'rate_limited');
-chk('another administrator is not affected', resetHelpRateGate($db, 98, 2) === 'ok');
+chk('the sixth request in an hour is refused (rate_limited)', resetHelpRateGate($db, 99, 6) === 'rate_limited');
+chk('another administrator is not affected', resetHelpRateGate($db, 98, 6) === 'ok');
 $db->query('DROP TABLE tblLoginAttempts');
-chk('a broken counter refuses (limit_unavailable), it never lets the request through', resetHelpRateGate($db, 97, 2) === 'limit_unavailable');
+chk('a broken counter refuses (limit_unavailable), it never lets the request through', resetHelpRateGate($db, 97, 6) === 'limit_unavailable');
 
 echo "\nthe marker\n";
 resetHelpWriteMarker($db, 2);
