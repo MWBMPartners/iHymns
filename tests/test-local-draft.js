@@ -157,6 +157,7 @@ const bar2 = h2.offer();
 ok('...and is offered back', !!bar2);
 bar2 && bar2.remove();
 const errBox = window.document.createElement('div'); errBox.className = 'alert alert-danger'; errBox.textContent = 'Save failed'; bodyNow.appendChild(errBox);
+back1.querySelector('[name=title]').value = 'C';   /* the form holds exactly what the draft holds (R3-2) */
 back1.dispatchEvent(new window.Event('submit', { cancelable: true, bubbles: true }));
 M.settleSentDrafts(ts, 3, window.document, T);
 const h3 = M.trackDraft(back1, 'tunes:new', { storage: ts, userId: 3, now: () => 10 });
@@ -288,6 +289,74 @@ ok('an explicit remove() (a confirmed AJAX save) deletes the draft', (() => { tf
     const offerBody = ld.slice(ld.indexOf('const offer = () =>'), ld.indexOf('const stop = () =>'));
     ok('offer() never settles a draft from whatever message is on screen', offerBody.length > 50 && !/sentAt|saveConfirmed/.test(offerBody));
     ok('the page-load arming settles sent drafts once, before offering any', /settleSentDrafts\(st, userId, doc, currentTabId\(win\)\)/.test(um) && um.indexOf('settleSentDrafts(st') < um.indexOf('trackDraft(f'));
+}
+
+/* Review round 3, items 2-4: a "sent" mark is only for a draft that IS what was just submitted, and belongs to one
+   live submit in one tab. */
+{
+    const submit = (f) => f.dispatchEvent(new window.Event('submit', { cancelable: true, bubbles: true }));
+    /* item 2a: an old draft the person ignored (banner left up) and a form whose current values differ */
+    const as = memStore();
+    M.writeDraft(as, 3, 'tunes', 'r1', { page: '', entries: [{ key: 'title', base: 'A', value: 'old typing' }] }, 1);
+    const af = mkForm('<input name="title" value="A"><button type="submit">Save</button>');
+    const ah = M.trackDraft(af, 'tunes:r1', { storage: as, userId: 3, now: () => 50 });
+    af.querySelector('[name=title]').value = 'something else';
+    af.querySelector('[name=title]').dispatchEvent(new window.Event('input', { bubbles: true }));   /* arms the timer; submit flushes it */
+    submit(af);
+    ok('R3-2: the draft is marked sent when the form itself was flushed into it', typeof M.readDraft(as, 3, 'tunes', 'r1').sentAt === 'number');
+    ah.stop();
+    /* item 2a proper: old draft, form unchanged since (the person ignored the banner), then saves */
+    const bs = memStore();
+    M.writeDraft(bs, 3, 'tunes', 'r2', { page: '', entries: [{ key: 'title', base: 'A', value: 'old typing' }] }, 1);
+    const bf = mkForm('<input name="title" value="A"><button type="submit">Save</button>');
+    const bh = M.trackDraft(bf, 'tunes:r2', { storage: bs, userId: 3, now: () => 51 });
+    submit(bf);
+    ok('R3-2: an old draft the person ignored is NOT marked sent by an unrelated save', M.readDraft(bs, 3, 'tunes', 'r2').sentAt === undefined);
+    bh.stop();
+    /* item 2b: a file-only save (nothing typed, a draft from earlier) */
+    const cs = memStore();
+    M.writeDraft(cs, 3, 'tunes', 'r3', { page: '', entries: [{ key: 'title', base: 'A', value: 'earlier typing' }] }, 1);
+    const cf = mkForm('<input name="title" value="A"><input type="file" name="photo"><button type="submit">Save</button>');
+    const ch = M.trackDraft(cf, 'tunes:r3', { storage: cs, userId: 3, now: () => 52 });
+    submit(cf);
+    ok('R3-2: a file-only save does not mark an earlier draft sent', M.readDraft(cs, 3, 'tunes', 'r3').sentAt === undefined);
+    ch.stop();
+    /* item 2c: tab B has typing that tab A did not see */
+    const ds = memStore();
+    const df = mkForm('<input name="title" value="A"><input name="note" value=""><button type="submit">Save</button>');
+    const dh = M.trackDraft(df, 'tunes:r4', { storage: ds, userId: 3, now: () => 53 });
+    df.querySelector('[name=title]').value = 'tabA'; dh.flush();
+    M.writeDraft(ds, 3, 'tunes', 'r4', { page: '', entries: [{ key: 'title', base: 'A', value: 'tabA' }, { key: 'note', base: '', value: 'tab B unsent typing' }] }, 60);
+    submit(df);
+    ok('R3-2: tab B\'s unsent typing keeps the draft from being marked sent by tab A', M.readDraft(ds, 3, 'tunes', 'r4').sentAt === undefined);
+    dh.stop();
+    /* item 3: another form submits in the same tab -> our own mark goes */
+    const es = memStore();
+    const ef = mkForm('<input name="title" value="A"><button type="submit">Save</button>');
+    const eh = M.trackDraft(ef, 'tunes:r5', { storage: es, userId: 3, now: () => 54 });
+    ef.querySelector('[name=title]').value = 'x'; eh.flush(); submit(ef);
+    ok('R3-3: marked sent first', typeof M.readDraft(es, 3, 'tunes', 'r5').sentAt === 'number');
+    window.document.body.insertAdjacentHTML('beforeend', '<form id="other"><button type="submit">Go</button></form>');
+    submit(window.document.getElementById('other'));
+    ok('R3-3: submitting a DIFFERENT form clears the earlier sent mark', M.readDraft(es, 3, 'tunes', 'r5').sentAt === undefined);
+    /* item 3: pageshow from the back/forward cache */
+    ef.querySelector('[name=title]').value = 'y'; eh.flush(); submit(ef);
+    ok('R3-3: marked sent again', typeof M.readDraft(es, 3, 'tunes', 'r5').sentAt === 'number');
+    const ps = new window.Event('pageshow'); Object.defineProperty(ps, 'persisted', { value: true });
+    window.dispatchEvent(ps);
+    ok('R3-3: a page restored from the back/forward cache clears this tab\'s sent marks', M.readDraft(es, 3, 'tunes', 'r5').sentAt === undefined);
+    eh.stop();
+    /* item 4: a tab opened from another gets its own id */
+    const w1 = new JSDOM('<!doctype html>', { url: 'http://localhost/manage/', runScripts: 'outside-only' }).window;
+    const idFirst = M.currentTabId(w1);
+    Object.defineProperty(w1, 'opener', { value: {}, configurable: true });
+    w1.name = '';
+    const copied = new JSDOM('<!doctype html>', { url: 'http://localhost/manage/' }).window;
+    copied.sessionStorage.setItem('ihymns_tab_id', idFirst);   /* what a browser copies into an opened tab */
+    Object.defineProperty(copied, 'opener', { value: {}, configurable: true });
+    const idCopied = M.currentTabId(copied);
+    ok('R3-4: a tab opened from another does not share its tab id', idCopied !== idFirst && idCopied !== '');
+    ok('R3-4: ...and keeps its own id on the next page load', M.currentTabId(copied) === idCopied);
 }
 
 /* wiring derived from the tree */

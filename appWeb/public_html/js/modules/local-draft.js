@@ -242,16 +242,37 @@ export function saveConfirmed(doc, want = {}) {
  */
 export function currentTabId(win) {
     try {
-        const st = (win || (typeof window !== 'undefined' ? window : null)).sessionStorage;
+        const w = win || (typeof window !== 'undefined' ? window : null);
+        const st = w.sessionStorage;
+        /* Review round 3, item 4: a browser COPIES session storage into a tab opened from another (and into a
+           duplicated tab), so the stored id alone could be shared by two tabs. The tab's own window name is the
+           claim: it stays with one tab across page loads but is empty in a newly opened one. An id is kept only
+           when this window carries the matching claim; otherwise a new id is made and claimed. A duplicated tab
+           that also copies the window name cannot be told apart (a known limit: the effect is only that a "sent"
+           mark may be settled by the wrong one of the two). */
         let id = st.getItem('ihymns_tab_id');
-        if (!id) {
+        const claim = 'ihymns-tab:' + id;
+        if (!id || w.name !== claim || (w.opener && w.name !== claim)) {
             id = Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
             st.setItem('ihymns_tab_id', id);
+            try { w.name = 'ihymns-tab:' + id; } catch (_e) { /* cannot claim: a new id every call, nothing is ever deleted wrongly */ }
         }
         return id;
     } catch (_e) {
         return '';
     }
+}
+
+/** Remove every "sent" mark this tab put on its drafts (the page was restored, or the send did not happen). */
+export function clearSentMarks(storage, userId, tabId) {
+    if (!userId || !tabId) return 0;
+    let n = 0;
+    for (const e of listDrafts(storage, userId)) {
+        if (typeof e.draft.sentAt !== 'number' || e.draft.sentTab !== tabId) continue;
+        const d = e.draft; delete d.sentAt; delete d.sentTab;
+        try { storage.setItem(e.key, JSON.stringify(d)); n++; } catch (_e) { /* keep as it was */ }
+    }
+    return n;
 }
 
 /**
@@ -335,19 +356,37 @@ export function trackDraft(form, spec, { storage, userId, setTimer = setTimeout,
        send the person to sign in again. So Submit only marks the draft "sent"; it is
        settled ONCE, on the first page load after (settleSentDrafts()), or deleted when
        a caller reports a confirmed save by calling remove(). */
+    const clearOwnMark = () => {
+        const d = readDraft(storage, userId, scope, record);
+        if (!d || typeof d.sentAt !== 'number' || d.sentTab !== tabId) return;
+        delete d.sentAt; delete d.sentTab;
+        try { storage.setItem(draftKey(userId, scope, record), JSON.stringify(d)); } catch (_e) { /* keep as it was */ }
+    };
     const markSent = (e) => {
         /* Re-check finding 11: this runs at the END of the event's travel (window, bubble phase, below), so a
-           handler that cancelled the submit (no request is sent) is seen. Another form's submit is ignored. */
-        if (e && (e.defaultPrevented || e.target !== form)) return;
+           handler that cancelled the submit (no request is sent) is seen. */
+        if (e && e.defaultPrevented) return;
+        /* Review round 3, item 3: a DIFFERENT form being sent in this tab means this form's earlier send did not
+           lead to the page load that would settle it; drop its mark so the other form's result cannot delete it. */
+        if (e && e.target !== form) { clearOwnMark(); return; }
         if (timer !== null) { clearTimer(timer); timer = null; flush(); }
         const d = readDraft(storage, userId, scope, record);
         if (!d) return;
+        /* Review round 3, item 2: "sent" only when the stored draft IS what is being sent. An older draft the
+           person ignored, a save that only added a file, or typing from another tab leaves entries that are not in
+           this form: those must survive as an offer, never be deleted as if they had been saved. */
+        const cur = {};
+        for (const c of snapshotForm(form)) cur[c.key] = c.value;
+        if (!d.entries.every((en) => Object.prototype.hasOwnProperty.call(cur, en.key) && same(cur[en.key], en.value))) return;
         d.sentAt = now();
         d.sentTab = tabId;
         try { storage.setItem(draftKey(userId, scope, record), JSON.stringify(d)); } catch (_e) { /* keep the draft as it was */ }
     };
+    /* A page restored from the back/forward cache never reloads, so nothing would settle a sent mark. */
+    const onPageShow = (e) => { if (e && e.persisted) clearSentMarks(storage, userId, tabId); };
     const submitHost = (form.ownerDocument && form.ownerDocument.defaultView) || form.ownerDocument;
     submitHost.addEventListener('submit', markSent);
+    if (submitHost.addEventListener && submitHost !== form.ownerDocument) submitHost.addEventListener('pageshow', onPageShow);
     const offer = () => {
         const d = readDraft(storage, userId, scope, record);
         if (!d) return null;
@@ -377,11 +416,12 @@ export function trackDraft(form, spec, { storage, userId, setTimer = setTimeout,
         form.removeEventListener('input', onChange);
         form.removeEventListener('change', onChange);
         submitHost.removeEventListener('submit', markSent);
+        if (submitHost !== form.ownerDocument) submitHost.removeEventListener('pageshow', onPageShow);
         if (timer !== null) { clearTimer(timer); timer = null; }
     };
     return { flush, remove, offer, stop };
 }
 
 if (typeof window !== 'undefined') {
-    window.iHymnsLocalDraft = Object.assign(window.iHymnsLocalDraft || {}, { clearAdminDrafts, purgeDrafts, settleSentDrafts, currentTabId, trackDraft, listDrafts, removeDraft });
+    window.iHymnsLocalDraft = Object.assign(window.iHymnsLocalDraft || {}, { clearAdminDrafts, purgeDrafts, settleSentDrafts, clearSentMarks, currentTabId, trackDraft, listDrafts, removeDraft });
 }
