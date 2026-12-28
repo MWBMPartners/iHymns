@@ -21,6 +21,12 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
     exit('Access denied.');
 }
 
+/* Access area (#2419): when an old page is drawn inside /manage/access, the Access frame
+   supplies the page frame, so this partial draws nothing. */
+if (!empty($GLOBALS['_ihymnsAccessEmbed'])) {
+    return;
+}
+
 require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'infoAppVer.php';
 
 /* Owner display contract: "iHymns v<MAJOR.MINOR.PATCH> ·

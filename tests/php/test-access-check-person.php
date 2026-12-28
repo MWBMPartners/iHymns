@@ -68,10 +68,13 @@ foreach ($actions[1] as $a) {
 }
 
 /* one entitlement for page, menu and API */
-preg_match("/\['access-check',\s*'\/manage\/access-check',\s*'[^']+',\s*'[^']+',\s*'([a-z_]+)'/", $links, $nav);
+/* The page is now a tab of /manage/access (#2419): the entitlement is the one the Access tab registry
+   advertises for this page, the menu has the single Access entry, and the page checks it itself. */
+$areaSrc = (string)file_get_contents($web . '/manage/includes/access-area.php');
+preg_match("/'page'\s*=>\s*'access-check',\s*'entitlement'\s*=>\s*'([a-z_]+)'/", $areaSrc, $nav);
 $navEnt = $nav[1] ?? '';
-chk('the menu lists the page', $navEnt !== '');
-chk('the page checks the entitlement the menu advertises', $navEnt !== '' && substr_count($page, "userHasEntitlement('$navEnt'") === 1 && str_contains($page, "adminDenyEntitlement('$navEnt')"));
+chk('the menu lists the page (through the one Access entry)', $navEnt !== '' && str_contains($links, "['access',"));
+chk('the page checks the entitlement its Access tab advertises', $navEnt !== '' && substr_count($page, "userHasEntitlement('$navEnt'") === 1 && str_contains($page, "adminDenyEntitlement('$navEnt')"));
 $i = strpos($apiSrc, "case 'admin_access_check'");
 $apiCase = $i === false ? '' : substr($apiSrc, $i, 1800);
 chk('the API action exists', $apiCase !== '');

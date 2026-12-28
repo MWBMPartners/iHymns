@@ -50,6 +50,8 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
    group headings are DISPLAY COPY ONLY — ids, hrefs and entitlements
    are unchanged, so the #1587 nav-gate parity guard and every deep
    link still hold. */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'access-area.php';
+
 $_adminLinks = [
     /* id                    href                            icon                    label                       entitlement                    group                  */
     ['dashboard',            '/manage/',                     'bi-speedometer2',      'Dashboard',                null,                          ''                    ],
@@ -126,7 +128,6 @@ $_adminLinks = [
 
     /* People — user accounts and organisations */
     ['users',                '/manage/users',                'bi-people',            'Users',                    'view_users',                  'People'              ],
-    ['groups',               '/manage/groups',               'bi-people-fill',       'User Groups',              'manage_user_groups',          'People'              ],
     ['organisations',        '/manage/organisations',        'bi-building',          'Organisations',            'manage_organisations',        'People'              ],
     /* My Organisations (#707) — the entitlement is open to every signed-in
        role; admin-nav.php applies a data-driven hide via
@@ -139,24 +140,13 @@ $_adminLinks = [
        hide as my-organisations above. */
     ['my-ccli-report',       '/manage/my-ccli-report',       'bi-receipt-cutoff',    'My CCLI Report',           'view_org_ccli_report',        'People'              ],
 
-    /* Access & Permissions — who can see and do what */
-    /* Content Access (#1769 P6 / #1778) — the family overview + activation-
-       readiness checklist + master-switch STATE (the flip itself stays on
-       Settings — one write path, no duplicate control). manage_configuration. */
-    ['gating',               '/manage/gating',               'bi-shield-shaded',     'Content Access',           'manage_configuration',        'Access & Permissions'],
-    /* Check a Person (#2419 phase 1) — read-only "what would this person see, and why?". Same entitlement as viewing Users (plan 3.7). */
-    ['access-check',         '/manage/access-check',         'bi-person-check',      'Check a Person',           'view_users',                  'Access & Permissions'],
-    ['restrictions',         '/manage/restrictions',         'bi-shield-lock',       'Content Restrictions',     'manage_content_restrictions', 'Access & Permissions'],
-    ['tiers',                '/manage/tiers',                'bi-stars',             'Membership Levels',        'manage_access_tiers',         'Access & Permissions'],
-    /* Licence Types (#459 / #1769 P4) — the licence vocabulary (CCLI, MRL, …),
-       what each covers + any tier it confers (tblLicenceTypes). */
-    ['licence-types',        '/manage/licence-types',        'bi-patch-check',       'Licence Types',            'manage_licence_types',        'Access & Permissions'],
-    /* Feature Access (#1481 P1) — defines ADDITIONAL admin-configurable
-       capabilities (tblGatingCapabilities), which then auto-grow a column on the
-       Membership Tiers matrix above. Deliberately Global-Admin-only
-       (manage_feature_gating), narrower than manage_access_tiers. */
-    ['feature-gating',       '/manage/feature-gating',       'bi-toggles',           'Feature Access',           'manage_feature_gating',       'Access & Permissions'],
-    ['entitlements',         '/manage/entitlements',         'bi-key',               'Role Permissions',         'manage_entitlements',         'Access & Permissions'],
+    /* Access (#2419, D-132) — ONE entry for everything about who can see what:
+       Overview, Who sees what, Groups and testers, Special rules, Check a person.
+       The tab list lives in access-area.php. The entitlement here is the widest
+       ordinary one; the 'access_any' sentinel also shows the row to anyone who
+       can open any single tab (each tab keeps its old page's own permission).
+       Staff permissions (/manage/entitlements) is reached from the Access page. */
+    ['access',               '/manage/access',               'bi-shield-shaded',     'Access',                   'manage_access_tiers',         'Access & Permissions', 'access_any'],
 
     /* System & Reports — reports, maintenance, infrastructure */
     ['analytics',            '/manage/analytics',            'bi-graph-up',          'Analytics',                'view_analytics',              'System & Reports'    ],
@@ -220,6 +210,10 @@ function visibleAdminLinks(?string $role, ?int $userId = null): array
                SAME lookup those pages gate on (rule #22); function_exists-guarded
                so a nav render before entitlements.php loads degrades to the
                entitlement-only view rather than throwing. */
+            /* #2419: the Access row is also visible to anyone who can open any one of its tabs. */
+            if (($l[6] ?? null) === 'access_any' && accessAreaAnyVisible($role)) {
+                return true;
+            }
             if (($l[6] ?? null) === 'org_admin'
                 && $userId !== null
                 && function_exists('userCanLeadServicesOf')

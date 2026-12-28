@@ -22,6 +22,12 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
     http_response_code(403);
     exit('Access denied.');
 }
+
+/* Access area (#2419): when an old page is drawn inside /manage/access, the Access frame
+   supplies the page frame, so this partial draws nothing. */
+if (!empty($GLOBALS['_ihymnsAccessEmbed'])) {
+    return;
+}
 ?>
 <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
 <link rel="icon" type="image/png" sizes="32x32" href="/assets/icon-32.png">

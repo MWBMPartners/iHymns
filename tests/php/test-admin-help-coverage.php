@@ -106,9 +106,8 @@ $ALIAS_OK = [
     'external-link-types' => ['external-links', 'the external-links help section covers both the registry CRUD page and its /manage/external-link-types route — same feature, one write-up'],
     'service-projection'  => ['service-mode',   'covered by the Service Mode help section, which documents both broadcaster front-ends (Projector Screen + Lead a Service) together'],
     'service-lead'        => ['service-mode',   'covered by the Service Mode help section, which documents both broadcaster front-ends (Projector Screen + Lead a Service) together'],
-    'feature-gating'      => ['gating',         'folded into the Content Access hub section as its own subsection — Feature Access defines the gating capability vocabulary the hub links out to'],
+    'access'              => ['gating',         'the one Access page (#2419) has five tabs; its Overview tab is the Content Access hub section, and the other tabs (levels, licences, feature access, groups, special rules, check a person) are subsections of it'],
     'gating-noop-verify'  => ['gating',         'folded into the Content Access hub section as its own subsection — the no-op verifier is the pre-flight check for the same master switch the hub explains'],
-    'access-check'        => ['gating',         'folded into the Content Access hub section as its own subsection (Check a Person) - it explains what the hub\'s settings mean for one person'],
     'intapps-status'      => ['native-api',     'folded into the Native API surface section as its own subsection — the IntAppsAPI gateway is a native/API integration, same audience as that section'],
 ];
 
