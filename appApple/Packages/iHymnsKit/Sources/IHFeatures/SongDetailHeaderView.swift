@@ -29,6 +29,7 @@ struct SongDetailHeaderView: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(detail.title)
                 .font(.largeTitle.bold())
+                .accessibilityAddTraits(.isHeader)
 
             // #1752 Slice A — disambiguation directly under the title (a
             // short parenthetical distinguishing same-named songs, e.g.
@@ -50,14 +51,13 @@ struct SongDetailHeaderView: View {
                     .foregroundStyle(.secondary)
             }
 
-            HStack(spacing: 8) {
-                if let number = detail.number {
-                    Text(String(number))
-                }
-                Text(detail.songbookName.isEmpty ? detail.songbookAbbreviation : detail.songbookName)
+            // D-079: number, songbook and writer on ONE line under the title.
+            let line = SongHeaderRules.detailLine(number: detail.number, songbook: detail.songbookName.isEmpty ? detail.songbookAbbreviation : detail.songbookName, writers: detail.writers)
+            if !line.isEmpty {
+                Text(line)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
             }
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
         }
     }
 }

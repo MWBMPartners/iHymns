@@ -38,41 +38,7 @@ struct SongMetadataView: View {
         VStack(alignment: .leading, spacing: 12) {
             languageBadges
             creditsSection
-            rightsSection
             authorityIdsDisclosure
-        }
-    }
-
-    /// First-published year + copyright line (#1752 Slice A) — mirrors web
-    /// `song.php`'s footer credits block (`.claude/catalogue-1741-1750-plan.md`
-    /// §4.1): "First published <year>" when known, then either "Public
-    /// Domain" (when BOTH `lyricsPublicDomain` AND `musicPublicDomain` are
-    /// true — the PD-wins-over-© branch, matching `$fullyPublicDomain`) or
-    /// `"© \(copyrightDisplay)"` when there's a non-empty line to show. This
-    /// is also the FIRST time the native app shows a copyright line at all
-    /// (`SongDetailView`/`SongMetadataView` previously decoded `copyright`
-    /// but rendered it nowhere — see this task's #0.1 survey).
-    ///
-    /// ELI5: "Written in 1779. © John Newton" (or "Public Domain" if it's
-    /// free for anyone to use).
-    @ViewBuilder
-    private var rightsSection: some View {
-        let year = detail.firstPublishedYear
-        let fullyPublicDomain = detail.lyricsPublicDomain && detail.musicPublicDomain
-        let copyrightLine = detail.copyrightDisplay
-        if year != nil || fullyPublicDomain || !copyrightLine.isEmpty {
-            VStack(alignment: .leading, spacing: 2) {
-                if let year {
-                    Text("First published \(String(year))")
-                }
-                if fullyPublicDomain {
-                    Text("Public Domain")
-                } else if !copyrightLine.isEmpty {
-                    Text("© \(copyrightLine)")
-                }
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
         }
     }
 
@@ -215,5 +181,47 @@ struct SongMetadataView: View {
         }
         .font(.caption)
         .foregroundStyle(.secondary)
+    }
+}
+
+/// The first-published year and the copyright line, shown directly under the words (D-079).
+struct SongCopyrightView: View {
+    let detail: SongDetail
+
+    var body: some View {
+        rightsSection
+    }
+
+    /// First-published year + copyright line (#1752 Slice A) — mirrors web
+    /// `song.php`'s footer credits block (`.claude/catalogue-1741-1750-plan.md`
+    /// §4.1): "First published <year>" when known, then either "Public
+    /// Domain" (when BOTH `lyricsPublicDomain` AND `musicPublicDomain` are
+    /// true — the PD-wins-over-© branch, matching `$fullyPublicDomain`) or
+    /// `"© \(copyrightDisplay)"` when there's a non-empty line to show. This
+    /// is also the FIRST time the native app shows a copyright line at all
+    /// (`SongDetailView`/`SongMetadataView` previously decoded `copyright`
+    /// but rendered it nowhere — see this task's #0.1 survey).
+    ///
+    /// ELI5: "Written in 1779. © John Newton" (or "Public Domain" if it's
+    /// free for anyone to use).
+    @ViewBuilder
+    private var rightsSection: some View {
+        let year = detail.firstPublishedYear
+        let fullyPublicDomain = detail.lyricsPublicDomain && detail.musicPublicDomain
+        let copyrightLine = detail.copyrightDisplay
+        if year != nil || fullyPublicDomain || !copyrightLine.isEmpty {
+            VStack(alignment: .leading, spacing: 2) {
+                if let year {
+                    Text("First published \(String(year))")
+                }
+                if fullyPublicDomain {
+                    Text("Public Domain")
+                } else if !copyrightLine.isEmpty {
+                    Text("© \(copyrightLine)")
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
     }
 }

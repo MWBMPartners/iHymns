@@ -18,6 +18,7 @@ extension SongDetailView {
         if let detail = loadedDetail, isSpread {
             IHAdaptivePair {
                 ScrollView { wordsColumn(detail).padding().frame(maxWidth: .infinity, alignment: .leading) }
+                    .trackTitleScroll($scrollOffset)
             } secondary: {
                 SongCompanionView(
                     detail: detail, kinds: companionKinds, translations: otherLanguageCounterparts,
@@ -31,6 +32,7 @@ extension SongDetailView {
                     .frame(maxWidth: horizontalSizeClass == .regular ? 720 : .infinity, alignment: .leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .trackTitleScroll($scrollOffset)
         }
     }
 
@@ -61,6 +63,7 @@ extension SongDetailView {
         VStack(alignment: .leading, spacing: 20) {
             SongDetailHeaderView(detail: detail)
             lyricComponents(detail)
+            SongCopyrightView(detail: detail)
         }
     }
 
