@@ -38,6 +38,8 @@ extension View {
 /// The two menu items themselves. Nothing on platforms that cannot do either.
 struct SongPresentationMenuItems: View {
     let songId: SongID
+    /// Waiting for the song to load disables both items (review 15).
+    let isLoaded: Bool
     let state: SongPresentationState
     #if os(iOS)
     @Environment(PhonePresenter.self) private var presenter: PhonePresenter?
@@ -47,12 +49,14 @@ struct SongPresentationMenuItems: View {
         #if os(iOS)
         if presenter != nil {
             Button { state.isShowingControls = true } label: { Label("Show on Screen", systemImage: "rectangle.on.rectangle") }
+                .disabled(!isLoaded)
                 .accessibilityIdentifier("song.showOnScreen")
         }
         if NewWindowRequest.isAvailable {
             Button {
                 NewWindowRequest.open(songId: songId) { state.windowProblem = $0 }
             } label: { Label("Open in New Window", systemImage: "macwindow.badge.plus") }
+                .disabled(!isLoaded)
                 .accessibilityIdentifier("song.openNewWindow")
         }
         #endif

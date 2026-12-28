@@ -207,8 +207,11 @@ public struct SettingsView: View {
                 .accessibilityHint("Turn this off if you do not use an Apple TV. The TV Remote stays under Live.")
             Toggle("Keep Screen Awake on a Song", isOn: $keepScreenAwake)
                 .accessibilityHint("Stops the screen going dark while a song is open. It lets go when you leave the song or put the app away.")
+            #if os(iOS)
+            // Only iPhone and iPad have a bottom bar to slide away; on a Mac or Vision the switch would do nothing (review 20).
             Toggle("Hide Buttons While Reading", isOn: $fadeSongButtons)
                 .accessibilityHint("Slides the song buttons away as you scroll down. Tap the words to bring them back. It never happens while VoiceOver is on.")
+            #endif
             Toggle("Swipe to Change Song", isOn: $settings.swipeToChangeSong)
                 .accessibilityHint("Lets you move through a set list with a sideways swipe. The Previous and Next buttons always work.")
         } header: {

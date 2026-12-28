@@ -52,6 +52,9 @@ enum KeyboardShortcutCatalog {
         KeyboardShortcutDescription(keys: "⌘F", action: "Find (jump to Search)"),
         KeyboardShortcutDescription(keys: "←  →", action: "Previous / Next song (when reading a songbook or setlist)"),
         KeyboardShortcutDescription(keys: "←  →", action: "Previous / Next song during a service (the bar along the bottom)"),
+        KeyboardShortcutDescription(keys: "⌘+", action: "Bigger text for the words of a song (Mac)"),
+        KeyboardShortcutDescription(keys: "⌘−", action: "Smaller text for the words of a song (Mac)"),
+        KeyboardShortcutDescription(keys: "⌘0", action: "Actual size for the words of a song (Mac)"),
         KeyboardShortcutDescription(keys: "⌘/", action: "Show this Keyboard Shortcuts list")
     ]
 }

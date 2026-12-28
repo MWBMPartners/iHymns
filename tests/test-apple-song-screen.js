@@ -259,6 +259,27 @@ const RULES = [
         },
         breakIt: (f) => mapFile(f, 'struct SongReadingOptionsView', (s) => s.replace('step: IHReadingSize.sliderStep', 'step: IHReadingSize.step')),
     },
+    {
+        name: 'D-104 Mac and iPad show Compare, Share and Save for Offline in the bar (one set of buttons, also used by the menu); iPhone keeps four; both menu items and Save wait for the song to load',
+        check(files) {
+            const p = [];
+            const plan = fileDeclaring(files, 'enum SongButtonPlan')?.[1] ?? '';
+            if (!/showsMoreButtons\(on device: Device\) -> Bool \{ device == \.pad \|\| device == \.mac \}/.test(plan)) p.push('the plan is not "Mac and iPad only"');
+            const bar = fileDeclaring(files, 'struct SongDetailToolbarContent')?.[1] ?? '';
+            if (!/if more\.showsExtrasInBar \{\s*group\(\.medium\) \{ more\.extraButtons \}/.test(bar)) p.push('the bar does not show the extra buttons on large screens');
+            const menu = fileDeclaring(files, 'struct SongMoreMenu')?.[1] ?? '';
+            if (!/if !showsExtrasInBar \{ extraButtons \}/.test(menu)) p.push('the menu repeats buttons that are already in the bar, or lost them on iPhone');
+            if ((menu.match(/\.disabled\(!isLoaded\)/g) ?? []).length < 2) p.push('Compare and Save for Offline do not wait for the song to load');
+            const pres = fileDeclaring(files, 'struct SongPresentationMenuItems')?.[1] ?? '';
+            if ((pres.match(/\.disabled\(!isLoaded\)/g) ?? []).length < 2) p.push('Show on Screen and Open in New Window do not wait for the song to load');
+            const st = fileDeclaring(files, 'struct SettingsView')?.[1] ?? '';
+            if (!/#if os\(iOS\)[^#]*Toggle\("Hide Buttons While Reading"/.test(st)) p.push('the hide-buttons switch is shown where it does nothing (Mac, Vision)');
+            const kb = fileDeclaring(files, 'enum KeyboardShortcutCatalog')?.[1] ?? '';
+            for (const k of ['⌘+', '⌘−', '⌘0']) if (!kb.includes('"' + k + '"')) p.push('the shortcuts list lacks ' + k);
+            return p;
+        },
+        breakIt: (f) => mapFile(f, 'enum SongButtonPlan', (s) => s.replace('device == .pad || device == .mac', 'device == .mac')),
+    },
 ];
 
 /** Replace the source of the file declaring `decl` using `fn`. */

@@ -77,7 +77,13 @@ struct SongDetailToolbarContent: ToolbarContent {
 
             ShowOnTVButton(songId: songId)
         }
-        group(.low) { more }
+        // D-104: on a Mac or an iPad Compare, Share and Save for Offline are shown directly too.
+        if more.showsExtrasInBar {
+            group(.medium) { more.extraButtons }
+        }
+        if !(more.showsExtrasInBar && SongButtonPlan.menuIsEmptyWhenButtonsShown(on: SongButtonPlan.current)) {
+            group(.low) { more }
+        }
     }
 
     /// A toolbar group at `placement`, carrying a priority on iOS 27+ (a plain group elsewhere).
@@ -91,7 +97,8 @@ struct SongDetailToolbarContent: ToolbarContent {
     }
 }
 
-/// The "..." menu: everything that is not one of the four everyday buttons.
+/// The "..." menu: everything that is not one of the four everyday buttons (and, on a Mac or an iPad, not a
+/// button already shown in the bar, D-104).
 struct SongMoreMenu: View {
     let isLoaded: Bool
     let songId: SongID
@@ -101,6 +108,8 @@ struct SongMoreMenu: View {
     let onToggleOfflineSave: () -> Void
     let onCompare: () -> Void
     let presentation: SongPresentationState
+    /// D-104: Compare, Share and Save for Offline are drawn in the bar (Mac, iPad), so the menu leaves them out.
+    let showsExtrasInBar: Bool = SongButtonPlan.showsMoreButtons(on: SongButtonPlan.current)
 
     var body: some View {
         #if os(watchOS)
@@ -116,12 +125,15 @@ struct SongMoreMenu: View {
         #endif
     }
 
+    /// Compare, Save for Offline and Share: the same buttons whether they sit in the bar or in the menu.
+    /// Waiting for the song to load disables them (a tap before then did nothing, review 15 and 16).
     @ViewBuilder
-    private var items: some View {
+    var extraButtons: some View {
         Button(action: onCompare) {
             Label("Compare With…", systemImage: "rectangle.split.2x1")
         }
         .disabled(!isLoaded)
+        .help("Compare with another song")
 
         Button(action: onToggleOfflineSave) {
             Label(
@@ -129,6 +141,8 @@ struct SongMoreMenu: View {
                 systemImage: isSavedOffline ? "checkmark.circle.fill" : "arrow.down.circle"
             )
         }
+        .disabled(!isLoaded)
+        .help(isSavedOffline ? "Remove the downloaded copy" : "Save for offline")
 
         #if !os(tvOS)
         if let shareURL {
@@ -136,14 +150,20 @@ struct SongMoreMenu: View {
                 ShareLink(item: shareURL, preview: SharePreview(shareTitle)) {
                     Label("Share", systemImage: "square.and.arrow.up")
                 }
+                .help("Share")
             } else {
                 ShareLink(item: shareURL) {
                     Label("Share", systemImage: "square.and.arrow.up")
                 }
+                .help("Share")
             }
         }
         #endif
+    }
 
-        SongPresentationMenuItems(songId: songId, state: presentation)
+    @ViewBuilder
+    private var items: some View {
+        if !showsExtrasInBar { extraButtons }
+        SongPresentationMenuItems(songId: songId, isLoaded: isLoaded, state: presentation)
     }
 }
