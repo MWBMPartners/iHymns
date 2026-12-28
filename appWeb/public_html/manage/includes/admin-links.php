@@ -144,8 +144,10 @@ $_adminLinks = [
        readiness checklist + master-switch STATE (the flip itself stays on
        Settings — one write path, no duplicate control). manage_configuration. */
     ['gating',               '/manage/gating',               'bi-shield-shaded',     'Content Access',           'manage_configuration',        'Access & Permissions'],
+    /* Check a Person (#2419 phase 1) — read-only "what would this person see, and why?". Same entitlement as viewing Users (plan 3.7). */
+    ['access-check',         '/manage/access-check',         'bi-person-check',      'Check a Person',           'view_users',                  'Access & Permissions'],
     ['restrictions',         '/manage/restrictions',         'bi-shield-lock',       'Content Restrictions',     'manage_content_restrictions', 'Access & Permissions'],
-    ['tiers',                '/manage/tiers',                'bi-stars',             'Membership Tiers',         'manage_access_tiers',         'Access & Permissions'],
+    ['tiers',                '/manage/tiers',                'bi-stars',             'Membership Levels',        'manage_access_tiers',         'Access & Permissions'],
     /* Licence Types (#459 / #1769 P4) — the licence vocabulary (CCLI, MRL, …),
        what each covers + any tier it confers (tblLicenceTypes). */
     ['licence-types',        '/manage/licence-types',        'bi-patch-check',       'Licence Types',            'manage_licence_types',        'Access & Permissions'],

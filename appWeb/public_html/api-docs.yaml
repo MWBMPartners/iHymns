@@ -7702,6 +7702,55 @@ paths:
   # ADMIN
   # ===========================================================================
 
+  /api.php?action=admin_access_check:
+    get:
+      operationId: adminAccessCheck
+      tags: [Admin]
+      summary: Check a person - what would they see, and why?
+      description: |
+        Read only. Returns, for one person, their membership level, groups, licences,
+        what their level allows, how the public-domain rule treats them on each site
+        and, when `song_id` is given, whether a special rule stops them opening that
+        song. Every sentence in the report comes from the same code that decides for
+        real readers. It never returns a song's words.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [admin_access_check] }
+        - name: user_id
+          in: query
+          required: true
+          schema: { type: integer }
+        - name: song_id
+          in: query
+          required: false
+          schema: { type: string }
+          description: Optional song number such as `CP-123`.
+        - name: platform
+          in: query
+          required: false
+          schema: { type: string, enum: [PWA, Apple, Android], default: PWA }
+      responses:
+        "200":
+          description: The report
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  report: { type: object, additionalProperties: true }
+        "400":
+          description: user_id missing
+        "403":
+          description: >-
+            The `view_users` entitlement is required (`admin` and `global_admin` hold it by
+            default; an operator may retune that at /manage/entitlements).
+        "404":
+          description: No such user
+
   /api.php?action=admin_users:
     get:
       operationId: adminListUsers

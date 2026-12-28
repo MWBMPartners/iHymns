@@ -11248,6 +11248,47 @@ if ($action !== null) {
             break;
 
         /* -----------------------------------------------------------------
+         * Check a person: what would they see, and why? (#2419 phase 1; read only)
+         * Same entitlement as the /manage/access-check page and its menu entry
+         * (view_users, rule #1587); same report builder (rule #22). GET only.
+         * ----------------------------------------------------------------- */
+        case 'admin_access_check': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+                sendJson(['error' => 'GET method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('view_users', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'access_check_person.php';
+            $checkUserId = (int)($_GET['user_id'] ?? 0);
+            if ($checkUserId <= 0) {
+                sendJson(['error' => 'user_id is required.'], 400);
+                break;
+            }
+            try {
+                $report = accessCheckPersonReport(
+                    getDbMysqli(),
+                    $checkUserId,
+                    (string)($_GET['song_id'] ?? ''),
+                    (string)($_GET['platform'] ?? 'PWA')
+                );
+            } catch (\Throwable $e) {
+                error_log('[admin_access_check] ' . $e->getMessage());
+                sendJson(['error' => 'The check could not be completed.'], 500);
+                break;
+            }
+            if ($report === null) {
+                sendJson(['error' => 'User not found.'], 404);
+                break;
+            }
+            sendJson(['report' => $report]);
+            break;
+        }
+
+        /* -----------------------------------------------------------------
          * List all user groups (admin+ only)
          * ----------------------------------------------------------------- */
         case 'admin_groups':

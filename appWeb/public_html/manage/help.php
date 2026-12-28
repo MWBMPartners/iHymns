@@ -495,7 +495,7 @@ foreach ($sections as $s) {
             </aside>
 
             <!-- ============================ MAIN CONTENT ============================ -->
-            <main class="col-lg-9">
+            <div class="col-lg-9">
 
                 <!-- Mobile-only TOC accordion (lg- viewports) -->
                 <details class="d-lg-none mb-4 card-admin">
@@ -689,7 +689,7 @@ foreach ($sections as $s) {
                         nothing materialises the entire corpus in your browser. Edit one
                         song or many at once and save straight back to MySQL.
                     </p>
-                    <div class="alert alert-info small mb-3">
+                    <div class="alert alert-info small mb-3" role="status">
                         <i aria-hidden="true" class="bi bi-info-circle me-1"></i>
                         <strong>This is the redesigned Song Editor</strong> &mdash; it's
                         now what opens by default. What you type in the text boxes waits
@@ -881,7 +881,7 @@ foreach ($sections as $s) {
                         <li><strong>Proclaim</strong> (<code>.txt</code> / <code>.rtf</code>) — import + export (plain text, one song per file).</li>
                         <li><strong>ChordPro</strong> (<code>.cho</code> / <code>.pro</code> / <code>.chopro</code> / <code>.crd</code> / <code>.chord</code>) — import + export. One ChordPro document is one song (OnSong / OpenSong / WorshipTools interop). On import it files under a "ChordPro Import" songbook unless the filename uses the <code>&lt;#&gt; (&lt;ABBR&gt;) - &lt;Title&gt;</code> shape; the lyrics-only exporter round-trips with it.</li>
                         <li><strong class="text-warning">EasyWorship</strong> (its own song database format) — import + export. <span class="badge bg-warning text-dark">beta</span>
-                            <div class="alert alert-warning small mt-1 mb-1">
+                            <div class="alert alert-warning small mt-1 mb-1" role="alert">
                                 <i aria-hidden="true" class="bi bi-exclamation-triangle me-1"></i>
                                 <strong>EasyWorship import/export is a beta, unverified feature.</strong> It reads and writes EasyWorship's own song file format and round-trips correctly within iHymns, but it has <em>not</em> been verified against a live EasyWorship install — a real EasyWorship may expect extra data when reading a file iHymns exported. Treat results as provisional and check them in EasyWorship before relying on them.
                             </div>
@@ -1136,7 +1136,7 @@ foreach ($sections as $s) {
                         <span class="badge bg-warning text-dark">admin</span>
                         <span class="badge bg-danger">Global Admin</span>
                     </p>
-                    <div class="alert alert-info small">
+                    <div class="alert alert-info small" role="status">
                         <i aria-hidden="true" class="bi bi-info-circle me-1"></i>
                         <strong>Read-only.</strong> This tool <em>never</em> adds, edits, or deletes a song. It only produces a report you read. A curator-approved import path is a separate, later phase.
                     </div>
@@ -1526,9 +1526,9 @@ foreach ($sections as $s) {
                     <h3 class="h6">Default tiers (seeded at install)</h3>
                     <ul>
                         <li><strong>public</strong> &mdash; lyrics only, public-domain only.</li>
-                        <li><strong>free</strong> &mdash; lyrics, no audio, no copyrighted content.</li>
+                        <li><strong>free</strong> &mdash; lyrics, including copyrighted lyrics; no audio, downloads or offline.</li>
                         <li><strong>ccli</strong> &mdash; lyrics + copyrighted, but only if the user's organisation has a CCLI licence number.</li>
-                        <li><strong>premium</strong> &mdash; everything except offline.</li>
+                        <li><strong>premium</strong> &mdash; everything, including offline saving (it does not need a CCLI licence).</li>
                         <li><strong>pro</strong> &mdash; everything.</li>
                     </ul>
                     <h3 class="h6">Tiers are only enforced when content locking is on</h3>
@@ -1568,12 +1568,16 @@ foreach ($sections as $s) {
                     <p class="role-badges">
                         <span class="badge bg-danger">Global Admin</span>
                     </p>
-                    <div class="alert alert-info small">
+                    <div class="alert alert-info small" role="status">
                         <i aria-hidden="true" class="bi bi-info-circle me-1"></i>
                         <strong>Dormant by default.</strong> The whole content-locking program ships switched <em>off</em> and does nothing until you deliberately turn it on. Until then, the app sends full song data and each app self-limits what it shows.
                     </div>
                     <p>
                         One page that answers &ldquo;what is locked, for whom, and is it safe to turn on?&rdquo; without visiting every separate content-access page. It gathers the family — <a href="#restrictions">Content Restrictions</a>, <a href="#tiers">Membership Tiers</a>, <a href="#licence-types">Licence Types</a>, Feature Access (below), <a href="#entitlements">Role Permissions</a> — behind a <strong>readiness checklist</strong> and shows whether the master switch is on or off. Available to global admins.
+                    </p>
+                    <h3 class="h6" id="access-check">Check a Person</h3>
+                    <p>
+                        <a href="/manage/access-check">Check a Person</a> answers &ldquo;what will this person see, and why?&rdquo; in plain sentences. Search for a person, optionally enter a song number, and it shows their membership level, groups, licences, what the public-domain rule does to them on each site, and (for a song) whether a special rule stops them. It only reads: it changes nothing and never shows a song&rsquo;s words. It asks the same code that decides for real readers, so the answer matches what they get. Anyone who can view Users can open it.
                     </p>
                     <?php /* ELI5: this is the write-up of the friendly "wizard" that walks
                              an admin through turning content locking on safely.
@@ -1799,7 +1803,7 @@ foreach ($sections as $s) {
                         <span class="badge bg-warning text-dark">admin</span>
                         <span class="badge bg-danger">Global Admin</span>
                     </p>
-                    <div class="alert alert-info small">
+                    <div class="alert alert-info small" role="status">
                         <i aria-hidden="true" class="bi bi-info-circle me-1"></i>
                         <strong>Dormant by default.</strong> The whole feature is switched off by default and additionally needs a CCLI-licence content rule set up before it does anything. Turn it on deliberately when your organisation is ready.
                     </div>
@@ -1907,7 +1911,7 @@ foreach ($sections as $s) {
                     <p>
                         Confirms that MySQL is the authoritative source for every kind of data, and lets you safely <em>disconnect</em> the remaining legacy fallbacks (the SQLite user database, the file-system setlist share directory) so the app stops checking them.
                     </p>
-                    <div class="alert alert-info small">
+                    <div class="alert alert-info small" role="status">
                         <i aria-hidden="true" class="bi bi-info-circle me-1"></i>
                         Song reads are now <strong>live database, full stop</strong>. There is no longer a whole-catalogue cache file to disconnect &mdash; every read pulls just what it needs, scoped to a lightweight index, a single record, or a single songbook. If the database is unreachable the app shows a themed maintenance page, <em>never</em> stale data.
                     </div>
@@ -2493,7 +2497,7 @@ foreach ($sections as $s) {
                     </p>
                 </section>
 
-            </main>
+            </div>
         </div>
     </div>
 
