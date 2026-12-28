@@ -67,5 +67,16 @@ chk('renewing the database row also renews the browser cookie (#2395)', $posUpd 
 chk('...only when the row really was renewed', str_contains($adopt, 'affected_rows'));
 chk('...with the same new expiry as the row', preg_match('/setAuthTokenCookie\(\$token,\s*\$newCapTs\)/', $adopt) === 1);
 
+
+/* Re-check findings 10 and 17 (#2395, D-106): the settings card must say what the length covers, and its number
+   box must follow the unit (30 days = 43200 minutes = 720 hours; 5 minutes is the smallest). */
+$cfg = (string)file_get_contents($root . '/appWeb/public_html/manage/configuration.php');
+$cardStart = (int)strpos($cfg, 'id="admin-idle"');
+$card = substr($cfg, $cardStart, 6500);
+chk('the card says the length covers the /manage pages only', str_contains($card, '/manage') && stripos($card, 'only') !== false && stripos($card, 'api') !== false);
+chk('the number box gets its largest value from the unit (server side)', preg_match('/name="admin_idle_amount".{0,400}?max="<\?=/s', $card) === 1);
+chk('...and a smallest value (5 minutes)', preg_match('/name="admin_idle_amount".{0,400}?min="<\?=/s', $card) === 1);
+chk('...and changing the unit changes the limits (script)', str_contains($card, 'admin_idle_unit') && str_contains($card, 'addEventListener') && str_contains($card, '43200'));
+
 if ($fail) { fwrite(STDERR, "FAIL:\n  - " . implode("\n  - ", $fail) . "\n"); exit(1); }
 echo "PASS: admin idle rule (#2395, D-105).\n";

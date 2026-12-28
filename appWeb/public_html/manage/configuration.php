@@ -3071,13 +3071,18 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                 It only takes full effect once the &ldquo;Admin sign-in last-used time&rdquo;
                 update has been run on the Database Setup page.
             </p>
+            <p class="small text-secondary mb-3">
+                <strong>What it covers:</strong> the admin pages under /manage only. The admin
+                actions of the app&rsquo;s own API (used by native apps and scripts) follow the
+                ordinary 30-day sign-in and ignore this setting for now.
+            </p>
             <form data-unsaved method="post" class="row g-3 admin-form-row">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
                 <input type="hidden" name="action" value="save_admin_idle">
                 <div class="col-auto">
                     <label for="admin_idle_amount" class="form-label">Unused for</label>
                     <input type="number" name="admin_idle_amount" id="admin_idle_amount" class="form-control"
-                           style="max-width: 8rem;" min="1" step="1" value="<?= (int)$adminIdleAmt ?>">
+                           style="max-width: 8rem;" min="<?= $adminIdleUnit === 'minutes' ? 5 : 1 ?>" max="<?= ['minutes' => 43200, 'hours' => 720, 'days' => 30][$adminIdleUnit] ?>" step="1" value="<?= (int)$adminIdleAmt ?>">
                 </div>
                 <div class="col-auto">
                     <label for="admin_idle_unit" class="form-label">Unit</label>
@@ -3092,6 +3097,18 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                     <button type="submit" class="btn btn-primary"><i aria-hidden="true" class="bi bi-save me-1"></i>Save</button>
                 </div>
             </form>
+            <script>
+            (function () {
+                /* Re-check finding 17: the number box follows the unit (30 days = 720 hours = 43200 minutes). */
+                var unit = document.getElementById('admin_idle_unit'), amt = document.getElementById('admin_idle_amount');
+                if (!unit || !amt) { return; }
+                var limits = { minutes: [5, 43200], hours: [1, 720], days: [1, 30] };
+                unit.addEventListener('change', function () {
+                    var l = limits[unit.value] || limits.days;
+                    amt.min = String(l[0]); amt.max = String(l[1]);
+                });
+            })();
+            </script>
         </div>
     </div>
 
