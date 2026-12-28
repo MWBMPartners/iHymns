@@ -488,15 +488,15 @@ function sitemapSectionSongbooks(\mysqli $db, string $baseUrl): array
     try {
         $visibleB  = songbookVisibleSql($db, 'b');
         $visibleS  = songVisibleSql($db, 's') . sitemapPdScopeClause($db);   /* #2280 — public-domain rule: only confirmed songs count */
-        /* #2280 / #2410 — a songbook with no visible song is not advertised (its page is a 404), in every scope. */
-        $pdHaving  = 'HAVING COUNT(s.SongId) > 0';   /* #2410 — never advertise a songbook with no visible song (its page is a 404) */
+        /* #2410 — never advertise a songbook with no visible song (its page answers "not found"), in every scope. */
+        $nonEmptyOnly = 'HAVING COUNT(s.SongId) > 0';
         $sql = "SELECT b.Abbreviation AS abbr,
                        GREATEST(b.UpdatedAt, COALESCE(MAX(s.UpdatedAt), b.UpdatedAt)) AS lastTouched
                   FROM tblSongbooks b
                   LEFT JOIN tblSongs s ON s.SongbookAbbr = b.Abbreviation AND {$visibleS}
                  WHERE {$visibleB}
                  GROUP BY b.Abbreviation, b.UpdatedAt
-                 {$pdHaving}
+                 {$nonEmptyOnly}
                  ORDER BY b.Abbreviation";
         $res = $db->query($sql);
         while ($row = $res->fetch_assoc()) {

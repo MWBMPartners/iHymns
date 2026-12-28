@@ -778,28 +778,112 @@ class SongData
         }
         require_once __DIR__ . DIRECTORY_SEPARATOR . 'pd_scope.php';
         if (!pdScopeRequestRestricted()) {
-            return $books;
+            return $this->_healStaleZeroCounts($books);
         }
-        $counts = [];
-        try {
-            $res = $this->db->query(
-                'SELECT s.`SongbookAbbr`, COUNT(*) FROM `tblSongs` s WHERE ' . $this->_visible('s') . ' GROUP BY s.`SongbookAbbr`'
-            );
-            while ($res && ($r = $res->fetch_row())) {
-                $counts[(string)$r[0]] = (int)$r[1];
-            }
-        } catch (\Throwable $e) {
+        $counts = $this->_liveVisibleBookCounts();
+        if ($counts === null) {
             return [];
         }
         $out = [];
         foreach ($books as $b) {
-            $n = $counts[(string)($b['id'] ?? '')] ?? 0;
+            $n = $counts[strtoupper((string)($b['id'] ?? ''))] ?? 0;
             if ($n > 0) {
                 $b['songCount'] = $n;
                 $out[] = $b;
             }
         }
         return $out;
+    }
+
+    /**
+     * #2410 — keep only the rows whose songbook a public reader may open, by the SAME
+     * rule getSongbooks() and getSongbook($id, true) use (one rule, one place). For pages
+     * that list songbooks from their own query (a publisher's books, a compiler's books).
+     * A staff instance returns the rows unchanged. When `$countKey` is given, that field is
+     * replaced by the count of songs this reader can see.
+     *
+     * @param array<int,array<string,mixed>> $rows
+     * @return array<int,array<string,mixed>>
+     */
+    public function filterListableBooks(array $rows, string $abbrKey, ?string $countKey = null): array
+    {
+        if (!$this->publicVisibility || $this->jsonMode) {
+            return $rows;
+        }
+        $books = [];
+        foreach (array_values($rows) as $i => $r) {
+            $books[] = ['id' => (string)($r[$abbrKey] ?? ''), 'songCount' => $countKey !== null ? (int)($r[$countKey] ?? 0) : 0, '_i' => $i];
+        }
+        $rows = array_values($rows);
+        $out = [];
+        foreach ($this->_pdRestrictBooks($books) as $b) {
+            if ((int)$b['songCount'] < 1) {
+                continue;
+            }
+            $r = $rows[$b['_i']];
+            if ($countKey !== null) {
+                $r[$countKey] = (int)$b['songCount'];
+            }
+            $out[] = $r;
+        }
+        return $out;
+    }
+
+    /**
+     * #2410 S1 — live count of visible songs per songbook, keyed by the UPPERCASED
+     * abbreviation (the database matches abbreviations case-insensitively, so every
+     * lookup must fold case the same way). Null when the count cannot be read.
+     *
+     * @return array<string,int>|null
+     */
+    private function _liveVisibleBookCounts(): ?array
+    {
+        $counts = [];
+        try {
+            $res = $this->db->query(
+                'SELECT s.`SongbookAbbr`, COUNT(*) FROM `tblSongs` s WHERE ' . $this->_visible('s') . ' GROUP BY s.`SongbookAbbr`'
+            );
+            while ($res && ($r = $res->fetch_row())) {
+                $k = strtoupper((string)$r[0]);
+                $counts[$k] = ($counts[$k] ?? 0) + (int)$r[1];
+            }
+        } catch (\Throwable $e) {
+            return null;
+        }
+        return $counts;
+    }
+
+    /**
+     * #2410 S1 — the stored `tblSongbooks.SongCount` can be a stale 0 (a book that
+     * gained songs through a path that did not refresh it, on a host without the
+     * count triggers). A book is only "empty" when it has no visible song RIGHT
+     * NOW, so for any book whose stored count is below 1 the live count is read and
+     * used instead. One query, and only when at least one book shows 0. If the live
+     * count cannot be read the stored values are left as they are.
+     *
+     * @param array<int,array<string,mixed>> $books
+     * @return array<int,array<string,mixed>>
+     */
+    private function _healStaleZeroCounts(array $books): array
+    {
+        $needs = false;
+        foreach ($books as $b) {
+            if ((int)($b['songCount'] ?? 0) < 1) { $needs = true; break; }
+        }
+        if (!$needs) {
+            return $books;
+        }
+        $counts = $this->_liveVisibleBookCounts();
+        if ($counts === null) {
+            return $books;
+        }
+        foreach ($books as &$b) {
+            if ((int)($b['songCount'] ?? 0) < 1) {
+                $b['songCount'] = $counts[strtoupper((string)($b['id'] ?? ''))] ?? 0;
+            }
+        }
+        unset($b);
+        return $books;
     }
 
     /**
@@ -1923,7 +2007,7 @@ class SongData
      *        `/songbooks` already skip it. It uses the SAME rule as getSongbooks()
      *        (the stored `songCount`, and `_pdRestrictBooks()` when the public-domain
      *        scope is on), never a second copy. Default false so a song page that only
-     *        wants a book's name is unchanged. Staff instances (`forStaff()`) are
+     *        wants a book's name is unchanged. Staff instances (`forAdmin()`) are
      *        never filtered.
      * @return array|null Songbook object or null if not found
      */

@@ -5422,4 +5422,32 @@ return [
         /* Read from the live schema (rule #19), never `=> true`. */
         'probe' => static fn(\mysqli $db): bool => !_migProbe_tableExists($db, 'tblActivityLogRetentionRuns'),
     ],
+    /* #2410 S1: one-off repair of every songbook's saved song total. A book with songs but a saved total of 0
+       answers "not found" on its page; before this fix, imports into an EXISTING book (and the Misc ingest) never
+       refreshed the total on hosts without the database triggers. No schema change (schema.sql unaffected, rule #19).
+       Normal (non-manual) card: it only rewrites a wrong cache from the real songs, so it is safe in "Apply all".
+       The probe is LIVE: pending exactly while any saved total disagrees with the real number of visible songs.
+       Loads its includes relative to this file, so the per-channel docroot rename cannot break it (rule #41). */
+    'repair-songbook-songcount' => [
+        'script' => 'migrate-repair-songbook-songcount.php',
+        'card' => [
+            'title'  => 'Songbook song totals repair (#2410)',
+            'body'   => 'Rewrites each songbook\'s saved song total from the songs it really has. A songbook whose'
+                      . ' saved total is wrongly 0 shows &ldquo;not found&rdquo; on its page even though it has'
+                      . ' songs; on a host without the database triggers this could happen after an import into an'
+                      . ' existing songbook. Changes no songs and no other data, only the saved totals that are'
+                      . ' wrong. Idempotent. Safe to re-run.',
+            'button' => 'Run Songbook Song Totals Repair',
+        ],
+        /* Read from the live data (rule #19), never `=> true`. */
+        'probe' => static function (\mysqli $db): bool {
+            require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_soft_delete.php';
+            require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'songbook_count.php';
+            try {
+                return songbookCountsDrifted($db);
+            } catch (\Throwable $e) {
+                return false;
+            }
+        },
+    ],
 ];

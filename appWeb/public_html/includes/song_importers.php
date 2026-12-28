@@ -18,7 +18,31 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'transaction_fatal.php';
 /* #1694 — songVisibleSql() for the SongCount recomputes below (degrades to
    '1=1' on an un-migrated install, so every funnel stays byte-identical). */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_soft_delete.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'songbook_count.php';   /* #2410 S1 — the ONE shared SongCount recompute */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'ilyrics_id.php';   /* #1860 go-live — ilidStampNewRow() for the song + songbook create funnels below */
+
+/**
+ * #2410 S1 — recount `tblSongbooks.SongCount` for every songbook an import
+ * touched, created OR already existing. The old code recounted only books the
+ * run created, so an existing empty book that gained songs kept a stored 0
+ * and the public pages answered "not found" for a book that had songs.
+ * The one shared recompute does the work (includes/songbook_count.php).
+ *
+ * @param \mysqli $db
+ * @param array<int,string> ...$lists Lists of songbook abbreviations.
+ */
+function _bulkImport_recountBooks(\mysqli $db, array ...$lists): void
+{
+    $abbrs = [];
+    foreach ($lists as $list) {
+        foreach ($list as $a) {
+            $abbrs[] = (string)$a;
+        }
+    }
+    if ($abbrs !== []) {
+        songbookRecomputeSongCount($db, ...$abbrs);
+    }
+}
 
 /**
  * iHymns - Shared song importers (#1200 Phase 4b)
@@ -2339,18 +2363,8 @@ function _bulkImport_processZip(string $zipPath, ?\mysqli $jobDb = null, ?int $j
        so we leave their SongCount alone — even though zero new songs
        landed inside them, the column was already correct from
        whoever populated those rows previously. */
-    foreach ($songbooksCreated as $abbr) {
-        $cnt = $db->prepare(
-            /* #1694 D1 — SongCount counts VISIBLE songs (agrees with the
-               predicate-aware triggers; trigger-denied hosts rely on this). */
-            'UPDATE tblSongbooks
-                SET SongCount = (SELECT COUNT(*) FROM tblSongs WHERE SongbookAbbr = ? AND ' . songVisibleSql($db, '') . ')
-              WHERE Abbreviation = ?'
-        );
-        $cnt->bind_param('ss', $abbr, $abbr);
-        $cnt->execute();
-        $cnt->close();
-    }
+    /* #2410 S1 — recount every book touched (created or existing). */
+    _bulkImport_recountBooks($db, $songbooksCreated, $songbooksExisting);
 
     /* #908 — overflow row when more failures occurred than the
        per-failure activity-log cap allowed. The full failure list
@@ -3032,18 +3046,9 @@ function _bulkImport_processVideoPsalm(string $body, ?string $filenameHint = nul
 
     /* Refresh SongCount only if we created the songbook in this run —
        same no-overwrite contract as the ZIP path (#664). */
-    if (!empty($songbooksCreated)) {
-        $cnt = $db->prepare(
-            /* #1694 D1 — SongCount counts VISIBLE songs (agrees with the
-               predicate-aware triggers; trigger-denied hosts rely on this). */
-            'UPDATE tblSongbooks
-                SET SongCount = (SELECT COUNT(*) FROM tblSongs WHERE SongbookAbbr = ? AND ' . songVisibleSql($db, '') . ')
-              WHERE Abbreviation = ?'
-        );
-        $cnt->bind_param('ss', $abbr, $abbr);
-        $cnt->execute();
-        $cnt->close();
-    }
+    /* #2410 S1 — recount EVERY book that may have gained a song (created or
+       existing), so a stale 0 never hides a book that has songs. */
+    _bulkImport_recountBooks($db, $songbooksCreated, $songbooksExisting);
 
     return [
         'ok'                     => true,
@@ -3347,15 +3352,9 @@ function _bulkImport_processChordPro(string $body, ?string $filenameHint = null)
         $failed++;
     }
 
-    if (!empty($songbooksCreated)) {
-        $cnt = $db->prepare(
-            /* #1694 D1 — visible-count recompute (see the multi-line siblings). */
-            'UPDATE tblSongbooks SET SongCount = (SELECT COUNT(*) FROM tblSongs WHERE SongbookAbbr = ? AND ' . songVisibleSql($db, '') . ') WHERE Abbreviation = ?'
-        );
-        $cnt->bind_param('ss', $abbr, $abbr);
-        $cnt->execute();
-        $cnt->close();
-    }
+    /* #2410 S1 — recount EVERY book that may have gained a song (created or
+       existing), so a stale 0 never hides a book that has songs. */
+    _bulkImport_recountBooks($db, $songbooksCreated, $songbooksExisting);
 
     return [
         'ok'                     => true,
@@ -4053,18 +4052,9 @@ function _bulkImport_processOpenLp(string $body, ?string $filenameHint = null): 
         ];
     }
 
-    if (!empty($songbooksCreated)) {
-        $cnt = $db->prepare(
-            /* #1694 D1 — SongCount counts VISIBLE songs (agrees with the
-               predicate-aware triggers; trigger-denied hosts rely on this). */
-            'UPDATE tblSongbooks
-                SET SongCount = (SELECT COUNT(*) FROM tblSongs WHERE SongbookAbbr = ? AND ' . songVisibleSql($db, '') . ')
-              WHERE Abbreviation = ?'
-        );
-        $cnt->bind_param('ss', $abbr, $abbr);
-        $cnt->execute();
-        $cnt->close();
-    }
+    /* #2410 S1 — recount EVERY book that may have gained a song (created or
+       existing), so a stale 0 never hides a book that has songs. */
+    _bulkImport_recountBooks($db, $songbooksCreated, $songbooksExisting);
 
     return [
         'ok'                     => true,
@@ -4197,18 +4187,9 @@ function _bulkImport_processOpenSong(string $body, ?string $filenameHint = null)
         ];
     }
 
-    if (!empty($songbooksCreated)) {
-        $cnt = $db->prepare(
-            /* #1694 D1 — SongCount counts VISIBLE songs (agrees with the
-               predicate-aware triggers; trigger-denied hosts rely on this). */
-            'UPDATE tblSongbooks
-                SET SongCount = (SELECT COUNT(*) FROM tblSongs WHERE SongbookAbbr = ? AND ' . songVisibleSql($db, '') . ')
-              WHERE Abbreviation = ?'
-        );
-        $cnt->bind_param('ss', $abbr, $abbr);
-        $cnt->execute();
-        $cnt->close();
-    }
+    /* #2410 S1 — recount EVERY book that may have gained a song (created or
+       existing), so a stale 0 never hides a book that has songs. */
+    _bulkImport_recountBooks($db, $songbooksCreated, $songbooksExisting);
 
     return [
         'ok'                     => true,
@@ -4979,18 +4960,9 @@ function _bulkImport_processPro6(string $body, ?string $filenameHint = null): ar
         ];
     }
 
-    if (!empty($songbooksCreated)) {
-        $cnt = $db->prepare(
-            /* #1694 D1 — SongCount counts VISIBLE songs (agrees with the
-               predicate-aware triggers; trigger-denied hosts rely on this). */
-            'UPDATE tblSongbooks
-                SET SongCount = (SELECT COUNT(*) FROM tblSongs WHERE SongbookAbbr = ? AND ' . songVisibleSql($db, '') . ')
-              WHERE Abbreviation = ?'
-        );
-        $cnt->bind_param('ss', $abbr, $abbr);
-        $cnt->execute();
-        $cnt->close();
-    }
+    /* #2410 S1 — recount EVERY book that may have gained a song (created or
+       existing), so a stale 0 never hides a book that has songs. */
+    _bulkImport_recountBooks($db, $songbooksCreated, $songbooksExisting);
 
     return [
         'ok'                     => true,
@@ -6224,18 +6196,9 @@ function _bulkImport_processPro7(string $body, ?string $filenameHint = null, boo
         ];
     }
 
-    if (!empty($songbooksCreated)) {
-        $cnt = $db->prepare(
-            /* #1694 D1 — SongCount counts VISIBLE songs (agrees with the
-               predicate-aware triggers; trigger-denied hosts rely on this). */
-            'UPDATE tblSongbooks
-                SET SongCount = (SELECT COUNT(*) FROM tblSongs WHERE SongbookAbbr = ? AND ' . songVisibleSql($db, '') . ')
-              WHERE Abbreviation = ?'
-        );
-        $cnt->bind_param('ss', $abbr, $abbr);
-        $cnt->execute();
-        $cnt->close();
-    }
+    /* #2410 S1 — recount EVERY book that may have gained a song (created or
+       existing), so a stale 0 never hides a book that has songs. */
+    _bulkImport_recountBooks($db, $songbooksCreated, $songbooksExisting);
 
     $summary = [
         'ok'                     => true,
@@ -8216,15 +8179,9 @@ function _bulkImport_processEasyWorship(string $tmpPath, string $origName): arra
         }
     }
 
-    if (!empty($songbooksCreated)) {
-        $cnt = $db->prepare(
-            /* #1694 D1 — visible-count recompute (see the multi-line siblings). */
-            'UPDATE tblSongbooks SET SongCount = (SELECT COUNT(*) FROM tblSongs WHERE SongbookAbbr = ? AND ' . songVisibleSql($db, '') . ') WHERE Abbreviation = ?'
-        );
-        $cnt->bind_param('ss', $abbr, $abbr);
-        $cnt->execute();
-        $cnt->close();
-    }
+    /* #2410 S1 — recount EVERY book that may have gained a song (created or
+       existing), so a stale 0 never hides a book that has songs. */
+    _bulkImport_recountBooks($db, $songbooksCreated, $songbooksExisting);
 
     return [
         'ok'                     => true,
@@ -8359,15 +8316,9 @@ function _bulkImport_processProclaim(string $body, ?string $filenameHint = null)
         $errors[]    = ['entry' => ($filenameHint ?? 'proclaim') . ': ' . ($song['id'] ?? '?'), 'error' => 'save failed: ' . $saveErr];
     }
 
-    if (!empty($songbooksCreated)) {
-        $cnt = $db->prepare(
-            /* #1694 D1 — visible-count recompute (see the multi-line siblings). */
-            'UPDATE tblSongbooks SET SongCount = (SELECT COUNT(*) FROM tblSongs WHERE SongbookAbbr = ? AND ' . songVisibleSql($db, '') . ') WHERE Abbreviation = ?'
-        );
-        $cnt->bind_param('ss', $abbr, $abbr);
-        $cnt->execute();
-        $cnt->close();
-    }
+    /* #2410 S1 — recount EVERY book that may have gained a song (created or
+       existing), so a stale 0 never hides a book that has songs. */
+    _bulkImport_recountBooks($db, $songbooksCreated, $songbooksExisting);
 
     return [
         'ok'                     => true,
@@ -8563,15 +8514,9 @@ function _bulkImport_processFreeShow(string $body, ?string $filenameHint = null)
         $errors[]    = ['entry' => ($filenameHint ?? 'freeshow') . ': ' . ($song['id'] ?? '?'), 'error' => 'save failed: ' . $saveErr];
     }
 
-    if (!empty($songbooksCreated)) {
-        $cnt = $db->prepare(
-            /* #1694 D1 — visible-count recompute (see the multi-line siblings). */
-            'UPDATE tblSongbooks SET SongCount = (SELECT COUNT(*) FROM tblSongs WHERE SongbookAbbr = ? AND ' . songVisibleSql($db, '') . ') WHERE Abbreviation = ?'
-        );
-        $cnt->bind_param('ss', $abbr, $abbr);
-        $cnt->execute();
-        $cnt->close();
-    }
+    /* #2410 S1 — recount EVERY book that may have gained a song (created or
+       existing), so a stale 0 never hides a book that has songs. */
+    _bulkImport_recountBooks($db, $songbooksCreated, $songbooksExisting);
 
     return [
         'ok'                     => true,
@@ -8644,13 +8589,8 @@ function _bulkImport_processPptx(string $path, ?string $filenameHint = null): ar
         }
     }
 
-    foreach (array_unique($booksCreated) as $a) {
-        /* #1694 D1 — visible-count recompute (see the multi-line siblings). */
-        $cnt = $db->prepare('UPDATE tblSongbooks SET SongCount = (SELECT COUNT(*) FROM tblSongs WHERE SongbookAbbr = ? AND ' . songVisibleSql($db, '') . ') WHERE Abbreviation = ?');
-        $cnt->bind_param('ss', $a, $a);
-        $cnt->execute();
-        $cnt->close();
-    }
+    /* #2410 S1 — recount every book touched (created or existing). */
+    _bulkImport_recountBooks($db, $booksCreated, $booksExisting);
 
     return [
         'ok'                     => true,
@@ -9213,18 +9153,8 @@ function _bulkImport_processIHymnsJson(string $body, ?string $filenameHint = nul
     /* Refresh SongCount only for songbooks created in THIS run — the same
        no-overwrite contract as the ZIP + VideoPsalm paths (#664): an existing
        book's count may have been curated by hand and is not ours to restate. */
-    foreach ($songbooksCreated as $abbr) {
-        $cnt = $db->prepare(
-            /* #1694 D1 — SongCount counts VISIBLE songs (agrees with the
-               predicate-aware triggers; trigger-denied hosts rely on this). */
-            'UPDATE tblSongbooks
-                SET SongCount = (SELECT COUNT(*) FROM tblSongs WHERE SongbookAbbr = ? AND ' . songVisibleSql($db, '') . ')
-              WHERE Abbreviation = ?'
-        );
-        $cnt->bind_param('ss', $abbr, $abbr);
-        $cnt->execute();
-        $cnt->close();
-    }
+    /* #2410 S1 — recount every book touched (created or existing). */
+    _bulkImport_recountBooks($db, $songbooksCreated, $songbooksExisting);
 
     return [
         'ok'                     => true,

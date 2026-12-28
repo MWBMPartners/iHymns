@@ -593,6 +593,10 @@ function publisherResolveDisplayData(\mysqli $db, string $rawSlug): array
                         $stmt->execute();
                         $publisherBooks = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
                         $stmt->close();
+                        /* #2410 — list only books a reader can open (same rule as the
+                           home page and /songbooks), so no link leads to "not found". */
+                        require_once __DIR__ . DIRECTORY_SEPARATOR . 'SongData.php';
+                        $publisherBooks = (new SongData())->filterListableBooks($publisherBooks, 'Abbreviation');
                     } catch (\Throwable $e) {
                         error_log('[publisherResolveDisplayData] books lookup: ' . $e->getMessage());
                     }

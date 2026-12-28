@@ -86,8 +86,13 @@ try {
     /* fail-open — never let the limiter itself break the endpoint */
 }
 
-/* Cache for 24 hours — images rarely change */
-header('Cache-Control: public, max-age=86400');
+/* Cache for 24 hours — images rarely change, EXCEPT when the public-domain rule is in force. */
+/* #2410 — a book's card must not be cached for everyone when the answer depends on the
+   viewer (the public-domain rule hides songs, so a book can look empty to one reader and not
+   to another). */
+header(pdScopeRuleOn()
+    ? 'Cache-Control: private, no-store'
+    : 'Cache-Control: public, max-age=86400');
 header('Content-Type: image/png');
 
 /* =========================================================================

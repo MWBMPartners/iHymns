@@ -433,6 +433,10 @@ if ($person && (int)$person['Id'] > 0) {
             $stmt->execute();
             $compiledBooks = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
             $stmt->close();
+            /* #2410 — list only books a reader can open, and show the count of
+               songs they can see (same rule as the home page and /songbooks). */
+            require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'SongData.php';
+            $compiledBooks = (new SongData())->filterListableBooks($compiledBooks, 'abbr', 'songCount');
         }
     } catch (\Throwable $_e) { /* table missing — leave empty */ }
 }

@@ -1384,6 +1384,15 @@ function lyricsIngest_createSong(\mysqli $db, array $payload, string $lyricsText
         }
 
         $db->commit();
+        /* #2410 S1 — the new song is in 'Misc'; refresh that book's stored count
+           now (after the commit, best-effort: a failure here must not undo a
+           song that already exists, and getSongbook() checks live anyway). */
+        try {
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'songbook_count.php';
+            songbookRecomputeSongCount($db, $abbr);
+        } catch (\Throwable $_) {
+            error_log('lyricsIngest_createSong: SongCount recount failed: ' . $_->getMessage());
+        }
         /* #2137 — report an unreadable `language` from the sender now that the
            song exists (after the commit, so the report cannot roll back with it
            or hold the transaction open). */

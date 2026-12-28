@@ -183,6 +183,17 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
         }
     }
 
+    /* #2410 S1 — the songbooks of BOTH songs, read before the duplicate is
+       removed, so their stored counts can be refreshed afterwards (a merge
+       that removes a book's last song must make the book "not found"). */
+    $bookAbbrs = [];
+    $bk = $db->prepare('SELECT SongbookAbbr FROM tblSongs WHERE SongId IN (?, ?)');
+    $bk->bind_param('ss', $survivor, $duplicate);
+    $bk->execute();
+    $bkr = $bk->get_result();
+    while ($row = $bkr->fetch_assoc()) { $bookAbbrs[] = (string)$row['SongbookAbbr']; }
+    $bk->close();
+
     $db->begin_transaction();
     try {
         /* Single-column FK tables. */
@@ -275,6 +286,12 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
         $del->bind_param('s', $duplicate);
         $del->execute();
         $del->close();
+
+        /* #2410 S1 — refresh the stored count of every book involved (inside
+           the transaction, so a failure rolls the whole merge back rather than
+           leaving a count that disagrees with the songs). */
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'songbook_count.php';
+        songbookRecomputeSongCount($db, ...$bookAbbrs);
 
         $db->commit();
 

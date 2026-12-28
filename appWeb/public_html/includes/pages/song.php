@@ -169,7 +169,9 @@ if ($songbookParent !== null
     if ($parentSid !== null) {
         $parentSongLinkUrl  = '/song/' . $parentSid;
         $parentSongLinkType = 'song';
-    } else {
+    } elseif ($songData->getSongbook($parentAbbr, true) !== null) {
+        /* #2410 — only link to the parent book when a reader can open it
+           (an empty book answers "not found"); otherwise no link at all. */
         $parentSongLinkUrl  = '/songbook/' . $parentAbbr;
         $parentSongLinkType = 'songbook';
     }

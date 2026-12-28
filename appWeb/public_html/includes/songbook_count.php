@@ -177,3 +177,42 @@ function songbookRecomputeSongCount(\mysqli $db, string ...$abbrs): void
     }
     $stmt->close();
 }
+
+/**
+ * #2410 S1 — does any songbook's stored `SongCount` disagree with the number of
+ * visible songs it really has?
+ *
+ * ELI5: "is any songbook's saved song total wrong right now?" The migration card
+ * "Songbook song totals repair" uses this to know whether it still has work to do.
+ *
+ * @param \mysqli $db Live connection.
+ * @return bool True when at least one songbook's saved total is wrong.
+ */
+function songbookCountsDrifted(\mysqli $db): bool
+{
+    /* @disabled-visible: SongCount recompute family (#1765) — the saved total counts visible songs of EVERY book,
+       disabled or not (a disabled book keeps its count; see songbookRecomputeSongCount() above). */
+    $res = $db->query(
+        'SELECT 1 FROM `tblSongbooks` b
+          WHERE b.`SongCount` <> (SELECT COUNT(*) FROM `tblSongs` s WHERE s.`SongbookAbbr` = b.`Abbreviation` AND ' . songVisibleSql($db, 's') . ')
+          LIMIT 1'
+    );
+    return $res !== false && $res->fetch_row() !== null;
+}
+
+/**
+ * #2410 S1 — rewrite every songbook's stored `SongCount` from the live number of
+ * visible songs. Idempotent: a book whose saved total already matches is not
+ * touched. Returns how many books were corrected.
+ *
+ * @param \mysqli $db Live connection.
+ * @return int Number of songbooks whose saved total was wrong and is now right.
+ */
+function songbookRecomputeAllSongCounts(\mysqli $db): int
+{
+    /* @disabled-visible: SongCount recompute family (#1765) — the saved total counts visible songs of EVERY book,
+       disabled or not (a disabled book keeps its count; see songbookRecomputeSongCount() above). */
+    $count = '(SELECT COUNT(*) FROM `tblSongs` s WHERE s.`SongbookAbbr` = b.`Abbreviation` AND ' . songVisibleSql($db, 's') . ')';
+    $db->query("UPDATE `tblSongbooks` b SET b.`SongCount` = {$count} WHERE b.`SongCount` <> {$count}");
+    return max(0, (int)$db->affected_rows);
+}

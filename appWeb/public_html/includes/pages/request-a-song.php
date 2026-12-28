@@ -68,7 +68,10 @@ if ($_prefillSongbook !== '') {
                 $_lookup->execute();
                 $_row = $_lookup->get_result()->fetch_row();
                 $_lookup->close();
-                if ($_row && $_row[0] !== '') {
+                /* #2410 — the real name is shown only for a songbook a reader can
+                   open (one with songs they can see), the same rule as the book page. */
+                require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'SongData.php';
+                if ($_row && $_row[0] !== '' && (new SongData())->getSongbook($_prefillSongbook, true) !== null) {
                     /* mb_substr again so a column with a name longer
                        than the input's maxlength still fits. */
                     $_prefillSongbook = mb_substr((string)$_row[0], 0, 100);
