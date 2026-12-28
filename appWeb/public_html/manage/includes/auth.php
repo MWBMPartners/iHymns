@@ -735,10 +735,44 @@ function requireAuth(): void
  */
 function adminSignedOutDecision(array $server): string
 {
-    if (strtolower((string)($server['HTTP_X_REQUESTED_WITH'] ?? '')) !== 'xmlhttprequest') {
+    $mode = strtolower((string)($server['HTTP_SEC_FETCH_MODE'] ?? ''));
+    if ($mode === 'navigate' || $mode === 'nested-navigate') {
         return 'redirect';
     }
-    return strtolower((string)($server['HTTP_SEC_FETCH_MODE'] ?? '')) === 'navigate' ? 'redirect' : 'json';
+    /* Re-check finding 1 (#2395, D-106): a background request (any fetch mode other than a page load) is
+       answered with JSON even when the script forgot X-Requested-With, so it can never be sent to the
+       sign-in page as if it were a person. */
+    if ($mode !== '') {
+        return 'json';
+    }
+    return strtolower((string)($server['HTTP_X_REQUESTED_WITH'] ?? '')) === 'xmlhttprequest' ? 'json' : 'redirect';
+}
+
+/**
+ * Should "where the person was going" be remembered for after sign-in? PURE (tested).
+ *
+ * ELI5: only a real page load is worth coming back to. A search box quietly asking for results in the
+ * background must not replace the page the person actually asked for.
+ *
+ * Detail (re-check finding 1, #2395): remember only a GET page load: no X-Requested-With, the browser says
+ * "navigate" (or says nothing at all, an old browser), and no `?action=` lookup in the address.
+ *
+ * @param array<string,mixed> $server $_SERVER or a test copy
+ * @param array<string,mixed> $get    $_GET or a test copy
+ */
+function adminRememberPageDecision(array $server, array $get): bool
+{
+    if (!in_array(strtoupper((string)($server['REQUEST_METHOD'] ?? 'GET')), ['GET', 'HEAD'], true)) {
+        return false;
+    }
+    if (strtolower((string)($server['HTTP_X_REQUESTED_WITH'] ?? '')) === 'xmlhttprequest') {
+        return false;
+    }
+    $mode = strtolower((string)($server['HTTP_SEC_FETCH_MODE'] ?? ''));
+    if ($mode !== '' && $mode !== 'navigate') {
+        return false;
+    }
+    return !isset($get['action']);
 }
 
 /**
@@ -754,7 +788,7 @@ function adminSignedOutResponse(bool $rememberPage): never
         echo json_encode(['success' => false, 'error' => 'You have been signed out.', 'reason' => 'signed_out']);
         exit;
     }
-    if ($rememberPage) {
+    if ($rememberPage && adminRememberPageDecision($_SERVER, $_GET)) {
         /* Store the requested URL so we can redirect back after login */
         initSession();
         $_SESSION['redirect_after_login'] = $_SERVER['REQUEST_URI'] ?? '/manage/';

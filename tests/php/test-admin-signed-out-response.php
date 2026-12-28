@@ -33,6 +33,22 @@ chk('no header: redirect', adminSignedOutDecision([]) === 'redirect');
 chk('some other value of the header: redirect', adminSignedOutDecision(['HTTP_X_REQUESTED_WITH' => '1']) === 'redirect');
 chk('a page navigation never gets JSON, even with the header', adminSignedOutDecision(['HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest', 'HTTP_SEC_FETCH_MODE' => 'navigate']) === 'redirect');
 
+
+echo "7b - recheck finding 1: a background request must never overwrite the remembered page\n";
+chk('a fetch with no X-Requested-With but Sec-Fetch-Mode cors gets JSON', adminSignedOutDecision(['HTTP_SEC_FETCH_MODE' => 'cors']) === 'json');
+chk('same-origin fetch mode gets JSON', adminSignedOutDecision(['HTTP_SEC_FETCH_MODE' => 'same-origin']) === 'json');
+chk('an image or script load (no-cors) gets JSON, not a redirect', adminSignedOutDecision(['HTTP_SEC_FETCH_MODE' => 'no-cors']) === 'json');
+chk('a navigation without the header still redirects', adminSignedOutDecision(['HTTP_SEC_FETCH_MODE' => 'navigate']) === 'redirect');
+chk('a frame navigation redirects', adminSignedOutDecision(['HTTP_SEC_FETCH_MODE' => 'nested-navigate']) === 'redirect');
+chk('an old browser (no fetch mode, no header) redirects', adminSignedOutDecision([]) === 'redirect');
+chk('remember: a real page load (navigate)', adminRememberPageDecision(['REQUEST_METHOD' => 'GET', 'HTTP_SEC_FETCH_MODE' => 'navigate'], []) === true);
+chk('remember: an old browser page load (no fetch mode)', adminRememberPageDecision(['REQUEST_METHOD' => 'GET'], []) === true);
+chk('do not remember: X-Requested-With script', adminRememberPageDecision(['REQUEST_METHOD' => 'GET', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest'], []) === false);
+chk('do not remember: fetch mode cors', adminRememberPageDecision(['REQUEST_METHOD' => 'GET', 'HTTP_SEC_FETCH_MODE' => 'cors'], []) === false);
+chk('do not remember: a lookup (?action=) even from an old browser', adminRememberPageDecision(['REQUEST_METHOD' => 'GET'], ['action' => 'search']) === false);
+chk('do not remember: a POST', adminRememberPageDecision(['REQUEST_METHOD' => 'POST', 'HTTP_SEC_FETCH_MODE' => 'navigate'], []) === false);
+chk('do not remember: a frame', adminRememberPageDecision(['REQUEST_METHOD' => 'GET', 'HTTP_SEC_FETCH_MODE' => 'nested-navigate'], []) === false);
+
 echo "8 and 9 - the one shared gate\n";
 $auth = strip((string)file_get_contents($web . '/manage/includes/auth.php'));
 preg_match('/function requireAuth\b.*?\n\}\n/s', $auth, $m);
