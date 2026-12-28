@@ -33,7 +33,7 @@ struct SettingsFooterTextTests {
 
     @Test("review round 3: the small print says a set-list service keeps the screen awake, only where the switch exists")
     func serviceSentenceFollowsTheSwitch() {
-        #expect(SettingsFooterText.accessibility(hasHideButtons: false, hasKeepAwake: true).contains("A set-list service keeps the screen awake whatever this switch says."))
+        #expect(SettingsFooterText.accessibility(hasHideButtons: false, hasKeepAwake: true).contains("A set-list service keeps the screen awake whatever Keep Screen Awake on a Song says."))
         #expect(!SettingsFooterText.accessibility(hasHideButtons: false, hasKeepAwake: false).contains("set-list service"))
     }
 }

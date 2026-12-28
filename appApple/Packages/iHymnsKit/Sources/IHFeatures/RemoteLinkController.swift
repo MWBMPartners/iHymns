@@ -116,8 +116,10 @@ public final class RemoteLinkController {
     }
 
     /// True when `id` is the screen that should show the current question.
-    /// A missing window id on either side means "any window", so a wiring slip falls back to the newest
-    /// host instead of failing silently.
+    /// A missing window id is filed under the "any window" key. What that does: a screen with no window id
+    /// answers whichever window was tapped (it is the newest there); and when the tap itself has no window id,
+    /// the newest screen of EVERY window answers. So a wiring slip shows the question (possibly in more than
+    /// one window) instead of failing silently.
     public func isPromptHost(_ id: UUID, window: UUID?) -> Bool {
         let window = window ?? Self.anyWindow
         if let askingWindow, window != Self.anyWindow, askingWindow != window { return false }

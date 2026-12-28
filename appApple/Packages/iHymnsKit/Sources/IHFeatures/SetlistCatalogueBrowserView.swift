@@ -39,12 +39,16 @@ public struct SetlistCatalogueBrowserView: View {
     @Bindable private var rootViewModel: AppRootViewModel
     private let existingSongIds: Set<SongID>
     private let onAdd: (SongSummary) -> Void
+    /// True when the rows may offer "Show on TV" (the side pane of the set-list screen, which sits under the app's
+    /// question host). The "Add Songs" sheet passes `false`: a sheet has no place to ask the question.
+    private let offersShowOnTV: Bool
 
     @State private var searchText = ""
 
-    public init(rootViewModel: AppRootViewModel, existingSongIds: Set<SongID>, onAdd: @escaping (SongSummary) -> Void) {
+    public init(rootViewModel: AppRootViewModel, existingSongIds: Set<SongID>, offersShowOnTV: Bool = true, onAdd: @escaping (SongSummary) -> Void) {
         self.rootViewModel = rootViewModel
         self.existingSongIds = existingSongIds
+        self.offersShowOnTV = offersShowOnTV
         self.onAdd = onAdd
     }
 
@@ -89,7 +93,7 @@ public struct SetlistCatalogueBrowserView: View {
             onAdd(song)
         } label: {
             HStack {
-                SongSummaryRow(song, offersShowOnTV: false)
+                SongSummaryRow(song, offersShowOnTV: offersShowOnTV)
                 if existingSongIds.contains(song.songId) {
                     Image(systemName: "checkmark.circle.fill")
                         .foregroundStyle(IHColorTokens.accent)

@@ -248,7 +248,8 @@ public struct SetlistDetailView: View {
         NavigationStack {
             SetlistCatalogueBrowserView(
                 rootViewModel: rootViewModel,
-                existingSongIds: Set(setlist?.songs.map(\.songId) ?? [])
+                existingSongIds: Set(setlist?.songs.map(\.songId) ?? []),
+                offersShowOnTV: false // a sheet has no place to ask the "Show on TV" question
             ) { summary in
                 Task { await rootViewModel.addSong(SetlistSongEntry(summary: summary), to: setlistId) }
             }

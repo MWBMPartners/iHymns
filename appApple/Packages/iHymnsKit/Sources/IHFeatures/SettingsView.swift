@@ -365,6 +365,6 @@ enum SettingsFooterText {
         if hasHideButtons { onDevice.append("Hide Buttons While Reading") }
         onDevice.append("the TV button switch")
         let list = onDevice.dropLast().joined(separator: ", ") + " and " + onDevice.last!
-        return "Letter Style sets the letters used for the words of songs: Plain, Book (a printed-hymnbook look) or Dyslexia-Friendly (a special font with extra spacing). The Dyslexia-Friendly choice follows you to your other devices when you are signed in; \(list) are saved on this device only. Letter Style and Line Spacing can also be changed from the Aa button on any song. Swipe to Change Song lets you move through a set list with a sideways swipe; the Previous and Next buttons always work.\(hasKeepAwake ? " A set-list service keeps the screen awake whatever this switch says." : "")"
+        return "Letter Style sets the letters used for the words of songs: Plain, Book (a printed-hymnbook look) or Dyslexia-Friendly (a special font with extra spacing). The Dyslexia-Friendly choice follows you to your other devices when you are signed in; \(list) are saved on this device only. Letter Style and Line Spacing can also be changed from the Aa button on any song. Swipe to Change Song lets you move through a set list with a sideways swipe; the Previous and Next buttons always work.\(hasKeepAwake ? " A set-list service keeps the screen awake whatever Keep Screen Awake on a Song says." : "")"
     }
 }

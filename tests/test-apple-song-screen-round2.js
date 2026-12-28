@@ -25,6 +25,9 @@ const structBody = (text, name) => {
     }
     return '';
 };
+/** Song picker views, found by what they do: a view named ...PickerView or ...BrowserView whose body builds song rows. */
+const pickerViews = (files) => Object.entries(files).filter(([f]) => !f.includes('/Tests/')).flatMap(([file, text]) =>
+    [...text.matchAll(/struct (\w+(?:Picker|Browser)View)\b/g)].map((m) => ({ file, name: m[1] })).filter((x) => /SongSummaryRow\(song/.test(structBody(text, x.name))));
 const src = (files, decl) => fileDeclaring(files, decl)?.[1] ?? '';
 function mapFile(files, decl, fn) {
     const hit = fileDeclaring(files, decl);
@@ -33,6 +36,20 @@ function mapFile(files, decl, fn) {
 }
 
 const RULES = [
+    {
+        name: 'D-118 the tab bar is hidden while a song is open at compact width (iPhone) on iOS only',
+        check(files) {
+            const view = src(files, 'struct SongDetailView\\b: View');
+            const p = [];
+            const m = view.match(/#if os\(iOS\)[^#]*?\.toolbarVisibility\(horizontalSizeClass == \.compact \? \.hidden : \.automatic, for: \.tabBar\)[^#]*?#endif/);
+            if (!m) p.push('the song page does not hide the tab bar at compact width inside #if os(iOS)');
+            return p;
+        },
+        breaks: [
+            (f) => mapFile(f, 'struct SongDetailView\\b: View', (s) => s.replace('? .hidden : .automatic, for: .tabBar', '? .automatic : .automatic, for: .tabBar')),
+            (f) => mapFile(f, 'struct SongDetailView\\b: View', (s) => s.replace('horizontalSizeClass == .compact ? .hidden : .automatic, for: .tabBar', '.hidden, for: .tabBar')),
+        ],
+    },
     {
         name: 'the end of the words is content height minus visible height, and the tracker uses that one function',
         check(files) {
@@ -62,7 +79,10 @@ const RULES = [
             if (!/phase == \.active, onScreen/.test(pager)) p.push('the pager holds again on foreground even when it is not on screen');
             return p;
         },
-        breakIt: (f) => mapFile(f, 'struct SongKeepAwakeModifier', (s) => s.replace('onScreen: onScreen)', 'onScreen: true)')),
+        breaks: [
+            (f) => mapFile(f, 'struct SongKeepAwakeModifier', (s) => s.replace('onScreen: onScreen)', 'onScreen: true)')),
+            (f) => mapFile(f, 'struct SongPagerView', (s) => s.replace('if isService, scenePhase == .active, SongKeepAwakeRules.holdsAgainAfterReset', 'if isService, SongKeepAwakeRules.holdsAgainAfterReset')),
+        ],
     },
     {
         name: 'the Show on TV question goes to the window that was tapped (one id per window, in every sheet too)',
@@ -76,28 +96,36 @@ const RULES = [
             const root = src(files, 'struct RootContainerView');
             const n = (root.match(/\.environment\(\\\.ihPromptWindow, promptWindowId\)/g) ?? []).length;
             if (n < 3) p.push('the window id is not set at the root and inside both sheets (found ' + n + ')');
-            // Review round 3: the root's question host reads the id from where it hangs, so the id must be applied AFTER (outside) the last root-level remoteLinkPrompts.
-            const lastPrompts = root.lastIndexOf('.remoteLinkPrompts(');
-            const lastWindow = root.lastIndexOf('.environment(\\.ihPromptWindow, promptWindowId)');
-            if (lastPrompts < 0 || lastWindow < lastPrompts) p.push('the root window id is applied before (inside) the root question host, so the host reads the default id');
             return p;
         },
         breakIt: (f) => mapFile(f, 'struct ShowOnTVButton', (s) => s.replace('link.showOnTV(songId, from: window)', 'link.showOnTV(songId)')),
     },
     {
-        name: 'review round 3: song rows in picker sheets (no question host) do not offer Show on TV',
+        name: 'review round 3: song rows in picker sheets (no question host) do not offer Show on TV (pickers found from the code)',
         check(files) {
             const p = [];
-            for (const decl of ['struct SongComparisonPickerView', 'struct RemoteSongPickerView', 'struct SetlistCatalogueBrowserView']) {
-                const t = src(files, decl);
-                if (!t) p.push(decl + ' not found');
-                else if (/SongSummaryRow\(song\)/.test(t) || !/SongSummaryRow\(song, offersShowOnTV: false\)/.test(t)) p.push(decl + ' offers Show on TV in a sheet with no question host');
+            const pickers = pickerViews(files);
+            if (pickers.length < 3) p.push('expected at least 3 song picker views in the code, found ' + pickers.length);
+            for (const { file, name } of pickers) {
+                const t = structBody(files[file], name);
+                if (/SongSummaryRow\(song\)/.test(t)) p.push(name + ' offers Show on TV in a sheet with no question host');
+                else if (/Picker/.test(name) && !/SongSummaryRow\(song, offersShowOnTV: false\)/.test(t)) p.push(name + ' does not switch Show on TV off');
+                else if (/Browser/.test(name) && !/SongSummaryRow\(song, offersShowOnTV: offersShowOnTV\)/.test(t)) p.push(name + ' does not pass its offersShowOnTV choice to the row');
             }
+            // The "Add Songs" sheet is the one place that must say false; the inline side pane keeps the default.
+            const sheet = src(files, 'private var addSongsSheet');
+            if (!/SetlistCatalogueBrowserView\([\s\S]*?offersShowOnTV: false/.test(sheet)) p.push('the Add Songs sheet does not switch Show on TV off');
             const row = src(files, 'struct SongSummaryRow');
             if (!/showOnTVContextMenu\(songId: summary\.songId, isOffered: offersShowOnTV\)/.test(row)) p.push('the row ignores offersShowOnTV');
+            const menu = src(files, 'func showOnTVContextMenu');
+            if (!/if isOffered \{ contextMenu/.test(menu)) p.push('showOnTVContextMenu ignores isOffered');
             return p;
         },
-        breakIt: (f) => mapFile(f, 'struct RemoteSongPickerView', (s) => s.replace('offersShowOnTV: false', 'offersShowOnTV: true').replace('SongSummaryRow(song, offersShowOnTV: true)', 'SongSummaryRow(song)')),
+        breaks: [
+            (f) => { const x = pickerViews(f).find((q) => /Picker/.test(q.name)); return { ...f, [x.file]: f[x.file].replace('offersShowOnTV: false', 'offersShowOnTV: true') }; },
+            (f) => mapFile(f, 'func showOnTVContextMenu', (s) => s.replace('if isOffered {', 'if true {')),
+            (f) => mapFile(f, 'private var addSongsSheet', (s) => s.replace('offersShowOnTV: false', 'offersShowOnTV: true')),
+        ],
     },
     {
         name: 'review round 3: moving the root window id back above the root question host is caught',
@@ -127,7 +155,10 @@ const RULES = [
             }
             return p;
         },
-        breakIt: (f) => mapFile(f, 'struct RootContainerView', (s) => s.replace(/(\.remoteLinkPrompts\(rootViewModel: viewModel\)\n\s*)\.environment\(nowPlayingViewModel\)\n/g, '$1')),
+        breaks: [
+            (f) => mapFile(f, 'struct RootContainerView', (s) => s.replace(/(\.remoteLinkPrompts\(rootViewModel: viewModel\)\n\s*)\.environment\(nowPlayingViewModel\)\n/g, '$1')),
+            (f) => mapFile(f, 'struct RootContainerView', (s) => s.replace(/\.environment\(navigationState\)/g, '')),
+        ],
     },
     {
         name: 'the lyric style passes the "size already follows the device text size" flag and the extra line spacing',
@@ -218,10 +249,14 @@ for (const rule of RULES) {
 }
 console.log('Mutation proof (each break must turn its own rule red)');
 for (const rule of RULES) {
-    let red = false;
-    try { red = rule.check(rule.breakIt(files)).length > 0; } catch (e) { console.log('  ERROR ' + e.message); }
-    if (red) console.log('  RED   ' + rule.name.slice(0, 70));
-    else { failures++; console.log('  NOT-RED  ' + rule.name + '  (the guard cannot fail)'); }
+    const breaks = rule.breaks ?? [rule.breakIt];
+    breaks.forEach((brk, n) => {
+        let red = false;
+        try { red = rule.check(brk(files)).length > 0; } catch (e) { console.log('  ERROR ' + e.message); }
+        const label = rule.name.slice(0, 70) + (breaks.length > 1 ? ' [break ' + (n + 1) + ']' : '');
+        if (red) console.log('  RED   ' + label);
+        else { failures++; console.log('  NOT-RED  ' + label + '  (the guard cannot fail)'); }
+    });
 }
 if (failures) { console.log('\n' + failures + ' problem(s)'); process.exit(1); }
 console.log('\nOK');

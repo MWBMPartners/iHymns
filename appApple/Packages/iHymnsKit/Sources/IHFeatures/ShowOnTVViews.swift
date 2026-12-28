@@ -60,7 +60,7 @@ private struct RemoteLinkPrompts: ViewModifier {
     private let link = RemoteLinkController.shared
     /// "Pair a TV" from the no-TV question opens the pairing screen in a sheet (D-075).
     @State private var isPairing = false
-    /// This screen's place in the list of screens that can ask (`RemoteLinkController.promptHosts`).
+    /// This screen's place in the list of screens that can ask (`RemoteLinkController.promptHostsByWindow`).
     @State private var hostId = UUID()
     /// The window this screen is in; the question is asked in the window that was tapped.
     @Environment(\.ihPromptWindow) private var window
