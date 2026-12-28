@@ -142,6 +142,15 @@ $_savePolicy['userId'] = (int)(($currentUser['id'] ?? 0));
 </script>
 
 <?php
+    /* #2395 — shared "you were signed out" handling for admin scripts. Exposes
+       window.iHymnsAdminFetch (a fetch() that reports a sign-out instead of
+       treating the sign-in page as a successful answer). */
+    $_afPath = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'js' . DIRECTORY_SEPARATOR . 'utils' . DIRECTORY_SEPARATOR . 'admin-fetch.js';
+    $_afVersion = is_file($_afPath) ? (string)filemtime($_afPath) : '1';
+?>
+<script type="module" src="/js/utils/admin-fetch.js?v=<?= htmlspecialchars($_afVersion, ENT_QUOTES) ?>"></script>
+
+<?php
     /* #2289 / D-025 item 9 — Undo for deletes. Loaded on every admin page so the
        musician, tune and publisher pages and the shared links editor can call
        window.iHymnsUndo (a delete waits ten seconds with an Undo button). */

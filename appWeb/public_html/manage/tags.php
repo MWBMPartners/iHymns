@@ -606,7 +606,8 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
     document.getElementById('tagForm').addEventListener('submit', async (e) => {
         e.preventDefault();
         const body = new URLSearchParams(new FormData(e.target));
-        const r = await fetch(URL_, { method: 'POST', body, credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+        const r = await window.iHymnsAdminFetch(URL_, { method: 'POST', body, credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+        if (r.signedOut) return;   /* #2395: message already shown; keep the page as it is */
         const d = await r.json().catch(() => ({}));
         if (!r.ok) { window.iHymnsToast.show(d?.error || 'Save failed.', 'error'); return; }
         window.location.reload();
@@ -626,7 +627,8 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             const body = new URLSearchParams({
                 csrf_token: CSRF, action: 'delete', id, force: uses > 0 ? '1' : '',
             });
-            const r = await fetch(URL_, { method: 'POST', body, credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+            const r = await window.iHymnsAdminFetch(URL_, { method: 'POST', body, credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+            if (r.signedOut) return;   /* #2395: message already shown; keep the page as it is */
             const d = await r.json().catch(() => ({}));
             if (!r.ok) { window.iHymnsToast.show(d?.error || 'Delete failed.', 'error'); return; }
             window.location.reload();
@@ -648,7 +650,8 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             confirmLabel: 'Merge',
         }))) return;
         const body = new URLSearchParams(fd);
-        const r = await fetch(URL_, { method: 'POST', body, credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+        const r = await window.iHymnsAdminFetch(URL_, { method: 'POST', body, credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+        if (r.signedOut) return;   /* #2395: message already shown; keep the page as it is */
         const d = await r.json().catch(() => ({}));
         if (!r.ok) { window.iHymnsToast.show(d?.error || 'Merge failed.', 'error'); return; }
         window.iHymnsToast.show('Merged. Repointed ' + d.repointed + ' mapping(s); ' + d.conflicts + ' duplicate(s) collapsed.', 'success');
@@ -670,7 +673,8 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                 csrf_token: CSRF, action: 'merge',
                 source_id: btn.dataset.source, target_id: btn.dataset.target,
             });
-            const r = await fetch(URL_, { method: 'POST', body, credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+            const r = await window.iHymnsAdminFetch(URL_, { method: 'POST', body, credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+            if (r.signedOut) { btn.disabled = false; return; }   /* #2395: message already shown; keep the page as it is */
             const d = await r.json().catch(() => ({}));
             if (!r.ok || !d.success) { btn.disabled = false; window.iHymnsToast.show(d?.error || 'Fold failed.', 'error'); return; }
             const row = btn.closest('tr'); if (row) row.remove();

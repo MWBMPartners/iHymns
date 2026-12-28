@@ -958,12 +958,13 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
 
         const payload = new URLSearchParams(new FormData(formEl));
         try {
-            const r = await fetch(ACTION_URL, {
+            const r = await window.iHymnsAdminFetch(ACTION_URL, {
                 method: 'POST',
                 credentials: 'same-origin',
                 headers: { 'X-Requested-With': 'XMLHttpRequest' },
                 body: payload,
             });
+            if (r.signedOut) return;   /* #2395: message already shown; keep the page as it is */
             const d = await r.json().catch(() => ({}));
             if (!r.ok) {
                 /* Per-field error feedback from the server side
@@ -1014,12 +1015,13 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                 is_active:  isActive ? '1' : '',
             });
             try {
-                const r = await fetch(ACTION_URL, {
+                const r = await window.iHymnsAdminFetch(ACTION_URL, {
                     method: 'POST',
                     credentials: 'same-origin',
                     headers: { 'X-Requested-With': 'XMLHttpRequest' },
                     body: body,
                 });
+                if (r.signedOut) { event.target.checked = !isActive; return; }   /* #2395: message already shown; keep the page as it is */
                 if (!r.ok) {
                     /* Revert the visible toggle on failure so the UI
                        reflects the actual stored state. */
@@ -1067,12 +1069,13 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             force:      pendingDelete.force ? '1' : '',
         });
         try {
-            const r = await fetch(ACTION_URL, {
+            const r = await window.iHymnsAdminFetch(ACTION_URL, {
                 method: 'POST',
                 credentials: 'same-origin',
                 headers: { 'X-Requested-With': 'XMLHttpRequest' },
                 body: body,
             });
+            if (r.signedOut) return;   /* #2395: message already shown; keep the page as it is */
             const d = await r.json().catch(() => ({}));
             if (r.status === 409 && d?.requires_force) {
                 /* Two-step: first click triggered the cite-count check;
@@ -1142,12 +1145,13 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                     to_tag: toTag,
                     confirm_total: confirmInput.value.trim(),
                 });
-                const r = await fetch(ACTION_URL, {
+                const r = await window.iHymnsAdminFetch(ACTION_URL, {
                     method: 'POST',
                     credentials: 'same-origin',
                     headers: { 'X-Requested-With': 'XMLHttpRequest' },
                     body,
                 });
+                if (r.signedOut) { submitBtn.disabled = false; return; }   /* #2395: message already shown; keep the page as it is */
                 const d = await r.json().catch(() => ({}));
                 /* A 409 means the live count drifted since the panel rendered
                    (d.live_total carries the fresh number) — handled uniformly

@@ -561,6 +561,14 @@ function requireAuth(): void
     }
 
     if (!isAuthenticated()) {
+        /* #2395: a script request (it sends X-Requested-With) gets a plain HTTP 401 it can
+           recognise, not a redirect to an HTML sign-in page it would mistake for success. */
+        if (!empty($_SERVER['HTTP_X_REQUESTED_WITH'])) {
+            http_response_code(401);
+            header('Content-Type: application/json; charset=UTF-8');
+            echo json_encode(['success' => false, 'error' => 'You have been signed out.', 'reason' => 'signed_out']);
+            exit;
+        }
         /* Store the requested URL so we can redirect back after login */
         initSession();
         $_SESSION['redirect_after_login'] = $_SERVER['REQUEST_URI'] ?? '/manage/';
