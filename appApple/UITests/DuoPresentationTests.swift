@@ -40,6 +40,18 @@ final class DuoPresentationTests: DuoUITestCase {
         XCTAssertTrue(app.buttons["present.show"].waitForExistence(timeout: 5), "stopping offers Start again")
     }
 
+    /// D-118 (#2403): on an iPhone the tab bar is hidden while a song is open, so the bottom buttons can be tapped.
+    func testShowOnTVButtonIsTappableOnAnIPhoneSongPage() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "iPhone only")
+        let app = try launch(song5Link(), requireHinge: false)
+        XCTAssertTrue(lyric(app).waitForExistence(timeout: 10))
+        let tv = app.buttons["song.showOnTV"].firstMatch
+        XCTAssertTrue(tv.waitForExistence(timeout: 5), "Show on TV is offered on the song page")
+        XCTAssertTrue(tv.isHittable, "Show on TV is not covered by the tab bar")
+        XCTAssertFalse(app.tabBars.firstMatch.isHittable, "the tab bar is hidden while a song is open")
+        shot(app, "iphone-song-buttons")
+    }
+
     func testIPadOpensASecondWindow() throws {
         try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .pad, "iPad only")
         let app = try launch(song5Link(), requireHinge: false)

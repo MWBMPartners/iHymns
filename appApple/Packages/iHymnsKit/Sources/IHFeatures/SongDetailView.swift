@@ -184,6 +184,9 @@ public struct SongDetailView: View {
         #endif
         #if os(iOS)
         .toolbarVisibility(buttonsHidden ? .hidden : .visible, for: .bottomBar)
+        // D-118 (#2403): on iPhone (compact width) the tab bar is hidden while a song is open, so the song's own
+        // bottom buttons are not drawn underneath it. Back brings it back. Regular width (iPad, open Duo) keeps it.
+        .toolbarVisibility(horizontalSizeClass == .compact ? .hidden : .automatic, for: .tabBar)
         #endif
         // #2283 — on a full side strip (iPhone Duo outer screen) keep the reading controls.
         .ihToolbarPrefers(.toolbarItems)
