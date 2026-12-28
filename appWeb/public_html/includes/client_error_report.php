@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_scrub.php';   /* activityLogScrubPath() (#2401) */
+
 /**
  * client_error_report.php — validation, scrubbing + fingerprinting for the
  * global JS error-beacon endpoint (#1582)
@@ -157,7 +159,9 @@ function clientErrorScrub(string $s): string
     if ($s === null) $s = '';
     $s = preg_replace(CLIENT_ERROR_QUERY_SECRET_PATTERN, '$1[redacted]', $s);
     if ($s === null) $s = '';
-    return $s;
+    /* #2401 — a set-list edit link's secret in a path, message, source or stack line (/setlist/shared/<secret>)
+       is removed with the same function the request log uses. */
+    return activityLogScrubPath($s);
 }
 
 /**

@@ -205,6 +205,21 @@ ok(
 $payloadDifferentLine = ['m' => 'TypeError: x', 's' => '/js/app.js', 'l' => 43];
 ok('a different line number changes the fingerprint', clientErrorFingerprint($payloadA, 'alpha') !== clientErrorFingerprint($payloadDifferentLine, 'alpha'));
 
+/* --- #2401 (R2): a set-list edit link's secret never reaches a stored error report -------------------- */
+$slTok = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
+ok('the test token has the real 43-character shape', strlen($slTok) === 43);
+$slRep = clientErrorValidate([
+    'k' => 'error',
+    'm' => 'Failed to load https://ihymns.app/setlist/shared/' . $slTok . ' (404)',
+    's' => 'https://ihymns.app/setlist/shared/' . $slTok . '?x=1',
+    'r' => '//setlist//shared/' . $slTok,
+    'st' => ['at load (https://ihymns.app/setlist/shared%2F' . $slTok . ':10:5)', 'at /setlist/shared/' . $slTok],
+]);
+ok('a report that mentions a set-list link is still accepted', $slRep !== null);
+ok('no stored field (message, source, referrer, stack) holds the secret', $slRep !== null && !str_contains(json_encode($slRep), $slTok), json_encode($slRep));
+ok('the placeholder is there instead', $slRep !== null && str_contains($slRep['m'], '/setlist/shared/[token]') && str_contains($slRep['s'], '/setlist/shared/[token]'));
+ok('an ordinary path is unchanged', clientErrorScrub('/song/CP-0117') === '/song/CP-0117');
+
 if ($fail === 0) {
     echo "\nAll client-error-report assertions passed.\n";
     exit(0);

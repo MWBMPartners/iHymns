@@ -74,6 +74,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'transaction_fatal.php';
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'db_mysql.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'environment.php'; // canonical ihymns_environment()
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_scrub.php';   // set-list secret scrubbing (#2401)
 
 /* =========================================================================
  * DIRECT ACCESS PREVENTION
@@ -254,6 +255,9 @@ function logActivity(
     /* JSON-encode Details. Failed encode (e.g. unicode that doesn't
        round-trip) shouldn't kill the write — fall back to a sentinel. */
     if (!empty($details)) {
+        /* #2401 — a set-list edit link (share_id) or any edit-token-shaped value is hashed, and a set-list path
+           inside any string loses its secret, whatever the caller passed. */
+        $details = activityLogCleanDetails($details);
         $detailsJson = json_encode(
             $details,
             JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR
@@ -346,7 +350,7 @@ function logActivity(
 
         $actionTrim   = substr($action,     0, 50);
         $entityTrim   = substr($entityType, 0, 50);
-        $entityIdTrim = substr(activityLogScrubEntityId($entityId), 0, 50);
+        $entityIdTrim = substr(activityLogScrubEntityId($entityId, $entityType), 0, 50);
         $methodTrim   = substr($method,     0, 10);
         $duration     = $durationMs !== null ? max(0, $durationMs) : null;
         $proxyChainTrim = $proxyChain !== null ? substr($proxyChain, 0, 255) : null;
@@ -898,34 +902,7 @@ const ACTIVITY_LOG_QUERY_KEEP = [
 ];
 
 /** Parameter names that carry an id (never a typed word); a long value or a set-list call drops the value (S5). */
-const ACTIVITY_LOG_ID_KEYS = ['id' => 1, 'setlistid' => 1, 'entity_id' => 1, 'ids' => 1, 'song_id' => 1, 'songid' => 1];
-
-/** A normal id (a song id, an 8-character view link) is shorter than this; a secret edit link is 43 characters. */
-const ACTIVITY_LOG_PLAIN_ID_MAX = 20;
-
-/**
- * Replace the secret in a set-list share path (`/setlist/shared/<token>`) with a placeholder (S5, #2401 review).
- * An edit link's token is the key to the list, so it must not sit in the request log, the Referer or the path
- * column. Works on a bare path and on a whole address.
- *
- * @link https://www.php.net/manual/en/function.preg-replace.php
- */
-function activityLogScrubPath(string $path): string
-{
-    return (string)preg_replace('#(/setlist/shared/)[^/?\#\s]+#i', '$1[token]', $path);
-}
-
-/**
- * The value stored as EntityId. A long secret-looking id (a set-list edit token) becomes a short one-way
- * hash, so rows about the same list still match each other but the key is not kept (S5, #2401 review).
- */
-function activityLogScrubEntityId(string $entityId): string
-{
-    if (strlen($entityId) > ACTIVITY_LOG_PLAIN_ID_MAX && preg_match('/^[A-Za-z0-9_-]+$/', $entityId) === 1) {
-        return 'h:' . substr(hash('sha256', $entityId), 0, 12);
-    }
-    return $entityId;
-}
+const ACTIVITY_LOG_ID_KEYS = ['id' => 1, 'setlistid' => 1, 'entity_id' => 1, 'ids' => 1, 'song_id' => 1, 'songid' => 1, 'slug' => 1];
 
 /**
  * Reduce a Referer header to scheme, host and path (#2401). The query and fragment

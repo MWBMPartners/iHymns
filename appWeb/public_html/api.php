@@ -3168,7 +3168,7 @@ if ($action !== null) {
                     'setlist_title' => $setlistName,
                     'scope'         => $shareScope,
                     'owner_org_id'  => null,
-                ], ['source' => 'api', 'entity_id' => $shareId]);
+                ], ['source' => 'api', 'entity_id' => activityLogScrubEntityId($shareId, 'setlist')]);   /* #2401: an edit link's key is never stored, only its fingerprint */
             }
 
             /* #1791 G3/G4 — echo back what was actually STORED (not merely
@@ -15664,7 +15664,8 @@ if ($action !== null) {
 
                 $tokEditor = getAuthenticatedUser();
                 logActivity('setlist.token_update', 'setlist', (string)$tokSetlistId, [
-                    'share_id'   => $tokShareId,
+                    /* #2401 — the edit link is a secret: log its short fingerprint, never the key. */
+                    'share_id'   => activityLogScrubEntityId($tokShareId, 'setlist'),
                     'owner_id'   => (int)$tokOwnerUserId,
                     'editor_id'  => $tokEditor ? (int)$tokEditor['Id'] : null,
                     'song_count' => count($tokClean),
