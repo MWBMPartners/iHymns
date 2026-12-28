@@ -58,7 +58,8 @@ import {
     formatBytes,
     queueAudioCacheForSongbooks,
 } from './offline-ui.js';
-import { MOBILE_DATA_CHOICES, MOBILE_DATA_DEFAULT, readMobileDataSetting, downloadAllowedOnConnection } from './downloads.js';
+import { MOBILE_DATA_CHOICES, MOBILE_DATA_DEFAULT, readMobileDataSetting, downloadAllowedOnConnection, sendDownloadSettings } from './downloads.js';
+import { wireOfflineSwitches } from './offline-alerts.js';   /* #2416 W4 - finish alert and progress card switches */
 
 /**
  * Strict whitelist of localStorage keys that sync to the user's
@@ -1090,6 +1091,14 @@ export class Settings {
                 try { localStorage.setItem(STORAGE_OFFLINE_MOBILE_DATA, v); } catch { /* private mode: the choice lasts until the page closes */ }
             });
         }
+
+        /* "Tell me when a download finishes" and the Lock Screen card switch (#2416 W4). Both OFF unless turned on; they follow the account. */
+        wireOfflineSwitches(document, {
+            storage: localStorage,
+            notification: typeof Notification !== 'undefined' ? Notification : null,
+            syncStorage: (key) => { this.app.syncStorage(key); },
+            tellWorker: () => sendDownloadSettings(localStorage),
+        });
 
         /* Font size slider */
         const fontSlider = document.getElementById('setting-font-size');

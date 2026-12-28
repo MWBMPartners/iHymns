@@ -1,5 +1,5 @@
 {
-    "schemaVersion": 4,
+    "schemaVersion": 5,
     "entries": [
         {
             "id": "appearance.theme",
@@ -569,6 +569,42 @@
                 "from": 1
             },
             "maxItems": 50
+        },
+        {
+            "id": "offline.finishAlert",
+            "section": "offline",
+            "key": "finishAlert",
+            "type": "bool",
+            "default": false,
+            "scope": "account",
+            "platforms": [
+                "web"
+            ],
+            "sync": "profile_sync",
+            "cap": null,
+            "claim": false,
+            "clearAtSignOut": false,
+            "cookie": false,
+            "legacyWebKey": "ihymns_offline_finish_alert",
+            "since": 5
+        },
+        {
+            "id": "offline.progressPush",
+            "section": "offline",
+            "key": "progressPush",
+            "type": "bool",
+            "default": false,
+            "scope": "account",
+            "platforms": [
+                "web"
+            ],
+            "sync": "profile_sync",
+            "cap": null,
+            "claim": false,
+            "clearAtSignOut": false,
+            "cookie": false,
+            "legacyWebKey": "ihymns_offline_progress_push",
+            "since": 5
         },
         {
             "id": "history.searches",

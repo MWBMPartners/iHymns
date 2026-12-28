@@ -33,7 +33,7 @@ $appUrl = $app["Application"]["Website"]["URL"];
     </h1>
 
     <p class="text-muted small mb-4">
-        Last updated: 24 December 2026
+        Last updated: 28 December 2026
     </p>
 
     <!-- Overview -->
@@ -355,6 +355,24 @@ $appUrl = $app["Application"]["Website"]["URL"];
                 <li>Is stored locally in your browser's cache storage</li>
                 <li>Can be cleared at any time via Settings or your browser settings</li>
             </ul>
+            <p>
+                <strong>Downloads that keep going.</strong> Where your browser allows it, a songbook you chose to save for
+                offline use keeps downloading after you leave the page. Your browser does that work and shows its own progress
+                notice; nothing extra is sent to us. Settings, under <em>Offline and this device</em>, has two optional switches.
+                Both are off until you turn them on:
+            </p>
+            <ul>
+                <li><strong>Tell me when a download finishes:</strong> your browser asks for permission when you turn this on.
+                    The notice is made on your own device and nothing about it is sent to us.</li>
+                <li><strong>Let iHymns update the download card on my phone&rsquo;s Lock Screen:</strong> this is for the iHymns
+                    app on iPhone and iPad. If you turn it on, the app will tell our server which songbook is downloading, how
+                    many songs are saved and the address Apple gives for that card, never song titles. Until the apps do this,
+                    turning it on only saves your choice, and no download details are sent to us for it.</li>
+            </ul>
+            <p>
+                Both choices are saved with your other account settings when you are signed in and account settings are switched on,
+                so a second device of yours respects them.
+            </p>
         </div>
     </div>
 

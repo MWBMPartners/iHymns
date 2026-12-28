@@ -326,4 +326,26 @@ $cleanup = (string)file_get_contents($repo . '/appWeb/.sql/cleanup.php');
 chk('no clean-up job deletes runs-out exception rows', stripos($cleanup, 'tblCaptureExceptions') === false);
 chk('the page says the reason is private to administrators and the export leaves it out', stripos($text, 'a short reason that only administrators can see') !== false && isset(accountExportOmitColumns()['tblcaptureexceptions']['reason']));
 
+echo "11. the downloads paragraph (#2416 W4, D-128 answers 4 and 5)\n";
+/* The two switch names are read from the Settings page (not typed here) and must appear, word for word, in the privacy page;
+   the registry must say both are OFF by default; and "nothing is sent yet" must stay true: no file that talks to Apple's push
+   service may mention a download without asking offlineProgressPushAllowed() first. */
+$offAlert = preg_match('/id="setting-offline-finish-alert".*?<strong>(.*?)<\/strong>/s', $settings, $m1) ? trim(html_entity_decode($m1[1], ENT_QUOTES | ENT_HTML5, 'UTF-8')) : '';
+$offPush  = preg_match('/id="setting-offline-progress-push".*?<strong>(.*?)<\/strong>/s', $settings, $m2) ? trim(html_entity_decode($m2[1], ENT_QUOTES | ENT_HTML5, 'UTF-8')) : '';
+chk('Settings has both download switches, with names', $offAlert !== '' && $offPush !== '', $offAlert . ' | ' . $offPush);
+chk('the privacy page names the finish switch exactly as Settings does', $offAlert !== '' && str_contains($text, $offAlert));
+chk('the privacy page names the Lock Screen card switch exactly as Settings does', $offPush !== '' && str_contains($text, $offPush));
+$regA = profileRegistryEntry('offline', 'finishAlert'); $regP = profileRegistryEntry('offline', 'progressPush');
+chk('both switches are OFF by default in the registry, and the page says both are off until turned on', $regA !== null && $regP !== null && $regA['default'] === false && $regP['default'] === false && stripos($text, 'Both are off until you turn them on') !== false);
+chk('the page says where the switches are, and that place exists in Settings', stripos($text, 'Offline and this device') !== false && str_contains($settings, 'Offline and this device'));
+chk('the page says nothing is sent yet for the card switch', stripos($text, 'turning it on only saves your choice') !== false);
+$senders = [];
+foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($web . '/includes', FilesystemIterator::SKIP_DOTS)) as $fi) {
+    $pp = $fi->getPathname();
+    if (!$fi->isFile() || preg_match('~/(apns|fcm|web_push|live_activity_push)\.php$~', $pp) !== 1) { continue; }   /* the files that actually send pushes */
+    $src = (string)preg_replace('~/\*.*?\*/|(?<![:\'"])//[^\n]*~s', '', (string)file_get_contents($pp));
+    if (preg_match('/download|offline_|offlineProgress/i', $src) === 1 && !str_contains($src, 'offlineProgressPushAllowed(')) { $senders[] = substr($pp, strlen($repo) + 1); }
+}
+chk('no push code mentions downloads without first asking whether the person allowed it', $senders === [], implode(', ', $senders));
+
 exit($fail === 0 ? 0 : 1);

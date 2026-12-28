@@ -114,3 +114,52 @@ function offlineMissingResult(string $id, string $songbook, array $redirect, boo
     }
     return ['id' => $id, 'status' => 'unavailable'];
 }
+
+
+/* =========================================================================
+ * The person's two download switches (#2416 W4, D-128 answers 4 and 5)
+ *
+ * ELI5: two optional choices sit beside the downloads. "Tell me when a download
+ * finishes" is acted on by the device itself. "Let iHymns update the download card
+ * on my phone's Lock Screen" is the one the SERVER must obey: until a person has
+ * turned it on, nothing about their downloads may be sent to a card. Both start OFF.
+ *
+ * Detail: both are ordinary account settings (registry ids offline.finishAlert and
+ * offline.progressPush), saved and read through the existing account settings sync
+ * (`profile_sync`, listed by `profile_schema`) - that is their API twin; no separate
+ * action exists. The server reads them here. Anything unreadable counts as OFF
+ * (fail closed), so a database fault can never switch a push on.
+ *
+ * NOTHING SENDS YET. No code in this repository sends a download-progress push. Any
+ * future sender (plan steps A5 and A6) MUST ask offlineProgressPushAllowed() first;
+ * tests/php/test-offline-switches.php fails if a file that talks to Apple's push
+ * service mentions download progress without asking it.
+ * ========================================================================= */
+
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'profile_sync.php';   /* profileItemRead() */
+
+const OFFLINE_SWITCH_SECTION = 'offline';
+
+/**
+ * Is one of the person's offline switches on? Only a stored `true` counts.
+ *
+ * @param string $key 'finishAlert' or 'progressPush'
+ */
+function offlineSwitchOn(\mysqli $db, int $userId, string $key): bool
+{
+    if ($key !== 'finishAlert' && $key !== 'progressPush') {
+        return false;
+    }
+    try {
+        return profileItemRead($db, $userId, OFFLINE_SWITCH_SECTION, $key) === true;
+    } catch (\Throwable $e) {
+        error_log('[offline_download] could not read a download switch: ' . $e->getMessage());
+        return false;
+    }
+}
+
+/** May the server update this person's download progress card? Off unless they turned it on. */
+function offlineProgressPushAllowed(\mysqli $db, int $userId): bool
+{
+    return offlineSwitchOn($db, $userId, 'progressPush');
+}

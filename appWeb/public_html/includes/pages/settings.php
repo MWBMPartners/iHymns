@@ -1071,6 +1071,36 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'avatar.php';   /* #2300 W
                 <div class="settings-item-badge mt-2"><?= settingsBadge('device', 'This choice applies to this browser on this device.') ?></div>
             </div>
 
+            <!-- "Tell me when it finishes" (#2416 W4, D-128 answer 5). OFF unless turned on; the browser's permission question is asked only now. -->
+            <div class="settings-item form-check form-switch mt-2" data-settings-item="offline-finish-alert">
+                <input class="form-check-input" type="checkbox" id="setting-offline-finish-alert" role="switch"
+                       aria-describedby="setting-offline-finish-alert-help setting-offline-finish-alert-note">
+                <label class="form-check-label" for="setting-offline-finish-alert">
+                    <strong>Tell me when a download finishes</strong>
+                    <small class="text-muted d-block" id="setting-offline-finish-alert-help">
+                        Shows a short notice on this device when a songbook has finished saving and iHymns is not open.
+                        Your browser asks for permission when you turn this on. Nothing is sent to us.
+                    </small>
+                </label>
+                <div class="small text-danger" id="setting-offline-finish-alert-note" role="status"></div>
+                <div class="settings-item-badge mt-2"><?= settingsRegistryBadge('offline.finishAlert') ?></div>
+            </div>
+
+            <!-- The download progress card on a Lock Screen (#2416 W4, D-128 answer 4). OFF unless turned on. The website only stores the choice. -->
+            <div class="settings-item form-check form-switch mt-2" data-settings-item="offline-progress-push">
+                <input class="form-check-input" type="checkbox" id="setting-offline-progress-push" role="switch"
+                       aria-describedby="setting-offline-progress-push-help">
+                <label class="form-check-label" for="setting-offline-progress-push">
+                    <strong>Let iHymns update the download card on my phone&rsquo;s Lock Screen</strong>
+                    <small class="text-muted d-block" id="setting-offline-progress-push-help">
+                        For the iHymns app on iPhone and iPad. When this is on, the app tells our server which songbook is
+                        downloading and how far it has got (never song titles), so the card can keep counting while the app is
+                        asleep. The website does not use this choice.
+                    </small>
+                </label>
+                <div class="settings-item-badge mt-2"><?= settingsRegistryBadge('offline.progressPush') ?></div>
+            </div>
+
                 <!-- Auto-update toggle (#132) -->
                 <div class="settings-item form-check form-switch mt-2" data-settings-item="auto-update-songs">
                     <input class="form-check-input"

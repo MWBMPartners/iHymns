@@ -79,8 +79,8 @@ declare(strict_types=1);
 
 /* ===== The vocabularies. The test checks every entry uses only these. ===== */
 
-/** Bump when an entry is ADDED (never for a change to an existing one). Version 2 (PR 2b, #2177) added the `map` type and four entries. Version 3 (#2300 W14) added `privacy.pauseHistory`. Version 4 (#2300 W3) added `privacy.resetHelpAsked`. */
-const PROFILE_REGISTRY_SCHEMA_VERSION = 4;
+/** Bump when an entry is ADDED (never for a change to an existing one). Version 2 (PR 2b, #2177) added the `map` type and four entries. Version 3 (#2300 W14) added `privacy.pauseHistory`. Version 4 (#2300 W3) added `privacy.resetHelpAsked`. Version 5 (#2416 W4) added `offline.finishAlert` and `offline.progressPush`. */
+const PROFILE_REGISTRY_SCHEMA_VERSION = 5;
 
 const PROFILE_TYPES     = ['bool', 'int', 'float', 'enum', 'string', 'json', 'list', 'map'];
 const PROFILE_SCOPES    = ['device', 'account', 'shared'];
@@ -271,6 +271,20 @@ function profileRegistry(): array
         _profileAccount('privacy', 'resetHelpAsked', 'list', [
             'item' => ['type' => 'int', 'min' => 1, 'max' => 2147483647, 'step' => 1, 'from' => 1], 'maxItems' => 50, 'cap' => 50,
             'platforms' => ['web'], 'default' => null, 'legacyWebKey' => 'ihymns_reset_help_asked', 'since' => 4,
+        ]),
+        /* #2416 W4, schema version 5 (D-128 answers 4 and 5): the person's two offline-download switches. BOTH default to OFF
+           and are only ever turned on by the person. They follow the account so a second device honours the same choice.
+           offline.finishAlert: "Tell me when it finishes" - a notice on THIS device when a download ends and iHymns is not on
+           screen. The browser's or phone's own permission is asked only when the person turns it on; nothing is sent to us.
+           offline.progressPush: let our server update the download progress card on a Lock Screen while the app is asleep. It
+           needs the phone to tell the server the songbook name, the counts and a card address (never a song title), which is why
+           it is a separate switch and is stated on the privacy page. Used by the iPhone and iPad app; the website only stores the
+           choice, and nothing is sent yet. Web only for now: the Apple app gains its binding with its own steps (A5, A6). */
+        _profileAccount('offline', 'finishAlert', 'bool', [
+            'default' => false, 'platforms' => ['web'], 'legacyWebKey' => 'ihymns_offline_finish_alert', 'since' => 5,
+        ]),
+        _profileAccount('offline', 'progressPush', 'bool', [
+            'default' => false, 'platforms' => ['web'], 'legacyWebKey' => 'ihymns_offline_progress_push', 'since' => 5,
         ]),
         /* The recent searches themselves. Only ever sent while privacy.syncSearchHistory is on; cleared at sign-out. */
         _profileAccount('history', 'searches', 'list', [

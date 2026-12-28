@@ -9818,6 +9818,13 @@ paths:
         songbooks, the key and capo chosen for each song, and so on. The list of what
         counts, and what values are allowed, is the `profile_schema` answer.
 
+        Two of them are the person's offline-download switches (#2416 W4, D-128):
+        `offline.finishAlert` ("Tell me when a download finishes") and
+        `offline.progressPush` (let the server update the download progress card on a
+        Lock Screen). Both are true/false and **off** until the person turns them on.
+        They are read from here by the server; nothing sends a download card push yet.
+        There is deliberately no separate action for them.
+
         Every accepted change gets the next number of a per-person counter (its
         `version`), in the order changes reached the server; a device clock is never
         used. A read returns the changes with a version **above** the `cursor`, oldest
