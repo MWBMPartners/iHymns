@@ -259,7 +259,9 @@ $fullyPublicDomain  = $lyricsPublicDomain && $musicPublicDomain;
    ETag/SW cache and sends Cache-Control: private, no-store (#1769 P3 Commit E) —
    never personalise the shared cache (rule #6). Off, the whole block is skipped. */
 /* #2418 — the screenshot notices for this song (a notice only; nothing is blocked). They depend ONLY on the
-   song's confirmed public-domain facts, never on who is reading, so they are safe in the shared page copy. */
+   song's confirmed public-domain facts, never on who is reading, so they are safe in the shared page copy.
+   A half that is TICKED public domain (even before somebody has confirmed it) shows no copyright notice: the page
+   already says "public domain" for it, and it must never say both (#2418 review). */
 $captureNotices = ['words' => null, 'music' => null];
 try {
     require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'capture_protection.php';
@@ -1604,7 +1606,7 @@ try {
             </div>
         <?php endforeach; ?>
     </div>
-    <?php if (!$lyricsGated && $captureNotices['words'] !== null && !empty($components)): ?>
+    <?php if (!$lyricsGated && $captureNotices['words'] !== null && !$lyricsPublicDomain && !empty($components)): ?>
         <p class="capture-notice small text-body-secondary mt-2 mb-0" role="note" id="capture-notice-words">
             <i class="fa-regular fa-copyright me-1" aria-hidden="true"></i><?= htmlspecialchars($captureNotices['words']) ?>
         </p>
@@ -1877,7 +1879,7 @@ try {
             Recordings &amp; resources
         </h2>
 
-        <?php if (!empty($mediaByKind['sheet-music']) && $captureNotices['music'] !== null): ?>
+        <?php if (!empty($mediaByKind['sheet-music']) && $captureNotices['music'] !== null && !$musicPublicDomain): ?>
             <p class="capture-notice small text-body-secondary mb-3" role="note" id="capture-notice-music">
                 <i class="fa-regular fa-copyright me-1" aria-hidden="true"></i><?= htmlspecialchars($captureNotices['music']) ?>
             </p>
