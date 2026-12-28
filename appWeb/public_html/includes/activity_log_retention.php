@@ -39,6 +39,9 @@ declare(strict_types=1);
  *     the list, or unknown (treated as personal data). The list is the tblAppSettings key
  *     `activity_log_personal_data_regions` (comma-separated ISO country codes), a Global Admin setting;
  *     the default is the UK and the EU/EEA.
+ *   - Set-list secrets (`activityLogRetentionRun` pass 2b): rows of ANY age whose requested path, Referer,
+ *     Details.path, Details.share_id or set-list EntityId still hold the secret part of an edit link have it
+ *     replaced by a placeholder or a short fingerprint (the same rule the live log now follows).
  *   - Each applied change writes a line to tblActivityLogRetentionRuns (kind, rule, plain reason, country,
  *     age limit, rows). Apply REFUSES to run if that table is missing, so no change is ever unexplained.
  *   - A dry run changes nothing and writes nothing.
@@ -48,6 +51,8 @@ declare(strict_types=1);
  *
  * @link https://www.php.net/manual/en/function.inet-pton.php
  */
+
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_scrub.php';   /* the set-list secret length constants (#2401) */
 
 /** Default age limit, in days, for account-linked data and for full network addresses (D-116, D-117). */
 const ACTIVITY_LOG_RETENTION_DEFAULT_DAYS = 90;
@@ -75,7 +80,23 @@ const ACTIVITY_LOG_RETENTION_DETAIL_KEYS = [
     'username', 'email', 'user', 'login', 'identifier', 'query', 'display_name', 'displayName', 'name_used',
     'admin', 'user_id', 'userId', 'target_user', 'target_user_id', 'owner_id', 'ownerId', 'member_id', 'actor_id',
     'adminEmail', 'newEmail', 'new_email', 'old_email', 'target_email',
+    /* second Opus review, R4: read from the real logActivity() calls */
+    'attempted', 'lookup', 'by', 'collaborator_username', 'collaborator_id', 'acting_user_id', 'actor', 'editor_id', 'created_by',
 ];
+
+/** Person-like keys one level down (a rename writes before/after), removed the same way. Paths are `parent.key`. */
+const ACTIVITY_LOG_RETENTION_DETAIL_PATHS = [
+    'before.username', 'after.username', 'before.email', 'after.email',
+];
+
+/** Keys that are NOT personal on a musician or songbook line (an id of a band member, an identifier such as a catalogue code). */
+const ACTIVITY_LOG_RETENTION_CONTENT_SAFE_KEYS = ['member_id', 'identifier'];
+
+/** Rows about these things hold song or catalogue facts: an email-like piece of text is replaced, not the whole Details. */
+const ACTIVITY_LOG_RETENTION_CONTENT_ENTITY_TYPES = ['song', 'songbook', 'musician', 'tune', 'publisher', 'work', 'catalogue', 'tag', 'place'];
+
+/** Rows of this action hold lyric text that may look like an email by chance; never blanked for that reason. */
+const ACTIVITY_LOG_RETENTION_EMAIL_EXEMPT_ACTIONS = ['lyrics.enrichment_orphaned'];
 
 /** The most rows one UPDATE touches, so a long lock never blocks new log lines (S3 of the #2401 review). */
 const ACTIVITY_LOG_RETENTION_BATCH = 5000;
@@ -175,11 +196,24 @@ function activityLogRetentionRecordReady(\mysqli $db): bool
     }
 }
 
-/** SQL for the email-like test on the Details text (MySQL and MariaDB both). */
+/** SQL for the email-like test on the Details text (MySQL and MariaDB both). Lyric-orphan lines are never blanked for it. */
 function _activityLogRetentionEmailTest(): string
 {
-    return "CAST(`Details` AS CHAR) REGEXP '" . ACTIVITY_LOG_RETENTION_EMAIL_REGEXP . "'";
+    $exempt = implode(', ', array_map(static fn(string $a): string => "'" . $a . "'", ACTIVITY_LOG_RETENTION_EMAIL_EXEMPT_ACTIONS));
+    return "(`Action` NOT IN ({$exempt}) AND CAST(`Details` AS CHAR) REGEXP '" . ACTIVITY_LOG_RETENTION_EMAIL_REGEXP . "')";
 }
+
+/** Quote a list of names as a SQL list of JSON paths: `'$.a', '$.b'`. A name with a dot is a nested path. */
+function _activityLogRetentionJsonPaths(array $names): string
+{
+    return implode(', ', array_map(static fn(string $k): string => "'$." . $k . "'", $names));
+}
+
+/** Matches a set-list share path that still holds its secret (an already replaced `[token]` does not match). */
+const ACTIVITY_LOG_RETENTION_SETLIST_PATH_REGEXP = '(?i)/+setlist/+shared(/|%2[fF])+[A-Za-z0-9_.~%-]+';
+
+/** What replaces the whole matched path. */
+const ACTIVITY_LOG_RETENTION_SETLIST_PATH_REPLACEMENT = '/setlist/shared/[token]';
 
 /**
  * The country condition for the address pass: on the list, or not known.
@@ -194,20 +228,24 @@ function _activityLogRetentionCountryCondition(array $regions): array
 }
 
 /**
- * Count, or change, the rows that match, in small steps by `Id` so no single UPDATE holds a long lock
- * (new log lines keep going in). Each step takes at most $batch matching rows, found in `Id` order.
- * A row stops matching once changed, so a second run finds nothing.
+ * Count, or change, the rows that match, in small steps by `Id`. Each step first reads the `Id`s of at most
+ * $batch matching rows (in `Id` order, after the last one done), then changes exactly those rows with
+ * `WHERE Id IN (...)`, so the lock covers only rows that match and new log lines keep going in
+ * (second Opus review, small item a). A row stops matching once changed, so a second run finds nothing.
  *
- * @param string $cond  WHERE text with exactly one `?` (the age limit in days).
- * @param string $set   SET text.
- * @param int    $maxBatch Receives the largest number of rows any one step touched.
+ * @param string   $cond  WHERE text with exactly one `?` (the age limit in days), or none when $days is null.
+ * @param string   $set   SET text.
+ * @param int|null $days  The age limit, or null when the condition has no age part.
+ * @param int      $maxBatch Receives the largest number of rows any one step touched.
  * @return int Rows counted (dry run) or changed (real run).
  */
-function _activityLogRetentionBatched(\mysqli $db, bool $apply, string $cond, string $set, int $days, int $batch, int &$maxBatch): int
+function _activityLogRetentionBatched(\mysqli $db, bool $apply, string $cond, string $set, ?int $days, int $batch, int &$maxBatch): int
 {
     if (!$apply) {
         $st = $db->prepare("SELECT COUNT(*) FROM `tblActivityLog` WHERE {$cond}");
-        $st->bind_param('i', $days);
+        if ($days !== null) {
+            $st->bind_param('i', $days);
+        }
         $st->execute();
         $n = (int)$st->get_result()->fetch_row()[0];
         $st->close();
@@ -216,23 +254,26 @@ function _activityLogRetentionBatched(\mysqli $db, bool $apply, string $cond, st
     $total = 0;
     $lastId = 0;
     while (true) {
-        $st = $db->prepare("SELECT MAX(`Id`) FROM (SELECT `Id` FROM `tblActivityLog` WHERE `Id` > ? AND {$cond} ORDER BY `Id` LIMIT {$batch}) AS `b`");
-        $st->bind_param('ii', $lastId, $days);
+        $st = $db->prepare("SELECT `Id` FROM `tblActivityLog` WHERE `Id` > ? AND {$cond} ORDER BY `Id` LIMIT {$batch}");
+        if ($days !== null) {
+            $st->bind_param('ii', $lastId, $days);
+        } else {
+            $st->bind_param('i', $lastId);
+        }
         $st->execute();
-        $upper = $st->get_result()->fetch_row()[0];
+        $ids = array_map(static fn(array $r): int => (int)$r[0], $st->get_result()->fetch_all(MYSQLI_NUM));
         $st->close();
-        if ($upper === null) {
+        if ($ids === []) {
             break;
         }
-        $upper = (int)$upper;
-        $up = $db->prepare("UPDATE `tblActivityLog` SET {$set} WHERE `Id` > ? AND `Id` <= ? AND {$cond}");
-        $up->bind_param('iii', $lastId, $upper, $days);
+        $marks = implode(',', array_fill(0, count($ids), '?'));
+        $up = $db->prepare("UPDATE `tblActivityLog` SET {$set} WHERE `Id` IN ({$marks})");
+        $up->bind_param(str_repeat('i', count($ids)), ...$ids);
         $up->execute();
-        $n = (int)$up->affected_rows;
         $up->close();
-        $total += $n;
-        $maxBatch = max($maxBatch, $n);
-        $lastId = $upper;
+        $total += count($ids);
+        $maxBatch = max($maxBatch, count($ids));
+        $lastId = max($ids);
     }
     return $total;
 }
@@ -245,7 +286,7 @@ function _activityLogRetentionBatched(\mysqli $db, bool $apply, string $cond, st
  * @param int     $batch most rows one UPDATE may touch (a test passes a small number).
  * @return array{
  *   mode:string, accountDays:int, ipDays:int, regions:list<string>,
- *   accountRows:int, queryRows:int, ipRows:int, ipByCountry:array<string,int>,
+ *   accountRows:int, queryRows:int, tokenRows:int, ipRows:int, ipByCountry:array<string,int>,
  *   recordReady:bool, refused:?string, maxBatch:int
  * }
  */
@@ -257,7 +298,7 @@ function activityLogRetentionRun(\mysqli $db, bool $apply, int $batch = ACTIVITY
     $ready       = activityLogRetentionRecordReady($db);
     $summary = [
         'mode' => $apply ? 'apply' : 'dry-run', 'accountDays' => $accountDays, 'ipDays' => $ipDays,
-        'regions' => $regions, 'accountRows' => 0, 'queryRows' => 0, 'ipRows' => 0, 'ipByCountry' => [],
+        'regions' => $regions, 'accountRows' => 0, 'queryRows' => 0, 'tokenRows' => 0, 'ipRows' => 0, 'ipByCountry' => [],
         'recordReady' => $ready, 'refused' => null, 'maxBatch' => 0,
     ];
     if ($apply && !$ready) {
@@ -274,20 +315,33 @@ function activityLogRetentionRun(\mysqli $db, bool $apply, int $batch = ACTIVITY
        EntityId and Details can hold the typed username or email (S1 of the #2401 review). */
     $emailTest = _activityLogRetentionEmailTest();
     $emailEntity = "`EntityId` REGEXP '" . ACTIVITY_LOG_RETENTION_EMAIL_REGEXP . "'";
-    $detectKeys = implode(', ', array_map(static fn(string $k): string => "'$." . $k . "'",
-        array_values(array_diff(ACTIVITY_LOG_RETENTION_DETAIL_KEYS, ['query']))));
-    $removes = implode(', ', array_map(static fn(string $k): string => "'$." . $k . "'", ACTIVITY_LOG_RETENTION_DETAIL_KEYS));
+    $allKeys     = array_values(array_diff(ACTIVITY_LOG_RETENTION_DETAIL_KEYS, ['query']));
+    $safeKeys    = array_values(array_diff($allKeys, ACTIVITY_LOG_RETENTION_CONTENT_SAFE_KEYS));
+    $detectCore  = _activityLogRetentionJsonPaths(array_merge($safeKeys, ACTIVITY_LOG_RETENTION_DETAIL_PATHS));
+    $detectSafe  = _activityLogRetentionJsonPaths(ACTIVITY_LOG_RETENTION_CONTENT_SAFE_KEYS);
+    $removeAll   = _activityLogRetentionJsonPaths(array_merge(ACTIVITY_LOG_RETENTION_DETAIL_KEYS, ACTIVITY_LOG_RETENTION_DETAIL_PATHS));
+    $removeSafe  = _activityLogRetentionJsonPaths(array_merge(
+        array_values(array_diff(ACTIVITY_LOG_RETENTION_DETAIL_KEYS, ACTIVITY_LOG_RETENTION_CONTENT_SAFE_KEYS)),
+        ACTIVITY_LOG_RETENTION_DETAIL_PATHS));
+    $contentTypes = "'" . implode("', '", ACTIVITY_LOG_RETENTION_CONTENT_ENTITY_TYPES) . "'";
+    /* member_id and identifier are not personal on a musician or songbook line, so those two kinds keep them. */
+    $rm = "IF(`EntityType` IN ('musician', 'songbook'), JSON_REMOVE(`Details`, {$removeSafe}), JSON_REMOVE(`Details`, {$removeAll}))";
     $acctCond = "`CreatedAt` < DATE_SUB(UTC_TIMESTAMP(6), INTERVAL ? DAY) AND ("
         . "`UserId` IS NOT NULL"
         . " OR (`EntityType` = 'user' AND `EntityId` <> '')"
         . " OR {$emailEntity}"
-        . " OR (`Details` IS NOT NULL AND (JSON_CONTAINS_PATH(`Details`, 'one', {$detectKeys}) OR {$emailTest}))"
+        . " OR (`Details` IS NOT NULL AND (JSON_CONTAINS_PATH(`Details`, 'one', {$detectCore})"
+        . " OR (`EntityType` NOT IN ('musician', 'songbook') AND JSON_CONTAINS_PATH(`Details`, 'one', {$detectSafe}))"
+        . " OR {$emailTest}))"
         . ")";
-    /* SET runs left to right and later parts see earlier changes, so UserAgent is decided before UserId is cleared. */
+    /* SET runs left to right and later parts see earlier changes, so UserAgent is decided before UserId is cleared.
+       An email-like piece of text blanks the whole Details, except on song and catalogue lines, where only the email
+       text itself is replaced. */
     $acctSet = "`Details` = CASE
                            WHEN `Details` IS NULL THEN NULL
+                           WHEN {$emailTest} AND `EntityType` IN ({$contentTypes}) THEN REGEXP_REPLACE(CAST({$rm} AS CHAR), '" . ACTIVITY_LOG_RETENTION_EMAIL_REGEXP . "', '[removed]')
                            WHEN {$emailTest} THEN JSON_OBJECT('blanked', 'account_data')
-                           ELSE JSON_REMOVE(`Details`, {$removes})
+                           ELSE {$rm}
                        END,
                        `UserAgent` = CASE WHEN `UserId` IS NOT NULL THEN '' ELSE `UserAgent` END,
                        `EntityId` = CASE WHEN `EntityType` = 'user' OR {$emailEntity} THEN '' ELSE `EntityId` END,
@@ -306,6 +360,32 @@ function activityLogRetentionRun(\mysqli $db, bool $apply, int $batch = ACTIVITY
         activityLogRetentionRecord($db, 'query_words_removed', 'account_data_days',
             "The stored request-line query (which before #2401 could hold typed search words) was removed from rows older than {$accountDays} days.",
             null, $accountDays, $summary['queryRows']);
+    }
+
+    /* ---- 2b. Set-list secrets in older lines (any age) ---------------------------------------- */
+    /* A set-list edit link is a key to the list. Lines written before the secret was kept out of the log may hold it in
+       the requested path, the Referer, Details.path, Details.share_id or the EntityId of a set-list line. */
+    $re   = ACTIVITY_LOG_RETENTION_SETLIST_PATH_REGEXP;
+    $repl = ACTIVITY_LOG_RETENTION_SETLIST_PATH_REPLACEMENT;
+    $dPath = "JSON_UNQUOTE(JSON_EXTRACT(`Details`, '$.path'))";
+    $dShare = "JSON_UNQUOTE(JSON_EXTRACT(`Details`, '$.share_id'))";
+    $entityHit = "(`EntityType` IN ('setlist', 'share', 'setlist_share') AND CHAR_LENGTH(`EntityId`) >= " . ACTIVITY_LOG_SECRET_ID_MIN . " AND `EntityId` REGEXP '^[A-Za-z0-9_-]+$')";
+    $tokCond = "(`RequestPath` REGEXP '{$re}' OR `Referrer` REGEXP '{$re}'"
+        . " OR (`Details` IS NOT NULL AND (CAST({$dPath} AS CHAR) REGEXP '{$re}' OR CHAR_LENGTH({$dShare}) > " . ACTIVITY_LOG_PLAIN_ID_MAX . "))"
+        . " OR {$entityHit})";
+    $pathFixed = "IF(CAST({$dPath} AS CHAR) REGEXP '{$re}', JSON_SET(`Details`, '$.path', REGEXP_REPLACE({$dPath}, '{$re}', '{$repl}')), `Details`)";
+    $tokSet = "`RequestPath` = REGEXP_REPLACE(`RequestPath`, '{$re}', '{$repl}'),
+               `Referrer` = REGEXP_REPLACE(`Referrer`, '{$re}', '{$repl}'),
+               `Details` = IF(`Details` IS NULL, NULL,
+                              IF(CHAR_LENGTH({$dShare}) > " . ACTIVITY_LOG_PLAIN_ID_MAX . ",
+                                 JSON_SET({$pathFixed}, '$.share_id', CONCAT('h:', LEFT(SHA2({$dShare}, 256), 12))),
+                                 {$pathFixed})),
+               `EntityId` = IF({$entityHit}, CONCAT('h:', LEFT(SHA2(`EntityId`, 256), 12)), `EntityId`)";
+    $summary['tokenRows'] = _activityLogRetentionBatched($db, $apply, $tokCond, $tokSet, null, $batch, $summary['maxBatch']);
+    if ($apply && $summary['tokenRows'] > 0) {
+        activityLogRetentionRecord($db, 'set_list_secret_removed', 'set_list_secret',
+            'The secret part of a shared set-list link (in the requested path, the page you came from, the path or share id kept with a line, or the id of a set-list line) was replaced by a placeholder or a short fingerprint, on rows of any age.',
+            null, 0, $summary['tokenRows']);
     }
 
     /* ---- 3. Shorten network addresses where the law treats them as personal data ---------------- */
@@ -403,6 +483,8 @@ function activityLogRetentionSummaryText(array $s): string
         . ($s['mode'] === 'apply' ? 'blanked' : 'would be blanked');
     $lines[] = "Typed-word request lines older than {$s['accountDays']} days: {$s['queryRows']} row(s) "
         . ($s['mode'] === 'apply' ? 'cleared' : 'would be cleared');
+    $lines[] = "Set-list link secrets in any older line: {$s['tokenRows']} row(s) "
+        . ($s['mode'] === 'apply' ? 'cleaned' : 'would be cleaned');
     $lines[] = "Network addresses older than {$s['ipDays']} days: {$s['ipRows']} row(s) "
         . ($s['mode'] === 'apply' ? 'shortened' : 'would be shortened');
     foreach ($s['ipByCountry'] as $cc => $n) {

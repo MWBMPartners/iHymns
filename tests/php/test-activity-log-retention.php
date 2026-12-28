@@ -91,8 +91,12 @@ chk('a set-list API call keeps no id', !str_contains(activityLogScrubQuery('acti
 chk('any long id on another action is not kept', !str_contains(activityLogScrubQuery('action=song_detail&id=' . $tok), $tok));
 chk('a normal short id is still kept', activityLogScrubQuery('action=song_detail&id=CP-0117') === 'action=song_detail&id=CP-0117');
 chk('the Referer drops the token too', activityLogScrubReferrer('https://ihymns.app/setlist/shared/' . $tok . '?x=1') === 'https://ihymns.app/setlist/shared/[token]');
-chk('an EntityId token becomes a short stable hash', ($h1 = activityLogScrubEntityId($tok)) !== $tok && str_starts_with($h1, 'h:') && strlen($h1) < 20 && $h1 === activityLogScrubEntityId($tok));
-chk('a normal short EntityId is unchanged', activityLogScrubEntityId('CP-0117') === 'CP-0117' && activityLogScrubEntityId('42') === '42');
+chk('an EntityId token on a set-list row becomes a short stable hash', ($h1 = activityLogScrubEntityId($tok, 'setlist')) !== $tok && str_starts_with($h1, 'h:') && strlen($h1) < 20 && $h1 === activityLogScrubEntityId($tok, 'setlist'));
+chk('a normal short EntityId is unchanged', activityLogScrubEntityId('CP-0117', 'setlist') === 'CP-0117' && activityLogScrubEntityId('42', 'setlist') === '42');
+chk('R3: a long name on a settings row or a database row is NOT hashed', activityLogScrubEntityId('search_visibility_channels_and_a_long_name_xyz', 'app_setting') === 'search_visibility_channels_and_a_long_name_xyz' && activityLogScrubEntityId('migrate-activity-log-retention-audit-more-x.php', 'database') === 'migrate-activity-log-retention-audit-more-x.php' && activityLogScrubEntityId($tok, '') === $tok);
+chk('R3: a 39-character id on a set-list row is kept (below the 40 limit); 40 is hashed', activityLogScrubEntityId(str_repeat('a', 39), 'setlist') === str_repeat('a', 39) && str_starts_with(activityLogScrubEntityId(str_repeat('a', 40), 'setlist'), 'h:'));
+chk('E: an encoded slash and doubled slashes in the path are caught', activityLogScrubPath('/setlist/shared%2F' . $tok) === '/setlist/shared%2F[token]' && activityLogScrubPath('//setlist//shared/' . $tok) === '//setlist//shared/[token]' && !str_contains(activityLogScrubPath('/SetList/Shared%2f' . $tok), $tok));
+chk('E: a long slug is not kept in the request line', !str_contains(activityLogScrubQuery('page=song&slug=' . str_repeat('x', 30)), str_repeat('x', 30)) && activityLogScrubQuery('page=song&slug=amazing-grace') === 'page=song&slug=amazing-grace');
 $_SERVER['REQUEST_URI'] = '/setlist/shared/' . $tok . '?action=setlist_get&id=' . $tok;
 $_SERVER['HTTP_REFERER'] = 'https://ihymns.app/setlist/shared/' . $tok;
 activityLogWriteRequestLine('web', microtime(true));
@@ -100,6 +104,17 @@ logActivity('setlist.share_create', 'setlist', $tok, ['name' => 'Sunday', 'scope
 $tokRows = $db->query("SELECT CONCAT_WS('|', IFNULL(Details,''), IFNULL(Referrer,''), IFNULL(RequestPath,''), EntityId) FROM tblActivityLog ORDER BY Id DESC LIMIT 2")->fetch_all(MYSQLI_NUM);
 chk('no stored column of the real request line or the share row holds the token', !str_contains(json_encode($tokRows), $tok), json_encode($tokRows));
 chk('the share row has the hash as EntityId', str_contains(json_encode($tokRows), 'h:'));
+
+/* R1: the real token-update row, and logActivity() cleaning a share id whatever the caller passes */
+logActivity('setlist.token_update', 'setlist', 'sl-1', ['share_id' => $tok, 'owner_id' => 4, 'nested' => ['shareId' => $tok, 'link' => 'https://ihymns.app/setlist/shared/' . $tok], 'loose' => $tok, 'view' => 'a1b2c3d4']);
+$r1 = (string)one($db, "SELECT Details FROM tblActivityLog WHERE Action = 'setlist.token_update' ORDER BY Id DESC LIMIT 1");
+chk('R1: the real stored row holds no token anywhere (share_id, nested shareId, a link, a loose value)', !str_contains($r1, $tok) && str_contains($r1, '"share_id":"h:') && str_contains($r1, '"shareId":"h:') && str_contains($r1, '/setlist/shared/[token]') && str_contains($r1, '"view":"a1b2c3d4"'), $r1);
+/* R3 on real rows */
+logActivity('admin.setting_update', 'app_setting', 'content_gating_enabled');
+logActivity('admin.setting_update', 'app_setting', 'search_visibility_channels_and_a_long_name_xyz');
+logActivity('admin.database_script', 'database', 'migrate-activity-log-retention-audit-more-xx.php');
+$ent = $db->query("SELECT EntityId FROM tblActivityLog WHERE Action IN ('admin.setting_update','admin.database_script') ORDER BY Id")->fetch_all(MYSQLI_NUM);
+chk('R3: real settings and database rows keep their readable ids', json_encode(array_column($ent, 0)) === json_encode(['content_gating_enabled', 'search_visibility_channels_and_a_long_name_xyz', 'migrate-activity-log-retention-audit-more-xx.php']), json_encode($ent));
 
 /* ---- B. Shortening ----------------------------------------------------------------------------- */
 echo "\nB. shortening an address\n";
@@ -229,6 +244,54 @@ $small = activityLogRetentionRun($db, true, 3);
 chk('every step touched at most 3 rows (the cap), yet all rows were done', $small['maxBatch'] > 0 && $small['maxBatch'] <= 3 && $small['accountRows'] === 8 && $small['queryRows'] === 8 && $small['ipRows'] === 16, json_encode($small));
 chk('the real cap is 5000', ACTIVITY_LOG_RETENTION_BATCH === 5000);
 chk('nothing is left to do after the small steps', (int)one($db, "SELECT COUNT(*) FROM tblActivityLog WHERE UserId IS NOT NULL OR IpProxyChAin IS NOT NULL OR Details LIKE '%query%'") === 0);
+
+
+echo "\nF. second review: nested keys, content rows, set-list secrets in older rows, step shape\n";
+function insf(\mysqli $db, string $age, string $action, string $etype, string $eid, ?string $details, ?string $path = null, ?string $ref = null): int
+{
+    $st = $db->prepare("INSERT INTO tblActivityLog (UserId, Action, EntityType, EntityId, Result, Details, IpAddress, UserAgent, Country, RequestPath, Referrer, CreatedAt)
+                        VALUES (NULL, ?, ?, ?, 'success', ?, '198.51.100.1', 'Agent/9', 'US', ?, ?, DATE_SUB(UTC_TIMESTAMP(6), INTERVAL {$age} DAY))");
+    $st->bind_param('ssssss', $action, $etype, $eid, $details, $path, $ref);
+    $st->execute();
+    $id = (int)$st->insert_id;
+    $st->close();
+    return $id;
+}
+$db->query('DELETE FROM tblActivityLog');
+$gf = static fn(int $id): array => $db->query("SELECT EntityId, Details, RequestPath, Referrer FROM tblActivityLog WHERE Id = {$id}")->fetch_assoc();
+$f1 = insf($db, '120', 'auth.username_change', 'user', '', '{"before":{"username":"pat"},"after":{"username":"patty"},"reason":"x"}');
+$f2 = insf($db, '120', 'account.email_change', 'user', '', '{"before":{"email":"p**@e***.test"},"after":{"email":"q**@e***.test","confirmed":false},"actor":7}');
+$f3 = insf($db, '120', 'auth.username_change', 'user', '', '{"reason":"taken","attempted":"patty","lookup":"pat","by":"admin1","collaborator_username":"sam","collaborator_id":5,"acting_user_id":3,"editor_id":9,"created_by":8,"keep":"yes"}');
+$f4 = insf($db, '120', 'lyrics.enrichment_orphaned', 'song', 'CP-0117', '{"line":"write to john@example.test for more","count":3}');
+$f5 = insf($db, '120', 'song.update', 'song', 'CP-0117', '{"note":"contact john@example.test please","keep":"yes","username":"pat"}');
+$f6 = insf($db, '120', 'api.admin.musician.member_add', 'musician', '12', '{"member_id":44,"identifier":"CCLI-9","username":"pat","keep":"yes"}');
+$f7 = insf($db, '120', 'api.admin.group.member_add', 'group', '12', '{"member_id":44,"keep":"yes"}');
+$ff = activityLogRetentionRun($db, true);
+$r = $gf($f1)['Details']; chk('F1: before.username and after.username are gone, harmless keys stay', !str_contains((string)$r, 'pat') && str_contains((string)$r, '"reason"'), (string)$r);
+$r = $gf($f2)['Details']; chk('F2: before.email and after.email and actor are gone, "confirmed" stays', !str_contains((string)$r, 'e***') && !str_contains((string)$r, 'actor') && str_contains((string)$r, 'confirmed'), (string)$r);
+$r = (string)$gf($f3)['Details']; chk('F3: attempted, lookup, by, collaborator_*, acting_user_id, editor_id, created_by are gone, "keep" stays', !preg_match('/patty|"pat"|admin1|sam|collaborator|acting_user_id|editor_id|created_by|lookup|attempted/', $r) && str_contains($r, '"keep"'), $r);
+$r = (string)$gf($f4)['Details']; chk('F4: a lyrics.enrichment_orphaned line is never blanked for an email-like lyric', str_contains($r, 'john@example.test') && str_contains($r, '"count"'), $r);
+$r = (string)$gf($f5)['Details']; chk('F5: on a song line only the email text is replaced, the rest of Details stays; the username is gone', !str_contains($r, 'john@') && str_contains($r, '[removed]') && str_contains($r, '"keep"') && !str_contains($r, 'pat"') && !str_contains($r, 'blanked'), $r);
+$r = (string)$gf($f6)['Details']; chk('F6: on a musician line member_id and identifier are kept, the username is gone', str_contains($r, '"member_id"') && str_contains($r, 'CCLI-9') && !str_contains($r, 'pat') && str_contains($r, '"keep"'), $r);
+$r = (string)$gf($f7)['Details']; chk('F7: member_id on a group line (a person link) is removed', !str_contains($r, 'member_id') && str_contains($r, '"keep"'), $r);
+
+$db->query('DELETE FROM tblActivityLog');
+$t1 = insf($db, '2', 'request.success', 'web', '', '{"status":200,"path":"/setlist/shared/' . $tok . '","query":""}', '/setlist/shared/' . $tok, 'https://ihymns.app/setlist/shared/' . $tok . '/x');
+$t2 = insf($db, '200', 'request.success', 'web', '', '{"path":"//setlist//shared/' . $tok . '"}', '//setlist//shared/' . $tok, null);
+$t3 = insf($db, '200', 'request.success', 'web', '', '{"path":"/setlist/shared%2F' . $tok . '"}', '/setlist/shared%2F' . $tok, null);
+$t4 = insf($db, '3', 'setlist.token_update', 'setlist', $tok, '{"share_id":"' . $tok . '","owner_id":4,"song_count":2}');
+$t5 = insf($db, '3', 'setlist.share_create', 'setlist', 'a1b2c3d4', '{"scope":"view","share_id":"a1b2c3d4"}', '/api', null);
+$t6 = insf($db, '3', 'app_setting.update', 'app_setting', 'content_gating_enabled_and_a_long_name_xyz_abc', '{"x":1}', '/api', null);
+$dryT = activityLogRetentionRun($db, false);
+chk('F8: the dry run counts the six older rows that hold a set-list secret (any age)', $dryT['tokenRows'] === 4 && (int)one($db, "SELECT COUNT(*) FROM tblActivityLog WHERE RequestPath LIKE '%" . $tok . "%'") === 3, (string)$dryT['tokenRows']);
+$runT = activityLogRetentionRun($db, true);
+$allT = json_encode($db->query("SELECT EntityId, Details, RequestPath, Referrer FROM tblActivityLog")->fetch_all(MYSQLI_NUM), JSON_UNESCAPED_SLASHES);
+chk('F8: after the real run no stored column holds the token, young rows included', !str_contains((string)$allT, $tok) && $runT['tokenRows'] === 4, (string)$allT);
+chk('F8: the placeholder and fingerprint are in place; the 8-character view link and the long setting name are untouched', str_contains((string)$allT, '/setlist/shared/[token]') && preg_match('/share_id.{1,8}h:/', (string)$allT) === 1 && $gf($t4)['EntityId'] === activityLogScrubEntityId($tok, 'setlist') && $gf($t5)['EntityId'] === 'a1b2c3d4' && str_contains((string)$gf($t5)['Details'], '"share_id":"a1b2c3d4"') && $gf($t6)['EntityId'] === 'content_gating_enabled_and_a_long_name_xyz_abc', (string)$allT);
+chk('F8: a second run finds nothing more to do for set-list secrets, and records one line', activityLogRetentionRun($db, true)['tokenRows'] === 0 && (int)one($db, "SELECT COUNT(*) FROM tblActivityLogRetentionRuns WHERE ChangeKind = 'set_list_secret_removed'") === 1);
+
+$retSrcF = (string)file_get_contents($web . '/includes/activity_log_retention.php');
+chk('F9: every step reads the Ids first and changes only those rows (WHERE Id IN), never a whole Id range', str_contains($retSrcF, 'UPDATE `tblActivityLog` SET {$set} WHERE `Id` IN ({$marks})') && !preg_match('/`Id` <= \?/', $retSrcF) && !str_contains($retSrcF, 'MAX(`Id`)'));
 
 echo "\nD3. refused without the record table\n";
 $db->query('DROP TABLE tblActivityLogRetentionRuns');
