@@ -154,3 +154,5 @@ machine-detectable:
 | [D-108](108-one-show-on-tv-button-covers-apple-tv-and-screens.md) | 2026-12-28 | One 'Show on TV' button covers Apple TV and connected screens | In force, not yet built (#2393) |
 | [D-109](109-audience-screen-shows-a-copyright-line-on-the-first-section.md) | 2026-12-28 | Audience screen shows a small copyright line on the first section of songs in copyright | In force, not yet built (#2393) |
 | [D-110](110-google-cast-is-added-to-the-apple-apps-too.md) | 2026-12-28 | Google Cast is added to the Apple apps as well as Android | In force, not yet built (#2393) |
+| [D-111](111-curated-collections-visibility-is-a-setting-default-anyone-with-link.md) | 2026-12-28 | Who can open a 'Curated only' collection is a setting; default anyone with the link | In force, not yet built (#2397) |
+| [D-112](112-hidden-song-link-message-is-an-admin-setting-default-not-available.md) | 2026-12-28 | What the app offers for a hidden-song link is an admin setting; default 'Song not available' only | In force, not yet built (#2396) |
