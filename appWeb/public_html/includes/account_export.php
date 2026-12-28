@@ -208,6 +208,10 @@ function accountExportNoLinkColumns(): array
             'table' => 'tblUserGroupMemberships', 'column' => 'AddedBy', 'export' => false,
             'reason' => 'Which administrator put somebody in a user group. It is attributed to an account number and says nothing about you personally.',
         ],
+        'tblcaptureexceptions.addedby' => [
+            'table' => 'tblCaptureExceptions', 'column' => 'AddedBy', 'export' => false,
+            'reason' => 'Which global admin allowed a screenshot exception. It is attributed to an account number and says nothing about you personally.',
+        ],
         'tblsonglinks.createdby' => [
             'table' => 'tblSongLinks', 'column' => 'CreatedBy', 'export' => false,
             'reason' => 'Work done by site curators on the song catalogue. It is attributed to an account number, not stored as personal information.',

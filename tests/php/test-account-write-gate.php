@@ -105,6 +105,7 @@ $CLASS = [
     'tblOrganisationExternalRefs' => 'exempt: organisation administration',
     'tblOrganisationLogos' => 'exempt: organisation administration',
     'tblOrganisationMembers' => 'exempt: organisation administration',
+    'tblCaptureExceptions' => 'exempt: a global admin allows one person to take screenshots of copyrighted songs; it is not saved account data (#2418)',
     'tblUserGroupMemberships' => 'exempt: administrators put people in user groups; it is not saved account data (#2419)',
     'tblPublicProfileReports' => 'exempt: a private report to the administrators about somebody\'s public page, not saved account data (#2300 W12 follow-up)',
     'tblPresentationThemeAssignments' => 'exempt: organisation projection settings',

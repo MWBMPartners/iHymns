@@ -5504,6 +5504,22 @@ return [
             }
         },
     ],
+    /* #2418 / D-136: screenshot exceptions given straight to one person, with a required end date. Additive,
+       idempotent, normal (non-manual) card, pure DDL (rule #41). The probe reads the live schema (rule #19): pending
+       until the table exists. Nobody gets an exception from this card; an admin adds each one on the exceptions page. */
+    'capture-exceptions' => [
+        'script' => 'migrate-capture-exceptions.php',
+        'card' => [
+            'title'  => 'Screenshot exceptions for one person (#2418)',
+            'body'   => 'Creates <code>tblCaptureExceptions</code>, the small list of people a global admin has allowed to take'
+                      . ' screenshots of copyrighted songs directly (without a group), each with a required end date.'
+                      . ' <strong>Nobody is added.</strong> Additive and idempotent. Safe to re-run.',
+            'button' => 'Run Screenshot Exceptions Migration',
+        ],
+        'probe' => static function (\mysqli $db): bool {
+            return !_migProbe_tableExists($db, 'tblCaptureExceptions');
+        },
+    ],
     /* #2419 (D-132): content locking one site at a time. Seeds the per-site row from the old single value
        ('1' -> all three sites, anything else -> none). INSERT IGNORE: idempotent, never overwrites an admin's
        choice. The probe reads the live data (rule #19): pending while the row does not exist. */

@@ -237,6 +237,46 @@ function userHasGroupCapability(\mysqli $db, int $userId, string $cap, ?string $
 }
 
 /**
+ * Every live membership that gives a person this ability on this site, with its end date (#2418). The screenshot
+ * core needs the END DATES, which userHasGroupCapability() does not give. Same rules as that function: memberships
+ * that have ended are not listed, the group must carry the ability and cover the site, and any error or a missing
+ * table gives an empty list (FAILS CLOSED). Only THIS file reads the membership table.
+ *
+ * @return list<array{name:string,endsAt:?string}> endsAt = UTC "Y-m-d H:i:s", or null for no end date
+ */
+function userGroupCapabilityGrants(\mysqli $db, int $userId, string $cap, string $site): array
+{
+    if (!isset(GROUP_CAPS[$cap]) || !in_array($site, USER_GROUP_SITES, true)) {
+        return [];
+    }
+    try {
+        if (!userGroupsReady($db)) {
+            return [];
+        }
+        $st = $db->prepare(
+            'SELECT g.`Name`, g.`Capabilities`, g.`CapSites`, m.`EndsAt`
+               FROM `tblUserGroupMemberships` m
+               JOIN `tblUserGroups` g ON g.`Id` = m.`GroupId`
+              WHERE m.`UserId` = ? AND ' . userGroupsLiveSql('m') . ' AND g.`Capabilities` IS NOT NULL'
+        );
+        $st->bind_param('i', $userId);
+        $st->execute();
+        $rows = $st->get_result()->fetch_all(MYSQLI_ASSOC);
+        $st->close();
+        $out = [];
+        foreach ($rows as $r) {
+            $caps = userGroupCapsParse($r['Capabilities']);
+            if (empty($caps[$cap])) { continue; }
+            if (!in_array($site, userGroupSitesParse($r['CapSites'] !== null ? (string)$r['CapSites'] : null), true)) { continue; }
+            $out[] = ['name' => (string)$r['Name'], 'endsAt' => $r['EndsAt'] !== null ? (string)$r['EndsAt'] : null];
+        }
+        return $out;
+    } catch (\Throwable $e) {
+        return [];
+    }
+}
+
+/**
  * Is the person in a group that has this site ticked (Alpha / Beta)? Used by the invite-only gate (#2419, D-133).
  * Looks at memberships that have not ended. Before the several-groups migration it falls back to the person's one
  * old group. FAILS CLOSED: any error means "no".

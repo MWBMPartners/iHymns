@@ -1015,6 +1015,26 @@ CREATE TABLE IF NOT EXISTS tblUserGroupMemberships (
 
 
 -- ----------------------------------------------------------------------------
+-- tblCaptureExceptions (#2418, D-136)
+-- Screenshot exceptions given straight to ONE person, with a REQUIRED end date.
+-- One core reads and writes it: includes/capture_protection.php. Created by
+-- migrate-capture-exceptions.php. Nobody has a row until a global admin adds one.
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS tblCaptureExceptions (
+    UserId     INT UNSIGNED NOT NULL COMMENT 'The person who may take screenshots of copyrighted songs (tblUsers.Id). Erased with the account',
+    Site       VARCHAR(20)  NOT NULL COMMENT 'alpha, beta, production, or all. App-validated against CAPTURE_EXCEPTION_SITES, never an ENUM (rule #20)',
+    EndsAt     DATETIME     NOT NULL COMMENT 'UTC time the exception ends by itself. REQUIRED (D-136): there is no open-ended direct exception',
+    Reason     VARCHAR(255) NOT NULL DEFAULT '' COMMENT 'Why an admin gave it. Shown to admins only, never sent to an app',
+    AddedBy    INT UNSIGNED NULL DEFAULT NULL COMMENT 'The global admin who gave it (soft link to tblUsers.Id)',
+    AddedAt    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'UTC time it was given or last renewed',
+    PRIMARY KEY (UserId, Site),
+    INDEX idx_EndsAt (EndsAt),
+    CONSTRAINT fk_CapEx_User FOREIGN KEY (UserId) REFERENCES tblUsers(Id) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  COMMENT='Screenshot exceptions given straight to one person, with a required end date (#2418, D-136). One core reads and writes it: includes/capture_protection.php.';
+
+
+-- ----------------------------------------------------------------------------
 -- REMOVED (remediation X4, 2026-07-30, orphan inventory §3.1 B.1): tblSessions
 -- (admin-panel session records), tblUserPurchases (a guessed 2019-vintage
 -- purchases/monetisation shape), tblUserPermissions (per-user fine-grained

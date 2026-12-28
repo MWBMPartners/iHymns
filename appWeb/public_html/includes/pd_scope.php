@@ -353,21 +353,44 @@ function songMusicAudienceSql(\mysqli $db, string $alias = 's', ?bool $restricte
 /** Confirmed facts for one song: ['lyrics'=>bool,'music'=>bool]. Any error/missing => both false. */
 function pdScopeSongFacts(\mysqli $db, string $songId): array
 {
+    return pdScopeSongFactsMany($db, [$songId])[$songId] ?? ['lyrics' => false, 'music' => false];
+}
+
+/**
+ * Confirmed facts for SEVERAL songs in ONE query (the offline batch, #2418): songId => ['lyrics'=>bool,'music'=>bool].
+ * Every asked-for id is in the answer; an unknown id, a missing column or any error gives both false. This is the
+ * ONE place the "confirmed" test is written for facts; pdScopeSongFacts() is the one-song wrapper.
+ *
+ * @param list<string> $songIds
+ * @return array<string,array{lyrics:bool,music:bool}>
+ */
+function pdScopeSongFactsMany(\mysqli $db, array $songIds): array
+{
+    $none = ['lyrics' => false, 'music' => false];
+    $out  = [];
+    foreach ($songIds as $id) { $out[(string)$id] = $none; }
+    if ($out === []) { return $out; }
     try {
-        if (!pdScopeColsReady($db)) { return ['lyrics' => false, 'music' => false]; }
-        /* @deleted-visible: @disabled-visible: reads the confirmation facts of ONE already-identified song to decide how much of it a restricted viewer may see (#2280) */
+        if (!pdScopeColsReady($db)) { return $out; }
+        $ids = array_keys($out);
+        $ph  = implode(',', array_fill(0, count($ids), '?'));
+        /* @deleted-visible: @disabled-visible: reads the confirmation facts of already-identified songs to decide how much of each a restricted viewer may see (#2280) */
         $st = $db->prepare(
-            'SELECT (`LyricsPublicDomain` = 1 AND `LyricsPdConfirmedAt` IS NOT NULL),
+            "SELECT `SongId`, (`LyricsPublicDomain` = 1 AND `LyricsPdConfirmedAt` IS NOT NULL),
                     (`MusicPublicDomain` = 1 AND `MusicPdConfirmedAt` IS NOT NULL)
-               FROM `tblSongs` WHERE `SongId` = ? LIMIT 1'
+               FROM `tblSongs` WHERE `SongId` IN ({$ph})"
         );
-        $st->bind_param('s', $songId);
+        $st->bind_param(str_repeat('s', count($ids)), ...$ids);
         $st->execute();
-        $row = $st->get_result()->fetch_row();
+        foreach ($st->get_result()->fetch_all(MYSQLI_NUM) as $row) {
+            $out[(string)$row[0]] = ['lyrics' => (int)$row[1] === 1, 'music' => (int)$row[2] === 1];
+        }
         $st->close();
-        return $row ? ['lyrics' => (int)$row[0] === 1, 'music' => (int)$row[1] === 1] : ['lyrics' => false, 'music' => false];
+        return $out;
     } catch (\Throwable $e) {
-        return ['lyrics' => false, 'music' => false];
+        $bad = [];
+        foreach ($out as $k => $_v) { $bad[$k] = $none; }
+        return $bad;
     }
 }
 
