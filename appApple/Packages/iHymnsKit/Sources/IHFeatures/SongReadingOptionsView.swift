@@ -65,18 +65,18 @@ struct SongReadingOptionsView: View {
                     HStack {
                         Button {
                             textScale = IHReadingSize.smaller(textScale)
-                        } label: { Label("Smaller Text", systemImage: "textformat.size.smaller").labelStyle(.iconOnly) }
+                        } label: { Label("Smaller Text", systemImage: "textformat.size.smaller").labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44) }
                             .disabled(textScale <= IHReadingSize.minScale)
                         #if os(tvOS)
                         Text("\(Int((textScale * 100).rounded()))%").frame(maxWidth: .infinity)
                         #else
-                        Slider(value: $textScale, in: IHReadingSize.minScale...IHReadingSize.maxScale, step: IHReadingSize.step)
+                        Slider(value: $textScale, in: IHReadingSize.minScale...IHReadingSize.maxScale, step: IHReadingSize.sliderStep)
                             .accessibilityLabel("Text Size")
                             .accessibilityValue("\(Int((textScale * 100).rounded())) percent")
                         #endif
                         Button {
                             textScale = IHReadingSize.bigger(textScale)
-                        } label: { Label("Larger Text", systemImage: "textformat.size.larger").labelStyle(.iconOnly) }
+                        } label: { Label("Larger Text", systemImage: "textformat.size.larger").labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44) }
                             .disabled(textScale >= IHReadingSize.maxScale)
                     }
                     .buttonStyle(.borderless)
@@ -115,29 +115,34 @@ struct SongReadingOptionsView: View {
 #if os(iOS) || os(macOS) || os(visionOS)
 extension View {
     /// Pinching the words changes their size (D-078). Added alongside the scroll gestures, never over them.
-    func pinchToResize(_ textScale: Binding<Double>) -> some View {
-        modifier(PinchToResize(textScale: textScale))
+    /// While the fingers are down the new size is shown through `live` (nothing is saved); the size is
+    /// saved ONCE when the pinch ends, and a cancelled pinch leaves the size as it was.
+    func pinchToResize(_ textScale: Binding<Double>, live: Binding<Double?>) -> some View {
+        modifier(PinchToResize(textScale: textScale, live: live))
     }
 }
 
 private struct PinchToResize: ViewModifier {
     @Binding var textScale: Double
-    @State private var startScale: Double?
+    @Binding var live: Double?
+    /// How far the fingers have moved apart right now; the system puts it back to 1 when the pinch
+    /// ends OR is cancelled, so no stale start size can be left behind.
+    @GestureState private var magnification: Double = 1
 
     func body(content: Content) -> some View {
-        content.simultaneousGesture(
-            MagnifyGesture()
-                .onChanged { value in
-                    let start = startScale ?? textScale
-                    startScale = start
-                    textScale = IHReadingSize.pinched(from: start, magnification: value.magnification)
-                }
-                .onEnded { _ in startScale = nil }
-        )
+        content
+            .simultaneousGesture(
+                MagnifyGesture()
+                    .updating($magnification) { value, state, _ in state = value.magnification }
+                    .onEnded { value in textScale = IHReadingSize.pinched(from: textScale, magnification: value.magnification) }
+            )
+            .onChange(of: magnification) { _, new in
+                live = new == 1 ? nil : IHReadingSize.pinched(from: textScale, magnification: new)
+            }
     }
 }
 #else
 extension View {
-    func pinchToResize(_ textScale: Binding<Double>) -> some View { self }
+    func pinchToResize(_ textScale: Binding<Double>, live: Binding<Double?>) -> some View { self }
 }
 #endif

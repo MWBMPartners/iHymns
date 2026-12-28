@@ -49,6 +49,7 @@ struct SongDetailToolbarContent: ToolbarContent {
                 Text("Aa").font(.headline)
             }
             .accessibilityLabel("Text Size and Style")
+            .accessibilityInputLabels(["Aa", "Text Size and Style", "Text Size"])
             .accessibilityIdentifier("song.readingOptions")
             .help("Text size and style")
         }

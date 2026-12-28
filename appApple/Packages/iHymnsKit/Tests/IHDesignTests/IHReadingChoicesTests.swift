@@ -48,4 +48,13 @@ struct IHReadingChoicesTests {
         #expect(IHReadingKeys.showChords == "ihLyricsShowChords")
         #expect(IHReadingKeys.dyslexia == "ihDyslexiaReadingModeEnabled")
     }
+
+    @Test("the slider steps land exactly on 100% and 200%")
+    func sliderReaches() {
+        let steps = Int(((IHReadingSize.maxScale - IHReadingSize.minScale) / IHReadingSize.sliderStep).rounded())
+        let stops = (0...steps).map { IHReadingSize.minScale + Double($0) * IHReadingSize.sliderStep }
+        #expect(stops.contains { abs($0 - 1.0) < 0.0001 })
+        #expect(stops.contains { abs($0 - 2.0) < 0.0001 })
+        #expect(abs(stops.last! - IHReadingSize.maxScale) < 0.0001)
+    }
 }

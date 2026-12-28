@@ -19,7 +19,7 @@ extension SongDetailView {
             IHAdaptivePair {
                 ScrollView { wordsColumn(detail).padding().frame(maxWidth: .infinity, alignment: .leading) }
                     .trackReading(offset: $scrollOffset, buttonsHidden: $buttonsHidden)
-                    .pinchToResize($textScale)
+                    .pinchToResize($textScale, live: $livePinchScale)
             } secondary: {
                 SongCompanionView(
                     detail: detail, kinds: companionKinds, translations: otherLanguageCounterparts,
@@ -34,7 +34,7 @@ extension SongDetailView {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .trackReading(offset: $scrollOffset, buttonsHidden: $buttonsHidden)
-            .pinchToResize($textScale)
+            .pinchToResize($textScale, live: $livePinchScale)
         }
     }
 
@@ -76,7 +76,7 @@ extension SongDetailView {
             ForEach(Array(detail.orderedComponents.enumerated()), id: \.offset) { _, component in
                 SongComponentView(
                     component: component,
-                    textScale: CGFloat(textScale),
+                    textScale: CGFloat(livePinchScale ?? textScale),
                     showChords: showChords,
                     enrichmentIndex: index,
                     onSelectLine: { lineId in selectedLine = SelectedLine(id: lineId) }

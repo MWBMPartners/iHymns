@@ -112,7 +112,7 @@ const RULES = [
             if (!/MagnifyGesture\(\)/.test(panel)) p.push('no pinch gesture');
             if (!/IHReadingSize\.pinched\(/.test(panel)) p.push('the pinch does not use the tested clamp');
             const spread = fileDeclaring(files, 'var readingLayout')?.[1] ?? '';
-            if ((spread.match(/\.pinchToResize\(\$textScale\)/g) ?? []).length < 2) p.push('both reading layouts must take the pinch');
+            if ((spread.match(/\.pinchToResize\(\$textScale, live: \$livePinchScale\)/g) ?? []).length < 2) p.push('both reading layouts must take the pinch');
             const view = fileDeclaring(files, 'struct SongDetailView\\b: View')?.[1] ?? '';
             if (!/SongReadingOptionsView\(textScale: \$textScale/.test(view)) p.push('the song screen does not present the panel');
             return p;
@@ -242,6 +242,22 @@ const RULES = [
             return p;
         },
         breakIt: (f) => mapFile(f, 'struct SongKeepAwakeModifier', (s) => s.replace('shouldHold(switchOn: switchOn', 'shouldHold(switchOn: true')),
+    },
+    {
+        name: 'Aa panel details: slider lands on 100%, 44-point size buttons, Voice Control can say "Aa", pinch saves once and a cancelled pinch leaves no stale size',
+        check(files) {
+            const panel = fileDeclaring(files, 'struct SongReadingOptionsView')?.[1] ?? '';
+            const p = [];
+            if (!/step: IHReadingSize\.sliderStep/.test(panel)) p.push('the size slider does not use the 0.05 step');
+            if ((panel.match(/frame\(minWidth: 44, minHeight: 44\)/g) ?? []).length < 2) p.push('the Smaller / Larger buttons are under 44 points');
+            if (!/@GestureState private var magnification/.test(panel) || /@State private var startScale/.test(panel)) p.push('the pinch keeps a start size that a cancelled pinch leaves stale');
+            if (/\.onChanged\s*\{[^}]*textScale\s*=/.test(panel)) p.push('the pinch saves the size on every change');
+            if (!/\.onEnded\s*\{[^}]*textScale = IHReadingSize\.pinched/.test(panel)) p.push('the pinch does not save the size when it ends');
+            const bar = fileDeclaring(files, 'struct SongDetailToolbarContent')?.[1] ?? '';
+            if (!/accessibilityInputLabels\(\["Aa"/.test(bar)) p.push('Voice Control cannot say "Aa"');
+            return p;
+        },
+        breakIt: (f) => mapFile(f, 'struct SongReadingOptionsView', (s) => s.replace('step: IHReadingSize.sliderStep', 'step: IHReadingSize.step')),
     },
 ];
 

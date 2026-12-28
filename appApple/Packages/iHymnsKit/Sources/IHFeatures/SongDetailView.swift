@@ -93,6 +93,8 @@ public struct SongDetailView: View {
     private let songId: SongID
 
     @AppStorage(IHReadingKeys.textScale) var textScale: Double = 1.0
+    /// The size shown while fingers are pinching (not saved until the pinch ends).
+    @State var livePinchScale: Double?
     @AppStorage(IHReadingKeys.showChords) var showChords: Bool = true
 
     /// The line currently shown in the enrichment sheet — `nil` when no

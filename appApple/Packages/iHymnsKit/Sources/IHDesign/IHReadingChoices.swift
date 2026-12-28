@@ -107,6 +107,8 @@ public enum IHReadingSize {
     public static let maxScale = 2.0
     /// One step of the bigger/smaller commands (the Mac View menu).
     public static let step = 0.1
+    /// One step of the size slider: 0.05 from 0.75 lands exactly on 100% and 200% (0.1 never reached 100%).
+    public static let sliderStep = 0.05
 
     public static func base(isCompactWidth: Bool) -> CGFloat { isCompactWidth ? phoneBase : largeScreenBase }
 
