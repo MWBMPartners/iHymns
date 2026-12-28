@@ -58,5 +58,12 @@ chk('form code only restored for the SAME person', str_contains($touch, '$kicked
 chk('requireAuth() no longer has its own 30-minute wipe', !str_contains(fnBody($code, 'requireAuth'), 'IDLE_TIMEOUT_SECONDS'));
 chk('the fixed 30-minute constant is gone', !str_contains($code, "define('IDLE_TIMEOUT_SECONDS'"));
 
+$adopt = fnBody($code, 'adoptApiTokenSession');
+$posUpd = strpos($adopt, 'UPDATE tblApiTokens SET ExpiresAt');
+$posCk  = strpos($adopt, 'setAuthTokenCookie(');
+chk('renewing the database row also renews the browser cookie (#2395)', $posUpd !== false && $posCk !== false && $posCk > $posUpd);
+chk('...only when the row really was renewed', str_contains($adopt, 'affected_rows'));
+chk('...with the same new expiry as the row', preg_match('/setAuthTokenCookie\(\$token,\s*\$newCapTs\)/', $adopt) === 1);
+
 if ($fail) { fwrite(STDERR, "FAIL:\n  - " . implode("\n  - ", $fail) . "\n"); exit(1); }
 echo "PASS: admin idle rule (#2395, D-105).\n";

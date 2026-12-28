@@ -470,7 +470,15 @@ function adoptApiTokenSession(): bool
                 $nowStr = gmdate('Y-m-d H:i:s', $nowTs);
                 $stmt->bind_param('ssss', $newCap, $hashedToken, $newCap, $nowStr);
                 $stmt->execute();
+                $renewed = $stmt->affected_rows > 0;
                 $stmt->close();
+                /* #2395: the browser cookie must be renewed together with the row. Before,
+                   only the database row moved, so the cookie quietly ran out 30 days after
+                   the LAST public-app visit even for someone using /manage every day. Same
+                   cookie, same new expiry as the main API's slideAuthTokenExpiry(). */
+                if ($renewed) {
+                    setAuthTokenCookie($token, $newCapTs);
+                }
             }
         }
     } catch (\Throwable $e) {
