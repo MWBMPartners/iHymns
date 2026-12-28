@@ -46,9 +46,11 @@ const ACTIVITY_LOG_SHARE_ID_KEYS = ['share_id' => 1, 'shareid' => 1];
 function activityLogScrubPath(string $path): string
 {
     /* Starts at a fixed word (never a repeating part), so a long run of slashes cannot make it slow. Any slash between
-       the words may be written %2F, including the first one (m7 of the #2401 fifth check). Extra leading slashes are
+       the words may be written %2F, including the one before the first word (m6 of the #2401 sixth check). Extra leading slashes are
        left where they are. */
-    return (string)preg_replace('~(/setlist(?:/|%2[fF])+shared(?:/|%2[fF])+)[^/?#\s]+~i', '$1[token]', $path);
+    $out = preg_replace('~((?:/|%2[fF])setlist(?:/|%2[fF])++shared(?:/|%2[fF])++)[^/?#\s]++~i', '$1[token]', $path);
+    /* null = the matcher gave up (never seen with the possessive repeats): drop the whole text rather than keep a possible secret */
+    return $out ?? '[removed]';
 }
 
 /**

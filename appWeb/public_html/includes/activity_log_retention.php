@@ -32,9 +32,12 @@ declare(strict_types=1);
  *   - NO SQL PATTERN READS TEXT A VISITOR CAN TYPE (fifth check of #2401). MySQL 8 stops a whole run when a pattern meets a
  *     very long unbroken line. So SQL only does cheap tests (age, "has an at-sign", "has the word setlist", key present),
  *     and PHP decides row by row with a finder whose work grows only with the length of the text. The dry run takes the
- *     SAME decisions through the SAME functions, so its counts equal a real run's. A text over
- *     ACTIVITY_LOG_RETENTION_TEXT_LIMIT bytes that holds an at-sign (or the word setlist, for the set-list pass) is removed
- *     whole instead of scanned.
+ *     SAME decisions through the SAME functions. Its count can be HIGHER than a real run's (never lower): the dry run does
+ *     not change rows, so a row that fits several steps is counted by each, while a real run's earlier step already changed it.
+ *     A text over ACTIVITY_LOG_RETENTION_TEXT_LIMIT bytes that holds an at-sign (or the word setlist, for the set-list pass)
+ *     is removed whole instead of scanned, and is never loaded into PHP (only a yes/no comes back from the database).
+ *   - Every SELECT that fetches rows by `Id` says FORCE INDEX (PRIMARY): without it MySQL 8 may walk the CreatedAt index and
+ *     sort whole rows, and one old text over about 256 KB then stops the run with "Out of sort memory" (sixth check).
  *   - Every pass works in steps of at most ACTIVITY_LOG_RETENTION_BATCH rows by `Id`, so no long lock
  *     holds up new log lines. Each step and its record line are saved in ONE transaction, so a step that
  *     fails changes nothing and every earlier step keeps its record. A failure stops the run cleanly with
@@ -236,7 +239,7 @@ function _activityLogRetentionJsonPaths(array $names): string
  * match the same text), and the repeats are possessive, so the work stays in step with the length of the text.
  * A slash between the words may be written %2F (m7). An extra slash in front is left in place.
  */
-const ACTIVITY_LOG_RETENTION_SETLIST_PATH_PATTERN = '#/setlist(?:/|%2f)++shared(?:/|%2f)++[A-Za-z0-9_.~%-]++#i';
+const ACTIVITY_LOG_RETENTION_SETLIST_PATH_PATTERN = '#(?:/|%2f)setlist(?:/|%2f)++shared(?:/|%2f)++[A-Za-z0-9_.~%-]++#i';
 
 /** What replaces the whole matched path. */
 const ACTIVITY_LOG_RETENTION_SETLIST_PATH_REPLACEMENT = '/setlist/shared/[token]';
@@ -283,7 +286,7 @@ function _activityLogRetentionBatched(\mysqli $db, bool $apply, string $cond, st
     $total = 0;
     $lastId = 0;
     while (true) {
-        $st = $db->prepare("SELECT `Id` FROM `tblActivityLog` WHERE `Id` > ? AND {$cond} ORDER BY `Id` LIMIT {$batch}");
+        $st = $db->prepare("SELECT `Id` FROM `tblActivityLog` FORCE INDEX (PRIMARY) WHERE `Id` > ? AND {$cond} ORDER BY `Id` LIMIT {$batch}");
         if ($days !== null) {
             $st->bind_param('ii', $lastId, $days);
         } else {
@@ -322,7 +325,7 @@ function _activityLogRetentionBatched(\mysqli $db, bool $apply, string $cond, st
  * Find the email-like pieces of text in one string, in time that grows only with the length of the string (no pattern that
  * starts with a repeating part, so a long unbroken run of letters cannot make it slow). An email-like piece is
  * letters, digits and `._%+-`, then an at-sign (or the six characters backslash-u0040), then letters, digits, `.` and `-`
- * that end in a dot and two or more letters. Accented letters count (`josé@b.co`).
+ * that end in a dot and two or more letters. Accented letters count (`josé@b.co`), also when the accent is a separate mark and in non-Latin scripts.
  *
  * @return list<array{0:int,1:int}>|null Byte ranges [start, end) to remove, sorted and not overlapping; an empty list when
  *         there is none; null when the finder gives up (text over ACTIVITY_LOG_RETENTION_TEXT_LIMIT bytes that holds an
@@ -337,7 +340,7 @@ function activityLogRetentionEmailSpans(string $t): ?array
         return null;
     }
     if (preg_match_all('/@|\\\\u0040/', $t, $seps, PREG_OFFSET_CAPTURE) === false
-        || preg_match_all('/[\p{L}\p{N}._%+-]+/u', $t, $runs, PREG_OFFSET_CAPTURE) === false) {
+        || preg_match_all('/[\p{L}\p{M}\p{N}._%+-]+/u', $t, $runs, PREG_OFFSET_CAPTURE) === false) {
         return null;
     }
     $runStartByEnd = [];
@@ -350,7 +353,7 @@ function activityLogRetentionEmailSpans(string $t): ?array
             continue;   /* nothing before the at-sign that could be a name */
         }
         $after = $off + strlen($sep);
-        $hit = preg_match('/\G[\p{L}\p{N}.-]+\.\p{L}{2,}/u', $t, $dm, 0, $after);
+        $hit = preg_match('/\G[\p{L}\p{M}\p{N}.-]+\.\p{L}[\p{L}\p{M}]+/u', $t, $dm, 0, $after);
         if ($hit === false) {
             return null;
         }
@@ -544,7 +547,10 @@ function _activityLogRetentionPhpPass(\mysqli $db, bool $apply, string $cond, ?i
     $total = 0;
     $lastId = 0;
     while (true) {
-        $st = $db->prepare("SELECT `Id`, CAST(`Details` AS CHAR) FROM `tblActivityLog` WHERE `Id` > ? AND {$cond} ORDER BY `Id` LIMIT {$batch}");
+        /* A text over the limit is never loaded (a few hundred of them would fill PHP's memory): only a yes/no flag comes back. */
+        $lim = ACTIVITY_LOG_RETENTION_TEXT_LIMIT;
+        $st = $db->prepare("SELECT `Id`, IF(OCTET_LENGTH(CAST(`Details` AS CHAR)) > {$lim}, NULL, CAST(`Details` AS CHAR)), OCTET_LENGTH(CAST(`Details` AS CHAR)) > {$lim}
+                              FROM `tblActivityLog` FORCE INDEX (PRIMARY) WHERE `Id` > ? AND {$cond} ORDER BY `Id` LIMIT {$batch}");
         if ($days !== null) {
             $st->bind_param('ii', $lastId, $days);
         } else {
@@ -560,7 +566,8 @@ function _activityLogRetentionPhpPass(\mysqli $db, bool $apply, string $cond, ?i
         $bad = 0;
         foreach ($rows as $r) {
             $lastId = max($lastId, (int)$r[0]);
-            $res = $change((string)$r[1]);
+            /* Over the limit: the pass's own test already found an at-sign (or the word setlist) in it, so it is removed whole. */
+            $res = (int)$r[2] === 1 ? [ACTIVITY_LOG_RETENTION_UNREADABLE_MARKER, true] : $change((string)$r[1]);
             if ($res === null) {
                 continue;
             }
@@ -620,8 +627,11 @@ function _activityLogRetentionAccountPass(\mysqli $db, bool $apply, int $days, a
     $total = 0;
     $lastId = 0;
     while (true) {
-        $st = $db->prepare("SELECT `Id`, `EntityType`, `EntityId`, `Action`, CAST(`Details` AS CHAR), IFNULL(({$ne}), 0)
-                              FROM `tblActivityLog`
+        $lim = ACTIVITY_LOG_RETENTION_TEXT_LIMIT;
+        $st = $db->prepare("SELECT `Id`, `EntityType`, `EntityId`, `Action`, IF(OCTET_LENGTH(CAST(`Details` AS CHAR)) > {$lim}, NULL, CAST(`Details` AS CHAR)), IFNULL(({$ne}), 0),
+                                   IFNULL(OCTET_LENGTH(CAST(`Details` AS CHAR)) > {$lim}, 0),
+                                   IFNULL(INSTR(CAST(`Details` AS CHAR), '@') > 0 OR INSTR(CAST(`Details` AS CHAR), {$esc}) > 0, 0)
+                              FROM `tblActivityLog` FORCE INDEX (PRIMARY)
                              WHERE `Id` > ? AND `CreatedAt` < DATE_SUB(UTC_TIMESTAMP(6), INTERVAL ? DAY) AND {$pre}
                              ORDER BY `Id` LIMIT {$step}");
         $st->bind_param('ii', $lastId, $days);
@@ -636,7 +646,9 @@ function _activityLogRetentionAccountPass(\mysqli $db, bool $apply, int $days, a
             $id = (int)$r[0];
             $lastId = max($lastId, $id);
             $details = $r[4] === null ? null : (string)$r[4];
-            $emailInDetails = $details !== null && !in_array((string)$r[3], $exempt, true) && activityLogRetentionDetailsLookLikeEmail($details);
+            /* A text over the limit was not loaded: it counts as email-like when it holds an at-sign (the same rule as the finder's). */
+            $emailInDetails = !in_array((string)$r[3], $exempt, true)
+                && ((int)$r[6] === 1 ? (int)$r[7] === 1 : ($details !== null && activityLogRetentionDetailsLookLikeEmail($details)));
             $blank = $emailInDetails && !in_array((string)$r[1], $content, true);   /* song and collection lines are cleaned in PHP by step 1b instead */
             $emailInEntity = (string)$r[2] !== '' && activityLogRetentionTextLooksLikeEmail((string)$r[2]);
             if ((int)$r[5] !== 1 && !$blank && !$emailInEntity) {
@@ -719,8 +731,11 @@ function _activityLogRetentionSetlistPass(\mysqli $db, bool $apply, int $batch, 
     $total = 0;
     $lastId = 0;
     while (true) {
-        $st = $db->prepare("SELECT `Id`, `RequestPath`, `Referrer`, `EntityType`, `EntityId`, {$dPath}, {$dShare}
-                              FROM `tblActivityLog` WHERE `Id` > ? AND {$pre} ORDER BY `Id` LIMIT {$step}");
+        $lim = ACTIVITY_LOG_RETENTION_TEXT_LIMIT;
+        $st = $db->prepare("SELECT `Id`, `RequestPath`, `Referrer`, `EntityType`, `EntityId`,
+                                   IF(OCTET_LENGTH({$dPath}) > {$lim}, NULL, {$dPath}), {$dShare},
+                                   IF(OCTET_LENGTH({$dPath}) > {$lim} AND {$dPath} LIKE '%setlist%', 1, 0)
+                              FROM `tblActivityLog` FORCE INDEX (PRIMARY) WHERE `Id` > ? AND {$pre} ORDER BY `Id` LIMIT {$step}");
         $st->bind_param('i', $lastId);
         $st->execute();
         $rows = $st->get_result()->fetch_all(MYSQLI_NUM);
@@ -748,7 +763,10 @@ function _activityLogRetentionSetlistPass(\mysqli $db, bool $apply, int $batch, 
             }
             $jsonSet = [];
             $jsonVals = [];
-            if ($r[5] !== null && ($n = activityLogRetentionSetlistClean((string)$r[5])) !== (string)$r[5]) {
+            if ((int)$r[7] === 1) {
+                $jsonSet[] = "'$.path', ?";   /* a path over the limit that holds the word setlist: removed whole, never loaded */
+                $jsonVals[] = '[removed]';
+            } elseif ($r[5] !== null && ($n = activityLogRetentionSetlistClean((string)$r[5])) !== (string)$r[5]) {
                 $jsonSet[] = "'$.path', ?";
                 $jsonVals[] = $n;
             }
@@ -928,7 +946,7 @@ function _activityLogRetentionSteps(\mysqli $db, bool $apply, int $batch, array 
     while (true) {
         $st = $db->prepare("SELECT `Id`, `IpAddress`, `Country`, `IpProxyChain`,
                                    IFNULL(JSON_CONTAINS_PATH(`ProxyVpnDetail`, 'one', {$rawHeaders}), 0)
-                              FROM `tblActivityLog` WHERE `Id` > ? AND {$ipWhere} ORDER BY `Id` LIMIT {$batch}");
+                              FROM `tblActivityLog` FORCE INDEX (PRIMARY) WHERE `Id` > ? AND {$ipWhere} ORDER BY `Id` LIMIT {$batch}");
         $types = 'ii' . $cTypes;
         $args  = array_merge([$lastId, $ipDays], $cVals);
         $st->bind_param($types, ...$args);

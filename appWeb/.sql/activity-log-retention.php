@@ -11,7 +11,8 @@ declare(strict_types=1);
  * network addresses of visitors from places where the law counts them as personal data. It is
  * a DRY RUN unless you ask otherwise: with no options it only counts what would change and prints
  * a summary. It is NOT run by cron or by cleanup.php: a real run needs a backup and the owner's
- * approval after reading a dry run.
+ * approval after reading a dry run. A dry run's count can be higher than a real run's (never lower): a row that fits
+ * several steps is counted by each step in a dry run, but a real run's earlier step has already changed it.
  *
  * SERVER: needs MySQL 8 or later (MariaDB 10.5 or later), because it uses REGEXP_REPLACE. On an older
  * server it refuses to run (dry run included) and says why.

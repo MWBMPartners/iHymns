@@ -68,13 +68,22 @@ foreach (['_activityLogRetentionBatched', '_activityLogRetentionPhpPass', '_acti
     $body = implode("\n", array_slice(explode("\n", $srcR), $rf->getStartLine() - 1, $rf->getEndLine() - $rf->getStartLine() + 1));
     chk("P7: {$fnName} saves each step and its record line in one transaction (begin, commit, rollback)", str_contains($body, 'begin_transaction') && str_contains($body, '->commit()') && str_contains($body, '->rollback()'));
 }
-chk('P8: the set-list path pattern starts at a fixed word and its repeats are possessive', str_starts_with(ACTIVITY_LOG_RETENTION_SETLIST_PATH_PATTERN, '#/setlist') && substr_count(ACTIVITY_LOG_RETENTION_SETLIST_PATH_PATTERN, '++') === 3);
+chk('P8: the set-list path pattern starts at a fixed word and its repeats are possessive', str_starts_with(ACTIVITY_LOG_RETENTION_SETLIST_PATH_PATTERN, '#(?:/|%2f)setlist') && substr_count(ACTIVITY_LOG_RETENTION_SETLIST_PATH_PATTERN, '++') === 3);
 $tSl = microtime(true);
 $slOut = activityLogRetentionSetlistClean('/setlist/shared' . str_repeat('/', 90000) . '[') . activityLogRetentionSetlistClean(str_repeat('/setlist/', 10000)) . activityLogRetentionSetlistClean(str_repeat('/', 90000));
 chk('P8b: long runs of slashes are handled fast by the set-list cleaner', microtime(true) - $tSl < 1.0 && activityLogRetentionSetlistClean('/setlist%2Fshared%2Fabc123') === '/setlist/shared/[token]' && activityLogRetentionSetlistClean('x' . str_repeat('/', 200000) . 'setlist') === '[removed]');
 $tLs = microtime(true);
 $ls = activityLogScrubPath(str_repeat('/', 300000)) . activityLogScrubPath(str_repeat('/setlist/', 30000));
 chk('P9: the live log\'s own path cleaner is also fast on long slash runs, and cleans an encoded first slash', microtime(true) - $tLs < 1.0 && activityLogScrubPath('/setlist%2Fshared%2Fabc') === '/setlist%2Fshared%2F[token]' && activityLogScrubPath('/setlist%2Fshared/abc') === '/setlist%2Fshared/[token]');
+
+/* m3: separate accent marks and non-Latin scripts */
+foreach (["jose\u{0301}@b.co", "नमस्ते@b.co", "x@y.भारत", "a@b.कॉम"] as $addr) {
+    chk("P10: '{$addr}' (combining mark or non-Latin script) is found and removed", activityLogRetentionTextLooksLikeEmail("hi {$addr} ok") && str_starts_with(_activityLogRetentionScrubText("hi {$addr} ok"), 'hi [removed] ok'), _activityLogRetentionScrubText("hi {$addr} ok"));
+}
+/* m5: a very long run of slashes after /setlist/shared must not empty the text */
+$m5 = '/setlist/shared' . str_repeat('/', 16500) . 'x';
+chk('P11: the live log path cleaner keeps a text with 16,500 slashes after /setlist/shared (never empty)', activityLogScrubPath($m5) !== '' && strlen(activityLogScrubPath($m5)) > 0, (string)strlen(activityLogScrubPath($m5)));
+chk('P11b: it cleans a first slash written %2F (both clean-up patterns)', activityLogScrubPath('%2Fsetlist%2Fshared%2Fabc123') === '%2Fsetlist%2Fshared%2F[token]' && !str_contains(activityLogRetentionSetlistClean('%2Fsetlist%2Fshared%2Fabc123'), 'abc123') && !str_contains(activityLogRetentionSetlistClean('%2fsetlist/shared/abc123'), 'abc123'));
 
 
 $dsn = getenv('IHYMNS_TEST_DSN') ?: '';
@@ -225,7 +234,7 @@ chk('S4.3: the dry-run counts equal the real-run counts (every kind of step)', $
 chk('S4.3b: and the counts are the ones expected (account 5, song text 2, set-list 3)', $real4['accountRows'] === 5 && $real4['emailTextRows'] === 2 && $real4['tokenRows'] === 3, json_encode([$real4['accountRows'], $real4['emailTextRows'], $real4['tokenRows']]));
 $det = static fn(int $id): string => (string)one($db, "SELECT CAST(Details AS CHAR) FROM tblActivityLog WHERE Id = {$id}");
 chk('S4.4: the member-add line with a@ + 400,000 letters holds no long text any more', !str_contains($det($q['memberAdd']), 'aaaaaaaa') && $det($q['memberAdd']) !== '');
-chk('S4.5: the song line with the same long text lost it and kept its other values', !str_contains($det($q['songLong']), 'aaaaaaaa') && str_contains($det($q['songLong']), 'yes'));
+chk('S4.5: the song line with the same long text (over the limit, holds an at-sign) is removed whole, without being loaded', !str_contains($det($q['songLong']), 'aaaaaaaa') && $det($q['songLong']) !== '');
 foreach (['otherJose' => 'josé', 'otherBuch' => 'bücher', 'otherSz' => 'x.org', 'songJose' => 'josé'] as $key => $needle) {
     chk("S4.6: accented address ({$key}) is removed in a REAL run", !str_contains($det($q[$key]), $needle) && !str_contains($det($q[$key]), '@'), $det($q[$key]));
 }
@@ -262,8 +271,8 @@ echo "\nS6. non-ASCII request details are still saved when they are cut to size 
 $db->query('DELETE FROM tblActivityLog');
 $_SERVER['REQUEST_URI'] = '/' . str_repeat('é', 400) . '?x=1';
 $_SERVER['REQUEST_METHOD'] = 'GET';
-$_SERVER['HTTP_REFERER'] = 'https://other.example/' . str_repeat('é', 400);
-$_SERVER['HTTP_USER_AGENT'] = str_repeat('é', 400);
+$_SERVER['HTTP_REFERER'] = 'https://other.example/x' . str_repeat('é', 400);   /* one odd byte in front, so the cut at 512 bytes lands INSIDE a letter (an old plain substr would split it) */
+$_SERVER['HTTP_USER_AGENT'] = 'x' . str_repeat('é', 400);   /* same, for the 500-byte cut */
 activityLogWriteRequestLine('api', microtime(true));
 $row6 = $db->query('SELECT Referrer, RequestPath, UserAgent, OCTET_LENGTH(Referrer), OCTET_LENGTH(RequestPath), OCTET_LENGTH(UserAgent) FROM tblActivityLog ORDER BY Id DESC LIMIT 1')->fetch_row();
 chk('S6.1: the line was saved, each cut text is valid and within its limit, and none ends in half a character', $row6 !== null && mb_check_encoding((string)$row6[0], 'UTF-8') && mb_check_encoding((string)$row6[1], 'UTF-8') && mb_check_encoding((string)$row6[2], 'UTF-8') && (int)$row6[3] <= 512 && (int)$row6[4] <= 512 && (int)$row6[5] <= 500, json_encode($row6));
@@ -276,6 +285,54 @@ $p7 = $add('request.success', 'web', '', null, '/setlist%2Fshared%2F' . $tok, 5)
 $p8 = $add('request.success', 'web', '', json_encode(['path' => '/setlist%2fshared/' . $tok]), '/ok', 300);
 $r7 = activityLogRetentionRun($db, true);
 chk('S7: both rows are cleaned and the run reports it', $r7['error'] === null && $r7['tokenRows'] === 2 && !str_contains((string)one($db, "SELECT RequestPath FROM tblActivityLog WHERE Id = {$p7}"), $tok) && !str_contains($det($p8), $tok));
+
+echo "\nS8. one old line over 256 KB among 20,000 recent lines must not stop a step ('Out of sort memory' on MySQL 8.0/8.4 when the server sorts whole rows)\n";
+$srvVer = (string)one($db, 'SELECT VERSION()');
+echo "      server: {$srvVer}\n";
+$bigText = str_repeat('a', 300000) . ' a@b.co';
+$fill = static function (int $recent) use ($db): void {
+    $db->query('DELETE FROM tblActivityLog'); $db->query('DELETE FROM tblActivityLogRetentionRuns');
+    for ($i = 0; $i < $recent; $i += 1000) {
+        $vals = [];
+        for ($j = 0; $j < 1000 && $i + $j < $recent; $j++) {
+            $vals[] = "('request.success', 'web', '', 'success', JSON_OBJECT('k', " . ($i + $j) . "), '198.51.100.1', 'A', 'US', UTC_TIMESTAMP(6))";
+        }
+        $db->query("INSERT INTO tblActivityLog (Action, EntityType, EntityId, Result, Details, IpAddress, UserAgent, Country, CreatedAt) VALUES " . implode(',', $vals));
+    }
+};
+$insBig = $db->prepare("INSERT INTO tblActivityLog (Action, EntityType, EntityId, Result, Details, IpAddress, UserAgent, Country, CreatedAt)
+                        VALUES (?, ?, 'big', 'success', ?, '198.51.100.1', 'A', 'US', DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 400 DAY))");
+$cases = [
+    'account step (500 small old lines plus the big one)' => ['other.thing', 'other', 1, 500, 'accountRows'],
+    'song-line step'                                      => ['song.update', 'song', 1, 0, 'emailTextRows'],
+    'error-report step (40 big lines)'                    => ['client.jserror', 'client', 40, 0, 'errorReportRows'],
+];
+foreach ($cases as $label => [$act, $type, $nBig, $nSmall, $key]) {
+    $fill(20000);
+    $msg = $act === 'client.jserror' ? '/setlist/shared/' . $tok . ' ' . str_repeat('a', 300000) : $bigText;   /* no at-sign here, so only the error-report step handles these */
+    $bigIds = [];
+    for ($i = 0; $i < $nBig; $i++) {
+        $d = json_encode(['note' => $msg, 'message' => $msg], JSON_UNESCAPED_SLASHES);
+        $insBig->bind_param('sss', $act, $type, $d);
+        $insBig->execute();
+        $bigIds[] = (int)$db->insert_id;
+    }
+    for ($i = 0; $i < $nSmall; $i++) {
+        $d = json_encode(['note' => "small {$i} x@y.zz"]);
+        $insBig->bind_param('sss', $act, $type, $d);
+        $insBig->execute();
+    }
+    $dryS = activityLogRetentionRun($db, false);
+    chk("S8 {$label}: the dry run finishes without error", $dryS['error'] === null && $dryS['refused'] === null, (string)($dryS['error'] ?? ''));
+    $realS = activityLogRetentionRun($db, true);
+    chk("S8 {$label}: the real run finishes without error", $realS['error'] === null && $realS['refused'] === null, (string)($realS['error'] ?? ''));
+    chk("S8 {$label}: the dry-run count is never lower than the real-run count (both found the lines)", $dryS[$key] >= $realS[$key] && $realS[$key] >= $nBig, json_encode([$dryS[$key], $realS[$key]]));
+    $left = (int)one($db, "SELECT COUNT(*) FROM tblActivityLog WHERE CAST(Details AS CHAR) LIKE '%aaaaaaaaaa%'");
+    chk("S8 {$label}: no long text is left behind", $left === 0, (string)$left);
+    $againS = activityLogRetentionRun($db, true);
+    chk("S8 {$label}: a second run has nothing more to do", $againS['error'] === null && $againS[$key] === 0, json_encode($againS[$key]));
+}
+chk('S8: every step that reads whole rows by Id forces the primary key (so a large row is never sorted)', substr_count((string)preg_replace('~/\*.*?\*/~s', '', $srcR), 'FORCE INDEX (PRIMARY)') >= 5 && preg_match_all('/SELECT[^;]*?FROM `tblActivityLog`(?! FORCE INDEX)[^;]*?`Id` > \?/s', $srcR) === 0);
 
 $db->query("DROP DATABASE IF EXISTS `{$name}`");
 echo "\n" . ($fail === 0 ? 'ALL PASSED' : "{$fail} FAILED") . "\n";
