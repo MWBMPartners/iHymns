@@ -58,6 +58,15 @@ if (!$currentUser || !userHasEntitlement('manage_configuration', $currentUser['r
 }
 $activePage = 'configuration';
 
+/* #2419 D-133 — the Settings hub. One list of topics (includes/settings-hub.php);
+   each topic is a short page showing only its own blocks. The saves, the
+   permission check above and the CSRF checks are untouched: a form still posts
+   back to this same address (topic included), so a save lands on its own topic. */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'settings-hub.php';
+$_hubReq = settingsHubResolve($_GET);
+settingsHubSetCurrent($_hubReq['topic']);
+$_hubTopic = $_hubReq['topic'] !== null ? SETTINGS_HUB_TOPICS[$_hubReq['topic']] : null;
+
 $db   = getDbMysqli();
 $csrf = csrfToken();
 
@@ -1775,7 +1784,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Settings — iHymns Admin</title>
+    <title><?= $_hubTopic !== null ? htmlspecialchars($_hubTopic['label'], ENT_QUOTES, 'UTF-8') . ' — ' : '' ?>Settings — iHymns Admin</title>
     <?php /* #965 — use the shared head bundler. Loads admin-theme-init.php
              so the page obeys the user's theme preference (was light-only),
              and syncs Bootstrap + Bootstrap-Icons versions with the rest
@@ -1788,12 +1797,19 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
 <div class="container-fluid py-4">
     <div class="d-flex justify-content-between align-items-start mb-3">
         <div>
+            <?php if ($_hubTopic !== null): ?>
+                <nav aria-label="Breadcrumb" class="small mb-1">
+                    <a href="<?= htmlspecialchars(settingsHubUrl(), ENT_QUOTES, 'UTF-8') ?>"><i aria-hidden="true" class="bi bi-chevron-left"></i> All settings</a>
+                </nav>
+            <?php endif; ?>
             <h1 class="h3 mb-1">
-                <i aria-hidden="true" class="bi bi-sliders me-2"></i>Settings
+                <i aria-hidden="true" class="bi <?= $_hubTopic !== null ? htmlspecialchars($_hubTopic['icon'], ENT_QUOTES, 'UTF-8') : 'bi-sliders' ?> me-2"></i><?= $_hubTopic !== null ? htmlspecialchars($_hubTopic['label'], ENT_QUOTES, 'UTF-8') : 'Settings' ?>
                 <?= entitlementLockChipHtml('manage_configuration') ?>
             </h1>
             <p class="text-secondary small mb-0">
-                Site-wide settings for iHymns, including email delivery and connections to other services. Changes take effect immediately.
+                <?= $_hubTopic !== null
+                    ? htmlspecialchars($_hubTopic['blurb'], ENT_QUOTES, 'UTF-8') . ' '
+                    : 'Site-wide settings for iHymns, including email delivery and connections to other services. ' ?>Changes take effect immediately.
                 <span class="badge bg-danger text-light ms-1" style="font-size: 0.7rem; font-weight: 600;">
                     <i class="bi bi-lock-fill me-1" aria-hidden="true"></i>Global Admin only
                 </span>
@@ -1817,10 +1833,71 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
         </div>
     <?php endif; ?>
 
+    <?php if ($_hubTopic === null): /* the hub front page: search + topic list */ ?>
+        <?php if ($_hubReq['unknownTopic']): ?>
+            <div class="alert alert-warning" role="alert">That settings topic does not exist. Pick one below.</div>
+        <?php endif; ?>
+        <form method="get" action="/manage/configuration" role="search" class="mb-4" style="max-width: 36rem;">
+            <label for="settings-search" class="form-label">Find a setting</label>
+            <div class="input-group">
+                <input type="search" class="form-control" id="settings-search" name="q" maxlength="100"
+                       value="<?= htmlspecialchars($_hubReq['query'], ENT_QUOTES, 'UTF-8') ?>"
+                       placeholder="e.g. email, captcha, maintenance, google" autocomplete="off">
+                <button type="submit" class="btn btn-primary"><i aria-hidden="true" class="bi bi-search me-1"></i>Search</button>
+            </div>
+            <div class="form-text">Type what you want to change, in your own words.</div>
+        </form>
+        <?php if ($_hubReq['query'] !== ''): $_hubHits = settingsHubSearch($_hubReq['query']); ?>
+            <section aria-labelledby="settings-results" class="mb-4">
+                <h2 class="h5" id="settings-results">Results for &ldquo;<?= htmlspecialchars($_hubReq['query'], ENT_QUOTES, 'UTF-8') ?>&rdquo;</h2>
+                <?php if ($_hubHits === []): ?>
+                    <p class="text-secondary">Nothing matched. Try a shorter or simpler word, or pick a topic below.</p>
+                <?php else: ?>
+                    <ul class="list-group">
+                        <?php foreach ($_hubHits as $hit): ?>
+                            <li class="list-group-item">
+                                <a href="<?= htmlspecialchars(settingsHubUrl($hit['topic'], $hit['anchor']), ENT_QUOTES, 'UTF-8') ?>" class="fw-semibold"><?= htmlspecialchars($hit['label'], ENT_QUOTES, 'UTF-8') ?></a>
+                                <span class="text-secondary small d-block"><?= htmlspecialchars($hit['topicLabel'], ENT_QUOTES, 'UTF-8') ?></span>
+                            </li>
+                        <?php endforeach; ?>
+                    </ul>
+                <?php endif; ?>
+            </section>
+        <?php endif; ?>
+        <div class="row g-3 mb-4" id="settings-topics">
+            <?php foreach (SETTINGS_HUB_TOPICS as $_tk => $_tp): ?>
+                <div class="col-12 col-md-6 col-xl-4">
+                    <a href="<?= htmlspecialchars(settingsHubUrl($_tk), ENT_QUOTES, 'UTF-8') ?>"
+                       class="card bg-body-tertiary border-secondary h-100 text-decoration-none">
+                        <div class="card-body">
+                            <h2 class="h6 mb-1 text-body"><i aria-hidden="true" class="bi <?= htmlspecialchars($_tp['icon'], ENT_QUOTES, 'UTF-8') ?> me-2"></i><?= htmlspecialchars($_tp['label'], ENT_QUOTES, 'UTF-8') ?></h2>
+                            <p class="small text-secondary mb-0"><?= htmlspecialchars($_tp['blurb'], ENT_QUOTES, 'UTF-8') ?></p>
+                        </div>
+                    </a>
+                </div>
+            <?php endforeach; ?>
+        </div>
+        <p class="small text-secondary">
+            Who can see which songs: <a href="/manage/access">Access</a>.
+            Which admin jobs each role may do: <a href="/manage/entitlements">Staff permissions</a>.
+        </p>
+        <script>
+        /* Old links such as /manage/configuration#captcha still work: jump to the topic that now holds that block. */
+        (function () {
+            var map = <?= json_encode(settingsHubAnchorMap(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+            var h = decodeURIComponent((location.hash || '').replace(/^#/, ''));
+            if (h && Object.prototype.hasOwnProperty.call(map, h)) {
+                location.replace('/manage/configuration?topic=' + encodeURIComponent(map[h][0]) + '#' + encodeURIComponent(map[h][1]));
+            }
+        })();
+        </script>
+    <?php endif; ?>
+
     <!-- ===========================
          SYSTEM MAINTENANCE SECTION (WS-K #1021)
          =========================== -->
-    <div class="card bg-body-tertiary border-secondary mb-4">
+<?php if (settingsHubShow('maintenance')): /* settings-card:maintenance */ ?>
+    <div class="card bg-body-tertiary border-secondary mb-4" id="card-maintenance">
         <div class="card-header d-flex align-items-center justify-content-between admin-card-header">
             <h2 class="h5 mb-0">
                 <i aria-hidden="true" class="bi bi-cone-striped me-2"></i>System maintenance
@@ -1892,10 +1969,12 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             </form>
         </div>
     </div>
+<?php endif; /* /settings-card:maintenance */ ?>
 
     <!-- ===========================
          SEARCH ENGINE VISIBILITY SECTION (#2024/#2025)
          =========================== -->
+<?php if (settingsHubShow('search-visibility')): /* settings-card:search-visibility */ ?>
     <div class="card bg-body-tertiary border-secondary mb-4" id="search-visibility">
         <div class="card-header d-flex align-items-center justify-content-between admin-card-header">
             <h2 class="h5 mb-0">
@@ -1959,10 +2038,12 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             </form>
         </div>
     </div>
+<?php endif; /* /settings-card:search-visibility */ ?>
 
     <!-- ===========================
          PUBLIC-DOMAIN-ONLY RULE (#2280, D-018)
          =========================== -->
+<?php if (settingsHubShow('pd-scope')): /* settings-card:pd-scope */ ?>
     <div class="card bg-body-tertiary border-secondary mb-4" id="pd-scope">
         <div class="card-header d-flex align-items-center justify-content-between admin-card-header">
             <h2 class="h5 mb-0"><i aria-hidden="true" class="bi bi-book me-2"></i>Public-domain songs only</h2>
@@ -1999,10 +2080,12 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             </form>
         </div>
     </div>
+<?php endif; /* /settings-card:pd-scope */ ?>
 
     <!-- ===========================
          CROSS-SITE SETTINGS SYNC (#2143)
          =========================== -->
+<?php if (settingsHubShow('cross-site-sync')): /* settings-card:cross-site-sync */ ?>
     <div class="card bg-body-tertiary border-secondary mb-4" id="cross-site-sync">
         <div class="card-header d-flex align-items-center justify-content-between admin-card-header">
             <h2 class="h5 mb-0">
@@ -2054,10 +2137,12 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             </form>
         </div>
     </div>
+<?php endif; /* /settings-card:cross-site-sync */ ?>
 
     <!-- ===========================
          NEW ACCOUNT BEHAVIOUR — per-channel switch (account/profile rewrite PR 2a)
          =========================== -->
+<?php if (settingsHubShow('profile-sync')): /* settings-card:profile-sync */ ?>
     <div class="card bg-body-tertiary border-secondary mb-4" id="profile-sync">
         <div class="card-header d-flex align-items-center justify-content-between admin-card-header">
             <h2 class="h5 mb-0">
@@ -2107,10 +2192,12 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             </form>
         </div>
     </div>
+<?php endif; /* /settings-card:profile-sync */ ?>
 
     <!-- ===========================
          ONE SIGN-IN PER DEVICE — per-channel switch (account/profile rewrite PR 3 H2)
          =========================== -->
+<?php if (settingsHubShow('device-signin')): /* settings-card:device-signin */ ?>
     <div class="card bg-body-tertiary border-secondary mb-4" id="device-signin">
         <div class="card-header d-flex align-items-center justify-content-between admin-card-header">
             <h2 class="h5 mb-0">
@@ -2162,10 +2249,12 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             </form>
         </div>
     </div>
+<?php endif; /* /settings-card:device-signin */ ?>
 
     <!-- ===========================
          ACCOUNT DELETION — daily job, key and per-channel switch (#2300)
          =========================== -->
+<?php if (settingsHubShow('account-deletion')): /* settings-card:account-deletion */ ?>
     <div class="card bg-body-tertiary border-secondary mb-4" id="account-deletion">
         <div class="card-header d-flex align-items-center justify-content-between admin-card-header">
             <h2 class="h5 mb-0"><i aria-hidden="true" class="bi bi-person-x me-2"></i>Account deletion</h2>
@@ -2230,10 +2319,12 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             </form>
         </div>
     </div>
+<?php endif; /* /settings-card:account-deletion */ ?>
 
     <!-- ===========================
          ACCOUNT WRITES — per-channel emergency brake (account/profile rewrite C1)
          =========================== -->
+<?php if (settingsHubShow('account-writes')): /* settings-card:account-writes */ ?>
     <div class="card bg-body-tertiary border-secondary mb-4" id="account-writes">
         <div class="card-header d-flex align-items-center justify-content-between admin-card-header">
             <h2 class="h5 mb-0">
@@ -2291,10 +2382,12 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             </form>
         </div>
     </div>
+<?php endif; /* /settings-card:account-writes */ ?>
 
     <!-- ===========================
          FEATURE GATING SECTION (#1481 — two-flag nested topology)
          =========================== -->
+<?php if (settingsHubShow('feature-gating')): /* settings-card:feature-gating */ ?>
     <div class="card bg-body-tertiary border-secondary mb-4" id="feature-gating">
         <div class="card-header d-flex align-items-center justify-content-between admin-card-header">
             <h2 class="h5 mb-0">
@@ -2363,11 +2456,13 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             </form>
         </div>
     </div>
+<?php endif; /* /settings-card:feature-gating */ ?>
 
     <!-- ===========================
          SONG EDITOR SECTION (#1601 — the v2 cutover switch)
          =========================== -->
-    <div class="card bg-body-tertiary border-secondary mb-4">
+<?php if (settingsHubShow('editor')): /* settings-card:editor */ ?>
+    <div class="card bg-body-tertiary border-secondary mb-4" id="card-editor">
         <div class="card-header d-flex align-items-center justify-content-between admin-card-header">
             <h2 class="h5 mb-0">
                 <i aria-hidden="true" class="bi bi-pencil-square me-2"></i>Song Editor
@@ -2447,11 +2542,13 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             </form>
         </div>
     </div>
+<?php endif; /* /settings-card:editor */ ?>
 
     <!-- ===========================
          INTAPPSAPI GATEWAY SECTION (#1725/#1732) — dormant by design
          =========================== -->
-    <div class="card bg-body-tertiary border-secondary mb-4">
+<?php if (settingsHubShow('intappsapi')): /* settings-card:intappsapi */ ?>
+    <div class="card bg-body-tertiary border-secondary mb-4" id="card-intappsapi">
         <div class="card-header d-flex align-items-center justify-content-between admin-card-header">
             <h2 class="h5 mb-0">
                 <i aria-hidden="true" class="bi bi-broadcast-pin me-2"></i>IntAppsAPI Gateway
@@ -2548,11 +2645,13 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             </form>
         </div>
     </div>
+<?php endif; /* /settings-card:intappsapi */ ?>
 
     <!-- ===========================
          CUERCODE QR SECTION (owner directive 2026-08-05) — dormant until keyed
          =========================== -->
-    <div class="card bg-body-tertiary border-secondary mb-4">
+<?php if (settingsHubShow('cuercode')): /* settings-card:cuercode */ ?>
+    <div class="card bg-body-tertiary border-secondary mb-4" id="card-cuercode">
         <div class="card-header d-flex align-items-center justify-content-between admin-card-header">
             <h2 class="h5 mb-0">
                 <i aria-hidden="true" class="bi bi-qr-code me-2"></i>CueRCode QR Generator
@@ -2611,6 +2710,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             </form>
         </div>
     </div>
+<?php endif; /* /settings-card:cuercode */ ?>
 
     <!-- ===========================
          CAPTCHA SECTION (#947/#340) — dormant until a provider + both keys + a form
@@ -2618,6 +2718,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
          banner (manage/index.php) — rule #33: a link another page emits is a
          contract, so the anchor lives here rather than being assumed.
          =========================== -->
+<?php if (settingsHubShow('captcha')): /* settings-card:captcha */ ?>
     <div class="card bg-body-tertiary border-secondary mb-4" id="captcha">
         <div class="card-header d-flex align-items-center justify-content-between admin-card-header">
             <h2 class="h5 mb-0">
@@ -2838,11 +2939,13 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             </details>
         </div>
     </div>
+<?php endif; /* /settings-card:captcha */ ?>
 
     <!-- ===========================
          OUTBOUND WEBHOOKS SECTION (#1909)
          =========================== -->
-    <div class="card bg-body-tertiary border-secondary mb-4">
+<?php if (settingsHubShow('webhooks')): /* settings-card:webhooks */ ?>
+    <div class="card bg-body-tertiary border-secondary mb-4" id="card-webhooks">
         <div class="card-header d-flex align-items-center justify-content-between admin-card-header">
             <h2 class="h5 mb-0">
                 <i aria-hidden="true" class="bi bi-broadcast me-2"></i>Partner webhooks
@@ -2949,11 +3052,13 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             </div>
         </div>
     </div>
+<?php endif; /* /settings-card:webhooks */ ?>
 
     <!-- ===========================
          LANGUAGE REGISTRY REFRESH SECTION (BCP 47 registry plan §3, M1)
          =========================== -->
-    <div class="card bg-body-tertiary border-secondary mb-4">
+<?php if (settingsHubShow('language-registry')): /* settings-card:language-registry */ ?>
+    <div class="card bg-body-tertiary border-secondary mb-4" id="card-language-registry">
         <div class="card-header d-flex align-items-center justify-content-between admin-card-header">
             <h2 class="h5 mb-0">
                 <i aria-hidden="true" class="bi bi-translate me-2"></i>Language registry refresh
@@ -3020,11 +3125,13 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             </form>
         </div>
     </div>
+<?php endif; /* /settings-card:language-registry */ ?>
 
     <!-- ===========================
          LIVE FOLLOW SECTION (#1770 §4.7 — app-default idle timeout)
          =========================== -->
-    <div class="card bg-body-tertiary border-secondary mb-4">
+<?php if (settingsHubShow('live-follow-idle')): /* settings-card:live-follow-idle */ ?>
+    <div class="card bg-body-tertiary border-secondary mb-4" id="card-live-follow-idle">
         <div class="card-header d-flex align-items-center justify-content-between admin-card-header">
             <h2 class="h5 mb-0">
                 <i aria-hidden="true" class="bi bi-broadcast-pin me-2"></i>Go Live
@@ -3065,6 +3172,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             </form>
         </div>
     </div>
+<?php endif; /* /settings-card:live-follow-idle */ ?>
 
     <!-- ===========================
          ADMIN SIGN-IN LENGTH (D-105, #2395)
@@ -3075,6 +3183,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
         [$adminIdleAmt, $adminIdleUnit] = $adminIdleMin % 1440 === 0 ? [intdiv($adminIdleMin, 1440), 'days']
             : ($adminIdleMin % 60 === 0 ? [intdiv($adminIdleMin, 60), 'hours'] : [$adminIdleMin, 'minutes']);
     ?>
+<?php if (settingsHubShow('admin-idle')): /* settings-card:admin-idle */ ?>
     <div class="card bg-body-tertiary border-secondary mb-4" id="admin-idle">
         <div class="card-header admin-card-header">
             <h2 class="h5 mb-0"><i aria-hidden="true" class="bi bi-hourglass-split me-2"></i>Admin sign-in length</h2>
@@ -3129,11 +3238,13 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             </script>
         </div>
     </div>
+<?php endif; /* /settings-card:admin-idle */ ?>
 
     <!-- ===========================
          PUBLIC-DOMAIN SUGGESTION SECTION (#1862, epic #1863)
          =========================== -->
-    <div class="card bg-body-tertiary border-secondary mb-4">
+<?php if (settingsHubShow('pd-threshold')): /* settings-card:pd-threshold */ ?>
+    <div class="card bg-body-tertiary border-secondary mb-4" id="card-pd-threshold">
         <div class="card-header d-flex align-items-center justify-content-between admin-card-header">
             <h2 class="h5 mb-0">
                 <i aria-hidden="true" class="bi bi-shield-check me-2"></i>Public-domain suggestion
@@ -3171,11 +3282,13 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             </form>
         </div>
     </div>
+<?php endif; /* /settings-card:pd-threshold */ ?>
 
     <!-- ===========================
          APPLE NATIVE APP SECTION (#1401 Team ID + #1402 Sign in with Apple)
          =========================== -->
-    <div class="card bg-body-tertiary border-secondary mb-4">
+<?php if (settingsHubShow('apple')): /* settings-card:apple */ ?>
+    <div class="card bg-body-tertiary border-secondary mb-4" id="card-apple">
         <div class="card-header d-flex align-items-center justify-content-between admin-card-header">
             <h2 class="h5 mb-0">
                 <i aria-hidden="true" class="bi bi-apple me-2"></i>Apple native app
@@ -3391,12 +3504,14 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             </form>
         </div>
     </div>
+<?php endif; /* /settings-card:apple */ ?>
 
     <!-- ===========================
          NATIVE APP STORES SECTION (#1403/#1462)
          =========================== -->
     <?php $nativeAppsAnySet = ($nativeAppIos !== '' || $nativeAppAndroid !== '' || $nativeAppAmazon !== ''); ?>
-    <div class="card bg-body-tertiary border-secondary mb-4">
+<?php if (settingsHubShow('native-apps')): /* settings-card:native-apps */ ?>
+    <div class="card bg-body-tertiary border-secondary mb-4" id="card-native-apps">
         <div class="card-header d-flex align-items-center justify-content-between admin-card-header">
             <h2 class="h5 mb-0">
                 <i aria-hidden="true" class="bi bi-phone me-2"></i>Native app stores
@@ -3465,11 +3580,13 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             </form>
         </div>
     </div>
+<?php endif; /* /settings-card:native-apps */ ?>
 
     <!-- ===========================
          EMAIL SERVICE SECTION
          =========================== -->
-    <div class="card bg-body-tertiary border-secondary mb-4">
+<?php if (settingsHubShow('email')): /* settings-card:email */ ?>
+    <div class="card bg-body-tertiary border-secondary mb-4" id="card-email">
         <div class="card-header d-flex align-items-center justify-content-between admin-card-header">
             <h2 class="h5 mb-0">
                 <i aria-hidden="true" class="bi bi-envelope-at me-2"></i>Email service
@@ -3843,11 +3960,13 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             <?php endif; ?>
         </div>
     </div>
+<?php endif; /* /settings-card:email */ ?>
 
     <!-- ===========================
          STEP-BY-STEP INSTRUCTIONS
          =========================== -->
-    <div class="card bg-body-tertiary border-secondary mb-4">
+<?php if (settingsHubShow('email-guides')): /* settings-card:email-guides */ ?>
+    <div class="card bg-body-tertiary border-secondary mb-4" id="card-email-guides">
         <div class="card-header">
             <h2 class="h5 mb-0">
                 <i aria-hidden="true" class="bi bi-book me-2"></i>Step-by-step provider setup
@@ -4084,6 +4203,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             </div>
         </div>
     </div>
+<?php endif; /* /settings-card:email-guides */ ?>
 </div>
 
 <?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-footer.php'; ?>
