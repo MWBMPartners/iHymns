@@ -207,6 +207,22 @@ contentLockSetSites($db, ['production', 'nonsense', 'ALPHA']);
 chk('junk is dropped from what is written', rawGet($db, 'content_gating_channels') === 'alpha,production');
 chk('contentGatingEnabled() agrees with the per-site reader', (function () use ($web) { require_once $web . '/includes/content_gating.php'; return contentGatingEnabled() === contentLockEnabledHere(); })());
 
+/* S1 (D-132): the guided setup and the rollback act on THIS site only; the others keep their value. */
+require_once $web . '/includes/gating_wizard.php';
+contentLockSetSites($db, ['alpha', 'beta']);
+gatingWizardSetFlag($db, true);
+chk('wizard switch-on adds only this site (alpha and beta kept)', rawGet($db, 'content_gating_channels') === 'alpha,beta,production');
+gatingWizardSetFlag($db, false);
+chk('rollback removes only this site (alpha and beta kept)', rawGet($db, 'content_gating_channels') === 'alpha,beta' && contentLockEnabledHere() === false);
+contentLockSetSites($db, ['alpha']);
+gatingWizardSetFlag($db, false);
+chk('rollback on a site that was already off changes nothing', rawGet($db, 'content_gating_channels') === 'alpha');
+gatingWizardSetFlag($db, true, 'beta');
+chk('the wizard can be told a named site; the rest stay', rawGet($db, 'content_gating_channels') === 'alpha,beta');
+chk('the page text names the site and says the others are unchanged',
+    str_contains((string)file_get_contents($web . '/manage/gating.php'), 'the other sites are not changed')
+    && str_contains((string)file_get_contents($web . '/manage/gating.php'), 'The other sites keep their own setting'));
+
 $db->query("DROP DATABASE `{$name}`");
 echo $fail === 0 ? "\nOK\n" : "\n$fail FAILED\n";
 exit($fail === 0 ? 0 : 1);

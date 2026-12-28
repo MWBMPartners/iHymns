@@ -608,7 +608,7 @@ $adminWizardVer   = is_file($_adminWizardPath) ? (string)filemtime($_adminWizard
                              is misbehaving. Posts straight to this page's own
                              wizard_rollback_gating action; NO precondition check on
                              the server side (see the handler above). -->
-                        <form method="POST" data-confirm="Switch content locking off? Visitors will see everything exactly as they did before it was turned on." data-confirm-label="Switch off">
+                        <form method="POST" data-confirm="<?= htmlspecialchars('Switch content locking off on ' . (CONTENT_LOCK_SITE_LABELS[ihymns_environment()] ?? ihymns_environment()) . ' only? The other sites keep their own setting. Visitors here will see everything exactly as they did before it was turned on.', ENT_QUOTES) ?>" data-confirm-label="Switch off">
                             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES) ?>">
                             <input type="hidden" name="action" value="wizard_rollback_gating">
                             <button type="submit" class="btn btn-outline-warning btn-sm">
@@ -895,7 +895,7 @@ $adminWizardVer   = is_file($_adminWizardPath) ? (string)filemtime($_adminWizard
 
                             <div class="mb-3 mt-3">
                                 <label class="form-label small" for="gwiz-confirm-text">
-                                    This changes what every visitor sees, immediately. Type <code>ENFORCE</code> to confirm.
+                                    This changes what every visitor to <strong><?= htmlspecialchars(CONTENT_LOCK_SITE_LABELS[ihymns_environment()] ?? ihymns_environment(), ENT_QUOTES) ?></strong> sees, immediately (the other sites are not changed). Type <code>ENFORCE</code> to confirm.
                                     You can switch it off again with one click at any time.
                                 </label>
                                 <input type="text" class="form-control" id="gwiz-confirm-text" autocomplete="off" placeholder="ENFORCE">

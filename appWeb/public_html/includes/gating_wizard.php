@@ -870,9 +870,15 @@ function gatingWizardSummarisePayload(array $gated, array $raw): array
  * @param bool    $on true = '1' (enforcing), false = '0' (dormant).
  * @return void
  */
-function gatingWizardSetFlag(\mysqli $db, bool $on): void
+function gatingWizardSetFlag(\mysqli $db, bool $on, ?string $site = null): void
 {
-    /* #2419 (D-132): the wizard flips ALL THREE sites, as it always did; the
-       per-site control lives on the Access Overview tab. One writer: the core. */
-    contentLockSetSites($db, $on ? CONTENT_LOCK_ALL_SITES : []);
+    /* #2419 (D-132 rules out one switch for all three sites): the wizard and the
+       rollback act on THIS site only (or the one named), and every other site
+       keeps exactly the value it had. One writer: the core. */
+    $here    = $site !== null ? strtolower(trim($site)) : ihymns_environment();
+    $current = contentLockSitesNow();
+    $next    = $on
+        ? array_merge($current, [$here])
+        : array_values(array_diff($current, [$here]));
+    contentLockSetSites($db, $next);
 }
