@@ -509,6 +509,7 @@
 #header-user-dropdown .dropdown-menu,
 #logo-nav-btn + .dropdown-menu {
     max-height: calc(100vh - 96px);
+    max-height: calc(100dvh - 96px);
     overflow-y: auto;
     overscroll-behavior: contain;
 }
@@ -2328,6 +2329,7 @@ body[data-page-transition="blur"] ::view-transition-new(root) {
     width: 320px;
     max-width: calc(100vw - 1rem);
     max-height: min(420px, calc(100vh - 1rem));
+    max-height: min(420px, calc(100dvh - 1rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)));
     overflow-y: auto;
     background: var(--surface-card);
     border: 1px solid var(--card-border);

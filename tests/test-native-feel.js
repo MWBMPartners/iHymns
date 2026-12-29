@@ -81,15 +81,7 @@ const PENDING = {
 const ALLOW_FIXED = new Map();
 
 /** R6: 100vh declarations that lack a 100dvh twin YET: "file selector property" -> reason with the issue. */
-const PENDING_VH = new Map([
-    ['app.css #header-user-dropdown .dropdown-menu max-height', 'gap, #2309'],
-    ['app.css #logo-nav-btn + .dropdown-menu max-height', 'gap, #2309'],
-    ['app.css .song-markup-popover-box max-height', 'gap, #2309'],
-    ['admin.css .admin-layout min-height', 'gap, #2309'],
-    ['admin.css .admin-sidebar max-height', 'gap, #2309'],
-    ['admin.css .auth-center-page min-height', 'gap, #2309'],
-    ['admin.css .editor-wrapper height', 'gap, #2309'],
-]);
+const PENDING_VH = new Map();
 
 /* ------------------------------------------------------------------ */
 /* A small CSS reader (comments removed, nested @media understood).    */
@@ -145,7 +137,7 @@ const lastCompound = (sel) => sel.trim().split(/\s+/).pop();
 /* The checker: pure, takes the sources, returns plain-English problems */
 /* ------------------------------------------------------------------ */
 
-export function runChecks(src, { allowFixed = ALLOW_FIXED } = {}) {
+export function runChecks(src, { allowFixed = ALLOW_FIXED, pendingVh = PENDING_VH } = {}) {
     const out = [];       // problems
     const passed = {};    // ruleId -> true when the rule is genuinely met
     const bad = (id, msg) => { out.push(`${id}: ${msg}`); };
@@ -252,13 +244,13 @@ export function runChecks(src, { allowFixed = ALLOW_FIXED } = {}) {
                     if (vals.some((v) => /\b100dvh\b/.test(v))) continue;
                     for (const sel of r.selectors) {
                         const key = `${file} ${sel} ${prop}`;
-                        if (PENDING_VH.has(key)) { seenVh.add(key); continue; }
+                        if (pendingVh.has(key)) { seenVh.add(key); continue; }
                         bad('R6', `${key} uses 100vh with no 100dvh line after it (phone toolbars make 100vh too tall)`);
                     }
                 }
             }
         }
-        for (const k of PENDING_VH.keys()) if (!seenVh.has(k)) bad('R6', `PENDING_VH entry "${k}" no longer matches a 100vh rule: remove it`);
+        for (const k of pendingVh.keys()) if (!seenVh.has(k)) bad('R6', `PENDING_VH entry "${k}" no longer matches a 100vh rule: remove it`);
     }
 
     // Rules that may be pending: compute whether each is really met.
@@ -355,6 +347,23 @@ if (problems.length) problems.forEach((p) => no(p)); else ok('every native-feel 
     else if (safe.length < 10) no(`only ${safe.length} safe fixed selectors found: the reader has stopped matching`);
     if (runChecks(real, { allowFixed: new Map([['app.css .gone-bar', 'gap, #1']]) }).some((p) => /no longer matches/.test(p))) ok('mutation caught: stale ALLOW_FIXED entry');
     else no('mutation NOT caught: stale ALLOW_FIXED entry');
+}
+
+/* ---- R6 proof for every dvh line: delete it and the checker must notice ---- */
+{
+    let n = 0, missed = 0;
+    for (const key of ['appCss', 'adminCss']) {
+        const css = stripBlockComments(real[key]);
+        for (const m of css.matchAll(/(min-|max-)?height\s*:[^;{}]*\b100dvh\b[^;{}]*;/g)) {
+            const cut = css.slice(0, m.index) + css.slice(m.index + m[0].length);
+            n++;
+            if (!runChecks({ ...real, [key]: cut }).some((p) => p.startsWith('R6'))) { missed++; no(`mutation NOT caught: removed "${m[0].replace(/\s+/g, ' ')}" from ${key}`); }
+        }
+    }
+    if (n >= 8 && !missed) ok(`mutation caught: each of ${n} 100dvh lines removed`);
+    else if (n < 8) no(`only ${n} 100dvh lines found, expected at least 8`);
+    if (runChecks(real, { pendingVh: new Map([['app.css .gone height', 'gap, #1']]) }).some((p) => /PENDING_VH entry/.test(p))) ok('mutation caught: stale PENDING_VH entry');
+    else no('mutation NOT caught: stale PENDING_VH entry');
 }
 
 /* ---- mutation proof: break one thing, the checker must go red ---- */

@@ -289,6 +289,12 @@ body:has(.navbar-admin) {
                      - env(safe-area-inset-top, 0px)
                      - env(safe-area-inset-bottom, 0px)
                      - 1rem);
+    min-height: calc(100dvh
+                     - var(--admin-navbar-height)
+                     - var(--footer-info-height)
+                     - env(safe-area-inset-top, 0px)
+                     - env(safe-area-inset-bottom, 0px)
+                     - 1rem);
 }
 
 .admin-sidebar {
@@ -312,6 +318,12 @@ body:has(.navbar-admin) {
        WordPress-style full-height side column. max-height becomes
        the scroll cap for long link lists. */
     max-height: calc(100vh
+                     - var(--admin-navbar-height)
+                     - var(--footer-info-height)
+                     - env(safe-area-inset-top, 0px)
+                     - env(safe-area-inset-bottom, 0px)
+                     - 1rem);
+    max-height: calc(100dvh
                      - var(--admin-navbar-height)
                      - var(--footer-info-height)
                      - env(safe-area-inset-top, 0px)
@@ -637,6 +649,7 @@ body:has(.navbar-admin) {
 
 .auth-center-page {
     min-height: 100vh;
+    min-height: 100dvh;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -674,6 +687,10 @@ body:has(.navbar-admin) {
        must subtract all three or the bottom row of any tab paints
        behind the pinned footer (#487). */
     height: calc(100vh
+                 - var(--admin-navbar-height)
+                 - var(--footer-info-height)
+                 - 36px);
+    height: calc(100dvh
                  - var(--admin-navbar-height)
                  - var(--footer-info-height)
                  - 36px);
@@ -1142,6 +1159,10 @@ body:has(.navbar-admin) {
         /* Match the desktop height formula so the stacked layout
            still clears the shared admin footer (#487). */
         height: calc(100vh
+                     - var(--admin-navbar-height)
+                     - var(--footer-info-height)
+                     - 36px);
+        height: calc(100dvh
                      - var(--admin-navbar-height)
                      - var(--footer-info-height)
                      - 36px);

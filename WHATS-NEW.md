@@ -12,6 +12,7 @@ with none of the behind-the-scenes technical detail.
 
 ## 1.4.0 — 28 September 2026
 
+- On phones, tall menus and boxes no longer run underneath the browser's toolbar.
 - On phones with a notch or a home bar, pop-ups, banners and on-screen buttons now stay clear of them.
 - A downloaded songbook file is now named after the songbook, not just after the file type.
 - In Present, a long verse is now split over two or more slides instead of running off the top and bottom of the screen, and the slide name no longer includes the language label.
