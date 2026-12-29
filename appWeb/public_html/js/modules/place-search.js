@@ -219,6 +219,7 @@
        tech behaviour around them is undefined). A simple incrementing
        counter guarantees uniqueness without pulling in a UUID helper. */
     let instanceSeq = 0;
+    let placeSearchSeq = 0;   /* ids for the "search more thoroughly" hint text */
 
     /* #1507 — one shared <style> block for every attach()'d input on the
        page (spinner keyframes + the two status-icon shapes). Injected at
@@ -273,6 +274,28 @@
         inputEl.dataset.placeSearchAttached = '1';
         const creditEl = isAddressSearch ? buildCredit() : null;
         if (creditEl) { inputEl.insertAdjacentElement('afterend', creditEl); }
+        /* #2434 — "Search more thoroughly" is a real button beside the credit line (NOT inside the results
+           list): reachable by Tab and by a screen reader, with the keyboard shortcut described on the input
+           (WCAG 2.1.1, 4.1.2). It is never run automatically. */
+        let thoroughBtn = null;
+        let thoroughHint = null;
+        if (isAddressSearch) {
+            thoroughBtn = document.createElement('button');
+            thoroughBtn.type = 'button';
+            thoroughBtn.className = 'btn btn-link btn-sm p-0 ms-2 ihymns-place-search-thorough';
+            thoroughBtn.textContent = 'Search more thoroughly';
+            thoroughBtn.setAttribute('aria-keyshortcuts', 'Shift+Enter');
+            thoroughBtn.disabled = true;   /* until there is enough text to search for */
+            creditEl.insertAdjacentElement('afterend', thoroughBtn);
+            thoroughHint = document.createElement('span');
+            thoroughHint.id = 'ihymns-place-thorough-hint-' + (++placeSearchSeq);
+            thoroughHint.className = 'visually-hidden';
+            thoroughHint.textContent = 'Press Shift and Enter, or use the Search more thoroughly button, for a slower, more complete address search.';
+            thoroughBtn.insertAdjacentElement('afterend', thoroughHint);
+            inputEl.setAttribute('aria-keyshortcuts', 'Shift+Enter');
+            const prior = inputEl.getAttribute('aria-describedby');
+            inputEl.setAttribute('aria-describedby', (prior ? prior + ' ' : '') + thoroughHint.id);
+        }
         /* #1594 — `autocomplete="off"` is NOT sufficient here. Chrome
            deliberately IGNORES `off` on fields it heuristically decides
            are address-shaped (this module's actual call sites: birth
@@ -446,6 +469,20 @@
         let highlight = -1;
         let debounceTimer = null;
         let lastQuery = '';
+        let inflight = null;        /* AbortController of the request now in flight */
+        let findInFlight = false;   /* a "search more thoroughly" is running: ignore another until it ends */
+
+        /* Cancel whatever request is in flight and make any late answer harmless. */
+        function cancelInFlight() {
+            currentRequest++;
+            if (inflight) { try { inflight.abort(); } catch (_e) { /* no-op */ } inflight = null; }
+            findInFlight = false;
+            setStatus('idle');
+        }
+
+        function syncThoroughBtn() {
+            if (thoroughBtn) { thoroughBtn.disabled = lastQuery.length < settings.minChars; }
+        }
 
         function setHiddenId(value) {
             if (settings.hiddenIdInput) {
@@ -509,25 +546,6 @@
             if (el && typeof el.scrollIntoView === 'function') {
                 try { el.scrollIntoView({ block: 'nearest' }); } catch (_e) { /* no-op */ }
             }
-        }
-
-        /* #2434 — footer under the results: the button that asks the slower, more thorough service. It is
-           never run automatically; it is the ONLY way Nominatim is reached. Shift+Enter does the same. */
-        function appendThoroughFooter() {
-            if (!isAddressSearch || !lastQuery) return;
-            const foot = document.createElement('div');
-            foot.style.padding = '0.35rem 0.6rem';
-            foot.style.fontSize = '0.8rem';
-            const btn = document.createElement('button');
-            btn.type = 'button';
-            btn.className = 'btn btn-link btn-sm p-0 ihymns-place-search-thorough';
-            btn.textContent = 'Search more thoroughly (Shift+Enter)';
-            btn.addEventListener('mousedown', (ev) => {
-                ev.preventDefault();   // keep focus in the input so the panel is not closed by blur
-                runSearch(lastQuery, 'find');
-            });
-            foot.appendChild(btn);
-            panel.appendChild(foot);
         }
 
         function renderPanel() {
@@ -616,7 +634,6 @@
                 });
                 panel.appendChild(item);
             });
-            appendThoroughFooter();
             positionPanel();
             panel.style.display = 'block';
             inputEl.setAttribute('aria-expanded', 'true');
@@ -637,7 +654,6 @@
             item.style.opacity = '0.7';
             item.textContent = text;
             panel.appendChild(item);
-            appendThoroughFooter();
             positionPanel();
             panel.style.display = 'block';
             inputEl.setAttribute('aria-expanded', 'true');
@@ -650,7 +666,27 @@
         }
 
         async function runSearch(query, mode) {
+            if (mode === 'find') {
+                if (findInFlight) return;               /* one thorough search at a time */
+                if (debounceTimer) { clearTimeout(debounceTimer); debounceTimer = null; }   /* a late typing search must not supersede it */
+            }
+            if (inflight) { try { inflight.abort(); } catch (_e) { /* no-op */ } }
+            if (mode !== 'find') findInFlight = false;   /* newer typing replaces a finished-with request */
+            const controller = (typeof AbortController === 'function') ? new AbortController() : null;
+            inflight = controller;
             const requestId = ++currentRequest;
+            if (mode === 'find') {
+                findInFlight = true;
+                announce('Searching more thoroughly. This can take a few seconds.');
+            }
+            try {
+                await runSearchInner(query, mode, requestId, controller);
+            } finally {
+                if (requestId === currentRequest) { findInFlight = false; if (inflight === controller) inflight = null; }
+            }
+        }
+
+        async function runSearchInner(query, mode, requestId, controller) {
             /* #1507 — the query is now genuinely in flight (past the
                debounce delay): show the spinner so "nothing's happening"
                reads as "still searching", not "broken". Always safe to set
@@ -666,15 +702,23 @@
                 resp = await fetch(url, {
                     credentials: 'same-origin',
                     headers: { 'Accept': 'application/json' },
+                    signal: controller ? controller.signal : undefined,
                 });
             } catch (_e) {
                 if (requestId === currentRequest) {
                     setStatus('idle');
                     renderHint(capitalise(noun.singular) + ' lookup unavailable (offline?). Your text is saved as typed.');
+                    announce(capitalise(noun.singular) + ' lookup unavailable. You may be offline.');
                 }
                 return;
             }
             if (requestId !== currentRequest) return; /* superseded — the newer request owns the status icon */
+            if (resp.status === 429) {
+                setStatus('idle');
+                renderHint('Too many searches \u2014 wait a minute and try again. Your text is saved as typed.');
+                announce('Too many searches. Wait a minute and try again.');
+                return;
+            }
             if (!resp.ok) {
                 /* Pull the server's `detail` (admins get the real error message)
                    so the curator/dev sees WHY, not just the status (#1180). */
@@ -688,6 +732,7 @@
                 return;
             }
             const data = await resp.json().catch(() => null);
+            if (requestId !== currentRequest) return; /* superseded or cancelled while the body was read */
             /* #2434 — the server says plainly when the outside service did not answer (a failure is not
                "no results" and is never remembered), so say that instead of "no matching places". */
             if (data && data.unavailable === true) {
@@ -732,6 +777,7 @@
         async function pickCandidate(index) {
             const c = candidates[index];
             if (!c) return;
+            cancelInFlight();   /* a late answer must not reopen the panel over whatever field is next */
             inputEl.value = c.display_name;
             /* Optimistic UI — show the picked label immediately; the
                upsert call below races behind to claim the FK. */
@@ -802,6 +848,7 @@
             const q = inputEl.value.trim();
             if (q === lastQuery) return;
             lastQuery = q;
+            syncThoroughBtn();
             if (debounceTimer) clearTimeout(debounceTimer);
             if (q.length < settings.minChars) {
                 closePanel();
@@ -810,10 +857,20 @@
             debounceTimer = setTimeout(() => runSearch(q), settings.debounceMs);
         }
 
+        /* Search the text that is in the box RIGHT NOW (not what was last typed a moment ago). */
+        function runThorough() {
+            const q = inputEl.value.trim();
+            if (q.length < settings.minChars) return;
+            lastQuery = q;
+            syncThoroughBtn();
+            runSearch(q, 'find');
+        }
+
         function onKeydown(ev) {
-            if (isAddressSearch && ev.key === 'Enter' && ev.shiftKey && lastQuery.length >= settings.minChars) {
+            if (isAddressSearch && ev.key === 'Enter' && ev.shiftKey) {
                 ev.preventDefault();
-                runSearch(lastQuery, 'find');
+                if (ev.repeat) return;   /* holding the keys down must not fire a stream of slow searches */
+                runThorough();
                 return;
             }
             if (panel.style.display === 'none') return;
@@ -890,8 +947,13 @@
         function onBlur() {
             /* Delay close so a mousedown on a panel item still
                registers before the panel disappears. */
+            if (debounceTimer) { clearTimeout(debounceTimer); debounceTimer = null; }
+            cancelInFlight();   /* a late answer must not reopen the panel over another field */
             setTimeout(closePanel, 150);
         }
+
+        function onThoroughMouseDown(ev) { ev.preventDefault(); }
+        function onThoroughClick(ev) { ev.preventDefault(); runThorough(); }
 
         function onWindow() {
             if (panel.style.display !== 'none') positionPanel();
@@ -904,6 +966,12 @@
         inputEl.addEventListener('input', onInput);
         inputEl.addEventListener('keydown', onKeydown);
         inputEl.addEventListener('blur', onBlur);
+        if (thoroughBtn) {
+            /* mousedown only keeps focus in the box (so the panel is not closed); the search itself runs on click,
+               which is what a keyboard (Enter / Space) or a screen reader sends. */
+            thoroughBtn.addEventListener('mousedown', onThoroughMouseDown);
+            thoroughBtn.addEventListener('click', onThoroughClick);
+        }
         window.addEventListener('scroll', onWindow, true);
         window.addEventListener('resize', onWindow);
 
@@ -911,6 +979,16 @@
             inputEl.removeEventListener('input', onInput);
             inputEl.removeEventListener('keydown', onKeydown);
             inputEl.removeEventListener('blur', onBlur);
+            cancelInFlight();
+            if (thoroughBtn) {
+                thoroughBtn.removeEventListener('mousedown', onThoroughMouseDown);
+                thoroughBtn.removeEventListener('click', onThoroughClick);
+                if (thoroughBtn.parentNode) thoroughBtn.parentNode.removeChild(thoroughBtn);
+                if (thoroughHint && thoroughHint.parentNode) thoroughHint.parentNode.removeChild(thoroughHint);
+                inputEl.removeAttribute('aria-keyshortcuts');
+                const d = (inputEl.getAttribute('aria-describedby') || '').split(' ').filter((x) => x && x !== thoroughHint.id).join(' ');
+                if (d) inputEl.setAttribute('aria-describedby', d); else inputEl.removeAttribute('aria-describedby');
+            }
             window.removeEventListener('scroll', onWindow, true);
             window.removeEventListener('resize', onWindow);
             if (settings.hiddenIdInput) {

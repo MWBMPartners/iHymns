@@ -12,9 +12,11 @@ declare(strict_types=1);
  *   - Response caching: an APCu in-memory tier (short TTL, #1507 —
  *     see placesSearch()) IN FRONT OF the existing file cache under
  *     data_share/place_cache (long TTL, unchanged)
- *   - Rate limiting (per-IP + global)
- *   - Provider fallback (Photon → Nominatim) without leaking the
- *     fallback logic to every browser
+ *   - Rate limiting (per signed-in person: 30 searches a minute, and
+ *     5 a minute for the slower "find" search)
+ *   - Two jobs, never a fallback: typing asks Photon only; the
+ *     "Search more thoroughly" button asks Nominatim, one call a second
+ *     across all sites (see includes/places_client.php)
  *   - The upsert into tblPlaces (so two curators picking "Sydney"
  *     resolve to the same row)
  *
@@ -144,6 +146,8 @@ const PLACES_MAX_LIMIT     = 12;
 const PLACES_DEFAULT_LIMIT = 8;
 /* Searches one signed-in person may make a minute (rule: a real limit, not a claim). */
 const PLACES_USER_PER_MIN  = 30;
+/* The slower "Search more thoroughly" searches one person may make a minute. */
+const PLACES_FIND_PER_MIN  = 5;
 
 /* The cache lives under data_share/ — that directory already exists
    and is writable (alongside SQLite, song_data and setlist_json). */
@@ -178,17 +182,45 @@ try {
             echo json_encode(['query' => $query, 'results' => []]);
             exit;
         }
+        /* Done with the session: a search can take seconds, and a held session lock would stall every other
+           request this person makes (as manage/editor/api.php does). Nothing below writes to the session. */
+        if (session_status() === PHP_SESSION_ACTIVE) { session_write_close(); }
+        $placesUid = (int)($currentUser['id'] ?? $currentUser['Id'] ?? 0);
         /* Per-person limit (a 429 and exit when exceeded; fails open if the limiter table is absent). */
-        enforceReadRateLimit('places_search', PLACES_USER_PER_MIN, 0, 'uid:' . (int)($currentUser['id'] ?? $currentUser['Id'] ?? 0));
-        $mode = ((string)($_GET['mode'] ?? '') === 'find') ? 'find' : 'suggest';
-        $found = placesSearch($query, $limit, $placesCacheDir, _placesUserAgent($currentUser), $mode);
-        echo json_encode([
-            'query'       => $query,
-            'mode'        => $mode,
-            'count'       => count($found['results']),
-            'results'     => $found['results'],
-            'unavailable' => !$found['ok'],
-        ]);
+        enforceReadRateLimit('places_search', PLACES_USER_PER_MIN, 0, placesLimiterKey($placesUid));
+        $mode = placesRequestMode($_GET['mode'] ?? null);
+        $findLock = null;
+        if ($mode === 'find') {
+            /* The slow search: its own small limit, and only one at a time per person, so one person cannot
+               tie up the web workers waiting for Nominatim's one-a-second turn. */
+            enforceReadRateLimit('places_find', PLACES_FIND_PER_MIN, 0, placesLimiterKey($placesUid));
+            $lockDb = getDbMysqli();
+            $findLock = 'ihymns_find_u' . $placesUid;
+            $st = $lockDb->prepare('SELECT GET_LOCK(?, 0)');
+            $st->bind_param('s', $findLock);
+            $st->execute();
+            $got = (int)($st->get_result()->fetch_row()[0] ?? 0) === 1;
+            $st->close();
+            if (!$got) {
+                http_response_code(429);
+                echo json_encode(['error' => 'A thorough search is already running.', 'reason' => 'find_in_progress']);
+                exit;
+            }
+        }
+        try {
+            $found = placesSearch($query, $limit, $placesCacheDir, _placesUserAgent($currentUser), $mode);
+        } finally {
+            if ($findLock !== null) {
+                try {
+                    $st = $lockDb->prepare('SELECT RELEASE_LOCK(?)');
+                    $st->bind_param('s', $findLock);
+                    $st->execute();
+                    $st->get_result()?->free();
+                    $st->close();
+                } catch (\Throwable $e) { /* released when the connection closes */ }
+            }
+        }
+        echo json_encode(placesSearchResponse($query, $mode, $found));
         exit;
     }
 

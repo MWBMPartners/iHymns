@@ -49,7 +49,8 @@ const PLACES_CONNECT_TIMEOUT  = 3;
 const PLACES_HTTP_TIMEOUT     = 6;
 const PLACES_MAX_BODY_BYTES   = 1048576;     /* 1 MiB */
 const PLACES_NOMINATIM_GAP_US = 1000000;     /* one second between Nominatim calls, across sites */
-const PLACES_NOMINATIM_WAIT_S = 8;           /* how long a call waits for its turn */
+const PLACES_NOMINATIM_WAIT_S = 3;           /* how long a call waits for its turn (short, so web workers do not pile up) */
+const PLACES_NOMINATIM_BACKOFF_S = 60;       /* after Nominatim says 403/429, leave it alone this long */
 const PLACES_NOMINATIM_LOCK   = 'ihymns_nominatim';
 
 /** Test seam: a stand-in for the network (callable(string $url, string $ua): ?string). Null = the real network. */
@@ -78,6 +79,7 @@ function placesUrlAllowed(string $url): bool
 function placesHttpGet(string $url, string $userAgent): ?string
 {
     if (!placesUrlAllowed($url)) { return null; }
+    $GLOBALS['IHYMNS_PLACES_LAST_STATUS'] = 0;   /* the HTTP status of this call (a stub may set it too) */
     $stub = $GLOBALS['IHYMNS_PLACES_TRANSPORT'] ?? null;
     if (is_callable($stub)) {
         $r = $stub($url, $userAgent);
@@ -102,15 +104,50 @@ function placesHttpGet(string $url, string $userAgent): ?string
         CURLOPT_SSL_VERIFYHOST => 2,
         CURLOPT_FOLLOWLOCATION => false,   /* never follow a redirect (SSRF) */
         CURLOPT_PROTOCOLS      => CURLPROTO_HTTPS,
-        CURLOPT_WRITEFUNCTION  => static function ($h, string $chunk) use (&$buf, $cap): int {
-            $buf .= $chunk;
-            return strlen($buf) > $cap ? -1 : strlen($chunk);   /* abort an oversized body */
-        },
+        CURLOPT_WRITEFUNCTION  => static fn($h, string $chunk): int => placesCapWrite($buf, $chunk, $cap),
     ]);
     curl_exec($ch);
     $errno = curl_errno($ch);
     $code  = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $GLOBALS['IHYMNS_PLACES_LAST_STATUS'] = $code;
     return ($errno === 0 && $code === 200) ? $buf : null;
+}
+
+/**
+ * ELI5: take one chunk of the reply; if the reply has grown past the cap, return -1 (which makes curl stop).
+ * Pulled out of the real transport so a test can prove the cap really bites.
+ */
+function placesCapWrite(string &$buf, string $chunk, int $cap): int
+{
+    $buf .= $chunk;
+    return strlen($buf) > $cap ? -1 : strlen($chunk);
+}
+
+/**
+ * The mode asked for: 'find' ONLY when the request says exactly "find"; anything else (including nothing) is
+ * 'suggest', so typing can never reach Nominatim by accident.
+ */
+function placesRequestMode(mixed $raw): string
+{
+    return (is_string($raw) && $raw === 'find') ? 'find' : 'suggest';
+}
+
+/** The JSON the endpoint sends back for a finished search; `unavailable` is true exactly when the service did not answer. */
+function placesSearchResponse(string $query, string $mode, array $found): array
+{
+    return [
+        'query'       => $query,
+        'mode'        => $mode,
+        'count'       => count($found['results'] ?? []),
+        'results'     => $found['results'] ?? [],
+        'unavailable' => ($found['ok'] ?? false) !== true,
+    ];
+}
+
+/** The bucket name that limits ONE person (never shared between people). */
+function placesLimiterKey(int $userId): string
+{
+    return 'uid:' . $userId;
 }
 
 /** Photon (typing). Returns null when the service did not answer properly; [] when it answered "nothing". */
@@ -185,7 +222,8 @@ function placesFetchNominatim(string $query, int $limit, string $userAgent): ?ar
     ]), $userAgent);
     if ($body === null) { return null; }
     $decoded = json_decode($body, true);
-    if (!is_array($decoded)) { return null; }
+    /* A real answer is a LIST. An error such as {"error": "..."} is an object: that is a failure, not "nothing found". */
+    if (!is_array($decoded) || !array_is_list($decoded)) { return null; }
     $out = [];
     foreach ($decoded as $r) {
         if (!is_array($r)) { continue; }
@@ -215,12 +253,12 @@ function placesFetchNominatim(string $query, int $limit, string $userAgent): ?ar
  *
  * @param callable():(?array) $call the one outside call
  */
-function placesNominatimGate(\mysqli $db, callable $call): ?array
+function placesNominatimGate(\mysqli $db, callable $call, int $waitS = PLACES_NOMINATIM_WAIT_S): ?array
 {
     $got = false;
     try {
         $st = $db->prepare('SELECT GET_LOCK(?, ?)');
-        $name = PLACES_NOMINATIM_LOCK; $wait = PLACES_NOMINATIM_WAIT_S;
+        $name = PLACES_NOMINATIM_LOCK; $wait = max(0, $waitS);
         $st->bind_param('si', $name, $wait);
         $st->execute();
         $got = (int)($st->get_result()->fetch_row()[0] ?? 0) === 1;
@@ -247,10 +285,37 @@ function placesNominatimGate(\mysqli $db, callable $call): ?array
     }
 }
 
+/** The little marker file that says "Nominatim told us to slow down" (kept in the existing cache folder). */
+function placesNominatimBackoffFile(string $cacheDir): string
+{
+    return $cacheDir . DIRECTORY_SEPARATOR . 'nominatim-backoff.flag';
+}
+
+function placesNominatimBackedOff(string $cacheDir): bool
+{
+    $f = placesNominatimBackoffFile($cacheDir);
+    return is_file($f) && (int)filemtime($f) + PLACES_NOMINATIM_BACKOFF_S > time();
+}
+
+/** The one Nominatim call: refuses while backed off, and starts a back-off if Nominatim says 403 or 429. */
+function placesNominatimCall(string $query, int $limit, string $userAgent, string $cacheDir): ?array
+{
+    if (placesNominatimBackedOff($cacheDir)) { return null; }
+    $r = placesFetchNominatim($query, $limit, $userAgent);
+    if ($r === null) {
+        $status = (int)($GLOBALS['IHYMNS_PLACES_LAST_STATUS'] ?? 0);
+        if ($status === 403 || $status === 429) {
+            if (!is_dir($cacheDir)) { @mkdir($cacheDir, 0775, true); }
+            @touch(placesNominatimBackoffFile($cacheDir));
+        }
+    }
+    return $r;
+}
+
 /**
  * Search. Modes: 'suggest' (typing: Photon ONLY) or 'find' (pressed "Search more thoroughly": Nominatim).
  *
- * @param array{db?:\mysqli} $opts  'db' lets a test supply the connection used for the Nominatim turn.
+ * @param array{db?:\mysqli,lockWait?:int} $opts  'db' lets a test supply the connection used for the Nominatim turn; 'lockWait' the seconds to wait for it.
  * @return array{results:array,ok:bool}  ok=false means the service did not answer (nothing was cached).
  */
 function placesSearch(string $query, int $limit, string $cacheDir, string $userAgent, string $mode = 'suggest', array $opts = []): array
@@ -275,7 +340,7 @@ function placesSearch(string $query, int $limit, string $cacheDir, string $userA
             try { $db = getDbMysqli(); } catch (\Throwable $e) { $db = null; }
         }
         $results = $db instanceof \mysqli
-            ? placesNominatimGate($db, static fn() => placesFetchNominatim($query, $limit, $userAgent))
+            ? placesNominatimGate($db, static fn() => placesNominatimCall($query, $limit, $userAgent, $cacheDir), (int)($opts['lockWait'] ?? PLACES_NOMINATIM_WAIT_S))
             : null;
     } else {
         $results = placesFetchPhoton($query, $limit, $userAgent);

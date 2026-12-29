@@ -1819,7 +1819,7 @@ foreach ($sections as $s) {
 
                     <h3 class="h6">Per-venue fields</h3>
                     <dl class="actions">
-                        <dt>Name &amp; address</dt><dd>What the congregation calls the place, and its street address.</dd>
+                        <dt>Name &amp; address</dt><dd>What the congregation calls the place, and its street address. Typing in the address box suggests matches as you go (from OpenStreetMap). If nothing suitable appears, press the <strong>Search more thoroughly</strong> button under the box, or Shift+Enter, for a slower, fuller search. Searches are limited, so if it says &ldquo;Too many searches&rdquo;, wait a minute.</dd>
                         <dt>Map pin &amp; radius</dt><dd>A convenience geofence for display purposes only &mdash; it is <em>not</em> how a church service proves someone is present. Presence proof is the venue-displayed rotating code, deliberately, because location can be spoofed or simply inaccurate indoors.</dd>
                         <dt>Timezone</dt><dd>Used to resolve a recurring schedule's local start time into the correct UTC moment, including across daylight-saving changes.</dd>
                     </dl>

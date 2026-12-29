@@ -1556,6 +1556,57 @@ paths:
                     name: Christian Praise
                     songCount: 650
 
+  /manage/places-api.php?action=search:
+    get:
+      operationId: searchPlaces
+      tags: [Organisations]
+      summary: Search for an address or place
+      description: |
+        Address search for staff and church admins (a church admin may search; saving a place stays editor-only).
+        Typing (`mode` absent or `suggest`) asks Photon only. `mode=find` is the person pressing "Search more thoroughly":
+        it asks Nominatim, which allows one request a second, so calls are spaced across all sites. A failed search is
+        reported as `unavailable: true` and is never remembered as "no results". Limits per signed-in person: 30 searches
+        a minute, and 5 a minute for `mode=find` (one running at a time). Data is from OpenStreetMap contributors.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [search] }
+        - name: q
+          in: query
+          required: true
+          description: At least 2 characters.
+          schema: { type: string }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 12, default: 8 }
+        - name: mode
+          in: query
+          required: false
+          schema: { type: string, enum: [suggest, find], default: suggest }
+      responses:
+        "200":
+          description: Matches (possibly none), or `unavailable` when the service did not answer
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  query: { type: string }
+                  mode: { type: string, enum: [suggest, find] }
+                  count: { type: integer }
+                  unavailable: { type: boolean }
+                  results:
+                    type: array
+                    items: { type: object }
+        "401": { description: Authentication required }
+        "403": { description: Editor or church-admin access required }
+        "429": { description: Too many searches (wait a minute), or a thorough search is already running (`reason` is `find_in_progress`) }
+
   /api.php?action=print_templates:
     get:
       operationId: getPrintTemplates
