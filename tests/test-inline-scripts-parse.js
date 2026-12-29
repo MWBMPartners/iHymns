@@ -3,8 +3,9 @@
  *
  * ELI5: the church screen page once carried the same `const` line twice. One duplicate stopped the WHOLE script from
  * loading, so the page was dead, and nothing in the test suite noticed because no test parsed the script. This test
- * pulls every inline <script> out of every page under manage/ and every fragment under includes/pages/ (and
- * includes/partials/), swaps each PHP tag for a harmless stand-in, and asks node to parse it (node --check, as a module
+ * pulls every inline <script> out of every PHP file in the folders listed in DIRS below (the site root pages such as
+ * index.php, manage/, manage/editor/, manage/includes/ with its partials/, includes/ with pages/ and partials/; each folder is read
+ * on its own, sub-folders only where they are listed), swaps each PHP tag for a harmless stand-in, and asks node to parse it (node --check, as a module
  * when the tag says type="module"). It also proves, on every run, that the checker really can fail: a copy of the
  * duplicate-line mistake must be rejected.
  *
@@ -19,16 +20,47 @@ import { spawnSync } from 'node:child_process';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..', 'appWeb', 'public_html');
-const DIRS = ['manage', 'includes/pages', 'includes/partials'];
+const DIRS = ['.', 'manage', 'manage/editor', 'manage/includes', 'manage/includes/partials', 'includes', 'includes/pages', 'includes/partials'];
 /** file (relative to public_html) + "#" + script number (1-based) -> reason. Empty on purpose. */
 const ALLOWED = {};
 
 let failed = 0;
 const ok = (c, m) => { if (!c) { failed++; console.log('FAIL: ' + m); } };
 
-/** Swap PHP for stand-ins: `<?= expr ?>` becomes `null`; any other PHP block becomes nothing. */
+/**
+ * Swap PHP for stand-ins: `<?= expr ?>` becomes `null`; any other PHP block becomes nothing.
+ * The PHP is scanned, not matched with one pattern, so a `?>` or a `<script>` written inside a PHP comment or a string does not
+ * end the block early or count as a tag (PHP comments are skipped; a `//` or `#` comment still ends at a real `?>`).
+ */
 export function stripPhp(src) {
-    return src.replace(/<\?=[\s\S]*?\?>/g, 'null').replace(/<\?(?:php)?[\s\S]*?\?>/g, '');
+    let out = ''; let i = 0;
+    while (i < src.length) {
+        const open = src.indexOf('<?', i);
+        if (open < 0) { out += src.slice(i); break; }
+        out += src.slice(i, open);
+        const isEcho = src.startsWith('<?=', open);
+        let j = open + (isEcho ? 3 : (src.startsWith('<?php', open) ? 5 : 2));
+        let closed = false;
+        while (j < src.length) {
+            const c = src[j]; const c2 = src.slice(j, j + 2);
+            if (c2 === '?>') { j += 2; closed = true; break; }
+            if (c2 === '/*') { const e = src.indexOf('*/', j + 2); j = e < 0 ? src.length : e + 2; continue; }
+            if (c2 === '//' || c === '#') {
+                if (c === '#' && src[j + 1] === '[') { j++; continue; }   // a PHP attribute, not a comment
+                while (j < src.length && src[j] !== '\n' && src.slice(j, j + 2) !== '?>') { j++; }
+                continue;
+            }
+            if (c === "'" || c === '"') {
+                j++;
+                while (j < src.length && src[j] !== c) { if (src[j] === '\\') { j++; } j++; }
+                j++; continue;
+            }
+            j++;
+        }
+        out += isEcho ? 'null' : '';
+        i = closed ? j : src.length;
+    }
+    return out;
 }
 
 /** The inline scripts of one file: [{ n, module, code }]. */
@@ -70,6 +102,7 @@ export function parseProblem(code, module) {
     ok(g.length === 1 && parseProblem(g[0].code, g[0].module) === null, 'and accepts the single one');
     ok(inlineScripts('<script src="/a.js"></script><script type="application/ld+json">{}</script><script type="importmap">{}</script>').length === 0, 'src, ld+json and other data scripts are skipped');
     ok(inlineScripts('<script>var a = <?= json_encode($x) ?>; <?php if ($y) { ?>var b = 1;<?php } ?></script>')[0].code === 'var a = null; var b = 1;', 'PHP is replaced by stand-ins');
+    ok(inlineScripts('<?php /* a <script>x</script> ?> in a comment */ $a = 1; // <script>y</script>\n?><p>hi</p>').length === 0, 'a <script> or a ?> inside a PHP comment does not count');
     ok(inlineScripts('<?php /* a <script> in a comment */ ?><!-- <script>x</script> --><p>hi</p>').length === 0, 'a <script> written in a PHP or HTML comment is not a script');
 }
 
@@ -81,7 +114,7 @@ for (const d of DIRS) {
     const files = fs.readdirSync(dir).filter((f) => f.endsWith('.php')).sort();
     ok(files.length > 0, d + ' has pages');
     for (const f of files) {
-        const rel = d + '/' + f;
+        const rel = (d === '.' ? '' : d + '/') + f;
         const src = fs.readFileSync(path.join(dir, f), 'utf8');
         for (const s of inlineScripts(src)) {
             total++;

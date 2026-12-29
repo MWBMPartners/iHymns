@@ -235,8 +235,12 @@ ok('org_venues does NOT re-embed a raw "FROM tblOrgServiceSchedules" SELECT (wou
    gate has (§4.1 C2's stated gating). */
 ok('org_venues authenticates via getAuthenticatedUser(',
     caseBodyContains($venuesBody, 'getAuthenticatedUser('));
-ok('org_venues resolves org-admin scope via userIsOrgAdminOf(',
-    caseBodyContains($venuesBody, 'userIsOrgAdminOf('));
+/* D-135 (review S4): church admins AND people marked Service leader may read their venues, through the ONE shared lookup
+   userCanLeadServicesOf() (= userIsOrgAdminOf() + userIsServiceLeaderOf()); staff (global_admin / admin) see every church. */
+ok('org_venues resolves its scope via userCanLeadServicesOf( (church admins and service leaders)',
+    caseBodyContains($venuesBody, 'userCanLeadServicesOf('));
+ok('org_venues gives staff (global_admin / admin) every church',
+    caseBodyContains($venuesBody, "'global_admin'") && caseBodyContains($venuesBody, "'admin'"));
 
 $ccliBody = caseBodyFor($api, '$action', 'org_ccli_report');
 ok('org_ccli_report delegates to the ORG-SCOPED ccliReportOrgRows( (includes/ccli_report.php)',

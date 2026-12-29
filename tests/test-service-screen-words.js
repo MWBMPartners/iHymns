@@ -260,6 +260,27 @@ const measure = () => true;
     ok(P.readPresenceCookie() === 'original', 'a heartbeat from the future counts as a dead tab');
     const L = await fresh(15); L.swapPresenceCookie('tok-L');
     ok(dom.window.localStorage.getItem('ihymns_sf_hb_oldtab') === null, 'stale heartbeat keys are swept');
+    // a NEW tab (no record of its own) after every borrowing tab crashed: the original comes back
+    reset(); P.setPresenceCookie('original');
+    const Q1 = await fresh(20); Q1.swapPresenceCookie('tok-Q1');
+    const qRec = JSON.parse(dom.window.sessionStorage.getItem('ihymns_sf_borrowed'));
+    dom.window.localStorage.setItem('ihymns_sf_hb_' + qRec.id, String(Date.now() - 3600000));   /* its heartbeat is long stale */
+    dom.window.sessionStorage.clear();                                                           /* a new tab has no record of its own */
+    const Q2 = await fresh(21); navType('navigate'); Q2.recoverBorrowedPresenceCookie();
+    ok(P.readPresenceCookie() === 'original', 'a new tab after every borrower crashed gives the original pass back');
+    ok(dom.window.localStorage.getItem('ihymns_sf_borrow_ledger') === null, 'and clears the shared record');
+    // ... but not while a borrower is still alive, and not over a cookie someone else has set
+    reset(); P.setPresenceCookie('original');
+    const Q3 = await fresh(22); Q3.swapPresenceCookie('tok-Q3'); dom.window.sessionStorage.clear();
+    const Q4 = await fresh(23); navType('navigate'); Q4.recoverBorrowedPresenceCookie();
+    ok(P.readPresenceCookie() === 'tok-Q3', 'a new tab leaves the pass alone while a borrower is still alive');
+    reset(); P.setPresenceCookie('original');
+    const Q5 = await fresh(24); Q5.swapPresenceCookie('tok-Q5');
+    const q5 = JSON.parse(dom.window.sessionStorage.getItem('ihymns_sf_borrowed'));
+    dom.window.localStorage.setItem('ihymns_sf_hb_' + q5.id, String(Date.now() - 3600000)); dom.window.sessionStorage.clear();
+    P.setPresenceCookie('fresh-signin');
+    const Q6 = await fresh(25); navType('navigate'); Q6.recoverBorrowedPresenceCookie();
+    ok(P.readPresenceCookie() === 'fresh-signin', 'a cookie someone else set meanwhile is left alone');
     if (realPerf) { Object.defineProperty(globalThis, 'performance', realPerf); } else { delete globalThis.performance; }
     reset();
 }

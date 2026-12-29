@@ -105,6 +105,8 @@ export class ServiceBroadcaster {
         this._lastSongId = null;    // what was last broadcast, so a state-only change (round, show order) can resend it
         this._lastIndex  = null;
         this._seq       = 0;        // order of queued changes
+        this._navTok    = 0;        // counts real song/step picks; a state-only change that was waiting on a read gives way to a newer pick
+        this._endedSeen = false;    // the server has said the service is over
         this._selTok    = 0;        // an answer for an earlier song pick is ignored
 
         /* #1594 part 2 — picker keyboard-highlight state (-1 = none).
@@ -167,6 +169,11 @@ export class ServiceBroadcaster {
     async _readCurrent() {
         try {
             const d = await this.apiCall('service_code_current', { method: 'GET', query: '&sessionId=' + encodeURIComponent(String(this.sessionId)) });
+            /* The reason word says the service is over (rule #35): close the console, do not say "could not check". */
+            if (d && d.reason === 'session_ended') {
+                if (!this._endedSeen && !this._destroyed) { this._endedSeen = true; this._setStatus(''); this.onSessionEnded(); }
+                return null;
+            }
             return d && d.ok && d.current && typeof d.current === 'object' ? d.current : null;
         } catch (_e) { return null; }
     }
@@ -194,17 +201,27 @@ export class ServiceBroadcaster {
      * With the set-list extras off there is no `current` to read, so the old behaviour stands.
      * @returns {Promise<boolean>} true = go ahead and send
      */
-    async _stillMine() {
-        if (!this.runEnabled) { return true; }
-        const cur = await this._readResume();
+    async _stillMine(tok) {
+        const st = await this._mineState();
         if (this._destroyed) { return false; }
-        if (!cur) {
-            this._setStatus('Could not check where the service is, so nothing was sent. Try again.');
-            return false;
-        }
-        if (this._isMine(cur)) { return true; }
-        this._setRunNote('The service has moved on from this device (another leader changed it). Nothing was sent. Tap the song you are on.');
-        return false;
+        if (tok !== undefined && this._navTok !== tok) { return false; }   // a newer pick took over while we were reading: say nothing
+        this._explain(st);
+        return st === 'mine';
+    }
+
+    /** Where does the service stand against what this device last sent? 'mine' | 'moved' | 'unknown' (could not read) | 'ended'. */
+    async _mineState() {
+        if (!this.runEnabled) { return 'mine'; }
+        const cur = await this._readResume();
+        if (this._destroyed) { return 'unknown'; }
+        if (!cur) { return this._endedSeen ? 'ended' : 'unknown'; }
+        return this._isMine(cur) ? 'mine' : 'moved';
+    }
+
+    /** Say, in plain words, why nothing was sent. */
+    _explain(st) {
+        if (st === 'unknown') { this._setStatus('Could not check where the service is, so nothing was sent. Try again.'); }
+        else if (st === 'moved') { this._setRunNote('The service has moved on from this device (another leader changed it). Nothing was sent. Tap the song you are on.'); }
     }
 
     /** The read-only "Now on the service" line. Hidden once this device has sent something of its own. */
@@ -299,15 +316,17 @@ export class ServiceBroadcaster {
      * as Prayer has no song); the body's `state` is built at the moment of sending by the ONE builder _buildState(),
      * so a retry carries the newest place, not the one from when the change was first queued.
      */
-    async broadcast(songId, componentIndex) {
+    async broadcast(songId, componentIndex, opts) {
         if (this._destroyed) { return; }
         if (!songId && !this._buildState().run) { return; }
+        const stateOnly = !!(opts && opts.stateOnly);
+        if (!stateOnly) { this._navTok++; }
         this._lastSongId = songId || null;
         this._lastIndex  = (componentIndex === undefined) ? null : componentIndex;
         this._renderServiceNow();
         const key = this._keyFor(songId || null, this._lastIndex);
         if (key === this._lastKey && !this._pending) { return; }
-        this._pending = { songId: songId || null, componentIndex: this._lastIndex, seq: ++this._seq };
+        this._pending = { songId: songId || null, componentIndex: this._lastIndex, seq: ++this._seq, stateOnly: stateOnly, undo: (opts && opts.undo) || null };
         await this._flush();
     }
 
@@ -345,18 +364,21 @@ export class ServiceBroadcaster {
         /* A step card has no round: a late round step (a still-running auto-play) must not put a round onto it (review fix M3). */
         if (round && !this.currentSong) { return; }
         const before = this._round;
+        const tok = this._navTok;
         this._round = round || null;
-        const sent = await this.resend();
-        if (sent === false) { this._round = before; }
+        const undo = () => { if (this._navTok === tok) { this._round = before; } };
+        const sent = await this.resend({ undo: undo });
+        /* Only roll back if no newer song pick has happened meanwhile: that pick already set its own round (review fix S4). */
+        if (sent === false) { undo(); }
     }
 
     /**
      * Send the current song and section again because only the state changed (round, "Show the order").
      * Guarded (#2423 review round 3): nothing is sent if another leader device has moved the service. Resolves false then.
      */
-    async resend() {
-        if (!(await this._stillMine())) { return false; }
-        await this.broadcast(this._lastSongId, this._lastIndex);
+    async resend(opts) {
+        if (!(await this._stillMine(this._navTok))) { return false; }
+        await this.broadcast(this._lastSongId, this._lastIndex, { stateOnly: true, undo: opts && opts.undo });
         return true;
     }
 
@@ -366,6 +388,30 @@ export class ServiceBroadcaster {
         this._sending = true;
         clearTimeout(this._retryTimer);
         const sent = this._pending;
+        /* A state-only change (show order, round, clear) that failed once and is now being retried carries an OLD song. Another leader
+           may have moved the service meanwhile, so read first; if it has moved, drop it rather than drag everyone back (review fix S1). */
+        if (sent.stateOnly && sent.tried) {
+            const st = await this._mineState();
+            if (this._destroyed) { this._sending = false; return; }
+            if (!this._pending || this._pending.seq !== sent.seq) { this._sending = false; if (this._pending) { await this._flush(); } return; }
+            if (st === 'moved' || st === 'ended') {
+                this._sending = false;
+                this._pending = null;
+                this._retryCount = 0;
+                this._setStatus('');
+                this._explain(st);
+                if (typeof sent.undo === 'function') { sent.undo(); }
+                return;
+            }
+            if (st === 'unknown') {
+                /* cannot tell where the service is: send nothing, try again later */
+                this._sending = false;
+                this._retryCount = (this._retryCount || 0) + 1;
+                this._setStatus('Not sent yet. Trying again\u2026');
+                this._retryTimer = setTimeout(() => this._flush(), Math.min(15000, 2000 * Math.pow(2, Math.min(this._retryCount - 1, 3))));
+                return;
+            }
+        }
         const state = this._stateBody();              // built NOW, so a retry carries the newest place
         if (!sent.songId && !state && !sent.clear) {
             /* A queued step card whose place has since gone (the set list was dropped): sending it now would blank the whole
@@ -411,6 +457,7 @@ export class ServiceBroadcaster {
                 ? 'This device cannot control the service. Sign in again, or ask a church admin.'
                 : 'That song could not be sent. Choose another.');
         } else {
+            sent.tried = true;
             this._retryCount = (this._retryCount || 0) + 1;
             const wait = Math.min(15000, 2000 * Math.pow(2, Math.min(this._retryCount - 1, 3)));
             this._setStatus('Not sent yet. Trying again\u2026');
@@ -480,7 +527,7 @@ export class ServiceBroadcaster {
     async _sendClear() {
         if (!(await this._stillMine())) { return false; }
         this._lastSongId = null; this._lastIndex = null;
-        this._pending = { songId: null, componentIndex: null, seq: ++this._seq, clear: true };
+        this._pending = { songId: null, componentIndex: null, seq: ++this._seq, clear: true, stateOnly: true };
         await this._flush();
         this._renderNowPlaying();
         return true;
@@ -519,9 +566,16 @@ export class ServiceBroadcaster {
     /** The "Show the order" switch. */
     async setShowOrder(on) {
         const before = this.showOrder;
+        const tok = this._navTok;
         this.showOrder = on !== false;
-        const sent = await this.resend();
-        if (sent === false) { this.showOrder = before; this._renderRun(); }
+        const undo = () => {
+            if (this._navTok !== tok) { return; }
+            this.showOrder = before;
+            if (this._els && this._els.runShowOrder) { this._els.runShowOrder.checked = before; }   // the switch must show the real state
+            this._renderRun();
+        };
+        const sent = await this.resend({ undo: undo });
+        if (sent === false) { undo(); }
     }
 
     /** The one line under the set-list controls: where the leader is, and what is next. */

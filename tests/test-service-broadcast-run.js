@@ -321,9 +321,10 @@ const mkResume = (cur, slow) => {
     const srv4 = createPretendService(); const A4 = make(null, srv4);
     A4.b.chooseSetList('5'); await A4.b.stepSong('next');
     const a4 = A4.sent.length;
-    A4.b.apiCall = async (a) => { if (a === 'service_code_current') { throw new Error('offline'); } return { ok: true }; };
+    const a4Sends = [];   // the stub RECORDS every send, so "nothing is sent" can really fail (review fix 7)
+    A4.b.apiCall = async (a, o) => { if (a === 'service_code_current') { throw new Error('offline'); } if (a === 'service_broadcast') { a4Sends.push(o.body); } return { ok: true }; };
     await A4.b.setShowOrder(false);
-    ok(A4.sent.length === a4, 'if the service cannot be read, nothing is sent');
+    ok(A4.sent.length === a4 && a4Sends.length === 0, 'if the service cannot be read, nothing is sent');
     // the read-only line follows the service
     const srv5 = createPretendService(); const A5 = make(null, srv5);
     A5.b._els = { serviceNow: { textContent: '', hidden: true } };
@@ -343,6 +344,105 @@ const mkResume = (cur, slow) => {
     const a6 = A6.sent.length;
     await A6.b.chooseSetList('');
     ok(A6.sent.length === a6 && srv6.current.songId === 'CP-2', 'dropping the list on a moved-away device does not clear the service');
+}
+// 15. review S1: a state-only change whose send FAILED must not be sent later if the service has moved on meanwhile
+{
+    // A on song 1, "Show the order" fails to send, B moves to song 4, A's retry must NOT send
+    const srv = createPretendService();
+    const A = make([{ ok: true }, 'throw'], srv); const B = make(null, srv);
+    A.b._els = { runShowOrder: { checked: false } };
+    A.b.chooseSetList('5'); await A.b.stepSong('next');
+    await A.b.setShowOrder(false);                     // POST throws: queued for a retry
+    ok(A.b._pending && A.b._pending.stateOnly === true, 'the failed state-only change is marked state-only');
+    B.b.chooseSetList('5'); await B.b.goToSlot(3);
+    const before = JSON.stringify(srv.current); const aSent = A.sent.length;
+    await A.b._flush();
+    ok(A.sent.length === aSent && JSON.stringify(srv.current) === before, "A's late retry sends nothing once B has moved the service");
+    ok(A.b._pending === null, 'and the dropped change is not kept');
+    ok(A.b.showOrder === true && A.b._els.runShowOrder.checked === true, 'and the switch goes back to what is really on the service');
+    // positive control: nobody moved, so the retry DOES go out
+    const srvP = createPretendService();
+    const P = make([{ ok: true }, 'throw'], srvP);
+    P.b.chooseSetList('5'); await P.b.stepSong('next');
+    await P.b.setShowOrder(false);
+    const pSent = P.sent.length;
+    await P.b._flush();
+    ok(P.sent.length === pSent + 1 && last(P).state.run.showOrder === false, 'with the service still on A, the retry is sent');
+    // the service cannot be read at retry time: nothing is sent, the change waits for another try
+    const srvU = createPretendService();
+    const U = make([{ ok: true }, 'throw'], srvU);
+    U.b.chooseSetList('5'); await U.b.stepSong('next');
+    await U.b.setShowOrder(false);
+    const uSent = U.sent.length;
+    const realCall = U.b.apiCall;
+    U.b.apiCall = async (a, o) => { if (a === 'service_code_current') { throw new Error('offline'); } return realCall(a, o); };
+    await U.b._flush();
+    ok(U.sent.length === uSent && U.b._pending, 'an unreadable service at retry time sends nothing and keeps the change waiting');
+}
+{
+    // A on Prayer drops the list (a clear is queued), the POST fails, B moves, the retry must NOT blank the service
+    const srv = createPretendService();
+    const A = make([{ ok: true }, 'throw'], srv); const B = make(null, srv);
+    A.b.chooseSetList('6'); await A.b.stepSong('next');
+    await A.b.chooseSetList('');
+    ok(A.b._pending && A.b._pending.clear === true && A.b._pending.stateOnly === true, 'the failed clear is queued and marked state-only');
+    B.b.chooseSetList('5'); await B.b.goToSlot(3);
+    const aSent = A.sent.length;
+    await A.b._flush();
+    ok(A.sent.length === aSent && srv.current.songId === 'CP-3', "A's late clear does not blank the service B moved");
+}
+// 16. review (3): a service that has ended closes the console, it does not say "Could not check"
+{
+    const srv = createPretendService();
+    const A = make(null, srv);
+    A.b.chooseSetList('5'); await A.b.stepSong('next');
+    let ended = 0; const statuses = [];
+    A.b.onSessionEnded = () => { ended++; };
+    A.b._setStatus = (t) => { statuses.push(t); };
+    const realCall = A.b.apiCall;
+    A.b.apiCall = async (a, o) => { if (a === 'service_code_current') { return { ok: false, reason: 'session_ended' }; } return realCall(a, o); };
+    const n = A.sent.length;
+    await A.b.setShowOrder(false);
+    ok(ended === 1, 'an ended service closes the console');
+    ok(!statuses.some((t) => /Could not check/.test(t)), 'and does not say it could not check where the service is');
+    ok(A.sent.length === n, 'and sends nothing');
+}
+// 17. review (4): a slow read must not put an old round back or show a false "moved on" note after a newer song pick
+{
+    const srv = createPretendService();
+    const A = make(null, srv);
+    const notes = []; A.b._setRunNote = (t) => { if (t) { notes.push(t); } };
+    A.b.chooseSetList('5'); await A.b.stepSong('next');
+    const realCall = A.b.apiCall;
+    let release; const gate = new Promise((r) => { release = r; });
+    A.b.apiCall = async (a, o) => {
+        if (a === 'service_code_current' && !A.b._gateOff) { const snap = srv.read(); A.b._gateOff = true; await gate; return snap; }
+        return realCall(a, o);
+    };
+    A.b._round = { step: 0, of: 2 };                    // an earlier round, so a wrong roll-back would be visible
+    const slow = A.b.setRound({ step: 1, of: 2 });     // waits on the slow read
+    await A.b.selectSong('CP-2');                       // a newer pick goes out meanwhile
+    release(); await slow;
+    ok(notes.length === 0, 'no false "moved on" note after a newer pick');
+    ok(A.b._round === null, "the newer song's (empty) round is not overwritten by the old one");
+    ok(last(A).songId === 'CP-2' && !(last(A).state && last(A).state.round), 'the old round step is not sent after the new song');
+}
+{
+    // the same for "Show the order": a newer pick during the slow read keeps the switch where the leader put it
+    const srv = createPretendService();
+    const A = make(null, srv);
+    A.b._els = { runShowOrder: { checked: false } };
+    A.b.chooseSetList('5'); await A.b.stepSong('next');
+    const realCall = A.b.apiCall;
+    let release; const gate = new Promise((r) => { release = r; });
+    A.b.apiCall = async (a, o) => {
+        if (a === 'service_code_current' && !A.b._gateOff) { const snap = srv.read(); A.b._gateOff = true; await gate; return snap; }
+        return realCall(a, o);
+    };
+    const slow = A.b.setShowOrder(false);
+    await A.b.selectSong('CP-2');
+    release(); await slow;
+    ok(A.b.showOrder === false && A.b._els.runShowOrder.checked === false, 'a newer pick keeps the leader\'s switch choice (no roll-back to an old value)');
 }
 { const h = make(); h.b.chooseSetList('5'); ok(/Tap the song you are on/.test(h.b.runLine()), 'with no place yet the leader is told to tap the song they are on'); }
 console.log(failed ? failed + ' FAILED' : 'service broadcast run: all passed');

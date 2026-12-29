@@ -28,6 +28,7 @@
  * Tests: tests/test-service-screen-feed.js drives this with a pretend server.
  */
 import { deviceId as browserDeviceId } from '../utils/presence-identity.js';
+import { apiFetch } from '../utils/api-client.js';
 
 const MIN_POLL_MS = 1000;
 const RETRY_MS = 3000;
@@ -40,13 +41,14 @@ const RETRY_MS = 3000;
  * @param {(token:string) => void} [cfg.onToken]   called once the screen holds a pass (for the licence cookie)
  * @param {(reason:string) => void} [cfg.onEnded]  called once when the service is over
  * @param {(text:string) => void} [cfg.onStatus]   a short plain-words line ('' = all well)
- * @param {Function} [cfg.fetchFn]          test hook; default window.fetch
+ * @param {Function} [cfg.fetchFn]          test hook; default apiFetch (js/utils/api-client.js)
  * @param {() => string} [cfg.deviceIdFn]   test hook
  * @param {Function} [cfg.setTimer]         test hook (fn, ms) => handle
  * @param {Function} [cfg.clearTimer]       test hook
  */
 export function createScreenFeed(cfg) {
-    const fetchFn = cfg.fetchFn || ((...a) => fetch(...a));
+    /* The shared same-origin client (#1031, rule #31): it adds X-Requested-With and passes credentials, keepalive, cache and a response status through unchanged. */
+    const fetchFn = cfg.fetchFn || ((...a) => apiFetch(...a));
     const setTimer = cfg.setTimer || ((fn, ms) => setTimeout(fn, ms));
     const clearTimer = cfg.clearTimer || ((h) => clearTimeout(h));
     const screenSuffix = '-screen-' + Math.random().toString(16).slice(2, 10).padEnd(8, '0');

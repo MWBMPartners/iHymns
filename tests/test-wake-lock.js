@@ -386,13 +386,13 @@ async function main() {
         projectionWakeLockChecks, 'importsHelper');
 
     mustFlip('deleting the release out of teardown() drops the "first statement" check', projectionSrc,
-        (s) => s.replace('            releaseWakeLock();\n            if (rotateTimer)', '            if (rotateTimer)'),
+        (s) => s.replace('            releaseWakeLock();\n            stopWords();', '            stopWords();'),
         projectionWakeLockChecks, 'releaseIsFirstStatementOfTeardown');
 
     mustFlip('putting a statement ahead of releaseWakeLock() in teardown() also trips the "first statement" check', projectionSrc,
         (s) => s.replace(
-            '            releaseWakeLock();\n            if (rotateTimer)',
-            '            session = null;\n            releaseWakeLock();\n            if (rotateTimer)'
+            '            releaseWakeLock();\n            stopWords();',
+            '            session = null;\n            releaseWakeLock();\n            stopWords();'
         ),
         projectionWakeLockChecks, 'releaseIsFirstStatementOfTeardown');
 

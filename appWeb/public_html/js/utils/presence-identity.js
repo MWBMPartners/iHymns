@@ -276,12 +276,32 @@ export function swapPresenceCookie(token) {
 export function recoverBorrowedPresenceCookie() {
     let rec = null;
     try { rec = JSON.parse(sessionStorage.getItem(BORROW_KEY) || 'null'); } catch (_e) { rec = null; }
-    if (!rec || typeof rec.token !== 'string') { return; }
-    if (rec.id && rec.id !== MY_ID && isAlive(rec.id) && !isReload()) {
-        /* a duplicated tab inherited a copy of a live tab's record: it is not ours, so do not keep it either */
+    if (rec && typeof rec.token === 'string') {
+        if (rec.id && rec.id !== MY_ID && isAlive(rec.id) && !isReload()) {
+            /* a duplicated tab inherited a copy of a live tab's record: it is not ours, so do not keep it either */
+            forgetBorrow();
+            return;
+        }
         forgetBorrow();
-        return;
+        endBorrow(rec.id || MY_ID, rec.token, { known: rec.hasOriginal === true, value: typeof rec.original === 'string' ? rec.original : null });
     }
-    forgetBorrow();
-    endBorrow(rec.id || MY_ID, rec.token, { known: rec.hasOriginal === true, value: typeof rec.original === 'string' ? rec.original : null });
+    recoverDeadLedger();
+}
+
+/**
+ * A NEW tab (so no record of its own) after every borrowing tab has crashed: the shared record still lists them, but none has a
+ * recent heartbeat. Nobody is left to give the pass back, so this tab puts the person's ORIGINAL value back, and only while the
+ * cookie is still one of the borrowed tokens (anything else was set by someone else and is left alone).
+ */
+function recoverDeadLedger() {
+    const ledger = readLedger();
+    if (!ledger) { return; }
+    const ids = Object.keys(ledger.borrowers);
+    if (ids.some((k) => k === MY_ID ? !!hbTimer : isAlive(k))) { return; }   // somebody is still working: not ours to undo
+    const cur = readPresenceCookie();
+    const borrowed = ids.map((k) => ledger.borrowers[k]);
+    if (cur !== null && borrowed.includes(cur)) {
+        if (ledger.original) { setPresenceCookie(ledger.original); } else { clearPresenceCookie(); }
+    }
+    writeLedger(null);
 }
