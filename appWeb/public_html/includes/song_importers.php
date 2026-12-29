@@ -7764,7 +7764,9 @@ if (!function_exists('_bulkImport_proplaylistResolveSkippedSong')) {
         if ($songbookAbbr === '' || $title === '') {
             return null;
         }
-        $cands = _bulkImport_findDuplicateCandidates($db, $songbookAbbr, $title);
+        /* The same title only: a close one would put a different song in the
+           set list. */
+        $cands = _bulkImport_findDuplicateCandidates($db, $songbookAbbr, $title, 0);
         if (empty($cands)) {
             return null;
         }
