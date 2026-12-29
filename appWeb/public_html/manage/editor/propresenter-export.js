@@ -485,7 +485,9 @@
     function componentLabel(comp) {
         var t = (comp.type || 'verse').toLowerCase();
         var m = COMPONENT_LABEL_MAP[t] || { letter: 'V', name: t };
-        var hasNum = comp.number != null && comp.number !== '';
+        /* A section numbered 0 means "no number" (#2296 E11: it came out as
+           "Bridge 0"). */
+        var hasNum = comp.number != null && comp.number !== '' && Number(comp.number) !== 0;
         return {
             short: m.letter + (hasNum ? String(comp.number) : ''),
             name: m.name + (hasNum ? ' ' + comp.number : '')
@@ -594,20 +596,13 @@
     var DEFAULT_TEXT_COLOR = { red: 1, green: 1, blue: 1, alpha: 1 };
 
     /* Horizontal alignment is DELIBERATELY left unset (no
-       `Graphics.Text.Attributes.paragraph_style`). Two reasons: (1)
-       ProPresenter defaults a text element's horizontal alignment to CENTRE
-       already, which is what we want for lyrics; (2) — the load-bearing one —
-       a `paragraph_style: { alignment }` sub-message is the ONE field in this
-       payload where protobufjs's static (`pbjs -t static`) and reflection
-       encoders disagree by 2 bytes per element (isolated empirically), which
-       trips the #1788 byte-identical determinism guard. Both encoders produce
-       a VALID file that round-trips, but the static/reflection outputs must
-       stay identical so the CSP-safe static path is trustworthy. Centre
-       alignment therefore lives at the RTF level: buildRTF() emits `\qc`
-       in its paragraph run (now inside the Cocoa-RTF envelope — see
-       SECTION 4 — but still RTF-level, no protobuf divergence), exactly
-       the escape hatch this comment reserved. Never re-introduce
-       paragraph_style here. See tests/test-propresenter-static-csp.js.
+       `paragraph_style.alignment`): the real files leave it unset too and
+       centre the text with the RTF `\qc` that buildRTF() emits. Setting an
+       explicit alignment is also the one field where the static and
+       reflection encoders once disagreed (#1788). paragraph_style itself IS
+       written (line height and an empty text list, #2296), and
+       tests/test-propresenter-static-csp.js proves the two encoders still
+       produce identical bytes with it.
        Graphics.Text.VerticalAlignment (graphicsData.proto line 209-213):
        TOP=0, MIDDLE=1, BOTTOM=2. */
     var TEXT_VERTICAL_ALIGNMENT_MIDDLE = 1;
@@ -634,14 +629,68 @@
 
     /* Default `Graphics.Text.Attributes` (font/colour/centred paragraph)
        applied to every lyric element so ProPresenter has something
-       legible to render before an operator's theme takes over. */
+       legible to render before an operator's theme takes over.
+
+       #2296 E2 — paragraph_style carries line height and an (empty) text
+       list, as the real files do, but still NO alignment: the real files
+       leave it unset and centre through the RTF `\qc` (see the comment on
+       the VerticalAlignment constants above, #1788 determinism). */
     function defaultTextAttributes() {
         return {
-            font: { name: DEFAULT_FONT_NAME, size: DEFAULT_FONT_SIZE },
-            text_solid_fill: DEFAULT_TEXT_COLOR
-            /* paragraph_style deliberately omitted — see the comment on the
-               VerticalAlignment constants above (#1788 determinism). */
+            font: { name: DEFAULT_FONT_NAME, size: DEFAULT_FONT_SIZE, family: DEFAULT_FONT_NAME },
+            text_solid_fill: DEFAULT_TEXT_COLOR,
+            underline_style: {},
+            paragraph_style: { line_height_multiple: 1, text_list: {} },
+            strikethrough_style: {}
         };
+    }
+
+    /* ---- the rest of a real text box (#2296 E1/E2) ------------------------
+     * ELI5: a number that is missing from a .pro file is read as 0. A box
+     * with no "opacity" is therefore completely see-through, which is the
+     * best explanation for slides that open with the right structure but
+     * show nothing. Every real text box also carries an outline rectangle,
+     * fill, border, shadows, margins and scroller settings.
+     *
+     * The values below are copied from the first text box of
+     * tests/fixtures/propresenter/owner-v21-002-sdah-sanitised.pro (a real
+     * ProPresenter 21.4 export); tests/test-pp7-real-shape.js compares ours
+     * with all the real fixtures. The fill, border and box shadow are present
+     * but switched off (no `enable`), exactly as in that file, so no blue box
+     * is drawn; the text's own drop shadow is on. Numbers that are 0 are left
+     * out, as ProPresenter leaves them out.
+     * Built fresh per element so nothing mutable is shared between slides. */
+
+    /* A rectangle as fractions of the box: (0,0) (1,0) (1,1) (0,1). */
+    function rectanglePath() {
+        var corners = [{}, { x: 1 }, { x: 1, y: 1 }, { y: 1 }];
+        return {
+            closed: true,
+            points: corners.map(function (c) {
+                return { point: Object.assign({}, c), q0: Object.assign({}, c), q1: Object.assign({}, c) };
+            }),
+            shape: { type: 1 }
+        };
+    }
+
+    function defaultBoxStyle() {
+        return {
+            opacity: 1,
+            path: rectanglePath(),
+            fill: { color: { red: 0.11764705926179886, green: 0.5647059082984924, blue: 1, alpha: 1 } },
+            stroke: { width: 3, color: { red: 1, green: 1, blue: 1, alpha: 1 } },
+            shadow: { angle: 315, offset: 5, radius: 5, color: { alpha: 1 }, opacity: 0.75 },
+            feather: { radius: 0.05 },
+            text_line_mask: {}
+        };
+    }
+
+    function defaultTextShadow() {
+        return { angle: 225, offset: 15, radius: 20, color: { alpha: 1 }, opacity: 1, enable: true };
+    }
+
+    function defaultTextScroller() {
+        return { scroll_rate: 0.5, should_repeat: true, repeat_distance: 0.05787037037037037 };
     }
 
     /* ==================================================================
@@ -974,17 +1023,21 @@
                         uuid: slideUuid,
                         size: { width: SLIDE_WIDTH, height: SLIDE_HEIGHT },
                         elements: [{
-                            element: {
+                            element: Object.assign({
                                 uuid: elementUuid,
                                 name: 'Lyrics',
                                 bounds: defaultTextBounds(),
                                 text: {
                                     rtf_data: rtfBytes,
                                     attributes: attributes,
+                                    shadow: defaultTextShadow(),
                                     vertical_alignment: TEXT_VERTICAL_ALIGNMENT_MIDDLE,
-                                    scale_behavior: TEXT_SCALE_BEHAVIOR_SCALE_FONT_DOWN
+                                    scale_behavior: TEXT_SCALE_BEHAVIOR_SCALE_FONT_DOWN,
+                                    margins: {},
+                                    is_superscript_standardized: true
                                 }
-                            },
+                            }, defaultBoxStyle()),
+                            text_scroller: defaultTextScroller(),
                             /* ELI5: mark this element the way a real
                                ProPresenter file marks a text box, in case
                                PP wants that flag set before it treats the
