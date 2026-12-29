@@ -12,6 +12,7 @@ with none of the behind-the-scenes technical detail.
 
 ## 1.4.0 — 28 September 2026
 
+- Importing a ProPresenter song no longer repeats the copyright year.
 - ProPresenter files now include each song's copyright holder and year.
 - Files made from the older song editor show writers' and artists' names properly.
 - The privacy page now says plainly what is still recorded when your browser asks not to be tracked.

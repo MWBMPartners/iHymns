@@ -288,8 +288,9 @@ if ($bundle !== null && $rawBytes !== null) {
             ok("{$label}: sibling .pro's own arrangement UUID matches the playlist item's "
                 . 'arrangement reference',
                 $decodedPro['selectedArrangement'] === $presentation['arrangement']);
-            ok("{$label}: sibling .pro's title matches the song's own title",
-                $decodedPro['name'] === $expectedSong['title']);
+            /* #2296: a presentation is named as its file; the title is in the CCLI box. */
+            ok("{$label}: sibling .pro is named as its file and carries the song's own title",
+                $decodedPro['name'] . '.pro' === $matched && $decodedPro['ccli']['songTitle'] === $expectedSong['title']);
         }
     }
 }

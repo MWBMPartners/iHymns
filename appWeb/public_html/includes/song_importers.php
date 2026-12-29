@@ -6218,7 +6218,10 @@ function _bulkImport_parsePro7(string $body, ?array &$namedArrangements = null):
 
     $publisher = trim((string)($ccli['publisher'] ?? ''));
     $year      = $ccli['copyrightYear'] !== null ? (string)$ccli['copyrightYear'] : '';
-    $copyright = trim(($publisher !== '' ? $publisher : '') . ($year !== '' ? ($publisher !== '' ? ' ' : '') . $year : ''));
+    /* The year goes in front, and only when the text does not already carry it
+       (#2296: it came back as "(C) 1978 X 1978"). */
+    if ($year !== '' && preg_match('/(?<!\d)' . preg_quote($year, '/') . '(?!\d)/', $publisher) === 1) { $year = ''; }
+    $copyright = trim($year . ' ' . $publisher);
 
     $ccliNumber = $ccli['songNumber'] !== null ? (string)$ccli['songNumber'] : '';
 

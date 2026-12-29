@@ -185,7 +185,9 @@ async function main() {
     }
 
     await exporter.init({ protobuf, bundle });
-    const bytes = await exporter.buildPresentation(SAMPLE_SONG, { linesPerSlide });
+    /* Optional 4th argument: a JSON song to export instead (test-pp7-credits-reimport.php). */
+    const song = process.argv[4] ? JSON.parse(fs.readFileSync(process.argv[4], 'utf8')) : SAMPLE_SONG;
+    const bytes = await exporter.buildPresentation(song, { linesPerSlide });
 
     fs.writeFileSync(outPath, Buffer.from(bytes));
     console.log(`wrote ${bytes.length} byte(s) to ${outPath}`);
