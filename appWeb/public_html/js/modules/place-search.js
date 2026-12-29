@@ -174,8 +174,27 @@
        make "unchanged in content" ambiguous to assert against. */
 
     /** DEFAULT searchUrl(query, settings) — today's :`?action=search&q=…&limit=…` line, extracted verbatim. */
-    function defaultSearchUrl(query, settings) {
-        return settings.endpoint + '?action=search&q=' + encodeURIComponent(query) + '&limit=' + settings.maxResults;
+    function defaultSearchUrl(query, settings, mode) {
+        // Typing asks the fast service only ('suggest', the server default); 'find' is the person pressing
+        // "Search more thoroughly" and is the ONLY thing that makes the server call Nominatim (#2434).
+        return settings.endpoint + '?action=search&q=' + encodeURIComponent(query) + '&limit=' + settings.maxResults
+            + (mode === 'find' ? '&mode=find' : '');
+    }
+
+    /** The one shared credit line (#2434): OpenStreetMap's licence asks for it wherever its data is shown. */
+    const OSM_CREDIT_TEXT = 'Address search by OpenStreetMap contributors';
+    const OSM_COPYRIGHT_URL = 'https://www.openstreetmap.org/copyright';
+    function buildCredit() {
+        const el = document.createElement('div');
+        el.className = 'form-text ihymns-place-search-credit';
+        el.setAttribute('data-osm-credit', '1');
+        const a = document.createElement('a');
+        a.href = OSM_COPYRIGHT_URL;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.textContent = OSM_CREDIT_TEXT;
+        el.appendChild(a);
+        return el;
     }
 
     /** DEFAULT parseResults(data) — today's `Array.isArray(data.results) ? data.results : null` check, extracted verbatim. */
@@ -248,7 +267,12 @@
         const resolvedParseResults = typeof settings.parseResults === 'function' ? settings.parseResults : defaultParseResults;
         const pickMode = settings.pickMode === 'value' ? 'value' : 'upsert';   // default 'upsert'
         const noun = (settings.noun && settings.noun.singular && settings.noun.plural) ? settings.noun : DEFAULT_NOUN;
+        /* #2434 — only the address search (the default endpoint search) uses OpenStreetMap data and gets the
+           credit and the "Search more thoroughly" button; tune search etc. bring their own searchUrl. */
+        const isAddressSearch = resolvedSearchUrl === defaultSearchUrl;
         inputEl.dataset.placeSearchAttached = '1';
+        const creditEl = isAddressSearch ? buildCredit() : null;
+        if (creditEl) { inputEl.insertAdjacentElement('afterend', creditEl); }
         /* #1594 — `autocomplete="off"` is NOT sufficient here. Chrome
            deliberately IGNORES `off` on fields it heuristically decides
            are address-shaped (this module's actual call sites: birth
@@ -487,6 +511,25 @@
             }
         }
 
+        /* #2434 — footer under the results: the button that asks the slower, more thorough service. It is
+           never run automatically; it is the ONLY way Nominatim is reached. Shift+Enter does the same. */
+        function appendThoroughFooter() {
+            if (!isAddressSearch || !lastQuery) return;
+            const foot = document.createElement('div');
+            foot.style.padding = '0.35rem 0.6rem';
+            foot.style.fontSize = '0.8rem';
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'btn btn-link btn-sm p-0 ihymns-place-search-thorough';
+            btn.textContent = 'Search more thoroughly (Shift+Enter)';
+            btn.addEventListener('mousedown', (ev) => {
+                ev.preventDefault();   // keep focus in the input so the panel is not closed by blur
+                runSearch(lastQuery, 'find');
+            });
+            foot.appendChild(btn);
+            panel.appendChild(foot);
+        }
+
         function renderPanel() {
             if (!candidates.length) {
                 panel.style.display = 'none';
@@ -573,6 +616,7 @@
                 });
                 panel.appendChild(item);
             });
+            appendThoroughFooter();
             positionPanel();
             panel.style.display = 'block';
             inputEl.setAttribute('aria-expanded', 'true');
@@ -593,6 +637,7 @@
             item.style.opacity = '0.7';
             item.textContent = text;
             panel.appendChild(item);
+            appendThoroughFooter();
             positionPanel();
             panel.style.display = 'block';
             inputEl.setAttribute('aria-expanded', 'true');
@@ -604,7 +649,7 @@
             updateActiveDescendant();
         }
 
-        async function runSearch(query) {
+        async function runSearch(query, mode) {
             const requestId = ++currentRequest;
             /* #1507 — the query is now genuinely in flight (past the
                debounce delay): show the spinner so "nothing's happening"
@@ -615,7 +660,7 @@
             setStatus('loading');
             /* #1741 P5c — resolvedSearchUrl defaults to today's exact
                '?action=search&q=…&limit=…' line (defaultSearchUrl above). */
-            const url = resolvedSearchUrl(query, settings);
+            const url = resolvedSearchUrl(query, settings, mode);
             let resp;
             try {
                 resp = await fetch(url, {
@@ -643,6 +688,14 @@
                 return;
             }
             const data = await resp.json().catch(() => null);
+            /* #2434 — the server says plainly when the outside service did not answer (a failure is not
+               "no results" and is never remembered), so say that instead of "no matching places". */
+            if (data && data.unavailable === true) {
+                setStatus('idle');
+                renderHint('Address search is unavailable right now — try again in a moment. Your text is saved as typed.');
+                announce('Address search is unavailable.');
+                return;
+            }
             /* #1741 P5c — resolvedParseResults defaults to today's exact
                `Array.isArray(data.results) ? data.results : null` check
                (defaultParseResults above); a caller with a differently-
@@ -758,6 +811,11 @@
         }
 
         function onKeydown(ev) {
+            if (isAddressSearch && ev.key === 'Enter' && ev.shiftKey && lastQuery.length >= settings.minChars) {
+                ev.preventDefault();
+                runSearch(lastQuery, 'find');
+                return;
+            }
             if (panel.style.display === 'none') return;
             if (ev.key === 'ArrowDown') {
                 ev.preventDefault();
@@ -867,6 +925,7 @@
                removed too, or a torn-down instance leaves the input
                pointing at ids for a panel/listbox that no longer exist. */
             if (liveRegion.parentNode) liveRegion.parentNode.removeChild(liveRegion);
+            if (creditEl && creditEl.parentNode) creditEl.parentNode.removeChild(creditEl);
             inputEl.removeAttribute('aria-controls');
             inputEl.removeAttribute('aria-activedescendant');
             inputEl.style.borderColor = '';

@@ -19,8 +19,8 @@ declare(strict_types=1);
  *     resolve to the same row)
  *
  * Actions:
- *   GET  ?action=search&q=<query>[&limit=8]
- *       Live autocomplete. Returns [{display_name, name, address,
+ *   GET  ?action=search&q=<query>[&limit=8][&mode=suggest|find]
+ *       Live autocomplete (suggest = Photon; find = Nominatim, on request only). Returns [{display_name, name, address,
  *       osm_type, osm_id, lat, lon, type}, …].
  *   POST ?action=upsert  (JSON body = chosen candidate)
  *       Persist a picked candidate into tblPlaces. Returns the
@@ -133,30 +133,17 @@ if (!$currentUser || (!$placesIsEditor && !$placesIsChurchAdm)) {
    above is the exception — it is manage-only, so it uses __DIR__/includes/ (#1365). */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'db_mysql.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'places.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'places_client.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'read_rate_limit.php';
 
 /* =========================================================================
  * Configuration
  * ========================================================================= */
 
-const PLACES_PHOTON_URL    = 'https://photon.komoot.io/api/';
-const PLACES_NOMINATIM_URL = 'https://nominatim.openstreetmap.org/search';
-const PLACES_SEARCH_TTL    = 86400 * 7;   // 7 days — search results are stable
-const PLACES_HTTP_TIMEOUT  = 6;            // seconds per upstream call
 const PLACES_MAX_LIMIT     = 12;
 const PLACES_DEFAULT_LIMIT = 8;
-/* #1507 — short in-memory tier ahead of the disk cache. ELI5: a sticky
-   note vs. the filing cabinet — much faster than a file read for a query
-   someone (maybe a different curator) already ran in the last few
-   minutes. WHY a separate, SHORTER TTL than the 7-day disk cache: this
-   tier only exists to skip disk I/O for near-term repeats within one
-   PHP-FPM worker's APCu segment; it isn't meant to persist like the disk
-   cache, which stays the durable long-term store. Per-keystroke queries
-   while a single admin is actively typing ("Be" → "Bel" → "Belf" → …)
-   are each a DISTINCT cache key by design (a growing prefix is a
-   different query) — no cache layer removes that first live upstream
-   round-trip; the loading spinner (js/modules/place-search.js #1507)
-   is what fixes the PERCEIVED slowness during that unavoidable wait. */
-const PLACES_MEMORY_TTL    = 300;          // 5 minutes
+/* Searches one signed-in person may make a minute (rule: a real limit, not a claim). */
+const PLACES_USER_PER_MIN  = 30;
 
 /* The cache lives under data_share/ — that directory already exists
    and is writable (alongside SQLite, song_data and setlist_json). */
@@ -191,11 +178,16 @@ try {
             echo json_encode(['query' => $query, 'results' => []]);
             exit;
         }
-        $results = placesSearch($query, $limit, $placesCacheDir, _placesUserAgent($currentUser));
+        /* Per-person limit (a 429 and exit when exceeded; fails open if the limiter table is absent). */
+        enforceReadRateLimit('places_search', PLACES_USER_PER_MIN, 0, 'uid:' . (int)($currentUser['id'] ?? $currentUser['Id'] ?? 0));
+        $mode = ((string)($_GET['mode'] ?? '') === 'find') ? 'find' : 'suggest';
+        $found = placesSearch($query, $limit, $placesCacheDir, _placesUserAgent($currentUser), $mode);
         echo json_encode([
-            'query'    => $query,
-            'count'    => count($results),
-            'results'  => $results,
+            'query'       => $query,
+            'mode'        => $mode,
+            'count'       => count($found['results']),
+            'results'     => $found['results'],
+            'unavailable' => !$found['ok'],
         ]);
         exit;
     }
@@ -265,270 +257,4 @@ try {
             : null,
     ]);
     exit;
-}
-
-/* =========================================================================
- * Search — Photon primary, Nominatim fallback
- * =========================================================================
- *
- * Both upstreams are OSM-derived and free. Photon's typeahead is
- * faster (single doc request, no rate-limit-per-second), Nominatim
- * is more thorough on rare strings. We try Photon first; if it
- * returns zero results (or HTTP errors) we fall through to
- * Nominatim. Successful Photon hits skip Nominatim entirely so we
- * stay under Nominatim's 1 req/sec policy organically.
- */
-function placesSearch(string $query, int $limit, string $cacheDir, string $userAgent): array
-{
-    /* Cache key is provider-agnostic — we don't want one provider's
-       miss to flush another's hit. */
-    $cacheKey  = hash('sha256', strtolower($query) . '|' . $limit);
-
-    /* #1507 — APCu tier FIRST (in-memory, no disk I/O). Feature-detected:
-       DreamHost shared hosting doesn't guarantee APCu is enabled, so this
-       degrades to a clean no-op (straight through to the disk cache
-       below) when the extension is absent or disabled. */
-    $apcuKey = 'ihymns_place_search_' . $cacheKey;
-    if (_placesApcuAvailable()) {
-        $hit = apcu_fetch($apcuKey, $ok);
-        if ($ok && is_array($hit)) return $hit;
-    }
-
-    $cacheFile = $cacheDir . DIRECTORY_SEPARATOR . substr($cacheKey, 0, 2) . DIRECTORY_SEPARATOR . $cacheKey . '.json';
-    $cached    = _placesCacheRead($cacheFile);
-    if ($cached !== null) {
-        if (_placesApcuAvailable()) { apcu_store($apcuKey, $cached, PLACES_MEMORY_TTL); }
-        return $cached;
-    }
-
-    /* Photon first. */
-    $results = _placesFetchPhoton($query, $limit, $userAgent);
-    if (!$results) {
-        $results = _placesFetchNominatim($query, $limit, $userAgent);
-    }
-
-    _placesCacheWrite($cacheFile, $results);
-    if (_placesApcuAvailable()) { apcu_store($apcuKey, $results, PLACES_MEMORY_TTL); }
-    return $results;
-}
-
-/**
- * Cached feature-detection for APCu (#1507). ELI5: "is the fast in-memory
- * cache actually turned on here?" — checked once per request, not once
- * per keystroke. Kept as its own function (rather than inlining the
- * function_exists() check at each call site) so the three call sites in
- * placesSearch() above can't drift if the detection logic ever needs a
- * second condition (e.g. an ini_get('apc.enabled') check).
- *
- * @link https://www.php.net/manual/en/book.apcu.php
- */
-function _placesApcuAvailable(): bool
-{
-    static $available = null;
-    if ($available === null) {
-        $available = extension_loaded('apcu') && function_exists('apcu_fetch') && function_exists('apcu_store');
-    }
-    return $available;
-}
-
-function _placesFetchPhoton(string $query, int $limit, string $userAgent): array
-{
-    $url = PLACES_PHOTON_URL . '?' . http_build_query([
-        'q'     => $query,
-        'limit' => $limit,
-        'lang'  => 'en',
-    ]);
-    $body = _placesHttpGet($url, $userAgent);
-    if ($body === null) return [];
-    $decoded = json_decode($body, true);
-    if (!is_array($decoded) || !isset($decoded['features']) || !is_array($decoded['features'])) {
-        return [];
-    }
-    $out = [];
-    foreach ($decoded['features'] as $f) {
-        $props = is_array($f['properties'] ?? null) ? $f['properties'] : [];
-        $coords = is_array($f['geometry']['coordinates'] ?? null) ? $f['geometry']['coordinates'] : [];
-        /* Photon returns coordinates as [lon, lat] — opposite of
-           most libraries. Keep the order we feed downstream
-           consistent with Nominatim ({lat, lon}). */
-        $lon = isset($coords[0]) ? (float)$coords[0] : null;
-        $lat = isset($coords[1]) ? (float)$coords[1] : null;
-
-        $name        = (string)($props['name'] ?? '');
-        $displayName = _placesPhotonDisplayName($props);
-        if ($displayName === '') continue;
-
-        $out[] = [
-            'display_name' => $displayName,
-            'name'         => $name !== '' ? $name : null,
-            'osm_type'     => (string)($props['osm_type'] ?? ''),
-            'osm_id'       => isset($props['osm_id']) ? (int)$props['osm_id'] : null,
-            'type'         => (string)($props['type'] ?? ($props['osm_value'] ?? '')),
-            'lat'          => $lat,
-            'lon'          => $lon,
-            'address'      => [
-                'suburb'       => $props['district']   ?? null,
-                'road'         => $props['street']      ?? null,
-                'house_number' => $props['housenumber'] ?? null,
-                'postcode'     => $props['postcode']    ?? null,
-                'city'         => $props['city']       ?? null,
-                'town'         => $props['town']       ?? null,
-                'village'      => $props['locality']   ?? null,
-                'county'       => $props['county']     ?? null,
-                'state'        => $props['state']      ?? null,
-                'country'      => $props['country']    ?? null,
-                'country_code' => $props['countrycode'] ?? null,
-            ],
-            'source'       => 'photon',
-        ];
-    }
-    return $out;
-}
-
-/**
- * #1507 — the FULL resolved hierarchy for a Photon candidate, e.g.
- * "Belfast, Belfast City, Northern Ireland, United Kingdom".
- *
- * ELI5: turn the scattered admin-area fields Photon returns into ONE
- * readable "place, district, region, country" string — so picking a
- * result and seeing it echoed back into the input actually confirms
- * WHICH place was picked (not just a same-named city on the wrong
- * continent).
- *
- * DETAILED: the prior 4-part list (name/city/state/country) silently
- * DROPPED the district/county level. Northern Ireland's local-government
- * districts (Photon's `district` property, e.g. "Belfast City") sit
- * between the locality and the region/state — omitting them collapsed
- * "Belfast, Belfast City, Northern Ireland, United Kingdom" down to
- * "Belfast, Northern Ireland, United Kingdom", silently losing a level
- * a curator picking between similarly-named places elsewhere needs to
- * disambiguate. `city`/`town`/`village`/`locality` are mutually
- * exclusive alternates for the same "locality" slot (Photon only ever
- * populates one), so the first non-empty one is used.
- *
- * @link https://photon.komoot.io/  Photon API response shape
- */
-function _placesPhotonDisplayName(array $props): string
-{
-    $locality = $props['city'] ?? $props['town'] ?? $props['village'] ?? $props['locality'] ?? null;
-    $parts = array_filter([
-        $props['name']     ?? null,
-        $locality,
-        $props['district'] ?? null,
-        $props['county']   ?? null,
-        $props['state']    ?? null,
-        $props['country']  ?? null,
-    ], static fn($s) => is_string($s) && $s !== '');
-    /* Deduplicate consecutive equal parts (e.g. when "name" already
-       equals "city" for a town-level pick). */
-    $deduped = [];
-    foreach ($parts as $p) {
-        if (!end($deduped) || end($deduped) !== $p) $deduped[] = $p;
-    }
-    return implode(', ', $deduped);
-}
-
-function _placesFetchNominatim(string $query, int $limit, string $userAgent): array
-{
-    $url = PLACES_NOMINATIM_URL . '?' . http_build_query([
-        'q'              => $query,
-        'format'         => 'jsonv2',
-        'addressdetails' => 1,
-        'limit'          => $limit,
-        'accept-language' => 'en',
-    ]);
-    $body = _placesHttpGet($url, $userAgent);
-    if ($body === null) return [];
-    $decoded = json_decode($body, true);
-    if (!is_array($decoded)) return [];
-    $out = [];
-    foreach ($decoded as $r) {
-        if (!is_array($r)) continue;
-        $displayName = trim((string)($r['display_name'] ?? ''));
-        if ($displayName === '') continue;
-        $address = is_array($r['address'] ?? null) ? $r['address'] : [];
-        $name = (string)($r['name']
-            ?? ($address['city']
-                ?? ($address['town']
-                    ?? ($address['village']
-                        ?? ($address['hamlet']
-                            ?? '')))));
-        $out[] = [
-            'display_name' => $displayName,
-            'name'         => $name !== '' ? $name : null,
-            'osm_type'     => (string)($r['osm_type'] ?? ''),
-            'osm_id'       => isset($r['osm_id']) ? (int)$r['osm_id'] : null,
-            'type'         => (string)($r['type'] ?? ($r['category'] ?? '')),
-            'lat'          => isset($r['lat']) ? (float)$r['lat'] : null,
-            'lon'          => isset($r['lon']) ? (float)$r['lon'] : null,
-            'address'      => $address + [
-                'country_code' => $address['country_code'] ?? null,
-            ],
-            'source'       => 'nominatim',
-        ];
-    }
-    return $out;
-}
-
-/* =========================================================================
- * HTTP + cache helpers
- * ========================================================================= */
-
-/**
- * GET an upstream URL. Prefer cURL; fall back to file_get_contents
- * with a stream context so hosts without cURL still work. Returns
- * NULL on any non-200 / transport error so the caller can fall
- * through to the next provider.
- */
-function _placesHttpGet(string $url, string $userAgent): ?string
-{
-    if (function_exists('curl_init')) {
-        $ch = curl_init($url);
-        curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_FOLLOWLOCATION => true,
-            CURLOPT_TIMEOUT        => PLACES_HTTP_TIMEOUT,
-            CURLOPT_CONNECTTIMEOUT => 3,
-            CURLOPT_USERAGENT      => $userAgent,
-            CURLOPT_HTTPHEADER     => ['Accept: application/json'],
-        ]);
-        $body = curl_exec($ch);
-        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        if ($body === false || $code !== 200) return null;
-        return is_string($body) ? $body : null;
-    }
-    $ctx = stream_context_create([
-        'http' => [
-            'method'  => 'GET',
-            'header'  => "User-Agent: $userAgent\r\nAccept: application/json\r\n",
-            'timeout' => PLACES_HTTP_TIMEOUT,
-        ],
-    ]);
-    $body = @file_get_contents($url, false, $ctx);
-    if ($body === false) return null;
-    return $body;
-}
-
-function _placesCacheRead(string $file): ?array
-{
-    if (!is_file($file)) return null;
-    if (filemtime($file) + PLACES_SEARCH_TTL < time()) return null;
-    $raw = @file_get_contents($file);
-    if ($raw === false) return null;
-    $decoded = json_decode($raw, true);
-    return is_array($decoded) ? $decoded : null;
-}
-
-function _placesCacheWrite(string $file, array $data): void
-{
-    $dir = dirname($file);
-    if (!is_dir($dir)) {
-        if (!@mkdir($dir, 0775, true) && !is_dir($dir)) return;
-    }
-    /* Write atomically — tmp file + rename. Skips a corrupt cache
-       file if a concurrent writer wins the rename race. */
-    $tmp = $file . '.tmp-' . bin2hex(random_bytes(4));
-    $bytes = @file_put_contents($tmp, json_encode($data));
-    if ($bytes === false) return;
-    @rename($tmp, $file);
 }
