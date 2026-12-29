@@ -342,10 +342,6 @@ $pdSuggestForJs = [
                     <?php /* #1601 D — a whole songbook, without selecting its songs one by one. */ ?>
                     <button id="v2-book-export" type="button" class="btn btn-sm btn-outline-secondary"><i aria-hidden="true" class="bi bi-journal-arrow-down me-1"></i>Export songbook…</button>
                     <button id="v2-delete-btn" type="button" class="btn btn-sm btn-outline-danger"><i aria-hidden="true" class="bi bi-trash me-1"></i>Delete</button>
-                    <?php /* #1601 — MUST carry ?legacy=1: /manage/editor/ now redirects
-                             here, so a bare link would bounce straight back and read as
-                             a broken button. */ ?>
-                    <a href="/manage/editor/?legacy=1" class="btn btn-sm btn-outline-secondary">Legacy</a>
                 </div>
             </div>
             <div id="v2-status" class="alert alert-secondary py-2 small" role="status">Loading…</div>

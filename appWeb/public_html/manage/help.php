@@ -703,11 +703,7 @@ foreach ($sections as $s) {
                         until you press <strong>Save</strong> (or Ctrl/Cmd+S) &mdash; see
                         &ldquo;Saving, drafts and the shortcut&rdquo; below &mdash; and this
                         page describes it throughout, including the Chords box and the
-                        Arrangement editor covered below. If you ever need the previous
-                        editor &mdash; for example to compare behaviour while you get used
-                        to the new one &mdash; add <code>?legacy=1</code> to the Song
-                        Editor's web address. It isn't going away yet, but it's no longer
-                        the one you land on by default.
+                        Arrangement editor covered below.
                     </div>
                     <h3 class="h6" id="editor-saving">Saving, drafts and the shortcut</h3>
                     <ul>

@@ -2209,47 +2209,11 @@ if ($action !== '') {
             }
         });
 
-        /* ---- [F] CSRF / index.php DEPLOY CHECK -------------------------- */
-        /* The editor's #1294 fix is an early $editorCsrf mint near the top of
-           manage/editor/index.php. If that token is ABSENT from the file on disk,
-           the deploy did NOT land this file — deploy-staleness confirmed, NOT a
-           CSRF-logic bug. Also surface the session config that governs whether the
-           token's cookie survives the editor's cross-page POST. */
-        $sec('F', 'CSRF / editor index.php DEPLOY CHECK', function () use ($fmtTime) {
-            $idx  = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR
-                  . 'editor' . DIRECTORY_SEPARATOR . 'index.php';
-            $real = realpath($idx) ?: $idx;
-            echo "  editor index.php: {$real}\n";
-            if (is_file($real)) {
-                echo "  filemtime: " . $fmtTime(filemtime($real)) . "\n";
-                echo "  sha1_file: " . sha1_file($real) . "\n";
-                $c = file_get_contents($real);
-                if ($c !== false) {
-                    $lines = preg_split('/\r\n|\r|\n/', $c);
-                    $grep  = static function (string $needle) use ($lines) {
-                        $hits = [];
-                        foreach ($lines as $i => $ln) {
-                            if (strpos($ln, $needle) !== false) { $hits[] = $i + 1; }
-                        }
-                        return $hits;
-                    };
-                    $csrfVar  = $grep('$editorCsrf');
-                    $csrfCall = $grep('csrfToken()');
-                    echo "  '\$editorCsrf' lines: " . ($csrfVar === [] ? '(NONE)' : implode(', ', $csrfVar)) . "\n";
-                    echo "  'csrfToken()' lines: " . ($csrfCall === [] ? '(none)' : implode(', ', $csrfCall)) . "\n";
-                    if ($csrfVar === []) {
-                        echo "  *** '\$editorCsrf' early-mint is ABSENT — the #1294 deploy did NOT land\n";
-                        echo "      this file. DEPLOY-STALENESS CONFIRMED for editor/index.php. ***\n";
-                    } else {
-                        echo "  '\$editorCsrf' early-mint IS present — this file is the #1294 version.\n";
-                    }
-                } else {
-                    echo "  (could not read editor index.php contents)\n";
-                }
-            } else {
-                echo "  editor index.php not found on disk at the expected path.\n";
-            }
-
+        /* ---- [F] SESSION SETTINGS --------------------------------------- */
+        /* The session settings that decide whether the CSRF token's cookie
+           survives a cross-page POST. (The old check of the old editor's page
+           file went with that editor, D-173.) */
+        $sec('F', 'Session / CSRF settings', function () {
             $savePath = ini_get('session.save_path');
             echo "  session.cookie_samesite: " . (ini_get('session.cookie_samesite') ?: '(unset)') . "\n";
             echo "  session.save_path:       " . ($savePath !== false && $savePath !== '' ? $savePath : '(default/unset)') . "\n";

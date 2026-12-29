@@ -119,9 +119,9 @@ const SETTINGS_HUB_TOPICS = [
     'editor' => [
         'label' => 'Song editor',
         'icon'  => 'bi-pencil-square',
-        'blurb' => 'Which editor opens by default, and auto-save.',
+        'blurb' => 'Auto-save for the song editor.',
         'cards' => [
-            'editor' => ['Song Editor', 'card-editor', 'editor default version two autosave auto-save delay save'],
+            'editor' => ['Song Editor', 'card-editor', 'editor autosave auto-save delay save'],
         ],
     ],
     'languages' => [
@@ -145,7 +145,7 @@ const SETTINGS_HUB_ACTIONS = [
     'save_apple' => 'apple',
     'save_native_apps' => 'native-apps',
     'save_feature_gating' => 'feature-gating',
-    'save_editor_default' => 'editor', 'save_editor_autosave' => 'editor',
+    'save_editor_autosave' => 'editor',
     'save_intappsapi' => 'intappsapi',
     'save_cuercode' => 'cuercode',
     'save_captcha' => 'captcha', 'captcha_probe' => 'captcha',

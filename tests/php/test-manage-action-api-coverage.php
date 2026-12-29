@@ -602,7 +602,6 @@ $MAPPING = [
         'save_apple'                       => 'web_only:configuration-secrets',
         'save_captcha'                     => 'web_only:configuration-secrets',
         'save_cuercode'                    => 'web_only:configuration-secrets',
-        'save_editor_default'              => 'web_only:configuration-secrets',
         'save_email'                       => 'web_only:configuration-secrets',
         'save_feature_gating'              => 'web_only:configuration-secrets',
         'save_intappsapi'                  => 'web_only:configuration-secrets',

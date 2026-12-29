@@ -242,11 +242,10 @@ if (offenders.length) {
 }
 
 /* The registry-driven emitter is the intended way to load Bootstrap; assert the
-   four historically-drifting pages actually route through it rather than having
+   historically-drifting pages actually route through it rather than having
    been "fixed" by pasting the current hash inline, which would drift again on
    the next version bump. */
 for (const page of [
-    'manage/editor/index.php',
     'manage/editor/editor2.php',
     'manage/editor/import2.php',
     'includes/channel_gate.php',

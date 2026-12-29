@@ -227,7 +227,6 @@ $allow = [
     'email_restored'   => 'a yes/no: whether an old email address was put back',
     'has_email'        => 'a yes/no: whether the account has an email',
     'ranBy'            => 'the word "web" or "command line" (how a database script was started), not a person',
-    'editor_v2_default' => 'a site setting that picks which editor opens; the word "editor" is part of the setting name',
 ];
 
 $files = [];
