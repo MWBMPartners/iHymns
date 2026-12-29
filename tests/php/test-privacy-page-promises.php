@@ -349,4 +349,14 @@ foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($web . '/i
 }
 chk('no push code mentions downloads without first asking whether the person allowed it', $senders === [], implode(', ', $senders));
 
+echo "12. address search sends no personal details (#2423)\n";
+/* The page promises the address search is sent without a name or email; the code must keep that promise:
+   _placesUserAgent() must never read the person (mutation-proven: put $user['email'] back and this goes red). */
+$placesSrc = (string)file_get_contents($web . '/manage/places-api.php');
+$uaBody = preg_match('/function _placesUserAgent\([^)]*\)[^{]*\{(.*?)\n\}/s', $placesSrc, $mu) ? $mu[1] : '';
+$uaCode = (string)preg_replace('~/\*.*?\*/|//[^\n]*~s', '', $uaBody);
+chk('the page says the address search is sent without the person\'s name or email', stripos($text, 'without the person') !== false && stripos($text, 'Address search') !== false);
+chk('_placesUserAgent() exists and never reads the person ($user, email, name)', $uaBody !== '' && !preg_match('/\$user\b|email|\bname\b|displayName|username/i', $uaCode), $uaCode);
+chk('_placesUserAgent() returns the generic contact only', str_contains($uaCode, 'admin@ihymns.app'));
+
 exit($fail === 0 ? 0 : 1);

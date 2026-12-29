@@ -7,7 +7,8 @@ declare(strict_types=1);
  *
  * Routes the admin's location-autocomplete UX through a single
  * backend so we control:
- *   - The User-Agent (Nominatim ToS requires a contact-bearing UA)
+ *   - The User-Agent (Nominatim ToS requires a contact-bearing UA — always
+     the generic iHymns contact, NEVER a signed-in person's own email)
  *   - Response caching: an APCu in-memory tier (short TTL, #1507 —
  *     see placesSearch()) IN FRONT OF the existing file cache under
  *     data_share/place_cache (long TTL, unchanged)
@@ -33,7 +34,10 @@ declare(strict_types=1);
  * (manage/venues.php does exactly this) — no HTTP round trip needed for a
  * same-process read.
  *
- * Auth: editor+ (read + write). Curators are the only audience — a
+ * Auth: writes (upsert) need editor+. The address SEARCH is also open to a
+ * church admin / owner of at least one church (#2423), so they can fill in
+ * their own church's venue; nothing else is. Curators and church admins are
+ * the only audience — a
  * /manage/ session cookie (or the cross-subdomain `ihymns_auth` cookie
  * adopted into one) OR an `Authorization: Bearer <token>` header resolved
  * via the same `tblApiTokens` path api.php uses (`.claude/
@@ -162,16 +166,13 @@ if (!is_dir($placesCacheDir)) {
     @mkdir($placesCacheDir, 0775, true);
 }
 
-/* Build the contact-bearing UA Nominatim's ToS requires. Pulls the
-   admin email from the user row when available, falls back to a
-   support address. */
+/* Build the contact-bearing UA Nominatim's ToS requires. ALWAYS the generic
+   iHymns contact: a signed-in person's own email must never be sent to the
+   outside address services (privacy, #2423). The $user argument is kept only
+   so callers need not change; it is deliberately not read. */
 function _placesUserAgent(array $user): string
 {
-    $email = trim((string)($user['email'] ?? ''));
-    if ($email === '' || strpos($email, '@') === false) {
-        $email = 'admin@ihymns.app';
-    }
-    return 'iHymns/1.0 (+' . $email . ')';
+    return 'iHymns/1.0 (+admin@ihymns.app)';
 }
 
 /* =========================================================================

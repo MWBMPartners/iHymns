@@ -199,7 +199,7 @@ function venueAdminGetSchedule(\mysqli $db, int $scheduleId): ?array
 {
     if ($scheduleId <= 0) { return null; }
     $stmt = $db->prepare(
-        'SELECT s.Id, s.VenueId, s.OrgId, s.Title, s.DayOfWeek, s.StartTime, s.DurationMins,
+        'SELECT s.Id, s.VenueId, v.OrgId AS OrgId, s.OrgId AS StoredOrgId, s.Title, s.DayOfWeek, s.StartTime, s.DurationMins,
                 s.RecurrenceKind, s.RecurrenceData, s.TimeZone, s.IsActive,
                 v.TimeZone AS VenueTimeZone
            FROM tblOrgServiceSchedules s
@@ -323,8 +323,20 @@ function venueAdminSaveVenue(\mysqli $db, array $input): array
             $ccN, $placeIdOrNull, $lat, $lng,
             $radius, $tz, $isActive, $venueId
         );
-        $stmt->execute();
-        $stmt->close();
+        $db->begin_transaction();
+        try {
+            $stmt->execute();
+            $stmt->close();
+            /* Service times keep their own copy of the church: move them with the venue, in the same transaction (#2423). */
+            $sync = $db->prepare('UPDATE tblOrgServiceSchedules SET OrgId = ? WHERE VenueId = ? AND OrgId <> ?');
+            $sync->bind_param('iii', $orgId, $venueId, $orgId);
+            $sync->execute();
+            $sync->close();
+            $db->commit();
+        } catch (\Throwable $e) {
+            $db->rollback();
+            throw $e;
+        }
     } else {
         $stmt = $db->prepare(
             'INSERT INTO tblOrgVenues
@@ -504,7 +516,7 @@ function venueAdminSaveSchedule(\mysqli $db, array $input): array
 function venueAdminDeleteSchedule(\mysqli $db, int $scheduleId): ?array
 {
     if ($scheduleId <= 0) { throw new \RuntimeException('Missing service time.'); }
-    $stmt = $db->prepare('SELECT OrgId FROM tblOrgServiceSchedules WHERE Id = ?');
+    $stmt = $db->prepare('SELECT v.OrgId FROM tblOrgServiceSchedules s JOIN tblOrgVenues v ON v.Id = s.VenueId WHERE s.Id = ?');
     $stmt->bind_param('i', $scheduleId);
     $stmt->execute();
     $row = $stmt->get_result()->fetch_assoc();

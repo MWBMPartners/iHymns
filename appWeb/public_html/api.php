@@ -21379,7 +21379,11 @@ if ($action !== null) {
             require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'venue_admin.php';
             require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'places.php';
 
-            $body    = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $body    = json_decode((string)file_get_contents('php://input'), true);
+            if (!is_array($body)) {
+                sendJson(['error' => 'Send a JSON object.', 'reason' => 'invalid_body'], 400);
+                break;
+            }
             $orgId   = (int)($body['org_id'] ?? 0);
             $venueId = (int)($body['venue_id'] ?? 0);
 
@@ -21439,7 +21443,11 @@ if ($action !== null) {
             }
             require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'venue_admin.php';
 
-            $body    = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $body    = json_decode((string)file_get_contents('php://input'), true);
+            if (!is_array($body)) {
+                sendJson(['error' => 'Send a JSON object.', 'reason' => 'invalid_body'], 400);
+                break;
+            }
             $venueId = (int)($body['venue_id'] ?? 0);
 
             try {
@@ -21495,7 +21503,11 @@ if ($action !== null) {
             }
             require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'venue_admin.php';
 
-            $body    = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $body    = json_decode((string)file_get_contents('php://input'), true);
+            if (!is_array($body)) {
+                sendJson(['error' => 'Send a JSON object.', 'reason' => 'invalid_body'], 400);
+                break;
+            }
             $venueId = (int)($body['venue_id'] ?? 0);
 
             try {
@@ -21550,7 +21562,11 @@ if ($action !== null) {
             }
             require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'venue_admin.php';
 
-            $body       = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $body       = json_decode((string)file_get_contents('php://input'), true);
+            if (!is_array($body)) {
+                sendJson(['error' => 'Send a JSON object.', 'reason' => 'invalid_body'], 400);
+                break;
+            }
             $scheduleId = (int)($body['schedule_id'] ?? 0);
 
             try {

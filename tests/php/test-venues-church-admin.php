@@ -113,6 +113,51 @@ try {
     $a6 = lh_call($ctx, 'alpha', 'org_admin_venue_save', ['bearer' => $adminA, 'body' => ['org_id' => 1, 'name' => 'Api Own', 'timezone' => 'UTC']]);
     ok($a6['status'] === 200, 'API: a church admin can still save a venue for their own church (status ' . $a6['status'] . ')');
 
+    /* ---- S2: a venue MOVE carries its service times, and a time is judged by its venue's church ---- */
+    $schedOrg = static function (int $id) use ($db): ?int { $r = $db->query("SELECT OrgId FROM tblOrgServiceSchedules WHERE Id=$id")->fetch_row(); return $r ? (int)$r[0] : null; };
+    $schedTitle = static function (int $id) use ($db): ?string { $r = $db->query("SELECT Title FROM tblOrgServiceSchedules WHERE Id=$id")->fetch_row(); return $r ? (string)$r[0] : null; };
+    $db->query("INSERT INTO tblOrgVenues (Id, OrgId, Name, TimeZone) VALUES (40, 2, 'Moving Hall', 'UTC')");
+    $db->query("INSERT INTO tblOrgServiceSchedules (Id, VenueId, OrgId, Title, DayOfWeek, StartTime, DurationMins, RecurrenceKind, TimeZone, IsActive) VALUES (40,40,2,'Move Service',7,'09:00:00',90,'weekly','UTC',1)");
+    $x = $P('/manage/venues.php', ['cookie' => $staff, 'post' => ['action' => 'venue_save', 'venue_id' => 40, 'org_id' => 1, 'name' => 'Moving Hall', 'timezone' => 'UTC']]);
+    ok($venueOrg(40) === 1 && $schedOrg(40) === 1, 'staff moving a venue to another church moves its service times too');
+    $x = $P('/manage/venues.php', ['cookie' => $adminB, 'post' => ['action' => 'schedule_save', 'schedule_id' => 40, 'venue_id' => 40, 'title' => 'OldChurchEdit', 'start_time' => '09:00', 'day_of_week' => 7]]);
+    ok($schedTitle(40) === 'Move Service', 'after the move, the OLD church admin cannot edit its times');
+    $x = $P('/manage/venues.php', ['cookie' => $adminB, 'post' => ['action' => 'schedule_delete', 'schedule_id' => 40]]);
+    ok($schedTitle(40) === 'Move Service', 'after the move, the OLD church admin cannot delete its times');
+    $x = $P('/manage/venues.php', ['cookie' => $adminA, 'post' => ['action' => 'schedule_save', 'schedule_id' => 40, 'venue_id' => 40, 'title' => 'NewChurchEdit', 'start_time' => '09:00', 'day_of_week' => 7]]);
+    ok($schedTitle(40) === 'NewChurchEdit', 'after the move, the NEW church admin can edit its times');
+    $x = $P('/manage/venues.php', ['cookie' => $adminA, 'post' => ['action' => 'schedule_delete', 'schedule_id' => 40]]);
+    ok($schedTitle(40) === null, 'after the move, the NEW church admin can delete its times');
+    /* an old drifted row: the time still says church 2 but its venue is church 1 */
+    $db->query("INSERT INTO tblOrgServiceSchedules (Id, VenueId, OrgId, Title, DayOfWeek, StartTime, DurationMins, RecurrenceKind, TimeZone, IsActive) VALUES (41,31,2,'Drifted',7,'09:00:00',90,'weekly','UTC',1)");
+    $x = $P('/manage/venues.php', ['cookie' => $adminB, 'post' => ['action' => 'schedule_delete', 'schedule_id' => 41]]);
+    ok($schedTitle(41) === 'Drifted', 'a drifted time is judged by its venue: the church named on the stale row cannot delete it');
+    $a7 = lh_call($ctx, 'alpha', 'org_admin_schedule_delete', ['bearer' => $adminA, 'body' => ['schedule_id' => 41]]);
+    ok($a7['status'] === 200 && $schedTitle(41) === null, 'a drifted time is judged by its venue: the venue\'s church can delete it (API)');
+    $a8 = lh_call($ctx, 'alpha', 'org_admin_schedule_save', ['bearer' => $adminA, 'body' => ['schedule_id' => 0, 'venue_id' => 30, 'title' => 'x', 'start_time' => '09:00', 'day_of_week' => 1]]);
+    ok($a8['status'] === 403, 'schedule save onto another church\'s venue is refused (API)');
+    /* the repair migration fixes old drifted rows */
+    $db->query("INSERT INTO tblOrgServiceSchedules (Id, VenueId, OrgId, Title, DayOfWeek, StartTime, DurationMins, RecurrenceKind, TimeZone, IsActive) VALUES (42,31,2,'Drifted2',7,'09:00:00',90,'weekly','UTC',1)");
+    $hasCredentials = false;   /* the registry file reads this while building one unrelated card */
+    if (!function_exists('_migProbe_tableExists')) {
+        function _migProbe_tableExists(\mysqli $db, string $t): bool { return (int)$db->query("SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '{$t}'")->fetch_row()[0] > 0; }
+    }
+    $registry = require dirname(__DIR__, 2) . '/appWeb/public_html/manage/includes/migration-registry.php';
+    $probe = $registry['repair-schedule-org']['probe'] ?? null;
+    ok(is_callable($probe) && $probe($db) === true, 'the repair card shows pending while a drifted time exists');
+    $db->query('UPDATE tblOrgServiceSchedules s JOIN tblOrgVenues v ON v.Id = s.VenueId SET s.OrgId = v.OrgId WHERE s.OrgId <> v.OrgId');
+    ok(is_callable($probe) && $probe($db) === false && $schedOrg(42) === 1, 'after the repair statement the card is done and the row is fixed');
+
+    /* ---- not-found message and bad bodies ---- */
+    $nf = $P('/manage/venues.php', ['cookie' => $adminA, 'post' => ['action' => 'schedule_save', 'schedule_id' => 99999, 'venue_id' => 31, 'title' => 'Ghost', 'start_time' => '09:00', 'day_of_week' => 1]]);
+    ok(str_contains($nf['raw'], 'could not be found') && !str_contains($nf['raw'], 'Service time updated.'), 'saving a service time that does not exist says so, not "updated"');
+    $nv = $P('/manage/venues.php', ['cookie' => $adminA, 'post' => ['action' => 'venue_save', 'venue_id' => 99999, 'org_id' => 1, 'name' => 'Ghost', 'timezone' => 'UTC']]);
+    ok(str_contains($nv['raw'], 'could not be found') && !str_contains($nv['raw'], 'Venue updated.'), 'saving a venue that does not exist says so, not "updated"');
+    foreach (['org_admin_venue_save', 'org_admin_venue_delete', 'org_admin_schedule_save', 'org_admin_schedule_delete'] as $act) {
+        $b = lh_call($ctx, 'alpha', $act, ['bearer' => $adminA, 'body' => 5]);
+        ok($b['status'] === 400 && ($b['data']['reason'] ?? '') === 'invalid_body', "API: $act with a non-object body is 400 invalid_body (status " . $b['status'] . ')');
+    }
+
     /* ---- address search ---- */
     $ps = lh_page($ctx, 'alpha', '/manage/places-api.php', ['cookie' => $adminA, 'query' => '?action=search&q=a']);
     ok($ps['status'] === 200, 'address search works for a church admin (status ' . $ps['status'] . ')');

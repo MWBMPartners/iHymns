@@ -207,7 +207,8 @@ function visibleAdminLinks(?string $role, ?int $userId = null): array
             }
             /* Optional data-driven "…OR" (#1667). Index 6 is a sentinel naming a
                membership check the flat entitlement column can't express. The
-               ONLY sentinel today is 'org_admin' — the page admits an org admin
+               sentinels are 'org_admin' (below), 'org_admin_only' (#2423) and
+               'access_any' (#2419). 'org_admin' — the page admits an org admin
                or a church "Service leader" (userCanLeadServicesOf non-empty, D-135) as well as its entitlement holder, so
                the row must be visible to them too or the feature is undiscoverable
                to exactly the people it was built for. userIsOrgAdminOf() is the

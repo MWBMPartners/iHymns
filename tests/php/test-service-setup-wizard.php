@@ -571,45 +571,19 @@ ok('(2) the wizard block calls EXACTLY the three expected api.php actions (found
     $wizardActionLiterals === $expectedWizardActions);
 
 /* ---- (3) IDOR FREEZE ---- */
-ok('(3) org_admin_schedule_save re-loads the EXISTING schedule by its own id (venueAdminGetSchedule($db, $existingScheduleId))',
-    (bool)preg_match('/venueAdminGetSchedule\s*\(\s*\$db\s*,\s*\$existingScheduleId\s*\)/', $apiScheduleSaveBody));
-ok('(3) org_admin_schedule_save re-checks userCanActOnOrg against the EXISTING schedule\'s OrgId',
-    (bool)preg_match('/userCanActOnOrg\s*\(\s*\$authUser\s*,\s*\(int\)\s*\$existingSchedule\[[\'"]OrgId[\'"]\]\s*\)/', $apiScheduleSaveBody));
-$posExistingSchedule = strpos($apiScheduleSaveBody, '$existingSchedule = venueAdminGetSchedule');
-$posSaveSchedule     = strpos($apiScheduleSaveBody, 'venueAdminSaveSchedule($db, $body)');
-ok('(3) the schedule existing-row org re-check runs BEFORE venueAdminSaveSchedule()',
-    $posExistingSchedule !== false && $posSaveSchedule !== false && $posExistingSchedule < $posSaveSchedule);
-
-ok('(3) org_admin_venue_save re-loads the EXISTING venue by its own id (venueAdminGetVenue($db, $venueId))',
-    (bool)preg_match('/venueAdminGetVenue\s*\(\s*\$db\s*,\s*\$venueId\s*\)/', $apiVenueSaveBody));
-ok('(3) org_admin_venue_save re-checks userCanActOnOrg against the EXISTING venue\'s OrgId',
-    (bool)preg_match('/userCanActOnOrg\s*\(\s*\$authUser\s*,\s*\(int\)\s*\$existing\[[\'"]OrgId[\'"]\]\s*\)/', $apiVenueSaveBody));
-$posExistingVenue = strpos($apiVenueSaveBody, '$existing = venueAdminGetVenue');
-$posSaveVenue      = strpos($apiVenueSaveBody, 'venueAdminSaveVenue($db, $body)');
-ok('(3) the venue existing-row org re-check runs BEFORE venueAdminSaveVenue()',
-    $posExistingVenue !== false && $posSaveVenue !== false && $posExistingVenue < $posSaveVenue);
-
-/* MUTATION PROOF for both re-checks, on in-memory copies (never the
-   tracked api.php file). */
-ok('(3) fixture precondition: the schedule org re-check literal really is present',
-    str_contains($apiScheduleSaveBody, "userCanActOnOrg(\$authUser, (int)\$existingSchedule['OrgId'])"));
-$mutatedNoScheduleCheck = str_replace(
-    "userCanActOnOrg(\$authUser, (int)\$existingSchedule['OrgId'])",
-    'true /* removed */',
-    $apiScheduleSaveBody
-);
-ok('(3) MUTATION PROOF: removing the schedule existing-row org re-check makes the presence assertion go false',
-    !(bool)preg_match('/userCanActOnOrg\s*\(\s*\$authUser\s*,\s*\(int\)\s*\$existingSchedule\[[\'"]OrgId[\'"]\]\s*\)/', $mutatedNoScheduleCheck));
-
-ok('(3) fixture precondition: the venue org re-check literal really is present',
-    str_contains($apiVenueSaveBody, "userCanActOnOrg(\$authUser, (int)\$existing['OrgId'])"));
-$mutatedNoVenueCheck = str_replace(
-    "userCanActOnOrg(\$authUser, (int)\$existing['OrgId'])",
-    'true /* removed */',
-    $apiVenueSaveBody
-);
-ok('(3) MUTATION PROOF: removing the venue existing-row org re-check makes the presence assertion go false',
-    !(bool)preg_match('/userCanActOnOrg\s*\(\s*\$authUser\s*,\s*\(int\)\s*\$existing\[[\'"]OrgId[\'"]\]\s*\)/', $mutatedNoVenueCheck));
+/* #2423: the existing-row church checks live in the ONE shared check (venueAdminOwnershipRefusal); the API cases must call
+   it for their own action before writing. (The detailed, mutation-proven rules are in test-venues-ownership-guard.php.) */
+$posRefS = strpos($apiScheduleSaveBody, "venueAdminOwnershipRefusal(\$db, 'schedule_save'");
+$posSaveSchedule = strpos($apiScheduleSaveBody, 'venueAdminSaveSchedule($db, $body)');
+ok('(3) org_admin_schedule_save runs the shared ownership check BEFORE venueAdminSaveSchedule()',
+    $posRefS !== false && $posSaveSchedule !== false && $posRefS < $posSaveSchedule);
+$posRefV = strpos($apiVenueSaveBody, "venueAdminOwnershipRefusal(\$db, 'venue_save'");
+$posSaveVenue = strpos($apiVenueSaveBody, 'venueAdminSaveVenue($db, $body)');
+ok('(3) org_admin_venue_save runs the shared ownership check BEFORE venueAdminSaveVenue()',
+    $posRefV !== false && $posSaveVenue !== false && $posRefV < $posSaveVenue);
+$mutatedNoCheck = str_replace("venueAdminOwnershipRefusal(\$db, 'schedule_save'", "true /* removed */ || (\$db, 'schedule_save'", $apiScheduleSaveBody);
+ok('(3) MUTATION PROOF: removing the shared ownership check makes the presence assertion go false',
+    strpos($mutatedNoCheck, "venueAdminOwnershipRefusal(\$db, 'schedule_save'") === false);
 
 /* Delegate to the standing, more-detailed schedule-IDOR guard rather than
    re-implementing a second copy of it (rule #22 applied to guards — mirrors

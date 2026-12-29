@@ -41,35 +41,22 @@ if ($start !== false) {
     $body = substr($src, $start, ($next !== false ? $next - $start : 4000));
 }
 
-/* The existing-schedule ownership re-check must be present. */
-$hasExistingLookup = (bool)preg_match(
-    '/venueAdminGetSchedule\s*\(\s*\$db\s*,\s*\$existingScheduleId\s*\)/',
-    $body
-);
-$check($hasExistingLookup, "re-loads the EXISTING schedule by its own id (venueAdminGetSchedule(\$db, \$existingScheduleId))");
-
-$hasExistingOrgCheck = (bool)preg_match(
-    '/userCanActOnOrg\s*\(\s*\$authUser\s*,\s*\(int\)\s*\$existingSchedule\[[\'"]OrgId[\'"]\]\s*\)/',
-    $body
-);
-$check($hasExistingOrgCheck, "re-checks userCanActOnOrg against the EXISTING schedule's OrgId");
-
-/* And it must happen BEFORE the write core runs (order matters — a check
-   after the UPDATE is useless). */
-$posExisting = strpos($body, '$existingSchedule = venueAdminGetSchedule');
-$posSave     = strpos($body, 'venueAdminSaveSchedule($db, $body)');
-$check(
-    $posExisting !== false && $posSave !== false && $posExisting < $posSave,
-    "the existing-row org re-check runs BEFORE venueAdminSaveSchedule()"
-);
-
-/* The posted-venue check must also still be present (defence-in-depth, the
-   pre-existing half). */
-$hasPostedVenueCheck = (bool)preg_match(
-    '/userCanActOnOrg\s*\(\s*\$authUser\s*,\s*\(int\)\s*\$venue\[[\'"]OrgId[\'"]\]\s*\)/',
-    $body
-);
-$check($hasPostedVenueCheck, "still checks userCanActOnOrg against the posted venue's OrgId");
+/* #2423: the existing-row and posted-venue church checks moved into the ONE shared check
+   (venueAdminOwnershipRefusal() in includes/venue_admin.php), used by the page AND the API. This case must
+   call it for 'schedule_save' BEFORE writing, with a closure that really asks userCanActOnOrg(); the shared
+   check must load the existing time, judge it by ITS church, and also judge the venue the time goes on. */
+$posRefusal = strpos($body, "venueAdminOwnershipRefusal(\$db, 'schedule_save'");
+$posSave    = strpos($body, 'venueAdminSaveSchedule($db, $body)');
+$check($posRefusal !== false && $posSave !== false && $posRefusal < $posSave, "the shared ownership check for 'schedule_save' runs BEFORE venueAdminSaveSchedule()");
+$check((bool)preg_match('/return\s+userCanActOnOrg\s*\(\s*\$authUser\s*,\s*\$o\s*\)/', $body), "the check is given a closure that asks userCanActOnOrg(\$authUser, ...)");
+$core = (string)file_get_contents(dirname(__DIR__, 2) . '/appWeb/public_html/includes/venue_admin.php');
+$core = (string)preg_replace('~/\*.*?\*/~s', '', $core);
+$hasCase = preg_match("~case 'schedule_save':(.*?)case 'schedule_delete':~s", $core, $m) === 1;
+$sb = $hasCase ? $m[1] : '';
+$check($hasCase, "found the 'schedule_save' branch of the shared check");
+$check((bool)preg_match('/\$existing\s*=\s*venueAdminGetSchedule\s*\(\s*\$db\s*,\s*\$scheduleId\s*\)/', $sb), "the shared check re-loads the EXISTING schedule by its own id");
+$check((bool)preg_match('/\$mayActOn\s*\(\s*\(int\)\s*\$existing\[\'OrgId\'\]\s*\)/', $sb), "...and checks the person's right on the EXISTING schedule's church");
+$check((bool)preg_match('/\$mayActOn\s*\(\s*\(int\)\s*\$venue\[\'OrgId\'\]\s*\)/', $sb), "...and on the posted venue's church");
 
 if ($fails > 0) {
     fwrite(STDERR, "\n$fails assertion(s) failed — the schedule IDOR guard has regressed.\n");

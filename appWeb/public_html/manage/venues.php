@@ -214,16 +214,18 @@ function venueNextOccurrences(array $s, int $n = 3): array
 }
 
 /**
- * Run the shared ownership check for one POST action and stop (throw) if the church is not the person's own.
- * A venue or time that does not exist (the check's 404) is let through: the write core already answers that
- * its own way, and there is no church to protect.
+ * Run the shared ownership check for one POST action and stop (throw) if it refuses. A church that is not the
+ * person's own gets the "your own church" words; a venue or service time that does not exist gets a plain
+ * "could not be found" message (so the page never says "updated" for something that was never there).
  */
 function venuesRequireOwnership(\mysqli $db, string $action, callable $mayActOnOrg): void
 {
     $refusal = venueAdminOwnershipRefusal($db, $action, $_POST, $mayActOnOrg);
-    if ($refusal !== null && $refusal['status'] === 403) {
-        throw new \RuntimeException($refusal['error']);
-    }
+    if ($refusal === null) { return; }
+    if ($refusal['status'] === 403) { throw new \RuntimeException($refusal['error']); }
+    throw new \RuntimeException($refusal['kind'] === 'schedule'
+        ? 'That service time could not be found. It may already have been deleted.'
+        : 'That venue could not be found. It may already have been deleted.');
 }
 
 /* ===================================================================
@@ -425,16 +427,17 @@ function venuesUrl(array $overrides = []): string
         <?php if (!$schemaReady): ?>
             <div class="card border-warning">
                 <div class="card-body">
-                    <h2 class="h6 text-warning-emphasis"><i aria-hidden="true" class="bi bi-database-exclamation me-1"></i>Schema not yet migrated</h2>
+                    <h2 class="h6 text-warning-emphasis"><i aria-hidden="true" class="bi bi-database-exclamation me-1"></i><?= $isStaff ? 'Schema not yet migrated' : 'Venues not available yet' ?></h2>
+                    <?php if ($isStaff): ?>
                     <p class="small mb-2">
                         The <code>tblOrgVenues</code> / <code>tblOrgServiceSchedules</code> tables don't
                         exist on this environment yet. Migrations aren't applied automatically on deploy.
                     </p>
-                    <?php if ($isStaff): ?>
                     <a class="btn btn-sm btn-amber-solid" href="/manage/setup-database">
                         <i aria-hidden="true" class="bi bi-database-gear me-1"></i>Open Database Setup → run “Org Venues &amp; Service Schedules”
                     </a>
                     <?php else: ?>
+                    <p class="small mb-2">Venues are not available on this site yet.</p>
                     <p class="small mb-0">Ask an iHymns admin to finish setting this up.</p>
                     <?php endif; ?>
                 </div>

@@ -5546,4 +5546,27 @@ return [
             }
         },
     ],
+    /* #2423: service times keep their own copy of the church number; a venue move used to leave them behind. The code now
+       keeps them in step and judges by the venue; this repairs old rows. Idempotent, pure SQL (rule #41), schema unchanged
+       (no schema.sql edit). The probe reads the live data (rule #19): pending while any service time disagrees with its venue. */
+    'repair-schedule-org' => [
+        'script' => 'migrate-repair-schedule-org.php',
+        'card' => [
+            'title'  => 'Repair service-time churches (#2423)',
+            'body'   => 'Fixes any service time that still belongs to a different church from the venue it sits at (this could'
+                      . ' happen after a venue was moved to another church). Changes nothing else. Idempotent and safe to re-run.',
+            'button' => 'Run Service-Time Repair',
+        ],
+        'probe' => static function (\mysqli $db): bool {
+            if (!_migProbe_tableExists($db, 'tblOrgServiceSchedules') || !_migProbe_tableExists($db, 'tblOrgVenues')) {
+                return false;
+            }
+            try {
+                $r = $db->query('SELECT 1 FROM `tblOrgServiceSchedules` s JOIN `tblOrgVenues` v ON v.`Id` = s.`VenueId` WHERE s.`OrgId` <> v.`OrgId` LIMIT 1');
+                return $r->fetch_row() !== null;
+            } catch (\Throwable $e) {
+                return true;
+            }
+        },
+    ],
 ];
