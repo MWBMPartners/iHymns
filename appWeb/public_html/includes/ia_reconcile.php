@@ -498,21 +498,38 @@ function _iaRecApplySanityBounds(array $candidates): array
     return $out;
 }
 
+/* Which splitter cut a book, and which edition of it. Raise the number whenever
+   a change would cut the same book differently. */
+const IA_REC_TEXT_SPLITTER = 'text-1';
+const IA_LAYOUT_SPLITTER   = 'layout-1';
+
+/**
+ * ELI5: the label saved with a run's rows. The two splitters cut differently, so
+ * the label names the splitter as well as the text; rows carrying any other
+ * label are cleared by the next run unless a person has reviewed them.
+ */
+function iaRecRunSha(string $text, string $splitter): string
+{
+    return hash('sha256', $splitter . "\n" . hash('sha256', $text));
+}
+
 /**
  * ELI5: split a book the best way it allows — by where each word sits on the
  * page, or from the plain text when the Archive has no word positions.
  *
  * @param array<mixed> $metadata the live metadata already checked as open
- * @return array{candidates:list<array>,wordPositions:bool}
+ * @return array{candidates:list<array>,wordPositions:bool,runSha:string}
  */
 function iaRecSplitBook(string $identifier, array $metadata, string $text): array
 {
     $xml = iaFetchWordBoxes($identifier, $metadata);
     $candidates = $xml !== null ? iaLayoutSegment($xml) : [];
     if ($candidates) {
-        return ['candidates' => $candidates, 'wordPositions' => true];
+        return ['candidates' => $candidates, 'wordPositions' => true,
+                'runSha' => iaRecRunSha($text, IA_LAYOUT_SPLITTER)];
     }
-    return ['candidates' => iaRecSegmentOcr($text), 'wordPositions' => false];
+    return ['candidates' => iaRecSegmentOcr($text), 'wordPositions' => false,
+            'runSha' => iaRecRunSha($text, IA_REC_TEXT_SPLITTER)];
 }
 
 /**
@@ -930,6 +947,12 @@ function iaRecPersistRun(\mysqli $db, string $identifier, string $songbookAbbr, 
             $bestSongId    = $cand['bestSongId'] ?? null;
             $bestScore     = $cand['bestScore'] ?? null;
             $verdict       = (string)($cand['verdict'] ?? 'gap');
+
+            /* Cut to what the columns hold: one run-on line must not lose the whole run. */
+            $headingNumber = $headingNumber !== null ? mb_substr((string)$headingNumber, 0, 20, 'UTF-8') : null;
+            $rawTitle      = mb_substr($rawTitle, 0, 500, 'UTF-8');
+            $normTitle     = mb_substr($normTitle, 0, 500, 'UTF-8');
+            $firstLine     = mb_substr($firstLine, 0, 500, 'UTF-8');
 
             $stmt = $db->prepare(
                 "INSERT INTO tblIaImportCandidates

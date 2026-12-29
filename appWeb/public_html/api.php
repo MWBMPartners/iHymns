@@ -27701,7 +27701,7 @@ if ($action !== null) {
 
                 $songFeatures = iaRecSongFeatures($db, $songbookAbbr);
                 $reportResult = iaRecScoreCandidates($candidates, $songFeatures);
-                $persisted    = iaRecPersistRun($db, $identifier, $songbookAbbr, $fulltext['sha256'], $reportResult['candidates']);
+                $persisted    = iaRecPersistRun($db, $identifier, $songbookAbbr, $split['runSha'], $reportResult['candidates']);
 
                 logActivity('api.admin.ia_reconcile.run', 'songbook', $songbookAbbr, [
                     'identifier' => $identifier,

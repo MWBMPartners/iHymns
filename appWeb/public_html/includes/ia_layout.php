@@ -29,6 +29,21 @@ const IA_LAYOUT_NOT_TITLE_RE = '/^(?:(?:semi[- ]?)?chorus|refrain|duett?|solo|qu
 const IA_LAYOUT_CARRY_ON_RE  = '/\b(?:con[ce]lud\w*|continu\w*|cont[\'’]?d)\b/iu';
 const IA_LAYOUT_SKIP_PAGE_RE = '/\b(?:index|contents|preface)\b/iu';
 
+/* The file comes from outside, so every size in it is bounded. A scanned page
+   is a few thousand dots across and a word a few dozen letters. */
+const IA_LAYOUT_MAX_COORD   = 20000;
+const IA_LAYOUT_MAX_LETTERS = 100;
+const IA_LAYOUT_MAX_CHOICES = 6; /* numbers weighed beside one title */
+
+/** ELI5: "left,bottom,right,top" as four sensible numbers. @return list<int> */
+function _iaLayoutBox(string $coords): array
+{
+    return array_map(
+        static fn(string $v): int => max(0, min(IA_LAYOUT_MAX_COORD, (int)$v)),
+        array_slice(explode(',', $coords), 0, 4)
+    );
+}
+
 /**
  * ELI5: the whole job — word-position XML in, list of hymns out.
  *
@@ -98,29 +113,47 @@ function _iaLayoutReadRows(string $xml): array
         $words = [];
     };
 
+    /* The text of a WORD is gathered as it streams past. Asking the reader for
+       it whole would re-read the same letters for every word nested inside. */
+    $box  = null;
+    $text = '';
+    libxml_clear_errors();
     while ($reader->read()) {
-        if ($reader->nodeType !== \XMLReader::ELEMENT) {
-            continue;
+        $type = $reader->nodeType;
+        if ($type === \XMLReader::ELEMENT) {
+            if ($reader->name === 'OBJECT') {
+                $flush();
+                $page++;
+            } elseif ($reader->name === 'WORD') {
+                $box  = $reader->isEmptyElement ? null : _iaLayoutBox((string)$reader->getAttribute('coords'));
+                $text = '';
+            }
+        } elseif ($box !== null && ($type === \XMLReader::TEXT || $type === \XMLReader::CDATA)) {
+            if (strlen($text) <= IA_LAYOUT_MAX_LETTERS * 4) {
+                $text .= $reader->value;
+            }
+        } elseif ($box !== null && $type === \XMLReader::END_ELEMENT && $reader->name === 'WORD') {
+            $text = trim($text);
+            if ($text !== '' && count($box) === 4 && mb_strlen($text, 'UTF-8') <= IA_LAYOUT_MAX_LETTERS) {
+                $words[] = ['x0' => $box[0], 'x1' => $box[2], 'y' => ($box[1] + $box[3]) / 2,
+                            'h' => abs($box[1] - $box[3]), 't' => $text];
+            }
+            $box = null;
         }
-        if ($reader->name === 'OBJECT') {
-            $flush();
-            $page++;
-            continue;
-        }
-        if ($reader->name !== 'WORD') {
-            continue;
-        }
-        /* coords = left, bottom, right, top */
-        $box  = array_map('intval', explode(',', (string)$reader->getAttribute('coords')));
-        $text = trim($reader->readString());
-        if ($text === '' || count($box) < 4) {
-            continue;
-        }
-        $words[] = ['x0' => $box[0], 'x1' => $box[2], 'y' => ($box[1] + $box[3]) / 2,
-                    'h' => abs($box[1] - $box[3]), 't' => $text];
     }
     $flush();
     $reader->close();
+
+    /* A damaged file stops the reader part way, which looks like the end of the
+       book. Treat it as no file at all, so the plain text is used instead. */
+    $damaged = false;
+    foreach (libxml_get_errors() as $error) {
+        $damaged = $damaged || $error->level >= LIBXML_ERR_ERROR;
+    }
+    if ($damaged) {
+        $rows = [];
+        $vocab = [];
+    }
     libxml_clear_errors();
     libxml_use_internal_errors($before);
 
@@ -452,8 +485,9 @@ function _iaLayoutFindLoneNumbers(array $rows): array
 function _iaLayoutRisingRun(array $choices): array
 {
     $picks = [];
-    foreach (array_values($choices) as $position => $numbers) {
-        foreach (array_unique($numbers) as $n) {
+    /* Capped: the search below grows with the square of the list. */
+    foreach (array_slice(array_values($choices), 0, IA_REC_MAX_CANDIDATES) as $position => $numbers) {
+        foreach (array_slice(array_unique($numbers), 0, IA_LAYOUT_MAX_CHOICES) as $n) {
             $picks[] = [$position, $n];
         }
     }

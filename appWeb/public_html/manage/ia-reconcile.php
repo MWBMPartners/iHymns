@@ -212,7 +212,7 @@ if ($method === 'POST' && (string)($_POST['action'] ?? '') === 'run') {
                     $songFeatures = iaRecSongFeatures($db, $songbookAbbr);
                     $reportResult = iaRecScoreCandidates($candidates, $songFeatures);
 
-                    $persisted = iaRecPersistRun($db, $identifier, $songbookAbbr, $fulltext['sha256'], $reportResult['candidates']);
+                    $persisted = iaRecPersistRun($db, $identifier, $songbookAbbr, $split['runSha'], $reportResult['candidates']);
                     if (!$split['wordPositions']) {
                         $amberMessage = 'The word positions for this book could not be read, so it was split from '
                             . 'the plain text, which is much less accurate. ';

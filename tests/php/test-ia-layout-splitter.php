@@ -133,6 +133,33 @@ echo "--- bad input ---\n";
 check('unreadable XML gives nothing (the caller then uses the plain text)',
     iaLayoutSegment('not xml <<<') === [] && iaLayoutSegment('') === []);
 
+echo "--- review fixes: damaged, hostile and awkward files ---\n";
+$cut = substr($music, 0, (int)(strlen($music) * 0.7));
+check('a file that breaks half way gives nothing, not half a book', iaLayoutSegment($cut) === []);
+$badChar = substr_replace($music, '&#x1;', (int)strpos($music, '</WORD>', (int)(strlen($music) / 2)), 0);
+check('a bad character half way gives nothing, not half a book', iaLayoutSegment($badChar) === []);
+
+check('absurd coordinates are pulled back to a page-sized range',
+    _iaLayoutBox('-5,2000000000,999999999999,30') === [0, IA_LAYOUT_MAX_COORD, IA_LAYOUT_MAX_COORD, 30]);
+$far = [];
+foreach (range(0, 19) as $i) { $far[] = [100 + 40 * $i, 100, 'hello there old friend']; }
+$far[] = [900, 2000000000, 'far'];
+$clock = microtime(true);
+iaLayoutSegment(book(page($far)));
+check('one wild box does not stall the splitter', microtime(true) - $clock < 2.0);
+
+$odd = '<D><OBJECT><WORD coords="1,30,90,1">outer<WORD coords="100,30,190,1">inner</WORD></WORD>'
+    . '<WORD coords="200,30,290,1">' . str_repeat('x', 500) . '</WORD>'
+    . '<WORD coords="300,30,390,1">plain</WORD></OBJECT></D>';
+[$oddRows] = _iaLayoutReadRows($odd);
+check('a word inside a word is read once, and an enormous word is skipped',
+    array_column($oddRows, 'text') === ['inner plain']);
+
+check('only the first few numbers beside a title are weighed',
+    _iaLayoutRisingRun([[50, 51, 52, 53, 54, 55, 1]]) === [0 => 50]);
+check('headings are capped',
+    count(_iaLayoutRisingRun(array_map(static fn(int $i): array => [$i], range(1, IA_REC_MAX_CANDIDATES + 50)))) === IA_REC_MAX_CANDIDATES);
+
 echo "--- which splitter is used, and only for open books ---\n";
 $memory = &appSettingMemory();
 $memory['ia_base_url']              = 'http://127.0.0.1:1';
@@ -164,6 +191,57 @@ $none = $meta;
 array_pop($none['files']);
 $split = iaRecSplitBook('ia-fixture-hymnal', $none, "1 A SONG\nfirst line of it here\nsecond line of it here\nthird line of it here\nfourth line");
 check('without word positions the plain-text splitter is used', $split['wordPositions'] === false && $asked === []);
+
+$asked = [];
+$two = $meta;
+array_unshift($two['files'], ['name' => 'other-volume_djvu.xml', 'format' => 'Djvu XML', 'size' => '5']);
+iaFetchWordBoxes('ia-fixture-hymnal', $two);
+check('the word file that goes with the chosen text file is taken, not the first listed',
+    count($asked) === 1 && str_ends_with($asked[0], '/ia-fixture-hymnal_djvu.xml'));
+
+$asked = [];
+$renamed = $meta;
+$renamed['files'] = [
+    ['name' => 'ia-fixture-hymnal_djvu.xml', 'format' => 'Djvu XML', 'size' => '5'],
+    ['name' => 'scan-two_djvu.txt', 'format' => 'DjVuTXT', 'size' => '5'],
+    ['name' => 'scan-two_djvu.xml', 'format' => 'Djvu XML', 'size' => '5'],
+];
+iaFetchWordBoxes('ia-fixture-hymnal', $renamed);
+check('when the text comes from another file name, its own word file is taken',
+    count($asked) === 1 && str_ends_with($asked[0], '/scan-two_djvu.xml'));
+
+$asked = [];
+array_pop($renamed['files']);
+check('another scan\'s word file is never used in its place',
+    iaFetchWordBoxes('ia-fixture-hymnal', $renamed) === null && $asked === []);
+
+$asked = [];
+$spare = $meta;
+$spare['server'] = '';
+$spare['d1'] = 'ia1.us.archive.org';
+check('the spare data server is used when the first is missing',
+    iaFetchWordBoxes('ia-fixture-hymnal', $spare) !== null && count($asked) === 1);
+
+$asked = [];
+$spare['server'] = 'ia0.us.archive.org';
+$GLOBALS['ia_test_transport'] = function (string $url) use (&$asked, $music): array {
+    $asked[] = $url;
+    return ['status' => count($asked) === 1 ? 404 : 200, 'bytes' => $music, 'retryAfter' => null];
+};
+check('the spare data server is tried when the first fails',
+    iaFetchWordBoxes('ia-fixture-hymnal', $spare) === $music && count($asked) === 2);
+
+$GLOBALS['ia_test_transport'] = static fn(string $url): array => ['status' => 200, 'bytes' => $music, 'retryAfter' => null];
+$byPosition = iaRecSplitBook('ia-fixture-hymnal', $meta, 'plain text');
+$byText     = iaRecSplitBook('ia-fixture-hymnal', $none, 'plain text');
+check('the run label says which splitter ran, so their saved rows are never mixed',
+    $byPosition['runSha'] !== $byText['runSha']
+    && $byPosition['runSha'] === iaRecRunSha('plain text', IA_LAYOUT_SPLITTER)
+    && $byText['runSha'] === iaRecRunSha('plain text', IA_REC_TEXT_SPLITTER)
+    && strlen($byText['runSha']) === 64 && $byText['runSha'] !== hash('sha256', 'plain text'));
+foreach (['api.php', 'manage/ia-reconcile.php'] as $file) {
+    check("$file saves under that label", preg_match('/iaRecPersistRun\([^;]*\$split\[\'runSha\'\]/', (string)file_get_contents("$root/$file")) === 1);
+}
 
 echo "\n" . ($failures === 0 ? "All checks passed.\n" : "$failures check(s) FAILED.\n");
 exit($failures === 0 ? 0 : 1);

@@ -720,16 +720,28 @@ function iaFetchWordBoxes(string $identifier, array $metadata): ?string
     if (!iaIdentifierValid($identifier) || iaAccessRefusal($metadata) !== null) {
         return null;
     }
-    $server = (string)($metadata['server'] ?? '');
-    $dir    = (string)($metadata['dir'] ?? '');
+    /* The word file of the SAME scan as the text we read: an item can hold several. */
+    $text = _iaPickFulltextFile($identifier, $metadata);
+    $want = $text !== null && str_ends_with($text['fileName'], '_djvu.txt')
+        ? substr($text['fileName'], 0, -4) . '.xml'
+        : $identifier . '_djvu.xml';
+    $dir  = (string)($metadata['dir'] ?? '');
     foreach ((array)($metadata['files'] ?? []) as $file) {
-        $name = is_array($file) ? (string)($file['name'] ?? '') : '';
-        if (!str_ends_with($name, '_djvu.xml') || (int)($file['size'] ?? 0) > IA_MAX_WORDBOX_BYTES) {
+        if (!is_array($file) || ($file['name'] ?? null) !== $want || (int)($file['size'] ?? 0) > IA_MAX_WORDBOX_BYTES) {
             continue;
         }
-        $url = _iaDatanodeUrl($server, $dir, $name);
-        return $url === null ? null
-            : _iaDownloadFile($identifier, ['fileName' => $name, 'url' => $url], IA_MAX_WORDBOX_BYTES);
+        $tried = [];
+        foreach (['server', 'd1', 'd2'] as $hostKey) {
+            $url = _iaDatanodeUrl((string)($metadata[$hostKey] ?? ''), $dir, $want);
+            if ($url === null || in_array($url, $tried, true)) {
+                continue;
+            }
+            $tried[] = $url;
+            $bytes = _iaDownloadFile($identifier, ['fileName' => $want, 'url' => $url], IA_MAX_WORDBOX_BYTES);
+            if ($bytes !== null) {
+                return $bytes;
+            }
+        }
     }
     return null;
 }
